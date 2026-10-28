@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from uuid import UUID
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
-from finance.plaid.db.models import async_session_factory
+from finance.plaid.db.models import SyncRunRow, async_session_factory
 from testing.postgres import DatabaseClones, PostgresDatabaseTemplate
 from testing.sqlalchemy_engines import managed_async_engine
 from util.db_url import render_postgresql_url
@@ -18,6 +20,15 @@ from util.db_url import render_postgresql_url
 # gazelle:include_dep @pypi//asyncpg
 # SQLAlchemy loads psycopg from the admin URL scheme; Gazelle cannot infer that dependency either.
 # gazelle:include_dep @pypi//psycopg
+
+
+async def ensure_test_sync_run(storage: PlaidLinkStorage, *, item_id: str) -> UUID:
+    """Keep test mirror observations under one running Item sync."""
+    async with storage._session_factory() as session:
+        run_id = await session.scalar(
+            select(SyncRunRow.run_id).where(SyncRunRow.item_id == item_id, SyncRunRow.status == "running")
+        )
+    return run_id or await storage.begin_sync_run(trigger="test", item_id=item_id, configured_windows={})
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
