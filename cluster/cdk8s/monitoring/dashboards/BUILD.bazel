@@ -134,14 +134,18 @@ grafana_dashboard_visual_test(
     tags = ["manual"],
     deps = [
         "//grafana/visual_tests:recorded",
+        "//grafana/visual_tests:renderer_spike_fixtures",
         "//grafana/visual_tests:visual_harness",
         "//third_party/containers:grafana_image_renderer_spike",
         "//devinfra/oci",
-        "@rules_python//python/runfiles",
-        "//testing/frontend_visual:capture",
         "//devinfra/testing:undeclared_outputs",
+        "//testing:ryuk",
+        "//testing/frontend_visual:capture",
+        "//third_party/containers:grafana_visual",
+        "@rules_python//python/runfiles",
         "@pypi//docker",
         "@pypi//httpx",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 ) for name, dashboard, fixture in [
@@ -164,6 +168,7 @@ grafana_dashboard_visual_test(
     tags = ["manual"],
     deps = [
         ":piraeus_metrics",
+        "//grafana/visual_tests:renderer_spike_fixtures",
         "//grafana/visual_tests:visual_harness",
         "//third_party/containers:grafana_image_renderer_spike",
         "//third_party/containers:grafana_visual",
@@ -174,6 +179,7 @@ grafana_dashboard_visual_test(
         "//util/testing:undeclared_outputs",
         "@pypi//docker",
         "@pypi//httpx",
+        "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 ) for scenario in [
