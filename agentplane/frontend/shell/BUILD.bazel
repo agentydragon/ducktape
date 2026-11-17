@@ -42,12 +42,74 @@ js_library(
 )
 
 ts_library(
+    name = "phone_width",
+    srcs = ["phone_width.ts"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+# dock.tsx imports this stylesheet for the bundler.
+js_library(
+    name = "dock_css",
+    srcs = ["dock.css"],
+)
+
+ts_library(
+    name = "dock_workspace",
+    srcs = ["dock_workspace.ts"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        "//:node_modules/dockview-react",
+        "//:node_modules/zod",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "dock_workspace_test",
+    srcs = ["dock_workspace.test.ts"],
+    deps = [
+        ":dock_workspace",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "dock",
+    srcs = ["dock.tsx"],
+    tsconfig = "//agentplane/frontend:tsconfig",
+    deps = [
+        ":dock_css",
+        ":dock_workspace",
+        ":phone_width",
+        ":topbar",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@tanstack/react-query",
+        "//:node_modules/@types/react",
+        "//:node_modules/dockview-react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//agentplane/frontend/actions:detail",
+        "//agentplane/frontend/actions:history",
+        "//agentplane/frontend/actions:requests",
+        "//agentplane/frontend/actions:sidebar",
+        "//agentplane/frontend/sessions:live",
+        "//agentplane/frontend/sessions:page",
+        "//agentplane/frontend/sessions:thread_list",
+        "//agentplane/frontend/ui:icons",
+    ],
+)
+
+ts_library(
     name = "sidebar",
     srcs = [
         "sidebar.tsx",
     ],
     tsconfig = "//agentplane/frontend:tsconfig",
     deps = [
+        ":phone_width",
         ":sidebar_css",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -116,6 +178,7 @@ ts_library(
     ],
     tsconfig = "//agentplane/frontend:tsconfig",
     deps = [
+        ":dock",
         ":lazy_screen",
         ":new_version",
         ":shell_css",

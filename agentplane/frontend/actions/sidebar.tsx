@@ -1,6 +1,6 @@
 import { Alert, Badge, Button, Group, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconArrowRight, IconChevronDown, IconChevronRight } from "../ui/icons";
-import { type JSX, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type JSX, type ReactNode, Suspense, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 
 import { JsonBlock } from "../ui/text_block";
@@ -47,6 +47,8 @@ function usePendingRequests(): ActionRequest[] {
 interface PendingActionListProps {
   pending: readonly ActionRequest[];
   onNavigate?: () => void;
+  /** A docked workspace opens details in a pane of its own instead of navigating the route. */
+  onOpenDetails?: (request: ActionRequest) => void;
 }
 
 /** One row per pending request: expandable preview where it adds something, decision buttons where eligible,
@@ -96,7 +98,7 @@ function RenderersMissingNotice(): JSX.Element {
   );
 }
 
-function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX.Element | null {
+function PendingActionRows({ pending, onNavigate, onOpenDetails }: PendingActionListProps): JSX.Element | null {
   const rendering = useActionRendering();
   const actions = useContext(ActionRequestsContext);
   const location = useLocation();
@@ -158,6 +160,23 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
           </div>
         );
 
+        const detailsLink = (className: string, content: ReactNode, label?: string): JSX.Element =>
+          onOpenDetails === undefined ? (
+            <Link
+              className={className}
+              to={detailsPath}
+              state={navigationState}
+              onClick={onNavigate}
+              aria-label={label}
+            >
+              {content}
+            </Link>
+          ) : (
+            <UnstyledButton className={className} onClick={() => onOpenDetails(request)} aria-label={label}>
+              {content}
+            </UnstyledButton>
+          );
+
         return (
           <div className="agentplane-actions-sidebar-request" key={request.id}>
             <div className="agentplane-actions-sidebar-request-heading">
@@ -175,15 +194,11 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
                 {summary}
               </div>
               <Tooltip label="View full details" withArrow>
-                <Link
-                  className="agentplane-actions-sidebar-details"
-                  to={detailsPath}
-                  state={navigationState}
-                  onClick={onNavigate}
-                  aria-label={`View details for ${request.title}`}
-                >
-                  <IconArrowRight aria-hidden="true" />
-                </Link>
+                {detailsLink(
+                  "agentplane-actions-sidebar-details",
+                  <IconArrowRight aria-hidden="true" />,
+                  `View details for ${request.title}`
+                )}
               </Tooltip>
             </div>
             {!expanded &&
@@ -242,14 +257,12 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
                     ))
                   )}
                   <Tooltip label="View full details" withArrow>
-                    <Link
-                      className="agentplane-actions-sidebar-details"
-                      to={detailsPath}
-                      state={navigationState}
-                      onClick={onNavigate}
-                    >
-                      Details <IconArrowRight aria-hidden="true" />
-                    </Link>
+                    {detailsLink(
+                      "agentplane-actions-sidebar-details",
+                      <>
+                        Details <IconArrowRight aria-hidden="true" />
+                      </>
+                    )}
                   </Tooltip>
                 </Group>
               </Stack>
@@ -257,6 +270,44 @@ function PendingActionRows({ pending, onNavigate }: PendingActionListProps): JSX
           </div>
         );
       })}
+    </>
+  );
+}
+
+/** The pending queue with its loading and empty states: the body of the sidebar section and
+ * of a docked Actions pane. */
+export function PendingActionsQueue({
+  onNavigate,
+  onOpenDetails,
+}: {
+  onNavigate?: () => void;
+  onOpenDetails?: (request: ActionRequest) => void;
+}): JSX.Element | null {
+  const actions = useContext(ActionRequestsContext);
+  const pending = usePendingRequests();
+  if (actions === null) return null;
+  return (
+    <>
+      {actions.stream &&
+        (actions.loading ? (
+          // The size of "No pending actions.": how many cards there are is unknown until the list arrives.
+          <Placeholder
+            waitingFor={actions.stream.name}
+            since={actions.stream.connection.since}
+            shape="lines"
+            count={1}
+            size="xs"
+          />
+        ) : (
+          <LastSeen status={actions.stream}>
+            {pending.length === 0 && (
+              <Text size="xs" c="dimmed">
+                No pending actions.
+              </Text>
+            )}
+            <PendingActionList pending={pending} onNavigate={onNavigate} onOpenDetails={onOpenDetails} />
+          </LastSeen>
+        ))}
     </>
   );
 }
@@ -360,26 +411,7 @@ export function ActionsSidebarSection({ onNavigate }: { onNavigate?: () => void 
       </UnstyledButton>
       {open && (
         <div id="agentplane-actions-sidebar-content" className="agentplane-actions-sidebar-content">
-          {actions?.stream &&
-            (actions.loading ? (
-              // The size of "No pending actions.": how many cards there are is unknown until the list arrives.
-              <Placeholder
-                waitingFor={actions.stream.name}
-                since={actions.stream.connection.since}
-                shape="lines"
-                count={1}
-                size="xs"
-              />
-            ) : (
-              <LastSeen status={actions.stream}>
-                {pending.length === 0 && (
-                  <Text size="xs" c="dimmed">
-                    No pending actions.
-                  </Text>
-                )}
-                <PendingActionList pending={pending} onNavigate={onNavigate} />
-              </LastSeen>
-            ))}
+          <PendingActionsQueue onNavigate={onNavigate} />
         </div>
       )}
     </section>
