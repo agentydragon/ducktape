@@ -3,6 +3,7 @@ import { ActionIcon, Button, Modal, Stack, Tabs, Tooltip } from "@mantine/core";
 import {
   EnvironmentIcon,
   IconHeartbeat,
+  IconLayoutDashboard,
   IconListCheck,
   IconMessages,
   IconPlus,
@@ -18,6 +19,7 @@ import { useLocation, useMatch, useNavigate } from "react-router";
 
 import { ActionsSidebarSection } from "../actions/sidebar";
 import { HistoryRecorderTools } from "../../../util/frontend/transcript/history_recorder_tools";
+import { usePhoneWidth } from "./phone_width";
 import { ResizeHandle, usePaneSize } from "../../../util/frontend/resize_handle";
 import "./sidebar.css";
 import { useRequiredEnvironmentsLive } from "../environments/live";
@@ -27,22 +29,6 @@ import { ThreadIndex } from "../threads/index";
 import { SessionList } from "../sessions/session_list";
 import { sessionViewRecorder } from "../sessions/history/view_recorder";
 import { IconCountBadge, IconWithBadges } from "../ui/icon_with_badges";
-
-// Matches sidebar.css's own phone breakpoint.
-const PHONE_QUERY = "(max-width: 560px)";
-
-/** Whether the sidebar is currently rendering as the phone-width full-screen overlay rather than a
- * docked desktop column -- the two need different close-on-navigate behavior below. */
-function usePhoneWidth(): boolean {
-  const [phone, setPhone] = useState(() => window.matchMedia(PHONE_QUERY).matches);
-  useEffect(() => {
-    const query = window.matchMedia(PHONE_QUERY);
-    const onChange = (event: MediaQueryListEvent): void => setPhone(event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-  return phone;
-}
 
 type SidebarProps = {
   settingsOpen: boolean;
@@ -240,6 +226,11 @@ export function Sidebar({ settingsOpen, onOpenSettings, open, onClose }: Sidebar
             onClick={() => goTo("/actions")}
           >
             <IconListCheck />
+          </ActionIcon>
+        </Tooltip>
+        <Tooltip label="Dockable workspace" withArrow>
+          <ActionIcon variant="subtle" aria-label="Dockable workspace" onClick={() => goTo("/dock")}>
+            <IconLayoutDashboard />
           </ActionIcon>
         </Tooltip>
         <Tooltip label="System status" withArrow>

@@ -14,6 +14,7 @@ export interface SessionTabStatus {
 export function appDocumentTitle(pathname: string, settingsOpen: boolean): string {
   if (settingsOpen) return `Settings — ${DEFAULT_APP_TITLE}`;
   if (pathname === "/actions" || pathname.startsWith("/actions/")) return `Actions — ${DEFAULT_APP_TITLE}`;
+  if (pathname === "/dock") return `Workspace — ${DEFAULT_APP_TITLE}`;
   if (pathname === "/system") return `System — ${DEFAULT_APP_TITLE}`;
   if (pathname === "/volumes") return `Volumes — ${DEFAULT_APP_TITLE}`;
   if (pathname === "/environments") return `Environments — ${DEFAULT_APP_TITLE}`;

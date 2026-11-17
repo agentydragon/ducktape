@@ -84,13 +84,15 @@ function environmentNotice(environment: EnvironmentDescriptor | undefined, inven
 export interface SessionPageProps {
   sessionId: string;
   settingsOpen?: boolean;
+  /** Several Sessions share the page in a docked workspace, which owns the document title and favicon. */
+  embedded?: boolean;
 }
 
 export function SessionPage(props: SessionPageProps): JSX.Element {
   return <SelectedSessionPage key={props.sessionId} {...props} />;
 }
 
-function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPageProps): JSX.Element {
+function SelectedSessionPage({ sessionId, settingsOpen = false, embedded = false }: SessionPageProps): JSX.Element {
   const sync = useSessionHistorySync();
   const [historySession, setHistorySession] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -259,11 +261,12 @@ function SelectedSessionPage({ sessionId, settingsOpen = false }: SessionPagePro
     ? appDocumentTitle("/", true)
     : sessionDocumentTitle(sessionItem?.metadata.name, sessionId, topbarStatus);
   useEffect(() => {
+    if (embedded) return;
     document.title = documentTitle;
-  }, [documentTitle]);
+  }, [documentTitle, embedded]);
   useEffect(
-    () => installSessionFavicon(topbarStatus.kind, topbarStatus.closed, topbarStatus.stale),
-    [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale]
+    () => (embedded ? undefined : installSessionFavicon(topbarStatus.kind, topbarStatus.closed, topbarStatus.stale)),
+    [topbarStatus.kind, topbarStatus.closed, topbarStatus.stale, embedded]
   );
   return (
     <ChronologicalDebugProvider

@@ -407,11 +407,14 @@ function SessionGroupSection({
 export function SessionList({
   detailed,
   onNavigate,
+  onOpenSession,
 }: {
   /** Rows add the harness, model and last activity, for a pane wide enough to hold them. */
   detailed: boolean;
   /** Runs before each navigation the list starts. */
   onNavigate: () => void;
+  /** A docked workspace opens a Session in a pane of its own instead of navigating to its route. */
+  onOpenSession?: (session: SessionListItem) => void;
 }): JSX.Element {
   const navigate = useNavigate();
   const location = useLocation();
@@ -449,6 +452,10 @@ export function SessionList({
   }
 
   function openSession(sessionItem: SessionListItem, panel?: SessionPanel): void {
+    if (onOpenSession !== undefined) {
+      onOpenSession(sessionItem);
+      return;
+    }
     onNavigate();
     const path = sessionPath(sessionItem.metadata.sessionId);
     void navigate(panel ? path + "?sessionPanel=" + panel : path);

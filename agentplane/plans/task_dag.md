@@ -1695,13 +1695,12 @@ a call (a long shell script, a large file push) that the app offers only on the 
 
 ### `DOCKABLE_PANES` — dockable panes in the web app
 
-**Unscheduled; operator, 2026-10-13 PDT.** Let the operator arrange the app's panes (Session browser,
-Actions queue, several Sessions at once, Action detail) by dragging them into a layout of their own,
-with split resizing, a layout that persists, and one selected pane at a time on a phone.
-[#10322](https://github.com/agentydragon/ducktape/pull/10322) (open) adds a dockable workspace at
-`/dock`; the earlier `/#/mosaic` spike [#9721](https://github.com/agentydragon/ducktape/pull/9721)
-was closed unmerged on 2026-11-10. Settle whether docking replaces the classic routes or stays
-an alternative, and fold the Action tiles into the surfaces `ACTION_SURFACES_DESIGN` settles.
+**Unscheduled; operator, 2026-10-13 PDT.** `/dock` is a dockable workspace
+([#10322](https://github.com/agentydragon/ducktape/pull/10322)): the Session browser, Actions queue,
+several Sessions and Action detail in a layout the operator drags into shape, with split resizing, a
+saved layout, and one selected pane at a time on a phone. Settle whether docking replaces the classic
+routes or stays an alternative, and fold the Action tiles into the surfaces `ACTION_SURFACES_DESIGN`
+settles.
 
 ### `CLAUDE_CODE_WEB_BRIDGE` — Claude Code web sessions in Agentplane
 
