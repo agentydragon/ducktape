@@ -33,7 +33,7 @@ jobs:
       - uses: ./.github/actions/setup-nix-devtools
         id: nix-devtools
         with:
-          installables: ".#precommit"
+          installables: ${{ github.event_name == 'pull_request' && '.#precommit-ci' || '.#precommit' }}
 
       - name: Run pre-commit
         env:
