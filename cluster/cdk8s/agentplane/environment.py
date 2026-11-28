@@ -67,7 +67,6 @@ class CentralSamplerProps:
     turn_timeout_seconds: int | None = None
     actions: settings.ActionsConfig | None = None
     context_source_writes: bool = False
-    event_block_writes: bool = False
     event_block_v2_writes: bool = False
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None

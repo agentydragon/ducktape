@@ -656,7 +656,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	if resultValue["failure_reason"] != "provider stream stalled" || !due || resultValue["output_committed"] != false {
 		t.Fatalf("stored abandonment=%v due=%v", resultValue, due)
 	}
-	appendTestJournalThrough(t, store, session.ID, journalWindowSize, 0)
+	appendAPBTestJournalThrough(t, store, session.ID, 32)
 	if result, err := store.CompactJournal(t.Context(), session.ID, true); err != nil || result.Blocks == 0 {
 		t.Fatalf("pack provider evidence: result=%+v err=%v", result, err)
 	}
