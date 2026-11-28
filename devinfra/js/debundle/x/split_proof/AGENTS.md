@@ -1,6 +1,6 @@
 @README.md
 
-Before extending the production checker, read the [admission pivot in the plan](PLAN.md#admission-pivot-compose-the-evidence-for-a-split). Extend a reusable check and exercise it in combination; keep fixture-only rules out of production.
+Before extending the production checker, read the [intent and recipe decision](PLAN.md#admission-pivot-compose-the-evidence-for-a-split) and the [migration order](CONSTRUCTION_ROADMAP.md#recipe-migration). Test a reusable check in combination and retire the recognizer it replaces.
 
 ## Lean proof output
 
