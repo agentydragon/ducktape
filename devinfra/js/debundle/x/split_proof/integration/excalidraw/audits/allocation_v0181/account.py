@@ -7,6 +7,7 @@ import hashlib
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
+from typing import Any, cast
 
 
 def read(path: Path):
@@ -55,11 +56,16 @@ def main(root: Path, subset_file: Path, out: Path):
         reported = read(report.parent / "modules.json")["final_module_contents"]
         physical = {m["path"]: m for m in reported}
         assert len(physical) == len(reported)
-        counts = Counter()
-        entry_byte_identical = "-"
-        per_owner = defaultdict(Counter)
-        known = placements.get(chunk)
-        known_units = known["units"] if known else [None] * len(nodes)
+        counts: Counter[str] = Counter()
+        entry_byte_identical: int | str = "-"
+        per_owner: defaultdict[str, Counter[str]] = defaultdict(Counter)
+        known: dict[str, Any] | None = placements.get(chunk)
+        if known is not None:
+            known_unit_rows: list[dict[str, Any]] = known["units"]
+            assert [unit["ordinal"] for unit in known_unit_rows] == list(range(len(nodes)))
+            known_units = cast(list[dict[str, Any] | None], known_unit_rows)
+        else:
+            known_units = [None] * len(nodes)
         assert len(nodes) == len(known_units)
         src = roster.get(chunk) or (nodes[0]["source_location"]["source_path"] if nodes else "")
         source_file = bundle / src
@@ -67,8 +73,7 @@ def main(root: Path, subset_file: Path, out: Path):
         if source_file.is_file():
             assert src not in seen_source, src
             seen_source.add(src)
-        if known:
-            assert [unit["ordinal"] for unit in known_units] == list(range(len(nodes)))
+        if known is not None:
             assert hashlib.sha256(source_file.read_bytes()).hexdigest() == known["source_sha256"]
         for dest, loc in entries.items():
             group = by_destination[dest]
@@ -84,7 +89,7 @@ def main(root: Path, subset_file: Path, out: Path):
                 relative = f"{chunk}/{mod['file']}"
                 category = "residual_group" if mod["residual"] else "named"
             artifact = app / relative
-            file_bytes = "-"
+            file_bytes: int | str = "-"
             if relative in summary["emitted"]:
                 bs = artifact.read_bytes()
                 assert hashlib.sha256(bs).hexdigest() == summary["emitted"][relative], relative
@@ -97,7 +102,7 @@ def main(root: Path, subset_file: Path, out: Path):
             else:
                 assert not artifact.exists(), (chunk, relative)
                 assert chunk.startswith("vendor/"), (chunk, relative)
-            dc = Counter()
+            dc: Counter[str] = Counter()
             for n in group:
                 counts["source_units"] += 1
                 dc["source_units"] += 1
@@ -166,6 +171,7 @@ def main(root: Path, subset_file: Path, out: Path):
                 }
             )
             if category == "named":
+                assert isinstance(file_bytes, int)
                 per_owner[expected]["named_file_bytes"] += file_bytes
         assert counts["source_units"] == counts["executable"] + counts["metadata"]
         assert counts["known_units"] + counts["unknown_units"] == counts["executable"]
