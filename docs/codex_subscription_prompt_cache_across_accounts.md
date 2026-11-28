@@ -1,17 +1,20 @@
 # Does Codex prompt cache cross ChatGPT accounts?
 
-Yes, six times. A prompt cache written under one ChatGPT subscription account was read back by a
-second account in six chains across three runs on `gpt-6-luna`, four of them written by the `promax`
-account and two by the `pro` account. Each chain also contained a same-account control that hit, and
-the reading account reported exactly the cached count the writing account had reported for that
-prefix: 8576 of 8779 input tokens, 8704 of 8797 and 8858, and 5888 of about 6.0k. So the whole
-shared prefix came back, not an incidental fragment.
+Yes. Every prefix whose same-account control hit was later read back by the other account. Ten
+passages written under one ChatGPT subscription account were read back by a second account across
+five runs on `gpt-6-luna`, eight of them written by the `promax` account and two by the `pro`
+account. Six were read back within 31 to 56 s of the write, one at 395 s and three at about 13
+minutes, and the reading account reported exactly the cached count the writing account had
+reported for that prefix: 8576 of 8779 input tokens, 8704 of 8797 and 8858, and 5888 of about
+6.0k. The whole shared prefix came back, not an incidental fragment.
 
-Three things are not claimed. That reuse is instant: the other account missed on its first attempt
-in every chain and hit on its second, 30 to 56 s after the write. That it lasts: the longest reuse
-observed is 112 s. And that a fresh `prompt_cache_key` blocks it: four writer-side reads under a
-fresh key missed, but two reader-side reads under a fresh key hit. Each of those is carried below
-with its numbers.
+Three things are not claimed. That reuse is instant: in the six short chains the other account
+missed on its first attempt, 13 to 19 s after the write, and hit on its second, 30 to 56 s after
+it, and the delayed reads went missing at 146 to 335 s before a later attempt cleared them. That
+the entries are permanent: the longest reuse measured is 783 s after the write, and near 930 s the
+same four prefixes started answering unevenly. And that a fresh `prompt_cache_key` blocks it: four
+writer-side reads under a fresh key missed, but two reader-side reads under a fresh key hit. Each
+of those is carried below with its numbers.
 
 ## How the accounts were addressed
 
@@ -171,23 +174,102 @@ counted as no information rather than as a miss, and the retry loop issued the i
 After the three chains, a guard read used the reading account and the `C2f4017` key against a
 different passage: 6126 input tokens, 0 cached.
 
-### What the six chains show
+### A ladder of delayed reads
+
+Four passages of about 6.0k tokens were written inside 4 s by `04cf3156` (`auth` `21e36385`) and
+then read by `f64788a0` at spaced delays, each delay paired with a control read by the writing
+account at the same elapsed time. All four writes were cold: 0 cached tokens at 6062, 6029, 6077
+and 6055 input tokens. Seconds run from each passage's own write, and both sides of each pair were
+timed by one clock.
+
+| Prefix   | s after write | Reading                       | Cached            | Control |
+| -------- | ------------- | ----------------------------- | ----------------- | ------- |
+| `L1d90e` | 55.9          | other account                 | no usage returned | 5888    |
+| `L254d0` | 145.7         | other account                 | 0                 | 5888    |
+| `L327f4` | 246.0         | other account                 | 0                 | 5888    |
+| `L4ab6f` | 335.0         | other account                 | 0                 | 5888    |
+| `L1d90e` | 395.4         | other account, second attempt | 5888              | 5888    |
+| `L1d90e` | 400.9         | other account, reversed text  | 0                 | not run |
+
+The controls carry the run. The writing account hit on all five of its attempts, 56.9 to 396.8 s
+after its write, and reported 5888 cached tokens every time, so neither the meter nor the entries
+went stale across those seven minutes. The reading account hit once, at 395.4 s, and that was the
+only prefix it had already attempted: the three prefixes that were read exactly once, at 146 s,
+246 s and 335 s, each returned 0.
+
+Two explanations fit this table, and the run below rejects both of them. Either entries become
+readable to another account only after that account has attempted them once, or a first attempt by
+a reader keeps the entry alive longer. What is settled is that the delay is not a short fixed one:
+the two attempts on `L1d90e` were 340 s apart, far wider than the 13 to 19 s and 30 to 56 s of the
+six short chains, and the miss at 335 s sits 60 s from the hit at 395 s on a different prefix. The
+clean discriminator is a prefix attempted twice at tens of minutes of age, with the control beside
+it: if the second attempt hits, the entry was still there and lifetime is not what stopped the
+first.
+
+Two rows need a note. The first attempt on `L1d90e` returned HTTP 200 with a stream carrying no
+usage payload, so it is no information rather than a miss, the same anomaly as `C2f4017`. The last
+row reversed the passage to check that the hit at 395.4 s came from the content rather than from
+the key alone, and it returned 0; the reversed text tokenized to 10050 input tokens instead of
+6062, so that guard varies word count as well as wording.
+
+Timings kept their pattern: reader attempts took 5.0 to 6.0 s and control reads 1.1 to 1.5 s.
+
+### At thirteen minutes of age
+
+The same four prefixes were read again in a second run, and their passages rebuilt from the run
+salt held in the first log. Each rebuild was checked against the fingerprint recorded with its
+prefix before any request went out, and all four matched. The first group of reads landed 767 to
+783 s after each write, the controls 788 to 790 s, then a second group 919 to 937 s with controls
+at about 942 s.
+
+| Prefix   | Other account, 767 to 783 s | Writing account, 788 to 790 s | Other account, 919 to 937 s | Writing account, 942 s |
+| -------- | --------------------------- | ----------------------------- | --------------------------- | ---------------------- |
+| `L1d90e` | 5888                        | 5888                          | 5888                        | 5888                   |
+| `L254d0` | 5888                        | 5888                          | 5888                        | 0                      |
+| `L327f4` | 5888                        | 5888                          | 0                           | 5888                   |
+| `L4ab6f` | 5888                        | 5888                          | 5888                        | 0                      |
+
+`L254d0`, `L327f4` and `L4ab6f` had each been read exactly once by the other account, at 146 s, 246 s
+and 335 s, and had reported 0 cached tokens each time. At 767 to 783 s every one of the four
+reported 5888. The misses in the ladder were therefore neither expiry nor a standing refusal: the
+entries were present, and a later attempt by the other account read them with nothing done in
+between. This also retires both hypotheses the ladder left open. A reader does not have to touch a
+prefix to gain access to it, and no first attempt was extending anything, since these three had no
+contact between 335 s and 767 s.
+
+At about 930 s the picture becomes uneven. The other account hit three of four, while its own
+control group hit two of four, and `L254d0` reported 5888 to the reading account 15 s before the
+writing account reported 0 for the same text. Around that boundary the answer is not one shared
+timer running out: it depends on the request that asks. What the two runs settle together is that
+a foreign account can reuse a cached prefix at least 13 minutes after the write, and that near 15
+minutes reuse starts to fail per request rather than per account. Reader attempts in this run took 5.4 to 8.7 s, controls 1.1 to 2.5 s.
+
+One row at 948 s on `L4ab6f` returned HTTP 200 with no usage payload, the third such row in these
+runs after `C2f4017` and the first attempt on `L1d90e`, and it is counted as no information. A
+guard at 951 s used the `L4ab6f` key with that passage reversed: 0 cached tokens, on 10069 input
+tokens.
+
+### What the six short chains show
 
 - The other account missed on its first attempt in every chain, 13 to 19 s after the write, and hit
-  on its second attempt, 30 to 56 s after it. Same-account controls hit within 4 to 11 s, so the
-  wait belongs to the first reader to touch a prefix rather than to cache writes in general.
-- Reuse outlived the chain. Two chains re-read with the chain key about 112 s after the write and
-  still reported 5888 cached tokens; no longer window was tested.
+  on its second attempt, 30 to 56 s after it. Same-account controls hit within 4 to 11 s, so the wait
+  belongs to the reader side of the cache rather than to cache writes in general: prefixes that missed
+  at 146 s and later came back at 767 s with no request in between.
+- Reuse outlived the chain by a wide margin. Two chains re-read with the chain key about 112 s after
+  the write still reported 5888 cached tokens, and the delayed runs above reach 783 s on prefixes that
+  had each missed once between 146 s and 335 s.
 - Two guard reads paired a key that had just produced a hit with a different passage, one on each
   account, and both reported 0 cached tokens. Matching account and key is not enough without the
   prompt content.
 - Each hit in every table here reports a cached count that is a multiple of 128: 5888, 7552, 8576,
   8704, 9088. Recall works in 128-token blocks, and the uncached tail is the ragged end of the
   shared prefix.
-- Attribution held. In the replication run, each request's `safety_identifier` equalled the
-  `user_id` that the same account reported through `wham/usage`, on both accounts.
-- Latency identified the account rather than the cache. The `pro` account answered in 3.0 to 7.0 s
-  and the `promax` account in 0.9 to 1.8 s, hit or miss, in every run, so gateway timings cannot be
+- Attribution held wherever a usage payload came back. Each such request's `safety_identifier`
+  equalled the `user_id` that the same account reported through `wham/usage`, on both accounts. The
+  three rows that returned no usage payload are the only ones with no attribution, and none of them
+  carries a cached count.
+- Latency identified the account rather than the cache. The `pro` account answered in 3.0 to 8.7 s
+  and the `promax` account in 0.9 to 2.5 s, hit or miss, in every run, so gateway timings cannot be
   read as a hit signal on a mixed pool.
 
 ## Does the key matter
@@ -206,12 +288,15 @@ cannot get it from either field, and a fresh key only makes reuse less likely.
 
 ## What this does not settle
 
-- How long entries last. The backend echoed `prompt_cache_retention: "24h"`, and the longest reuse
-  observed is 112 s after the write. A ladder of delayed reads on one prefix, one chain per run so
-  each lifetime test starts from a cold write, would bound it.
+- How long entries last. The backend echoed `prompt_cache_retention: "24h"`, while the longest reuse
+  measured here is 783 s after the write. At about 930 s the same prefixes begin answering unevenly:
+  the reader hit three of four and its own controls two of four, and one prefix hit for the reader
+  while its writer missed it seconds later. Decay in that range follows the request, not a shared
+  clock, and nothing here approaches the claimed 24 h.
 - Whether the first miss by the other account is propagation or a shard that is cold for that
-  reader. Reading at 5 s steps beside a permanent same-account control row separates "not there yet"
-  from "wrong shard for this reader", and tells whether the 30 to 56 s figure is stable or an
+  reader. Prefixes that missed at 146 s hit at 767 s with nothing in between, so that first miss is a
+  delay rather than a refusal, yet both explanations still fit. Reading at 5 s steps beside a permanent
+  same-account control row would separate them, and tells whether the 30 to 56 s figure is stable or an
   artifact of retry timing.
 - Whether the key shifts odds or only correlates. The decisive design holds the prefix and both
   accounts fixed and varies the key alone, repeated enough to attach error bars to writer-side 0 in
