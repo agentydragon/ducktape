@@ -16,9 +16,7 @@ type JournalOwnerInventory struct {
 	Owner             string
 	Sessions          int64
 	OrdinaryRows      int64
-	LegacyGzipRows    int64
 	CurrentBlocks     int64
-	LegacyGzipBlocks  int64
 	UnsupportedRows   int64
 	InvalidRows       int64
 	UnsupportedBlocks int64
@@ -33,7 +31,6 @@ type JournalClassification string
 const (
 	journalOrdinary    JournalClassification = "ordinary"
 	journalCurrent     JournalClassification = "current"
-	journalLegacyGzip  JournalClassification = "legacy_gzip"
 	journalUnsupported JournalClassification = "unsupported"
 	journalInvalid     JournalClassification = "invalid"
 	journalGap         JournalClassification = "gap"
@@ -126,8 +123,6 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 				switch classification {
 				case journalOrdinary:
 					stat.OrdinaryRows++
-				case journalLegacyGzip:
-					stat.LegacyGzipRows++
 				case journalUnsupported:
 					stat.UnsupportedRows++
 				case journalInvalid:
@@ -147,8 +142,6 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 				switch classification {
 				case journalCurrent:
 					stat.CurrentBlocks++
-				case journalLegacyGzip:
-					stat.LegacyGzipBlocks++
 				case journalUnsupported:
 					stat.UnsupportedBlocks++
 				case journalInvalid:
@@ -158,12 +151,6 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 					result.Issues = append(result.Issues, JournalInventoryIssue{
 						Owner: owner, SessionID: sessionID,
 						Storage: "sampler_event_block", Classification: classification, First: first, Last: last, Reason: reason,
-					})
-				} else if classification == journalLegacyGzip {
-					result.Issues = append(result.Issues, JournalInventoryIssue{
-						Owner: owner, SessionID: sessionID,
-						Storage: "sampler_event_block", Classification: classification, First: first, Last: last,
-						Reason: "legacy gzip block requires repacking",
 					})
 				}
 			default:
@@ -230,9 +217,6 @@ func classifyJournalRow(payload []byte, sequence uint64) (JournalClassification,
 	if _, err := decodeJournalEvent(frame, sequence); err != nil {
 		return journalInvalid, err.Error()
 	}
-	if eventcodec.IsGzip(payload) {
-		return journalLegacyGzip, ""
-	}
 	return journalOrdinary, ""
 }
 
@@ -249,19 +233,17 @@ func classifyJournalBlock(payload []byte, first, last uint64) (JournalClassifica
 	return class, ""
 }
 
-// JournalInventoryError rejects proof when any legacy block or unclassified
-// storage remains. Valid standalone gzip rows are reported separately.
+// JournalInventoryError rejects proof when any unsupported or invalid storage remains.
 func JournalInventoryError(result JournalInventoryResult) error {
-	var legacy, unsupported, invalid, invalidRanges int64
+	var unsupported, invalid, invalidRanges int64
 	for _, owner := range result.Owners {
-		legacy += owner.LegacyGzipBlocks
 		unsupported += owner.UnsupportedBlocks + owner.UnsupportedRows
 		invalid += owner.InvalidBlocks + owner.InvalidRows
 		invalidRanges += owner.InvalidRanges
 	}
-	if legacy == 0 && unsupported == 0 && invalid == 0 && invalidRanges == 0 {
+	if unsupported == 0 && invalid == 0 && invalidRanges == 0 {
 		return nil
 	}
-	return fmt.Errorf("journal verification failed: legacy_gzip_blocks=%d unsupported_records=%d invalid_records=%d invalid_ranges=%d",
-		legacy, unsupported, invalid, invalidRanges)
+	return fmt.Errorf("journal verification failed: unsupported_records=%d invalid_records=%d invalid_ranges=%d",
+		unsupported, invalid, invalidRanges)
 }

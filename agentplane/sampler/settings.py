@@ -309,11 +309,6 @@ class Settings(BaseModel):
         exclude_if=lambda value: not value,
         description="Persist source references on sampler context records after all replicas can read them.",
     )
-    event_block_writes: bool = Field(
-        default=False,
-        exclude_if=lambda value: not value,
-        description="Pack completed sampler journal windows in the background.",
-    )
     event_block_v2_writes: bool = Field(
         default=False,
         exclude_if=lambda value: not value,

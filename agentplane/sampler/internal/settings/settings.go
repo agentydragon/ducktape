@@ -39,7 +39,6 @@ type Settings struct {
 	DirectExecutorInsecureLocaltest        bool                        `json:"direct_executor_insecure_localtest"`
 	MaxLiveSessions                        int                         `json:"max_live_sessions"`
 	ContextSourceWrites                    bool                        `json:"context_source_writes,omitempty"`
-	EventBlockWrites                       bool                        `json:"event_block_writes,omitempty"`
 	EventBlockV2Writes                     bool                        `json:"event_block_v2_writes,omitempty"`
 	HistoryExportPageEntries               *int                        `json:"history_export_page_entries,omitempty"`
 	HistoryExportPagesPerTurn              *int                        `json:"history_export_pages_per_turn,omitempty"`

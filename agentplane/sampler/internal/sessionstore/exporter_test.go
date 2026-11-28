@@ -24,7 +24,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
+
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -226,7 +226,7 @@ func TestCommitCheckpointMissingSession(t *testing.T) {
 func TestHistoryExportReconcilesLostAcknowledgementAndConcurrentCommits(t *testing.T) {
 	store := newTestStore(t)
 	session := exportFixtureSession(t, store)
-	const sealAt = 2 * eventcodec.MaxBlockEntries
+	const sealAt = 64
 	for cursor := session.Cursor; cursor < sealAt-1; cursor++ {
 		if err := admitExportEvent(t.Context(), store, session.ID, int(cursor)); err != nil {
 			t.Fatal(err)

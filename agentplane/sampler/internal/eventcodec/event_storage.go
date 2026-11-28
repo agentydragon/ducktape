@@ -11,7 +11,7 @@ import (
 )
 
 // Historical journal bytes also exist in History, whose duplicate checks compare
-// exact records. Compress their physical representation without rewriting events.
+// exact records. Compress individual physical rows without rewriting events.
 // A gzip header cannot begin a valid protobuf message (wire type 7 is invalid).
 func Encode(wire []byte) ([]byte, error) {
 	if len(wire) < 4096 {
@@ -46,16 +46,10 @@ func Uncompress(wire []byte) ([]byte, error) {
 	return unpack(wire, 0)
 }
 
-// UnpackBlockEntry unwraps a standalone row without changing its frame bytes.
-// An entry too large to fit in a block returns a nil frame.
-func UnpackBlockEntry(wire []byte) ([]byte, error) {
-	return unpack(wire, MaxBlockBytes-FrameHeaderBytes)
-}
-
 // UnpackPackableEntry bounds standalone decompression to the shared event block format.
 // A nil frame means the original row is valid standalone storage but too large to pack.
 func UnpackPackableEntry(wire []byte) ([]byte, error) {
-	return unpack(wire, eventblock.MaxBytes-FrameHeaderBytes)
+	return unpack(wire, eventblock.MaxBytes-4)
 }
 
 func IsGzip(wire []byte) bool {

@@ -55,21 +55,20 @@ type JournalCompactionOptions struct {
 	LockBudget JournalLockBudget
 	// WaitForIdle keeps a single-Session maintenance job on its current batch
 	// after the short retries are exhausted. Fleet scans yield to other Sessions.
-	WaitForIdle          bool
-	FromFirstLegacyBlock bool
-	MaxBlocksPerTxn      int // Zero selects DefaultJournalBlocksPerTxn.
-	BatchDelay           time.Duration
-	PauseFile            string
-	ContentionRetries    int
-	RetryDelay           time.Duration
+	WaitForIdle       bool
+	MaxBlocksPerTxn   int // Zero selects DefaultJournalBlocksPerTxn.
+	BatchDelay        time.Duration
+	PauseFile         string
+	ContentionRetries int
+	RetryDelay        time.Duration
 }
 
 // JournalCompactionResult records the fixed opening watermark and the work completed
 // under the selected profile. Lock timings include each short batch transaction.
 type JournalCompactionResult struct {
 	Events, Blocks, StoredBytes, PackedBytes int64
-	OutputBytes, RetainedLegacyBlocks        int64
-	OpeningCursor, SkippedThrough            uint64
+	OutputBytes                              int64
+	OpeningCursor                            uint64
 	Batches                                  int64
 	Completed                                bool
 	LockHoldTotal, LockHoldMax               time.Duration
@@ -160,25 +159,6 @@ func (s *Store) CompactJournalWithOptions(ctx context.Context, sessionID string,
 	state := journalRepackState{opening: opening}
 	result.OpeningCursor = state.opening
 
-	if options.FromFirstLegacyBlock {
-		// Seek from the physical layout on each invocation: an interrupted write
-		// may have committed more or fewer blocks than its last progress log.
-		// Start at unknown versions too, so the normal decoder can reject them.
-		var first sql.NullInt64
-		if err := s.db.QueryRowContext(ctx, `SELECT min(first_sequence) FROM sampler_event_block
-			WHERE session_id=$1 AND first_sequence<=$2 AND substring(payload FROM 1 FOR 4)<>decode('41504201','hex')`,
-			sessionID, opening).Scan(&first); err != nil {
-			return result, err
-		}
-		if !first.Valid {
-			result.SkippedThrough = opening
-			result.Completed = true
-			return result, nil
-		}
-		state.through = uint64(first.Int64 - 1)
-		result.SkippedThrough = state.through
-	}
-
 	var pending []repackPlan
 	lastProgress := time.Now()
 	for {
@@ -233,7 +213,6 @@ func (s *Store) CompactJournalWithOptions(ctx context.Context, sessionID string,
 			result.StoredBytes += plan.result.StoredBytes
 			result.PackedBytes += plan.result.PackedBytes
 			result.OutputBytes += plan.result.OutputBytes
-			result.RetainedLegacyBlocks += plan.result.RetainedLegacyBlocks
 			result.Batches++
 			break
 		}
@@ -418,11 +397,8 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 	if err := validateJournalRepackCoverage(entries, outputs); err != nil {
 		return repackPlan{}, err
 	}
-	// Keep the cheaper layout for pages already using current formats. A legacy
-	// block must still migrate when its replacement happens to be larger.
-	if journalPayloadBytes(outputs) > journalPayloadBytes(sources) && !slices.ContainsFunc(sources, func(row repackStorage) bool {
-		return row.block && eventcodec.IsGzip(row.payload)
-	}) {
+	// Keep the cheaper layout when repacking does not improve storage size.
+	if journalPayloadBytes(outputs) > journalPayloadBytes(sources) {
 		outputs = sources
 	}
 	through := state.opening
@@ -439,9 +415,6 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 	for _, output := range outputs {
 		if output.block {
 			plan.result.Blocks++
-			if eventcodec.IsGzip(output.payload) {
-				plan.result.RetainedLegacyBlocks++
-			}
 			plan.result.PackedBytes += int64(len(output.payload))
 		}
 	}
@@ -493,9 +466,6 @@ func splitJournalPage(page repackPlan, limit int) ([]repackPlan, error) {
 			batch.result.Events += int64(row.last - row.first + 1)
 			if row.block {
 				batch.result.Blocks++
-				if eventcodec.IsGzip(row.payload) {
-					batch.result.RetainedLegacyBlocks++
-				}
 				batch.result.PackedBytes += int64(len(row.payload))
 			}
 		}

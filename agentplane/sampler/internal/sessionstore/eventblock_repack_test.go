@@ -62,20 +62,14 @@ func eventFrames(t *testing.T, store *Store, sessionID string, first, last uint6
 	return frames
 }
 
-func replaceRowsWithBlock(t *testing.T, store *Store, sessionID string, first, last uint64, legacy bool) {
+func replaceRowsWithBlock(t *testing.T, store *Store, sessionID string, first, last uint64) {
 	t.Helper()
 	frames := eventFrames(t, store, sessionID, first, last)
-	var payload []byte
-	var err error
-	if legacy {
-		payload, err = eventcodec.PackBlock(frames)
-	} else {
-		packer, packerErr := eventblock.NewPacker(eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: eventblock.MaxEntries, Level: 3})
-		if packerErr != nil {
-			t.Fatal(packerErr)
-		}
-		payload, err = packer.Encode(frames)
+	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: eventblock.MaxEntries, Level: 3})
+	if err != nil {
+		t.Fatal(err)
 	}
+	payload, err := packer.Encode(frames)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,38 +96,15 @@ func assertFramesEqual(t *testing.T, got, want [][]byte) {
 	}
 }
 
-func TestLegacyJournalWorkerRejectsOverlapWithLongAPBBlock(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	const first = 2*journalWindowSize + 1
-	const last = 3 * journalWindowSize
-	appendAPBTestJournalThrough(t, store, session.ID, last)
-	// Simulate retained storage with one cursor present in both tables.
-	duplicate := eventFrames(t, store, session.ID, first, first)[0]
-	replaceRowsWithBlock(t, store, session.ID, 1, first, false)
-	migrationExec(t, store.DB(), `INSERT INTO sampler_event(session_id,sequence,entry) VALUES ($1,$2,$3)`,
-		session.ID, first, duplicate)
-	err := store.compactPendingJournal(t.Context(), pendingJournalCompaction{id: session.ID, cursor: last, after: first - 1})
-	if err == nil || !strings.Contains(err.Error(), "existing journal block overlaps") {
-		t.Fatalf("packing a window starting inside an APB block returned %v", err)
-	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event WHERE session_id=$1`, session.ID); got != journalWindowSize {
-		t.Fatalf("rejected window left %d source rows, want %d", got, journalWindowSize)
-	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); got != 1 {
-		t.Fatalf("rejected window left %d blocks, want the original APB block", got)
-	}
-}
-
-func TestCompactJournalTranscodesLegacyAndCurrentBlocks(t *testing.T) {
+func TestCompactJournalRepacksCurrentBlocksAndRows(t *testing.T) {
 	store := newTestStore(t)
 	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 64, Level: 3}
 	session := openSessionForStore(t, store, "")
 	appendAPBTestJournalThrough(t, store, session.ID, 300)
 	// A one-event APB block ends exactly on the first cursor of the apply range.
-	replaceRowsWithBlock(t, store, session.ID, 1, 1, false)
-	replaceRowsWithBlock(t, store, session.ID, 2, 32, true)
-	replaceRowsWithBlock(t, store, session.ID, 33, 64, false)
+	replaceRowsWithBlock(t, store, session.ID, 1, 1)
+	replaceRowsWithBlock(t, store, session.ID, 2, 32)
+	replaceRowsWithBlock(t, store, session.ID, 33, 64)
 	migrationExec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence=150`, session.ID)
 	want := eventFrames(t, store, session.ID, 1, 300)
 
@@ -141,7 +112,7 @@ func TestCompactJournalTranscodesLegacyAndCurrentBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(before.Owners) != 1 || before.Owners[0].LegacyGzipBlocks != 1 || before.Owners[0].CurrentBlocks != 2 {
+	if len(before.Owners) != 1 || before.Owners[0].CurrentBlocks != 3 {
 		t.Fatalf("pre-repack inventory=%+v", before.Owners)
 	}
 	if before.Owners[0].CoverageGaps != 1 || before.Owners[0].MissingSequences != 1 {
@@ -168,11 +139,11 @@ func TestCompactJournalTranscodesLegacyAndCurrentBlocks(t *testing.T) {
 		t.Fatalf("post-repack inventory=%+v err=%v", after, err)
 	}
 	owner := after.Owners[0]
-	if owner.LegacyGzipBlocks != 0 || owner.CurrentBlocks == 0 || owner.UnsupportedBlocks != 0 || owner.InvalidBlocks != 0 {
-		t.Fatalf("legacy or unclassified blocks remain: %+v", owner)
+	if owner.CurrentBlocks == 0 || owner.UnsupportedBlocks != 0 || owner.InvalidBlocks != 0 {
+		t.Fatalf("unexpected block inventory: %+v", owner)
 	}
 	if err := JournalInventoryError(after); err != nil {
-		t.Fatalf("verified repack did not prove zero legacy blocks: %v", err)
+		t.Fatalf("repacked journal failed verification: %v", err)
 	}
 	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 300), want)
 	// A second pass scans every frame but must leave matching rows and blocks in place.
@@ -194,7 +165,7 @@ func TestCompactJournalTranscodesLegacyAndCurrentBlocks(t *testing.T) {
 func sameJournalCompactionWork(left, right JournalCompactionResult) bool {
 	return left.Events == right.Events && left.Blocks == right.Blocks &&
 		left.StoredBytes == right.StoredBytes && left.PackedBytes == right.PackedBytes &&
-		left.OutputBytes == right.OutputBytes && left.RetainedLegacyBlocks == right.RetainedLegacyBlocks &&
+		left.OutputBytes == right.OutputBytes &&
 		left.OpeningCursor == right.OpeningCursor && left.Batches == right.Batches && left.Completed == right.Completed
 }
 
@@ -429,20 +400,20 @@ func TestCompactJournalKeepsCurrentBlocksAtTheSameProfile(t *testing.T) {
 
 func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 	store := newTestStore(t)
-	legacy := openSessionForStore(t, store, "")
-	appendAPBTestJournalThrough(t, store, legacy.ID, 3)
-	replaceRowsWithBlock(t, store, legacy.ID, 1, 2, true)
-	legacyWire := eventFrames(t, store, legacy.ID, 3, 3)
+	fixture := openSessionForStore(t, store, "")
+	appendAPBTestJournalThrough(t, store, fixture.ID, 3)
+	replaceRowsWithBlock(t, store, fixture.ID, 1, 2)
+	rowFrames := eventFrames(t, store, fixture.ID, 3, 3)
 	var compressed bytes.Buffer
 	gzipWriter := gzip.NewWriter(&compressed)
-	if _, err := gzipWriter.Write(legacyWire[0]); err != nil {
+	if _, err := gzipWriter.Write(rowFrames[0]); err != nil {
 		t.Fatal(err)
 	}
 	if err := gzipWriter.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2`,
-		legacy.ID, 3, compressed.Bytes()); err != nil {
+		fixture.ID, 3, compressed.Bytes()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -454,7 +425,7 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendAPBTestJournalThrough(t, store, current.ID, 1)
-	replaceRowsWithBlock(t, store, current.ID, 1, 1, false)
+	replaceRowsWithBlock(t, store, current.ID, 1, 1)
 
 	bad, err := openStoreSession(t, store, &sessionconfig.Configuration{
 		SessionId: uuid.NewString(),
@@ -492,10 +463,10 @@ func TestInventoryValidatesOwnerCoverageAndEncodingClasses(t *testing.T) {
 		result.Owners[0].UnsupportedBlocks != 1 || result.Owners[0].InvalidRows != 1 {
 		t.Fatalf("other-owner inventory=%+v", result.Owners[0])
 	}
-	if result.Owners[1].Sessions != 1 || result.Owners[1].LegacyGzipBlocks != 1 || result.Owners[1].LegacyGzipRows != 1 {
-		t.Fatalf("legacy-owner inventory=%+v", result.Owners[1])
+	if result.Owners[1].Sessions != 1 || result.Owners[1].CurrentBlocks != 1 || result.Owners[1].OrdinaryRows != 1 {
+		t.Fatalf("fixture-owner inventory=%+v", result.Owners[1])
 	}
-	if err := JournalInventoryError(result); err == nil || !strings.Contains(err.Error(), "legacy_gzip_blocks=1") ||
+	if err := JournalInventoryError(result); err == nil ||
 		!strings.Contains(err.Error(), "unsupported_records=1") || !strings.Contains(err.Error(), "invalid_records=1") {
 		t.Fatalf("verification error=%v", err)
 	}
@@ -509,7 +480,7 @@ func TestRepackPreservesMisplacedSingletonForRecovery(t *testing.T) {
 			appendAPBTestJournalThrough(t, store, session.ID, 3)
 			want := eventFrames(t, store, session.ID, 1, 3)
 			if misplaced == "APB in event row" {
-				replaceRowsWithBlock(t, store, session.ID, 2, 2, false)
+				replaceRowsWithBlock(t, store, session.ID, 2, 2)
 				migrationExec(t, store.DB(), `WITH moved AS (
 					DELETE FROM sampler_event_block WHERE session_id=$1 AND first_sequence=2 RETURNING payload)
 					INSERT INTO sampler_event(session_id,sequence,entry) SELECT $1,2,payload FROM moved`, session.ID)
@@ -530,6 +501,36 @@ func TestRepackPreservesMisplacedSingletonForRecovery(t *testing.T) {
 			assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 3), want)
 		})
 	}
+}
+
+func TestLiveSealUnwrapsCompressedRows(t *testing.T) {
+	store := newTestStore(t)
+	session := openSessionForStore(t, store, "")
+	appendAPBTestJournalThrough(t, store, session.ID, 3)
+	want := eventFrames(t, store, session.ID, 1, 3)
+	var compressed bytes.Buffer
+	w := gzip.NewWriter(&compressed)
+	if _, err := w.Write(want[2]); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	migrationExec(t, store.DB(), `UPDATE sampler_event SET entry=$3 WHERE session_id=$1 AND sequence=$2`, session.ID, 3, compressed.Bytes())
+	store.eventBlockV2Writes = true
+	store.eventBlockProfile = eventblock.DefaultProfile(4)
+	if err := appendOneJournalEvent(t.Context(), store, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	var payload []byte
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT payload FROM sampler_event_block WHERE session_id=$1 AND first_sequence=1 AND last_sequence=4`, session.ID).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	frames, err := eventblock.Decode(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFramesEqual(t, frames[:3], want)
 }
 
 func TestInventoryDistinguishesInvalidBlockFromUnsupportedBlock(t *testing.T) {
@@ -578,8 +579,8 @@ func TestRepackBlockLimitPreservesCrossingSourceBetweenCommits(t *testing.T) {
 	const opening = 128
 	appendAPBTestJournalThrough(t, store, session.ID, opening)
 	want := eventFrames(t, store, session.ID, 1, opening)
-	// The first 16-entry output ends inside a 32-entry gzip source.
-	replaceRowsWithBlock(t, store, session.ID, 9, 40, true)
+	// The first 16-entry output ends inside a 32-entry APB source.
+	replaceRowsWithBlock(t, store, session.ID, 9, 40)
 	options := JournalCompactionOptions{MaxBlocksPerTxn: 1}
 	preview, err := store.CompactJournalWithOptions(t.Context(), session.ID, false, options)
 	if err != nil || preview.Blocks < 2 || preview.Batches != preview.Blocks {
@@ -645,7 +646,7 @@ func TestRepackSplitBlockPreservesPendingSamplingProjection(t *testing.T) {
 	store.eventBlockProfile = eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 16, Level: 3}
 	opening := cursor + 96
 	appendAPBTestJournalThrough(t, store, session.ID, opening)
-	replaceRowsWithBlock(t, store, session.ID, cursor+9, cursor+40, true)
+	replaceRowsWithBlock(t, store, session.ID, cursor+9, cursor+40)
 	state := journalRepackState{through: cursor, opening: opening}
 	page, err := store.prepareJournalRepack(t.Context(), session.ID, state)
 	if err != nil {
@@ -664,27 +665,6 @@ func TestRepackSplitBlockPreservesPendingSamplingProjection(t *testing.T) {
 	if got := dispatchSequence(); got != want {
 		t.Fatalf("dispatch sequence after physical rewrite=%d, want %d", got, want)
 	}
-}
-
-func TestRepackMigratesSmallerLegacySource(t *testing.T) {
-	store := newTestStore(t)
-	store.eventBlockProfile = eventblock.DefaultProfile(1)
-	session := openSessionForStore(t, store, "")
-	const through = 32
-	appendAPBTestJournalThrough(t, store, session.ID, through)
-	replaceRowsWithBlock(t, store, session.ID, 1, through, true)
-	want := eventFrames(t, store, session.ID, 1, through)
-	for _, apply := range []bool{false, true} {
-		result, err := store.CompactJournal(t.Context(), session.ID, apply)
-		if err != nil || !result.Completed || result.OutputBytes <= result.StoredBytes || result.RetainedLegacyBlocks != 0 {
-			t.Fatalf("apply=%v result=%+v err=%v", apply, result, err)
-		}
-	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block
-		WHERE session_id=$1 AND substring(payload FROM 1 FOR 2)=decode('1f8b','hex')`, session.ID); got != 0 {
-		t.Fatalf("legacy blocks after apply=%d", got)
-	}
-	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, through), want)
 }
 
 func TestRepackUsesConfiguredTransactionLocalLockWait(t *testing.T) {
@@ -747,31 +727,9 @@ func TestRepackedBlockInventoryColumns(t *testing.T) {
 	for _, frame := range frames {
 		size += len(frame)
 	}
-	replaceRowsWithBlock(t, store, session.ID, 1, through, false)
+	replaceRowsWithBlock(t, store, session.ID, 1, through)
 	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1 AND block_format='apb_v1' AND uncompressed_bytes=$2`, session.ID, size); got != 1 {
 		t.Fatal("APB block missing from format and size inventory")
-	}
-}
-
-func TestRepackResumesAtFirstLegacyBlock(t *testing.T) {
-	store := newTestStore(t)
-	store.eventBlockProfile = eventblock.DefaultProfile(64)
-	session := openSessionForStore(t, store, "")
-	appendAPBTestJournalThrough(t, store, session.ID, 96)
-	replaceRowsWithBlock(t, store, session.ID, 1, 32, false)
-	replaceRowsWithBlock(t, store, session.ID, 33, 64, true)
-	want := eventFrames(t, store, session.ID, 1, 96)
-	options := JournalCompactionOptions{FromFirstLegacyBlock: true}
-	for _, apply := range []bool{false, true} {
-		result, err := store.CompactJournalWithOptions(t.Context(), session.ID, apply, options)
-		if err != nil || !result.Completed || result.SkippedThrough != 32 || result.Events != 64 || result.RetainedLegacyBlocks != 0 {
-			t.Fatalf("apply=%v result=%+v error=%v", apply, result, err)
-		}
-	}
-	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 96), want)
-	result, err := store.CompactJournalWithOptions(t.Context(), session.ID, true, options)
-	if err != nil || !result.Completed || result.SkippedThrough != 96 || result.Batches != 0 {
-		t.Fatalf("repeat touched an already migrated journal: %+v %v", result, err)
 	}
 }
 
@@ -803,9 +761,7 @@ func TestMixedJournalBatchKeepsMatchingBlock(t *testing.T) {
 	session := openSessionForStore(t, store, "")
 	store.eventBlockProfile = eventblock.Profile{TargetBytes: eventblock.MaxBytes, TargetEntries: 32, Level: 3}
 	appendAPBTestJournalThrough(t, store, session.ID, 97)
-	replaceRowsWithBlock(t, store, session.ID, 1, 32, true)
-	replaceRowsWithBlock(t, store, session.ID, 33, 64, false)
-	replaceRowsWithBlock(t, store, session.ID, 65, 96, true)
+	replaceRowsWithBlock(t, store, session.ID, 33, 64)
 	want := eventFrames(t, store, session.ID, 1, 97)
 	var before, after string
 	const query = `SELECT xmin::text FROM sampler_event_block WHERE session_id=$1 AND first_sequence=33`
@@ -813,14 +769,14 @@ func TestMixedJournalBatchKeepsMatchingBlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, err := store.CompactJournal(t.Context(), session.ID, true)
-	if err != nil || !result.Completed || result.RetainedLegacyBlocks != 0 {
+	if err != nil || !result.Completed {
 		t.Fatalf("mixed repack: %+v, %v", result, err)
 	}
 	if err := store.DB().QueryRowContext(t.Context(), query, session.ID).Scan(&after); err != nil {
 		t.Fatal(err)
 	}
 	if before != after {
-		t.Fatal("rewrote unchanged block between two legacy blocks")
+		t.Fatal("rewrote unchanged block between standalone rows")
 	}
 	assertFramesEqual(t, eventFrames(t, store, session.ID, 1, 97), want)
 }

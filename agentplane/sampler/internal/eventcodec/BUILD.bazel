@@ -5,7 +5,6 @@ package(default_visibility = ["//agentplane/sampler:__subpackages__"])
 go_library(
     name = "eventcodec",
     srcs = [
-        "event_block.go",
         "event_storage.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec",

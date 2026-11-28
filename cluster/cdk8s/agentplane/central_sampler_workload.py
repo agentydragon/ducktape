@@ -90,7 +90,6 @@ class CentralSampler(Construct):
             gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
             max_live_sessions=props.max_live_sessions,
             context_source_writes=props.context_source_writes,
-            event_block_writes=props.event_block_writes,
             event_block_v2_writes=props.event_block_v2_writes,
             history_export_page_entries=props.history_export_page_entries,
             history_export_pages_per_turn=props.history_export_pages_per_turn,

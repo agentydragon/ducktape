@@ -187,18 +187,18 @@ container limits stop meeting the production resource contract.
 
 ## APB v1 journal repacking and verification
 
-The Sampler reader and exporter support standalone rows, legacy gzip blocks and APB v1 blocks.
-Two settings control writes.
+Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1
+block. For rows of at least 4 KiB, it tries gzip and keeps the result only if it saves space.
+The live APB writer unwraps those rows before compressing the framed protobuf bytes with zstd.
 
-- `event_block_writes` runs the background gzip worker. It prepares completed 32-cursor windows
-  outside the Session lock and resumes after a restart. Each block decodes to at most 2 MiB.
-  Incomplete windows, oversized frames and groups without compression savings stay in standalone rows.
-- `event_block_v2_writes` enables live APB v1 writes and defaults to false. Apply migration 23 and
-  deploy mixed-format readers to every replica before enabling it. To stop new APB writes, disable the setting and
-  roll the Sampler with a mixed-format reader. [Staging configuration](../../cluster/cdk8s/agentplane/staging.py) · [Writer rollout checks](../eventblock/rollout.md)
+With `event_block_v2_writes` enabled, each append checks the bounded journal tail in the same
+transaction. It seals a contiguous run when the byte or entry target is reached, or a gap or
+unpackable frame ends the run. It writes the block only if it is smaller than the source rows.
+An event larger than the byte target can still fit; the hard limit is 8 MiB including framing.
+A partial tail can remain in standalone rows when a Session goes idle.
 
-The `compact-journal` command transcodes retained standalone rows and legacy gzip blocks into the
-configured APB v1 profile. For each Session, it captures a fixed opening cursor and processes batches
+The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
+For each Session, it captures a fixed opening cursor and processes batches
 of at most 256 entries and 8 MiB. Its cursor exists only in process memory and advances after each
 batch commits. The repacker prepares frames and compresses them outside the Session lock. Under
 the lock, it matches the exact source rows and payloads before replacing them in one transaction.
@@ -234,17 +234,11 @@ Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries
 `codec` setting accepts zstd.
 
 A maintenance page seals its final partial block. Preview and apply compare the complete output
-(including ordinary rows) with the original stored payloads. If a page without legacy blocks would grow, the
-repacker keeps its original rows. Pages containing legacy gzip blocks migrate even when the
-replacement takes more bytes; replay verification is the correctness check.
+(including ordinary rows) with the original stored payloads. If the page would grow,
+the repacker keeps the original layout.
 Compare `output_bytes` with `stored_bytes`; `packed_bytes` counts block payloads only.
 The size comparison covers a completed page: an interrupted multi-transaction page can still have
 temporary standalone suffix rows until replay resumes.
-
-For a block format migration, add `--from-first-legacy-block` to start at the first block
-whose header is not APB v1. A retry skips the already converted prefix without locking it.
-`skipped_through` reports the skipped cursor; event and byte counts cover only the suffix.
-This does not verify the prefix: compare the full journal replay separately.
 
 Preview a canary, then apply the same scope:
 
@@ -259,16 +253,13 @@ control pacing. Each invocation processes its full opening watermark. For a manu
 run, set the image in the
 [`compact-journal` Job template](ops/compact-journal-job.yaml) or
 [`verify-journal` Job template](ops/verify-journal-job.yaml) to the deployed Sampler image.
-Run the repack Job manually for canaries and the full fleet pass. Run the verification Job after the
-repack and APB writer cutover, with the legacy background writer disabled so it cannot create new
-legacy blocks during the final pass. Verification inventories every retained owner and Session
-from one repeatable-read snapshot, reports row encodings and coverage gaps, and fails if any legacy
-gzip blocks, unsupported or invalid records, overlaps, or entries beyond a Session cursor remain.
+Verification inventories every owner and Session in one repeatable-read snapshot. It reports
+coverage gaps and rejects unsupported encodings, invalid records, overlaps and out-of-range entries.
 
-Keep both readers while either encoding exists. Removing legacy block support or cleaning up old
-block data is a later change, after APB cutover, a complete fleet repack, and a supported backup
-restore has been verified. Monitor database free space, replication lag and WAL archival during
-the repack.
+Before deploying this APB-only block reader, disable the old gzip block writer on every replica.
+Use the previous mixed-format image to repack and verify all retained journals, confirm zero legacy
+blocks, account for any gaps, and verify replay from a supported backup restore. Use that image for
+restores that still contain legacy blocks. See the [rollout checks](../eventblock/rollout.md).
 
 ## Agentplane opt in
 

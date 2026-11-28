@@ -90,30 +90,20 @@ func decodeJournalBlock(wire []byte, first, last uint64) ([][]byte, JournalClass
 	if last < first {
 		return nil, journalInvalid, fmt.Errorf("reversed block interval %d–%d", first, last)
 	}
-	var frames [][]byte
-	var err error
-	var class JournalClassification
-	switch {
-	case eventblock.IsBlock(wire):
-		class = journalCurrent
-		frames, err = decodeAPBJournalBlock(wire, first, last)
-		if errors.Is(err, eventblock.ErrUnsupportedVersion) {
-			return nil, journalUnsupported, fmt.Errorf("event block %d–%d: %w", first, last, err)
-		}
-	case eventcodec.IsGzip(wire):
-		class = journalLegacyGzip
-		frames, err = eventcodec.UnpackBlock(wire, int(last-first+1))
-	default:
-		return nil, journalUnsupported, fmt.Errorf("unknown event block encoding at cursors %d–%d", first, last)
+	if !eventblock.IsBlock(wire) {
+		return nil, journalUnsupported, fmt.Errorf("unsupported event block encoding at cursors %d–%d", first, last)
+	}
+	frames, err := decodeAPBJournalBlock(wire, first, last)
+	if errors.Is(err, eventblock.ErrUnsupportedVersion) {
+		return nil, journalUnsupported, fmt.Errorf("event block %d–%d: %w", first, last, err)
 	}
 	if err != nil {
 		return nil, journalInvalid, fmt.Errorf("decode event block %d–%d: %w", first, last, err)
 	}
-	return frames, class, nil
+	return frames, journalCurrent, nil
 }
 
-// Both replay and the legacy writer must find any stored block intersecting
-// [first, last], including APB blocks longer than a legacy writer window.
+// Replay must find any stored APB block intersecting [first, last].
 // The lower bound on first_sequence keeps the lookup on the primary key.
 const overlappingJournalBlocks = `session_id=$1 AND first_sequence BETWEEN $4 AND $3 AND last_sequence >= $2`
 
