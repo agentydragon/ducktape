@@ -233,6 +233,36 @@ for (const [i, source] of unarySources.entries()) {
   );
 }
 
+// Targeted completions must cross nested loops and switches, and finally must
+// run before the matching label consumes the completion.
+const labelSources = [
+  `let n = 0; outer: while (n < 5) { n++; switch (n) { case 2: switch (n) { case 2: break outer; } } } throw n;`,
+  `let n = 0, sum = 0; outer: while (n < 4) { n++; let i = 0; while (i < 2) { i++; if (i === 1) continue outer; sum += 100; } } throw n + sum;`,
+  `let n = 0; outer: while (true) { try { break outer; } finally { n = 7; } } throw n;`,
+  `let n = 0; outer: while (n < 3) { try { n++; continue outer; } finally { n++; } } throw n;`,
+  `let n = 0; first: second: while (n < 4) { n++; if (n === 2) break first; } throw n;`,
+  `let n = 0; first: second: while (n < 3) { n++; continue first; } throw n;`,
+  `let n = 0; outer: { inner: { n = 4; break outer; } n = 8; } throw n;`,
+  `let n = 0; outer: for (const x of [1, 2, 3]) { for (const y of [4, 5]) { n += x; continue outer; } } throw n;`,
+  `let trace = ""; function iter(tag) { return { [Symbol.iterator]() { let n = 0; return {
+    next() { return { done: n++ > 0, value: 1 }; }, return() { trace += tag; return {}; }
+  }; } }; } outer: for (const x of iter("o")) { for (const y of iter("i")) { continue outer; } } throw trace;`,
+  `let trace = ""; function iter(tag) { return { [Symbol.iterator]() { return {
+    next() { return { done: false, value: 1 }; }, return() { trace += tag; return {}; }
+  }; } }; } outer: for (const x of iter("o")) { for (const y of iter("i")) { break outer; } } throw trace;`,
+];
+const labels = run(
+  labelSources.map((source) => ({ ...dumpSource(source), symbolConstructor: true, iteratorSymbol: true })),
+  true
+);
+for (const [i, source] of labelSources.entries()) {
+  assert.deepEqual(
+    [labels[i].end, labels[i].detail],
+    await nodeOutcome(`data:text/javascript,${encodeURIComponent(source)}#label-${i}`),
+    source
+  );
+}
+
 // The standalone AST path also needs the realm's template registry. Two
 // evaluations of the same site share one object; different sites stay distinct.
 const taggedSource =
@@ -450,6 +480,43 @@ for (const unsupported of ["null?.x.y.z;", "(null?.x.y)();"]) {
   const [result] = run([dumpSource(unsupported)], true);
   assert.equal(result.end, "malformed", unsupported);
   assert.match(result.detail, /unsupported optional chain/, unsupported);
+}
+
+const optionalCallback = `
+  let trace = "";
+  function argument() { trace += "a"; return 3; }
+  function withLocal(n) { return n?.(argument()); }
+  function value(a) { trace += this === undefined ? "v" : "x"; return a; }
+  console.log(withLocal(undefined), trace);
+  console.log(withLocal(null), trace);
+  console.log(withLocal(value), trace);
+  let f = value;
+  console.log(f?.((f = null, argument())), trace, f);
+`;
+const [callbackResult] = run([dumpSource(optionalCallback)], true);
+const callbackNode = execFileSync(process.execPath, ["--input-type=module", "-e", optionalCallback], {
+  encoding: "utf8",
+});
+assert.equal(callbackResult.end, "normal", JSON.stringify(callbackResult));
+assert.deepEqual(callbackResult.out, callbackNode.split("\n").slice(0, -1));
+
+for (const [source, error, out] of [
+  ['const n = false; n?.(console.log("argument"));', "TypeError", ["argument"]],
+  ['n?.(console.log("argument")); let n;', "ReferenceError", []],
+]) {
+  const [result] = run([dumpSource(source)], true);
+  const node = spawnSync(process.execPath, ["--input-type=module", "-e", source], { encoding: "utf8" });
+  assert.equal(node.status, 1, source);
+  assert.match(node.stderr, new RegExp(error + ":"));
+  assert.deepEqual(node.stdout.split("\n").slice(0, -1), out);
+  assert.deepEqual([result.end, result.detail, result.out], ["throw", error, out]);
+}
+
+// Arbitrary callee expressions, ambient bindings and tails still refuse.
+for (const source of ["(() => 1)?.();", "console?.();", "const f = null; f?.().x;"]) {
+  const [refused] = run([dumpSource(source)], true);
+  assert.equal(refused.end, "malformed", source);
+  assert.match(refused.detail, /unsupported optional call/, source);
 }
 
 // Object rest excludes selected string keys and copies only enumerable own

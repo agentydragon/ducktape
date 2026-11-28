@@ -476,6 +476,43 @@ private partial def namesOfType (kind : String) (j : Json) : List String :=
   | .arr items => items.toList.flatMap (namesOfType kind)
   | _ => []
 
+-- Labels are lexical control targets, not bindings. Reset the target stack
+-- at every function boundary, including functions nested inside expressions.
+private partial def labelIsLoop (j : Json) : Bool :=
+  let kind := (field j "type").toOption.getD ""
+  if kind == "LabeledStatement" then
+    labelIsLoop ((j.getObjVal? "body").toOption.getD .null)
+  else ["WhileStatement", "DoWhileStatement", "ForStatement", "ForOfStatement"].contains kind
+
+private partial def validateLabelTargets (targets : List (Name × Bool)) (j : Json) : Except String Unit := do
+  match j with
+  | .obj fields =>
+    let kind := (field j "type").toOption.getD ""
+    if kind == "LabeledStatement" then
+      let name ← j.getObjVal? "label" >>= identifier
+      if targets.any (fun target => target.1 == name) then throw "duplicate active label"
+      let body ← j.getObjVal? "body"
+      validateLabelTargets ((name, labelIsLoop body) :: targets) body
+    else if kind == "BreakStatement" || kind == "ContinueStatement" then
+      let target ← j.getObjVal? "label"
+      if target != .null then
+        let name ← identifier target
+        let some isLoop := targets.lookup name | throw "unbound control label"
+        if kind == "ContinueStatement" && !isLoop then throw "continue target is not a supported loop"
+    else
+      let nested := ["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"].contains kind
+      for (_, child) in fields.toList do
+        validateLabelTargets (if nested then [] else targets) child
+  | .arr items =>
+    for child in items do validateLabelTargets targets child
+  | _ => pure ()
+
+private partial def attachLabelContinue (label : Name) : Stmt → Except String Stmt
+  | .loop init test update body post => pure (.loop init test update (.labelContinue label body) post)
+  | .forOf kind pattern source body => pure (.forOf kind pattern source (.labelContinue label body))
+  | .labelScope inner body => .labelScope inner <$> attachLabelContinue label body
+  | _ => throw "labeled loop lowering requires a supported loop"
+
 /-- Conservatively exclude suspension syntax, including in nested functions.
 No call that reaches this body can require suspending its evaluation. -/
 private partial def hasAsyncSuspension (j : Json) : Bool :=
@@ -538,6 +575,7 @@ private partial def linkedMember (lower : Json → Except String Expr) (j : Json
 private structure LinkedExprScope where
   inFunction : Bool
   allowClassLocals : Bool
+  deferFieldGlobals : Bool := false
 
 private def linkedTarget (profile : HostProfile) (imports : List Name) (scope : LinkedExprScope)
     (lower : Json → Except String Expr) (j : Json) : Except String Target := do
@@ -896,7 +934,12 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
       return .str (← stringLiteral j)
     literal key
   | "Identifier" =>
-    reference imports (scope.inFunction || scope.allowClassLocals) j profile
+    match reference imports (scope.inFunction || scope.allowClassLocals) j profile with
+    | .ok e => return e
+    | .error why =>
+      if scope.deferFieldGlobals && (← field j "k") == "G" then
+        return .prim (.opaqueAmbientRef (← identifier j)) []
+      throw why
   | "ThisExpression" =>
     return .this
   | "CoreJSDerivedReceiver" =>
@@ -938,6 +981,17 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
       let member ← body.getObjVal? "callee"
       let reason :=
         if optionalCallee then "unsupported optional call" else "unsupported optional chain"
+      if optionalCallee && property.isNone && (← field member "type") == "Identifier" then
+        unless ["T", "L", "V"].contains (← field member "k") do
+          throw reason
+        let callee ← lower member
+        let args ← (← body.getObjValAs? (List Json) "arguments").mapM (linkedArgument lower)
+        -- The identifier denotes a lexical cell. Reading it for the nullish
+        -- test and again for the call executes no code; the call saves its
+        -- callee before it evaluates any arguments.
+        return .cond
+          (.logical .or (.binary .strictEq callee .null) (.binary .strictEq callee .undef))
+          .undef (.call callee args)
       unless (← field member "type") == "MemberExpression" do
         throw reason
       let optionalReceiver ← member.getObjValAs? Bool "optional"
@@ -1024,10 +1078,26 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
         pure false
       | op =>
         throw s!"unsupported linked update operator {op}"
-    let target ←
-      j.getObjVal? "argument" >>=
-          linkedTarget profile imports scope (linkedExprScoped profile imports scope "")
-    return .update target inc (← j.getObjValAs? Bool "prefix")
+    let argument ← j.getObjVal? "argument"
+    let pre ← j.getObjValAs? Bool "prefix"
+    let lower := linkedExprScoped profile imports scope ""
+    if let some name := privateMember? argument then
+      -- GetValue performs the brand check before numeric conversion. Reuse
+      -- ordinary update to obtain both the stored number and the expression
+      -- result, then write through the original branded receiver.
+      let receiver := ":private-receiver"
+      let value := ":private-update"
+      let result := ":private-update-result"
+      let access := [Expr.var (privateTable name), .var receiver]
+      let steps := [
+        Stmt.decl .let_ value (.prim (.privateSlot .get) access),
+        .decl .const result (.update (.var value) inc pre),
+        .expr (.prim (.privateSlot .set) (access ++ [.var value])),
+        .ret (.var result)]
+      return .call (.func (.mk "" .arrow false [receiver] steps))
+        [← lower (← argument.getObjVal? "object")]
+    let target ← linkedTarget profile imports scope lower argument
+    return .update target inc pre
   | "ObjectExpression" =>
     linkedObject (linkedExprScoped profile imports scope)
         (fun name => linkedFunction profile imports .method name false) j
@@ -1269,7 +1339,7 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
     throw s!"unsupported linked expression {kind}"
 private partial def linkedExpr (profile : HostProfile) (imports : List Name) (inFunction : Bool)
     (nameHint : Name) (j : Json) : Except String Expr :=
-  linkedExprScoped profile imports ⟨inFunction, false⟩ nameHint j
+  linkedExprScoped profile imports ⟨inFunction, false, false⟩ nameHint j
 private partial def linkedFunction (profile : HostProfile) (imports : List Name) (kind : FuncKind)
     (name : Name) (self : Bool) (j : Json) : Except String Func := do
   match ← linkedFunctionParts profile imports kind name self j with
@@ -1282,6 +1352,7 @@ private partial def linkedFunction (profile : HostProfile) (imports : List Name)
 private partial def linkedFunctionParts (profile : HostProfile) (imports : List Name)
     (kind : FuncKind) (name : Name) (self : Bool) (j : Json) : Except String LinkedFunctionParts :=
   do
+  validateLabelTargets [] j
   let async ← j.getObjValAs? Bool "async"
   let parameters ← j.getObjValAs? (Array Json) "params"
   let tags ← parameters.mapM fun param => field param "type"
@@ -1604,7 +1675,7 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
     return (initializers ++ before, args, .withDefaults name .classCtor false slots arity body)
   /-- Class elements with default or explicit derived constructors. -/
   private partial def linkedClassScoped (profile : HostProfile) (imports : List Name)
-      (scope : LinkedExprScope) (hint : Name) (j : Json) : Except String Expr := do
+      (scope : LinkedExprScope) (hint : Name) (j : Json) (deferInstanceGlobals := false) : Except String Expr := do
     let id ← j.getObjVal? "id"
     let name ←
       if id == .null then
@@ -1698,7 +1769,8 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
           if value == .null then
             pure .undef
           else
-            linkedExprScoped profile imports classScope key value
+            linkedExprScoped profile imports
+              { classScope with deferFieldGlobals := deferInstanceGlobals && !static } key value
         members := members.push (.field static keyExpr init)
       else
         match ← field member "kind" with
@@ -1894,16 +1966,22 @@ private partial def linkedStatement (profile : HostProfile) (imports : List Name
   let nested := scope != .module
   if
       nested ||
-        ["BlockStatement", "IfStatement", "TryStatement", "ForStatement", "ForOfStatement",
+        ["BlockStatement", "LabeledStatement", "IfStatement", "TryStatement", "ForStatement", "ForOfStatement",
               "ForInStatement", "WhileStatement", "DoWhileStatement", "SwitchStatement"].contains
           kind then
     let blockScope := if nested then scope else LinkedScope.moduleBlock
     match kind with
     | "BlockStatement" =>
       return ← linkedBlock profile imports blockScope j
+    | "LabeledStatement" =>
+      let label ← j.getObjVal? "label" >>= identifier
+      let body ← j.getObjVal? "body"
+      let lowered ← linkedStatement profile imports blockScope body
+      let lowered ← if labelIsLoop body then attachLabelContinue label lowered else pure lowered
+      return .labelScope label lowered
     | "ClassDeclaration" =>
       let name ← j.getObjVal? "id" >>= localBinding
-      let classScope : LinkedExprScope := ⟨scope == .function, false⟩
+      let classScope : LinkedExprScope := ⟨scope == .function, false, false⟩
       return .decl .let_ name (← linkedClassScoped profile imports classScope name j)
     | "EmptyStatement" =>
       return .block []
@@ -2003,7 +2081,7 @@ private partial def linkedStatement (profile : HostProfile) (imports : List Name
       let source ← lower "" (← j.getObjVal? "right")
       let body ← linkedStatement profile imports blockScope (← j.getObjVal? "body")
       if (← field left "type") != "VariableDeclaration" then
-        let target ← linkedTarget profile imports ⟨true, false⟩ (lower "") left
+        let target ← linkedTarget profile imports ⟨true, false, false⟩ (lower "") left
         let slot := ":for-of"
         return .forOf .const (.name slot) source (.block [.expr (.assign target (.var slot)), body])
       let #[d] ←
@@ -2015,9 +2093,11 @@ private partial def linkedStatement (profile : HostProfile) (imports : List Name
       let pattern ← linkedBindingPattern lower (scope.varBinder kind) (← d.getObjVal? "id")
       return .forOf (← parseDeclKind kind) pattern source body
     | "BreakStatement" | "ContinueStatement" =>
-      unless (← j.getObjVal? "label") == .null do
-        throw "unsupported labeled loop control"
-      return if (← field j "type") == "BreakStatement" then .brk else .cont
+      let target ← j.getObjVal? "label"
+      if target == .null then
+        return if kind == "BreakStatement" then .brk else .cont
+      let label ← identifier target
+      return if kind == "BreakStatement" then .breakTo label else .continueTo label
     | "TryStatement" =>
       let body ← linkedBlock profile imports blockScope (← j.getObjVal? "block")
       let handler ← j.getObjVal? "handler"
@@ -2148,18 +2228,37 @@ def primitiveMethodAwaitParts (name : Name) (j : Json) :
 Function declarations initialize their cells at link time. -/
 def linkedDeclaration (imports : List Name) (j : Json) (profile : HostProfile := .empty) :
     Except String (List Name × Stmt) := do
+  validateLabelTargets [] j
   match ← field j "type" with
   | "FunctionDeclaration" =>
     let name ← j.getObjVal? "id" >>= moduleBinding
     return ([name], .funDecl (← linkedFunction profile imports .normal name false j))
   | "ClassDeclaration" =>
     let name ← j.getObjVal? "id" >>= moduleBinding
-    return ([name], .decl .let_ name (← linkedClassScoped profile imports ⟨false, false⟩ name j))
+    return ([name], .decl .let_ name (← linkedClassScoped profile imports ⟨false, false, false⟩ name j))
   | "VariableDeclaration" =>
     let #[d] ← j.getObjVal? "declarations" >>= Json.getArr? | throw "expected a single declarator"
     linkedDeclarator (linkedExpr profile imports false) moduleBinding (← field j "kind") d
   | _ =>
     throw "expected a module declaration"
+
+/-- Construction-only lowering of a named base class. Keys are names, and
+every member is an instance member. Ambient references in field bodies retain
+their ordinary lookup position, but refuse if evaluation reaches them. This
+entry is separate from the strict linked decoder. -/
+def linkedDeferredInstanceClass (imports : List Name) (j : Json) : Except String Stmt := do
+  unless (← field j "type") == "ClassDeclaration" do throw "expected a class declaration"
+  unless (← j.getObjVal? "superClass") == .null do throw "class heritage is eager"
+  let name ← j.getObjVal? "id" >>= moduleBinding
+  let body ← j.getObjVal? "body"
+  for member in ← body.getObjValAs? (Array Json) "body" do
+    unless ["MethodDefinition", "PropertyDefinition"].contains (← field member "type") do
+      throw "class block is eager"
+    if ← member.getObjValAs? Bool "static" then throw "static class member is outside the deferred fragment"
+    if ← member.getObjValAs? Bool "computed" then throw "computed class key is eager"
+    unless (← field (← member.getObjVal? "key") "type") == "Identifier" do
+      throw "expected a public identifier class key"
+  return .decl .let_ name (← linkedClassScoped .empty imports ⟨false, false, false⟩ name j true)
 
 /-- `export default …`: the binding the module exports as `default`, and its declaration. A named
 function or class keeps its binding. Otherwise the binding is `default`, a reserved word that no
@@ -2175,12 +2274,13 @@ def linkedDefaultExport (imports : List Name) (d : Json) (profile : HostProfile 
     if kind == "FunctionDeclaration" then
       return ("default", .funDecl (← linkedFunction profile imports .normal "default" false d))
     return ("default",
-        .decl .let_ "default" (← linkedClassScoped profile imports ⟨false, false⟩ "default" d))
+        .decl .let_ "default" (← linkedClassScoped profile imports ⟨false, false, false⟩ "default" d))
   return ("default", .decl .const "default" (← linkedExpr profile imports false "default" d))
 
 /-- A top-level executable statement of the linked fragment. -/
 def linkedUnit (imports : List Name) (j : Json) (profile : HostProfile := .empty) :
     Except String Stmt := do
+  validateLabelTargets [] j
   if
       ["FunctionDeclaration", "ClassDeclaration", "VariableDeclaration"].contains
         (← field j "type") then

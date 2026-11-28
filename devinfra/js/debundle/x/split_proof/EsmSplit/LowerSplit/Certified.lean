@@ -18,6 +18,7 @@ import EsmSplit.CoreJS.LinkedPrimitiveAwaitProof
 import EsmSplit.CoreJS.LiteralReorderConstruct
 import EsmSplit.CoreJS.OrderedConstSyntax
 import EsmSplit.CoreJS.ResolvedPlacement
+import EsmSplit.CoreJS.RetainedClassConstruction
 import EsmSplit.CoreJS.RetainedTailConstruction
 import EsmSplit.CoreJS.StaticProviderConstruction
 import EsmSplit.CoreJS.TerminalExportPlacement
@@ -427,19 +428,26 @@ private def tryExportedFunction (spec : Spec) (src : BundleInput)
           | .funDecl _ => true
           | _ => false) do
     return none
-  let scope := "indexed-exported-function"
   let bundle := sourceBundle decoded.nodes
-  let built ←
+  let (built, scope, level) ←
     match CoreJS.IndexedExportedFunction.construct decoded bundle spec with
     | .ok built =>
-      pure built
+      pure (built, "indexed-exported-function", Guarantee.allOutcomes)
     | .error reason =>
       if CoreJS.IndexedHoistedSwap.recognises decoded bundle spec then
         return some (← runHoistedSwap spec src decoded bundle out work options timings)
-      return some
-          (←
-            emitRefusal options.request.label { reason, reasonCode := some "no_constructed_rule" }
-                scope)
+      else if options.request == .normalCompletion then
+        match CoreJS.IndexedExportedFunction.constructClassPrefix decoded bundle spec with
+        | .ok built =>
+          pure (built, "indexed-class-prefix", Guarantee.normalCompletion)
+        | .error _ =>
+          return some
+            (← emitRefusal options.request.label { reason, reasonCode := some "no_constructed_rule" }
+                "indexed-exported-function")
+      else
+        return some
+          (← emitRefusal options.request.label { reason, reasonCode := some "no_constructed_rule" }
+              "indexed-exported-function")
   try
     let programs ←
       IO.ofExcept
@@ -460,7 +468,7 @@ private def tryExportedFunction (spec : Spec) (src : BundleInput)
     | .ok _ =>
       return some
           (←
-            emitVerdict options.request.label (.ok .allOutcomes) scope
+            emitVerdict options.request.label (.ok level) scope
                 [("strategy", toJson "compiled-constructor")])
     | .error refusal =>
       return some (← emitRefusal options.request.label refusal scope)
@@ -720,7 +728,7 @@ private def tryRetainedTail (spec : Spec) (src : BundleInput) (out work : System
   let level := built.certificate.1
   if options.request == .allOutcomes && level != .allOutcomes then
     return none
-  let scope := "retained-tail"
+  let scope := if built.pivots.isEmpty then "retained-public-function" else "retained-tail"
   try
     let programs ←
       IO.ofExcept (ESTreeEmit.programs nodes (sourceBundle nodes) built.plan src.source)
@@ -736,6 +744,29 @@ private def tryRetainedTail (spec : Spec) (src : BundleInput) (out work : System
                 [("strategy", toJson "compiled-constructor")])
     | .error refusal =>
       return some (← emitRefusal options.request.label refusal scope)
+  catch e =>
+    return some (← emitVerdict options.request.label (.error e.toString) scope)
+
+/-- Keep exact class definitions and their original initialization order. -/
+private def tryRetainedClasses (spec : Spec) (src : BundleInput) (out work : System.FilePath)
+    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
+  let .ok nodes := ESTreeUnits.checkedNodes src.program src.source | return none
+  let .ok built := CoreJS.RetainedClassConstruction.construct nodes spec | return none
+  let scope := "retained-classes"
+  try
+    let programs ←
+      IO.ofExcept (ESTreeEmit.programs nodes (sourceBundle nodes) built.plan src.source spec.entry)
+    let checked ←
+      stageGenerated programs src out work options timings fun files => do
+        let _ ← (built.checkOutput src.program files).mapError
+          fun reason => ({ reason } : CertificationRefusal)
+        return ()
+    match checked with
+    | .ok _ =>
+      return some (← emitVerdict options.request.label (.ok .allOutcomes) scope
+        [("strategy", toJson "compiled-constructor"),
+          importReceipt options built.before built.after []])
+    | .error refusal => return some (← emitRefusal options.request.label refusal scope)
   catch e =>
     return some (← emitVerdict options.request.label (.error e.toString) scope)
 
@@ -774,6 +805,8 @@ private def runSingleton (chunk : DeploymentChunk) (out work : System.FilePath)
             if let some verdict← tryOrderedHelper spec src decoded out work options timings then
               return verdict
     if javascriptSource chunk.source then
+      if let some verdict ← tryRetainedClasses spec src out work options timings then
+        return verdict
       if let some verdict← tryRetainedTail spec src out work options timings then
         return verdict
   noConstructor options.request.label
@@ -783,12 +816,13 @@ private def runSingleton (chunk : DeploymentChunk) (out work : System.FilePath)
 The .js family requires the explicit Node ESM root opt-in. -/
 private def finiteStaticInput (manifest : DeploymentManifest) :
     Option (Spec × List DeploymentChunk) := do
-  guard (manifest.ownedNodePackage.isNone && manifest.chunks.length >= 3)
+  guard (manifest.ownedNodePackage.isNone &&
+    (manifest.chunks.length >= 3 || (manifest.nodeEsmRoot.isSome && manifest.chunks.length == 2)))
   let entry ← manifest.chunks.find? (·.path == manifest.entry)
   let .authored spec := entry.placement | none
   let fixed := manifest.chunks.filter (·.path != manifest.entry)
   let ext := if manifest.nodeEsmRoot.isSome then "js" else "mjs"
-  guard (manifest.nodeEsmRoot.isNone || fixed.length == 2)
+  guard (manifest.nodeEsmRoot.isNone || fixed.length == 1 || fixed.length == 2)
   guard
       (manifest.chunks.all
           (fun chunk => chunk.path.endsWith ("." ++ ext) && chunk.source.extension == some ext) &&
@@ -802,7 +836,8 @@ private def finiteStaticInput (manifest : DeploymentManifest) :
 private def runFiniteStaticGraph (manifest : DeploymentManifest) (spec : Spec)
     (fixed : List DeploymentChunk) (out work : System.FilePath) (options : CertifiedOptions)
     (timings : Bool) : IO UInt32 := do
-  let scope := "finite-static-graph"
+  let cyclic := manifest.nodeEsmRoot.isSome && fixed.length == 1
+  let scope := if cyclic then "node-hoist-cycle" else "finite-static-graph"
   let refuse := fun reason => noConstructor options.request.label s!"finite static graph: {reason}"
   try
     let root ← deploymentRoot manifest
@@ -838,7 +873,8 @@ private def runFiniteStaticGraph (manifest : DeploymentManifest) (spec : Spec)
             return (name, ← files.getObjVal? name))
     let decoded ← IO.ofExcept (providers.mapM fun (name, ast) => decode ast name)
     let family :=
-      if manifest.nodeEsmRoot.isSome then CoreJS.FiniteStaticGraph.Family.nodePrototype
+      if cyclic then CoreJS.FiniteStaticGraph.Family.nodeHoistCycle
+      else if manifest.nodeEsmRoot.isSome then CoreJS.FiniteStaticGraph.Family.nodePrototype
       else .primitive
     let built ←
       match CoreJS.FiniteStaticGraph.construct entry decoded spec family with
@@ -875,6 +911,12 @@ private def runFiniteStaticGraph (manifest : DeploymentManifest) (spec : Spec)
               CoreJS.ConstructedOutput.decodeConstructedOutput files built.program =
                 .ok observed) =>
           built.readbackGuarantees (Except.ok.inj (decoded.symm.trans same))
+        let _otherProofs :=
+          fun observed
+            (decoded :
+              CoreJS.ConstructedOutput.decodeConstructedOutput files built.program =
+                .ok observed) root =>
+            built.rootReadback (Except.ok.inj (decoded.symm.trans same)) root
         return ()
     let result ←
       certifyOutputWithFixed [part] (fixedBytes ++ format) out work options.checkOnly timings verify
@@ -883,6 +925,7 @@ private def runFiniteStaticGraph (manifest : DeploymentManifest) (spec : Spec)
     | .ok _ =>
       emitVerdict options.request.label (.ok .allOutcomes) scope
           [("strategy", toJson "compiled-constructor"),
+            ("checked_roots", toJson (built.before.entry :: built.otherRoots.map Subtype.val)),
             importReceipt options built.before built.program (fixedNames ++ format.map Prod.fst)
               (nodeEsmRoot := manifest.nodeEsmRoot.isSome)]
     | .error why =>
@@ -919,7 +962,7 @@ def certified (args : List String) : IO UInt32 := do
     IO.FS.withTempDir fun work =>
         if let [chunk] := manifest.chunks then do
           if manifest.nodeEsmRoot.isSome then
-            return ← noConstructor label "node_esm_root requires the declared three-file graph"
+            return ← noConstructor label "node_esm_root requires a declared two- or three-file graph"
           match manifest.ownedNodePackage with
           | some pkg =>
             runOwnedNodePackage pkg chunk out work { request, checkOnly } timings

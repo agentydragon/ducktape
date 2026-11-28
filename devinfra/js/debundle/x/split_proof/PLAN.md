@@ -6,6 +6,20 @@ The goal is to turn the production bundle in `gaffer-private` into runnable, rea
 
 The near-term milestone is a reusable split theorem for a useful class of non-inspecting CoreJS programs, exercised by the ordinary CLI on authored placements. The [build order](CONSTRUCTION_ROADMAP.md#first-milestone-useful-corejs-without-inspection) puts basic bindings, initialization, live exports and justified reordering first. Legacy JavaScript acceptance is not the coverage target for this constructor.
 
+## Admission pivot: compose the evidence for a split
+
+A refused workload gives us a regression test. It does not justify a new production branch for that workload's filenames, statement numbers, or builtin names. Grow the compiled checker by teaching it to establish a missing fact that other placements can use. Keep fixture-specific recognizers as experiments; retire an existing special case when the shared rule covers it and still rejects its counterexamples.
+
+Start with a split that preserves execution order. Check where each unit goes, how its names resolve, which live cells the public exports and closures refer to, and whether both graphs reach the same operations in the same order. An unchanged call such as `obj[key](arg)` can then use one theorem for any runtime key: both sides look up the same method, evaluate the same arguments and pass the same receiver in corresponding states. The operation may call back, write, or throw. Moving it across another operation needs a separate proof that the exchange preserves the promised observations; otherwise refuse that placement.
+
+Lean checks soundness for **every input the procedure accepts** when the splitter is built. At split time the compiled procedure checks facts about this input and the emitted files. It need not know the future key or run a client to decide acceptance. Matching test traces or two evaluator refusals cannot establish that theorem.
+
+Judge a proposed rule by what composes. For example, use the same rule on the shipped Lodash `join` function and on a function whose caller chooses the method key. Change a private helper filename, add an independent declaration, then combine those variations. Check the ordinary CLI and disk reread. Redirect a capture to a different cell with the same initial value, or move a getter past an argument with a side effect: the checker must refuse the changed behavior. Keep the requested guarantee explicit.
+
+**Decision: separate the author's intent from the recipe for realizing it.** The intent fixes ownership, public exports, the requested guarantee and any order the author pins. A recipe proposes choices the intent leaves open, such as an import order, or identifies a proved rule for a particular change in order. It is input to the verifier but optional for the author. Start with handwritten recipes in tests and keep today's public spec format. Choose a serialized format only once the examples show which choices are worth recording.
+
+This lets us change how we find a split without changing why an accepted split is sound. A human, a simple default or a search tool can supply the same recipe. A Rust proposal has exactly the same standing: its dependency analysis, schedule and verdict carry no presumption of correctness. The checker derives binding identities, import edges and execution order from the programs. A recipe cannot waive a failed check or introduce a host assumption. Follow the [recipe migration](CONSTRUCTION_ROADMAP.md#recipe-migration) before adding more production routes.
+
 ## Acceptance contract
 
 Build the splitter with a proof about its **constructor**: for every original program and authored spec that meet a supported rule's preconditions, applying the rule produces the requested placement and preserves the requested observations. Check the proof when building the splitter. A split run checks the preconditions on its particular input and applies the rule. Checking two finished programs for equivalence can validate that one split; it does not discharge this construction obligation.
@@ -180,7 +194,7 @@ Excalidraw remains the [public intermediate milestone](#excalidraw-public-interm
 
 ## Picking this up
 
-Start with the [next constructor milestones](CONSTRUCTION_ROADMAP.md#next-constructor-milestones) and [tracker #20280](https://github.com/agentydragon/ducktape/issues/20280). Record the exact source, unchanged placement, first refusal and observed output for each new family in the acceptance ladder above.
+Start with the [recipe migration and its first deletion](CONSTRUCTION_ROADMAP.md#recipe-migration). [Tracker #20280](https://github.com/agentydragon/ducktape/issues/20280) lists the broader milestones. Record the exact source, unchanged placement, first refusal and observed output for each new family in the acceptance ladder above.
 
 - **Build and test.** Use the [Bazel commands](README.md); CI runs `bbr test //devinfra/js/debundle/x/split_proof/...`. By hand, from the split_proof directory: `nix shell nixpkgs#lean4 nixpkgs#gcc --command lake build EsmSplit render Experiments lower lowersplit evalorder translate corejs` (about 2 minutes clean). The golden cases: `node ../effects/run.mjs` in `translation` (90 s). The model: `node differential.mjs --count 40 --seed 1` in `model` (20 s). Each JavaScript tool package’s `package.json.in` is copied to `package.json` before `npm ci`; never commit a `package.json`.
 - **Generated coverage for supported features.** When adding a language feature or a proved move rule, teach a program generator to compose it with varied operands or surrounding statements. Include a CI seed sample that executes it through the relevant checker or interpreter and asserts the observed behavior. For a move rule, require a reordered plan that uses the rule and a dependency-bearing refusal. Track remaining gaps in the [CoreJS differential inventory](model/README.md) and the [translation coverage audit](translation/COVERAGE.md).
@@ -192,10 +206,10 @@ Start with the [next constructor milestones](CONSTRUCTION_ROADMAP.md#next-constr
 
 ## Target
 
-The target is one total Lean function over CoreJS. Its soundness theorem has this shape (schematic):
+The target is one total checker over CoreJS. Lean checks its soundness theorem when building the splitter. The theorem covers every recipe, including one supplied by a faulty planner (schematic):
 
 ```lean
-split request X S = .ok (Y, A) →
+∀ request X S recipe Y A, checkAndSplit request X S recipe = .ok (Y, A) →
   Permitted request A ∧                   -- only premises from the requested host contract
   Places S X Y ∧                          -- each source unit appears once, in the module S names
   SameExports X Y ∧                       -- same entry names, bound to the same live cells
@@ -204,14 +218,7 @@ split request X S = .ok (Y, A) →
 
 `X` is the lowering of the original module graph. The lowering of the printed output must match the constructed `Y`. [`NormalEquivalent`](EsmSplit/CoreJS/LinkedBehavior.lean) compares successful final states in both directions; the all-outcomes guarantee also compares abrupt endings. [`SameExports`](EsmSplit/CoreJS/LinkedBehavior.lean) states the linking guarantee. The [assembled deployment proof](EsmSplit/CoreJS/JointStatic.lean) also carries [`Places`](EsmSplit/CoreJS/DeploymentPlacement.lean) over the resolved assignment of executable units. The unified interface still needs to derive that assignment from `S`.
 
-The planner may use unproved heuristics to propose operations. Write `Contract` for the conjunction above. The construction obligation is (schematically):
-
-```lean
-∀ request X S ops A, admit request X S = .ok (ops, A) →
-  Contract request X S (applyOps X ops) A
-```
-
-The compiled splitter checks the proposed operations' preconditions and applies them. Prove once, when **building the splitter**, that the accepted operations compose to give this result. For example, the proof for an order-preserving rule must derive preservation of the linked execution order from the rule and its preconditions. Assuming that a comparison of the two finished schedules succeeds would only prove the comparison sound.
+At split time the compiled checker constructs the proposed graph and checks the preconditions of each operation. For example, it derives the linked schedule from the actual module requests; an order written in the recipe is no evidence that importing the entry will execute that order. No Lean elaboration or proof search runs in the verifier. A planner that finds no recipe and a verifier that rejects a particular recipe should report different results. Neither proves that the intent is impossible.
 
 There is a separate check at the printer boundary. The proof above relates `X` to the constructed `Y`. The production CLI stages the printed files, reparses them, and checks that their lowering matches **that same `Y`** before publication. This detects, for example, a printer that emits the wrong export name. It does not establish semantic equivalence between `X` and an arbitrary reparsed program. With the current unverified printer this check belongs at split time; no Lean compiler or new equivalence proof is needed there. See [Trusted and tested](#trusted-and-tested) for the assumptions behind the JavaScript claim.
 
@@ -219,7 +226,7 @@ For example, if the spec says to move function `F` to module `M`, check that its
 
 The request chooses the required guarantee, the observation contract and the permitted host profile. Success reports the premises used from that profile. These premises describe the host independently of the proposed move; the splitter cannot assume that the move is safe or invent a premise to make it so. Under exact observations, changed function source is harmless only if the proof shows the difference is unobservable, including through other code that receives the function. An unmodeled read is not evidence of unobservability. Under the separately requested shared-stack-string contract, evaluate each supported intrinsic Error stack read with the same arbitrary string on both sides. Its use in a branch, write or host call remains observable.
 
-Moves are compared only on runs that end normally. Without that restriction the statement is false: in `const o = { a: undefined }; console.log("printed"); const w = o.a.b;` the throwing read can move ahead of the log ([`experiments/README.md`](experiments/README.md) § 14). The comparison holds in both directions, so one program ends normally exactly when the other does. A program that prints and then runs forever is not compared, because the model keeps no output from an unfinished run.
+The requested guarantee matters when checking a reorder. In `const o = { a: undefined }; console.log("printed"); const w = o.a.b;`, moving the throwing read ahead of the log suppresses a write ([`experiments/README.md`](experiments/README.md) § 14). An all-outcomes recipe must refuse that exchange. The weaker normal-completion comparison checks successful runs in both directions; by itself it does not protect effects before a throw.
 
 ### Trusted and tested
 
@@ -259,7 +266,7 @@ The code reaches the [target](#target) through the steps below. Until they land,
 
 The first end-to-end milestone is one requested function placement that the prebuilt splitter can prove, emit and check from disk without a Lean compiler at runtime. Track these deliverables here:
 
-1. Expose a pure constructor from CoreJS and a resolved spec. Start with the order-kept rule in [Split.lean](EsmSplit/CoreJS/Split.lean). Return the output graph together with evidence for its requested placement, live exports, premises and guarantee. The proof must cover the constructed graph itself.
+1. Expose the [recipe checker](#target) for CoreJS and a resolved spec. Start with the order-kept rule in [Split.lean](EsmSplit/CoreJS/Split.lean). Return the output graph together with evidence for its requested placement, live exports, premises and guarantee. The proof must cover the constructed graph itself.
 2. Connect that result to the ordinary CLI. Test a valid move, an unsupported move that leaves the output untouched, and a re-read file whose import was changed to the wrong cell. Keep the premise list and guarantee identical at emission and on disk.
 3. Package the constructor and file check in a prebuilt executable. Run the preceding controls in an environment without the Lean compiler. Record the first unsupported placement when the compiled rules decline.
 4. Expand using measured refusals. Each new operation supplies its own guard and preservation lemma; compose it with the existing operations at the actual intermediate state. Record the unchanged authored placement, the actual CLI result, and any host premises. Count new coverage when the constructor can publish and reread the requested modules.

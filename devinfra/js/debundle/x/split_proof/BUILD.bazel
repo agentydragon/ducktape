@@ -1774,6 +1774,29 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_retained_class_construction",
+    srcs = ["EsmSplit/CoreJS/RetainedClassConstruction.lean"],
+    deps = [
+        ":corejs_deployment_placement",
+        ":corejs_linked_input",
+        ":corejs_linked_pivot_certificate",
+        ":corejs_plan_placement",
+        ":corejs_syntax_match",
+        ":lowersplit_input",
+    ],
+)
+
+lean_proof_test(
+    name = "retained_class_construction_axioms_test",
+    modules = ["EsmSplit.CoreJS.RetainedClassConstruction"],
+    required_theorems = [
+        "CoreJS.RetainedClassConstruction.Construction.checkOutput",
+        "CoreJS.RetainedClassConstruction.construct",
+    ],
+    deps = [":corejs_retained_class_construction"],
+)
+
+lean_library(
     name = "corejs_retained_tail_construction",
     srcs = ["EsmSplit/CoreJS/RetainedTailConstruction.lean"],
     deps = [
@@ -1826,6 +1849,7 @@ lean_library(
         ":corejs_linked_primitive_await",
         ":corejs_linked_primitive_await_proof",
         ":corejs_resolved_placement",
+        ":corejs_retained_class_construction",
         ":corejs_retained_tail_construction",
         ":corejs_static_provider_construction",
         ":corejs_terminal_source",
@@ -1849,6 +1873,7 @@ lean_library(
         ":corejs_indexed_exported_function",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
+        ":corejs_ordered_arrow_init",
         ":corejs_plan_placement",
         ":corejs_state_match",
         ":corejs_static_provider_construction",
@@ -1863,6 +1888,8 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.FiniteStaticGraph.construct",
         "CoreJS.FiniteStaticGraph.Construction.readbackGuarantees",
+        "CoreJS.FiniteStaticGraph.Construction.rootReadback",
+        "CoreJS.FiniteStaticGraph.RootBehavior.observeExport_eq",
     ],
     deps = [":corejs_finite_static_graph"],
 )
@@ -4262,6 +4289,7 @@ lean_library(
         ":corejs_authenticated_source",
         ":corejs_deployment_placement",
         ":corejs_export_rows_order",
+        ":corejs_fragment",
         ":corejs_indexed_checked_split",
         ":corejs_indexed_inline_constructor",
         ":corejs_indexed_input_checks",
@@ -4276,6 +4304,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.IndexedExportedFunction"],
     required_theorems = [
         "CoreJS.IndexedExportedFunction.construct",
+        "CoreJS.IndexedExportedFunction.constructClassPrefix",
         "CoreJS.IndexedExportedFunction.Construction.linkedCaptures",
         "CoreJS.IndexedExportedFunction.Construction.readbackGuarantees",
     ],
@@ -4581,6 +4610,29 @@ lean_library(
     deps = [":corejs_value"],
 )
 
+test_runner(
+    name = "opaque_caller_test_runner",
+    src = "OpaqueCallerTest.lean",
+    visibility = ["//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__"],
+    deps = [
+        ":corejs_authenticated_source",
+        ":corejs_link_world",
+        ":corejs_opaque_caller",
+    ],
+)
+
+lean_library(
+    name = "corejs_opaque_caller",
+    srcs = ["EsmSplit/CoreJS/OpaqueCaller.lean"],
+    deps = [
+        ":corejs_call_turn",
+        ":corejs_entry_exports",
+        ":corejs_linked_input",
+        ":corejs_state_match",
+        ":estree_units",
+    ],
+)
+
 lean_library(
     name = "corejs_call_turn",
     srcs = ["EsmSplit/CoreJS/CallTurn.lean"],
@@ -4594,7 +4646,11 @@ lean_library(
 lean_library(
     name = "corejs_property_turn",
     srcs = ["EsmSplit/CoreJS/PropertyTurn.lean"],
-    deps = [":corejs_call_turn"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/model:__pkg__"],
+    deps = [
+        ":corejs_call_turn",
+        ":corejs_scope",
+    ],
 )
 
 lean_proof_test(
@@ -4604,6 +4660,8 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.evalGet_projects",
         "CoreJS.getProp_projects",
+        "CoreJS.memberCallTurn_agree",
+        "CoreJS.memberCallTurn_projects",
         "CoreJS.performGet_projects",
     ],
     deps = [":corejs_property_turn"],
@@ -4613,7 +4671,7 @@ executable_test(
     name = "call_turn_test",
     src = "CallTurnTest.lean",
     deps = [
-        ":corejs_call_turn",
+        ":corejs_property_turn",
         ":corejs_state_match",
     ],
 )
@@ -4912,4 +4970,48 @@ lean_proof_test(
         "CoreJS.evalExpr_getOptionalThen_throw",
     ],
     deps = [":corejs_eval"],
+)
+
+test_runner(
+    name = "retrier_pending_runner",
+    src = "RetrierPendingTest.lean",
+    visibility = ["//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__"],
+    deps = [
+        ":corejs_authenticated_source",
+        ":corejs_linked_behavior",
+        ":split_files",
+    ],
+)
+
+lean_library(
+    name = "corejs_deferred_class_creation",
+    srcs = ["EsmSplit/CoreJS/DeferredClassCreation.lean"],
+    deps = [
+        ":corejs_link_world",
+        ":corejs_linked_input",
+        ":corejs_linked_pivot_check",
+        ":corejs_probe_replay",
+        ":corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_deferred_class_creation_axioms_test",
+    allow_empty = True,
+    modules = ["EsmSplit.CoreJS.DeferredClassCreation"],
+    required_theorems = ["CoreJS.DeferredClassCreation.check"],
+    deps = [":corejs_deferred_class_creation"],
+)
+
+test_runner(
+    name = "retrytask_class_runner",
+    src = "RetryTaskClassTest.lean",
+    visibility = ["//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__"],
+    deps = [
+        ":corejs_deferred_class_creation",
+        ":estree_emit",
+        ":estree_units",
+        ":lowersplit_input",
+        ":split_files",
+    ],
 )
