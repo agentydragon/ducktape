@@ -7,7 +7,7 @@ How to write selectors: <docs/selectors.md>. Selector-resolution implementation:
 proof: [design.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/design.md).
 
 The experimental Lean-certified splitter has a separate
-[import guarantees specification](x/split_proof/docs/import_guarantees.md).
+[import guarantees specification](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/x/split_proof/docs/import_guarantees.md).
 Its graph proof, client boundary and deployment premises do not change
 the `debundle` CLI guarantees in this document.
 
