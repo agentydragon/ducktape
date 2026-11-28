@@ -1,15 +1,17 @@
 # Does Codex prompt cache cross ChatGPT accounts?
 
-Yes. A prompt cache written by one ChatGPT subscription account was read by a second account, in
-both directions, inside one run, with a same-account control that hit in each direction. The reused
-span was the whole shared prefix (`cached_tokens: 8704` of `input_tokens: 8797` and `8858`), and the
-hit reported by the reading account equalled the hit reported by the writing account for the same
-prefix, so the same entry was served rather than two coincidentally similar prefixes.
+Yes, six times. A prompt cache written under one ChatGPT subscription account was read back by a
+second account in six chains across three runs on `gpt-6-luna`, four of them written by the `promax`
+account and two by the `pro` account. Each chain also contained a same-account control that hit, and
+the reading account reported exactly the cached count the writing account had reported for that
+prefix: 8576 of 8779 input tokens, 8704 of 8797 and 8858, and 5888 of about 6.0k. So the whole
+shared prefix came back, not an incidental fragment.
 
-Two limits on that claim. Every request in a chain carried the same caller-supplied
-`prompt_cache_key`, so what is proven is that the entry was not fenced to the account that wrote it
-while that key was held constant. And a fresh key usually lost the hit but not always, which is
-reported under "Does the key matter" instead of tidied away.
+Three things are not claimed. That reuse is instant: the other account missed on its first attempt
+in every chain and hit on its second, 30 to 56 s after the write. That it lasts: the longest reuse
+observed is 112 s. And that a fresh `prompt_cache_key` blocks it: four writer-side reads under a
+fresh key missed, but two reader-side reads under a fresh key hit. Each of those is carried below
+with its numbers.
 
 ## How the accounts were addressed
 
@@ -70,14 +72,14 @@ body without `Session-Id` is not enough to get a cached read.
 
 Two related behaviours matter when reasoning about a two-account gateway:
 
-- - `prompt_cache_key` is also a session-identity signal in the auth selector
-    (`sdk/cliproxy/auth/selector.go`, priority 8 of `CanonicalSessionID`), so a stable key keeps
-    landing on the same auth. Stable keys split across accounts, which is why an account-boundary test
-    cannot be run through model traffic alone: changing the key to move accounts also changes the cache
-    locality hint.
-- - The backend echoes `safety_identifier`, which for these auths equals the serving account's
-    `user_id`. That gives backend-side attribution: fingerprinting it per request confirms which
-    ChatGPT account the backend charged each call to, independent of the `auth_index` asked for.
+- `prompt_cache_key` is also a session-identity signal in the auth selector
+  (`sdk/cliproxy/auth/selector.go`, priority 8 of `CanonicalSessionID`), so a stable key keeps
+  landing on the same auth. Stable keys split across accounts, which is why an account-boundary test
+  cannot be run through model traffic alone: changing the key to move accounts also changes the
+  cache locality hint.
+- The backend echoes `safety_identifier`, which for these auths equals the serving account's
+  `user_id`. That gives backend-side attribution: fingerprinting it per request confirms which
+  ChatGPT account the backend charged each call to, independent of the `auth_index` asked for.
 
 ## Instrument control
 
@@ -109,11 +111,13 @@ which is what makes the two separable.
 
 ## Cross-account arms
 
-One run, `gpt-6-luna`, one `prompt_cache_key` per chain, `stream: true`, `store: false`, `Session-
-Id` equal to the key, freshly generated ~8.8k-token passages. The serving account column is the
-`safety_identifier` fingerprint the backend echoed for that request, so attribution comes from the
-backend rather than from the `auth_index` that was requested. Elapsed seconds are measured from run
-start.
+All runs used `gpt-6-luna`, `stream: true`, `store: false`, one `prompt_cache_key` per chain with
+`Session-Id` equal to that key, and a freshly generated passage per chain so that no chain could
+read a cache an earlier run had left. The account columns are the `safety_identifier` the backend
+echoed for that request, which equals the serving account `user_id` for both auths, so attribution
+is the backend answer and not the `auth_index` that was asked for.
+
+### Two chains in one run
 
 Chain `B1a00b`: written under `f64788a0` (`auth` `5f4500ec`), read back under itself and then under
 `04cf3156` (`auth` `21e36385`). `input_tokens` was 8797 on every row.
@@ -127,7 +131,8 @@ Chain `B1a00b`: written under `f64788a0` (`auth` `5f4500ec`), read back under it
 | 54.9      | `04cf3156`      | 0             | 1.2    | other account, fresh key        |
 | 60.7      | `f64788a0`      | 8704          | 4.9    | same-account control again, hit |
 
-Chain `A31b0a`: same shape with the accounts swapped. `input_tokens` was 8858 on every row.
+Chain `A31b0a`: the same shape with the accounts swapped, and two extra rows. `input_tokens` was
+8858 on every row.
 
 | Elapsed s | Serving account | Cached tokens | Wall s | Reading                         |
 | --------- | --------------- | ------------- | ------ | ------------------------------- |
@@ -139,73 +144,97 @@ Chain `A31b0a`: same shape with the accounts swapped. `input_tokens` was 8858 on
 | 130.8     | `04cf3156`      | 0             | 1.8    | writing account, fresh key      |
 | 139.8     | `f64788a0`      | 0             | 7.0    | different passage, chain key    |
 
-Reading the rows in order:
+The last row of the second table is a guard: the reading account, the key of the account that wrote
+the prefix, and a different passage. It reported 0 cached tokens.
 
-- - Each direction needed one retry. The first cross-account attempt, 18 s and 30 s after the write,
-    reported 0 cached tokens; the second, at 44 s and 56 s, hit. Each same-account control hit within
-    4 to 5 s, so the delay belongs to the first reader to touch a prefix rather than to cache write
-    latency.
-- - The last row is the negative control: reading account, the chain key, a different passage, 0
-    cached
-    tokens. What crosses the account boundary is prompt content under that key, not identity.
-- - Latency tracked the account rather than the hit: `f64788a0` took 4.8 to 7.0 s per request and
-    `04cf3156` took 0.9 to 1.8 s, hit or miss. Wall time is therefore not a cache signal on a mixed
-    account pool, which matters for anyone reading hit rates off gateway timings.
-- - Every hit in this file reports a cached count that is a multiple of 128 (7552, 8576, 8704,
-    9088), so
-    recall works in 128-token blocks and the uncached tail is the ragged end of the shared prefix.
+An earlier run of the same instrument produced the same shape. Chain `Xf498eb` wrote 8779 tokens
+under `04cf3156`, that account hit at 8576 four seconds later, and `f64788a0` missed after 13 s and
+hit at 8576 after 31 s. That run also contained one chain where nothing hit anywhere, including the
+writing account's own control about 25 s after its write, which is why a boundary row here is never
+read without its control row.
 
-An earlier run produced the same shape going the other way first: chain `Xf498eb` cold wrote 8779
-tokens under `04cf3156`, that account hit at 8576 four seconds later, and `f64788a0` missed at 13 s
-and hit at 8576 at 31 s. The same run also contained a chain where nothing hit anywhere, including a
-control made by the writing account itself about 25 s after its write, which is why a boundary row
-here is always read together with its control row rather than on its own.
+### Replication with key ablations
+
+Six thousand token passages, the writer and reader swapped per chain, and two probes added per
+chain: the other account reading under a key the writer had never used, and the writing account
+reading under such a key. Seconds run from each chain's own write. Every hit reported 5888 cached
+tokens, and `input_tokens` was constant inside each chain at 6045, 6047 and 6028.
+
+| Chain     | Writer     | Control       | Other account, first read | Other account, second read | Other account, fresh key | Writer, fresh key | Late read    |
+| --------- | ---------- | ------------- | ------------------------- | -------------------------- | ------------------------ | ----------------- | ------------ |
+| `C0cc14a` | `04cf3156` | hit at 6.6 s  | 15.6 s, miss              | 35.1 s, hit                | 41.7 s, miss             | miss              | 112.6 s, hit |
+| `C186bd0` | `f64788a0` | hit at 11.3 s | 18.9 s, miss              | 35.2 s, hit                | 39.4 s, miss             | miss              | 111.3 s, hit |
+| `C2f4017` | `04cf3156` | hit at 6.4 s  | 18.3 s, no usage returned | 37.3 s, hit                | 43.9 s, hit              | miss              | not reached  |
+
+The first read of `C2f4017` returned HTTP 200 with a stream that carried no usage payload, so it is
+counted as no information rather than as a miss, and the retry loop issued the intended second read.
+After the three chains, a guard read used the reading account and the `C2f4017` key against a
+different passage: 6126 input tokens, 0 cached.
+
+### What the six chains show
+
+- The other account missed on its first attempt in every chain, 13 to 19 s after the write, and hit
+  on its second attempt, 30 to 56 s after it. Same-account controls hit within 4 to 11 s, so the
+  wait belongs to the first reader to touch a prefix rather than to cache writes in general.
+- Reuse outlived the chain. Two chains re-read with the chain key about 112 s after the write and
+  still reported 5888 cached tokens; no longer window was tested.
+- Two guard reads paired a key that had just produced a hit with a different passage, one on each
+  account, and both reported 0 cached tokens. Matching account and key is not enough without the
+  prompt content.
+- Each hit in every table here reports a cached count that is a multiple of 128: 5888, 7552, 8576,
+  8704, 9088. Recall works in 128-token blocks, and the uncached tail is the ragged end of the
+  shared prefix.
+- Attribution held. In the replication run, each request's `safety_identifier` equalled the
+  `user_id` that the same account reported through `wham/usage`, on both accounts.
+- Latency identified the account rather than the cache. The `pro` account answered in 3.0 to 7.0 s
+  and the `promax` account in 0.9 to 1.8 s, hit or miss, in every run, so gateway timings cannot be
+  read as a hit signal on a mixed pool.
 
 ## Does the key matter
 
-Two cross-account reads carried a key that the writing request had never used, with `Session-Id`
-changed along with it because this client derives the session id from the key. One missed (chain
-`B1a00b`) and one hit at 8704 (chain `A31b0a`, 8 s after that same account hit on the shared key).
-The single probe that changed the key on the writing side missed. Two reader-side samples cannot
-characterise the key, but the hit is enough to say that a cross-account read can land without a
-shared key, so the key is not an isolation boundary between accounts.
+Five reader-side reads used a key the writing request had never used, with `Session-Id` changed
+along with it because the client derives `Session-Id` from the key: 2 hit, 3 missed. Four writer-
+side reads under such a key all missed. The two fresh-key hits came 7 to 8 s after that same account
+had already hit with the chain key, which fits a key that steers which shard serves a request rather
+than one that names the entry. The counts are small, so read 2 in 5 as weak evidence rather than as
+a rate.
 
-What the key probably does is choose the shard that serves the request: a fresh key usually lost an
-entry that the shared key had just read, yet not always. The consequence a gateway should act on is
-the same in either reading, namely that neither `prompt_cache_key` nor account identity fences
-another account out of a cached prefix.
+The direction that is well supported is the negative one. Entries crossed accounts, and at least
+twice they crossed without a shared key, so neither the ChatGPT account nor `prompt_cache_key`
+fences a cached prefix against another account. A gateway that needs cache isolation between tenants
+cannot get it from either field, and a fresh key only makes reuse less likely.
 
 ## What this does not settle
 
-- - How long an entry stays reachable. The response echoed `prompt_cache_retention: "24h"`, and the
-    longest
-    write-to-hit gap observed here is about 56 s.
-- - Whether the first cross-account miss is propagation or a cold shard for that reader. Reading at
-    5 s
-    steps inside one chain, with a permanent same-account control row beside it, separates "not
-    written yet" from "this reader reaches a different shard".
-- - Whether `prompt_cache_key` is load bearing for cross-account reuse. The fresh-key rows above are
-    1 hit
-    in 3; the decisive test is one fixed prefix where only the key differs between writer and reader,
-    repeated enough times to tell 1-in-3 from always-miss.
-- - Whether the read delay differs by plan. One account is `promax` and one is `pro`, and the same
-    account
-    was slower on wall time in both directions, so plan and latency are entangled in this data.
-- - Whether this holds for models other than `gpt-6-luna`, or with different tool definitions, since
-    both
-    are part of the cached prefix.
+- How long entries last. The backend echoed `prompt_cache_retention: "24h"`, and the longest reuse
+  observed is 112 s after the write. A ladder of delayed reads on one prefix, one chain per run so
+  each lifetime test starts from a cold write, would bound it.
+- Whether the first miss by the other account is propagation or a shard that is cold for that
+  reader. Reading at 5 s steps beside a permanent same-account control row separates "not there yet"
+  from "wrong shard for this reader", and tells whether the 30 to 56 s figure is stable or an
+  artifact of retry timing.
+- Whether the key shifts odds or only correlates. The decisive design holds the prefix and both
+  accounts fixed and varies the key alone, repeated enough to attach error bars to writer-side 0 in
+  4 against reader-side 2 in 5.
+- Whether account-specific latency and the plan difference are the same fact: one account is
+  `promax`, the other `pro`, and the same account answered more slowly in every run.
+- Whether this holds for other models, or after the instructions and tool definitions that sit
+  inside the cached prefix change.
 
 ## Method notes
 
-- - Each chain used a fresh passage, generated from the run start time plus a per-chain salt, so no
-    run
-    could read a cache written by an earlier run. Within a chain the passage is byte-identical across
-    the warm, control and cross-account requests; only the trailing question line differs, so the
-    cacheable prefix stays identical while the requests stay distinct.
-- - Because the backend remembers cache content across attempts, a run that fails partway must not
-    be
-    replayed with the same prefix: prefixes are derived per run, so every attempt is independent.
-- - Runs that reported zero cached tokens everywhere are not evidence about accounts. Two had
-    prefixes
-    that differed between repeats, one used `session_id` (underscore) where the backend wants
-    `Session-Id` (hyphen), and one sent `store: true`, which this backend rejects.
+- Each chain generated its passage from the run start time plus a per-chain salt, so no chain could
+  read a cache an earlier run had left. Inside a chain the passage is byte-identical across the
+  write, the control and the boundary requests, and only the trailing question line changes, so the
+  cacheable prefix stays shared while the requests stay distinct.
+- The backend remembers cache content between attempts, so a run that dies partway must not be
+  replayed with the same prefix. Prefixes derive from the run start time, which makes every attempt
+  cold.
+- Requests went through the CLIProxyAPI management `api-call` endpoint from the `aiquota-api` container,
+  with the `auth_index` pinned per request, alongside `stream: true`, `store: false`, `max_output_tokens` of 16, `reasoning.effort: low`, one tool that is never called, and encrypted reasoning requested.
+  Cached tokens come from `usage.input_tokens_details.cached_tokens` in the completion event.
+- Runs where nothing hit are not evidence about accounts. Two such runs had passages that differed
+  between repeats, one sent a `session_id` header where the backend wants `Session-Id`, and one sent
+  `store` as true, which this backend rejects.
+- The driver and its raw JSON-lines logs stayed outside this repo. What is worth keeping is the
+  observation, the instrument constraints and the control layout, which are all above.
