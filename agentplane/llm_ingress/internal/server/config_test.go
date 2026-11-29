@@ -77,7 +77,7 @@ func TestSettingsFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 			}
 		})
 	}
-	if _, err := loadSettings(t, validSettings+"---\nlog_llm_requests: false\n"); err == nil {
+	if _, err := loadSettings(t, validSettings+"---\n{}\n"); err == nil {
 		t.Fatal("accepted multiple YAML documents")
 	}
 	path := configtest.WriteSettings(t, validSettings)
