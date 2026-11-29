@@ -132,9 +132,6 @@ def _add_dispatcher_workload(
         registry_secret_name=registry_secret_name,
         placement=placement,
     )
-    # Keep the legacy label through the root Service selector rollout so reverting the Service can still route.
-    for key, value in runner_gateway.SESSIONS_ROUTING_LABELS.items():
-        workload.deployment.pod_metadata.add_label(key, value)
     # Preserve the OpenTelemetry service identity across the deployment rename.
     workload.container.env.add_variable("OTEL_SERVICE_NAME", EnvValue.from_value("runner-gateway"))
     return workload
