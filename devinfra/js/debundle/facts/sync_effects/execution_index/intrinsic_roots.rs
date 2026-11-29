@@ -74,6 +74,20 @@ impl NativeReceiverRoot {
 
 pub(super) type NativeReceiverRoots = BTreeSet<NativeReceiverRoot>;
 
+pub(super) fn add_ordinary_descendant(
+    output: &mut NativeReceiverRoots,
+    reference: ValueInputRef,
+    available_after: SourceUnitOrdinal,
+) {
+    output.insert(NativeReceiverRoot::Intrinsic(
+        NativeIntrinsic::UnknownGlobalValue,
+    ));
+    output.insert(NativeReceiverRoot::OrdinaryDescendant {
+        reference,
+        available_after,
+    });
+}
+
 /// A fresh container can expose an ordinary input's descendants, but cannot
 /// itself be an intrinsic just because it contains one.
 pub(super) fn add_contained_ordinary_root(
@@ -83,13 +97,7 @@ pub(super) fn add_contained_ordinary_root(
     let Some((reference, available_after)) = root.into_ordinary_input() else {
         return false;
     };
-    output.insert(NativeReceiverRoot::Intrinsic(
-        NativeIntrinsic::UnknownGlobalValue,
-    ));
-    output.insert(NativeReceiverRoot::OrdinaryDescendant {
-        reference,
-        available_after,
-    });
+    add_ordinary_descendant(output, reference, available_after);
     true
 }
 
@@ -447,11 +455,7 @@ pub(super) fn intrinsic_roots_read(
             }
             if unknown_arm {
                 for (reference, available_after) in ordinary_refs {
-                    combined.insert(intrinsic(NativeIntrinsic::UnknownGlobalValue));
-                    combined.insert(NativeReceiverRoot::OrdinaryDescendant {
-                        reference,
-                        available_after,
-                    });
+                    add_ordinary_descendant(&mut combined, reference, available_after);
                 }
             }
             combined

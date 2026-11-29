@@ -2,7 +2,8 @@
 
 use super::ExecutionIndex;
 use super::intrinsic_roots::{
-    NativeReceiverRoot, NativeReceiverRoots, add_contained_ordinary_root, intrinsic_roots,
+    NativeReceiverRoot, NativeReceiverRoots, add_contained_ordinary_root, add_ordinary_descendant,
+    intrinsic_roots,
 };
 use analysis_vocabulary::inputs::{NativeIntrinsic, ValueInputRef};
 use analysis_vocabulary::value::{Kind, Value};
@@ -109,13 +110,7 @@ pub(super) fn receiver_member_roots(
                 reference,
                 available_after,
             } => {
-                out.insert(NativeReceiverRoot::Intrinsic(
-                    NativeIntrinsic::UnknownGlobalValue,
-                ));
-                out.insert(NativeReceiverRoot::OrdinaryDescendant {
-                    reference: reference.clone(),
-                    available_after: *available_after,
-                });
+                add_ordinary_descendant(&mut out, reference.clone(), *available_after);
             }
             NativeReceiverRoot::Intrinsic(NativeIntrinsic::GlobalObject) => {
                 out.insert(NativeReceiverRoot::Intrinsic(
@@ -442,19 +437,8 @@ fn evaluate_call_receiver(
             }
         }
     }
-    if !ordinary_refs.is_empty() {
-        result.fact.roots.insert(NativeReceiverRoot::Intrinsic(
-            NativeIntrinsic::UnknownGlobalValue,
-        ));
-        result
-            .fact
-            .roots
-            .extend(ordinary_refs.iter().map(|(reference, available_after)| {
-                NativeReceiverRoot::OrdinaryDescendant {
-                    reference: reference.clone(),
-                    available_after: *available_after,
-                }
-            }));
+    for (reference, available_after) in &ordinary_refs {
+        add_ordinary_descendant(&mut result.fact.roots, reference.clone(), *available_after);
     }
     if callee_value.fact.callable_targets.is_empty() {
         result.pending |= callee_value.pending;
@@ -553,20 +537,8 @@ fn evaluate_new_receiver(
         .iter()
         .filter_map(NativeReceiverRoot::cloned_ordinary_input)
         .collect();
-    if !ordinary_refs.is_empty() {
-        result.fact.roots.insert(NativeReceiverRoot::Intrinsic(
-            NativeIntrinsic::UnknownGlobalValue,
-        ));
-        result.fact.roots.extend(
-            ordinary_refs
-                .into_iter()
-                .map(
-                    |(reference, available_after)| NativeReceiverRoot::OrdinaryDescendant {
-                        reference,
-                        available_after,
-                    },
-                ),
-        );
+    for (reference, available_after) in ordinary_refs {
+        add_ordinary_descendant(&mut result.fact.roots, reference, available_after);
     }
     result
 }
@@ -638,16 +610,10 @@ impl IterativeRules for ReceiverFlowRules<'_> {
                             other => other,
                         })
                         .collect();
-                } else if !ordinary_refs.is_empty() {
-                    fact.roots.insert(NativeReceiverRoot::Intrinsic(
-                        NativeIntrinsic::UnknownGlobalValue,
-                    ));
-                    fact.roots.extend(ordinary_refs.into_iter().map(
-                        |(reference, available_after)| NativeReceiverRoot::OrdinaryDescendant {
-                            reference,
-                            available_after,
-                        },
-                    ));
+                } else {
+                    for (reference, available_after) in ordinary_refs {
+                        add_ordinary_descendant(&mut fact.roots, reference, available_after);
+                    }
                 }
                 context.propose(ReceiverFlowKey::Assignment(*index), fact);
             }
