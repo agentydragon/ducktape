@@ -69,8 +69,8 @@ Tool arguments never name the caller Identity.
 input for static settings; `AGENTPLANE_MCP_EDGE_DATABASE_URL` is read explicitly from the PostgreSQL
 Secret and is not part of the file model. `actions_target` is the internal Action Service gRPC
 endpoint. `policy_service` is required: the PolicyService
-endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `policy_namespace` is
-accepted but unused. `actions_tls` verifies the Action Service SVID and can also present the edge's service
+endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `actions_tls` verifies the
+Action Service SVID and can also present the edge's service
 SVID. When that client certificate is configured, `actions_token_file` must be absent; there is no
 bearer fallback if the certificate is unavailable. Otherwise, `actions_token_file` selects a
 mounted projected Action audience token. Staging configures the edge's service SVID and has no Action

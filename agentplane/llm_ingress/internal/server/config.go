@@ -74,8 +74,6 @@ type config struct {
 	// CentralSamplerIdentityCallers enables the exact service actors to call for a live Identity.
 	CentralSamplerIdentityCallers   bool     `mapstructure:"central_sampler_identity_callers"`
 	AllowedServiceAccountNamespaces []string `mapstructure:"allowed_service_account_namespaces"`
-	// CLEANUP(added 2026-11-26): Remove once the manifests stop setting policy_namespace for llm_ingress (manifest PR after this one).
-	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService supplies Identities through PolicyService.WatchIdentities.
 	PolicyService         identitycache.Peer `mapstructure:"policy_service"`
 	LogLLMRequests        bool               `mapstructure:"log_llm_requests"`

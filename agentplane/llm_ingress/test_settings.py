@@ -9,7 +9,6 @@ from agentplane.net.peertls.config import LLM_INGRESS_URI, MCP_EDGE_URI, POLICY_
 
 _BASE = {
     "allowed_service_account_namespaces": ["test-namespace"],
-    "policy_namespace": "test-policy",
     "litellm_url": "http://litellm.test.invalid:4000",
     "log_levels": {},
     "rpc": {
