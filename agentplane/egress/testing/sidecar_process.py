@@ -51,6 +51,8 @@ async def sidecar_process(
             platform_route_listener=listeners.enter_context(listen_tcp()),
         )
         settings = Settings(
+            idle_timeout_seconds=120,
+            read_header_timeout_seconds=30,
             proxy=proxy,
             workload_routes=dict(workload_routes),
             platform_routes=PlatformRoutes(

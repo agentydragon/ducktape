@@ -158,7 +158,14 @@ def add_sidecar_settings(
     """The ConfigMap `name` holding the settings of the egress sidecar of one Pod template, which
     `pod_spec` mounts. Every Pod of a template gets the same file; nothing in it is per Pod."""
     settings = sidecar_config.Settings(
-        proxy=sidecar_config.Proxy(address=egress.proxy(env.namespace).authority, transport=proxy_transport),
+        idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
+        read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
+        proxy=sidecar_config.Proxy(
+            connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
+            max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
+            address=egress.proxy(env.namespace).authority,
+            transport=proxy_transport,
+        ),
         readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
         platform_routes=platform_routes,
         workload_routes=dict(workload_routes) if workload_routes is not None else {},

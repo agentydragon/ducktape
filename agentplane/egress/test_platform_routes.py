@@ -100,6 +100,8 @@ def unused_proxy(tmp_path: Path) -> Proxy:
     ca = make_ca("agentplane-egress-sidecar-test")
     cert_file, key_file = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), tmp_path)
     return Proxy(
+        connect_handshake_timeout_seconds=10,
+        max_connect_refusal_body_bytes=64 * 1024,
         address="127.0.0.1:1",
         transport=TLSProxyTransport(
             ca_file=write_ca(ca, tmp_path, "root")[0], auth=SpiffeProxyAuth(cert_file=cert_file, key_file=key_file)

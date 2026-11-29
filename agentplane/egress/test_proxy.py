@@ -138,6 +138,8 @@ def replica_settings(
 ) -> Settings:
     cert, key = ca
     return Settings(
+        idle_timeout_seconds=120,
+        read_header_timeout_seconds=30,
         rules_namespace=NAMESPACE,
         allowed_service_account_namespaces=frozenset({SANDBOX_NAMESPACE}),
         credentials_namespace=CREDENTIALS_NAMESPACE,
@@ -538,6 +540,8 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
     )
     async with sidecar_process(
         proxy=Proxy(
+            connect_handshake_timeout_seconds=10,
+            max_connect_refusal_body_bytes=64 * 1024,
             address=f"{egress.proxy_listener.host}:{egress.proxy_listener.port}",
             transport=TLSProxyTransport(ca_file=root, auth=SpiffeProxyAuth(cert_file=certificate, key_file=key)),
         ),
@@ -1341,6 +1345,8 @@ async def test_interactive_grpc_before_eof(egress: Egress, monkeypatch: pytest.M
         recording_grpc_upstream(keypair, finished=finished) as (port, requests),
         sidecar_process(
             proxy=Proxy(
+                connect_handshake_timeout_seconds=10,
+                max_connect_refusal_body_bytes=64 * 1024,
                 address=f"localhost:{egress.proxy_listener.port}",
                 transport=TLSProxyTransport(
                     ca_file=egress.tmp_path / "runtime-cert.pem",

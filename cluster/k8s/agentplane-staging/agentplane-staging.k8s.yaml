@@ -1922,6 +1922,8 @@ data:
       auth:
         - mode: spiffe
           ca_file: /etc/agentplane-egress/svid-ca/ca-certificates.crt
+    idle_timeout_seconds: 120
+    read_header_timeout_seconds: 30
     admin_listen_address: 0.0.0.0:8081
     admin_grpc_service_callers:
       - spiffe://agentplane/app
@@ -5454,6 +5456,10 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -5874,6 +5880,10 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -6268,6 +6278,10 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -10059,6 +10073,10 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -10658,6 +10676,10 @@ data:
           mode: spiffe
           cert_file: /var/run/agentplane-svid/tls.crt
           key_file: /var/run/agentplane-svid/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
     workload_routes: {}
     platform_routes:
       listen_address: 127.0.0.1:3130
@@ -10927,6 +10949,10 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/workload-svid/tls.crt
           key_file: /run/agentplane/workload-svid/tls.key
+      connect_handshake_timeout_seconds: 10
+      max_connect_refusal_body_bytes: 65536
+    read_header_timeout_seconds: 30
+    idle_timeout_seconds: 120
     workload_routes: {}
     platform_routes:
       listen_address: 127.0.0.1:3130

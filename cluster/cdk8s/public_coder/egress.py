@@ -69,7 +69,11 @@ _SETTINGS_PATH = "/etc/agentplane-egress-sidecar/settings.yaml"
 def add_relay_settings(scope: Construct) -> PodWiring:
     """The relay's settings ConfigMap, and what the Pod needs to mount it."""
     settings = sidecar_config.Settings(
+        idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
+        read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
         proxy=sidecar_config.Proxy(
+            connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
+            max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
             address=GATEWAY.authority,
             transport=sidecar_config.TLSProxyTransport(
                 ca_file=_TRUST_DIR / egress.CA_BUNDLE_KEY,

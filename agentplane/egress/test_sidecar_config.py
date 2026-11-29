@@ -6,7 +6,7 @@ import pytest
 import pytest_bazel
 from pydantic import ValidationError
 
-from agentplane.egress.sidecar_config import Proxy, WorkloadRoute
+from agentplane.egress.sidecar_config import Proxy, Settings, WorkloadRoute
 
 
 @pytest.mark.parametrize(
@@ -26,8 +26,17 @@ from agentplane.egress.sidecar_config import Proxy, WorkloadRoute
     ],
 )
 def test_rejects_invalid_proxy_transport(transport: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        Proxy.model_validate_json(json.dumps({"address": "egress.example:8888", "transport": transport}))
+    with pytest.raises(ValidationError, match="transport"):
+        Proxy.model_validate_json(
+            json.dumps(
+                {
+                    "address": "egress.example:8888",
+                    "connect_handshake_timeout_seconds": 10,
+                    "max_connect_refusal_body_bytes": 65536,
+                    "transport": transport,
+                }
+            )
+        )
 
 
 @pytest.mark.parametrize(
@@ -44,11 +53,13 @@ def test_rejects_invalid_proxy_transport(transport: dict[str, object]) -> None:
     ],
 )
 def test_proxy_address_requires_exact_host_port(address: str) -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="address"):
         Proxy.model_validate_json(
             json.dumps(
                 {
                     "address": address,
+                    "connect_handshake_timeout_seconds": 10,
+                    "max_connect_refusal_body_bytes": 65536,
                     "transport": {
                         "mode": "tls",
                         "ca_file": "/ca",
@@ -57,6 +68,33 @@ def test_proxy_address_requires_exact_host_port(address: str) -> None:
                 }
             )
         )
+
+
+@pytest.mark.parametrize("invalid", [{}, {"limit": None}, {"limit": 0}, {"limit": -1}, {"limit": 1.5}, {"limit": "1"}])
+@pytest.mark.parametrize(
+    ("field", "nested"),
+    [
+        ("read_header_timeout_seconds", False),
+        ("idle_timeout_seconds", False),
+        ("connect_handshake_timeout_seconds", True),
+        ("max_connect_refusal_body_bytes", True),
+    ],
+)
+def test_proxy_limits_are_required_positive_integers(field: str, nested: bool, invalid: dict[str, object]) -> None:
+    proxy = {
+        "address": "egress.example:8888",
+        "connect_handshake_timeout_seconds": 17,
+        "max_connect_refusal_body_bytes": 4096,
+        "transport": {"mode": "tls", "ca_file": "/ca", "auth": {"mode": "spiffe", "cert_file": "/c", "key_file": "/k"}},
+    }
+    settings = {"proxy": proxy, "read_header_timeout_seconds": 7, "idle_timeout_seconds": 42}
+    Settings.model_validate_json(json.dumps(settings))
+    values = proxy if nested else settings
+    del values[field]
+    if invalid:
+        values[field] = invalid["limit"]
+    with pytest.raises(ValidationError, match=field):
+        Settings.model_validate_json(json.dumps(settings))
 
 
 def test_workload_route_rejects_per_route_tls_credentials() -> None:

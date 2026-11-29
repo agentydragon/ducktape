@@ -62,6 +62,8 @@ def proxy_config(central: Listener, ca: CertificateAuthority, tmp_path: Path) ->
     directory.mkdir()
     cert_file, key_file = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), directory)
     return Proxy(
+        connect_handshake_timeout_seconds=10,
+        max_connect_refusal_body_bytes=64 * 1024,
         address=f"{central.host}:{central.port}",
         transport=TLSProxyTransport(
             ca_file=write_ca(ca, tmp_path, "root")[0], auth=SpiffeProxyAuth(cert_file=cert_file, key_file=key_file)
