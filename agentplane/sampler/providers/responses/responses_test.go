@@ -139,6 +139,22 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 	}
 }
 
+func TestResponsesServerOverloadedIsTransient(t *testing.T) {
+	for _, terminal := range []string{
+		`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`,
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
+		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
+		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
+	} {
+		stream := "data: " + terminal + "\n\n"
+		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
+		var transient *protocol.ProviderTransientError
+		if !errors.As(err, &transient) {
+			t.Fatalf("error = %v, want transient provider failure", err)
+		}
+	}
+}
+
 func TestProviderRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 	for _, status := range []int{http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

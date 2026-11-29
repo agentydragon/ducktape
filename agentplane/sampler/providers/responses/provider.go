@@ -277,10 +277,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				break
 			}
 			if status, present := event.Response.StatusValue(); present && status != "completed" {
-				eventErr = &protocol.KnownFailureError{
-					Message:  responseFailureMessage(event),
-					Evidence: map[string]any{"reason": "unexpected terminal status", "response": event.Response, "events": result.Events},
-				}
+				eventErr = responseFailureError(event, map[string]any{"reason": "unexpected terminal status", "response": event.Response, "events": result.Events})
 				break
 			}
 			// Like Codex, consume output_item.done items. Antigravity through LiteLLM can
@@ -289,10 +286,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			semanticProgress = true
 			eventErr = errProviderComplete
 		case EventFailed, EventIncomplete, EventError:
-			eventErr = &protocol.KnownFailureError{
-				Message:  responseFailureMessage(event),
-				Evidence: map[string]any{"terminal": event, "events": result.Events},
-			}
+			eventErr = responseFailureError(event, map[string]any{"terminal": event, "events": result.Events})
 		}
 		if evidence != nil {
 			if err := protocol.RecordProviderEvidence(ctx, evidence, payload, semanticProgress, observations...); err != nil {
@@ -329,6 +323,17 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		}
 	}
 	return nil, &protocol.ProviderTransientError{Cause: errors.New("provider stream ended without response.completed")}
+}
+
+func responseFailureError(event Event, evidence map[string]any) error {
+	code := responseFailureCode(event)
+	message := responseFailureMessage(event)
+	if code == "server_is_overloaded" || code == "model_at_capacity" ||
+		message == "Our servers are currently overloaded. Please try again later." ||
+		message == "Selected model is at capacity. Please try a different model." {
+		return &protocol.ProviderTransientError{Cause: errors.New(message)}
+	}
+	return &protocol.KnownFailureError{Message: message, Evidence: evidence}
 }
 
 // Only read diagnostic fields from the terminal event. Other fields can contain the request,
@@ -369,6 +374,29 @@ func responseFailureMessage(event Event) string {
 		return "The Responses API returned an incomplete response."
 	}
 	return "The Responses API reported a failed response."
+}
+
+func responseFailureCode(event Event) string {
+	type diagnostic struct {
+		Code string `json:"code"`
+	}
+	var wire struct {
+		diagnostic
+		Error    diagnostic `json:"error"`
+		Response struct {
+			Error         diagnostic `json:"error"`
+			ProviderError diagnostic `json:"provider_error"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(event.Raw, &wire); err != nil {
+		return ""
+	}
+	for _, detail := range []diagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.diagnostic} {
+		if code := strings.TrimSpace(detail.Code); code != "" {
+			return code
+		}
+	}
+	return ""
 }
 
 func providerItemIdentity(item Item) string {
