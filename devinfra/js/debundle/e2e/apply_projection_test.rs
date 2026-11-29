@@ -458,7 +458,7 @@ fn tree_projection_is_shared_across_consumer_output_roots() {
         .position(|arg| *arg == path(&staged.config))
         .unwrap();
     wrong_spec[config_arg] = other_config_path;
-    let rejected = command(&wrong_spec);
+    let rejected = materializer_command(&wrong_spec);
     assert_eq!(rejected.status.code(), Some(1), "{}", rejected.stderr);
     assert!(
         rejected.stderr.contains("other spec paths"),

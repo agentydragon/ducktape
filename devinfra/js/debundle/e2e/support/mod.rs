@@ -1207,8 +1207,7 @@ fn tool_path(variable: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("could not resolve tool runfile: {relative}"))
 }
 
-/// A release binary copied alone into an
-/// otherwise empty directory, spawned with an empty environment (no runfiles).
+/// A release binary installed in an empty directory, invoked without Bazel runfiles.
 pub struct StandaloneDebundle {
     _dir: TempDir,
     bin: PathBuf,
@@ -1216,18 +1215,25 @@ pub struct StandaloneDebundle {
 
 impl StandaloneDebundle {
     pub fn install_cli() -> Self {
-        Self::install(debundler_path(), "debundle")
+        let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
+        let cli = dir.path().join("debundle");
+        fs::copy(debundler_path(), &cli).expect("install debundle");
+        fs::copy(runner_path(), dir.path().join("debundle-run"))
+            .expect("install paired debundle-run");
+        Self {
+            _dir: dir,
+            bin: cli,
+        }
     }
 
     pub fn install_runner() -> Self {
-        Self::install(runner_path(), "debundle-run")
-    }
-
-    fn install(source: PathBuf, name: &str) -> Self {
         let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
-        let bin = dir.path().join(name);
-        fs::copy(source, &bin).unwrap_or_else(|err| panic!("copy {name} binary: {err}"));
-        Self { _dir: dir, bin }
+        let runner = dir.path().join("debundle-run");
+        fs::copy(runner_path(), &runner).expect("install debundle-run");
+        Self {
+            _dir: dir,
+            bin: runner,
+        }
     }
 
     pub fn run(&self, args: &[&str]) -> CommandResult {
