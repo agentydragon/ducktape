@@ -15,6 +15,11 @@ export function App(): JSX.Element {
 
   useEffect(() => {
     let active = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const reconnect = () => setSubscription((value) => value + 1);
+    const onOnline = () => {
+      if (events.readyState !== EventSource.OPEN) reconnect();
+    };
     setConnecting(true);
     setStopped(false);
     setError(null);
@@ -31,19 +36,23 @@ export function App(): JSX.Element {
         setConnecting(false);
       }
     });
+    globalThis.addEventListener("online", onOnline);
     events.onerror = () => {
       if (!active) return;
       const closed = events.readyState === EventSource.CLOSED;
+      if (closed && retry === undefined) retry = globalThis.setTimeout(reconnect, 5_000);
       setStopped(closed);
       setConnecting(false);
       setError(
         closed
-          ? "Live connection closed. Reload to start a fresh stream."
+          ? "Live connection closed; retrying the live stream."
           : "Live updates are interrupted; the browser is retrying."
       );
     };
     return () => {
       active = false;
+      globalThis.removeEventListener("online", onOnline);
+      if (retry !== undefined) globalThis.clearTimeout(retry);
       events.close();
     };
   }, [subscription]);
@@ -53,17 +62,5 @@ export function App(): JSX.Element {
     return () => globalThis.clearInterval(tick);
   }, []);
 
-  return (
-    <Dashboard
-      quotas={quotas}
-      now={now}
-      error={error}
-      connecting={connecting}
-      stopped={stopped}
-      onRefresh={() => {
-        if (stopped) globalThis.location.reload();
-        else setSubscription((value) => value + 1);
-      }}
-    />
-  );
+  return <Dashboard quotas={quotas} now={now} error={error} connecting={connecting} stopped={stopped} />;
 }

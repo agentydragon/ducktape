@@ -320,14 +320,12 @@ async def test_live_subscription(visual: VisualHarness) -> None:
         await expect(page.locator("html")).to_have_attribute("data-quota-stream", "connected")
         await expect(page.get_by_text("Loading quota data…")).to_be_visible()
         await expect(page.get_by_role("status")).to_contain_text("Connecting")
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_disabled()
         await expect(page.locator("html")).to_have_attribute("data-quota-stream", "connected")
         await page.evaluate(
             "data => window.dispatchEvent(new MessageEvent('quota-fixture-view', {data: JSON.stringify(data)}))",
             _FIXTURES["hot"],
         )
         await expect(page.locator(".aiquota-card").first).to_be_visible()
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_enabled()
         await expect(page.get_by_role("status")).to_have_text("Live updates connected")
         await page.evaluate("window.dispatchEvent(new Event('quota-fixture-error'))")
         await expect(page.get_by_text("Live updates are interrupted; the browser is retrying.")).to_be_visible()
@@ -341,15 +339,6 @@ async def test_live_subscription(visual: VisualHarness) -> None:
         await expect(page.locator(".aiquota-notice")).to_have_count(0)
         await expect(page.get_by_text("2,746 credits", exact=True).first).to_be_visible()
         await view.capture("live-recovered", target=page.locator("#app"))
-        await page.get_by_role("button", name="Reconnect").click()
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_disabled()
-        await expect(page.locator("html")).to_have_attribute("data-quota-stream", "connected")
-        await page.evaluate(
-            "data => window.dispatchEvent(new MessageEvent('quota-fixture-view', {data: JSON.stringify(data)}))",
-            _FIXTURES["hot"],
-        )
-        await expect(page.get_by_role("button", name="Reconnect")).to_be_enabled()
-        await expect(page.get_by_role("status")).to_have_text("Live updates connected")
 
 
 if __name__ == "__main__":
