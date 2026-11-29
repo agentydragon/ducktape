@@ -1315,7 +1315,6 @@ lean_library(
     name = "corejs_single_module",
     srcs = ["EsmSplit/CoreJS/SingleModule.lean"],
     deps = [
-        ":corejs_certificate_support",
         ":corejs_linked_behavior",
         ":corejs_move",
         ":corejs_reachability",
