@@ -44,7 +44,7 @@ func (Harness) JSONSchema() *jsonschema.Schema {
 
 type LaunchArgs struct {
 	Name                    string   `json:"name" jsonschema_description:"The new Sandbox's name, a DNS label no Sandbox in the namespace has." jsonschema:"minLength=1,maxLength=57,pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"`
-	Template                string   `json:"template" jsonschema_description:"The SandboxTemplate it runs from." jsonschema:"minLength=1"`
+	Template                string   `json:"template" jsonschema_description:"The SandboxTemplate it runs from. When using a reviewed launch preset, copy its launch fields from list_launch_presets; Actions do not infer or merge a preset." jsonschema:"minLength=1"`
 	PolicySets              []string `json:"policy_sets,omitempty" jsonschema_description:"The complete PolicySet grant list for the new Sandbox Identity. No implicit deployment defaults are added." jsonschema:"uniqueItems=true"`
 	InboxTags               []string `json:"inbox_tags,omitempty" jsonschema_description:"Groups its Session inboxes take messages as." jsonschema:"uniqueItems=true"`
 	Bootstrap               string   `json:"bootstrap,omitempty" jsonschema_description:"Shell source its runner runs once, before its first Session." jsonschema:"maxLength=65536"`
@@ -57,7 +57,7 @@ type CreateSessionArgs struct {
 	Sandbox     SandboxRef  `json:"sandbox" jsonschema_description:"The Sandbox as launch_sandbox returned it: its name and the UID of that incarnation. A Sandbox deleted and launched again under the name is another one, and is refused."`
 	SessionID   string      `json:"session_id" jsonschema_description:"A fresh UUID you mint for the Session. Repeating a call with the same ID and fields opens it once; the same ID with other fields is refused." jsonschema:"pattern=^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"`
 	Spec        SessionSpec `json:"spec" jsonschema_description:"What the Session runs: its harness, model and working directory, fixed when it opens."`
-	SetupScript *string     `json:"setup_script,omitempty" jsonschema_description:"Shell source run once before the harness starts." jsonschema:"maxLength=65536"`
+	SetupScript *string     `json:"setup_script,omitempty" jsonschema_description:"Shell source run once before the harness starts. When using a reviewed launch preset, copy its create_session.setup_script verbatim; an explicit value replaces the preset and is not merged with it." jsonschema:"maxLength=65536"`
 }
 
 type SessionSpec struct {
@@ -65,7 +65,7 @@ type SessionSpec struct {
 	Model           string  `json:"model" jsonschema:"minLength=1"`
 	Cwd             string  "json:\"cwd\" jsonschema_description:\"The working directory; `{session_id}` in it becomes the Session's ID.\" jsonschema:\"minLength=1\""
 	ReasoningEffort string  `json:"reasoning_effort,omitempty" jsonschema:"minLength=1"`
-	Instructions    string  `json:"instructions,omitempty" jsonschema_description:"Standing instructions, fixed for the Session's life."`
+	Instructions    string  `json:"instructions,omitempty" jsonschema_description:"Standing instructions, fixed for the Session's life. When using a reviewed launch preset, copy its complete create_session.spec, including these instructions; Actions do not add preset instructions automatically."`
 }
 
 type SubmitInputArgs struct {

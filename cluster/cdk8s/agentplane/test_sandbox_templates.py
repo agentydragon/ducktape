@@ -248,7 +248,10 @@ def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
     holds a Session's bearers, gets neither. The existing coding and assistant presets launch here."""
     assert staging.ENV.app is not None
     presets = staging.ENV.app.config.sandbox_presets
-    assert {preset.template for name, preset in presets.items() if name != "firecracker"} == {staging.POD_TEMPLATE}
+    assert {name: preset.template for name, preset in presets.items() if name != "firecracker"} == {
+        **{name: staging.POD_TEMPLATE for name in presets if name not in {"firecracker", "public-coder-ducktape-ssd"}},
+        "public-coder-ducktape-ssd": staging.SSD_POD_TEMPLATE,
+    }
     key_copies = [
         doc
         for doc in staging_manifests

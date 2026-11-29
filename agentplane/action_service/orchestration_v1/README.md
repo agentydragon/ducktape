@@ -40,7 +40,21 @@ for a Session that its Dispatcher record or History summary ties to that UID and
 **Concrete fields.** A launch names its template, PolicySets, inbox tags and bootstrap, never a
 preset: what the operator approves is what runs. `list_launch_presets` answers with the reviewed
 presets as those fields, rendered into this group's settings from the definition the app's presets
-come from, for a caller to copy.
+come from, for a caller to copy. Preset application is caller-side and all-or-nothing:
+
+1. Call `list_launch_presets` and select the reviewed preset, such as the SSD ducktape worker.
+2. Copy its complete `launch` object into `launch_sandbox`, including every `policy_sets` entry.
+3. Copy its complete `create_session` object into `create_session`, including `spec.instructions`
+   and `setup_script`.
+4. Add task-specific context through a later `submit_input`. An explicit `setup_script` or
+   `spec.instructions` replaces the copied preset field; the Action Service does not append the
+   preset value. A custom SSD `template` therefore requires copying the reviewed SSD preset, not
+   changing only the template on a different launch.
+
+The public ducktape presets additionally configure their Thread checkout with the dedicated
+`agent-fork` Git remote, `remote.pushDefault`, and `buildbuddy.remote-bazel-remote-name`. A
+standalone launch that does not use one of those preset setup scripts must reproduce that
+checkout contract from the repository's public coding instructions.
 
 **Retries.** A repeated launch by the same caller with the same arguments adopts its Sandbox and
 completes its grants, so a launch whose attempt ended without an outcome can be submitted again;
