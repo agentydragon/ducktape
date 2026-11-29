@@ -14,7 +14,14 @@ const files = prepare(path.join(root, "terminal-export"), {
 });
 const out = path.join(root, "terminal-export-out");
 const run = (options = {}) =>
-  split({ source: files.sourceFile, spec: files.specFile, out, require: "all-outcomes", ...options });
+  split({
+    source: files.sourceFile,
+    spec: files.specFile,
+    out,
+    rule: "indexed-local-exports",
+    require: "all-outcomes",
+    ...options,
+  });
 const original = run();
 assert.equal(original.status, "certified", original.log);
 assert.equal(original.guarantee, "all-outcomes");

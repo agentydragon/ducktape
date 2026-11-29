@@ -17,11 +17,12 @@ const out = path.join(root, "out");
 writeFileSync(source, fixture.source);
 writeFileSync(spec, JSON.stringify(fixture.spec));
 
-const produced = split({ source, spec, out, require: "all-outcomes", timeoutMs: 90_000 });
+const rule = "indexed-local-exports";
+const produced = split({ rule, source, spec, out, require: "all-outcomes", timeoutMs: 90_000 });
 assert.equal(produced.status, "certified", produced.log);
 assert.equal(produced.scope, "indexed-local-exports");
 assert.equal(produced.verdict.strategy, "compiled-constructor");
-const checked = split({ source, spec, out, require: "all-outcomes", checkOutput: true, timeoutMs: 90_000 });
+const checked = split({ rule, source, spec, out, require: "all-outcomes", checkOutput: true, timeoutMs: 90_000 });
 assert.equal(checked.status, "certified", checked.log);
 assert.equal(checked.scope, "indexed-local-exports");
 assert.equal(checked.verdict.strategy, "compiled-constructor");
@@ -43,7 +44,7 @@ assert.equal(fixture.expected.reader0, "value0");
 reader.local.name = "data0";
 const altered = generate(ast);
 writeFileSync(consumer, altered);
-const wrongCell = split({ source, spec, out, require: "all-outcomes", checkOutput: true, timeoutMs: 90_000 });
+const wrongCell = split({ rule, source, spec, out, require: "all-outcomes", checkOutput: true, timeoutMs: 90_000 });
 assert.equal(wrongCell.status, "refused", wrongCell.log);
 assert.equal(readFileSync(consumer, "utf8"), altered, "readback refusal changed existing bytes");
 writeFileSync(consumer, before);
@@ -59,6 +60,7 @@ mkdirSync(protectedOut);
 const sentinel = path.join(protectedOut, "sentinel.txt");
 writeFileSync(sentinel, "preserve existing bytes\n");
 const ownerResult = split({
+  rule,
   source,
   spec: wrongSpec,
   out: protectedOut,
@@ -80,6 +82,7 @@ for (const [kind, entrySelectors] of [
   const invalidSpec = path.join(root, `${kind}-metadata.json`);
   writeFileSync(invalidSpec, JSON.stringify(invalid));
   const result = split({
+    rule,
     source,
     spec: invalidSpec,
     out: protectedOut,
@@ -144,12 +147,13 @@ const sparseSpecFile = path.join(root, "sparse-spec.json");
 const sparseOut = path.join(root, "sparse-out");
 writeFileSync(sparseSourceFile, sparseSource);
 writeFileSync(sparseSpecFile, JSON.stringify(sparseSpec));
-const sparse = split({ source: sparseSourceFile, spec: sparseSpecFile, out: sparseOut, require: "all-outcomes" });
+const sparse = split({ rule, source: sparseSourceFile, spec: sparseSpecFile, out: sparseOut, require: "all-outcomes" });
 assert.equal(sparse.status, "certified", sparse.log);
 assert.equal(sparse.scope, "indexed-local-exports", sparse.log);
 assert.equal(sparse.verdict.strategy, "compiled-constructor", sparse.log);
 assert.equal(sparse.guarantee, "all-outcomes", sparse.log);
 const sparseChecked = split({
+  rule,
   source: sparseSourceFile,
   spec: sparseSpecFile,
   out: sparseOut,
@@ -174,6 +178,7 @@ sparseExport.local.name = "result";
 const sparseAltered = generate(sparseAst);
 writeFileSync(sparseEntry, sparseAltered);
 const sparseWrongCell = split({
+  rule,
   source: sparseSourceFile,
   spec: sparseSpecFile,
   out: sparseOut,
@@ -194,6 +199,7 @@ mkdirSync(sparseProtected);
 const sparseSentinel = path.join(sparseProtected, "sentinel.txt");
 writeFileSync(sparseSentinel, "preserve existing bytes\n");
 const sparseOwnerResult = split({
+  rule,
   source: sparseSourceFile,
   spec: sparseWrongSpec,
   out: sparseProtected,
@@ -212,6 +218,7 @@ writeFileSync(sparseDuplicateSpec, JSON.stringify(sparseDuplicate));
 for (const guarantee of ["normal-completion", "all-outcomes"]) {
   const duplicateOut = path.join(root, `sparse-duplicate-${guarantee}`);
   const duplicateResult = split({
+    rule,
     source: sparseSourceFile,
     spec: sparseDuplicateSpec,
     out: duplicateOut,
@@ -247,11 +254,12 @@ writeFileSync(
     sequential: true,
   })
 );
-const undefProduced = split({ source: undefSource, spec: undefSpec, out: undefOut, require: "all-outcomes" });
+const undefProduced = split({ rule, source: undefSource, spec: undefSpec, out: undefOut, require: "all-outcomes" });
 assert.equal(undefProduced.status, "certified", undefProduced.log);
 assert.equal(undefProduced.scope, "indexed-local-exports", undefProduced.log);
 assert.equal(undefProduced.verdict.strategy, "compiled-constructor", undefProduced.log);
 const undefChecked = split({
+  rule,
   source: undefSource,
   spec: undefSpec,
   out: undefOut,
@@ -267,11 +275,12 @@ assert.equal((await import(pathToFileURL(path.join(undefOut, "entry.mjs")).href)
 const shadowSource = path.join(root, "shadow-source.mjs");
 const shadowOut = path.join(root, "shadow-out");
 writeFileSync(shadowSource, "const undefined = 3;\nconst second = undefined;\nexport { second };\n");
-const shadowProduced = split({ source: shadowSource, spec: undefSpec, out: shadowOut, require: "all-outcomes" });
+const shadowProduced = split({ rule, source: shadowSource, spec: undefSpec, out: shadowOut, require: "all-outcomes" });
 assert.equal(shadowProduced.status, "certified", shadowProduced.log);
 assert.equal(shadowProduced.scope, "indexed-local-exports", shadowProduced.log);
 assert.equal(shadowProduced.verdict.strategy, "compiled-constructor", shadowProduced.log);
 const shadowChecked = split({
+  rule,
   source: shadowSource,
   spec: undefSpec,
   out: shadowOut,

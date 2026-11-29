@@ -19,7 +19,8 @@ function fixture(name, source, helperIds, entryIds) {
   };
   const specFile = spec(placement);
   const out = path.join(dir, "out");
-  const run = (options = {}) => split({ source: sourceFile, spec: specFile, out, require: "all-outcomes", ...options });
+  const run = (options = {}) =>
+    split({ source: sourceFile, spec: specFile, out, rule: "ordered-helper", require: "all-outcomes", ...options });
   return { dir, sourceFile, out, placement, run, spec };
 }
 

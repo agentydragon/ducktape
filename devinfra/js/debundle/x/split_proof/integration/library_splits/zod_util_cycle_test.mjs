@@ -81,7 +81,7 @@ const manifest = write(
   })
 );
 const out = path.join(dir, "out");
-const request = { manifest, out, require: "all-outcomes" };
+const request = { manifest, out, rule: "node-hoist-cycle", require: "all-outcomes" };
 const emission = split(request);
 assert.equal(emission.status, "certified", emission.log);
 assert.equal(emission.scope, "node-hoist-cycle", emission.log);

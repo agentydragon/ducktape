@@ -252,7 +252,7 @@ const request = { source, spec, out: path.join(tmp, "published"), require: "all-
 const result = split(request);
 const rechecked = result.status === "certified";
 if (rechecked) {
-  assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
+  assert.deepEqual(split({ ...request, rule: result.scope, checkOutput: true }).verdict, result.verdict);
   assert.deepEqual(await smoke("semver", path.join(request.out, entry)), baseline);
 } else {
   assert.equal(result.reasonCode, "no_constructed_rule");

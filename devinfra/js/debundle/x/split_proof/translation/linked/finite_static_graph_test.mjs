@@ -44,7 +44,8 @@ function place(moved = 1) {
   );
 }
 const out = path.join(root, "out");
-const run = (options = {}) => split({ manifest, out, require: "all-outcomes", ...options });
+const run = (options = {}) =>
+  split({ manifest, out, rule: "finite-static-graph", require: "all-outcomes", ...options });
 const check = () => run({ checkOutput: true });
 function refused(result, reason) {
   assert.equal(result.status, "refused", result.log);

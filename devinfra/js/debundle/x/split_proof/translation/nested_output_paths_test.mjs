@@ -90,6 +90,7 @@ const wrongTarget = split({
   source: bundlePath,
   spec: specPath,
   out: certifiedOut,
+  rule: "named-declarations",
   require: "all-outcomes",
   checkOutput: true,
 });
@@ -109,6 +110,12 @@ assert.deepEqual(
 
 // A path ending in .. names no new directory and is refused before certification.
 const parentOut = path.join(work, "certified-parent") + path.sep + "..";
-const parent = split({ source: bundlePath, spec: specPath, out: parentOut, allowExistingOut: true });
+const parent = split({
+  source: bundlePath,
+  spec: specPath,
+  out: parentOut,
+  rule: "named-declarations",
+  allowExistingOut: true,
+});
 assert.equal(parent.status, "refused", parent.log);
 assert.match(parent.reason, /output path .* must end in a directory name/);

@@ -25,13 +25,20 @@ const env = {
   LEAN_SYSROOT: path.join(root, "untrusted-sdk"),
 };
 
-function run(sourceFile, specFile, dest, args = []) {
-  const manifest = writeDeployment(sourceFile, specFile, dest);
-  const result = spawnSync(process.env.LOWERSPLIT, [manifest, dest, ...args], { encoding: "utf8", env });
+const namedCertificate = path.join(root, "named.json");
+writeFileSync(namedCertificate, JSON.stringify({ rule: "named-declarations" }));
+
+function invoke(args) {
+  const result = spawnSync(process.env.LOWERSPLIT, args, { encoding: "utf8", env });
   assert.ifError(result.error);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(result.status, verdict.status === "certified" ? 0 : 1, result.stdout + result.stderr);
+  assert.equal(result.status, ["certified", "found"].includes(verdict.status) ? 0 : 1, result.stdout + result.stderr);
   return { ...result, verdict };
+}
+
+function run(sourceFile, specFile, dest, args = []) {
+  const manifest = writeDeployment(sourceFile, specFile, dest);
+  return invoke([manifest, dest, "--certificate", namedCertificate, ...args]);
 }
 
 // This previously required generated per-input proofs, including the large AST gate.
@@ -112,3 +119,64 @@ for (const force of [false, true]) {
   }
   assert(!existsSync(diagnosticOut));
 }
+
+// Search may propose an applicable rule. Only a subsequent verification can publish.
+writeFileSync(source, "const a = 1; const b = 2; export const value = a;\n");
+writeFileSync(
+  spec,
+  JSON.stringify({
+    entry: "entry.mjs",
+    modules: { "left.mjs": ["#0"], "right.mjs": ["#1"], "entry.mjs": ["#2"] },
+    order: ["right.mjs", "left.mjs"],
+    sequential: true,
+  })
+);
+const published = path.join(root, "certificate-output");
+const reordered = writeDeployment(source, spec, published);
+const proposal = path.join(root, "proposal.json");
+const search = invoke(["--find-certificate", reordered, proposal, "--require", "all-outcomes"]);
+assert.equal(search.status, 0, search.stdout + search.stderr);
+assert.deepEqual(search.verdict, { status: "found", rule: "literal-reorder" });
+assert.deepEqual(JSON.parse(readFileSync(proposal)), { rule: "literal-reorder" });
+assert(!existsSync(published));
+
+const missing = invoke([reordered, published]);
+assert.equal(missing.verdict.status, "rejected");
+assert.match(missing.verdict.reason, /--certificate FILE is required/);
+assert(!existsSync(published));
+const unknown = path.join(root, "unknown.json");
+writeFileSync(unknown, JSON.stringify({ rule: "no-such-rule" }));
+for (const invalid of [unknown, namedCertificate]) {
+  const refused = invoke([reordered, published, "--certificate", invalid, "--require", "all-outcomes"]);
+  assert.equal(refused.verdict.status, "rejected", refused.stdout + refused.stderr);
+  assert.equal(refused.verdict.reason_code, "no_constructed_rule", refused.stdout + refused.stderr);
+  assert(!existsSync(published));
+}
+
+const accepted = [reordered, published, "--certificate", proposal, "--require", "all-outcomes"];
+const emitted = invoke(accepted);
+assert.equal(emitted.verdict.status, "certified", emitted.stdout + emitted.stderr);
+assert.equal(emitted.verdict.scope, "literal-reorder");
+const publishedEntry = path.join(published, "entry.mjs");
+const entryText = readFileSync(publishedEntry, "utf8");
+assert.match(entryText, /const value = a/);
+assert.equal(invoke([...accepted, "--check-output"]).status, 0);
+const tampered = entryText.replace("value = a", "value = 1");
+assert.notEqual(tampered, entryText);
+writeFileSync(publishedEntry, tampered);
+const deniedTamper = invoke([...accepted, "--check-output"]);
+assert.equal(deniedTamper.verdict.status, "rejected");
+assert.match(deniedTamper.verdict.reason, /differs from its generated ESTree/);
+assert.equal(readFileSync(publishedEntry, "utf8"), tampered);
+
+const proposalBytes = readFileSync(proposal);
+const existing = invoke(["--find-certificate", reordered, proposal]);
+assert.equal(existing.status, 1);
+assert.deepEqual(readFileSync(proposal), proposalBytes);
+assert.equal(readFileSync(publishedEntry, "utf8"), tampered);
+
+const refusedProposal = path.join(root, "refused-certificate.json");
+writeFileSync(spec, JSON.stringify({ entry: "entry.mjs", modules: { "entry.mjs": ["#0", "#1", "#2"] } }));
+assert.equal(invoke(["--find-certificate", reordered, refusedProposal]).status, 1);
+assert(!existsSync(refusedProposal));
+assert(!existsSync(leanMarker), "certificate search or verification invoked lean from PATH");

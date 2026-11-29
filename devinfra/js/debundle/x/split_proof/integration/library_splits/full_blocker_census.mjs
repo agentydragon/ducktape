@@ -365,7 +365,7 @@ for (const file of process.argv.slice(2)) {
       const result = split(request);
       let replay = null;
       if (result.status === "certified") {
-        const disk = split({ ...request, checkOutput: true });
+        const disk = split({ ...request, rule: result.scope, checkOutput: true });
         replay = {
           sameVerdict: JSON.stringify(disk.verdict) === JSON.stringify(result.verdict),
           smoke: await smoke(library, path.join(request.out, placement.entry)),

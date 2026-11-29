@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeDeployment } from "./deployment_manifest.mjs";
 
@@ -35,13 +45,25 @@ function inspectOutput(directory, stat, capture) {
   return { files: files.sort(), snapshot };
 }
 
-/** Run lowersplit's certified command for one fixture and normalize its JSON verdict. */
+function invoke(args, timeoutMs) {
+  const result = spawnSync(process.env.LOWERSPLIT, args, {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    ...(timeoutMs ? { timeout: timeoutMs } : {}),
+  });
+  if (result.error) throw result.error;
+  return result;
+}
+
+/** Verify a fixed rule, or search for a certificate before verifying an exploratory fixture. */
 export function split({
   source,
   ast,
   manifest,
   spec,
   out,
+  rule,
+  checkedArtifact = false,
   hostContract,
   require: guarantee,
   structural = false,
@@ -68,21 +90,38 @@ export function split({
 
   const input = source ?? ast;
   const deployment = manifest ?? writeDeployment(input, spec, out);
-  const args = [deployment, out];
+  const args = [];
   if (guarantee) args.push("--require", guarantee);
   if (hostContract) args.push("--host-contract", hostContract);
   if (structural) args.push("--structural");
   if (deploymentOrigin) args.push("--deployment-origin", deploymentOrigin);
   if (deploymentPreset) args.push("--deployment-preset", deploymentPreset);
   if (deploymentImportMap) args.push("--deployment-import-map", deploymentImportMap);
-  if (checkOutput) args.push("--check-output");
-
-  const result = spawnSync(process.env.LOWERSPLIT, args, {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    ...(timeoutMs ? { timeout: timeoutMs } : {}),
-  });
-  if (result.error) throw result.error;
+  const outputArgs = (...flags) => [deployment, out, ...flags, ...args, ...(checkOutput ? ["--check-output"] : [])];
+  let result;
+  if (checkedArtifact) {
+    // These fixtures call the test-only artifact checker directly.
+    assert(!rule, "the test-only artifact checker does not take a rule");
+    result = invoke(outputArgs(), timeoutMs);
+  } else {
+    const scratch = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? tmpdir(), "split-certificate-"));
+    try {
+      const certificate = path.join(scratch, "certificate.json");
+      if (rule) {
+        writeFileSync(certificate, JSON.stringify({ rule }));
+      } else {
+        result = invoke(["--find-certificate", deployment, certificate, ...args], timeoutMs);
+        assert.equal(existsSync(certificate), result.status === 0, result.stdout + result.stderr);
+        if (result.status === 0) {
+          const found = JSON.parse(result.stdout);
+          assert.deepEqual(found, { status: "found", ...JSON.parse(readFileSync(certificate)) });
+        }
+      }
+      if (rule || result.status === 0) result = invoke(outputArgs("--certificate", certificate), timeoutMs);
+    } finally {
+      rmSync(scratch, { recursive: true });
+    }
+  }
   const log = result.stdout + result.stderr;
   assert([0, 1].includes(result.status), log);
   const lines = result.stdout.trim().split(/\r?\n/);

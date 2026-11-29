@@ -32,11 +32,12 @@ assert.deepEqual(
 
 const stage = path.join(keep, id);
 const request = path.join(stage, "certificate-spec.json");
+const certificate = (dir) => ["--certificate", path.join(dir, "certificate.json")];
 const source = path.join(stage, "static/app.js");
 const published = path.join(stage, "certified");
 const emittedEntry = path.join(published, row.entry);
 const manifest = writeDeployment(source, request, published);
-const readback = run(process.env.LOWERSPLIT, [manifest, published, "--check-output"]);
+const readback = run(process.env.LOWERSPLIT, [manifest, published, ...certificate(stage), "--check-output"]);
 assert.equal(readback.status, 0, readback.stdout + readback.stderr);
 
 const worldTest = (original, spec, output, firstCapture) => {
@@ -68,9 +69,22 @@ for (const [dir, input, spec] of [
 ]) {
   const strong = path.join(dir, "all-outcomes");
   const deployment = writeDeployment(input, spec, strong);
-  const requestStrong = run(process.env.LOWERSPLIT, [deployment, strong, "--require", "all-outcomes"]);
+  const requestStrong = run(process.env.LOWERSPLIT, [
+    deployment,
+    strong,
+    ...certificate(dir),
+    "--require",
+    "all-outcomes",
+  ]);
   assert.equal(requestStrong.status, 0, requestStrong.stdout + requestStrong.stderr);
-  const rereadStrong = run(process.env.LOWERSPLIT, [deployment, strong, "--require", "all-outcomes", "--check-output"]);
+  const rereadStrong = run(process.env.LOWERSPLIT, [
+    deployment,
+    strong,
+    ...certificate(dir),
+    "--require",
+    "all-outcomes",
+    "--check-output",
+  ]);
   assert.equal(rereadStrong.status, 0, rereadStrong.stdout + rereadStrong.stderr);
   for (const result of [requestStrong, rereadStrong]) {
     const verdict = JSON.parse(result.stdout);
@@ -90,7 +104,14 @@ writeFileSync(emittedEntry, wrong);
 const mutatedRun = run(process.execPath, [emittedEntry]);
 assert.equal(mutatedRun.status, 0, mutatedRun.stderr);
 assert.equal(mutatedRun.stdout, "42 42 42 x\n");
-const failed = run(process.env.LOWERSPLIT, [manifest, published, "--require", "all-outcomes", "--check-output"]);
+const failed = run(process.env.LOWERSPLIT, [
+  manifest,
+  published,
+  ...certificate(stage),
+  "--require",
+  "all-outcomes",
+  "--check-output",
+]);
 assert.equal(failed.status, 1, failed.stdout + failed.stderr);
 assert.equal(JSON.parse(failed.stdout).status, "rejected");
 assert.equal(readFileSync(emittedEntry, "utf8"), wrong);
@@ -108,7 +129,13 @@ const wrongSpec = path.join(stage, "wrong-spec.json");
 writeFileSync(wrongSpec, JSON.stringify(chosen));
 const absent = path.join(stage, "wrong-placement");
 const wrongManifest = writeDeployment(source, wrongSpec, absent);
-const wrongOwner = run(process.env.LOWERSPLIT, [wrongManifest, absent, "--require", "all-outcomes"]);
+const wrongOwner = run(process.env.LOWERSPLIT, [
+  wrongManifest,
+  absent,
+  ...certificate(stage),
+  "--require",
+  "all-outcomes",
+]);
 assert.equal(wrongOwner.status, 1, wrongOwner.stdout + wrongOwner.stderr);
 assert.equal(existsSync(absent), false);
 
@@ -140,7 +167,7 @@ const publicSource = path.join(publicStage, "main.js");
 const publicSpec = path.join(publicStage, "certificate-spec.json");
 const publicOutput = path.join(publicStage, "all-outcomes");
 const publicManifest = writeDeployment(publicSource, publicSpec, publicOutput);
-const publicArgs = [publicManifest, publicOutput, "--require", "all-outcomes"];
+const publicArgs = [publicManifest, publicOutput, ...certificate(publicStage), "--require", "all-outcomes"];
 for (const args of [publicArgs, [...publicArgs, "--check-output"]]) {
   const checked = run(process.env.LOWERSPLIT, args);
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);

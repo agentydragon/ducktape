@@ -206,7 +206,7 @@ writeFileSync(packageFile, packageText);
 assert.deepEqual(observe(original, true), baseline);
 const deployment = JSON.parse(readFileSync(manifest, "utf8"));
 const out = path.join(root, "published");
-const options = { manifest, out, require: "all-outcomes" };
+const options = { manifest, out, rule: "finite-static-graph", require: "all-outcomes" };
 function request(spec, opts = {}) {
   const specFile = path.join(root, spec === alone ? "prototype-only.json" : "constructor-and-prototype.json");
   writeJson(specFile, spec);

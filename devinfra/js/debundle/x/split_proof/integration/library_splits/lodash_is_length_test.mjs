@@ -93,6 +93,7 @@ const tmp = process.env.TEST_TMPDIR;
 const readModule = (file) => import(pathToFileURL(file).href);
 const specFor = (name) => fileURLToPath(new URL(`./lodash_is_length/${name}.json`, import.meta.url));
 const request = {
+  rule: "indexed-default-snapshot",
   source,
   spec: specFor("split"),
   out: path.join(tmp, "split"),

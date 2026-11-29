@@ -96,7 +96,7 @@ const originalSpec = readFileSync(spec);
 const root = process.env.TEST_TMPDIR;
 const dest = path.join(root, "certified");
 const scratch = path.join(root, "scratch-estree-only");
-const request = { source, spec, out: dest, require: "all-outcomes" };
+const request = { source, spec, out: dest, rule: "retained-classes", require: "all-outcomes" };
 const emit = split(request);
 assert.equal(emit.status, "certified", emit.log);
 assert.equal(emit.scope, "retained-classes", emit.log);

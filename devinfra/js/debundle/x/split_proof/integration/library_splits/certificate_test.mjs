@@ -97,7 +97,7 @@ for (const source of process.argv.slice(2)) {
       results.push({ ...evidence, outcome: "refused", reasonCode: verdict.reason_code, reason: verdict.reason });
     } else {
       assert.equal(verdict.strategy, "compiled-constructor");
-      assert.deepEqual(certificate({ ...request, checkOutput: true }), verdict);
+      assert.deepEqual(certificate({ ...request, rule: verdict.scope, checkOutput: true }), verdict);
       assert.deepEqual(await smoke(library, path.join(request.out, placement.entry)), baseline);
       results.push({ ...evidence, outcome: "certified", scope: verdict.scope });
     }

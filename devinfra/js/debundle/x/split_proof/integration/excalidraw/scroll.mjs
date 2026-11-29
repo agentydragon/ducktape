@@ -171,7 +171,13 @@ writeFileSync(spec, JSON.stringify(strictPlacement, null, 2));
 const out = path.join(process.env.TEST_TMPDIR, "modules");
 const run = spawnSync(
   process.env.LOWERSPLIT,
-  [writeDeployment(strictSource, spec, out), out, "--require", "normal-completion"],
+  [
+    "--find-certificate",
+    writeDeployment(strictSource, spec, out),
+    path.join(artifacts, "scroll-certificate.json"),
+    "--require",
+    "normal-completion",
+  ],
   { encoding: "utf8" }
 );
 if (run.error) throw run.error;

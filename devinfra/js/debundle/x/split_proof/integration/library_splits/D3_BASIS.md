@@ -71,8 +71,9 @@ admission issues above remain separate.
 
 ## Ordinary certification of the prototype placement
 
-The prototype request now passes `lowersplit --require all-outcomes` and
-`--check-output` under the `indexed-prototype-write` rule. The two functions
+Publication and `--check-output` both pass with the
+`{"rule":"indexed-prototype-write"}` certificate and `--require all-outcomes`.
+The two functions
 ahead of the write are already instantiated before either layout executes.
 Lean checks that crossing their inert declaration steps preserves every
 outcome at the same fuel, including throws. Both links have the same ready

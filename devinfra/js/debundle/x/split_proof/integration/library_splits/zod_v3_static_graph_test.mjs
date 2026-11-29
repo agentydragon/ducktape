@@ -132,7 +132,7 @@ function assertRefusal(result) {
 const verdict = split({ manifest, out });
 assertRefusal(verdict);
 const staged = stage("reference", reference);
-const reread = split({ manifest, out: staged.root, checkOutput: true });
+const reread = split({ manifest, out: staged.root, rule: "finite-static-graph", checkOutput: true });
 assertRefusal(reread);
 const splitGraph = { ...graph, [locale]: ["./en-error-map.mjs"], [worker]: graph[locale] };
 assertGraph(staged.root, splitGraph);

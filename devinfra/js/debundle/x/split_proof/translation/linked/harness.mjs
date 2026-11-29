@@ -80,7 +80,7 @@ export function observe(file, exportNames) {
 }
 
 export function lower(source, spec, out, extra = [], scope = null) {
-  const options = { source, spec, out };
+  const options = { source, spec, out, rule: scope };
   for (let i = 0; i < extra.length; i++) {
     const flag = extra[i];
     if (flag === "--check-output") options.checkOutput = true;

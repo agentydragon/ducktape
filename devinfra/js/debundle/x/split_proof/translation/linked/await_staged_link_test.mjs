@@ -72,7 +72,7 @@ function authored(name, unitIds) {
 
 const spec = authored("preserve", [5, 6, 7, 8, 9]);
 const out = path.join(root, "published");
-const request = { source: input, spec, out, require: "all-outcomes" };
+const request = { source: input, spec, out, rule: "two-job-primitive-await", require: "all-outcomes" };
 const published = split(request);
 assert.equal(published.status, "certified", published.log);
 assert.equal(published.scope, "two-job-primitive-await", published.log);

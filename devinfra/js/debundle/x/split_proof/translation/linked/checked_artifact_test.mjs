@@ -24,7 +24,14 @@ const out = path.join(root, "out");
 const requested = "all-outcomes";
 const traces = [];
 function check(name, status, options = {}) {
-  const run = split({ source: files.sourceFile, spec: files.specFile, out, require: requested, ...options });
+  const run = split({
+    checkedArtifact: true,
+    source: files.sourceFile,
+    spec: files.specFile,
+    out,
+    require: requested,
+    ...options,
+  });
   assert.equal(run.verdict.status, status, run.log);
   const phases = run.stderr
     .trim()

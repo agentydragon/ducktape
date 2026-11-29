@@ -16,25 +16,20 @@ function prepare(source, modules, order, entry = "entry.mjs") {
   fs.writeFileSync(placement, JSON.stringify({ entry, order, sequential: true, modules }));
   return ast;
 }
-function requestFile(file, out, requested, ...args) {
-  const checkOutput = args.includes("--check-output");
-  const hostAt = args.indexOf("--host-contract");
+function requestFile(file, out, requested, { rule = "named-declarations", checkOutput = false } = {}) {
   const result = split({
     ...(file.endsWith(".json") ? { ast: file } : { source: file }),
     spec: placement,
     out,
     require: requested,
     checkOutput,
+    rule,
     allowExistingOut: fs.existsSync(out),
-    ...(hostAt >= 0 ? { hostContract: args[hostAt + 1] } : {}),
   });
   return result.verdict;
 }
-function request(out, requested, ...args) {
-  return requestFile(input, out, requested, ...args);
-}
-function check(out, requested, status, ...args) {
-  const verdict = request(out, requested, ...args);
+function check(out, requested, status, options) {
+  const verdict = requestFile(input, out, requested, options);
   assert.equal(verdict.status, status, JSON.stringify(verdict));
   return verdict;
 }
@@ -63,7 +58,7 @@ if (runCase("ordered-disk-mutations")) {
   const rawOutput = path.join(root, "from-source");
   fs.writeFileSync(sourceFile, source);
   assert.equal(requestFile(sourceFile, rawOutput, undefined).status, "certified");
-  assert.equal(requestFile(sourceFile, out, all, "--check-output").status, "certified");
+  assert.equal(requestFile(sourceFile, out, all, { checkOutput: true }).status, "certified");
   assert.deepEqual(await observe(pathToFileURL(path.join(rawOutput, entry))), await observe(pathToFileURL(sourceFile)));
   const entryFile = path.join(out, entry);
   const emitted = fs.readFileSync(entryFile, "utf8");
@@ -81,16 +76,16 @@ if (runCase("ordered-disk-mutations")) {
   ]) {
     assert.notEqual(changed, emitted);
     fs.writeFileSync(entryFile, changed);
-    check(out, all, "rejected", "--check-output");
+    check(out, all, "rejected", { checkOutput: true });
   }
   fs.writeFileSync(entryFile, "// harmless formatting change\n" + emitted);
-  check(out, all, "certified", "--check-output");
+  check(out, all, "certified", { checkOutput: true });
   const extra = path.join(out, "extra.mjs");
   fs.writeFileSync(extra, "");
-  check(out, all, "rejected", "--check-output");
+  check(out, all, "rejected", { checkOutput: true });
   fs.unlinkSync(extra);
   fs.renameSync(path.join(out, left), extra);
-  check(out, all, "rejected", "--check-output");
+  check(out, all, "rejected", { checkOutput: true });
   fs.renameSync(extra, path.join(out, left));
 
   // Publication must leave a previously populated destination intact on failure.
@@ -101,7 +96,7 @@ if (runCase("ordered-disk-mutations")) {
   fs.unlinkSync(sentinel);
   ast.sourceText = source.replace("= 1", "= 3");
   fs.writeFileSync(input, JSON.stringify(ast));
-  assert.match(check(out, all, "rejected", "--check-output").reason, /fresh parse/);
+  assert.match(check(out, all, "rejected", { checkOutput: true }).reason, /fresh parse/);
 }
 
 // Compose declarations, unary expressions, dependency chains and partition boundaries.
@@ -140,7 +135,7 @@ for (const [first, end] of [
     const changed = contents.replace(/ = [^;]+/, " = 12345");
     assert.notEqual(changed, contents);
     fs.writeFileSync(file, changed);
-    check(generated, all, "rejected", "--check-output");
+    check(generated, all, "rejected", { checkOutput: true });
   }
 }
 
@@ -153,10 +148,10 @@ if (runCase("grouped-declarations-and-placement")) {
   const groupedCode = fs.readFileSync(groupedFile, "utf8").replace("const a = 1;\nconst b = a;", "const a = 1, b = a;");
   assert.match(groupedCode, /const a = 1, b = a;/);
   fs.writeFileSync(groupedFile, groupedCode);
-  check(groupedOut, normal, "certified", "--check-output");
+  check(groupedOut, normal, "certified", { checkOutput: true });
   for (const changed of ["const b = a, a = 1;", "let a = 1, b = a;", "const a = 2, b = a;"]) {
     fs.writeFileSync(groupedFile, groupedCode.replace("const a = 1, b = a;", changed));
-    check(groupedOut, normal, "rejected", "--check-output");
+    check(groupedOut, normal, "rejected", { checkOutput: true });
   }
   // This cyclic placement needs the entry to expose a previously private binding to its peer.
   // Even an order-preserving CoreJS plan with all nine structural checks cannot certify that change.
@@ -183,13 +178,13 @@ if (runCase("grouped-declarations-and-placement")) {
   assert.deepEqual(observeFresh(rawSource, "result"), { result: 1 });
   for (const guarantee of [all, normal]) {
     const fresh = path.join(root, `dependent-fresh-${guarantee}`);
-    assert.equal(requestFile(rawSource, fresh, guarantee).status, "rejected");
+    assert.equal(requestFile(rawSource, fresh, guarantee, { rule: "literal-reorder" }).status, "rejected");
     assert(!fs.existsSync(fresh));
     const existing = path.join(root, `dependent-existing-${guarantee}`);
     fs.mkdirSync(existing);
     const sentinel = path.join(existing, "sentinel.txt");
     fs.writeFileSync(sentinel, "preserve existing bytes\n");
-    assert.equal(requestFile(rawSource, existing, guarantee).status, "rejected");
+    assert.equal(requestFile(rawSource, existing, guarantee, { rule: "literal-reorder" }).status, "rejected");
     assert.deepEqual(fs.readdirSync(existing), ["sentinel.txt"]);
     assert.equal(fs.readFileSync(sentinel, "utf8"), "preserve existing bytes\n");
   }
@@ -198,13 +193,14 @@ if (runCase("grouped-declarations-and-placement")) {
   fs.writeFileSync(rawSource, source);
   prepare(source, placement3, [right, left]);
   const reordered = path.join(root, "reordered");
-  const movedVerdict = requestFile(rawSource, reordered, all);
+  const rule = "literal-reorder";
+  const movedVerdict = requestFile(rawSource, reordered, all, { rule });
   assert.equal(movedVerdict.status, "certified", JSON.stringify(movedVerdict));
   assert.equal(movedVerdict.scope, "literal-reorder");
   assert.equal(movedVerdict.strategy, "compiled-constructor");
   assert.equal(movedVerdict.guarantee, all);
-  assert.deepEqual(requestFile(rawSource, reordered, all, "--check-output"), movedVerdict);
-  assert.equal(requestFile(rawSource, reordered, normal, "--check-output").guarantee, all);
+  assert.deepEqual(requestFile(rawSource, reordered, all, { rule, checkOutput: true }), movedVerdict);
+  assert.equal(requestFile(rawSource, reordered, normal, { rule, checkOutput: true }).guarantee, all);
   assert.deepEqual(fs.readdirSync(reordered).sort(), [entry, left, right].sort());
   assert.match(fs.readFileSync(path.join(reordered, left), "utf8"), /\bconst a = 1\s*;/);
   assert.match(fs.readFileSync(path.join(reordered, right), "utf8"), /\bconst b = 2\s*;/);
@@ -224,7 +220,7 @@ if (runCase("grouped-declarations-and-placement")) {
   for (const guarantee of [all, normal]) {
     const fresh = path.join(root, `duplicate-selector-${guarantee}`);
     for (const output of [fresh, reordered]) {
-      const refused = requestFile(rawSource, output, guarantee);
+      const refused = requestFile(rawSource, output, guarantee, { rule });
       assert.equal(refused.status, "rejected", JSON.stringify(refused));
       assert.match(refused.reason, /an original unit is selected more than once/);
     }
@@ -240,7 +236,7 @@ if (runCase("grouped-declarations-and-placement")) {
   assert.notEqual(wrongCell, emitted);
   fs.writeFileSync(entryFile, wrongCell);
   assert.deepEqual(observeFresh(entryFile, "result"), { result: 1 });
-  assert.equal(requestFile(rawSource, reordered, all, "--check-output").status, "rejected");
+  assert.equal(requestFile(rawSource, reordered, all, { rule, checkOutput: true }).status, "rejected");
   assert.equal(fs.readFileSync(entryFile, "utf8"), wrongCell);
 }
 
@@ -255,7 +251,7 @@ if (runCase("hashbang-and-literal-type")) {
   const hashbangOutput = fs.readFileSync(hashbangEntry, "utf8");
   assert(hashbangOutput.startsWith("#!/usr/bin/env node\n"), hashbangOutput);
   fs.writeFileSync(hashbangEntry, hashbangOutput.replace("#!/usr/bin/env node", "#!/usr/bin/env node --no-warnings"));
-  check(hashbangOut, all, "rejected", "--check-output");
+  check(hashbangOut, all, "rejected", { checkOutput: true });
 
   // JSON stores both of these Literal.value fields as the string "Infinity".
   const infiniteString = 'export const value = "Infinity";';
@@ -263,5 +259,5 @@ if (runCase("hashbang-and-literal-type")) {
   const literalOut = path.join(root, "literal-type");
   check(literalOut, all, "certified");
   fs.writeFileSync(path.join(literalOut, entry), "export const value = 1e999;");
-  check(literalOut, all, "rejected", "--check-output");
+  check(literalOut, all, "rejected", { checkOutput: true });
 }

@@ -108,7 +108,7 @@ async function trial(name, names, observe, expectedOrdinals) {
   const request = { source: input, spec, out, require: "all-outcomes" };
   const result = split(request);
   if (result.status === "certified") {
-    assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
+    assert.deepEqual(split({ ...request, rule: result.scope, checkOutput: true }).verdict, result.verdict);
     assert.deepEqual(observe(await import(pathToFileURL(path.join(out, entry)).href)), values);
   } else {
     assert.equal(result.reasonCode, "no_constructed_rule", result.log);

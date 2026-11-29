@@ -18,7 +18,7 @@ function fixture(type) {
   const parent = path.join(tmp, type);
   mkdirSync(parent);
   writeFileSync(path.join(parent, "package.json"), JSON.stringify({ type }));
-  return { source, spec, out: path.join(parent, "split"), require: "all-outcomes" };
+  return { source, spec, rule: "indexed-default-snapshot", out: path.join(parent, "split"), require: "all-outcomes" };
 }
 
 function nodeCall(file) {

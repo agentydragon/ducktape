@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { split } from "../testing/split.mjs";
 import { moduleEvaluationOrder } from "./harness.mjs";
 
+const rule = "named-declarations";
 const root = process.env.TEST_TMPDIR;
 const source = path.join(root, "source.mjs");
 const spec = path.join(root, "spec.json");
@@ -17,7 +18,7 @@ const placement = {
 };
 writeFileSync(source, "const seed = 7; export const result = seed;\n");
 writeFileSync(spec, JSON.stringify(placement));
-const run = (extra = {}) => split({ source, spec, out, require: "all-outcomes", ...extra });
+const run = (extra = {}) => split({ rule, source, spec, out, require: "all-outcomes", ...extra });
 const good = run();
 assert.equal(good.status, "certified", good.log);
 assert.equal(good.scope, "named-declarations");
@@ -40,14 +41,17 @@ const negationPlacement = {
 };
 writeFileSync(spec, JSON.stringify(negationPlacement));
 const negationOut = path.join(root, "negation-out");
-const negation = split({ source, spec, out: negationOut, require: "all-outcomes" });
+const negation = split({ rule, source, spec, out: negationOut, require: "all-outcomes" });
 assert.equal(negation.status, "certified", negation.log);
 assert.equal(negation.scope, "named-declarations", JSON.stringify(negation));
 assert.equal(negation.guarantee, "all-outcomes");
 assert.equal(negation.verdict.strategy, "compiled-constructor");
 assert.match(readFileSync(path.join(negationOut, "worker.mjs"), "utf8"), /const ready = !seed;/);
 assert.equal((await import(pathToFileURL(path.join(negationOut, "entry.mjs")))).result, false);
-assert.equal(split({ source, spec, out: negationOut, require: "all-outcomes", checkOutput: true }).status, "certified");
+assert.equal(
+  split({ rule, source, spec, out: negationOut, require: "all-outcomes", checkOutput: true }).status,
+  "certified"
+);
 
 // Logical initializers use the same authored #0/#1 placement and exact reread.
 writeFileSync(spec, JSON.stringify(placement));
@@ -63,12 +67,12 @@ for (const [label, originalSource, expected] of [
 ]) {
   writeFileSync(source, originalSource);
   const logicalOut = path.join(root, label);
-  const logical = split({ source, spec, out: logicalOut, require: "all-outcomes" });
+  const logical = split({ rule, source, spec, out: logicalOut, require: "all-outcomes" });
   assert.equal(logical.status, "certified", logical.log);
   assert.equal(logical.scope, "named-declarations", logical.log);
   assert.equal(logical.verdict.strategy, "compiled-constructor", logical.log);
   assert.equal((await import(pathToFileURL(path.join(logicalOut, "entry.mjs")))).result, expected);
-  const checked = split({ source, spec, out: logicalOut, require: "all-outcomes", checkOutput: true });
+  const checked = split({ rule, source, spec, out: logicalOut, require: "all-outcomes", checkOutput: true });
   assert.equal(checked.status, "certified", checked.log);
   const entryFile = path.join(logicalOut, "entry.mjs");
   const original = readFileSync(entryFile, "utf8");
@@ -77,7 +81,7 @@ for (const [label, originalSource, expected] of [
     label === "logical-skipped-read" ? original.replace(/\bseed(?=\s*;)/, "8") : original.replace(/7(?=\s*;)/, "8");
   assert.notEqual(altered, original);
   writeFileSync(entryFile, altered);
-  const tampered = split({ source, spec, out: logicalOut, require: "all-outcomes", checkOutput: true });
+  const tampered = split({ rule, source, spec, out: logicalOut, require: "all-outcomes", checkOutput: true });
   assert.equal(tampered.status, "refused", tampered.log);
   assert.equal(readFileSync(entryFile, "utf8"), altered);
 }
@@ -92,7 +96,7 @@ const arithmeticLetPlacement = {
 };
 writeFileSync(spec, JSON.stringify(arithmeticLetPlacement));
 const arithmeticLetOut = path.join(root, "arithmetic-let-out");
-const arithmeticLet = split({ source, spec, out: arithmeticLetOut, require: "all-outcomes" });
+const arithmeticLet = split({ rule, source, spec, out: arithmeticLetOut, require: "all-outcomes" });
 assert.equal(arithmeticLet.status, "certified", arithmeticLet.log);
 assert.equal(arithmeticLet.scope, "named-declarations", JSON.stringify(arithmeticLet));
 assert.equal(arithmeticLet.guarantee, "all-outcomes");
@@ -101,7 +105,7 @@ assert.match(readFileSync(path.join(arithmeticLetOut, "entry.mjs"), "utf8"), /le
 const arithmeticLetEntry = await import(pathToFileURL(path.join(arithmeticLetOut, "entry.mjs")));
 assert.equal(arithmeticLetEntry.result, 9);
 assert.equal(
-  split({ source, spec, out: arithmeticLetOut, require: "all-outcomes", checkOutput: true }).status,
+  split({ rule, source, spec, out: arithmeticLetOut, require: "all-outcomes", checkOutput: true }).status,
   "certified"
 );
 
@@ -120,7 +124,7 @@ for (const [label, code, value] of [
 ]) {
   writeFileSync(source, code);
   const target = path.join(root, `conditional-${label}`);
-  const result = split({ source, spec, out: target, require: "all-outcomes" });
+  const result = split({ rule, source, spec, out: target, require: "all-outcomes" });
   assert.equal(result.status, "certified", result.log);
   assert.equal(result.scope, "named-declarations", result.log);
   assert.equal(result.guarantee, "all-outcomes", result.log);
@@ -131,14 +135,20 @@ for (const [label, code, value] of [
   assert.deepEqual(moduleEvaluationOrder(target, "entry.mjs"), ["part.mjs", "entry.mjs"]);
   assert.equal((await import(pathToFileURL(source).href + `?${label}`)).y, value);
   assert.equal((await import(pathToFileURL(path.join(target, "entry.mjs")).href)).y, value);
-  assert.equal(split({ source, spec, out: target, require: "all-outcomes", checkOutput: true }).status, "certified");
+  assert.equal(
+    split({ rule, source, spec, out: target, require: "all-outcomes", checkOutput: true }).status,
+    "certified"
+  );
   if (label === "true") {
     const entryFile = path.join(target, "entry.mjs");
     const emitted = readFileSync(entryFile, "utf8");
     const altered = emitted.replace(/\?\s*2\s*:\s*3/, "? 3 : 3");
     assert.notEqual(altered, emitted);
     writeFileSync(entryFile, altered);
-    assert.equal(split({ source, spec, out: target, require: "all-outcomes", checkOutput: true }).status, "refused");
+    assert.equal(
+      split({ rule, source, spec, out: target, require: "all-outcomes", checkOutput: true }).status,
+      "refused"
+    );
     assert.equal(readFileSync(entryFile, "utf8"), altered);
   }
 }
@@ -146,14 +156,14 @@ for (const [label, code, value] of [
 // A skipped branch is still checked against the earlier-binding policy.
 writeFileSync(source, "const x=1; export const y=x===1?2:missing;");
 const unboundConditionalOut = path.join(root, "conditional-unbound");
-assert.equal(split({ source, spec, out: unboundConditionalOut, require: "all-outcomes" }).status, "refused");
+assert.equal(split({ rule, source, spec, out: unboundConditionalOut, require: "all-outcomes" }).status, "refused");
 assert(!existsSync(unboundConditionalOut));
 
 // Initialized lexical declarations use the same actual-source constructor.
 writeFileSync(spec, JSON.stringify(placement));
 writeFileSync(source, "let seed = 7; export let result = seed;\n");
 const letOut = path.join(root, "let-out");
-const letResult = split({ source, spec, out: letOut, require: "all-outcomes" });
+const letResult = split({ rule, source, spec, out: letOut, require: "all-outcomes" });
 assert.equal(letResult.status, "certified", letResult.log);
 assert.equal(letResult.scope, "named-declarations");
 assert.equal(letResult.guarantee, "all-outcomes");
@@ -161,26 +171,29 @@ assert.deepEqual(letResult.files, ["entry.mjs", "worker.mjs"]);
 assert.match(readFileSync(path.join(letOut, "worker.mjs"), "utf8"), /\blet seed = 7;/);
 assert.match(readFileSync(path.join(letOut, "entry.mjs"), "utf8"), /\blet result = seed;/);
 assert.equal((await import(pathToFileURL(path.join(letOut, "entry.mjs")))).result, 7);
-assert.equal(split({ source, spec, out: letOut, require: "all-outcomes", checkOutput: true }).status, "certified");
+assert.equal(
+  split({ rule, source, spec, out: letOut, require: "all-outcomes", checkOutput: true }).status,
+  "certified"
+);
 const letEntry = path.join(letOut, "entry.mjs");
 const letOriginal = readFileSync(letEntry, "utf8");
 const letChanged = letOriginal.replace(/result = seed/, "result = 7");
 assert.notEqual(letChanged, letOriginal);
 writeFileSync(letEntry, letChanged);
-assert.equal(split({ source, spec, out: letOut, require: "all-outcomes", checkOutput: true }).status, "refused");
+assert.equal(split({ rule, source, spec, out: letOut, require: "all-outcomes", checkOutput: true }).status, "refused");
 assert.equal(readFileSync(letEntry, "utf8"), letChanged);
 writeFileSync(letEntry, letOriginal);
 
 // An uninitialized lexical declaration keeps its original live cell.
 writeFileSync(source, "let seed; export let result = seed;\n");
 const uninitializedOut = path.join(root, "uninitialized-let-out");
-const uninitialized = split({ source, spec, out: uninitializedOut, require: "all-outcomes" });
+const uninitialized = split({ rule, source, spec, out: uninitializedOut, require: "all-outcomes" });
 assert.equal(uninitialized.status, "certified", uninitialized.log);
 assert.equal(uninitialized.scope, "named-declarations");
 assert.equal(uninitialized.verdict.strategy, "compiled-constructor");
 assert.equal((await import(pathToFileURL(path.join(uninitializedOut, "entry.mjs")))).result, undefined);
 assert.equal(
-  split({ source, spec, out: uninitializedOut, require: "all-outcomes", checkOutput: true }).status,
+  split({ rule, source, spec, out: uninitializedOut, require: "all-outcomes", checkOutput: true }).status,
   "certified"
 );
 
@@ -215,7 +228,7 @@ for (const [label, originalSource] of [
   writeFileSync(source, originalSource);
   for (const guarantee of ["normal-completion", "all-outcomes"]) {
     const target = path.join(root, `${label}-${guarantee}`);
-    const fresh = split({ source, spec, out: target, require: guarantee });
+    const fresh = split({ rule, source, spec, out: target, require: guarantee });
     assert.equal(fresh.status, "refused", fresh.log);
     if (label === "omitted-debugger") {
       assert.equal(fresh.scope, "named-declarations", fresh.log);
@@ -225,7 +238,7 @@ for (const [label, originalSource] of [
     mkdirSync(target);
     const sentinel = path.join(target, "sentinel.txt");
     writeFileSync(sentinel, "preserve existing bytes\n");
-    const existing = split({ source, spec, out: target, require: guarantee, allowExistingOut: true });
+    const existing = split({ rule, source, spec, out: target, require: guarantee, allowExistingOut: true });
     assert.equal(existing.status, "refused", existing.log);
     if (label === "omitted-debugger") {
       assert.equal(existing.scope, "named-declarations", existing.log);
@@ -248,7 +261,7 @@ writeFileSync(
   })
 );
 const tdzOut = path.join(root, "tdz-refused");
-const tdz = split({ source, spec, out: tdzOut, require: "all-outcomes" });
+const tdz = split({ rule, source, spec, out: tdzOut, require: "all-outcomes" });
 assert.equal(tdz.status, "refused", tdz.log);
 assert(!existsSync(tdzOut));
 
@@ -307,7 +320,7 @@ writeFileSync(spec, JSON.stringify(placement));
 writeFileSync(source, 'const seed = null; export const result = seed?.["value"]();');
 for (const guarantee of ["normal-completion", "all-outcomes"]) {
   const optionalOut = path.join(root, `optional-computed-${guarantee}`);
-  const optional = split({ source, spec, out: optionalOut, require: guarantee });
+  const optional = split({ rule, source, spec, out: optionalOut, require: guarantee });
   assert.equal(optional.status, "refused", optional.log);
   assert(!existsSync(optionalOut));
 }

@@ -298,7 +298,7 @@ assert.deepEqual(decoded.output.modules[0].exports, [
 if (region.status === "certified") {
   assert.equal(region.guarantee, "all-outcomes", region.log);
   assert.equal(region.verdict.strategy, "compiled-constructor", region.log);
-  assert.deepEqual(split({ ...request, checkOutput: true }).verdict, region.verdict);
+  assert.deepEqual(split({ ...request, rule: region.scope, checkOutput: true }).verdict, region.verdict);
   const copied = path.join(artifacts, "emitted");
   cpSync(request.out, copied, { recursive: true });
   assert.deepEqual(observe(path.join(copied, entry)), expected);

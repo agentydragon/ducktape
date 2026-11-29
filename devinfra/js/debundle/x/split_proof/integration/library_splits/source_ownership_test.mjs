@@ -350,7 +350,7 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
     const request = { source, spec, out: strictOut, require: "all-outcomes", timeoutMs: 90_000 };
     const strict = split(request);
     const accepted = strict.status === "certified";
-    const checked = accepted ? split({ ...request, checkOutput: true }) : null;
+    const checked = accepted ? split({ ...request, rule: strict.scope, checkOutput: true }) : null;
     if (accepted) assert.deepEqual(checked.verdict, strict.verdict);
     const behavior = accepted ? await smoke(library, path.join(strictOut, placement.entry)) : null;
     const rust = await replayRust(source, parsed, units, rows, placement, owners, work, library, baseline);

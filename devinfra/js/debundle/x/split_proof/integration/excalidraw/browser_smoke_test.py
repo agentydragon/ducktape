@@ -103,10 +103,9 @@ def certify_deployment(runfiles: Runfiles, editor: Path, origin: str, pinned: di
     profile = artifacts / "host.json"
     profile.write_text(json.dumps({"profile": "browser-page", "stableIntrinsicValues": ["Math.PI@1"]}))
     out = artifacts / "certified"
-    command: list[str | Path] = [
-        resolve(runfiles, os.environ["LOWERSPLIT"]),
-        deployment,
-        out,
+    certificate = artifacts / "certificate.json"
+    splitter = resolve(runfiles, os.environ["LOWERSPLIT"])
+    flags: list[str | Path] = [
         "--require",
         "normal-completion",
         "--host-contract",
@@ -119,6 +118,13 @@ def certify_deployment(runfiles: Runfiles, editor: Path, origin: str, pinned: di
         "empty@1",
         "--structural",
     ]
+    search = subprocess.run(
+        [splitter, "--find-certificate", deployment, certificate, *flags], capture_output=True, text=True, check=False
+    )
+    (artifacts / "certificate-search.log").write_text(search.stdout + search.stderr)
+    assert search.returncode == 0, search.stdout + search.stderr
+    assert json.loads(search.stdout)["status"] == "found"
+    command = [splitter, deployment, out, "--certificate", certificate, *flags]
     verdicts = []
     for stage, args in [("emit", []), ("check-output", ["--check-output"])]:
         run = subprocess.run([*command, *args], capture_output=True, text=True, check=False)
@@ -436,6 +442,8 @@ async def test_bare_import(
     profile = tmp_path / "profile.json"
     profile.write_text(json.dumps({"profile": "browser-page"}))
     out = tmp_path / "out"
+    certificate = tmp_path / "certificate.json"
+    certificate.write_text(json.dumps({"rule": "named-declarations"}))
     for file in [html, entry, target]:
         editor_app.router.routes.insert(0, serve_file(file.name, file))
     async with serve_app_in_loop(editor_app) as origin:
@@ -443,6 +451,8 @@ async def test_bare_import(
             resolve(runfiles, os.environ["LOWERSPLIT"]),
             write_deployment(tmp_path / "deployment.json", entry, spec),
             out,
+            "--certificate",
+            certificate,
         ]
         profiles: list[list[str | Path]] = [
             [],
@@ -517,12 +527,16 @@ async def test_native_metadata_preset(
     profile = tmp_path / "host.json"
     profile.write_text(json.dumps({"profile": "browser-page"}))
     out = tmp_path / "certified"
+    certificate = tmp_path / "certificate.json"
+    certificate.write_text(json.dumps({"rule": "named-declarations"}))
     editor_app.router.routes.insert(0, serve_file(source.name, source))
     async with serve_app_in_loop(editor_app) as origin:
         command: list[str | Path] = [
             resolve(runfiles, os.environ["LOWERSPLIT"]),
             write_deployment(tmp_path / "deployment.json", source, spec),
             out,
+            "--certificate",
+            certificate,
             "--structural",
             "--host-contract",
             profile,

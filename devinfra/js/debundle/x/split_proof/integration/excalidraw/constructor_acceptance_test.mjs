@@ -112,7 +112,7 @@ function publication(name, value) {
   assert.equal(emit.verdict.strategy, "compiled-constructor", emit.log);
   assert.equal(emit.guarantee, "all-outcomes", emit.log);
   assert.deepEqual(emit.files, [editor[1], scroll]);
-  const disk = run(spec, out, { checkOutput: true });
+  const disk = run(spec, out, { rule: emit.scope, checkOutput: true });
   assert.equal(disk.status, "certified", disk.log);
   assert.equal(disk.guarantee, "all-outcomes", disk.log);
   assert.equal(disk.scope, emit.scope, disk.log);
@@ -120,7 +120,7 @@ function publication(name, value) {
   cpSync(out, tampered, { recursive: true });
   const file = path.join(tampered, scroll);
   writeFileSync(file, Buffer.concat([readFileSync(file), Buffer.from("\nthrow 0;\n")]));
-  const damaged = run(spec, tampered, { checkOutput: true });
+  const damaged = run(spec, tampered, { rule: emit.scope, checkOutput: true });
   assert.equal(damaged.status, "refused", damaged.log);
   return {
     status: emit.status,
@@ -151,7 +151,7 @@ let oldChecks = null;
 if (full.status === "refused") {
   const fullSpec = path.join(artifacts, "scroll-owner.json");
   const emit = run(fullSpec, old, { allowExistingOut: true });
-  const readback = run(fullSpec, old, { checkOutput: true });
+  const readback = run(fullSpec, old, { rule: "named-declarations", checkOutput: true });
   assert.deepEqual(emit.verdict, full.verdict);
   assert.deepEqual(readback.verdict, full.verdict);
   oldChecks = { emit: emit.verdict, readback: readback.verdict };

@@ -14,7 +14,14 @@ function fixture(name, source) {
 }
 
 function run(files, options = {}) {
-  return split({ source: files.sourceFile, spec: files.specFile, out: files.out, require: "all-outcomes", ...options });
+  return split({
+    checkedArtifact: true,
+    source: files.sourceFile,
+    spec: files.specFile,
+    out: files.out,
+    require: "all-outcomes",
+    ...options,
+  });
 }
 
 const sample = fixture("sparse", "const seed = 42;\nexport { seed as exposed };\nconst result = seed;\n");

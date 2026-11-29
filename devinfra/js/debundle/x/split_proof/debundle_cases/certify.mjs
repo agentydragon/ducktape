@@ -7,11 +7,17 @@ import { writeDeployment } from "../translation/testing/deployment_manifest.mjs"
 // deadline but allow for remote CI contention during emission and disk checks.
 const certificateTimeoutMs = 90_000;
 
-function verdict(result, phase) {
+function verdict(result, phase, { search = false } = {}) {
   if (result.failure) throw new Error(`${phase}: ${result.failure} after ${result.elapsedMs} ms`);
   const v = JSON.parse(result.stdout);
+  if (search && result.code === 0 && v.status === "found" && typeof v.rule === "string") return { rule: v.rule };
   if (v.requested === "normal-completion") {
-    if (result.code === 0 && v.status === "certified" && ["normal-completion", "all-outcomes"].includes(v.guarantee))
+    if (
+      !search &&
+      result.code === 0 &&
+      v.status === "certified" &&
+      ["normal-completion", "all-outcomes"].includes(v.guarantee)
+    )
       return { guarantee: v.guarantee, scope: v.scope };
     if (result.code === 1 && v.status === "rejected" && typeof v.reason === "string")
       return { blocker: v.reason, ...(v.reason_code && { code: v.reason_code }) };
@@ -76,12 +82,20 @@ export function certify({
     writeFileSync(spec, JSON.stringify({ ...plan, privateEntryBody: true }));
     manifest = writeDeployment(path.join(stage, chunkFile), spec, output);
   }
-  const args = [manifest, output, "--require", "normal-completion"];
+  const certificate = path.join(stage, "certificate.json");
+  const requireArgs = ["--require", "normal-completion"];
+  const refusal = (emission) => ({ outcome: existsSync(output) ? "error:refusal-output" : "rejected", emission });
+  const search = verdict(
+    run(lowersplit, ["--find-certificate", manifest, certificate, ...requireArgs], { timeout: certificateTimeoutMs }),
+    "certificate search",
+    { search: true }
+  );
+  if (search.blocker !== undefined) return refusal(search);
+
+  const args = [manifest, output, "--certificate", certificate, ...requireArgs];
   const emission = verdict(run(lowersplit, args, { timeout: certificateTimeoutMs }), "emission");
-  if (emission.blocker !== undefined) {
-    if (existsSync(output)) return { outcome: "error:refusal-output", emission };
-    return { outcome: "rejected", emission };
-  }
+  if (emission.blocker !== undefined) return refusal(emission);
+  if (emission.scope !== search.rule) throw new Error("verification selected a different rule");
 
   const disk = verdict(run(lowersplit, [...args, "--check-output"], { timeout: certificateTimeoutMs }), "disk check");
   if (disk.blocker !== undefined) return { outcome: "error:disk", emission, disk };

@@ -64,7 +64,7 @@ for (const source of process.argv.slice(2)) {
   const result = split(request);
   if (result.status === "certified") {
     assert.equal(result.verdict.strategy, "compiled-constructor", result.log);
-    assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
+    assert.deepEqual(split({ ...request, rule: result.scope, checkOutput: true }).verdict, result.verdict);
     assert.deepEqual(await smoke(library, path.join(request.out, placement.entry)), baseline);
   } else {
     assert.equal(result.reasonCode, "no_constructed_rule", result.log);

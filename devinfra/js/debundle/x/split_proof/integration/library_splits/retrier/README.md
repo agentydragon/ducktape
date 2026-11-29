@@ -13,8 +13,8 @@ Run:
 bbr test --test_output=all //devinfra/js/debundle/x/split_proof/integration/library_splits:retrier_baseline_test
 ```
 
-The ordinary `lowersplit --require all-outcomes` constructor now publishes
-this exact placement and independently verifies it with `--check-output`.
+The `{"rule":"retained-classes"}` certificate and `--require all-outcomes`
+publish this placement and verify the published files with `--check-output`.
 Both class bodies are retained as original syntax. The constructor requires
 the same linked statements in the same order, identical captured cells and
 public bindings, and rechecks those facts on the parsed output. The receipt

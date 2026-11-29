@@ -62,7 +62,7 @@ const fullSpec = put(
 const fullRequest = { source, spec: fullSpec, out: path.join(dir, "full-halves"), require: "all-outcomes" };
 const fullResult = split(fullRequest);
 if (fullResult.status === "certified")
-  assert.deepEqual(split({ ...fullRequest, checkOutput: true }).verdict, fullResult.verdict);
+  assert.deepEqual(split({ ...fullRequest, rule: fullResult.scope, checkOutput: true }).verdict, fullResult.verdict);
 
 const spec = put(
   "split.json",
@@ -118,7 +118,13 @@ const zodSpread = unit.node.body.body.findLast(
 const spread = code.slice(zodSpread.start, zodSpread.end);
 assert.equal(spread, "{ ...params, error: () => params.error }");
 const control = projection(shape(spread));
-const request = { source: put("spread.mjs", control), spec, out: path.join(dir, "spread"), require: "all-outcomes" };
+const request = {
+  source: put("spread.mjs", control),
+  spec,
+  rule: "indexed-exported-function",
+  out: path.join(dir, "spread"),
+  require: "all-outcomes",
+};
 const result = split(request);
 console.log(
   JSON.stringify({

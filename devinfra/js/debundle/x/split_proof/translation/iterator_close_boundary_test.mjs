@@ -86,7 +86,7 @@ const request = { source: sourceFile, spec: specFile };
 for (const require of ["all-outcomes", "normal-completion"]) {
   const emitted = split({ ...request, require, out: path.join(root, "output") });
   assert.equal(emitted.reasonCode, "no_constructed_rule", emitted.log);
-  const checked = split({ ...request, require, out: candidate, checkOutput: true });
+  const checked = split({ ...request, require, out: candidate, rule: "indexed-exported-function", checkOutput: true });
   assert.equal(checked.reasonCode, "no_constructed_rule", checked.log);
 }
 
@@ -196,7 +196,12 @@ writeFileSync(
 const parameterRequest = { source: parameterFile, spec: parameterSpec, require: "all-outcomes" };
 const parameterEmission = split({ ...parameterRequest, out: path.join(root, "parameter-certified") });
 assert.equal(parameterEmission.reasonCode, "no_constructed_rule", parameterEmission.log);
-const parameterReadback = split({ ...parameterRequest, out: parameterOutput, checkOutput: true });
+const parameterReadback = split({
+  ...parameterRequest,
+  out: parameterOutput,
+  rule: "indexed-exported-function",
+  checkOutput: true,
+});
 assert.equal(parameterReadback.reasonCode, "no_constructed_rule", parameterReadback.log);
 
 // Ordinary lookup of the computed iterator key can throw before pick starts.

@@ -131,7 +131,14 @@ assert.equal(assertion(wrongOwner, `exports:${authoredResidual}`).status, "fail"
 assert.equal(assertion(wrongOwner, "check_all_js").status, "pass");
 const source = path.join(declStage, "static/app.js");
 const manifest = writeDeployment(source, path.join(declStage, "certificate-spec.json"), declOutput);
-const diskCheck = () => run(process.env.LOWERSPLIT, [manifest, declOutput, "--check-output"]);
+const diskCheck = () =>
+  run(process.env.LOWERSPLIT, [
+    manifest,
+    declOutput,
+    "--certificate",
+    path.join(declStage, "certificate.json"),
+    "--check-output",
+  ]);
 const wrongNamespace = diskCheck();
 assert.equal(wrongNamespace.code, 1, wrongNamespace.stdout + wrongNamespace.stderr);
 assert.equal(JSON.parse(wrongNamespace.stdout).status, "rejected");

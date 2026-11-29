@@ -134,7 +134,7 @@ function checkLayout(root) {
 }
 if (result?.status === "certified") {
   assert.equal(result.guarantee, "all-outcomes");
-  disk = split({ ...request, checkOutput: true });
+  disk = split({ ...request, rule: result.scope, checkOutput: true });
   assert.equal(disk.status, "certified", disk.log);
   assert.equal(disk.guarantee, result.guarantee);
   assert.equal(disk.scope, result.scope);

@@ -93,8 +93,8 @@ function refused(name, entry, source, files, existing, reason, { authored = fals
     })
   );
   const fresh = split({ manifest, out: path.join(tmp, name, "fresh"), ...flags });
-  const occupied = split({ manifest, out: existing, allowExistingOut: true, ...flags });
-  const readback = split({ manifest, out: existing, checkOutput: true, ...flags });
+  const occupied = split({ manifest, out: existing, rule: "named-declarations", allowExistingOut: true, ...flags });
+  const readback = split({ manifest, out: existing, rule: "named-declarations", checkOutput: true, ...flags });
   assert.deepEqual(fresh.verdict, occupied.verdict);
   assert.deepEqual(fresh.verdict, readback.verdict);
   assert.deepEqual(
@@ -254,7 +254,13 @@ assert.equal(inline.status, "certified", inline.log);
 assert.equal(inline.scope, "named-declarations");
 assert.deepEqual(inline.files, ["entry.mjs"]);
 assert(!read(inlineOut, "entry.mjs").equals(readFileSync(inlineSource)));
-const inlineReadback = split({ source: inlineSource, spec: inlineSpec, out: inlineOut, checkOutput: true });
+const inlineReadback = split({
+  source: inlineSource,
+  spec: inlineSpec,
+  out: inlineOut,
+  rule: inline.scope,
+  checkOutput: true,
+});
 assert.deepEqual(inlineReadback.verdict, inline.verdict);
 report.unchanged_layout_control = {
   owners: inline.files,
@@ -281,7 +287,7 @@ assert.equal(emission.guarantee, "all-outcomes", emission.log);
 assert.equal(emission.verdict.strategy, "compiled-constructor", emission.log);
 assert.deepEqual(emission.files, ["entry.mjs", "worker.mjs"]);
 assert(!read(out, "entry.mjs").equals(readFileSync(source)));
-const readback = split({ source, spec, out, checkOutput: true });
+const readback = split({ source, spec, out, rule: emission.scope, checkOutput: true });
 assert.deepEqual(readback.verdict, emission.verdict);
 assert.equal((await asModule(out, "entry.mjs")).result, 7);
 report.nontrivial_split_control = { owners: emission.files, verdict: emission.verdict, readback: readback.status };

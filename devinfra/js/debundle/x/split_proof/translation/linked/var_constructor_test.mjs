@@ -41,7 +41,7 @@ for (const [name, text, expected] of [
   const out = path.join(dir, "out");
   writeFileSync(source, text);
   writeFileSync(spec, JSON.stringify(placement));
-  const request = { source, spec, out, require: "all-outcomes" };
+  const request = { source, spec, out, rule: "named-declarations", require: "all-outcomes" };
   const result = split(request);
   assert.equal(result.status, "certified", result.log);
   assert.equal(result.verdict.strategy, "compiled-constructor");

@@ -144,6 +144,7 @@ const movedPrototype = checkPlan(privateSpec);
 writeFileSync(path.join(artifacts, "basis-prototype-placement.json"), JSON.stringify(privateSpec, null, 2));
 const prototypeRequest = {
   ...request,
+  rule: "indexed-prototype-write",
   spec: path.join(artifacts, "basis-prototype-placement.json"),
   out: path.join(process.env.TEST_TMPDIR, "basis-prototype"),
 };

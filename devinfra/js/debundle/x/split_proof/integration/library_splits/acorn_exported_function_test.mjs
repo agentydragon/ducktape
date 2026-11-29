@@ -42,6 +42,7 @@ const out = path.join(dir, "ordinary");
 const placement = { entry, modules: { [helper]: ["#0"], [entry]: ["#1"] }, order: [helper], sequential: true };
 const writePlacement = (name, spec) => put(name + "-spec.json", JSON.stringify(spec));
 const request = {
+  rule: "indexed-exported-function",
   source,
   spec: writePlacement("line-break-predicate", placement),
   out,

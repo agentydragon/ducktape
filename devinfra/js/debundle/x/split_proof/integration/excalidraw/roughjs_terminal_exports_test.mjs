@@ -55,7 +55,7 @@ const spec = placement(
   Array.from({ length: 11 }, (_, i) => i)
 );
 const out = path.join(root, "split");
-const request = { source, spec, out, require: "normal-completion", timeoutMs: 90_000 };
+const request = { source, spec, out, rule: "indexed-class-prefix", require: "normal-completion", timeoutMs: 90_000 };
 const emitted = split(request);
 assert.equal(emitted.status, "certified", emitted.log);
 assert.equal(emitted.scope, "indexed-class-prefix", emitted.log);

@@ -39,7 +39,14 @@ function primitiveFixture(name, options = {}) {
   const files = prepare(dir, { source: primitiveSource, provider: primitiveProvider, spec, ...options });
   const out = path.join(dir, "out");
   const run = (options = {}) =>
-    construct({ source: files.sourceFile, spec: files.specFile, out, require: "all-outcomes", ...options });
+    construct({
+      source: files.sourceFile,
+      spec: files.specFile,
+      out,
+      rule: "shared-static-provider",
+      require: "all-outcomes",
+      ...options,
+    });
   return { ...files, dir, out, run };
 }
 
@@ -211,7 +218,8 @@ assert.equal(
   readFileSync(audit.files.providerFile, "utf8")
 );
 assert.equal(
-  lower(audit.files.sourceFile, audit.files.specFile, audit.out, ["--check-output"]).verdict.status,
+  lower(audit.files.sourceFile, audit.files.specFile, audit.out, ["--check-output"], "shared-static-provider").verdict
+    .status,
   "certified"
 );
 assert.deepEqual(moduleEvaluationOrder(audit.out, "entry.mjs"), ["provider.mjs", "local.mjs", "entry.mjs"]);
@@ -232,7 +240,8 @@ assert.equal(separate.verdict.guarantee, "all-outcomes", separate.log);
 assert.deepEqual(observe(separate.files.sourceFile, ["result", "live"]), { result: true, live: 31 });
 assert.deepEqual(observe(path.join(separate.out, "entry.mjs"), ["result", "live"]), { result: true, live: 31 });
 assert.equal(
-  lower(separate.files.sourceFile, separate.files.specFile, separate.out, ["--check-output"]).verdict.status,
+  lower(separate.files.sourceFile, separate.files.specFile, separate.out, ["--check-output"], "shared-static-provider")
+    .verdict.status,
   "certified"
 );
 

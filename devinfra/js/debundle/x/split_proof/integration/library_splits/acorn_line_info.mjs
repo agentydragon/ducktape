@@ -337,6 +337,7 @@ for (const [name, moved] of [
   assert.deepEqual(result.files, [entry, ...order.toSorted()]);
   assert.equal(result.verdict.strategy, "compiled-constructor", result.log);
   assert.equal(result.guarantee, "all-outcomes", result.log);
+  request.rule = result.scope;
   assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
   const actual = await readModule(path.join(request.out, entry));
   assert.deepEqual(Object.keys(actual), publicNames);
@@ -350,7 +351,7 @@ for (const [name, moved] of [
       checkUnionGraph(request.out);
       const swappedSpec = path.join(tmp, "union-swapped-priority.json");
       writeFileSync(swappedSpec, JSON.stringify({ entry, modules, order: [...order].reverse(), sequential: true }));
-      const swapped = split({ ...request, spec: swappedSpec, allowExistingOut: true });
+      const swapped = split({ ...request, rule: undefined, spec: swappedSpec, allowExistingOut: true });
       assert.equal(swapped.status, "refused", swapped.log);
       assert.equal(swapped.reasonCode, "no_constructed_rule", swapped.log);
     }

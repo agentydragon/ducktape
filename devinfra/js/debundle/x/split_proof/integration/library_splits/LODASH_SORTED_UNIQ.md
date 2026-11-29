@@ -119,7 +119,9 @@ export default uniq;
 }
 ```
 
-Pass `--require all-outcomes` for publication and reread. The CLI accepts
+Write `{"rule":"owned-node-callable-provider"}` to `certificate.json`. Pass
+`--certificate certificate.json --require all-outcomes` for publication and
+reread. The CLI accepts
 only the two caller statements above, with any valid local name: a
 single default import from the declared entry, then `export default`
 of precisely that identifier. No other statements or expressions are

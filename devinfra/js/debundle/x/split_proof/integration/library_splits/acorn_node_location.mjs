@@ -264,6 +264,7 @@ for (const [name, locationRows] of [
   if (moveLineInfo) assert.equal(result.status, "certified", result.log);
   if (result.status === "certified") {
     assert.equal(result.guarantee, "all-outcomes", result.log);
+    request.rule = result.scope;
     assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
     const emitted = await readModule(path.join(request.out, entry));
     assert.deepEqual(Object.keys(emitted), publicNames);

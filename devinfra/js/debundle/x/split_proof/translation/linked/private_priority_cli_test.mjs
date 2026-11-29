@@ -18,7 +18,7 @@ const original = {
 };
 const run = (placement, out, checkOutput = false) => {
   writeFileSync(spec, JSON.stringify(placement));
-  return split({ source, spec, out, checkOutput, require: "normal-completion" });
+  return split({ source, spec, out, checkOutput, rule: "indexed-local-exports", require: "normal-completion" });
 };
 
 function assertCertified(result) {

@@ -98,6 +98,7 @@ assert.deepEqual(providerShape.exports, [["default", "default"]]);
 
 const spec = fileURLToPath(new URL("./lodash_sorted_uniq/split.json", import.meta.url));
 const request = {
+  rule: "shared-static-provider",
   source: target.source,
   spec,
   out: path.join(process.env.TEST_TMPDIR, "split"),
@@ -241,6 +242,7 @@ function deployment(manifest, caseName = "package") {
   return file;
 }
 const cli = {
+  rule: "owned-node-callable-provider",
   manifest: deployment(declaration),
   out: path.join(process.env.TEST_TMPDIR, "certified"),
   require: "all-outcomes",

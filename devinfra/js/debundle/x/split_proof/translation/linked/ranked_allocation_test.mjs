@@ -21,6 +21,7 @@ function build(name, source) {
   assert.equal(built.guarantee, require, built.log);
   assert.deepEqual(built.files, ["entry.mjs", "part.mjs"]);
   assert.deepEqual(moduleEvaluationOrder(request.out, spec.entry), ["part.mjs", "entry.mjs"]);
+  request.rule = built.scope;
   assert.equal(split({ ...request, checkOutput: true }).status, "certified");
   return { request, entry: path.join(request.out, spec.entry), part: path.join(request.out, "part.mjs") };
 }

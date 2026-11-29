@@ -1,8 +1,8 @@
 # Splitting a bundle into ES modules, with a Lean proof
 
 A spec assigns source units to modules and gives their import priority.
-The experimental splitter emits ES modules after Lean certifies the requested
-CoreJS guarantee. The [target theorem](PLAN.md#target) covers every input and spec accepted by the constructor, with its proof checked when building the splitter. [Certification commands and guarantees](#request-a-corejs-guarantee)
+A separate certificate names the proof rule that justifies the placement. The
+splitter checks its premises and emits the modules covered by that rule. The [target theorem](PLAN.md#target) covers every input and spec accepted by the constructor, with its proof checked when building the splitter. [Certification commands and guarantees](#request-a-corejs-guarantee)
 
 The [import guarantees specification](docs/import_guarantees.md) separates the
 resolved CoreJS graph comparison, the public-client contract, and
@@ -38,12 +38,12 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 ## Request a CoreJS guarantee
 
 ```sh
-bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out
-bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --check-output
+bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --certificate certificate.json
+bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --certificate certificate.json --check-output
 ```
 
 Use a single source chunk with an authored, sequential placement. For example, for
-`const seed = 7; export const result = seed;`, write these two files beside the source:
+`const seed = 7; export const result = seed;`, write the deployment and placement beside the source:
 
 ```json
 { "entry": "entry.mjs", "chunks": [{ "path": "entry.mjs", "source": "source.mjs", "spec": "placement.json" }] }
@@ -58,7 +58,30 @@ Use a single source chunk with an authored, sequential placement. For example, f
 }
 ```
 
-Lean constructs the modules from the source and placement. Supported rules cover
+For this example, the complete `certificate.json` is:
+
+```json
+{ "rule": "named-declarations" }
+```
+
+For `named-declarations`, the verifier checks the initializers, ownership and
+linked execution order. The `literal-reorder` rule justifies a specific adjacent
+exchange of independent literal declarations. Both use the same [Lean result
+type](EsmSplit/CoreJS/Declaration/Check.lean): success carries the constructed
+program, a proof that it realizes the requested owners, the same public live
+exports, and equal CoreJS outcomes in every world at every fuel. Choosing the
+wrong rule rejects the request even if another rule would succeed.
+
+To search the current compiled rules, run the following command with a fresh
+certificate path. It tries candidates in temporary storage and writes the rule
+of the first successful construction. Both publication and disk verification
+take the resulting file exactly as they would a handwritten certificate.
+
+```sh
+bb run //devinfra/js/debundle/x/split_proof:lowersplit -- --find-certificate deployment.json certificate.json
+```
+
+Lean constructs the modules from the source, placement and certificate. Supported rules cover
 ordered named declarations and indexed local exports. A success reports
 `compiled-constructor` and `all-outcomes`, including when the caller requests
 only normal completion. The CLI stages and reparses output before publication.

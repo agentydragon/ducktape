@@ -567,6 +567,24 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_declaration_check",
+    srcs = ["EsmSplit/CoreJS/Declaration/Check.lean"],
+    deps = [
+        ":corejs_checked_split",
+        ":corejs_indexed_inline_constructor",
+        ":literal_reorder_construct",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_declaration_check_axioms_test",
+    allow_empty = True,
+    modules = ["EsmSplit.CoreJS.Declaration.Check"],
+    required_theorems = ["CoreJS.DeclarationCertificate.check"],
+    deps = [":corejs_declaration_check"],
+)
+
+lean_library(
     name = "corejs_heritage_certificate",
     srcs = ["EsmSplit/CoreJS/HeritageCertificate.lean"],
     deps = [
@@ -1838,8 +1856,8 @@ lean_library(
         ":cli",
         ":corejs_authenticated_source",
         ":corejs_callable_default_provider",
-        ":corejs_checked_split",
         ":corejs_constructed_output",
+        ":corejs_declaration_check",
         ":corejs_finite_static_graph",
         ":corejs_indexed_checked_split",
         ":corejs_indexed_default_snapshot",
@@ -1860,7 +1878,6 @@ lean_library(
         ":corejs_two_job_await",
         ":estree_emit",
         ":estree_units",
-        ":literal_reorder_construct",
         ":lowersplit_input",
         ":ordered_const_syntax",
         ":owned_node_package",

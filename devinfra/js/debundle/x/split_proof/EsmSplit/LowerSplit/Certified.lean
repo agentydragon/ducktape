@@ -1,8 +1,8 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.CallableDefaultProvider
-import EsmSplit.CoreJS.CheckedSplit
 import EsmSplit.CoreJS.ConstructedOutput
+import EsmSplit.CoreJS.Declaration.Check
 import EsmSplit.CoreJS.FiniteStaticGraph
 import EsmSplit.CoreJS.IndexedCheckedSplit
 import EsmSplit.CoreJS.IndexedDefaultSnapshot
@@ -15,7 +15,6 @@ import EsmSplit.CoreJS.IndexedSourceFacts
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.LinkedPrimitiveAwait
 import EsmSplit.CoreJS.LinkedPrimitiveAwaitProof
-import EsmSplit.CoreJS.LiteralReorderConstruct
 import EsmSplit.CoreJS.OrderedConstSyntax
 import EsmSplit.CoreJS.ResolvedPlacement
 import EsmSplit.CoreJS.RetainedClassConstruction
@@ -36,8 +35,19 @@ namespace EsmSplit.LowerSplit
 open Lean EsmSplit.SplitFiles
 open CoreJS (Guarantee)
 
+/-- A result is reported once, after the requested operation has finished. Search
+uses the successful construction's rule to write the same input that replay reads. -/
+private structure Verdict where
+  fields : Json
+  exitCode : UInt32
+  rule : Option String
+
+private def Verdict.report (v : Verdict) : IO UInt32 := do
+  IO.println v.fields.compress
+  return v.exitCode
+
 private def emitVerdict (requested : String) (outcome : Except String Guarantee)
-    (scope : Option String := none) (extra : List (String × Json) := []) : IO UInt32 := do
+    (scope : Option String := none) (extra : List (String × Json) := []) : IO Verdict := do
   let everyEndingMatches :=
     match outcome with
     | .ok .allOutcomes => true
@@ -47,20 +57,16 @@ private def emitVerdict (requested : String) (outcome : Except String Guarantee)
     | .error why =>
       [("status", toJson "rejected"), ("guarantee", Json.null), ("reason", toJson why)]
     | .ok level => [("status", toJson "certified"), ("guarantee", toJson level.label)]
-  IO.println
-      (Json.mkObj
-          ([
-              ("requested", toJson requested),
-              ("scope", toJson scope),
-              ("every_ending_matches", toJson everyEndingMatches),
-            ] ++
-            fields ++
-            extra)).compress
-  return if outcome.isOk then 0 else 1
+  let json := Json.mkObj ([
+      ("requested", toJson requested),
+      ("scope", toJson scope),
+      ("every_ending_matches", toJson everyEndingMatches)
+    ] ++ fields ++ extra)
+  return ⟨json, if outcome.isOk then 0 else 1, if outcome.isOk then scope else none⟩
 
 /-- Convert a typed refusal into the existing verdict fields at the CLI boundary. -/
 private def emitRefusal (requested : String) (refusal : CertificationRefusal)
-    (scope : Option String := none) : IO UInt32 := do
+    (scope : Option String := none) : IO Verdict := do
   let reasonCodeFields := refusal.reasonCode.toList.map fun code => ("reason_code", toJson code)
   let observationFields :=
     refusal.observation.toList.map fun observation => ("observation", observation)
@@ -70,6 +76,20 @@ private def emitRefusal (requested : String) (refusal : CertificationRefusal)
 private structure CertifiedOptions where
   request : Guarantee
   checkOnly : Bool
+  /-- Search may try the available rules. Replay checks exactly the supplied one. -/
+  rule : Option String
+
+private def CertifiedOptions.allows (options : CertifiedOptions) (rule : String) : Bool :=
+  options.rule.all (· == rule)
+
+private def readRule (path : System.FilePath) : IO String := do
+  let json ← readJson path
+  let fields ← IO.ofExcept json.getObj?
+  unless fields.size == 1 do
+    throw (IO.userError "a certificate must contain exactly one field, rule")
+  let rule ← IO.ofExcept (json.getObjValAs? String "rule")
+  if rule.isEmpty then throw (IO.userError "expected a nonempty certificate rule")
+  return rule
 
 /-- Report only facts established by the graph and artifact checks on this
 route. A fixed caller or manifest is not a general loader or client proof. -/
@@ -117,7 +137,7 @@ private def importReceipt (options : CertifiedOptions) (before after : CoreJS.Pr
                   ["runtime-loads-the-checked-graphs-with-their-formats-routes-and-module-identities",
                     "new-implementation-routes-are-fresh-in-the-deployment"])])])
 
-private def noConstructor (requested reason : String) : IO UInt32 :=
+private def noConstructor (requested reason : String) : IO Verdict :=
   emitRefusal requested { reason, reasonCode := some "no_constructed_rule" }
 
 /-- Stage generated modules with no fixed providers. Both the initial write and
@@ -144,7 +164,8 @@ root-level entry names too. The provider travels through the existing byte
 comparison gate, while the generated modules are independently parsed. -/
 private def runStaticProvider (chunk : DeploymentChunk) (spec : Spec) (src : BundleInput)
     (classified : CoreJS.LinkedInput.DecodedSource) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO UInt32 := do
+    (options : CertifiedOptions) (timings : Bool) : IO Verdict := do
+  let scope := "shared-static-provider"
   let refuse := fun reason => noConstructor options.request.label s!"static provider: {reason}"
   unless
     chunk.source.extension == some "mjs" && spec.entry.endsWith ".mjs" &&
@@ -195,103 +216,57 @@ private def runStaticProvider (chunk : DeploymentChunk) (spec : Spec) (src : Bun
             return ()
     match result with
     | .ok _ =>
-      emitVerdict options.request.label (.ok .allOutcomes) "shared-static-provider"
+      emitVerdict options.request.label (.ok .allOutcomes) scope
           [("strategy", toJson "compiled-constructor"),
             importReceipt options (CoreJS.StaticProviderConstruction.original classified provider)
               built.program [request.source]]
     | .error why =>
-      emitRefusal options.request.label why "shared-static-provider"
+      emitRefusal options.request.label why scope
   catch e =>
     refuse e.toString
 
-private def tryInlineDeclarations (chunk : DeploymentChunk) (src : BundleInput)
-    (classified : CoreJS.LinkedInput.DecodedSource)
-    (indexed : Except String CoreJS.AuthenticatedSource.IndexedSource) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
-  let .authored spec := chunk.placement | return none
-  unless spec.sequential do
-    return none
+/-- Resolve all original units before either declaration rule can construct an output. -/
+private def inlineDeclarationSource (spec : Spec) (classified : CoreJS.LinkedInput.DecodedSource)
+    (indexed : Except String CoreJS.AuthenticatedSource.IndexedSource) :
+    Except String (Option CoreJS.AuthenticatedSource.IndexedSource) := do
   let original := classified.source
-  unless original.imports.isEmpty && !classified.hasTemplates do
+  unless spec.sequential && original.imports.isEmpty && !classified.hasTemplates &&
+      spec.modules.all (fun row => row.1.endsWith ".mjs") do
     return none
-  unless
-    !original.body.isEmpty &&
-      original.body.all
-        (fun (_, stmt) =>
-          match stmt with
-          | .decl _ _ _ => true
-          | _ => false) do
-    return none
-  unless spec.modules.all (fun row => row.1.endsWith ".mjs") do
+  unless !original.body.isEmpty && original.body.all (fun (_, stmt) =>
+      match stmt with
+      | .decl _ _ _ => true
+      | _ => false) do
     return none
   unless CoreJS.IndexedInlineConstructor.staticDeclarations [] original.body do
     return none
-  -- Once the source is recognized, omitted original units are a final
-  -- refusal. The same classification supplies the indexed construction.
-  let decoded ←
-    match indexed with
-    | .ok indexed =>
-      pure indexed
-    | .error reason =>
-      return some
-          (←
-            emitRefusal options.request.label { reason := s!"source provenance: {reason}" }
-                "named-declarations")
-  let source := decoded.program
-  -- Indexed decoding has already checked original-unit coverage. A standalone
-  -- export row must be handled by the source-indexed local-export route.
+  let decoded ← indexed.mapError (fun reason => s!"source provenance: {reason}")
   unless decoded.localExports.isEmpty do
-    return some
-        (←
-          emitRefusal options.request.label
-              {
-                reason :=
-                  "source provenance: standalone export rows require source-indexed placement" }
-              "named-declarations")
-  -- Selectors are resolved against the actual original units, before the
-  -- planner can deduplicate them. Invalid selectors are terminal refusals.
-  let selected ←
-    match CoreJS.ResolvedPlacement.selectRequests original spec with
-    | .ok (_, selected) =>
-      pure selected
-    | .error reason =>
-      return some (← emitRefusal options.request.label { reason } "named-declarations")
+    throw "source provenance: standalone export rows require source-indexed placement"
+  let (_, selected) ← CoreJS.ResolvedPlacement.selectRequests original spec
   unless decide ((selected.map Prod.fst).Nodup) do
-    return some
-        (←
-          emitRefusal options.request.label
-              { reason := "an original unit is selected more than once" } "named-declarations")
+    throw "an original unit is selected more than once"
   unless decide ((selected.map Prod.fst).Perm (original.body.map Prod.fst)) do
-    return some
-        (←
-          emitRefusal options.request.label
-              { reason := "selectors do not cover every original unit" } "named-declarations")
-  let (program, scope) ←
-    match
-      CoreJS.IndexedInlineConstructor.construct decoded (CoreJS.CheckedSplit.summarize source)
-        spec with
-    | .ok constructed =>
-      pure (constructed.program, "named-declarations")
-    | .error _ =>
-      -- The ordered rule cannot justify an inversion. Use the same decoded
-      -- source and unmodified request for the proved literal swap rule.
-      match CoreJS.LiteralReorderConstruct.construct source spec with
-      | .ok constructed =>
-        pure (constructed.program, "literal-reorder")
-      | .error _ =>
-        return none
+    throw "selectors do not cover every original unit"
+  return some decoded
+
+private def certifyConstructedProgram (program : CoreJS.Program) (scope : String) (src : BundleInput)
+    (out work : System.FilePath) (options : CertifiedOptions) (timings : Bool) : IO Verdict := do
   try
-    let checked ← stageConstructed program src out work options timings
-    match checked with
+    match ← stageConstructed program src out work options timings with
     | .ok _ =>
-      return some
-          (←
-            emitVerdict options.request.label (.ok .allOutcomes) scope
-                [("strategy", toJson "compiled-constructor")])
-    | .error refusal =>
-      return some (← emitRefusal options.request.label refusal scope)
+      emitVerdict options.request.label (.ok .allOutcomes) scope
+        [("strategy", toJson "compiled-constructor")]
+    | .error refusal => emitRefusal options.request.label refusal scope
   catch e =>
-    return some (← emitVerdict options.request.label (.error e.toString) scope)
+    emitVerdict options.request.label (.error e.toString) scope
+
+private def tryInlineDeclaration (spec : Spec) (decoded : CoreJS.AuthenticatedSource.IndexedSource)
+    (rule : CoreJS.DeclarationCertificate.Rule) (scope : String) (src : BundleInput)
+    (out work : System.FilePath) (options : CertifiedOptions) (timings : Bool) :
+    IO (Option Verdict) := do
+  let .ok built := CoreJS.DeclarationCertificate.check rule decoded spec | return none
+  return some (← certifyConstructedProgram built.program scope src out work options timings)
 
 /-- Source and original metadata for the indexed local-export constructor. -/
 private structure LocalExportSource where
@@ -319,38 +294,14 @@ private def decodeLocalExportSource (decoded : CoreJS.AuthenticatedSource.Indexe
 
 /-- Construct from the actual indexed source, bundle, export rows and authored
 placement. Both terminal and interior rows use the same proof and writer. -/
-private def tryLocalExports (chunk : DeploymentChunk) (src : BundleInput)
-    (classified : CoreJS.LinkedInput.DecodedSource)
-    (indexed : Except String CoreJS.AuthenticatedSource.IndexedSource) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
-  let .authored spec := chunk.placement | return none
-  unless
-    (spec.sequential || spec.privateEntryBody) &&
-      spec.modules.all (fun row => row.1.endsWith ".mjs") do
-    return none
-  unless !classified.localExports.isEmpty do
-    return none
-  let .ok decoded := indexed | return none
-  let .ok input := decodeLocalExportSource decoded | return none
-  unless decide (CoreJS.IndexedCheckedSplit.MetadataSelectorsOnce input.bundle spec input.rows) do
-    return some
-        (←
-          emitVerdict options.request.label
-              (.error "each metadata row must be selected exactly once") "indexed-local-exports")
+private def tryLocalExports (spec : Spec) (input : LocalExportSource) (src : BundleInput)
+    (out work : System.FilePath) (options : CertifiedOptions) (timings : Bool) :
+    IO (Option Verdict) := do
   let .ok built :=
     CoreJS.IndexedCheckedSplit.construct input.source input.bundle spec input.rows .allOutcomes
       input.facts | return none
-  try
-    match ← stageConstructed built.program src out work options timings with
-    | .ok _ =>
-      return some
-          (←
-            emitVerdict options.request.label (.ok .allOutcomes) "indexed-local-exports"
-                [("strategy", toJson "compiled-constructor")])
-    | .error refusal =>
-      return some (← emitRefusal options.request.label refusal "indexed-local-exports")
-  catch e =>
-    return some (← emitVerdict options.request.label (.error e.toString) "indexed-local-exports")
+  return some (← certifyConstructedProgram built.program "indexed-local-exports"
+    src out work options timings)
 
 /-- Reject malformed terminal-row selectors before any constructor can decline
 the proof and let the ordinary checker reinterpret the authored request. This
@@ -358,7 +309,7 @@ uses the terminal selector resolver without imposing its coverage or owner
 requirements on otherwise unsupported placements. -/
 private def rejectDuplicateTerminalSelectors (chunk : DeploymentChunk)
     (classified : CoreJS.LinkedInput.DecodedSource) (options : CertifiedOptions) :
-    IO (Option UInt32) := do
+    IO (Option Verdict) := do
   let .authored spec := chunk.placement | return none
   unless spec.sequential && !spec.privateEntryBody do
     return none
@@ -389,7 +340,7 @@ private def rejectDuplicateTerminalSelectors (chunk : DeploymentChunk)
 same authored plan for emission and the independently reparsed modules. -/
 private def runHoistedSwap (spec : Spec) (src : BundleInput)
     (decoded : CoreJS.AuthenticatedSource.IndexedSource) (bundle : Bundle)
-    (out work : System.FilePath) (options : CertifiedOptions) (timings : Bool) : IO UInt32 := do
+    (out work : System.FilePath) (options : CertifiedOptions) (timings : Bool) : IO Verdict := do
   let scope := "indexed-hoisted-swap"
   let built ←
     match CoreJS.IndexedHoistedSwap.construct decoded bundle spec with
@@ -415,39 +366,27 @@ private def runHoistedSwap (spec : Spec) (src : BundleInput)
   catch e =>
     return ← emitVerdict options.request.label (.error e.toString) scope
 
+/-- A constructor may decline a candidate or finish the check. An unproved
+exported-function construction leaves a reason for search to report if neither
+of its other candidates succeeds. -/
+private inductive CandidateAttempt where
+  | declined
+  | finished (verdict : Verdict)
+  | unproved (verdict : Verdict)
+
 /-- Preserve the original declaration and export row through the staged AST
 check, then decode the reread program before issuing the guarantee. -/
-private def tryExportedFunction (spec : Spec) (src : BundleInput)
-    (decoded : CoreJS.AuthenticatedSource.IndexedSource) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
-  unless
-    spec.sequential && !spec.privateEntryBody && !decoded.localExports.isEmpty &&
-      decoded.source.body.any
-        (fun (_, stmt) =>
-          match stmt with
-          | .funDecl _ => true
-          | _ => false) do
-    return none
-  let bundle := sourceBundle decoded.nodes
-  let (built, scope, level) ←
-    match CoreJS.IndexedExportedFunction.construct decoded bundle spec with
-    | .ok built =>
-      pure (built, "indexed-exported-function", Guarantee.allOutcomes)
+private def certifyExportedFunction (spec : Spec) (src : BundleInput)
+    (decoded : CoreJS.AuthenticatedSource.IndexedSource) (bundle : Bundle)
+    (construction : Except String (CoreJS.IndexedExportedFunction.Construction decoded bundle spec))
+    (scope : String) (level : Guarantee) (out work : System.FilePath)
+    (options : CertifiedOptions) (timings : Bool) : IO CandidateAttempt := do
+  let built ←
+    match construction with
+    | .ok built => pure built
     | .error reason =>
-      if CoreJS.IndexedHoistedSwap.recognises decoded bundle spec then
-        return some (← runHoistedSwap spec src decoded bundle out work options timings)
-      else if options.request == .normalCompletion then
-        match CoreJS.IndexedExportedFunction.constructClassPrefix decoded bundle spec with
-        | .ok built =>
-          pure (built, "indexed-class-prefix", Guarantee.normalCompletion)
-        | .error _ =>
-          return some
-            (← emitRefusal options.request.label { reason, reasonCode := some "no_constructed_rule" }
-                "indexed-exported-function")
-      else
-        return some
-          (← emitRefusal options.request.label { reason, reasonCode := some "no_constructed_rule" }
-              "indexed-exported-function")
+      return .unproved (← emitRefusal options.request.label
+        { reason, reasonCode := some "no_constructed_rule" } scope)
   try
     let programs ←
       IO.ofExcept
@@ -466,20 +405,21 @@ private def tryExportedFunction (spec : Spec) (src : BundleInput)
           return ()
     match checked with
     | .ok _ =>
-      return some
+      return .finished
           (←
             emitVerdict options.request.label (.ok level) scope
                 [("strategy", toJson "compiled-constructor")])
     | .error refusal =>
-      return some (← emitRefusal options.request.label refusal scope)
+      return .finished (← emitRefusal options.request.label refusal scope)
   catch e =>
-    return some (← emitVerdict options.request.label (.error e.toString) scope)
+    return .finished (← emitVerdict options.request.label (.error e.toString) scope)
 
 /-- Publish the original executable default syntax; a local export list
 cannot stand in for the snapshotted expression. -/
 private def tryDefaultSnapshot (spec : Spec) (src : BundleInput)
     (decoded : CoreJS.AuthenticatedSource.IndexedSource) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
+    (options : CertifiedOptions) (timings : Bool) : IO (Option Verdict) := do
+  let scope := "indexed-default-snapshot"
   unless
     spec.sequential && !spec.privateEntryBody && decoded.nodes.any isIdentifierDefault &&
       decoded.source.body.any
@@ -488,7 +428,6 @@ private def tryDefaultSnapshot (spec : Spec) (src : BundleInput)
           | .funDecl _ => true
           | _ => false) do
     return none
-  let scope := "indexed-default-snapshot"
   let bundle := snapshotSourceBundle decoded.nodes
   let built ←
     match CoreJS.IndexedDefaultSnapshot.construct decoded bundle spec with
@@ -531,7 +470,8 @@ private def tryDefaultSnapshot (spec : Spec) (src : BundleInput)
 the emitted syntax and the independently lowered program before publication. -/
 private def tryOrderedHelper (spec : Spec) (src : BundleInput)
     (decoded : CoreJS.AuthenticatedSource.IndexedSource) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
+    (options : CertifiedOptions) (timings : Bool) : IO (Option Verdict) := do
+  let scope := "ordered-helper"
   unless
     spec.sequential && !spec.privateEntryBody &&
       decoded.source.body.any
@@ -549,7 +489,7 @@ private def tryOrderedHelper (spec : Spec) (src : BundleInput)
       return some
           (←
             emitRefusal options.request.label { reason, reasonCode := some "no_constructed_rule" }
-                "ordered-helper")
+                scope)
   try
     let programs ←
       IO.ofExcept
@@ -570,23 +510,23 @@ private def tryOrderedHelper (spec : Spec) (src : BundleInput)
     | .ok _ =>
       return some
           (←
-            emitVerdict options.request.label (.ok .allOutcomes) "ordered-helper"
+            emitVerdict options.request.label (.ok .allOutcomes) scope
                 [("strategy", toJson "compiled-constructor")])
     | .error refusal =>
-      return some (← emitRefusal options.request.label refusal "ordered-helper")
+      return some (← emitRefusal options.request.label refusal scope)
   catch e =>
-    return some (← emitVerdict options.request.label (.error e.toString) "ordered-helper")
+    return some (← emitVerdict options.request.label (.error e.toString) scope)
 
 /-- The private file runs the original prototype write before the entry's
 already-instantiated declarations. Verify the authored links and the files
 read back from the publication gate. -/
 private def tryPrototypeWrite (spec : Spec) (src : BundleInput)
     (decoded : CoreJS.AuthenticatedSource.IndexedSource) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
+    (options : CertifiedOptions) (timings : Bool) : IO (Option Verdict) := do
+  let scope := "indexed-prototype-write"
   let bundle := sourceBundle decoded.nodes
   unless CoreJS.IndexedPrototypeWrite.recognises decoded.source bundle spec do
     return none
-  let scope := "indexed-prototype-write"
   let built ←
     match CoreJS.IndexedPrototypeWrite.construct decoded bundle spec with
     | .ok built =>
@@ -616,7 +556,7 @@ private def tryPrototypeWrite (spec : Spec) (src : BundleInput)
     return some (← emitVerdict options.request.label (.error e.toString) scope)
 
 private def runOwnedNodePackage (pkg : OwnedNodePackage.Spec) (chunk : DeploymentChunk)
-    (out work : System.FilePath) (options : CertifiedOptions) (timings : Bool) : IO UInt32 := do
+    (out work : System.FilePath) (options : CertifiedOptions) (timings : Bool) : IO Verdict := do
   let scope := "owned-node-callable-provider"
   let refuse := fun reason =>
     emitRefusal options.request.label { reason, reasonCode := some "no_constructed_rule" } scope
@@ -685,7 +625,7 @@ private def twoJobPlan (spec : Spec) : Except String Plan := do
         ⟨"worker.mjs", worker, [], imported.map fun name => (name, name)⟩]⟩
 
 private def tryTwoJobAwait (spec : Spec) (src : BundleInput) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
+    (options : CertifiedOptions) (timings : Bool) : IO (Option Verdict) := do
   let scope := "two-job-primitive-await"
   let .ok before := CoreJS.LinkedPrimitiveAwait.decode src.program spec.entry | return none
   let .ok _ := CoreJS.TwoJobAwait.checkSupport before | return none
@@ -720,7 +660,9 @@ private def tryTwoJobAwait (spec : Spec) (src : BundleInput) (out work : System.
 /-- Retain one final operation without assigning meaning to an ambient
 callee. The source and authored priority determine the complete output. -/
 private def tryRetainedTail (spec : Spec) (src : BundleInput) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
+    (options : CertifiedOptions) (timings : Bool) : IO (Option Verdict) := do
+  let functionScope := "retained-public-function"
+  let tailScope := "retained-tail"
   unless spec.privateEntryBody do
     return none
   let .ok nodes := ESTreeUnits.checkedNodes src.program src.source | return none
@@ -728,7 +670,9 @@ private def tryRetainedTail (spec : Spec) (src : BundleInput) (out work : System
   let level := built.certificate.1
   if options.request == .allOutcomes && level != .allOutcomes then
     return none
-  let scope := if built.pivots.isEmpty then "retained-public-function" else "retained-tail"
+  let scope := if built.pivots.isEmpty then functionScope else tailScope
+  unless options.allows scope do
+    return none
   try
     let programs ←
       IO.ofExcept (ESTreeEmit.programs nodes (sourceBundle nodes) built.plan src.source)
@@ -749,10 +693,10 @@ private def tryRetainedTail (spec : Spec) (src : BundleInput) (out work : System
 
 /-- Keep exact class definitions and their original initialization order. -/
 private def tryRetainedClasses (spec : Spec) (src : BundleInput) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO (Option UInt32) := do
+    (options : CertifiedOptions) (timings : Bool) : IO (Option Verdict) := do
+  let scope := "retained-classes"
   let .ok nodes := ESTreeUnits.checkedNodes src.program src.source | return none
   let .ok built := CoreJS.RetainedClassConstruction.construct nodes spec | return none
-  let scope := "retained-classes"
   try
     let programs ←
       IO.ofExcept (ESTreeEmit.programs nodes (sourceBundle nodes) built.plan src.source spec.entry)
@@ -770,45 +714,112 @@ private def tryRetainedClasses (spec : Spec) (src : BundleInput) (out work : Sys
   catch e =>
     return some (← emitVerdict options.request.label (.error e.toString) scope)
 
+private structure SingletonCandidate where
+  rule : String
+  attempt : Unit → IO CandidateAttempt
+
+private def SingletonCandidate.check (rule : String) (attempt : Unit → IO (Option Verdict)) :
+    SingletonCandidate :=
+  ⟨rule, fun () => do
+    match ← attempt () with
+    | some verdict => return .finished verdict
+    | none => return .declined⟩
+
+private def tryCandidates (requestedRule : Option String) (candidates : List SingletonCandidate) :
+    IO (Option Verdict) := do
+  let mut firstRefusal := none
+  for candidate in candidates do
+    unless requestedRule.all (· == candidate.rule) do continue
+    match ← candidate.attempt () with
+    | .finished verdict => return some verdict
+    | .unproved refusal => firstRefusal := firstRefusal.orElse (fun () => some refusal)
+    | .declined => pure ()
+  return firstRefusal
+
+private def tryIndexedCandidates (spec : Spec) (src : BundleInput)
+    (decoded : CoreJS.AuthenticatedSource.IndexedSource) (out work : System.FilePath)
+    (options : CertifiedOptions) (timings : Bool) : IO (Option Verdict) := do
+  if options.allows "indexed-default-snapshot" then
+    if let some verdict ← tryDefaultSnapshot spec src decoded out work options timings then
+      return some verdict
+  if spec.sequential && !spec.privateEntryBody && !decoded.localExports.isEmpty &&
+      decoded.source.body.any (fun (_, stmt) =>
+        match stmt with
+        | .funDecl _ => true
+        | _ => false) then
+    let bundle := sourceBundle decoded.nodes
+    -- Report the ordered rule's refusal after trying the other exported-function rules.
+    let candidates := [
+      SingletonCandidate.mk "indexed-exported-function" fun () =>
+        certifyExportedFunction spec src decoded bundle
+          (CoreJS.IndexedExportedFunction.construct decoded bundle spec)
+          "indexed-exported-function" .allOutcomes out work options timings,
+      .check "indexed-hoisted-swap" fun () => do
+        unless CoreJS.IndexedHoistedSwap.recognises decoded bundle spec do
+          return none
+        return some (← runHoistedSwap spec src decoded bundle out work options timings)]
+    let candidates :=
+      if options.request == .normalCompletion then
+        candidates ++ [.mk "indexed-class-prefix" fun () =>
+          certifyExportedFunction spec src decoded bundle
+            (CoreJS.IndexedExportedFunction.constructClassPrefix decoded bundle spec)
+            "indexed-class-prefix" .normalCompletion out work options timings]
+      else candidates
+    if let some verdict ← tryCandidates options.rule candidates then
+      return some verdict
+  tryCandidates options.rule [
+    .check "indexed-prototype-write" fun () => tryPrototypeWrite spec src decoded out work options timings,
+    .check "ordered-helper" fun () => tryOrderedHelper spec src decoded out work options timings]
+
 /-- Both emission and readback must start from a successful construction. -/
 private def runSingleton (chunk : DeploymentChunk) (out work : System.FilePath)
-    (options : CertifiedOptions) (timings : Bool) : IO UInt32 := do
+    (options : CertifiedOptions) (timings : Bool) : IO Verdict := do
   let src ← readBundle chunk.source work true timings (← IO.ofExcept chunk.sourceHash)
   if let .authored spec := chunk.placement then
-    if chunk.source.extension == some "mjs" then
-      if let some verdict← tryTwoJobAwait spec src out work options timings then
+    if chunk.source.extension == some "mjs" && options.allows "two-job-primitive-await" then
+      if let some verdict ← tryTwoJobAwait spec src out work options timings then
         return verdict
     if spec.sequential || spec.privateEntryBody then
       if let .ok classified :=
-          CoreJS.AuthenticatedSource.decodeSourceClassification src.program src.source
-            spec.entry then
+          CoreJS.AuthenticatedSource.decodeSourceClassification src.program src.source spec.entry then
         if !classified.source.imports.isEmpty then
-          return ← runStaticProvider chunk spec src classified out work options timings
-        if let some verdict← rejectDuplicateTerminalSelectors chunk classified options then
+          if options.allows "shared-static-provider" then
+            return ← runStaticProvider chunk spec src classified out work options timings
+          return ← noConstructor options.request.label "static provider: the requested rule does not support source imports"
+        if let some verdict ← rejectDuplicateTerminalSelectors chunk classified options then
           return verdict
         let indexed := CoreJS.AuthenticatedSource.checkIndexedSource classified
-        if let some verdict←
-            tryLocalExports chunk src classified indexed out work options timings then
-          return verdict
-        if let some verdict←
-            tryInlineDeclarations chunk src classified indexed out work options timings then
-          return verdict
+        if !classified.localExports.isEmpty && spec.modules.all (fun row => row.1.endsWith ".mjs") then
+          if let .ok input := indexed >>= decodeLocalExportSource then
+            let scope := "indexed-local-exports"
+            unless decide (CoreJS.IndexedCheckedSplit.MetadataSelectorsOnce input.bundle spec input.rows) do
+              return ← emitVerdict options.request.label
+                (.error "each metadata row must be selected exactly once") scope
+            if options.allows scope then
+              if let some verdict ← tryLocalExports spec input src out work options timings then
+                return verdict
+        match inlineDeclarationSource spec classified indexed with
+        | .error reason =>
+          return ← emitRefusal options.request.label { reason } "named-declarations"
+        | .ok (some decoded) =>
+          if let some verdict ← tryCandidates options.rule [
+            .check "named-declarations" fun () =>
+              tryInlineDeclaration spec decoded .ordered "named-declarations" src out work options timings,
+            .check "literal-reorder" fun () =>
+              tryInlineDeclaration spec decoded .literalSwap "literal-reorder" src out work options timings] then
+            return verdict
+        | .ok none => pure ()
         if javascriptSource chunk.source then
           if let .ok decoded := indexed then
-            if let some verdict← tryDefaultSnapshot spec src decoded out work options timings then
-              return verdict
-            -- Standalone exports take precedence over the helper's rejection of metadata.
-            if let some verdict← tryExportedFunction spec src decoded out work options timings then
-              return verdict
-            if let some verdict← tryPrototypeWrite spec src decoded out work options timings then
-              return verdict
-            if let some verdict← tryOrderedHelper spec src decoded out work options timings then
+            if let some verdict ← tryIndexedCandidates spec src decoded out work options timings then
               return verdict
     if javascriptSource chunk.source then
-      if let some verdict ← tryRetainedClasses spec src out work options timings then
-        return verdict
-      if let some verdict← tryRetainedTail spec src out work options timings then
-        return verdict
+      if options.allows "retained-classes" then
+        if let some verdict ← tryRetainedClasses spec src out work options timings then
+          return verdict
+      if options.rule.all (fun rule => ["retained-public-function", "retained-tail"].contains rule) then
+        if let some verdict ← tryRetainedTail spec src out work options timings then
+          return verdict
   noConstructor options.request.label
       s!"no constructor accepts the requested placement of {chunk.path}"
 
@@ -835,9 +846,11 @@ private def finiteStaticInput (manifest : DeploymentManifest) :
 
 private def runFiniteStaticGraph (manifest : DeploymentManifest) (spec : Spec)
     (fixed : List DeploymentChunk) (out work : System.FilePath) (options : CertifiedOptions)
-    (timings : Bool) : IO UInt32 := do
+    (timings : Bool) : IO Verdict := do
   let cyclic := manifest.nodeEsmRoot.isSome && fixed.length == 1
   let scope := if cyclic then "node-hoist-cycle" else "finite-static-graph"
+  unless options.allows scope do
+    return ← noConstructor options.request.label s!"the deployment requires rule {scope}"
   let refuse := fun reason => noConstructor options.request.label s!"finite static graph: {reason}"
   try
     let root ← deploymentRoot manifest
@@ -933,6 +946,22 @@ private def runFiniteStaticGraph (manifest : DeploymentManifest) (spec : Spec)
   catch e =>
     refuse e.toString
 
+private def runDeployment (manifest : DeploymentManifest) (out work : System.FilePath)
+    (options : CertifiedOptions) (timings : Bool) : IO Verdict := do
+  if let [chunk] := manifest.chunks then
+    if manifest.nodeEsmRoot.isSome then
+      return ← noConstructor options.request.label "node_esm_root requires a declared two- or three-file graph"
+    match manifest.ownedNodePackage with
+    | some pkg =>
+      if options.allows "owned-node-callable-provider" then
+        return ← runOwnedNodePackage pkg chunk out work options timings
+    | none => return ← runSingleton chunk out work options timings
+  else if let some (spec, fixed) := finiteStaticInput manifest then
+    return ← runFiniteStaticGraph manifest spec fixed out work options timings
+  if manifest.chunks.length != 1 then
+    return ← noConstructor options.request.label "no constructor supports multi-chunk deployments"
+  noConstructor options.request.label "certificate rule does not apply to the owned Node package"
+
 def certified (args : List String) : IO UInt32 := do
   let (level?, args) := EsmSplit.takeFlag "--require" args
   let label := level?.getD Guarantee.normalCompletion.label
@@ -951,28 +980,39 @@ def certified (args : List String) : IO UInt32 := do
             ["--host-contract", "--structural", "--deployment-origin", "--deployment-import-map",
                   "--deployment-preset"].contains
               arg) then
-      return ← noConstructor label "no constructor supports host or structural deployment options"
+      return ← (← noConstructor label "no constructor supports host or structural deployment options").report
+    let search := args.head? == some "--find-certificate"
+    let args := if search then args.drop 1 else args
+    let (certificate?, args) := EsmSplit.takeFlag "--certificate" args
     let checkOnly := args.contains "--check-output"
     let [manifestPath, dest] := args.filter (· != "--check-output")
-      | throw (IO.userError "usage: lowersplit <deployment.json> <outdir> [--require LEVEL] [--check-output]")
-    let out ← IO.ofExcept (outputDirectory dest)
+      | throw (IO.userError "usage: lowersplit DEPLOYMENT OUT --certificate FILE [--require LEVEL] [--check-output], or lowersplit --find-certificate DEPLOYMENT FILE [--require LEVEL]")
+    let rule ←
+      if search then do
+        if checkOnly || certificate?.isSome then
+          throw (IO.userError "--find-certificate takes a certificate destination and no output options")
+        pure none
+      else do
+        let some path := certificate? | throw (IO.userError "--certificate FILE is required")
+        pure (some (← readRule path))
     let manifest ←
       readDeploymentManifest manifestPath (allowOwnedPackage := true) (allowNodeEsmRoot := true)
     let timings := (← IO.getEnv "SPLIT_PROOF_TIMINGS") == some "1"
-    IO.FS.withTempDir fun work =>
-        if let [chunk] := manifest.chunks then do
-          if manifest.nodeEsmRoot.isSome then
-            return ← noConstructor label "node_esm_root requires a declared two- or three-file graph"
-          match manifest.ownedNodePackage with
-          | some pkg =>
-            runOwnedNodePackage pkg chunk out work { request, checkOnly } timings
-          | none =>
-            runSingleton chunk out work { request, checkOnly } timings
-        else
-          if let some (spec, fixed) := finiteStaticInput manifest then
-            runFiniteStaticGraph manifest spec fixed out work { request, checkOnly } timings
-          else noConstructor label "no constructor supports multi-chunk deployments"
+    let options : CertifiedOptions := { request, checkOnly, rule }
+    let run := fun out => IO.FS.withTempDir fun work =>
+      runDeployment manifest out work options timings
+    let result ←
+      if search then IO.FS.withTempDir fun root => run (root / "candidate")
+      else run (← IO.ofExcept (outputDirectory dest))
+    if search then
+      if let some found := result.rule then
+        let file ← IO.FS.Handle.mk dest .writeNew
+        file.putStrLn (Json.mkObj [("rule", toJson found)]).compress
+        file.flush
+        IO.println (Json.mkObj [("status", toJson "found"), ("rule", toJson found)]).compress
+        return 0
+    result.report
   catch e =>
-    emitVerdict label (.error e.toString)
+    (← emitVerdict label (.error e.toString)).report
 
 end EsmSplit.LowerSplit

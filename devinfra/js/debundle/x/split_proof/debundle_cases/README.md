@@ -43,6 +43,10 @@ bbr test "$p:ordinary_certification_test" "$p:corpus_certificate_test"
 bb run "$p:debundle_cases" -- --certify --out "$out/certificates.jsonl"
 ```
 
+For each deployment, the adapter finds a certificate, then passes the same
+`certificate.json` to publication and `--check-output`. Use `--keep DIR` to
+retain successful certificates beside their deployments and generated modules.
+
 The retained-tail constructor proves all modeled outcomes for the unchanged
 comma-list and declaration-fragments placements. Their respective executable
 orders change from `0,1,2,3,4,5` to `0,2,1,3,4,5` and from `0,1,2,3,4`
