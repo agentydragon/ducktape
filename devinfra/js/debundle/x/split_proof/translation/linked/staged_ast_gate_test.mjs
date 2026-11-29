@@ -162,7 +162,7 @@ for (const [certificate, reason] of [
     changedPlan("wrong-owner", ([, left, right]) => ([left.stmts, right.stmts] = [right.stmts, left.stmts])),
     /source-unit plan is invalid/,
   ],
-  [changedPlan("wrong-schedule", ([entry]) => entry.imports.reverse()), /original source ordinal in order/],
+  [changedPlan("wrong-schedule", ([entry]) => entry.imports.reverse()), /source-unit plan is invalid/],
 ]) {
   const refused = invoke([...base, "--certificate", certificate]);
   assert.equal(refused.verdict.status, "rejected", refused.stdout + refused.stderr);
