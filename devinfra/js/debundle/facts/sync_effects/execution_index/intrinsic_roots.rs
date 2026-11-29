@@ -577,6 +577,26 @@ pub(super) fn intrinsic_member_roots(
     inputs: &mut impl IntrinsicRootRead,
     globals: &GlobalNames,
 ) -> NativeReceiverRoots {
+    project_member_roots(base_roots, property, || {
+        if inputs.bundle_holds(property, key) {
+            NativeReceiverRoot::BundleGlobal
+        } else {
+            NativeReceiverRoot::Intrinsic(
+                property
+                    .and_then(|property| globals.binding_root(property))
+                    .unwrap_or(NativeIntrinsic::UnknownGlobalValue),
+            )
+        }
+    })
+}
+
+/// Project a native receiver through one member. Callers supply their own
+/// global-object lookup; the source census consults bundle and shadowing facts.
+pub(super) fn project_member_roots(
+    base_roots: NativeReceiverRoots,
+    property: Option<&str>,
+    mut global_member: impl FnMut() -> NativeReceiverRoot,
+) -> NativeReceiverRoots {
     let intrinsic = NativeReceiverRoot::Intrinsic;
     let mut out = NativeReceiverRoots::new();
     for root in base_roots {
@@ -589,22 +609,10 @@ pub(super) fn intrinsic_member_roots(
                 reference,
                 available_after,
             } => {
-                out.insert(intrinsic(NativeIntrinsic::UnknownGlobalValue));
-                out.insert(NativeReceiverRoot::OrdinaryDescendant {
-                    reference,
-                    available_after,
-                });
+                add_ordinary_descendant(&mut out, reference, available_after);
             }
             NativeReceiverRoot::Intrinsic(NativeIntrinsic::GlobalObject) => {
-                if inputs.bundle_holds(property, key) {
-                    out.insert(NativeReceiverRoot::BundleGlobal);
-                } else {
-                    out.insert(intrinsic(
-                        property
-                            .and_then(|property| globals.binding_root(property))
-                            .unwrap_or(NativeIntrinsic::UnknownGlobalValue),
-                    ));
-                }
+                out.insert(global_member());
             }
             NativeReceiverRoot::BundleGlobal => {
                 out.insert(intrinsic(NativeIntrinsic::UnknownGlobalValue));
