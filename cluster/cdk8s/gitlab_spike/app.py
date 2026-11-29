@@ -223,9 +223,10 @@ def _values() -> dict[str, object]:
                 "livenessProbe": {"initialDelaySeconds": 300},
                 "deployment": {
                     "annotations": _vpa_annotations(
-                        ContainerPolicy.memory_requests_only(
-                            "sidekiq", cpu_request="900m", memory_floor="3Gi", memory_limit="4Gi"
-                        )
+                        ContainerPolicy.cpu_and_memory_requests_only(
+                            "sidekiq", cpu_floor="25m", memory_floor="3Gi", memory_ceiling="4Gi"
+                        ),
+                        mode=Vpa.AUTO,
                     )
                 },
             },

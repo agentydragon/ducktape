@@ -66,8 +66,8 @@ spec:
         concurrency: 10
         deployment:
           annotations:
-            goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"sidekiq","controlledValues":"RequestsOnly","minAllowed":{"cpu":"900m","memory":"3Gi"},"maxAllowed":{"cpu":"900m","memory":"4Gi"},"controlledResources":["memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
-            goldilocks.fairwinds.com/vpa-update-mode: initial
+            goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies":[{"containerName":"sidekiq","controlledValues":"RequestsOnly","minAllowed":{"cpu":"25m","memory":"3Gi"},"maxAllowed":{"memory":"4Gi"},"controlledResources":["cpu","memory"]},{"containerName":"*","controlledValues":"RequestsOnly","mode":"Off"}]}'
+            goldilocks.fairwinds.com/vpa-update-mode: auto
         livenessProbe:
           initialDelaySeconds: 300
         maxReplicas: 2
