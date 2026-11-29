@@ -34,10 +34,11 @@ def fixture_apply(name, **kwargs):
     debundle_apply(name = name, **(_FIXTURE_INPUTS | kwargs))
 
 def fixture_placement(name, batch = False):
+    inputs = _FIXTURE_INPUTS | {"visibility": ["//devinfra/js/debundle/e2e:__pkg__"]}
     if batch:
-        debundle_resolve_placements(name = name, chunks = ["main"], **_FIXTURE_INPUTS)
+        debundle_resolve_placements(name = name, chunks = ["main"], **inputs)
     else:
-        debundle_resolve_placement(name = name, chunk = "main", **_FIXTURE_INPUTS)
+        debundle_resolve_placement(name = name, chunk = "main", **inputs)
 
 def _baseline_actions_impl(target, _ctx):
     return [_BaselineActions(actions = target.actions)]
