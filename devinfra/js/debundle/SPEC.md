@@ -2695,9 +2695,12 @@ entry is inconclusive. Probe scope: <docs/purity_soundness.md#redundant-purity-h
 infer, for one exact source/spec pair. It runs the `spec validate` pass (the
 ordinary dry-run pipeline with the shared resolver and gate) once and reads each
 chunk's `spec_lint.json`, which `run` writes whenever it writes a report
-directory. Every finding has `rule: inferable_annotation`, the chunk, the
-annotation by authored identity (`kind` ∈ `purity_hint`, `admission_override`,
-`commuting_statements`) and a `verdict`:
+directory. Every finding has `rule: inferable_annotation`, the annotation by
+authored identity and a `verdict`. Chunk-scoped findings also name the chunk;
+program-wide findings omit it. The annotation's `kind` and its fields are
+defined by [`LintedAnnotation`](reports/spec_lint.rs).
+
+Verdicts are:
 
 - `inferable`: withholding the annotation leaves the dependency graph, and so
   the gate verdict and emitted order, unchanged. An unused

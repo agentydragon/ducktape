@@ -58,7 +58,7 @@ fn lint(opts: FixtureOpts<'_>) -> Vec<LintFinding> {
 }
 
 #[test]
-fn lint_reports_each_inferable_annotation_kind_by_authored_identity() {
+fn lint_reports_fixture_annotations_by_authored_identity() {
     let findings = lint(fixture(true));
     assert!(
         findings
