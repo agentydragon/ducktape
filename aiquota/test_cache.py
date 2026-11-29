@@ -138,6 +138,7 @@ async def test_inventory_failure_keeps_each_cached_account_visible(tmp_path: Pat
     prior_fetch = _success(
         observed, short_window=QuotaWindow(used_percent=42, reset_seconds=3600, window_seconds=18000)
     )
+    assert isinstance(prior_fetch.result, FetchSuccess)
     previous = ProviderQuota(
         provider="claude",
         account_id="account-a",
