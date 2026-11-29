@@ -355,7 +355,7 @@ pub struct GateOutcome {
     _root: CaseWorkspace,
 }
 
-/// `debundle run --emit-on-rejection` over a spec the gate may accept or
+/// `debundle-run --emit-on-rejection` over a spec the gate may accept or
 /// refuse: any exit other than acceptance or the gate-only rejection panics.
 pub fn run_fixture_to_gate_outcome(opts: FixtureOpts<'_>) -> GateOutcome {
     let setup = prepare_fixture(&opts);
@@ -491,7 +491,7 @@ pub fn run_rejection_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &[], 1)
 }
 
-/// Like [`run_rejection_fixture`] but with `debundle run --emit-on-rejection`,
+/// Like [`run_rejection_fixture`] but with `debundle-run --emit-on-rejection`,
 /// for a spec whose only failure is the gate's rejection: the run exits with
 /// the gate-rejected status, and the logical-module tree is written under
 /// [`RejectedFixture::app_root`] marked unrunnable.
@@ -528,7 +528,7 @@ pub fn assert_pending_split_preserves_output(
     assessment
 }
 
-/// `debundle run --emit-on-rejection` over a spec that fails for more than
+/// `debundle-run --emit-on-rejection` over a spec that fails for more than
 /// the gate's rejection: the run exits 1 like any other refusal.
 pub fn run_emit_on_rejection_failure_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &["--emit-on-rejection"], 1)
@@ -558,7 +558,7 @@ pub fn assert_gate_rejected_banner(entry_path: &Path, evidence_report: &Path) {
     );
 }
 
-/// Like [`run_rejection_fixture`] but with `debundle run --dry-run`.
+/// Like [`run_rejection_fixture`] but with `debundle-run --dry-run`.
 pub fn run_dry_run_rejection_fixture(opts: FixtureOpts<'_>) -> RejectedFixture {
     run_rejection_fixture_with_args(opts, &["--dry-run"], 1)
 }
@@ -609,7 +609,7 @@ pub fn assert_fail_fast_stops_at_first_outcome<'a>(
     line.clone()
 }
 
-/// Run `debundle run --dry-run` over `opts` and assert it succeeds. The report
+/// Run `debundle-run --dry-run` over `opts` and assert it succeeds. The report
 /// root holds whatever the pass still writes on success, such as selector
 /// warnings in `selector_diagnostics.json`.
 pub fn run_dry_run_fixture(opts: FixtureOpts<'_>) -> DryRunFixture {
@@ -1103,7 +1103,16 @@ pub fn parse_stdout_json(out: &std::process::Output) -> Value {
 
 /// Run `debundle <args>` and return its raw output.
 pub fn run_debundle(args: &[&str]) -> std::process::Output {
-    let mut command = Command::new(debundler_path());
+    debundle_tool_output(&debundler_path(), args)
+}
+
+/// Run `debundle-run <args>` and return its raw output.
+pub fn run_materializer(args: &[&str]) -> std::process::Output {
+    debundle_tool_output(&runner_path(), args)
+}
+
+fn debundle_tool_output(binary: &Path, args: &[&str]) -> std::process::Output {
+    let mut command = Command::new(binary);
     command.args(args);
     let hint = case_commands::command_hint(&command);
     if !hint.as_os_str().is_empty() {
@@ -1175,6 +1184,10 @@ pub fn debundler_path() -> PathBuf {
     tool_path("DEBUNDLE_TEST_DEBUNDLER")
 }
 
+pub fn runner_path() -> PathBuf {
+    tool_path("DEBUNDLE_TEST_RUNNER")
+}
+
 pub fn analyzer_path() -> PathBuf {
     tool_path("DEBUNDLE_TEST_ANALYZER")
 }
@@ -1194,22 +1207,37 @@ fn tool_path(variable: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("could not resolve tool runfile: {relative}"))
 }
 
-/// `debundle` as a release download runs it: a copy of the binary alone in an
-/// otherwise empty directory, spawned with an empty environment (no runfiles).
+/// A release binary installed in an empty directory, invoked without Bazel runfiles.
 pub struct StandaloneDebundle {
-    dir: TempDir,
+    _dir: TempDir,
+    bin: PathBuf,
 }
 
 impl StandaloneDebundle {
-    pub fn install() -> Self {
+    pub fn install_cli() -> Self {
         let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
-        fs::copy(debundler_path(), dir.path().join("debundle")).expect("copy debundle binary");
-        Self { dir }
+        let cli = dir.path().join("debundle");
+        fs::copy(debundler_path(), &cli).expect("install debundle");
+        fs::copy(runner_path(), dir.path().join("debundle-run"))
+            .expect("install paired debundle-run");
+        Self {
+            _dir: dir,
+            bin: cli,
+        }
+    }
+
+    pub fn install_runner() -> Self {
+        let dir = TempDir::with_prefix(current_test_prefix()).expect("create install dir");
+        let runner = dir.path().join("debundle-run");
+        fs::copy(runner_path(), &runner).expect("install debundle-run");
+        Self {
+            _dir: dir,
+            bin: runner,
+        }
     }
 
     pub fn run(&self, args: &[&str]) -> CommandResult {
-        let bin = self.dir.path().join("debundle");
-        let mut command = Command::new(&bin);
+        let mut command = Command::new(&self.bin);
         command.args(args).env_clear();
         let hint = case_commands::command_hint(&command);
         if !hint.as_os_str().is_empty() {
@@ -1307,7 +1335,7 @@ pub fn run_match_selector(source_file: &Path, selector: &str, extra_args: &[&str
 }
 
 /// The `outcomes` of the `static/app` chunk's `selector_diagnostics.json`
-/// under a `debundle run --dry-run` report root.
+/// under a `debundle-run --dry-run` report root.
 pub fn read_selector_outcomes(report_root: &Path) -> Vec<Value> {
     read_chunk_selector_outcomes(report_root, "static/app")
 }
@@ -1321,7 +1349,7 @@ pub fn read_chunk_selector_outcomes(report_root: &Path, chunk: &str) -> Vec<Valu
         .clone()
 }
 
-/// The outcome lines of a `debundle run` stderr report, each from its `[kind]` tag on.
+/// The outcome lines of a `debundle-run` stderr report, each from its `[kind]` tag on.
 pub fn reported_outcome_lines(stderr: &str) -> Vec<String> {
     stderr
         .lines()
@@ -1394,12 +1422,11 @@ pub fn find_outcome<'a>(outcomes: &'a [Value], kind: &str, export_name: &str) ->
 }
 
 fn spawn_transform_with_args(spec_path: &Path, extra_args: &[&str]) -> CommandResult {
-    let bin = debundler_path();
+    let bin = runner_path();
     CommandResult::from(
         case_commands::debundle_fixture_output(
             Command::new(&bin)
                 .current_dir(spec_path.parent().expect("fixture spec parent"))
-                .arg("run")
                 .arg("--spec")
                 .arg(spec_path)
                 .args(extra_args),
@@ -1409,7 +1436,7 @@ fn spawn_transform_with_args(spec_path: &Path, extra_args: &[&str]) -> CommandRe
     )
 }
 
-/// Run `debundle run --spec <path> [--package-root <name>=<dir> ...]` and return its
+/// Run `debundle-run --spec <path> [--package-root <name>=<dir> ...]` and return its
 /// captured stdio + exit status. Used by tests that exercise pipeline stages
 /// outside the logical-modules harness in [`run_fixture`].
 pub fn run_debundler(spec_path: &Path, package_roots: &[(&str, &Path)]) -> CommandResult {
@@ -1421,9 +1448,9 @@ pub fn run_debundler_with_args(
     package_roots: &[(&str, &Path)],
     extra_args: &[&str],
 ) -> CommandResult {
-    let bin = debundler_path();
+    let bin = runner_path();
     let mut command = Command::new(&bin);
-    command.arg("run").arg("--spec").arg(spec_path);
+    command.arg("--spec").arg(spec_path);
     command.args(extra_args);
     for (name, dir) in package_roots {
         command

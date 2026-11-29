@@ -41,7 +41,7 @@ fn assign_with_import_order(
     if let Some(analysis) = analysis {
         args.extend(staged.analysis_args(analysis, &output_root));
     }
-    StagedInvocation::tree_command(&args, outputs)
+    StagedInvocation::tree_command(&debundler_path(), &args, outputs)
 }
 
 #[test]

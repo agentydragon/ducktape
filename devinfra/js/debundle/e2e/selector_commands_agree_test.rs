@@ -1,5 +1,5 @@
 //! Every command that resolves a selector gives the same answer for the same
-//! selector and chunk, because they all call one resolve: `debundle run
+//! selector and chunk, because they all call one resolve: `debundle-run
 //! --dry-run`, `spec validate` (`--spec` and `--source-file`), `spec
 //! match-selector`, the `synthesize-selectors` proof and the graph-backed
 //! commands (`describe` and the edit gate). They emit equal outcome records

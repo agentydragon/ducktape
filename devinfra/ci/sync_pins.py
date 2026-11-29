@@ -150,6 +150,10 @@ def main() -> None:
             print(f"{artifact.pkg}: up to date ({tag})")
             continue
 
+        if pin is None and not any(asset.name == artifact.filename for asset in release.get_assets()):
+            print(f"{artifact.pkg}: {tag} predates this asset, skipping")
+            continue
+
         print(f"{artifact.pkg}: updating to {tag}")
         new_hash = url_sha256(url)
         if pin is None:

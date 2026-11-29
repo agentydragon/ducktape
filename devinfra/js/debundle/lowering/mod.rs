@@ -190,7 +190,7 @@ pub enum ReportEmission {
     /// (must be empty) up front.
     Full(PathBuf),
     /// Write reports only when the realizability gate rejects. Used by
-    /// `debundle run --dry-run`: the accept path writes nothing (the
+    /// `debundle-run --dry-run`: the accept path writes nothing (the
     /// no-output contract), but a rejection still materializes
     /// rejection evidence. Graph-backed follow-ups require explicit full
     /// graph selection.
@@ -224,7 +224,7 @@ pub enum GateRejectionPolicy {
     /// Lower the rejected assignment anyway, with a banner comment on the
     /// chunk's entry file, and report the rejection in
     /// [`MaterializeLogicalModulesResult::gate_rejections`] for the caller to
-    /// mark and fail the run (`debundle run --emit-on-rejection`).
+    /// mark and fail the run (`debundle-run --emit-on-rejection`).
     LowerUnrunnable,
 }
 
@@ -256,7 +256,7 @@ pub struct MaterializeLogicalModulesOptions {
 #[derive(Debug, Clone)]
 pub enum AnalysisMode {
     Compute,
-    /// Take the analysis from an artifact (`debundle run --analysis`). The
+    /// Take the analysis from an artifact (`debundle-run --analysis`). The
     /// run refuses an artifact computed by another engine, from other
     /// sources, or for a projection other than `base` completed by this
     /// run's selector solve.

@@ -7,6 +7,8 @@ for authoring workflows and `TODO.md` for open requests.
 
 The source-built CLI target is `@ducktape//devinfra/js/debundle:debundle` in
 consuming repositories, or `//devinfra/js/debundle:debundle` inside Ducktape.
+The companion `:debundle-run` executable applies specs and exports graphs. Install
+the pair together for graph-backed queries, edits, snapshots, and replay.
 Prefer the project's CLI wrapper when provided: it supplies the matching
 graph, modules tree, and source root. See [output formats](#output-format)
 for interactive output and machine-readable reports.
@@ -44,7 +46,7 @@ debundle snapshot create --graph output/reports/tree/main/dependency_graph.json.
 
 After moving a snapshot, run `debundle snapshot verify "$scratch/worker-one"`
 and use its JSON for the new paths. For graph-backed operations, use the copied
-engine and these global options from the create/verify result:
+authoring CLI in `engine` and these global options from the create/verify result:
 
 | Option                          | Result field                                                    |
 | ------------------------------- | --------------------------------------------------------------- |
@@ -56,7 +58,7 @@ engine and these global options from the create/verify result:
 The shipped [graph command helper](../skills/shared/examples/isolated_edit.py)
 assembles these options. Use the returned `graph`, `source_root`, `modules`
 and `tree_config` for the selected command. After editing, run
-`regeneration_argv` directly and use the new graph for further graph-backed
+`regeneration_argv` directly (its executable is the copied `runner`) and use the new graph for further graph-backed
 edits. To display the command with shell quoting:
 
 ```bash
@@ -85,8 +87,8 @@ both are set.
 | `--graph-ownership-subset-root <dir>` | `DEBUNDLE_GRAPH_OWNERSHIP_SUBSET_ROOT` | Root of the captured ownership selection after relocation. Global flag.                                                                                                                                    |
 | `--graph-package-root NAME=DIR`       | —                                      | Current root for a package input in the saved graph after relocation. Repeat for each relocated package. Global flag.                                                                                      |
 
-Graph-backed spec queries and edits compare the saved graph's engine and
-captured input bytes and YAML path membership with the current roots before
+Graph-backed spec queries and edits compare the saved graph's transform runner digest,
+captured input bytes and YAML path membership with the installed runner and current roots before
 using the graph. Logical `source_path` versus physical `input_file` identity,
 the `--source-root` lookup boundary and `--graph-source-root` relocation:
 [SPEC § Querying a saved graph](../SPEC.md#querying-a-saved-graph). Example: a
@@ -111,7 +113,7 @@ YAML, config, dependency assumption, wrong chunk tree, or old graph without
 provenance exits nonzero. JSON and NDJSON commands emit a typed
 `graph_compatibility` rejection with `mismatch.reason`, expected/actual
 values, and `regenerate_command` argv. A successful edit leaves the saved
-graph describing the pre-edit spec; rerun `debundle run` before another
+graph describing the pre-edit spec; rerun `debundle-run` before another
 graph-backed edit. With explicit relocation roots, the mismatch recipe uses
 the current engine and translated input paths, and `regenerate_cwd` names the
 current spec root. The recipe selects an unused `-regenerated` sibling of the
@@ -131,7 +133,7 @@ module-scope check.
 `--no-verify` skips the post-edit assignment gate only; it does not skip
 the saved graph's baseline compatibility check when a graph is supplied.
 
-`debundle run --out-root` reads `DEBUNDLE_OUT`. `debundle run
+`debundle-run --out-root` reads `DEBUNDLE_OUT`. `debundle-run
 --tree-source-root` (the spec-tree compile root for source-relative paths in
 the tree-shaped config) reads its own env var, `DEBUNDLE_TREE_SOURCE_ROOT` —
 deliberately **not** `DEBUNDLE_SOURCE_ROOT`, because the two roots are
@@ -407,7 +409,7 @@ with a structured diagnostic and **does not modify any file**.
 For these edit commands, a successful JSON result means the post-edit
 source-claim, assignment, and realizability checks passed. Neither
 `claims_checked` nor `passed` means the full reconstruction was accepted:
-`debundle run` remains the
+`debundle-run` remains the
 end-to-end acceptance path and checks vendor boundaries, exports,
 reconstruction, and browser planning. The source-claim check recognizes named,
 default, and namespace imports as import specifiers, while module emission
@@ -425,7 +427,7 @@ On spec-edit commands:
 without validating — useful when investigating _why_ the gate would reject.
 
 `run` is the exception: the gate is part of the pipeline contract, not an
-optional pre-check. There is no `run --no-verify` — if you want the pipeline
+optional pre-check. There is no `debundle-run --no-verify` — if you want the pipeline
 to emit JS regardless of the gate, fix the spec first.
 
 Read-only commands take neither flag — they have no side effects.
@@ -451,14 +453,14 @@ assessed against the full candidate.
 
 Use the [tree spec invocation](../README.md#getting-started) for authored module
 YAML. For a flat transform spec named `transform-spec.yaml`, run
-`debundle run --spec transform-spec.yaml`.
+`debundle-run --spec transform-spec.yaml`.
 
-If the gate rejects an assignment, `debundle run` emits each nonempty
+If the gate rejects an assignment, `debundle-run` emits each nonempty
 structured evidence report (`cycles.json`, `atomic_group_conflicts.json`) under
 `reports/tree/<chunk-id>/`. Both can be present when a split atomic group also
 forms a blocking SCC; the atomic conflict remains the primary verdict and
 diagnostic. `graph_summary.json` records both counts. A missing `cycles.json`
-means zero blocking SCCs only for a complete, current report set. `debundle run --dry-run` runs pipeline
+means zero blocking SCCs only for a complete, current report set. `debundle-run --dry-run` runs pipeline
 parse/facts/gate checks without writing emitted JS or reports; a gate
 rejection still writes its rejection evidence. Full graph serialization is
 opt-in with `--graphs`, including for rejected runs. Graph-backed queries require
@@ -466,7 +468,7 @@ that export; the default `graph_summary.json` has exact source-unit/edge/kind/at
 counts and gate/legacy-TV verdicts, with no node/edge table. All internal analysis,
 gate and translation-validation checks run in either mode.
 
-`debundle run --analysis <artifact> --reports-only <out-root> [--graphs]`
+`debundle-run --analysis <artifact> --reports-only <out-root> [--graphs]`
 runs the same canonical materialization and final program validation, writing
 only reports under `<out-root>/reports/tree`. It writes no JS, browser or vendor
 assets and requires a precomputed analysis artifact. The reports-only output
@@ -476,7 +478,7 @@ mode is independent of graph and effect-stream selection. It conflicts with
 truthful `GATE_REJECTED` marker at the reports-only root. Other errors remain
 failures, and accepted exports exit 0. Existing output directories must be empty.
 
-`debundle run --emit-on-rejection` (exclusive with `--dry-run`) additionally
+`debundle-run --emit-on-rejection` (exclusive with `--dry-run`) additionally
 writes the logical-module tree of a gate-rejected spec for reading, naming and
 architecture review: the run still exits nonzero with the same diagnostic and
 the same reports, but the `write_js_tree` directory (else the browser harness
@@ -494,7 +496,7 @@ has `total`, `examples` and `truncated`; use totals for comparisons.
 ### Residual atomic group report
 
 To inspect the atomic units that remain under the current assignment, including
-an ownership subset, request `debundle run --full-report residual_atomic_groups`.
+an ownership subset, request `debundle-run --full-report residual_atomic_groups`.
 The per-chunk `residual_atomic_groups.json` lists every group containing a
 residual source unit. Each source unit has its source location, statement kind,
 bindings (empty for anonymous statements), and actual destination. Groups also
@@ -596,7 +598,7 @@ not validate a hypothetical move.
 
 ### Other full reports
 
-`debundle run --full-report export_reentry` writes the original complete
+`debundle-run --full-report export_reentry` writes the original complete
 export-reentry schema as compact `export_reentry.full.json`. The default
 `export_reentry.json` has exact collection and site counts, at most twenty
 deterministic examples per collection, and explicit truncation. The complete
@@ -607,7 +609,7 @@ Bazel `full_reports = ["export_reentry"]` forwards the same request; full
 report kinds can be requested together. See the
 [wire contract](wire_format.md#export-reentry-diagnostics).
 
-`debundle run --full-report translation_validation` writes complete checker rows
+`debundle-run --full-report translation_validation` writes complete checker rows
 in `translation_validation.full.jsonl`. Repeat `--full-report-chunk <chunk-id>`
 to select only those sinks; configured analysis, summaries, checks and verdicts
 stay unchanged. The summary advertises this command even when no full stream
@@ -619,7 +621,7 @@ flush before the final summary is published. Bazel `full_reports =
 ["translation_validation"]` and optional `full_report_chunks` forward these
 flags only to Pipeline, leaving Analyze cache inputs unchanged.
 
-`debundle run --effect-conflicts-jsonl` opts into a complete per-chunk
+`debundle-run --effect-conflicts-jsonl` opts into a complete per-chunk
 `effect_conflicts.jsonl` beside the bounded effect-TV summary. It uses the
 same typed facts and emitted order, streaming every conflicting pair and
 cell with access provenance, premise disposition and endpoint opacity.
@@ -640,7 +642,7 @@ coverage assumptions are unchanged. Format:
 
 ### Ownership subsets with full selector context
 
-Use `run --ownership-subset retained.json` for ownership-only reduction and
+Use `debundle-run --ownership-subset retained.json` for ownership-only reduction and
 restoration. Keep the complete canonical module tree and its contracts:
 
 ```json
@@ -720,7 +722,7 @@ claims before counting it. When combining source-unit rows from multiple
 chunk reports, identify a unit by both `chunk_id` and its `unit:N` ID.
 
 ```sh
-debundle run <full tree args> --analysis analysis.dba \
+debundle-run <full tree args> --analysis analysis.dba \
   --ownership-subset retained.json
 ```
 
@@ -764,7 +766,7 @@ it once and reuse it while editing the assignment:
 debundle spec project-analysis <run args> --out analysis.projection
 debundle analyze --projection analysis.projection \
   --tree-source-root <root> [--package-root …] --out analysis.dba
-debundle run <run args> --analysis analysis.dba
+debundle-run <run args> --analysis analysis.dba
 ```
 
 The projection holds everything analysis reads from the spec; its bytes stay
@@ -772,9 +774,9 @@ the same across assignment edits, module renames, YAML-only author notes and
 graph-only `commuting_statements`. Only fields declared as author notes are
 omitted. Semantic map entries remain data even when a chunk, export, or property
 name is literally `note`; commuting-contract notes stay with the graph report.
-`run --analysis` refuses an artifact computed by another engine, from other
+`debundle-run --analysis` refuses an artifact computed by another engine, from other
 sources, or for another projection, naming what differs; rerun the first two
-commands then. Its output equals `debundle run`'s. Under Bazel,
+commands then. Its output equals `debundle-run`'s. Under Bazel,
 `debundle_analysis` owns projection and Analyze, while each `debundle_apply`
 requires that shared target and owns the final action. An assignment edit reuses
 the cached `DebundleAnalyze` result. The `analysis` output group holds the
@@ -800,7 +802,7 @@ Do not bypass that check. To collect reports across gate-rejected chunks
 without writing their JS trees, use:
 
 ```bash
-debundle run <run args> --analysis analysis.dba \
+debundle-run <run args> --analysis analysis.dba \
   --reports-only experiment-reports --emit-on-rejection
 ```
 
@@ -825,7 +827,7 @@ chunk its spec tree names, and no two entities claim the same place
 scope to one chunk; see
 [tree spec configuration](spec_editing.md#tree-spec-configuration).
 
-`debundle spec validate` is `debundle run` in dry-run keep-going mode
+`debundle spec validate` is `debundle-run` in dry-run keep-going mode
 reporting every selector problem: it takes the **same inputs** (`--spec` /
 `--tree-config` + package roots) and runs the full pipeline, not only the
 modules tree. Its source-only
@@ -853,7 +855,7 @@ decides `purity: pure` hints and consumed operation entries by rerunning the
 whole program once per annotation with that annotation withheld
 ([SPEC](../SPEC.md#spec-lint)); `--probe-chunk <chunk>` and `--max-probes <n>`
 bound it, and `probes[]` gives each run's outcome and `millis`. Budget it as one
-`run --dry-run` per hint.
+`debundle-run --dry-run` per hint.
 
 To find authored chunk-export contracts that this exact assignment does not
 currently need, run a bounded fresh audit:
@@ -935,10 +937,10 @@ selector validation only, not gate acceptance, emission, or runtime behavior;
 pipeline cannot produce reports for all configured chunks, validation returns
 the pipeline error rather than publishing partial counts.
 
-Each group of interacting selectors is one CP-SAT solve inside the `debundle`
-process (<selector_resolution.md> § The solver) — in `run`, `validate`, and in
+Each group of interacting selectors is one in-process CP-SAT solve
+(<selector_resolution.md> § The solver) in `debundle-run`, `spec validate`, and in
 the edit gate, `describe` and `peel` when they resolve source claims. The
-binary needs nothing beside it. `match-selector` and `synthesize-selectors`
+solver is linked into both executables. `match-selector` and `synthesize-selectors`
 resolve one selector at a time and never solve.
 
 ### Inspecting source
@@ -1002,7 +1004,7 @@ Text is the interactive default; pipes default to JSON.
 
 ### Selector outcomes
 
-`run --dry-run` (per chunk, `reports/tree/<chunk-id>/selector_diagnostics.json`),
+`debundle-run --dry-run` (per chunk, `reports/tree/<chunk-id>/selector_diagnostics.json`),
 `spec validate` and `spec match-selector` all report selectors as
 `SelectorOutcome` records (`selectors/resolution/selector_outcome.rs`; kinds and severities in
 <../SPEC.md> § Outcomes). JSON is `{counts, outcomes}`; `run` and
@@ -1137,7 +1139,7 @@ refactors whose intermediate states would be invalid can land in one shot:
    resolved identity; contradictory moves for one member are rejected,
    duplicates collapse with a stderr warning.
 2. Compute the post-batch spec in memory — parsed through the same claims
-   model `debundle run` loads, so `members:`, `source_matches:`,
+   model `debundle-run` loads, so `members:`, `source_matches:`,
    `annotations:`, and `anonymous_statements:` in every module stay
    claimed. Moving a `source_matches[].bindings[]` entry carries its
    structural template and claim note. Selecting only some bindings from a
@@ -1369,8 +1371,8 @@ rejection that was just reported. The two artifacts may coexist, with the
 atomic conflict remaining the primary verdict. After graph, assignment and
 shared validation complete, the edit gate replaces prior rejection artifacts
 with each nonempty current report; a passing assignment leaves neither file.
-A preflight error leaves the last completed gate result intact. `debundle run`
-(and `run --dry-run`) writes the same files under `reports/tree/<chunk>/`,
+A preflight error leaves the last completed gate result intact. `debundle-run`
+(and `debundle-run --dry-run`) writes the same files under `reports/tree/<chunk>/`,
 which is the same sibling-of-`dependency_graph.json.gz` layout.
 
 A `commuting_statements` entry contradicted by a source fact
@@ -1778,7 +1780,7 @@ both member and source-match bindings; module edits address the top-level
 
 ## See also
 
-- `docs/design.md` describes the realizability theorem and assignment assembly inside `debundle run`.
+- `docs/design.md` describes the realizability theorem and assignment assembly inside `debundle-run`.
 - `wire_format.md` — JSON sidecar conventions readers of these commands
   consume.
 - `selectors.md` / `spec_editing.md` — selector authoring and spec-editing

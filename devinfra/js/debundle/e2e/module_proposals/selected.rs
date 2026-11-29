@@ -5,7 +5,8 @@ use debundle_e2e_graph_support::json_module_path_for_unit;
 use debundle_e2e_support::saved_analysis::{assert_ok, path};
 use debundle_e2e_support::{
     TreeFixture, TreeRun, assert_node_output, debundle_fixture_output, debundler_path,
-    parse_stdout_json, process, read_gzip_json, read_tree, tree_spec_args, write_tree_fixture,
+    parse_stdout_json, process, read_gzip_json, read_tree, runner_path, tree_spec_args,
+    write_tree_fixture,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -184,9 +185,8 @@ fn assert_apply_rejected_without_writes(fixture: &SelectedFixture, plan: &Path, 
 }
 
 fn materialize_again(fixture: &SelectedFixture, output_root: &Path) -> Output {
-    let mut command = Command::new(debundler_path());
+    let mut command = Command::new(runner_path());
     command
-        .arg("run")
         .args(tree_spec_args(&fixture.root, output_root))
         .args(["--graphs", "--ownership-subset"])
         .arg(&fixture.subset);

@@ -4,8 +4,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use debundle_e2e_support::{
-    TreeFixture, debundler_path, process, read_tree, run_tree_graph_fixture, tree_spec_args,
-    write_tree_fixture,
+    TreeFixture, debundler_path, process, read_tree, run_tree_graph_fixture, runner_path,
+    tree_spec_args, write_tree_fixture,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -70,6 +70,7 @@ fn delegated_workers_replay_after_original_inputs_are_removed_and_edit_independe
     assert!(verify(&moved_second).status.success());
     let query = checked(
         Command::new(first_report["engine"].as_str().unwrap())
+            .env_clear()
             .arg("--graph-package-root")
             .arg(format!(
                 "__packages_root__={}",
@@ -100,12 +101,16 @@ fn delegated_workers_replay_after_original_inputs_are_removed_and_edit_independe
         .iter()
         .map(|arg| arg.as_str().unwrap())
         .collect();
+    assert_eq!(argv[0], first_report["runner"].as_str().unwrap());
+    assert_eq!(Path::new(argv[0]).file_name().unwrap(), "debundle-run");
+    assert_eq!(argv[1], "--tree-config");
     assert!(argv.contains(&"--packages-root"));
     assert!(argv.contains(&"--fail-fast"));
     assert!(!argv.iter().any(|arg| arg.starts_with("__packages_root__=")));
-    let replay =
-        debundle_e2e_support::process::debundle_output(Command::new(argv[0]).args(&argv[1..]))
-            .unwrap();
+    let replay = debundle_e2e_support::process::debundle_output(
+        Command::new(argv[0]).env_clear().args(&argv[1..]),
+    )
+    .unwrap();
     process::assert_success(&replay);
     assert!(first.join("output/app/main/entry.js").is_file());
 
@@ -132,8 +137,8 @@ fn unmapped_output_replay_stays_inside_relocated_spec_root() {
     let original_output_parent = TempDir::new().unwrap();
     let original_out = original_output_parent.path().join("outside output");
     let original = debundle_e2e_support::process::debundle_output(
-        Command::new(debundler_path())
-            .args(["run", "--graphs"])
+        Command::new(runner_path())
+            .arg("--graphs")
             .args(tree_spec_args(fixture.root(), &original_out)),
     )
     .unwrap();
@@ -430,6 +435,15 @@ fn snapshot_engine_and_yaml_membership_are_verified() {
     assert!(!verify(&destination).status.success());
     fs::remove_file(added).unwrap();
     assert!(verify(&destination).status.success());
+
+    let runner = Path::new(report["runner"].as_str().unwrap());
+    let original_runner = runner.with_extension("original");
+    fs::rename(runner, &original_runner).unwrap();
+    fs::write(runner, "changed runner bytes").unwrap();
+    assert!(!verify(&destination).status.success());
+    fs::rename(original_runner, runner).unwrap();
+    assert!(verify(&destination).status.success());
+
     let engine = report["engine"].as_str().unwrap();
     let permissions = fs::metadata(engine).unwrap().permissions();
     fs::set_permissions(

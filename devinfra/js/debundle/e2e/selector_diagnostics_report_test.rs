@@ -1,4 +1,4 @@
-//! `debundle run --dry-run` keep-going: every selector that does not resolve
+//! `debundle-run --dry-run` keep-going: every selector that does not resolve
 //! gets an outcome record in `selector_diagnostics.json` and a line in the
 //! stderr report, and none of them takes the chunk's other selectors down.
 //! With `--fail-fast` the first of them stops the run.

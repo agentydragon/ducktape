@@ -469,7 +469,7 @@ Their priority stays in the dispatch order above.
   while changes to the selected declaration, source or effect contract still
   invalidate them.
 
-Placement-gate, `debundle run` (report opt-out, chunk-level incremental
+Placement-gate, `debundle-run` (report opt-out, chunk-level incremental
 rebuilds, codegen cache), and materialize-stage performance work lives in
 <perf/pipeline.md>.
 

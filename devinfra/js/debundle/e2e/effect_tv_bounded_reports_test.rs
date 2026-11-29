@@ -362,8 +362,7 @@ fn accepted_dry_run_refuses_requested_export_without_writing_it() {
         "const value = 1;\nexport { value };\n",
         vec![logical_module("values", &[Member::new("value")])],
     ));
-    let result = run_debundle(&[
-        "run",
+    let result = run_materializer(&[
         "--spec",
         fixture.spec_path.to_str().unwrap(),
         "--dry-run",
@@ -429,9 +428,9 @@ fn export_chunk_filter_requires_export_and_rejects_unknown_chunks() {
             "Invalid relative path",
         ),
     ] {
-        let mut args = vec!["run", "--spec", fixture.spec_path.to_str().unwrap()];
+        let mut args = vec!["--spec", fixture.spec_path.to_str().unwrap()];
         args.extend(flags);
-        let result = run_debundle(&args);
+        let result = run_materializer(&args);
         assert!(!result.status.success());
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(diagnostic),

@@ -183,6 +183,49 @@ rust_test(
 )
 
 rust_library(
+    name = "invocation",
+    srcs = ["invocation.rs"],
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle:command_output",
+        "//devinfra/js/debundle:transform_inputs",
+        "//devinfra/js/debundle/peel:output_format",
+        "@crates//:anyhow",
+        "@crates//:clap",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:shlex",
+    ],
+)
+
+rust_test(
+    name = "invocation_test",
+    crate = ":invocation",
+    edition = "2024",
+)
+
+rust_library(
+    name = "run_args",
+    srcs = ["run_args.rs"],
+    edition = "2024",
+    deps = [
+        ":invocation",
+        "//devinfra/js/debundle:transform_command",
+        "//devinfra/js/debundle:transform_inputs",
+        "//devinfra/js/debundle/artifacts:artifact",
+        "//devinfra/js/debundle/lowering",
+        "@crates//:anyhow",
+        "@crates//:clap",
+    ],
+)
+
+rust_test(
+    name = "run_args_test",
+    crate = ":run_args",
+    edition = "2024",
+)
+
+rust_library(
     name = "cli",
     srcs = [
         "bindings_commands.rs",
@@ -190,7 +233,6 @@ rust_library(
         "gate.rs",
         "inspection_commands.rs",
         "integrity_explanation.rs",
-        "invocation.rs",
         "mod.rs",
         "module_apply.rs",
         "module_proposals.rs",
@@ -217,8 +259,10 @@ rust_library(
         ":edit_gate",
         ":graph_compatibility",
         ":graph_edit",
+        ":invocation",
         ":module",
         ":outcome",
+        ":run_args",
         "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
         "//devinfra/js/debundle:analyze_command",

@@ -313,6 +313,7 @@ rust_library(
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:shlex",
+        "@rules_rust//tools/runfiles",
     ],
 )
 
@@ -912,6 +913,12 @@ label_flag(
 )
 
 label_flag(
+    name = "runner",
+    build_setting_default = ":debundle-run",
+    visibility = ["//visibility:public"],
+)
+
+label_flag(
     name = "analyzer",
     build_setting_default = ":debundle_analyze",
     visibility = ["//visibility:public"],
@@ -952,6 +959,19 @@ rust_binary(
 )
 
 rust_binary(
+    name = "debundle_project_apply",
+    srcs = ["project_apply_main.rs"],
+    crate_root = "project_apply_main.rs",
+    edition = "2024",
+    deps = [
+        ":analysis_thread",
+        ":transform_command",
+        ":transform_inputs",
+        "@crates//:clap",
+    ],
+)
+
+rust_binary(
     name = "debundle_resolve_placement",
     srcs = ["resolve_placement_main.rs"],
     crate_root = "resolve_placement_main.rs",
@@ -965,28 +985,63 @@ rust_binary(
     ],
 )
 
+rust_library(
+    name = "run_command",
+    srcs = ["run_command.rs"],
+    edition = "2024",
+    deps = [
+        ":command_diagnostics",
+        ":command_output",
+        ":graph_provenance",
+        ":ownership_subset",
+        ":pipeline",
+        "//devinfra/js/debundle/cli:run_args",
+        "//devinfra/js/debundle/lowering",
+        "@crates//:anyhow",
+        "@crates//:clap",
+    ],
+)
+
 rust_binary(
-    name = "debundle",
-    srcs = ["main.rs"],
-    crate_root = "main.rs",
+    name = "debundle-run",
+    srcs = ["run_main.rs"],
+    crate_root = "run_main.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
         ":analysis_identity",
         ":analysis_thread",
+        ":run_command",
+    ],
+)
+
+rust_binary(
+    name = "debundle",
+    srcs = ["main.rs"],
+    crate_root = "main.rs",
+    data = [":runner"],
+    edition = "2024",
+    rustc_env = {"DEBUNDLE_RUN_RUNFILE": "$(rlocationpath :runner)"},
+    visibility = ["//visibility:public"],
+    deps = [
+        ":analysis_identity",
+        ":analysis_thread",
+        ":graph_provenance",
         "//devinfra/js/debundle/cli",
     ],
 )
 
-# Snapshot e2e cases copy and hash the engine. Keep symbols on the normal CLI,
-# but omit them from the test executable to avoid repeating that byte work.
+# Keep the authoring executable small in test runfiles. Tests run the same
+# transform executable as production because graph provenance checks its bytes.
 rust_binary(
     name = "debundle_e2e",
     testonly = True,
     srcs = ["main.rs"],
     crate_name = "debundle",
     crate_root = "main.rs",
+    data = [":runner"],
     edition = "2024",
+    rustc_env = {"DEBUNDLE_RUN_RUNFILE": "$(rlocationpath :runner)"},
     rustc_flags = ["-Cstrip=symbols"],
     visibility = [
         "//devinfra/js/debundle/e2e:__pkg__",
@@ -995,6 +1050,7 @@ rust_binary(
     deps = [
         ":analysis_identity",
         ":analysis_thread",
+        ":graph_provenance",
         "//devinfra/js/debundle/cli",
     ],
 )
@@ -1043,7 +1099,8 @@ rust_library(
     srcs = ["command_output.rs"],
     edition = "2024",
     deps = [
-        "//devinfra/js/debundle/peel",
+        ":command_diagnostics",
+        "//devinfra/js/debundle/peel:output_format",
         "@crates//:anyhow",
         "@crates//:serde",
         "@crates//:serde_json",

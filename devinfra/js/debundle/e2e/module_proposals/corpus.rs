@@ -1,7 +1,7 @@
 //! Corpus proposal runs stay chunk-local and compose into the real tree pipeline.
 
 use super::support::{
-    CHAIN_SOURCE, graph_for, plan_args, proposal_args, restore_tree, run, run_ok, tree_run_args,
+    CHAIN_SOURCE, graph_for, plan_args, proposal_args, restore_tree, run, run_ok, run_tree_ok,
 };
 use debundle_e2e_support::saved_analysis::assert_ok;
 use debundle_e2e_support::{
@@ -121,7 +121,7 @@ fn corpus_proposes_independently_for_configured_chunks_and_plans_run_under_node(
         assert_eq!(read_tree(&modules_root), before);
         run_ok(&plan_args(root, "apply", graph, &plan_path, &[]));
         let out_after = root.join(format!("out-after-{chunk}"));
-        run_ok(&tree_run_args(root, &out_after, &[]));
+        run_tree_ok(root, &out_after, &[]);
         assert_node_output(
             &out_after.join(format!("app/{chunk}/entry.js")),
             "1 3\n",

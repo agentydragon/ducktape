@@ -277,7 +277,7 @@ fn assert_projector_matches_tree(staged: &TreeStaged) {
 fn standalone_cli_and_dedicated_analyzer_write_identical_artifacts() {
     let (staged, _fixture) = staged(split_with_pure_import());
     let dedicated = fs::read(&staged.artifact).unwrap();
-    let standalone = StandaloneDebundle::install();
+    let standalone = StandaloneDebundle::install_cli();
     assert_ok(
         &standalone.run(&[
             "analyze",
@@ -292,8 +292,7 @@ fn standalone_cli_and_dedicated_analyzer_write_identical_artifacts() {
     );
     assert_eq!(dedicated, fs::read(&staged.artifact).unwrap());
     assert_ok(
-        &standalone.run(&[
-            "run",
+        &StandaloneDebundle::install_runner().run(&[
             "--spec",
             path(&staged.spec),
             "--analysis",

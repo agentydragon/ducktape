@@ -1,5 +1,5 @@
-//! `debundle run --analysis` over a saved `debundle analyze` artifact
-//! reproduces a direct `debundle run`, including its refusals.
+//! `debundle-run --analysis` over a saved `debundle analyze` artifact
+//! reproduces a direct `debundle-run`, including its refusals.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

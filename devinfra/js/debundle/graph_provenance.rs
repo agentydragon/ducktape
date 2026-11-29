@@ -7,12 +7,13 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use anyhow::{Context, Result, bail};
 use ring::digest::{self, SHA256};
+use runfiles::{Runfiles, rlocation};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -345,7 +346,7 @@ impl fmt::Display for GraphMismatch {
         match &self.reason {
             GraphMismatchReason::Engine { expected, actual } => write!(
                 formatter,
-                "graph compatibility mismatch: saved graph engine digest is {expected}, running engine digest is {actual}; use the matching saved engine or regenerate with the running engine using: "
+                "graph compatibility mismatch: saved graph engine digest is {expected}, current engine digest is {actual}; use the matching engine or regenerate with "
             )?,
             reason => write!(
                 formatter,
@@ -441,7 +442,7 @@ impl InputCapture {
             present_directories: Vec::new(),
             chunk_sources: Vec::new(),
             yaml_memberships: Vec::new(),
-            engine_sha256: engine_sha256()?,
+            engine_sha256: running_executable_sha256()?,
             generation_cwd: std::env::current_dir()?,
             generation_command,
         };
@@ -515,7 +516,7 @@ impl InputCapture {
 
     pub fn finish(self) -> Result<GraphProvenance> {
         let provenance = self.finish_inputs()?;
-        provenance.verify(&CurrentRoots::default())?;
+        provenance.verify_current_execution()?;
         Ok(provenance)
     }
 
@@ -717,11 +718,11 @@ impl GraphProvenance {
         if let Some(config_path) = &self.config_path {
             return Ok(self.roots.spec.join(config_path));
         }
-        let spec_arg = self
-            .generation_command
+        let args = self.run_arguments()?;
+        let spec_arg = args
             .iter()
             .position(|argument| argument == "--spec")
-            .and_then(|index| self.generation_command.get(index + 1))
+            .and_then(|index| args.get(index + 1))
             .context("graph provenance has no recorded flat spec path for author input evidence")?;
         Ok(PathBuf::from(spec_arg))
     }
@@ -794,10 +795,34 @@ impl GraphProvenance {
         Ok(base.join(path))
     }
 
+    /// The recorded runner flags, including the effective inputs. Older
+    /// graphs included the monolithic CLI's `run` verb before these flags.
+    /// The stored executable path is descriptive and never used to select
+    /// an executable for verification or replay.
+    pub fn run_arguments(&self) -> Result<&[String]> {
+        let args = match self.generation_command.as_slice() {
+            [_, verb, args @ ..] if verb == "run" => args,
+            [_, args @ ..] => args,
+            [] => &[],
+        };
+        anyhow::ensure!(
+            args.first().is_some_and(|arg| arg.starts_with("--")),
+            "graph has no replayable debundle-run arguments"
+        );
+        Ok(args)
+    }
+
     /// Replay the recorded effective run against explicitly relocated roots.
-    /// The stored argv uses absolute paths and is the source of the effective
-    /// options; only declared path arguments are translated.
+    /// Only declared path arguments from the stored argv are translated.
     pub fn regeneration_recipe(&self, current: &CurrentRoots) -> Result<(Vec<String>, PathBuf)> {
+        self.regeneration_recipe_with_runner(current, &runner_path()?)
+    }
+
+    fn regeneration_recipe_with_runner(
+        &self,
+        current: &CurrentRoots,
+        runner: &Path,
+    ) -> Result<(Vec<String>, PathBuf)> {
         for name in current.packages.keys() {
             anyhow::ensure!(
                 self.roots.packages.contains_key(name),
@@ -810,12 +835,6 @@ impl GraphProvenance {
                     .join(", ")
             );
         }
-        anyhow::ensure!(
-            self.generation_command
-                .get(1)
-                .is_some_and(|arg| arg == "run"),
-            "graph has no replayable debundle run command"
-        );
         let relocated = current.spec.is_some()
             || current.source.is_some()
             || current.ownership_subset.is_some()
@@ -825,11 +844,14 @@ impl GraphProvenance {
         } else {
             self.generation_cwd.clone()
         };
-        let mut argv = self.generation_command.clone();
-        argv[0] = absolute(&std::env::current_exe()?)?
-            .to_string_lossy()
-            .into_owned();
-        let mut index = 2;
+        let mut argv = vec![
+            runner
+                .to_str()
+                .with_context(|| format!("non-UTF-8 runner path {}", runner.display()))?
+                .to_owned(),
+        ];
+        argv.extend_from_slice(self.run_arguments()?);
+        let mut index = 1;
         while index < argv.len() {
             let flag = argv[index].clone();
             if matches!(
@@ -841,6 +863,8 @@ impl GraphProvenance {
                     | "--tree-source-root"
                     | "--ownership-subset"
                     | "--out-root"
+                    | "--reports-only"
+                    | "--analysis"
                     | "--package-root"
                     | "--packages-root"
             ) {
@@ -889,7 +913,12 @@ impl GraphProvenance {
                         .map(absolute)
                         .transpose()?
                         .unwrap_or(absolute(Path::new(&value))?),
-                    "--out-root" => {
+                    "--analysis" => {
+                        let original = absolute(Path::new(&value))?;
+                        self.translate_rooted_path(&original, current)?
+                            .unwrap_or(original)
+                    }
+                    "--out-root" | "--reports-only" => {
                         let original = absolute(Path::new(&value))?;
                         let mapped = self.translate_rooted_path(&original, current)?;
                         let previous = match mapped {
@@ -956,7 +985,20 @@ impl GraphProvenance {
     }
 
     pub fn verify(&self, current: &CurrentRoots) -> Result<()> {
-        self.verify_with_source_context(current, None).map(|_| ())
+        self.verify_with_source_context(current, None, VerificationEngine::Runner)
+            .map(|_| ())
+    }
+
+    /// Verify a fresh input capture used by this process. Authoring probes run
+    /// in-process and capture the authoring executable's identity. Saved graph
+    /// readers use `verify` and require the paired runner's identity.
+    pub fn verify_current_execution(&self) -> Result<()> {
+        self.verify_with_source_context(
+            &CurrentRoots::default(),
+            None,
+            VerificationEngine::RunningExecutable,
+        )
+        .map(|_| ())
     }
 
     pub fn verify_chunk_source(
@@ -964,7 +1006,7 @@ impl GraphProvenance {
         current: &CurrentRoots,
         chunk_id: &str,
     ) -> Result<VerifiedGraphSourceContext> {
-        self.verify_with_source_context(current, Some(chunk_id))?
+        self.verify_with_source_context(current, Some(chunk_id), VerificationEngine::Runner)?
             .context("verified graph source context was not requested")
     }
 
@@ -972,8 +1014,11 @@ impl GraphProvenance {
         &self,
         current: &CurrentRoots,
         chunk_id: Option<&str>,
+        engine: VerificationEngine,
     ) -> Result<Option<VerifiedGraphSourceContext>> {
-        let (regenerate_command, regenerate_cwd) = self.regeneration_recipe(current)?;
+        let runner = runner_path()?;
+        let (regenerate_command, regenerate_cwd) =
+            self.regeneration_recipe_with_runner(current, &runner)?;
         let mismatch = |reason| {
             anyhow::Error::from(GraphMismatch::new(
                 reason,
@@ -991,7 +1036,14 @@ impl GraphProvenance {
             }
             Ok(())
         };
-        let engine = engine_sha256()?;
+        let engine = match engine {
+            VerificationEngine::Runner if AUTHORING_RUNNER_RUNFILE.get().is_some() => {
+                executable_sha256(&runner)?
+            }
+            VerificationEngine::Runner | VerificationEngine::RunningExecutable => {
+                running_executable_sha256()?
+            }
+        };
         if engine != self.engine_sha256 {
             return Err(mismatch(GraphMismatchReason::Engine {
                 expected: self.engine_sha256.clone(),
@@ -1132,6 +1184,11 @@ impl GraphProvenance {
     }
 }
 
+enum VerificationEngine {
+    Runner,
+    RunningExecutable,
+}
+
 fn fresh_regeneration_output(previous: &Path) -> Result<PathBuf> {
     let parent = previous
         .parent()
@@ -1264,16 +1321,60 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-fn engine_sha256() -> Result<String> {
-    // The running engine is immutable for this process. Rehash source/package
-    // inputs on every verification, but hash the executable only once. A new
-    // process still computes its own digest before reusing saved provenance.
+static AUTHORING_RUNNER_RUNFILE: OnceLock<&'static str> = OnceLock::new();
+
+/// Register the runner declared by the authoring binary's build before it
+/// reads any graph. The runner itself uses the currently executing binary.
+pub fn set_authoring_runner_runfile(runfile: &'static str) {
+    AUTHORING_RUNNER_RUNFILE
+        .set(runfile)
+        .expect("authoring runner runfile is set once at startup");
+}
+
+/// The executable for graph verification and regeneration. Releases install
+/// the pair in one directory; Bazel can supply the runner through runfiles.
+pub fn runner_path() -> Result<PathBuf> {
+    let executable = std::env::current_exe().context("resolving current executable")?;
+    let Some(runfile) = AUTHORING_RUNNER_RUNFILE.get() else {
+        return Ok(executable);
+    };
+    // Bazel may select an explicit runner whose path differs from the
+    // default sibling in the output tree.
+    let from_runfiles = || -> Result<PathBuf> {
+        let runfiles = Runfiles::create()?;
+        rlocation!(runfiles, runfile)
+            .filter(|path| path.is_file())
+            .with_context(|| format!("missing Bazel runfile {runfile}"))
+    };
+    let path = match from_runfiles() {
+        Ok(path) => path,
+        Err(error) => {
+            let sibling = executable.with_file_name("debundle-run");
+            if !sibling.is_file() {
+                return Err(error).with_context(|| {
+                    format!("locating debundle-run beside {}", executable.display())
+                });
+            }
+            sibling
+        }
+    };
+    absolute(&path)
+}
+
+fn executable_sha256(path: &Path) -> Result<String> {
+    fs::File::open(path)
+        .and_then(sha256_reader)
+        .with_context(|| format!("hashing executable {}", path.display()))
+}
+
+fn running_executable_sha256() -> Result<String> {
+    // /proc/self/exe identifies the running inode even if an installed binary
+    // is replaced while the command runs. Only this digest is process-local.
     static ENGINE: OnceLock<String> = OnceLock::new();
     if let Some(digest) = ENGINE.get() {
         return Ok(digest.clone());
     }
-    let file = fs::File::open(std::env::current_exe()?)?;
-    let digest = sha256_reader(BufReader::new(file)).context("hashing debundle executable")?;
+    let digest = executable_sha256(Path::new("/proc/self/exe"))?;
     Ok(ENGINE.get_or_init(|| digest).clone())
 }
 
@@ -1391,6 +1492,73 @@ mod tests {
     }
 
     #[test]
+    fn stale_recipes_replay_with_current_runner_and_relocated_paths() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let original = temp.path().join("original");
+        let moved = temp.path().join("moved");
+        let runner = runner_path()?;
+        for legacy in [false, true] {
+            let mut argv = vec!["/archived/executable".to_owned()];
+            if legacy {
+                argv.push("run".to_owned());
+            }
+            argv.extend(
+                [
+                    PathBuf::from("--tree-config"),
+                    original.join("config.yaml"),
+                    PathBuf::from("--out-root"),
+                    original.join("output"),
+                    PathBuf::from("--reports-only"),
+                    original.join("output"),
+                    PathBuf::from("--analysis"),
+                    original.join("facts.analysis"),
+                ]
+                .map(|argument| argument.to_str().unwrap().to_owned()),
+            );
+            let capture = InputCapture::start(
+                ProvenanceRoots {
+                    spec: original.clone(),
+                    source: original.clone(),
+                    ownership_subset: None,
+                    packages: BTreeMap::new(),
+                },
+                None,
+                argv,
+            )?;
+            let mut provenance = capture.finish()?;
+            provenance.engine_sha256 = "stale digest".to_owned();
+            let mismatch = provenance
+                .verify(&CurrentRoots {
+                    spec: Some(moved.clone()),
+                    ..CurrentRoots::default()
+                })
+                .unwrap_err()
+                .downcast::<GraphMismatch>()?;
+            assert!(matches!(
+                mismatch.reason,
+                GraphMismatchReason::Engine { .. }
+            ));
+            assert_eq!(mismatch.regenerate_cwd.as_ref(), Some(&moved));
+            assert_eq!(
+                mismatch.regenerate_command,
+                [
+                    runner.clone(),
+                    PathBuf::from("--tree-config"),
+                    moved.join("config.yaml"),
+                    PathBuf::from("--out-root"),
+                    moved.join("output-regenerated"),
+                    PathBuf::from("--reports-only"),
+                    moved.join("output-regenerated"),
+                    PathBuf::from("--analysis"),
+                    moved.join("facts.analysis"),
+                ]
+                .map(|argument| argument.to_str().unwrap().to_owned()),
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn package_name_role_survives_equal_original_roots() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let package = temp.path().join("shared");
@@ -1494,7 +1662,11 @@ mod tests {
                         packages: BTreeMap::new(),
                     },
                     None,
-                    vec!["debundle".to_string(), "run".to_string()],
+                    vec![
+                        "debundle-run".to_string(),
+                        "--spec".to_string(),
+                        root.join("spec.yaml").to_string_lossy().into_owned(),
+                    ],
                 )?;
                 barrier.wait();
                 let context = capture_context();

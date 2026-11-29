@@ -2,14 +2,59 @@
 
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::builder::ArgAction;
 use clap::parser::ValueSource;
-use clap::{ArgMatches, Command};
+use clap::{ArgMatches, Args as ClapArgs, Command};
+use output_format::OutputFormat;
 use serde::Serialize;
+
+#[derive(Debug, Clone, ClapArgs)]
+pub struct InvocationArgs {
+    /// Print the resolved command as JSON and exit without running it.
+    #[arg(long, global = true)]
+    print_invocation: bool,
+
+    /// Write the resolved invocation record before running the command.
+    #[arg(long, global = true, value_name = "PATH")]
+    invocation_out: Option<PathBuf>,
+}
+
+impl InvocationArgs {
+    /// Write the record if requested, returning whether to stop after printing it.
+    pub fn report(
+        &self,
+        command: &Command,
+        matches: &ArgMatches,
+        raw_argv: &[OsString],
+        output: &mut dyn Write,
+    ) -> Result<bool> {
+        if !self.print_invocation && self.invocation_out.is_none() {
+            return Ok(false);
+        }
+        let record = ResolvedInvocation::capture(
+            command,
+            matches,
+            raw_argv,
+            self.print_invocation,
+            self.invocation_out.as_deref(),
+        )?;
+        if let Some(path) = &self.invocation_out {
+            let mut bytes = serde_json::to_vec_pretty(&record)?;
+            bytes.push(b'\n');
+            std::fs::write(path, bytes)
+                .with_context(|| format!("writing invocation record to {}", path.display()))?;
+        }
+        if self.print_invocation {
+            command_output::write_report(&record, OutputFormat::Json, output, |_, _| Ok(()))
+                .context("writing invocation record to stdout")?;
+        }
+        Ok(self.print_invocation)
+    }
+}
 
 /// One parsed argument and the value source that won Clap's CLI-over-env
 /// precedence. Paths remain relative to `cwd`, which is included in the
@@ -146,11 +191,15 @@ impl ResolvedInvocation {
         let cwd = std::env::current_dir().context("reading current directory")?;
         let executable = std::env::current_exe().context("resolving debundle executable")?;
         let nodes = command_nodes(command, matches)?;
-        let command_path = nodes
+        let mut command_path = nodes
             .iter()
             .skip(1)
             .map(|node| node.command.get_name().to_string())
             .collect::<Vec<_>>();
+        if command.get_name() == "debundle-run" {
+            // The record keeps the operation name. Only argv is executable syntax.
+            command_path.push("run".to_owned());
+        }
         let arguments = resolved_arguments(&nodes)?;
         let mut argv = raw_argv
             .iter()

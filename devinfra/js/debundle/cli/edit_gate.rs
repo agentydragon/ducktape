@@ -3,7 +3,7 @@
 //! Every command that edits the spec on disk (`modules merge`,
 //! `modules delete --force`, `bindings assign`) must reject edits that
 //! would render the spec unrealizable BEFORE writing any YAML. Two
-//! invariants the gate enforces, mirroring what `debundle run` checks
+//! invariants the gate enforces, mirroring what `debundle-run` checks
 //! against the on-disk spec:
 //!
 //! 1. **No cross-module init-order cycles** — `check_realizability` /
@@ -23,7 +23,7 @@
 //! `render_cycle_summary` / `render_atomic_group_conflict_summary`
 //! text the materializer emits when its own gate rejects, so authors
 //! see one consistent diagnostic regardless of whether the rejection
-//! came from `debundle run` or a CLI edit verb. The error also
+//! came from `debundle-run` or a CLI edit verb. The error also
 //! carries a machine-readable [`GateRejectionReport`] payload (the
 //! same `BlockingSccEntry` / `AtomicGroupConflictReport` projections
 //! the pipeline writes to disk), which the CLI dispatchers serialize
@@ -924,7 +924,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// Build the post-edit spec view from in-memory module docs — the
 /// exact post-batch state `bindings assign` / `bindings unassign`
 /// will write. Each typed doc uses the same `ModuleFile` →
-/// `module_claims` path `debundle run`'s spec loading uses, so plain
+/// `module_claims` path `debundle-run`'s spec loading uses, so plain
 /// binding members, canonical `source_matches:` claims, and
 /// `anonymous_statements:` all contribute the same claims to the gate
 /// that they would contribute to a run over the written spec.

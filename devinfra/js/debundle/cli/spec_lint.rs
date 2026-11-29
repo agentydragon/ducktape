@@ -36,7 +36,7 @@ use crate::validate::run_captured_pass;
 
 #[derive(Debug, ClapArgs)]
 pub struct SpecLintArgs {
-    /// The `--spec` / `--tree-config` / package-root flags of `debundle run`.
+    /// The `--spec` / `--tree-config` / package-root flags of `debundle-run`.
     #[command(flatten)]
     pub transform: TransformArgs,
 

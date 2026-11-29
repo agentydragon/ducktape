@@ -25,7 +25,7 @@ def entry_source_units(graph_path: Path) -> set[str]:
 
 @pytest.mark.parametrize("selected_view", [False, True], ids=["full-tree", "selected-view"])
 def test_shipped_recipe_reduces_residual_and_emits_the_expected_behavior(
-    engine: str, node: str, shared: Path, original: Path, tmp_path: Path, selected_view: bool
+    engine: str, runner: str, node: str, shared: Path, original: Path, tmp_path: Path, selected_view: bool
 ) -> None:
     (original / "modules/main/calculation.yaml").unlink()
     (original / "modules/main/values.yaml").write_text("members: [{selector: {binding: {name: initialValue}}}]\n")
@@ -41,7 +41,7 @@ def test_shipped_recipe_reduces_residual_and_emits_the_expected_behavior(
     if selected_view:
         subset.write_text(json.dumps({"modules": [{"chunk": "main", "module": "values"}]}))
         subset_args = ["--ownership-subset", str(subset)]
-    recorded_run([*tree_run_argv(engine, original, output), "--graphs", *subset_args], tmp_path, records / "initial")
+    recorded_run([*tree_run_argv(runner, original, output), "--graphs", *subset_args], tmp_path, records / "initial")
     snapshot_text = recorded_run(
         [
             engine,

@@ -1,6 +1,6 @@
 pub mod assignment;
 pub mod explain;
-pub mod output_format;
+pub use output_format;
 pub mod patch_plan;
 pub mod placement;
 pub mod plan;

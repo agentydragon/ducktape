@@ -1,6 +1,8 @@
 //! Diagnostics stay on stderr at each executable boundary, including replay
 //! and commands whose stdout is a machine-readable document.
-use debundle_e2e_support::saved_analysis::{assert_ok, command, command_with, path, staged};
+use debundle_e2e_support::saved_analysis::{
+    assert_ok, command, command_with, materializer_command, path, staged,
+};
 use debundle_e2e_support::{
     FixtureOpts, Member, MemberPurity, logical_module, process, projector_path,
     write_validate_fixture_spec,
@@ -107,7 +109,7 @@ fn warnings_survive_a_later_analysis_rejection() {
             &[Member::new("leaf").with_purity(MemberPurity::Pure)],
         )],
     ));
-    let result = command(&["run", "--spec", path(&fixture.spec_path)]);
+    let result = materializer_command(&["--spec", path(&fixture.spec_path)]);
     assert!(!result.status.success());
     assert_eq!(
         result

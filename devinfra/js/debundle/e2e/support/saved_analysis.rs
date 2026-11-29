@@ -1,5 +1,5 @@
 //! Staged-analysis fixtures and command builders: `spec project-analysis`,
-//! `analyze` and `run --analysis` invocations, and direct-versus-staged
+//! `analyze` and `debundle-run --analysis` invocations, and direct-versus-staged
 //! output comparison.
 
 use super::*;
@@ -13,9 +13,9 @@ pub struct StagedInvocation {
 }
 
 impl StagedInvocation {
-    pub fn tree_command(args: &[String], outputs: CaseWorkspace) -> Self {
+    pub fn tree_command(binary: &Path, args: &[String], outputs: CaseWorkspace) -> Self {
         Self {
-            result: command(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+            result: command_with(binary, &args.iter().map(String::as_str).collect::<Vec<_>>()),
             _outputs: outputs,
             harness_root: None,
             invocation_spec: None,
@@ -171,14 +171,14 @@ impl Staged {
         )
         .expect("write per-run fixture spec");
 
-        let mut args = vec!["run"];
+        let mut args = Vec::new();
         if graphs {
             args.push("--graphs");
         }
         args.extend(["--spec", path(&invocation_spec)]);
         args.extend_from_slice(extra);
         StagedInvocation {
-            result: command(&args),
+            result: materializer_command(&args),
             _outputs: outputs,
             harness_root: has_harness.then_some(harness_root),
             invocation_spec: Some(invocation_spec),
@@ -254,7 +254,7 @@ impl TreeStaged {
         if let Some(analysis) = analysis {
             args.extend(self.analysis_args(analysis, &output_root));
         }
-        StagedInvocation::tree_command(&args, outputs)
+        StagedInvocation::tree_command(&debundler_path(), &args, outputs)
     }
 
     pub fn assign(
@@ -305,12 +305,12 @@ impl TreeStaged {
     pub fn run_with_analysis(&self, analysis: &Path, emit_on_rejection: bool) -> StagedInvocation {
         let outputs = self.run.workspace().child();
         let output_root = outputs.path().join("out");
-        let mut args = vec!["run".to_string(), "--graphs".to_string()];
+        let mut args = vec!["--graphs".to_string()];
         args.extend(self.analysis_args(analysis, &output_root));
         if emit_on_rejection {
             args.push("--emit-on-rejection".to_string());
         }
-        StagedInvocation::tree_command(&args, outputs)
+        StagedInvocation::tree_command(&runner_path(), &args, outputs)
     }
 }
 
@@ -499,16 +499,12 @@ pub fn command(args: &[&str]) -> CommandResult {
     command_with(&debundler_path(), args)
 }
 
+pub fn materializer_command(args: &[&str]) -> CommandResult {
+    CommandResult::from(run_materializer(args))
+}
+
 pub fn command_with(binary: &Path, args: &[&str]) -> CommandResult {
-    let mut command = Command::new(binary);
-    command.args(args);
-    let hint = case_commands::command_hint(&command);
-    if !hint.as_os_str().is_empty() {
-        command.current_dir(&hint);
-    }
-    let output =
-        case_commands::debundle_fixture_output(&mut command, &hint).expect("spawn debundle tool");
-    CommandResult::from(output)
+    CommandResult::from(debundle_tool_output(binary, args))
 }
 
 pub fn assert_ok(result: &CommandResult, what: &str) {

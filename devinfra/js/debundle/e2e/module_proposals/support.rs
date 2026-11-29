@@ -1,9 +1,11 @@
 use debundle_e2e_graph_support::json_node_declaring;
-use debundle_e2e_support::{process, run_debundle, tree_spec_args};
+use debundle_e2e_support::{
+    debundle_fixture_output, process, run_debundle, runner_path, tree_spec_args,
+};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Command, Output};
 
 pub(super) const CHAIN_SOURCE: &str = "const anchor = 1;\nconst dep = 2;\nconst consumer = dep + 1;\nconsole.log(anchor, consumer);\n";
 
@@ -72,15 +74,19 @@ pub(super) fn plan_args(
     args
 }
 
-/// `run --graphs` over the tree fixture at `root`, followed by `flags`.
-pub(super) fn tree_run_args(root: &Path, out_root: &Path, flags: &[&str]) -> Vec<String> {
-    let mut args = vec!["run".to_owned()];
-    args.extend(
-        tree_spec_args(root, out_root).map(|arg| arg.into_string().expect("fixture path is UTF-8")),
-    );
-    args.push("--graphs".into());
-    args.extend(flags.iter().map(|flag| (*flag).to_owned()));
-    args
+/// Materialize the tree at `root` and save its graphs.
+#[track_caller]
+pub(super) fn run_tree_ok(root: &Path, out_root: &Path, flags: &[&str]) {
+    let output = debundle_fixture_output(
+        Command::new(runner_path())
+            .current_dir(root)
+            .args(tree_spec_args(root, out_root))
+            .arg("--graphs")
+            .args(flags),
+        root,
+    )
+    .unwrap();
+    process::assert_success(&output);
 }
 
 pub(super) fn graph_for(reports_root: &Path, chunk: &str) -> PathBuf {

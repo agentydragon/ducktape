@@ -31,11 +31,10 @@ def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
 
 
-def tree_run_argv(debundle: str | Path, fixture: Path, out_root: Path) -> list[str]:
+def tree_run_argv(runner: str | Path, fixture: Path, out_root: Path) -> list[str]:
     """Run the examples' spec, source and module layout through the real CLI."""
     return [
-        str(debundle),
-        "run",
+        str(runner),
         "--tree-config",
         str(fixture / "spec_config.yaml"),
         "--tree-modules",
@@ -75,23 +74,23 @@ def node_baseline(node: Path, fixture: Path, expected_error: str | None = None) 
     )
 
 
-def _run_control(debundle: Path, node: Path, fixture: Path, out_root: Path, name: str) -> str:
+def _run_control(runner: Path, node: Path, fixture: Path, out_root: Path, name: str) -> str:
     control = CONTROLS[name]
-    with tempfile.TemporaryDirectory(prefix="debundle-contract-control-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="runner-contract-control-") as tmp:
         control_fixture = Path(tmp) / name
         shutil.copytree(fixture, control_fixture)
         shutil.copyfile(control_fixture / "source/controls" / control.source, control_fixture / "source/main.js")
         baseline = node_baseline(node, control_fixture, control.node_error)
         output = out_root / "controls" / name
-        transformed = run(tree_run_argv(debundle, control_fixture, output), control_fixture)
+        transformed = run(tree_run_argv(runner, control_fixture, output), control_fixture)
         if transformed.returncode == 0:
-            raise AssertionError(f"debundle accepted unsupported control {name}")
+            raise AssertionError(f"runner accepted unsupported control {name}")
         _assert_conflict(output, control, transformed)
     return baseline.stdout + baseline.stderr
 
 
-def run_examples(debundle: Path, node: Path, fixtures: Path, out_root: Path) -> dict[str, str]:
-    debundle = debundle.resolve()
+def run_examples(runner: Path, node: Path, fixtures: Path, out_root: Path) -> dict[str, str]:
+    runner = runner.resolve()
     node = node.resolve()
     fixtures = fixtures.resolve()
     out_root = out_root.resolve()
@@ -102,9 +101,9 @@ def run_examples(debundle: Path, node: Path, fixtures: Path, out_root: Path) -> 
         baseline = node_baseline(node, fixture)
 
         output = out_root / name
-        transformed = run(tree_run_argv(debundle, fixture, output), fixture)
+        transformed = run(tree_run_argv(runner, fixture, output), fixture)
         if transformed.returncode != 0:
-            raise RuntimeError(f"debundle rejected {name}:\n{transformed.stdout}\n{transformed.stderr}")
+            raise RuntimeError(f"runner rejected {name}:\n{transformed.stdout}\n{transformed.stderr}")
 
         emitted = run([str(node), str(output / "app/main/entry.js")], output)
         if emitted.returncode != 0:
@@ -117,18 +116,18 @@ def run_examples(debundle: Path, node: Path, fixtures: Path, out_root: Path) -> 
         outputs[name] = emitted.stdout
 
     for name in CONTROLS:
-        outputs[f"control:{name}"] = _run_control(debundle, node, fixtures / name, out_root, name)
+        outputs[f"control:{name}"] = _run_control(runner, node, fixtures / name, out_root, name)
     return outputs
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--debundle", type=Path, required=True)
+    parser.add_argument("--debundle-run", type=Path, required=True)
     parser.add_argument("--node", type=Path, required=True)
     parser.add_argument("--fixtures", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    outputs = run_examples(args.debundle, args.node, args.fixtures, args.out)
+    outputs = run_examples(args.debundle_run, args.node, args.fixtures, args.out)
     for name, stdout in outputs.items():
         if name.startswith("control:"):
             print(f"{name}: Node baseline {stdout!r}; gate rejected the cross-module split")

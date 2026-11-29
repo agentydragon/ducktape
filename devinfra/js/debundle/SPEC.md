@@ -418,7 +418,7 @@ saved formats: [design § Pipeline split](https://github.com/agentydragon/duckta
 
 ### Reading-only output on gate rejection
 
-`debundle run --emit-on-rejection` changes only what a realizability-gate
+`debundle-run --emit-on-rejection` changes only what a realizability-gate
 rejection writes; it is mutually exclusive with `--dry-run`. The selector pass,
 the gate and its evidence reports under `reports/tree/<chunk>/`, plus explicitly
 selected full graphs, are unchanged, and the run still exits nonzero with the
@@ -598,7 +598,7 @@ the shared gate decides whether the complete assignment and ESM evaluation are
 valid. Structural SCC queries must not substitute their edge census for that
 verdict.
 
-Each `dependency_graph.json.gz` written by `debundle run` references the run's
+Each `dependency_graph.json.gz` written by `debundle-run` references the run's
 `program_graph.json.gz`, which carries input provenance:
 SHA-256 of the executable engine and the exact bytes read for the tree config,
 vendor marks, module YAMLs, optional binding patches, JS list, every listed JS
@@ -1072,7 +1072,7 @@ unmapped output uses an unused `-regenerated` sibling beside the recorded
 output, adding a numeric suffix on collision. An accepted edit
 evaluates its candidate assignment against the saved dependency analysis; the
 graph remains the **pre-edit** snapshot and the next graph-backed edit requires
-another `debundle run`. A batch edit checks one
+another `debundle-run`. A batch edit checks one
 starting snapshot and one combined candidate. Graph-only historical views do
 not certify current input compatibility.
 
@@ -1218,7 +1218,7 @@ may change when residual groups are regenerated.
 
 ## Delegated input snapshots
 
-`snapshot create` copies one saved graph's verified input set and exact engine
+`snapshot create` copies one saved graph's verified input set, the authoring CLI and the exact transform runner
 bytes into a new worker directory. It preserves the input bytes and root
 relationships, rechecks copied file digests, and publishes the directory only
 after verifying the complete copy. Existing destinations are refused.
@@ -1226,7 +1226,7 @@ after verifying the complete copy. Existing destinations are refused.
 The snapshot includes source chunks, the complete captured spec/config input
 set, dependency inputs, the graph, and a manifest describing the starting
 state. Its returned regeneration argument vector names the worker's copied
-engine, inputs and output directory. The returned `graph_package_roots` map
+runner, inputs and output directory. The `engine` field names the copied authoring CLI. The returned `graph_package_roots` map
 supplies each global `--graph-package-root NAME=DIR` override for graph-backed
 queries and edits, including the `__packages_root__` fallback name. Separate
 snapshots share no writable
@@ -1235,11 +1235,11 @@ original workspace is removed or the snapshot directory is moved.
 Browser source assets and their summary are copied and fingerprinted when
 the snapshot is created.
 
-`snapshot verify` checks the starting graph, engine, input contents and YAML
+`snapshot verify` checks the starting graph, both executables, input contents and YAML
 membership. After a worker edits its spec, this baseline check fails; running
 the returned regeneration command produces analysis for the edited state.
 
-Snapshot creation requires a graph produced by `run` from a tree-shaped spec.
+Snapshot creation requires a graph produced by `debundle-run` from a tree-shaped spec.
 Embedded source and vendor-bundle paths must be relative to the configured
 source root, and all captured files must belong to declared relocatable roots.
 Unsupported inputs are refused before a worker directory is published.

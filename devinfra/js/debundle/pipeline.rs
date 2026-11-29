@@ -53,7 +53,7 @@ use spec_tree::graph_module_roots;
 use vendor::{VendorPlanOptions, VendorResolutionPlan, build_vendor_resolution_plan};
 use write_tree::{RejectedArtifacts, WriteTreeInput, write_gate_rejected_marker, write_js_tree};
 
-/// Exit status of `debundle run --emit-on-rejection` when the realizability
+/// Exit status of `debundle-run --emit-on-rejection` when the realizability
 /// gate's rejection is the run's only failure and the marked reading-only tree
 /// is complete. Sync: `_GATE_REJECTED_EXIT_CODE` in `pipeline.bzl`.
 pub const GATE_REJECTED_EXIT_CODE: u8 = 3;
@@ -180,8 +180,8 @@ pub struct AnalysisArtifactInput<'a> {
     pub analysis_engine_sha256: &'a str,
 }
 
-/// `debundle run`, taking analysis from the artifact at `analysis` when given
-/// (`debundle run --analysis`).
+/// `debundle-run`, taking analysis from the artifact at `analysis` when given
+/// (`debundle-run --analysis`).
 pub fn run_transform_with_analysis(
     cli: &TransformRequest,
     options: TransformRunOptions,

@@ -724,7 +724,7 @@ fn requested_logical_module_reports(requests: &[LogicalRequest]) -> Vec<Requeste
 fn gate_rejected_banner_lines(rejection: &ChunkGateRejection) -> Vec<String> {
     format_comment_block_lines(&format!(
         "{GATE_REJECTED_MARKER}: NOT RUNNABLE. The realizability gate rejected chunk \
-         `{chunk}` ({verdict}); `debundle run --emit-on-rejection` wrote this tree for \
+         `{chunk}` ({verdict}); `debundle-run --emit-on-rejection` wrote this tree for \
          reading only.\n{evidence}\nSee the {GATE_REJECTED_MARKER} marker at the output root.",
         chunk = rejection.chunk_id,
         verdict = rejection.verdict,

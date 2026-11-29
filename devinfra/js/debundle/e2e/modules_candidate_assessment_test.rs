@@ -79,7 +79,7 @@ fn run_apply(
         );
     }
     args.extend(extra_args.iter().map(|arg| (*arg).to_owned()));
-    StagedInvocation::tree_command(&args, outputs)
+    StagedInvocation::tree_command(&debundler_path(), &args, outputs)
 }
 
 /// Assert that the command was refused with exit status 1 and return its stderr.

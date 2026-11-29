@@ -23,6 +23,7 @@ from typing import NotRequired, TypedDict, cast
 class Snapshot(TypedDict):
     directory: str
     engine: str
+    runner: str
     graph: str
     spec_root: str
     graph_source_root: str
