@@ -281,16 +281,22 @@ mod tests {
             let artifact = test_bundle_parsed_in(CHUNKS, &[0, 1]);
             let body = analyze(&artifact);
             let ordinals = ContextOrdinals::new(modules(&artifact));
-            let saved = SavedAnalysisBody::snapshot(&body, &ordinals).expect("snapshot");
-            let mut encoded = serde_json::to_value(saved).expect("serialize saved analysis");
-            serde_json::from_value::<SavedAnalysisBody<'_>>(encoded.clone())
+            let mut purities = PuritySnapshot::default();
+            let saved = SavedChunkFactAnalysis::snapshot(
+                &body.chunks["static/app"],
+                &ordinals,
+                &mut purities,
+            )
+            .expect("snapshot");
+            let mut encoded = serde_json::to_value(saved).expect("serialize saved chunk");
+            serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded.clone())
                 .expect("complete facts decode");
-            encoded["chunks"]["static/app"]["facts"][0]
+            encoded["facts"][0]
                 .as_object_mut()
                 .expect("statement facts are a map")
                 .remove("synchronous_prefix_effects")
                 .expect("field is serialized");
-            assert!(serde_json::from_value::<SavedAnalysisBody<'_>>(encoded).is_err());
+            assert!(serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded).is_err());
         });
     }
 
