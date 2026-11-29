@@ -27,15 +27,41 @@ recognizable Bluetooth outcome: eight loaded firmware and 20 logged probe
 failure. Both outcomes occurred on 7.0.11, 7.1.13, and 7.2.9. Most recently,
 7.2.9 loaded firmware on October 20 but failed on October 21 and October 27.
 Firmware loading establishes initialization, not successful pairing or audio.
-The October 20 boot also recorded a reset and successful firmware reload on
-October 21; its trigger is unknown. These observations do not establish a
-single kernel regression or whether cold power-off changes the outcome.
+The October 20 boot also recorded a reset and firmware reload on October 21
+during recovery from hybrid suspend/hibernate; see the sleep history below.
+These observations do not establish a single kernel regression or whether
+cold power-off changes the outcome.
 
 Linux 7.3.4 adds a [shared hardware reset during PCI probe][reset], before
 interrupt setup, to clear stale device state. This is relevant to the failure
 but has not been tested on this machine and does not establish its cause.
 A later [power-management fix series][pm] addresses suspend/resume; its
 presence in 7.3.4 has not been established.
+
+### Sleep and resume history
+
+The original June note reports that Bluetooth disappeared after several sleep
+cycles, but that boot had already logged a probe failure at startup; it does not
+establish that a working controller disappeared on resume.
+
+On October 20, kernel 7.2.9 initialized Bluetooth and the system completed two
+`s2idle` sleep cycles. On October 21, during recovery from hybrid
+suspend/hibernate, the kernel reset the PCI function and logged `BT reprobe
+failed for BDF:0000:00:14.7`. It then reloaded firmware and recreated `hci0`;
+a userspace service briefly reported no adapter. The next boot, roughly half
+an hour later, failed the initial probe with `-62`. This is evidence of a
+sleep-related recovery problem, not proof that it caused the next boot failure
+or that the restored adapter worked with a peripheral.
+
+On the June 13 boot, Bluetooth initialized and the journal recorded 40 suspend
+entries and exits without a matching kernel Bluetooth error. That shows the
+system resumed, not that Bluetooth connections survived each cycle. Check a
+real peripheral across repeated sleep cycles as well as subsequent boots.
+
+Local journals inspected on November 29 reached back to May 25. Loki also has
+Rugged journal messages (September Bluetooth records were retrieved), with a
+configured 90-day retention; a broader October query disconnected, so cluster
+coverage and completeness were not established.
 
 On the next boot, record whether it was a reboot or cold power-off, then run:
 
