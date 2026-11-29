@@ -64,8 +64,13 @@ private def checkDeployment (manifestPath out work : System.FilePath) (plan : Pl
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms built.program decoded.nodes source.source)
   let part : OutputPart := { programs, source := source.source, input := source.input, work }
   let checked ← certifyOutput [part] out work checkOnly timings fun files =>
-    pure <| (CoreJS.ConstructedOutput.checkConstructedOutput files built.program).map
-      (fun _ => ()) |>.mapError (fun reason => { reason })
+    let verified : Except String Unit := do
+      for (path, ast) in (← files.getObj?).toList do
+        if let name :: _ ← ast.getObjValAs? (List String) "writtenImports" then
+          throw s!"{path}: assignment to imported binding {name}"
+      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files built.program
+      return ()
+    pure (verified.mapError fun reason => { reason })
   match checked with
   | .ok () => return ()
   | .error refusal => throw (IO.userError refusal.reason)

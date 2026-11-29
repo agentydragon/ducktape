@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { dump } from "./parser.mjs";
@@ -24,7 +24,9 @@ function check(name, body) {
   writeFileSync(manifest, JSON.stringify({ parts }));
   const result = spawnSync(process.env.MODULE_IO, ["--check-output", manifest, out, checked], { encoding: "utf8" });
   assert.ifError(result.error);
-  return { result, checked, entry: path.join(out, "entry.mjs") };
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { files } = JSON.parse(readFileSync(checked, "utf8"));
+  return { writtenImports: files["entry.mjs"].writtenImports, entry: path.join(out, "entry.mjs") };
 }
 
 for (const [name, body] of [
@@ -33,16 +35,12 @@ for (const [name, body] of [
   ["destructuring", "export const update = () => { ({ seed } = { seed: 2 }); };"],
   ["loop-target", "for (seed of [2]) {}"],
 ]) {
-  const { result, checked } = check(name, body);
-  assert.equal(result.status, 1, result.stdout + result.stderr || name);
-  assert.match(result.stderr, /assignment to imported binding seed/);
-  assert(!existsSync(checked));
+  assert.deepEqual(check(name, body).writtenImports, ["seed"], name);
 }
 
-const { result, checked, entry } = check(
+const { writtenImports, entry } = check(
   "shadow-and-property",
   "const update = (seed) => ++seed; record.count++; export const value = seed + update(2) + record.count;"
 );
-assert.equal(result.status, 0, result.stdout + result.stderr);
-assert(existsSync(checked));
+assert.deepEqual(writtenImports, []);
 assert.equal((await import(pathToFileURL(entry))).value, 5);

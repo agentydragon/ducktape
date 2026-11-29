@@ -115,5 +115,7 @@ for (const [name, prefix] of [
 const { run } = await import(pathToFileURL(fixture("opaque_write", "source.mjs")));
 assert.equal(run(), 2);
 const opaqueOut = path.join(root, "opaque-write");
-requireRejected(check("opaque_write", opaqueOut));
+const capturedWrite = check("opaque_write", opaqueOut);
+requireRejected(capturedWrite);
+assert.match(capturedWrite.verdict.reason, /assignment to imported binding seed/);
 assert(!existsSync(opaqueOut));
