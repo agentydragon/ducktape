@@ -3,7 +3,7 @@
 use super::ExecutionIndex;
 use super::intrinsic_roots::{
     NativeReceiverRoot, NativeReceiverRoots, add_contained_ordinary_root, add_ordinary_descendant,
-    intrinsic_roots,
+    intrinsic_roots, project_member_roots,
 };
 use analysis_vocabulary::inputs::{NativeIntrinsic, ValueInputRef};
 use analysis_vocabulary::value::{Kind, Value};
@@ -86,68 +86,6 @@ pub(super) struct ReceiverFlowRules<'a> {
     pub(super) index: &'a ExecutionIndex,
     pub(super) declared: &'a BTreeSet<Id>,
     pub(super) pending_bindings: &'a BTreeSet<Id>,
-}
-
-pub(super) fn receiver_member_roots(
-    base_roots: &NativeReceiverRoots,
-    property: Option<&str>,
-) -> NativeReceiverRoots {
-    let mut out = NativeReceiverRoots::new();
-    for root in base_roots {
-        match root {
-            NativeReceiverRoot::ArrayIteratorPrototype
-            | NativeReceiverRoot::SetIteratorPrototype
-            | NativeReceiverRoot::BundleGlobal => {
-                out.insert(NativeReceiverRoot::Intrinsic(
-                    NativeIntrinsic::UnknownGlobalValue,
-                ));
-            }
-            NativeReceiverRoot::OrdinaryDirect {
-                reference,
-                available_after,
-            }
-            | NativeReceiverRoot::OrdinaryDescendant {
-                reference,
-                available_after,
-            } => {
-                add_ordinary_descendant(&mut out, reference.clone(), *available_after);
-            }
-            NativeReceiverRoot::Intrinsic(NativeIntrinsic::GlobalObject) => {
-                out.insert(NativeReceiverRoot::Intrinsic(
-                    property
-                        .and_then(NativeIntrinsic::for_global_binding)
-                        .unwrap_or(NativeIntrinsic::UnknownGlobalValue),
-                ));
-            }
-            NativeReceiverRoot::Intrinsic(NativeIntrinsic::UnknownGlobalValue) => {
-                out.insert(NativeReceiverRoot::Intrinsic(
-                    NativeIntrinsic::UnknownGlobalValue,
-                ));
-            }
-            NativeReceiverRoot::Intrinsic(root) => {
-                out.insert(if property == Some("prototype") {
-                    NativeReceiverRoot::IntrinsicPrototype(*root)
-                } else {
-                    NativeReceiverRoot::IntrinsicDescendant(*root)
-                });
-                if property.is_none_or(|property| matches!(property, "__proto__" | "constructor")) {
-                    out.insert(NativeReceiverRoot::Intrinsic(
-                        NativeIntrinsic::UnknownGlobalValue,
-                    ));
-                }
-            }
-            NativeReceiverRoot::IntrinsicPrototype(root)
-            | NativeReceiverRoot::IntrinsicDescendant(root) => {
-                out.insert(NativeReceiverRoot::IntrinsicDescendant(*root));
-                if property.is_none_or(|property| matches!(property, "__proto__" | "constructor")) {
-                    out.insert(NativeReceiverRoot::Intrinsic(
-                        NativeIntrinsic::UnknownGlobalValue,
-                    ));
-                }
-            }
-        }
-    }
-    out
 }
 
 pub(super) fn evaluate_receiver_value(
@@ -322,14 +260,21 @@ fn evaluate_member_receiver(
     // A primitive or fresh-container receiver does not prove that its
     // inherited property is primitive or fresh. Keep arbitrary member
     // reads opaque; captured-rooted reads retain descendant taint via
-    // `receiver_member_roots` below.
+    // the shared member projection below.
     result.fact.safe = false;
     result.fact.opaque = base.fact.opaque;
     result.fact.callable_dependencies = base.fact.callable_dependencies;
     result.fact.capture_dependencies = base.fact.capture_dependencies;
     result.fact.complete = base.fact.complete;
-    result.fact.roots = receiver_member_roots(&base.fact.roots, property);
-    if base.fact.roots.is_empty() || !base.fact.callable_targets.is_empty() {
+    let empty_roots = base.fact.roots.is_empty();
+    result.fact.roots = project_member_roots(base.fact.roots, property, || {
+        NativeReceiverRoot::Intrinsic(
+            property
+                .and_then(NativeIntrinsic::for_global_binding)
+                .unwrap_or(NativeIntrinsic::UnknownGlobalValue),
+        )
+    });
+    if empty_roots || !base.fact.callable_targets.is_empty() {
         result.fact.opaque = true;
     }
     if result.fact.opaque {
