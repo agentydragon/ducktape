@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -22,12 +23,19 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
+
+// IdentityView is the current PolicyService-backed view of Identities.
+type IdentityView interface {
+	Lookup(name string) (auth.Identity, bool, error)
+	Changed() <-chan struct{}
+}
 
 const (
 	// Seals a deleted Sandbox's Sessions, then deletes its Pod or VM; the state PVC goes by garbage
@@ -67,6 +75,9 @@ type Reconciler struct {
 	States   *RuntimeStates
 	// Requests each incarnation's WorkloadCredential, which the Policy Controller issues.
 	Credentials requester.Requester
+	// Identities supplies whole Identity observations through PolicyService. Tests may leave it nil
+	// while constructing Kubernetes-backed fixtures.
+	Identities IdentityView
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
 	// FirecrackerStatus reads the launcher supervisor through the Kubernetes Pod proxy.
@@ -1028,9 +1039,47 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}); err != nil {
 		return err
 	}
-	// An Identity appearing or going retries the Sandboxes that name it.
-	setup = setup.Watches(&policyapi.Identity{}, r.sandboxesNaming(identityIndex))
+	// An Identity appearing or going retries the Sandboxes that name it. Production uses the
+	// PolicyService watch because Identity CRs are not this controller's authority.
+	if r.Identities == nil {
+		setup = setup.Watches(&policyapi.Identity{}, r.sandboxesNaming(identityIndex))
+	} else {
+		changes := make(chan event.GenericEvent)
+		if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
+			return err
+		}
+		setup = setup.WatchesRawSource(source.Channel(changes, r.sandboxesNaming(identityIndex)))
+	}
 	return setup.Complete(r)
+}
+
+// identityChangeSource translates one PolicyService cache change into events for every Sandbox
+// naming an Identity. The manager owns the source lifetime and cancels it on shutdown.
+type identityChangeSource struct {
+	view    IdentityView
+	objects client.Reader
+	changes chan<- event.GenericEvent
+}
+
+func (s identityChangeSource) Start(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-s.view.Changed():
+			var sandboxes sandboxapi.SandboxList
+			if err := s.objects.List(ctx, &sandboxes); err != nil {
+				continue
+			}
+			for i := range sandboxes.Items {
+				select {
+				case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
+				case <-ctx.Done():
+					return nil
+				}
+			}
+		}
+	}
 }
 
 // sandboxesNaming enqueues the Sandboxes whose index field names the object.

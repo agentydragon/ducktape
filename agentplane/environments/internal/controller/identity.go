@@ -6,6 +6,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -29,6 +30,18 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 func (r *Reconciler) readIdentity(ctx context.Context, sandbox *sandboxapi.Sandbox) (*policyapi.Identity, error) {
 	if sandbox.Spec.Identity == nil {
 		return nil, nil
+	}
+	if r.Identities != nil {
+		identity, found, err := r.Identities.Lookup(sandbox.Spec.Identity.Name)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, nil
+		}
+		return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{
+			Namespace: sandbox.Namespace, Name: identity.Name, UID: types.UID(identity.UID),
+		}}, nil
 	}
 	var identity policyapi.Identity
 	if err := r.Get(ctx, client.ObjectKey{Namespace: sandbox.Namespace, Name: sandbox.Spec.Identity.Name}, &identity); err != nil {
