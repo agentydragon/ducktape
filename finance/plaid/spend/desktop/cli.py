@@ -198,6 +198,8 @@ def _format_view(view: SpendView, status: str, last_error: str) -> str:
 
     lines.append(f"Plaid Spend · {len(cards)} card{'s' if len(cards) != 1 else ''}")
     lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
+    if status != "ready":
+        lines.append("Showing cached view; it may be stale.")
 
     for card in cards:
         currency = card.currency
@@ -322,6 +324,8 @@ def _format_summary(view: SpendView, status: str, last_error: str, window: str, 
     if not view.cards:
         lines.append("No card data is available.")
     lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
+    if status != "ready":
+        lines.append("Showing cached view; it may be stale.")
     sync_times = [card.last_synced_at for card in view.cards]
     if view.allowance:
         sync_times.append(view.allowance.last_synced_at)
