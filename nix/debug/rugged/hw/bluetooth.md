@@ -1,14 +1,24 @@
 # Bluetooth — Intel BE201 PCIe
 
-**Status**: Broken. `btintel_pcie 0000:00:14.7: probe with driver btintel_pcie failed with error -62`
+**Status**: Intermittent. The controller initialized on 7.3.4 after repeated `btintel_pcie` probe failures on earlier boots; sustained reliability is unverified.
 
 **Device**: Intel BE201 PCIe (`8086:a876`, subsystem `8086:000e`), driver `btintel_pcie`.
 
+## 2026-11-29: boot on 7.3.4
+
+After a reboot at 15:04 PST, kernel 7.3.4 bound `btintel_pcie` to
+`0000:00:14.7`, loaded both Intel firmware stages and DDC parameters, and
+reported Fseq success. BlueZ shows `hci0` powered on and discovering. The
+prior boot on 7.2.9 had failed probe with `-62`. An actual device connection
+and suspend/resume have not been tested. This single success does not prove
+that the new probe reset fixed the intermittent failure; firmware also changed
+(the new boot reports firmware build 62, timestamp 2026.33).
+
 ## 2026-11-29: reboot baseline
 
-The running kernel is 7.2.9 (booted October 27); its probe failed with `-62`.
-The PCI function is visible without a bound driver, BlueZ is running, and
-`bluetoothctl show` reports no controller. The default boot entry is NixOS
+At baseline the running kernel was 7.2.9 (booted October 27); its probe failed with `-62`.
+The PCI function was visible without a bound driver, BlueZ was running, and
+`bluetoothctl show` reported no controller. The default boot entry was NixOS
 system generation 242 with kernel 7.3.4; a one-time EFI override was not
 observable from this environment.
 
@@ -17,15 +27,41 @@ recognizable Bluetooth outcome: eight loaded firmware and 20 logged probe
 failure. Both outcomes occurred on 7.0.11, 7.1.13, and 7.2.9. Most recently,
 7.2.9 loaded firmware on October 20 but failed on October 21 and October 27.
 Firmware loading establishes initialization, not successful pairing or audio.
-The October 20 boot also recorded a reset and successful firmware reload on
-October 21; its trigger is unknown. These observations do not establish a
-single kernel regression or whether cold power-off changes the outcome.
+The October 20 boot also recorded a reset and firmware reload on October 21
+during recovery from hybrid suspend/hibernate; see the sleep history below.
+These observations do not establish a single kernel regression or whether
+cold power-off changes the outcome.
 
 Linux 7.3.4 adds a [shared hardware reset during PCI probe][reset], before
 interrupt setup, to clear stale device state. This is relevant to the failure
 but has not been tested on this machine and does not establish its cause.
 A later [power-management fix series][pm] addresses suspend/resume; its
 presence in 7.3.4 has not been established.
+
+### Sleep and resume history
+
+The original June note reports that Bluetooth disappeared after several sleep
+cycles, but that boot had already logged a probe failure at startup; it does not
+establish that a working controller disappeared on resume.
+
+On October 20, kernel 7.2.9 initialized Bluetooth and the system completed two
+`s2idle` sleep cycles. On October 21, during recovery from hybrid
+suspend/hibernate, the kernel reset the PCI function and logged `BT reprobe
+failed for BDF:0000:00:14.7`. It then reloaded firmware and recreated `hci0`;
+a userspace service briefly reported no adapter. The next boot, roughly half
+an hour later, failed the initial probe with `-62`. This is evidence of a
+sleep-related recovery problem, not proof that it caused the next boot failure
+or that the restored adapter worked with a peripheral.
+
+On the June 13 boot, Bluetooth initialized and the journal recorded 40 suspend
+entries and exits without a matching kernel Bluetooth error. That shows the
+system resumed, not that Bluetooth connections survived each cycle. Check a
+real peripheral across repeated sleep cycles as well as subsequent boots.
+
+Local journals inspected on November 29 reached back to May 25. Loki also has
+Rugged journal messages (September Bluetooth records were retrieved), with a
+configured 90-day retention; a broader October query disconnected, so cluster
+coverage and completeness were not established.
 
 On the next boot, record whether it was a reboot or cold power-off, then run:
 
