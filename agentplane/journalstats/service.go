@@ -30,16 +30,11 @@ type service struct {
 func newService(db *sql.DB, sessions, blocks string) *service {
 	return &service{db: db, query: `SELECT statement_timestamp(), (SELECT count(*) FROM ` + sessions + `),
  count(*), coalesce(sum(octet_length(payload)), 0),
- count(DISTINCT session_id) FILTER (WHERE block_format = 'legacy_gzip'),
- count(*) FILTER (WHERE block_format = 'legacy_gzip'),
- coalesce(sum(octet_length(payload)) FILTER (WHERE block_format = 'legacy_gzip'), 0),
- count(*) FILTER (WHERE block_format IN ('legacy_gzip', 'apb_v1') AND uncompressed_bytes IS NOT NULL),
+ count(*) FILTER (WHERE block_format = 'apb_v1' AND uncompressed_bytes IS NOT NULL),
  count(*) FILTER (WHERE block_format = 'apb_v1'),
  coalesce(sum(octet_length(payload)) FILTER (WHERE block_format = 'apb_v1'), 0),
  CASE WHEN count(*) FILTER (WHERE block_format = 'apb_v1' AND uncompressed_bytes IS NULL) = 0
-      THEN coalesce(sum(uncompressed_bytes) FILTER (WHERE block_format = 'apb_v1'), 0) END,
- CASE WHEN count(*) FILTER (WHERE block_format = 'legacy_gzip' AND uncompressed_bytes IS NULL) = 0
-      THEN coalesce(sum(uncompressed_bytes) FILTER (WHERE block_format = 'legacy_gzip'), 0) END
+      THEN coalesce(sum(uncompressed_bytes) FILTER (WHERE block_format = 'apb_v1'), 0) END
  FROM ` + blocks}
 }
 
@@ -56,7 +51,7 @@ func (s *service) Measure(ctx context.Context, _ *emptypb.Empty) (*pb.JournalSta
 	defer cancel()
 	var at time.Time
 	m := new(pb.JournalStats)
-	err = s.db.QueryRowContext(ctx, s.query).Scan(&at, &m.Sessions, &m.Blocks, &m.StoredBytes, &m.LegacySessions, &m.LegacyBlocks, &m.LegacyBytes, &m.ClassifiedBlocks, &m.ApbBlocks, &m.ApbBytes, &m.ApbUncompressedBytes, &m.LegacyUncompressedBytes)
+	err = s.db.QueryRowContext(ctx, s.query).Scan(&at, &m.Sessions, &m.Blocks, &m.StoredBytes, &m.ClassifiedBlocks, &m.ApbBlocks, &m.ApbBytes, &m.ApbUncompressedBytes)
 	if err != nil {
 		slog.WarnContext(ctx, "measure journal storage", "error", err)
 		return nil, status.Error(codes.Unavailable, "journal measurement unavailable")
