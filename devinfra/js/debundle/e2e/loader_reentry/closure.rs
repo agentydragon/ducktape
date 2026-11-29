@@ -901,22 +901,6 @@ export function inquire(name) {
   try { return name === "fs" ? load("fs") : eval("quire".replace(/^/, "re"))(name); } catch (e) { return null; }
 }
 
-#[test]
-fn evaluated_require_with_extra_or_spread_arguments_stays_dynamic() {
-    for sidecar in [
-        "export function load() { return eval('require')('path', {}); }\n",
-        "export function load() { return eval('require')(...['path']); }\n",
-    ] {
-        let derivation = rejected_loader_derivation(
-            PROVIDER,
-            &[("static/helper", HELPER), ("static/sidecar", sidecar)],
-            audited_host(),
-        );
-        let site = &failure(&derivation, "opaque_loader_site")["first"]["site"];
-        assert_eq!(site["source_chunk"], "static/sidecar");
-        assert_eq!(site["kind"], "evaluated_require_dynamic_call");
-    }
-}
 "#;
     let extra = [("static/runtime", RUNTIME), ("static/user", user)];
     let report = accepted_provider_report_under(
@@ -944,6 +928,23 @@ fn evaluated_require_with_extra_or_spread_arguments_stays_dynamic() {
         failure(&derivation, "opaque_loader_site")["first"]["site"]["kind"],
         "evaluated_require_dynamic_call"
     );
+}
+
+#[test]
+fn evaluated_require_with_extra_or_spread_arguments_stays_dynamic() {
+    for sidecar in [
+        "export function load() { return eval('require')('path', {}); }\n",
+        "export function load() { return eval('require')(...['path']); }\n",
+    ] {
+        let derivation = rejected_loader_derivation(
+            PROVIDER,
+            &[("static/helper", HELPER), ("static/sidecar", sidecar)],
+            audited_host(),
+        );
+        let site = &failure(&derivation, "opaque_loader_site")["first"]["site"];
+        assert_eq!(site["source_chunk"], "static/sidecar");
+        assert_eq!(site["kind"], "evaluated_require_dynamic_call");
+    }
 }
 
 /// Any other eval code may read the imported loader under any name.
