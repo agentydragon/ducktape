@@ -9,7 +9,6 @@ rust_library(
         "baseline_insertion.rs",
         "explain.rs",
         "mod.rs",
-        "output_format.rs",
         "patch_plan.rs",
         "placement.rs",
         "plan.rs",
@@ -19,6 +18,7 @@ rust_library(
     crate_root = "mod.rs",
     edition = "2024",
     deps = [
+        ":output_format",
         "//devinfra/js/debundle:analysis",
         "//devinfra/js/debundle:analysis_model",
         "//devinfra/js/debundle:gate",
@@ -40,6 +40,13 @@ rust_library(
         "@crates//:strum",
         "@crates//:thiserror",
     ],
+)
+
+rust_library(
+    name = "output_format",
+    srcs = ["output_format.rs"],
+    edition = "2024",
+    deps = ["@crates//:clap"],
 )
 
 rust_test(

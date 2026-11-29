@@ -1,9 +1,10 @@
 //! Command output formatting and stdout emission.
 
 use anyhow::Result;
-use peel::output_format::OutputFormat;
+use output_format::OutputFormat;
 use serde::Serialize;
 use std::io::{self, Write};
+use std::process::ExitCode;
 
 /// A failure while rendering or emitting one command report.
 #[derive(Debug, thiserror::Error)]
@@ -26,6 +27,32 @@ impl ReportOutputError {
             Self::Write(error) | Self::Flush(error)
                 if error.kind() == io::ErrorKind::BrokenPipe
         )
+    }
+}
+
+pub fn has_report_output_error(error: &anyhow::Error) -> bool {
+    first_report_output_error(error).is_some()
+}
+
+/// Only a closed stdout on its own is a successful early consumer exit.
+pub fn report_output_broken_pipe(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<command_diagnostics::DiagnosticOutputError>()
+        .is_none()
+        && error.downcast_ref::<FailedOperationOutput>().is_none()
+        && first_report_output_error(error).is_some_and(ReportOutputError::is_broken_pipe)
+}
+
+fn first_report_output_error(error: &anyhow::Error) -> Option<&ReportOutputError> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<ReportOutputError>())
+}
+
+pub fn report_cli_error(stderr: &mut dyn Write, error: &anyhow::Error, code: u8) -> ExitCode {
+    match command_diagnostics::write_diagnostic(stderr, format_args!("{error:#}")) {
+        Ok(()) => ExitCode::from(code),
+        Err(_) => ExitCode::from(1),
     }
 }
 
@@ -144,7 +171,7 @@ pub fn write_ndjson_list<T: Serialize, W: Write + ?Sized>(
 mod tests {
     use super::{ReportOutputError, write_ndjson_list, write_report};
     use anyhow::{Result, bail};
-    use peel::output_format::OutputFormat;
+    use output_format::OutputFormat;
     use serde::Serialize;
     use std::io::{self, ErrorKind, Write};
 

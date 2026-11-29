@@ -47,7 +47,7 @@ use spec_tree::compile_spec_tree;
 use transform_inputs::TransformSpecSource;
 
 /// Args for `debundle spec validate`. The spec source and package-root flags
-/// mirror `debundle run` (`--spec` / `--tree-config` + roots) so the same
+/// mirror `debundle-run` (`--spec` / `--tree-config` + roots) so the same
 /// inputs validate and run.
 #[derive(Debug, ClapArgs)]
 pub struct ValidateArgs {
@@ -150,7 +150,7 @@ pub(crate) struct CapturedPass {
     capture: tempfile::TempDir,
     /// The pass's own failure. The keep-going pass writes the per-chunk
     /// reports *and then* fails the pipeline with the collected findings —
-    /// that rejection is the contract for `debundle run`; callers emit the
+    /// that rejection is the contract for `debundle-run`; callers emit the
     /// reports before deciding their exit status.
     pub error: Option<anyhow::Error>,
     pub expected_chunks: BTreeSet<String>,

@@ -120,7 +120,7 @@ enum SpecNsCommand {
     /// not ok (kinds: SPEC.md § Outcomes) and what each matched template's
     /// free identifiers mean, in one machine-readable pass.
     ///
-    /// The full mode is `debundle run` in dry-run keep-going mode: it
+    /// The full mode is `debundle-run` in dry-run keep-going mode: it
     /// takes the same inputs (`--spec` / `--tree-config` + package
     /// roots) and needs the full pipeline, not just the modules tree —
     /// run it via the Bazel `:debundle` target, not the standalone
@@ -166,7 +166,7 @@ enum SpecNsCommand {
     /// Write the run's analysis projection: everything `debundle analyze`
     /// reads from the spec, with premises resolved by the selector solve.
     ///
-    /// Takes `debundle run`'s inputs and runs the selector solve and nothing
+    /// Takes `debundle-run`'s inputs and runs the selector solve and nothing
     /// after it. The bytes are canonical: an edit the analysis does not read
     /// (module assignment, renames, notes, `commuting_statements`) leaves
     /// them unchanged.
