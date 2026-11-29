@@ -149,7 +149,7 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 			{"deleted", apierrors.NewNotFound(schema.GroupResource{Resource: "identities"}, "test"), http.StatusForbidden, decision.TokenRejected},
 		} {
 			t.Run(phase.name+"/"+failure.name, func(t *testing.T) {
-				lab := newLabWithIdentityReader(t, func(reader client.Reader) client.Reader {
+				lab := newLabWith(t, 120*time.Second, 30*time.Second, func(reader client.Reader) client.Reader {
 					return &failIdentityRead{Reader: reader, remaining: phase.read, err: failure.err}
 				})
 				server, _ := lab.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {

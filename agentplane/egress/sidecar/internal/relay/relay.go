@@ -25,9 +25,6 @@ const (
 	untrustedWorkloadTokenHeader = identity.UntrustedWorkloadTokenHeader
 	readinessPath                = "/readyz"
 	maxHeadBytes                 = 64 * 1024
-	// idleTimeout ends a workload's keep-alive connection idle between requests. It outlasts
-	// typical client pools (Go's 90s), so a client rarely reuses a connection as it closes.
-	idleTimeout = 2 * time.Minute
 )
 
 type sidecar struct {
@@ -76,7 +73,7 @@ func (s *sidecar) run(ctx context.Context) error {
 func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener net.Listener, routes *platformRoutes) error {
 	s.workloadContext = ctx
 	s.proxyListener = proxyListener
-	s.proxyServer = newProxyServer(s.proxyHandler())
+	s.proxyServer = s.newProxyServer(s.proxyHandler())
 	s.routes = routes
 	s.bindReadiness(readinessListener)
 	var serving sync.WaitGroup
@@ -125,11 +122,14 @@ func (s *sidecar) serve(ctx context.Context, proxyListener, readinessListener ne
 	}
 }
 
-// newProxyServer serves the workload's proxy listener. A hijacked CONNECT has no deadline: the
-// server clears it before the handler runs, and idleTimeout applies only between requests.
-func newProxyServer(handler http.Handler) *http.Server {
+// newProxyServer serves the workload's proxy listener. A hijacked CONNECT has no deadline because
+// the server clears the header deadline before the handler runs. IdleTimeout applies between requests.
+func (s *sidecar) newProxyServer(handler http.Handler) *http.Server {
 	return &http.Server{
-		Handler: handler, MaxHeaderBytes: maxHeadBytes, ReadHeaderTimeout: 30 * time.Second, IdleTimeout: idleTimeout,
+		Handler:           handler,
+		MaxHeaderBytes:    maxHeadBytes,
+		ReadHeaderTimeout: time.Duration(s.config.ReadHeaderTimeoutSeconds) * time.Second,
+		IdleTimeout:       time.Duration(s.config.IdleTimeoutSeconds) * time.Second,
 	}
 }
 
@@ -313,7 +313,7 @@ func (s *sidecar) handleConnect(writer http.ResponseWriter, request *http.Reques
 	// Open bounds the handshake and ends it when the workload hangs up.
 	hop := &http.Request{Header: request.Header.Clone()}
 	rewriteRequest(hop)
-	tunnel, err := httpconnect.Open(request.Context(), upstream, authority, hop.Header)
+	tunnel, err := httpconnect.Open(request.Context(), upstream, authority, hop.Header, s.config.Proxy.connectLimits())
 	var refused *httpconnect.RefusedError
 	switch {
 	case errors.As(err, &refused):

@@ -1,9 +1,11 @@
 package relay
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -13,7 +15,11 @@ func TestLoadConfigReadsNestedProxySettings(t *testing.T) {
 	path := configtest.WriteSettings(t, `
 proxy:
   address: egress.example:9001
+  connect_handshake_timeout_seconds: 17
+  max_connect_refusal_body_bytes: 4096
   transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}
+read_header_timeout_seconds: 7
+idle_timeout_seconds: 42
 platform_routes:
   listen_address: 127.0.0.1:3130
   routes:
@@ -30,6 +36,17 @@ listen_address: 127.0.0.1:0
 	if config.Proxy.Address != "egress.example:9001" {
 		t.Fatalf("proxy address = %q", config.Proxy.Address)
 	}
+	if err := config.validate(); err != nil {
+		t.Fatal(err)
+	}
+	limits := config.Proxy.connectLimits()
+	if limits.HandshakeTimeout != 17*time.Second || limits.MaxRefusalBodyBytes != 4096 {
+		t.Fatalf("CONNECT limits = %+v", limits)
+	}
+	server := (&sidecar{config: config}).newProxyServer(nil)
+	if server.ReadHeaderTimeout != 7*time.Second || server.IdleTimeout != 42*time.Second {
+		t.Fatalf("workload proxy timeouts: header = %v, idle = %v", server.ReadHeaderTimeout, server.IdleTimeout)
+	}
 	if config.ListenAddress != "127.0.0.1:0" {
 		t.Fatalf("listen_address = %q, want the file's value", config.ListenAddress)
 	}
@@ -45,9 +62,31 @@ listen_address: 127.0.0.1:0
 	}
 }
 
+func TestRouteEstablishmentAllowsConfiguredHandshakeAndRespectsCallerDeadline(t *testing.T) {
+	s := &sidecar{config: config{Proxy: proxyConfig{ConnectHandshakeTimeoutSeconds: 17}}}
+	before := time.Now()
+	ctx, cancel := s.routeEstablishmentContext(context.Background())
+	defer cancel()
+	deadline, ok := ctx.Deadline()
+	if !ok || deadline.Before(before.Add(17*time.Second)) || deadline.After(time.Now().Add(17*time.Second)) {
+		t.Fatalf("route establishment deadline = %v, want 17s", deadline)
+	}
+
+	callerDeadline := before.Add(3 * time.Second)
+	caller, cancelCaller := context.WithDeadline(context.Background(), callerDeadline)
+	defer cancelCaller()
+	bounded, cancelBounded := s.routeEstablishmentContext(caller)
+	defer cancelBounded()
+	if deadline, ok := bounded.Deadline(); !ok || !deadline.Equal(callerDeadline) {
+		t.Fatalf("route establishment deadline = %v, want caller deadline %v", deadline, callerDeadline)
+	}
+}
+
 func TestLoadConfigAcceptsAnEmptySharedRouteTable(t *testing.T) {
 	content := `
-proxy: {address: p.example:8888, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
+proxy: {address: p.example:8888, connect_handshake_timeout_seconds: 10, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
+read_header_timeout_seconds: 30
+idle_timeout_seconds: 120
 platform_routes: {routes: {}}
 `
 	config, err := loadConfig(configtest.WriteSettings(t, content))
@@ -63,6 +102,8 @@ func TestLoadConfigReadsSpiffeAuthAndTransport(t *testing.T) {
 	path := configtest.WriteSettings(t, `
 proxy:
   address: egress.example:8888
+  connect_handshake_timeout_seconds: 10
+  max_connect_refusal_body_bytes: 65536
   transport:
     mode: tls
     ca_file: /run/runner/ca.crt
@@ -70,6 +111,8 @@ proxy:
       mode: spiffe
       cert_file: /run/runner/tls.crt
       key_file: /run/runner/tls.key
+read_header_timeout_seconds: 30
+idle_timeout_seconds: 120
 platform_routes:
   listen_address: 127.0.0.1:3130
   routes:
@@ -106,8 +149,13 @@ workload_routes:
 	}
 }
 
+const requiredSidecarSettings = `proxy: {address: p.example:8888, connect_handshake_timeout_seconds: 10, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
+read_header_timeout_seconds: 30
+idle_timeout_seconds: 120
+`
+
 func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
-	required := `proxy: {address: p.example:8888, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}` + "\n"
+	required := requiredSidecarSettings
 	validRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {mode: plaintext}}}}\n"
 	tlsRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {mode: tls_connect, server_uri: " + peertls.EgressProxyURI + "}}}}\n"
 	for name, content := range map[string]string{
@@ -171,6 +219,55 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 				t.Fatal("sidecar accepted malformed or contradictory settings")
 			}
 		})
+	}
+}
+
+func TestSidecarRefusesInvalidSuppliedProxyLimits(t *testing.T) {
+	for _, field := range []struct {
+		name    string
+		setting string
+		tooHigh string
+	}{
+		{"read_header_timeout_seconds", "read_header_timeout_seconds: 30\n", "9223372037"},
+		{"idle_timeout_seconds", "idle_timeout_seconds: 120\n", "9223372037"},
+		{"connect_handshake_timeout_seconds", "connect_handshake_timeout_seconds: 10, ", "9223372037"},
+		{"max_connect_refusal_body_bytes", "max_connect_refusal_body_bytes: 65536, ", "9223372036854775807"},
+	} {
+		for _, value := range []string{"null", "0", "-1", "1.5", "'2'", field.tooHigh} {
+			t.Run(field.name+"/"+value, func(t *testing.T) {
+				suffix := "\n"
+				if strings.HasSuffix(field.setting, ", ") {
+					suffix = ", "
+				}
+				content := strings.Replace(requiredSidecarSettings, field.setting, field.name+": "+value+suffix, 1)
+				c, err := loadConfig(configtest.WriteSettings(t, content))
+				if err == nil {
+					err = c.validate()
+				}
+				if err == nil {
+					t.Fatalf("accepted %q for %s", value, field.name)
+				}
+			})
+		}
+	}
+}
+
+func TestLoadConfigPreservesFormerLimitsWhenSettingsAreOmitted(t *testing.T) {
+	content := `proxy: {address: p.example:8888, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}`
+	c, err := loadConfig(configtest.WriteSettings(t, content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.validate(); err != nil {
+		t.Fatal(err)
+	}
+	limits := c.Proxy.connectLimits()
+	if limits.HandshakeTimeout != 10*time.Second || limits.MaxRefusalBodyBytes != 64*1024 {
+		t.Fatalf("legacy CONNECT limits = %+v", limits)
+	}
+	server := (&sidecar{config: c}).newProxyServer(nil)
+	if server.ReadHeaderTimeout != 30*time.Second || server.IdleTimeout != 2*time.Minute {
+		t.Fatalf("legacy workload proxy timeouts: header = %v, idle = %v", server.ReadHeaderTimeout, server.IdleTimeout)
 	}
 }
 
