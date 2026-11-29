@@ -270,7 +270,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			"output_committed": false, "automatic_replay": false,
 			"failure_class": failure.Class, "failure_reason": failure.Reason,
 		}
-		// Pin the deadline to the first capacity failure, even across replica changes.
+		// Pin the deadline to the first eligible provider failure, even across replica changes.
 		// Grant just the next attempt so a different failure cannot spend the rest of the window.
 		if failure.Class == ProviderAttemptTransient && failure.CapacityRetryWindow > 0 && frozenRequest {
 			var deadline, now time.Time
