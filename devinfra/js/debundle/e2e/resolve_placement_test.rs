@@ -10,10 +10,23 @@ fn tree_placement_needs_no_output_root_for_single_or_batch() {
     let fixture = write_tree_fixture(&TreeFixture {
         chunks: &[("main", "const value = 7;"), ("other", "const second = 9;")],
         module_roots: &[("main", "main"), ("other", "other")],
-        modules: &[("main/value.yaml", "members:\n  - name: value\n")],
+        modules: &[(
+            "main/value.yaml",
+            "members:\n  - selector: { binding: { name: value } }\n",
+        )],
     });
     let root = fixture.root();
     let output_path = root.join("placement.json");
+    let canonical_path = root.join("canonical.json");
+    let fragment_path = root.join("fragment.yaml");
+    let subset_path = root.join("subset.json");
+    fs::write(&fragment_path, "source_matches:\n  - match: 'const second = 9;'\n    bindings: [{ local: second, name: second }]\n").unwrap();
+    fs::write(
+        &subset_path,
+        json!({"modules":[{"chunk":"main","module":"value"},{"chunk":"other","module":"added"}]})
+            .to_string(),
+    )
+    .unwrap();
     let input_args = tree_spec_args(root, &root.join("unused"));
     for batch in [false, true] {
         let mut baseline = None;
@@ -35,11 +48,19 @@ fn tree_placement_needs_no_output_root_for_single_or_batch() {
                     .env_remove("DEBUNDLE_OUT")
                     .args(["--chunk", "main"]);
                 if batch {
-                    cmd.args(["--chunk", "other"]);
+                    cmd.args(["--chunk", "other"])
+                        .arg("--proposal-fragment")
+                        .arg(format!("other::added={}", fragment_path.display()))
+                        .arg("--ownership-subset")
+                        .arg(&subset_path)
+                        .arg("--canonical-out")
+                        .arg(&canonical_path);
                 }
                 if include_root {
                     cmd.args(&input_args[8..]);
                 }
+                let _ = fs::remove_file(&output_path);
+                let _ = fs::remove_file(&canonical_path);
                 cmd.arg("--out").arg(&output_path);
                 let result = process::debundle_output(&mut cmd).unwrap();
                 process::assert_success(&result);
@@ -62,6 +83,12 @@ fn tree_placement_needs_no_output_root_for_single_or_batch() {
             },
             &expected_unit
         );
+        if batch {
+            assert_eq!(
+                output["placements"][1]["units"][0],
+                json!({"ordinal":0,"owner":"added","members":{"second":"second"}})
+            );
+        }
         assert!(!root.join("unused").exists());
     }
 }
