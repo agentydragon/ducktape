@@ -32,6 +32,25 @@ use js_ast::{
 mod loader_phase;
 mod loader_reach;
 
+fn unspread_string_argument(arg: &ExprOrSpread) -> Option<String> {
+    if arg.spread.is_some() {
+        return None;
+    }
+    match arg.expr.unwrap_parens() {
+        Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
+        _ => None,
+    }
+}
+
+/// Loader calls require exactly one argument; dynamic imports may also
+/// carry an options argument and use `unspread_string_argument` directly.
+fn single_string_argument(call: &CallExpr) -> Option<String> {
+    let [argument] = call.args.as_slice() else {
+        return None;
+    };
+    unspread_string_argument(argument)
+}
+
 fn is_path_literal(value: &Str) -> bool {
     is_path_specifier(&value.value.to_string_lossy())
 }
@@ -967,13 +986,7 @@ impl Visit for ModuleScanVisitor {
             self.has_rewritable_specifier =
                 self.has_rewritable_specifier || has_path_argument(node);
             self.direct_call_members.insert(member.span.lo.0);
-            let literal = match node.args.as_slice() {
-                [arg] if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = single_string_argument(node);
             let kind = if literal.is_some() {
                 InteropUseKind::ImportMetaRequireLiteralCall
             } else {
@@ -986,13 +999,7 @@ impl Visit for ModuleScanVisitor {
             && let Expr::Call(inner) = callee.unwrap_parens()
             && is_eval_of_require(inner, self.unresolved_context)
         {
-            let literal = match node.args.as_slice() {
-                [arg] if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = single_string_argument(node);
             let kind = if literal.is_some() {
                 InteropUseKind::EvaluatedRequireLiteralCall
             } else {
@@ -1023,13 +1030,7 @@ impl Visit for ModuleScanVisitor {
         }
         if matches!(node.callee, Callee::Import(_)) {
             self.dynamic_import_count += 1;
-            let literal = match node.args.first() {
-                Some(arg) if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = node.args.first().and_then(unspread_string_argument);
             self.resources.push(RuntimeResourceUse {
                 kind: RuntimeResourceKind::DynamicImport,
                 specifier: literal.clone(),
@@ -1177,6 +1178,24 @@ impl Visit for ModuleScanVisitor {
 mod tests {
     use super::*;
     use swc_common::GLOBALS;
+
+    #[test]
+    fn dynamic_import_keeps_literal_with_options() {
+        GLOBALS.set(&Default::default(), || {
+            let parsed = js_ast::parse_js_module(
+                "fixture.js",
+                "import(('./data.json'), { with: { type: 'json' } });",
+            )
+            .expect("parse import options");
+            let facts = analyze_program_shallow(&parsed).runtime_facts;
+            let import = facts
+                .interop_uses
+                .iter()
+                .find(|use_| use_.kind == InteropUseKind::DynamicImport)
+                .expect("dynamic import site");
+            assert_eq!(import.specifier.as_deref(), Some("./data.json"));
+        });
+    }
 
     #[test]
     fn folds_constant_string_expressions() {

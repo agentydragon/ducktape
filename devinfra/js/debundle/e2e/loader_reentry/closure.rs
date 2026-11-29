@@ -215,15 +215,20 @@ fn closed_commonjs_request_keeps_the_static_importer_proof() {
 
 #[test]
 fn non_literal_request_anywhere_keeps_the_target_open() {
-    let sidecar = "export function loadNamed(name) { return import.meta.require(name); }\n";
-    let derivation = rejected_loader_derivation(
-        PROVIDER,
-        &[("static/helper", HELPER), ("static/sidecar", sidecar)],
-        audited_host(),
-    );
-    let first = &failure(&derivation, "opaque_loader_site")["first"]["site"];
-    assert_eq!(first["source_chunk"], "static/sidecar");
-    assert_eq!(first["kind"], "import_meta_require_dynamic_call");
+    for sidecar in [
+        "export function loadNamed(name) { return import.meta.require(name); }\n",
+        "export function loadNamed() { return import.meta.require(...['./helper.js']); }\n",
+        "export function loadNamed() { return import.meta.require('./helper.js', {}); }\n",
+    ] {
+        let derivation = rejected_loader_derivation(
+            PROVIDER,
+            &[("static/helper", HELPER), ("static/sidecar", sidecar)],
+            audited_host(),
+        );
+        let first = &failure(&derivation, "opaque_loader_site")["first"]["site"];
+        assert_eq!(first["source_chunk"], "static/sidecar");
+        assert_eq!(first["kind"], "import_meta_require_dynamic_call");
+    }
 }
 
 #[test]
@@ -751,6 +756,14 @@ fn module_uses_that_expose_a_loader_keep_the_target_open() {
             "opaque_loader_site",
         ),
         (
+            "import { createRequire } from \"module\";\nconst local = createRequire(\"/\");\nexport function f() { return local(\"path\", {}); }\n",
+            "opaque_loader_site",
+        ),
+        (
+            "import { createRequire } from \"module\";\nconst local = createRequire(\"/\");\nexport function f() { return local(...[\"path\"]); }\n",
+            "opaque_loader_site",
+        ),
+        (
             "import { createRequire } from \"module\";\nconst local = createRequire(\"/\");\nexport function f() { return local(\"./provider.js\"); }\n",
             "opaque_loader_site",
         ),
@@ -886,6 +899,23 @@ fn direct_eval_of_require_is_a_loader_call_not_dynamic_scope() {
     let user = r#"import { load } from "./runtime.js";
 export function inquire(name) {
   try { return name === "fs" ? load("fs") : eval("quire".replace(/^/, "re"))(name); } catch (e) { return null; }
+}
+
+#[test]
+fn evaluated_require_with_extra_or_spread_arguments_stays_dynamic() {
+    for sidecar in [
+        "export function load() { return eval('require')('path', {}); }\n",
+        "export function load() { return eval('require')(...['path']); }\n",
+    ] {
+        let derivation = rejected_loader_derivation(
+            PROVIDER,
+            &[("static/helper", HELPER), ("static/sidecar", sidecar)],
+            audited_host(),
+        );
+        let site = &failure(&derivation, "opaque_loader_site")["first"]["site"];
+        assert_eq!(site["source_chunk"], "static/sidecar");
+        assert_eq!(site["kind"], "evaluated_require_dynamic_call");
+    }
 }
 "#;
     let extra = [("static/runtime", RUNTIME), ("static/user", user)];
