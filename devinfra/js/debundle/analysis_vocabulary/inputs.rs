@@ -338,72 +338,51 @@ impl From<spec::IntrinsicFamily> for NativeIntrinsic {
     }
 }
 
-impl NativeIntrinsic {
-    /// Every global property name `for_global_binding` recognizes.
-    pub const GLOBAL_BINDINGS: &[&str] = &[
-        "Error",
-        "Function",
-        "Object",
-        "Array",
-        "Math",
-        "RegExp",
-        "Symbol",
-        "Promise",
-        "Map",
-        "Set",
-        "WeakMap",
-        "WeakSet",
-        "FinalizationRegistry",
-        "TextEncoder",
-        "globalThis",
-        "window",
-        "self",
-        "frames",
-        "top",
-    ];
+// Generate the enumerable roster and both lookup directions from the same
+// names. Global-object aliases have no single canonical property.
+macro_rules! intrinsic_global_bindings {
+    (families { $($name:literal => $family:ident),+ $(,)? } aliases { $($alias:literal),+ $(,)? }) => {
+        impl NativeIntrinsic {
+            /// Every global property name `for_global_binding` recognizes.
+            pub const GLOBAL_BINDINGS: &[&str] = &[$($name,)+ $($alias,)+];
 
-    pub fn for_global_binding(property: &str) -> Option<Self> {
-        match property {
-            "TextEncoder" => Some(Self::TextEncoder),
-            "Error" => Some(Self::Error),
-            "Function" => Some(Self::Function),
-            "Object" => Some(Self::Object),
-            "Array" => Some(Self::Array),
-            "Math" => Some(Self::Math),
-            "RegExp" => Some(Self::RegExp),
-            "Symbol" => Some(Self::Symbol),
-            "Promise" => Some(Self::Promise),
-            "Map" => Some(Self::Map),
-            "Set" => Some(Self::Set),
-            "WeakMap" => Some(Self::WeakMap),
-            "WeakSet" => Some(Self::WeakSet),
-            "FinalizationRegistry" => Some(Self::FinalizationRegistry),
-            "globalThis" | "window" | "self" | "frames" | "top" => Some(Self::GlobalObject),
-            _ => None,
-        }
-    }
+            pub fn for_global_binding(property: &str) -> Option<Self> {
+                match property {
+                    $($name => Some(Self::$family),)+
+                    $($alias)|+ => Some(Self::GlobalObject),
+                    _ => None,
+                }
+            }
 
-    /// The global object's own property holding the family's constructor or
-    /// namespace.
-    pub fn global_binding(self) -> Option<&'static str> {
-        match self {
-            Self::GlobalObject | Self::UnknownGlobalValue => None,
-            Self::TextEncoder => Some("TextEncoder"),
-            Self::Error => Some("Error"),
-            Self::FinalizationRegistry => Some("FinalizationRegistry"),
-            Self::Function => Some("Function"),
-            Self::Object => Some("Object"),
-            Self::Array => Some("Array"),
-            Self::Math => Some("Math"),
-            Self::RegExp => Some("RegExp"),
-            Self::Symbol => Some("Symbol"),
-            Self::Promise => Some("Promise"),
-            Self::Map => Some("Map"),
-            Self::Set => Some("Set"),
-            Self::WeakMap => Some("WeakMap"),
-            Self::WeakSet => Some("WeakSet"),
+            /// The global object's own property holding the family's constructor or namespace.
+            pub fn global_binding(self) -> Option<&'static str> {
+                match self {
+                    $(Self::$family => Some($name),)+
+                    Self::GlobalObject | Self::UnknownGlobalValue => None,
+                }
+            }
         }
+    };
+}
+
+intrinsic_global_bindings! {
+    families {
+        "Error" => Error,
+        "Function" => Function,
+        "Object" => Object,
+        "Array" => Array,
+        "Math" => Math,
+        "RegExp" => RegExp,
+        "Symbol" => Symbol,
+        "Promise" => Promise,
+        "Map" => Map,
+        "Set" => Set,
+        "WeakMap" => WeakMap,
+        "WeakSet" => WeakSet,
+        "FinalizationRegistry" => FinalizationRegistry,
+        "TextEncoder" => TextEncoder,
     }
+    aliases { "globalThis", "window", "self", "frames", "top" }
 }
 
 /// Stable reference to one exact author input in one provider chunk.
@@ -1170,6 +1149,26 @@ impl AnalysisInputs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_global_roster_has_unique_round_tripping_names_and_aliases() {
+        let mut names = BTreeSet::new();
+        for &name in NativeIntrinsic::GLOBAL_BINDINGS {
+            assert!(names.insert(name), "duplicate global name {name}");
+            let family = NativeIntrinsic::for_global_binding(name).expect("listed global");
+            if family == NativeIntrinsic::GlobalObject {
+                assert_eq!(family.global_binding(), None);
+            } else {
+                assert_eq!(family.global_binding(), Some(name));
+            }
+        }
+        assert_eq!(
+            &NativeIntrinsic::GLOBAL_BINDINGS[NativeIntrinsic::GLOBAL_BINDINGS.len() - 5..],
+            &["globalThis", "window", "self", "frames", "top"]
+        );
+        assert_eq!(NativeIntrinsic::for_global_binding("global"), None);
+        assert_eq!(NativeIntrinsic::UnknownGlobalValue.global_binding(), None);
+    }
 
     #[test]
     fn imported_callable_merge_retains_independent_evidence() {
