@@ -1,5 +1,5 @@
 //! `debundle spec lint` over one exact source/spec pair (SPEC.md § Spec lint):
-//! every author annotation the engine may already infer, as typed warnings.
+//! selected author annotations the engine may already infer, as typed warnings.
 //! An `inferable` finding is checked against its claim: withholding the
 //! annotations leaves the emitted tree unchanged.
 
@@ -58,7 +58,7 @@ fn lint(opts: FixtureOpts<'_>) -> Vec<LintFinding> {
 }
 
 #[test]
-fn lint_reports_each_inferable_annotation_kind_by_authored_identity() {
+fn lint_reports_fixture_annotations_by_authored_identity() {
     let findings = lint(fixture(true));
     assert!(
         findings
