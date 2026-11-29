@@ -4,7 +4,7 @@ import EsmSplit.CoreJS.IndexedReorder
 import EsmSplit.CoreJS.IndexedSourceSchedule
 
 /-! A checked inline-export source family for the actual indexed decoder and
-authored plan. Source declarations retain their original IDs and exact kinds;
+supplied plan. Source declarations retain their original IDs and exact kinds;
 the plan must keep executable order. -/
 
 namespace CoreJS.IndexedInlinePlan
@@ -68,9 +68,10 @@ def checkSource (decoded : IndexedSource) : Except String (InlineOnlySource deco
   return ⟨decoded.source, rfl, programEntry, imports, noLocalExports, safePath, ordered,
       declarations⟩
 
-structure Checked (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) where
+structure Checked (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
+    (candidate : EsmSplit.Plan := EsmSplit.mkPlan B S) where
   source : InlineOnlySource decoded
-  schedule : IndexedSourceSchedule.Evidence decoded B S
+  schedule : IndexedSourceSchedule.Evidence decoded B S candidate
   scheduleSource : schedule.sequence.source = decoded.source
   entry : EsmSplit.Module
   planEntry : schedule.plan.find schedule.plan.entry = some entry
@@ -81,13 +82,13 @@ structure Checked (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.
   footprints : IndexedInputChecks.FootprintChecks decoded.source.body B
   definitions : IndexedInputChecks.DefinitionChecks decoded.source.body B
 
-/-- Accept only the actual decoded source and actual authored `mkPlan`. The
+/-- Check the decoded inline exports against the supplied plan. The
 source schedule supplies complete raw ordinals, the executable projection,
 and the order-kept check consumed by the common indexed constructor. -/
-def check (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) :
-    Except String (Checked decoded B S) := do
+def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
+    (candidate : EsmSplit.Plan) : Except String (Checked decoded B S candidate) := do
   let source ← checkSource decoded
-  let schedule ← IndexedSourceSchedule.check decoded B S
+  let schedule ← IndexedSourceSchedule.checkWithPlan decoded B S candidate
   have scheduleSource : schedule.sequence.source = decoded.source := schedule.sequence.sourceEq
   let .isTrue footprints :=
     (inferInstance :
@@ -119,24 +120,28 @@ def check (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) :
     return ⟨source, schedule, scheduleSource, entry, planEntry, noGlue, owned, table, footprints,
         definitions⟩
 
-private theorem sourceFind {decoded B S} (checked : Checked decoded B S) :
+def check (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) :
+    Except String (Checked decoded B S) :=
+  checkWithPlan decoded B S (EsmSplit.mkPlan B S)
+
+private theorem sourceFind {decoded B S candidate} (checked : Checked decoded B S candidate) :
     decoded.program.find decoded.program.entry = some decoded.source := by
   simp [Program.find, decoded.singleton, checked.source.programEntry]
 
-private theorem orderedPlan {decoded B S} (checked : Checked decoded B S) :
+private theorem orderedPlan {decoded B S candidate} (checked : Checked decoded B S candidate) :
     SparseProjectedOrder.OrderKept decoded.source.body checked.schedule.plan := by
   have kept := checked.schedule.executableOrder
   rw [checked.scheduleSource] at kept
   exact kept
 
-private theorem declarations {decoded B S} (checked : Checked decoded B S) :
+private theorem declarations {decoded B S candidate} (checked : Checked decoded B S candidate) :
     ∀ p ∈ decoded.source.body, ∃ kind name init, p.2 = .decl kind name init := by
   intro p member
   exact topLevelDeclaration_sound (checked.source.declarations p member)
 
 /-- For every modeled world and fuel, order-kept indexed construction has the
 same outcomes, including throws, unknown results and fuel exhaustion. -/
-theorem allOutcomes {decoded B S} (checked : Checked decoded B S) :
+theorem allOutcomes {decoded B S candidate} (checked : Checked decoded B S candidate) :
     ∀ w fuel,
       runProgram w fuel decoded.program =
         runProgram w fuel (splitProgramIndexed decoded.source.body B checked.schedule.plan) := by
@@ -149,7 +154,7 @@ theorem allOutcomes {decoded B S} (checked : Checked decoded B S) :
 
 /-- Inline public names resolve to the same allocated live cells in every
 world. Ownership stays attached to the original decoded source ordinals. -/
-theorem sameExports {decoded B S} (checked : Checked decoded B S) :
+theorem sameExports {decoded B S candidate} (checked : Checked decoded B S candidate) :
     LinkedBehavior.SameExports decoded.program
       (splitProgramIndexed decoded.source.body B checked.schedule.plan) := by
   have footprints := IndexedInputChecks.checked_footprints checked.footprints
@@ -166,8 +171,8 @@ theorem sameExports {decoded B S} (checked : Checked decoded B S) :
 
 /-- Every executable output placement retains the unique owner from the
 authored plan at its original raw ordinal. -/
-theorem placementOwner {decoded B S} (checked : Checked decoded B S) {ordinal : Nat}
-    {owner : String}
+theorem placementOwner {decoded B S candidate} (checked : Checked decoded B S candidate)
+    {ordinal : Nat} {owner : String}
     (member :
       (ordinal, owner) ∈
         (splitProgramIndexed decoded.source.body B checked.schedule.plan).fileUnitPlacements) :
