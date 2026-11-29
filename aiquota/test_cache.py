@@ -124,6 +124,41 @@ class _CountingProvider(Provider):
         return _success(datetime.now(UTC))
 
 
+class _UnavailableInventoryProvider(Provider):
+    name = "claude"
+    account_id = None
+
+    async def fetch(self) -> ProviderFetch:
+        return _error(datetime.now(UTC), "CLIProxyAPI inventory unavailable")
+
+
+async def test_inventory_failure_keeps_each_cached_account_visible(tmp_path: Path) -> None:
+    cache = QuotaCache(path=tmp_path / "cache.json", ttl=timedelta(0))
+    observed = datetime.now(UTC) - timedelta(hours=1)
+    prior_fetch = _success(
+        observed, short_window=QuotaWindow(used_percent=42, reset_seconds=3600, window_seconds=18000)
+    )
+    assert isinstance(prior_fetch.result, FetchSuccess)
+    previous = ProviderQuota(
+        provider="claude",
+        account_id="account-a",
+        account_label="A",
+        last_output=prior_fetch,
+        last_success=SuccessfulProviderFetch(fetched_at=observed, result=prior_fetch.result),
+    )
+    cache.write(AllQuotas(providers=[previous], fetched_at=observed))
+
+    result = await cache.fetch_all([_UnavailableInventoryProvider()])
+
+    assert [(item.provider, item.account_id, item.account_label) for item in result.providers] == [
+        ("claude", None, None),
+        ("claude", "account-a", "A"),
+    ]
+    retained = result.providers[1]
+    assert retained.last_success is not None
+    assert retained.last_success.result.windows[0].used_percent == 42
+
+
 async def test_force_refresh_bypasses_fresh_cache(tmp_path: Path) -> None:
     cache = QuotaCache(path=tmp_path / "cache.json")
     provider = _CountingProvider()
