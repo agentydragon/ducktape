@@ -2698,7 +2698,7 @@ chunk's `spec_lint.json`, which `run` writes whenever it writes a report
 directory. Every finding has `rule: inferable_annotation`, the annotation by
 authored identity and a `verdict`. Chunk-scoped findings also name the chunk;
 program-wide findings omit it. The annotation's `kind` and its fields are
-defined by [`LintedAnnotation`](reports/spec_lint.rs).
+defined by [`LintedAnnotation`](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/reports/spec_lint.rs).
 
 Verdicts are:
 
