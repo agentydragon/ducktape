@@ -1,14 +1,24 @@
 # Bluetooth — Intel BE201 PCIe
 
-**Status**: Broken. `btintel_pcie 0000:00:14.7: probe with driver btintel_pcie failed with error -62`
+**Status**: Intermittent. The controller initialized on 7.3.4 after repeated `btintel_pcie` probe failures on earlier boots; sustained reliability is unverified.
 
 **Device**: Intel BE201 PCIe (`8086:a876`, subsystem `8086:000e`), driver `btintel_pcie`.
 
+## 2026-11-29: boot on 7.3.4
+
+After a reboot at 15:04 PST, kernel 7.3.4 bound `btintel_pcie` to
+`0000:00:14.7`, loaded both Intel firmware stages and DDC parameters, and
+reported Fseq success. BlueZ shows `hci0` powered on and discovering. The
+prior boot on 7.2.9 had failed probe with `-62`. An actual device connection
+and suspend/resume have not been tested. This single success does not prove
+that the new probe reset fixed the intermittent failure; firmware also changed
+(the new boot reports firmware build 62, timestamp 2026.33).
+
 ## 2026-11-29: reboot baseline
 
-The running kernel is 7.2.9 (booted October 27); its probe failed with `-62`.
-The PCI function is visible without a bound driver, BlueZ is running, and
-`bluetoothctl show` reports no controller. The default boot entry is NixOS
+At baseline the running kernel was 7.2.9 (booted October 27); its probe failed with `-62`.
+The PCI function was visible without a bound driver, BlueZ was running, and
+`bluetoothctl show` reported no controller. The default boot entry was NixOS
 system generation 242 with kernel 7.3.4; a one-time EFI override was not
 observable from this environment.
 

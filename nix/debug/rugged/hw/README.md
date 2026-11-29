@@ -11,7 +11,7 @@
 | CPU            | Intel Core Ultra (Lunar Lake) | —           | —                      | Working       |                                                                            |
 | GPU            | Intel Arc 130V/140V           | `8086:64a0` | `xe`                   | Working       | Vulkan crash (GTK4)                                                        |
 | Wi-Fi          | Intel Wi-Fi 7 BE201 320MHz    | `8086:a840` | `iwlwifi`/`iwlmld`     | Working       | Cosmetic WEXT warn                                                         |
-| Bluetooth      | Intel BE201 (PCIe)            | `8086:a876` | `btintel_pcie`         | **Broken**    | <bluetooth.md>                                                             |
+| Bluetooth      | Intel BE201 (PCIe)            | `8086:a876` | `btintel_pcie`         | Intermittent  | <bluetooth.md>                                                             |
 | Webcam         | OmniVision OV08F40 via IPU7   | `8086:645d` | `intel_ipu7` (staging) | **Partial**   | <webcam.md>                                                                |
 | NPU            | Intel Lunar Lake NPU          | `8086:643e` | `intel_vpu`            | Working       | [driver evidence](../../../../cluster/docs/inference/rugged_npu_driver.md) |
 | Audio          | Realtek ALC3204 (HDA)         | `8086:a828` | `snd_hda_intel`        | Working       |                                                                            |
@@ -26,7 +26,7 @@
 ## Issue Details
 
 - <webcam.md> — IPU7 camera, PipeWire portal, Chrome/Zoom status
-- <bluetooth.md> — Intel BE201 PCIe probe failure (ETIME)
+- <bluetooth.md> — Intel BE201 intermittent PCIe probe failure (ETIME)
 - <modem.md> — Foxconn 5G modem, FCC unlock, Google Fi
 - <foxflss_wwan.md> — Foxconn DW5934e WWAN investigation log: modem reset methods and
   firmware wedges
