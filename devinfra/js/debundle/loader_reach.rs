@@ -32,6 +32,7 @@ use swc_ecma_visit::{Visit, VisitWith};
 use artifact::reports::LoaderUseConsumer;
 
 use crate::loader_phase::{SiteKey, site_key};
+use crate::single_string_argument;
 use js_ast::{is_dotted_import_meta_property, str_value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -613,13 +614,7 @@ impl Visit for ReachWalk<'_> {
             && let Expr::Ident(ident) = &**callee
         {
             let id = ident.to_id();
-            let literal = match node.args.as_slice() {
-                [arg] if arg.spread.is_none() => match arg.expr.unwrap_parens() {
-                    Expr::Lit(Lit::Str(value)) => Some(str_value(value)),
-                    _ => None,
-                },
-                _ => None,
-            };
+            let literal = single_string_argument(node);
             if !self.record_use(&id, site_key(node.span), literal, true) {
                 self.calls.push((self.owner(), id));
             }
