@@ -7,11 +7,11 @@ use ownership_subset::OwnershipSubset;
 use prepare_chunks::prepare_js_chunks;
 use serde::{Deserialize, Serialize};
 use spec::annotations::SourceMatchClaim;
-use spec::{ModulePath, TransformSpec};
+use spec::{ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use transform_inputs::{SpecSourceArgs, TransformSpecSource, load_transform_spec_source};
+use transform_inputs::SpecSourceArgs;
 
 #[derive(Serialize)]
 struct ResolvedPlacement {
@@ -94,7 +94,7 @@ struct SelectorFragment {
 
 /// Keep the tree's spelling (e.g. `scene/Shape`) and every existing field.
 /// New owners follow the shared tree's priority, in fragment argument order.
-fn assemble(spec: &mut TransformSpec, chunk: &str, fragments: &[&ProposalFragment]) -> Result<()> {
+fn assemble(spec: &mut PlacementSpec, chunk: &str, fragments: &[&ProposalFragment]) -> Result<()> {
     if fragments.is_empty() {
         return Ok(());
     }
@@ -160,7 +160,7 @@ struct PlacementOutputs {
 impl PlacementOutputs {
     fn resolve_and_write(
         &self,
-        source: &TransformSpecSource,
+        source: &SpecSourceArgs,
         chunks: &[String],
         fragments: &[(&str, &ProposalFragment)],
         shape: PlacementShape,
@@ -202,7 +202,7 @@ impl PlacementOutputs {
 }
 
 fn resolve_placements_inner(
-    source: &TransformSpecSource,
+    source: &SpecSourceArgs,
     chunks: &[String],
     subset: Option<&Path>,
     fragments: &[(&str, &ProposalFragment)],
@@ -218,12 +218,11 @@ fn resolve_placements_inner(
         );
     }
 
-    let mut spec = load_transform_spec_source(source)?;
-    let chunk_ids = spec.materialize_chunk_ids();
-    let materialized = chunk_ids.iter().cloned().collect::<BTreeSet<_>>();
+    let mut spec = source.load_placement()?;
+    let chunk_ids = spec.chunks.clone();
     for chunk in chunks {
         ensure!(
-            materialized.contains(chunk),
+            chunk_ids.contains(chunk),
             "unknown materialized chunk {chunk:?}"
         );
     }
@@ -419,7 +418,7 @@ impl ResolvePlacementArgs {
                 .map(|fragment| (self.chunk.as_str(), fragment))
                 .collect::<Vec<_>>();
             self.output.resolve_and_write(
-                &self.context.resolve()?,
+                &self.context,
                 std::slice::from_ref(&self.chunk),
                 &fragments,
                 PlacementShape::Single,
@@ -453,7 +452,7 @@ impl ResolvePlacementsArgs {
                 .map(|fragment| (fragment.chunk.as_str(), &fragment.fragment))
                 .collect::<Vec<_>>();
             self.output.resolve_and_write(
-                &self.context.resolve()?,
+                &self.context,
                 &self.chunk,
                 &fragments,
                 PlacementShape::Batch,

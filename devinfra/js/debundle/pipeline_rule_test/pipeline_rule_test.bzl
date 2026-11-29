@@ -1,7 +1,7 @@
 """Action-level controls for the public debundle pipeline's report flags."""
 
 load("@bazel_skylib//lib:unittest.bzl", "analysistest", "asserts")
-load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply")
+load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply", "debundle_resolve_placement", "debundle_resolve_placements")
 
 _BaselineActions = provider(fields = ["actions"])
 _DebundleCliContract = provider(fields = ["args", "runfiles"])
@@ -32,6 +32,12 @@ def fixture_analysis(name, **kwargs):
 def fixture_apply(name, **kwargs):
     """`debundle_apply` over the shared fixture inputs; `kwargs` override them."""
     debundle_apply(name = name, **(_FIXTURE_INPUTS | kwargs))
+
+def fixture_placement(name, batch = False):
+    if batch:
+        debundle_resolve_placements(name = name, chunks = ["main"], **_FIXTURE_INPUTS)
+    else:
+        debundle_resolve_placement(name = name, chunk = "main", **_FIXTURE_INPUTS)
 
 def _baseline_actions_impl(target, _ctx):
     return [_BaselineActions(actions = target.actions)]

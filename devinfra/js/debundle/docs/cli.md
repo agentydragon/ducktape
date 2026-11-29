@@ -544,6 +544,11 @@ for structural atoms, conservative effects, and the accepted lazy-cycle case.
 
 ### Assemble selector proposals for an independent checker
 
+With tree inputs, placement resolution needs `--tree-config`, `--tree-modules`,
+and `--tree-vendor-marks`, plus `--tree-source-root` when needed to locate the
+source; it does not need `--out-root`.
+The command writes only the requested placement output files.
+
 `spec resolve-placement --chunk CHUNK` accepts repeated
 `--proposal-fragment OWNER=FILE.yaml` arguments. Each file contains a nonempty
 `source_matches` list using the ordinary module-file syntax. Use a canonical,
