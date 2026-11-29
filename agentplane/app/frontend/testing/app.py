@@ -84,7 +84,6 @@ class Scene(StrEnum):
     PENDING_COMMANDS = "pendingCommands"
     PENDING_INPUT_ECHO = "pendingInputEcho"
     COMMAND_OUTCOMES = "commandOutcomes"
-    REMEMBER_LEGACY_INPUT = "rememberLegacyInput"
     DISPATCH_WORKSET = "dispatchWorkset"
     OUTSTANDING_COMMAND_CONVERSATION = "outstandingCommandConversation"
     VERSIONED_DISPATCH_WORKSET = "versionedDispatchWorkset"

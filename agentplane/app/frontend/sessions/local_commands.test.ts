@@ -52,17 +52,11 @@ function admittedDispatch(event = admission()): Dispatch {
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
-it("retains a new Session-addressed command without a Sandbox destination", () => {
-  const saved = new LocalCommands("thread").remember(COMMAND);
-  expect(saved.destination).toEqual({ kind: "session" });
-  // Cached older tabs still read the same Session-addressed storage shape.
-  expect(JSON.parse(localStorage.getItem("agentplane.pending:thread:input-1")!)).toMatchObject({
-    sessionAddressed: true,
-    target: null,
-  });
+it("retains a Session-addressed command", () => {
+  new LocalCommands("thread").remember(COMMAND);
   const restored = new LocalCommands("thread").getSnapshot().commands[0];
-  expect(restored.destination).toEqual({ kind: "session" });
   expect(equals(CommandSchema, create(CommandSchema, restored.command), COMMAND)).toBe(true);
+  expect(JSON.parse(localStorage.getItem("agentplane.pending:thread:input-1")!)).not.toHaveProperty("target");
 });
 
 it("retains the exact command in its Session across a new page owner", () => {
@@ -113,62 +107,6 @@ it("keeps lost deletion coverage visible across receipt storage failures and rel
   expect(store.getSnapshot().dispatchWatchCoverageLost).toBe(true);
   unsubscribe();
   expect(new LocalCommands("thread").getSnapshot().dispatchWatchCoverageLost).toBe(true);
-});
-
-it("reconciles a legacy Sandbox command only against its original destination", () => {
-  const key = "agentplane.pending:thread:input-1";
-  const saved = JSON.stringify({ command: COMMAND, submittedAt: 42, target: COMMAND_TARGET, admission: null });
-  localStorage.setItem(key, saved);
-  const store = new LocalCommands("thread");
-  expect(store.remember(COMMAND).destination).toEqual({ kind: "reconcile-only", target: COMMAND_TARGET });
-  expect(store.markAttempted(COMMAND.commandId)).toBe(false);
-  expect(localStorage.getItem(key)).toBe(saved);
-  const replacement = { sandbox: COMMAND_TARGET.sandbox, sandboxUid: "replacement-uid" };
-  const queued = dispatch(COMMAND, DeliveryState.QUEUED_IN_DISPATCHER, "2026-10-14T12:00:00Z");
-  expect(() =>
-    store.acknowledgeDispatch(COMMAND, create(DispatchSchema, { ...queued, sandboxUid: replacement.sandboxUid }))
-  ).toThrow("different Sandbox destination");
-  expect(store.acknowledgeDispatch(COMMAND, queued)).toBe(true);
-  expect(new LocalCommands("thread").getSnapshot().commands[0]).toMatchObject({
-    destination: { kind: "reconcile-only", target: COMMAND_TARGET },
-    dispatch: queued,
-  });
-  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ target: COMMAND_TARGET });
-});
-
-it("keeps an unscoped ProtoJSON command's exact input until History confirms it", () => {
-  const text = "  exact legacy text\nsecond line  ";
-  localStorage.setItem(
-    "agentplane.pending:thread:legacy",
-    JSON.stringify({
-      submittedAt: 1,
-      command: { commandId: "legacy", submitInput: { text } },
-      admission: null,
-    })
-  );
-  const store = new LocalCommands("thread");
-  const legacy = store.getSnapshot().commands[0];
-  expect(legacy.destination).toEqual({ kind: "reconcile-only", target: null });
-  expect(legacy.attempted).toBe(true);
-  expect(store.markAttempted("legacy")).toBe(false);
-  store.observeCommandIds(new Set(["legacy"]));
-  expect(store.getSnapshot().commands).toEqual([]);
-  expect(new LocalCommands("thread").getSnapshot().inputEchoes).toEqual([{ commandId: "legacy", text }]);
-});
-
-it("keeps a queued ProtoJSON command readable by the writing tab after a watch update", () => {
-  const key = "agentplane.pending:thread:legacy";
-  const command = { commandId: "legacy", submitInput: { text: "  original\ninput  " } };
-  const queued = { commandId: "legacy", sessionId: "thread", state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER" };
-  localStorage.setItem(key, JSON.stringify({ command, admission: null, submittedAt: 1, dispatch: queued }));
-
-  const store = new LocalCommands("thread");
-  const failed = fromJson(DispatchSchema, { ...queued, command, state: "DELIVERY_STATE_FAILED" });
-  expect(store.updateDispatch("legacy", failed)).toBe(true);
-  const saved = JSON.parse(localStorage.getItem(key)!);
-  expect(fromJson(CommandSchema, saved.command)).toEqual(fromJson(CommandSchema, command));
-  expect(saved.dispatch).not.toHaveProperty("command");
-  expect(fromJson(DispatchSchema, saved.dispatch)).toEqual({ ...failed, command: undefined });
 });
 
 it("does not resurrect local input when replay wins the race with its HTTP response", () => {
@@ -241,32 +179,6 @@ it("does not overwrite another tab's distinct pending commands", () => {
       .sort()
   ).toEqual(["input-1", "model"]);
   expect(new LocalCommands("thread").getSnapshot().commands).toHaveLength(2);
-  unsubscribe();
-});
-
-it("keeps a legacy command from an older tab alongside a new Session command", () => {
-  const store = new LocalCommands("thread");
-  const unsubscribe = store.subscribe(() => {});
-  store.remember(COMMAND);
-  const key = "agentplane.pending:thread:old-tab";
-  const oldRecord = JSON.stringify({
-    command: { ...COMMAND, commandId: "old-tab" },
-    submittedAt: 1,
-    attempted: false,
-    sessionAddressed: true,
-    target: COMMAND_TARGET,
-    admission: null,
-  });
-  localStorage.setItem(key, oldRecord);
-  window.dispatchEvent(new StorageEvent("storage", { key }));
-
-  expect(store.getSnapshot().commands.map((value) => value.destination)).toEqual([
-    { kind: "reconcile-only", target: COMMAND_TARGET },
-    { kind: "session" },
-  ]);
-  expect(store.markAttempted("old-tab")).toBe(false);
-  expect(store.cancelUnsent("old-tab")).toBe(false);
-  expect(localStorage.getItem(key)).toBe(oldRecord);
   unsubscribe();
 });
 
@@ -653,7 +565,7 @@ it("requires protected page membership and an exact original before removing loc
   }
 });
 
-it("releases a projected input echo only when its original Session address and exact text are verified", () => {
+it("releases a projected input echo only when its exact text is verified", () => {
   const store = new LocalCommands("thread");
   store.remember(COMMAND);
   store.markAttempted(COMMAND.commandId);
@@ -668,14 +580,4 @@ it("releases a projected input echo only when its original Session address and e
   ).toBe(true);
   expect(new LocalCommands("thread").getSnapshot().inputEchoes).toEqual([]);
   expect(fresh.getSnapshot().inputEchoes[0]?.text).toBe("  exact text\nsecond line  ");
-  const key = "agentplane.input-echo:thread:input-1";
-  localStorage.setItem(key, JSON.stringify({ commandId: COMMAND.commandId, text: "  exact text\nsecond line  " }));
-  const legacy = new LocalCommands("thread");
-  expect(legacy.ownershipCandidates().size).toBe(0);
-  expect(
-    legacy.transferToDispatcher(
-      currentReceipt({ ...row, operation: Operation.SUBMIT_INPUT, command: COMMAND, receiptVersion: 3n })
-    )
-  ).toBe(false);
-  expect(localStorage.getItem(key)).not.toBeNull();
 });
