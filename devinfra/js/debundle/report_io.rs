@@ -89,18 +89,15 @@ fn create_report_file_with_parents(path: &Path) -> Result<BufWriter<File>> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }
-    create_report_file(path)
-}
-
-fn create_report_file(path: &Path) -> Result<BufWriter<File>> {
     let file = File::create(path).with_context(|| format!("creating {}", path.display()))?;
     Ok(BufWriter::new(file))
 }
 
 /// Write compact JSON directly through a bounded gzip stream. Completion
 /// includes the compression footer and the underlying file's buffered flush.
+/// Creates parent directories, as for plain JSON reports.
 pub fn write_json_gzip<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    write_gzip(create_report_file(path)?, value)
+    write_gzip(create_report_file_with_parents(path)?, value)
         .with_context(|| format!("writing gzip JSON report {}", path.display()))
 }
 
@@ -164,9 +161,13 @@ mod tests {
         let value = serde_json::json!({"nodes": [1, 2]});
         std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
         assert_eq!(read_json::<serde_json::Value>(&path).unwrap(), value);
-        write_json_gzip(&path, &value).unwrap();
-        assert_eq!(read_json_gzip::<serde_json::Value>(&path).unwrap(), value);
-        let encoded = std::fs::read(&path).unwrap();
+        let gzip_path = dir.path().join("nested/report.json.gz");
+        write_json_gzip(&gzip_path, &value).unwrap();
+        assert_eq!(
+            read_json_gzip::<serde_json::Value>(&gzip_path).unwrap(),
+            value
+        );
+        let encoded = std::fs::read(&gzip_path).unwrap();
         let mut damaged = encoded.clone();
         let checksum = damaged.len() - 8;
         damaged[checksum] ^= 1;
