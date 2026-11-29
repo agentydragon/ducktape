@@ -98,7 +98,7 @@ it("reports a failed read instead of an empty list", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("test upstream unavailable");
 });
 
-it("keeps format sizes, unknown metadata, and a missing store distinct", async () => {
+it("keeps APB sizes, unknown metadata, and a missing store distinct", async () => {
   answer([
     { ...HEALTHY, journalStore: JournalStore.SAMPLER },
     { ...DOWN, journalStore: JournalStore.HISTORY },
@@ -111,7 +111,6 @@ it("keeps format sizes, unknown metadata, and a missing store distinct", async (
         apbBlocks: 2n,
         apbBytes: 1024n,
         apbUncompressedBytes: 8192n,
-        legacyBlocks: 1n,
       },
     })
   );
@@ -124,6 +123,8 @@ it("keeps format sizes, unknown metadata, and a missing store distinct", async (
   expect(apb.textContent).toContain("1.0 KiB");
   expect(apb.textContent).toContain("8.0 KiB");
   expect(rowOf(view, "All formats").textContent).toContain("Unknown");
+  expect(view.textContent).not.toContain("Legacy gzip");
+  expect(view.textContent).not.toContain("with legacy gzip");
   expect(view.textContent).toContain("No measurement available");
   expect(view.textContent).toContain(HEALTHY.name);
 });

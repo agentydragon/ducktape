@@ -191,8 +191,7 @@ function JournalStorage({
       ) : (
         <>
           <Text size="sm">
-            {m.sessions.toLocaleString()} sessions · {m.legacySessions.toLocaleString()} with legacy gzip · Measured{" "}
-            <TimeAgo value={at} />
+            {m.sessions.toLocaleString()} sessions · Measured <TimeAgo value={at} />
             {Date.now() - at.getTime() > 10 * 60_000 && " (stale)"}
           </Text>
           <Table horizontalSpacing="xs" aria-label={store + " journal storage"}>
@@ -207,15 +206,12 @@ function JournalStorage({
               {(
                 [
                   ["APB v1", m.apbBlocks, m.apbBytes, m.apbUncompressedBytes],
-                  ["Legacy gzip", m.legacyBlocks, m.legacyBytes, m.legacyUncompressedBytes],
                   [
                     "All formats",
                     m.blocks,
                     m.storedBytes,
-                    m.classifiedBlocks === m.blocks &&
-                    m.apbUncompressedBytes !== undefined &&
-                    m.legacyUncompressedBytes !== undefined
-                      ? m.apbUncompressedBytes + m.legacyUncompressedBytes
+                    m.apbBlocks === m.blocks && m.apbUncompressedBytes !== undefined
+                      ? m.apbUncompressedBytes
                       : undefined,
                   ],
                 ] as const
