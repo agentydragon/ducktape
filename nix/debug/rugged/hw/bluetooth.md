@@ -14,6 +14,37 @@ and suspend/resume have not been tested. This single success does not prove
 that the new probe reset fixed the intermittent failure; firmware also changed
 (the new boot reports firmware build 62, timestamp 2026.33).
 
+## 2026-11-29: kernel fix assessment
+
+The 7.3.4 [probe reset change][reset] is a plausible match for the repeated
+boot-time `-62` failures: it resets shared Bluetooth hardware before setting
+up interrupts to clear stale state. The logs do not establish that stale state
+caused this machine's missing alive interrupt. One successful 7.3.4 boot is
+weak evidence of a fix because older kernels also sometimes initialized, and
+Bluetooth firmware changed at the same time.
+
+A later [power-management series][pm] fixes D-state handling, interrupt
+acknowledgment, and sleep/hibernate transitions in the same driver. The
+October hybrid-sleep reprobe failure is consistent with a recovery problem in
+that area, but does not identify one of these bugs as its cause. The [7.3.4
+source][source-734] still has the older suspend/hibernate handling; the
+[7.3.6 release][release-736] includes all four fixes from the series. In
+particular, its sleep-mode patch changes S3 and failed-hibernation recovery;
+it does not demonstrate a fix for Rugged's specific failure.
+
+As of this first 7.3.4 boot, a rough subjective estimate was **50%** that
+Bluetooth would remain usable through one month of normal use, including
+several reboots and sleep/wake cycles, without disappearing or requiring
+intervention. A plausible uncertainty range for that estimate is 20–80%:
+prior boots are not independent trials, peripheral use was not tested, and
+one successful boot does not isolate the changed kernel from firmware. This is
+a forecast, not a measured reliability rate. Test a real peripheral across
+ordinary sleep and hybrid sleep; if failures recur, 7.3.6 or later is a
+relevant candidate because it includes the sleep fixes.
+
+[source-734]: https://github.com/gregkh/linux/blob/v7.3.4/drivers/bluetooth/btintel_pcie.c
+[release-736]: https://lkml.indiana.edu/2611.2/22490.html
+
 ## 2026-11-29: reboot baseline
 
 At baseline the running kernel was 7.2.9 (booted October 27); its probe failed with `-62`.
