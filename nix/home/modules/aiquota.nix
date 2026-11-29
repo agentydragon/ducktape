@@ -34,6 +34,8 @@ in
       { package = ducktapePackages.aiquota; }
     ];
 
+    dconf.settings."org/gnome/shell/extensions/aiquota".panel-show-pace-unit = false;
+
     sops.secrets.aiquota_api_bearer = lib.mkIf cfg.remoteApi.enable {
       sopsFile = cfg.remoteApi.sopsFile;
       key = "stringData/bearer-token";
