@@ -139,8 +139,10 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 	}
 }
 
-func TestResponsesServerOverloadedIsTransient(t *testing.T) {
+func TestResponsesServerAndCapacityErrorsUseExtendedRetry(t *testing.T) {
 	for _, terminal := range []string{
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`,
+		`{"type":"error","code":"server_error","message":"Internal error."}`,
 		`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`,
 		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
 		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
@@ -149,8 +151,8 @@ func TestResponsesServerOverloadedIsTransient(t *testing.T) {
 		stream := "data: " + terminal + "\n\n"
 		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
 		var transient *protocol.ProviderTransientError
-		if !errors.As(err, &transient) || !transient.Capacity {
-			t.Fatalf("error = %v, want transient provider failure", err)
+		if !errors.As(err, &transient) || !transient.ExtendedRetry {
+			t.Fatalf("terminal %s: error = %v, want extended retry", terminal, err)
 		}
 	}
 }

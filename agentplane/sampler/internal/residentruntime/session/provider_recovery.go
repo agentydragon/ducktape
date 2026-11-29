@@ -59,7 +59,7 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 	var phase *protocol.ProviderPhaseTimeoutError
 	if errors.As(cause, &transient) {
 		failure.Class, failure.RetryAfter = sessionstore.ProviderAttemptTransient, r.settings.ProviderRetryBackoff(attempt.Number, transient.RetryAfter)
-		if transient.Capacity {
+		if transient.ExtendedRetry {
 			failure.CapacityRetryWindow = r.settings.ProviderCapacityRetryWindow()
 		}
 	} else if errors.As(cause, &phase) {

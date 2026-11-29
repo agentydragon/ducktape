@@ -352,7 +352,7 @@ class Settings(BaseModel):
         default=None,
         ge=0,
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
-        description="Extend retries after the first Responses capacity failure for this many seconds (default 600, zero disables).",
+        description="Retry Responses capacity and server errors for this many seconds after the first such failure (default 600, zero disables the extension).",
     )
     provider_attempt_budget: int | None = Field(
         default=None,
