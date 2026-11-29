@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "c5b5d38800625b26e276891495fa534dc8a36e0ee1f752d81cba0e08b411b1e0";
+        "afcd469c8b594685735db655c313daed2c84a94e7fc8ee511f8c9e2a83fe4ed0";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -118,363 +118,413 @@
       const fmt = (v) => (v == null ? "—" : String(Math.round(v)));
       const pair = (v) =>
         v.n ? `${fmt(v.p50)} / ${fmt(v.p90)} (${v.n})` : "—";
-      const names = {
-        same_repo_open: "Repository opening",
-        same_repo_update: "Repository update",
-        fork_open: "Trusted fork opening",
-        fork_update: "Trusted fork update",
-      };
-      const cats = {
-        test_vm: "Agentplane test_vm (KubeVirt)",
-        test_firecracker: "Agentplane test_firecracker",
-        agentplane_system_other: "Other Agentplane system test",
-        lean: "Lean compilation or audit",
-        rust: "Rust compilation",
-        debundle_integration_test: "Debundle integration (Excalidraw)",
-        debundle_other_test: "Other Debundle test",
-        other_test: "Other test",
-        other_build: "Short build path (< 1 min)",
-        no_test_invocation: "No test invocation",
-      };
       const previous = link(
-        `${repo}/blob/2f3a3dbcf3/latency/index.html`,
-        "previous snapshot (17–24 Nov)",
+        repo + "/blob/587c5d9115/latency/index.html",
+        "20–27 November report",
       );
-      const periods = Object.keys(e.critical_path_sample.periods);
-      const catRows = Object.keys(cats).map((k) => [
-        cats[k],
-        ...periods.map((per) => {
-          const c = e.critical_path_sample.periods[per].categories[k];
-          return c ? `${c.n} · ${fmt(c.green.p50)} / ${fmt(c.green.p90)}` : "—";
-        }),
-      ]);
-      const vmRuns = e.kvm_recycling.runs;
+      const job = (r) =>
+        link(repo + "/actions/runs/" + r.run + "/job/" + r.id, "GitHub job");
+      const sampleCase = (n) => e.sample.find((r) => r.pr === String(n));
+      function cases() {
+        return table(
+          [
+            "PR and clocks",
+            "Bazel job created → started → ended",
+            "Test invocation path",
+            "Other gates green",
+            "Required green",
+          ],
+          [20750, 20622, 20571, 20490, 20753].map((n) => {
+            const r = sampleCase(n);
+            return [
+              pr(n),
+              [r.job_created, r.job_start, r.job_end].join(" → "),
+              r.cp == null ? "Unavailable" : inv(r.inv, fmt(r.cp) + " s"),
+              r.offsets
+                ? [
+                    r.offsets["Pre-commit checks"],
+                    r.offsets["Build artifacts + imports check"],
+                  ].join(" / ")
+                : "153 / 93 s¹",
+              fmt(r.green) + " s",
+            ];
+          }),
+          740,
+        );
+      }
       function Report() {
         return html`<${Container}
           component="main"
           size="72rem"
           py="xl"
           style=${{ overflowWrap: "anywhere" }}
-        >
-          <${Stack} gap="xl">
+          ><${Stack} gap="xl">
             <header>
-              ${link("../", "Ducktape reports")}
-              <${Title} my="sm">CI feedback latency<//>
-              <${Text} size="lg">
-                Median time to required green rose from 185–244 s (20–23 Nov) to
-                398 s and 421 s (24–25 Nov), then 268 s on 26 Nov. Bazel
-                finished last on 148 of 160 sampled greens. Three things set the
-                long paths: the Lean build rule compiles each library's modules
-                one after another, a 26-crate Debundle dependency chain, and a
-                KubeVirt suite that imports 24 images one by one because its
-                runner is never reused.
-              <//>
-              <${Text} c="dimmed" mt="sm">
-                PR heads that arrived 20 Nov 00:00 – 27 Nov 05:00 UTC (27 Nov
-                partial). Seconds from GitHub's PR opened/synchronize event for
-                each exact head to all three required checks green. Successful
-                reruns included.
-              <//>
+              ${link("../", "Ducktape reports")}<${Title} my="sm"
+                >CI feedback latency<//
+              >
+              <${Text} size="lg"
+                >Required green took 4 min 5 s at the median and 11 min 7 s at
+                p90. Bazel finished last on 2,005 of 2,134 green heads with
+                unambiguous job clocks, including ties. The strongest repeated
+                build cost was the general Debundle CLI on Rust edits. On the
+                slowest Agentplane heads, minutes passed between a failed test
+                and the next attempt.<//
+              >
+              <${Text} c="dimmed" mt="sm"
+                >22–28 November 2026 UTC · 2,944 observed head arrivals
+                targeting devel · 2,149 reached green, including 58 that first
+                went red. Of the rest, 374 saw red, 365 were superseded, seven
+                were cancelled and 49 remained pending.<//
+              >${p(link("#opportunities", "Read the ranked workload recommendations"))}
             </header>
-
             ${section(
               "trend",
               "Time to required green",
               html`<${Box}
                 role="img"
                 aria-label="Median and p90 minutes to required green by UTC arrival day"
-              >
-                <${BarChart}
-                  h=${240}
+                ><${BarChart}
+                  h=${235}
                   withLegend
                   dataKey="day"
-                  data=${e.daily.map((d) => ({ day: d.day.slice(8) + (d.day.endsWith("27") ? "*" : ""), Median: d.green.p50 / 60, P90: d.green.p90 / 60 }))}
+                  data=${e.daily.map((d) => ({ day: d.day.slice(8), Median: d.green.p50 / 60, P90: d.green.p90 / 60 }))}
                   series=${[
                     { name: "Median", color: "blue.7" },
                     { name: "P90", color: "orange.7" },
                   ]}
                   yAxisLabel="Minutes"
                   valueFormatter=${(v) => v.toFixed(1)}
-                />
-              <//>`,
+              /><//>`,
               p(
-                "UTC arrival day, * partial. Green heads per day: ",
-                e.daily.map((d) => d.green.n).join(", "),
-                ". All PR heads, not a sample.",
-              ),
-              table(
-                [
-                  "Class",
-                  "Heads",
-                  "Green / red / superseded / other",
-                  "Green p50 / p90 s (n)",
-                  "Red p50 / p90 s (n)",
-                ],
-                Object.entries(e.classes).map(([k, s]) => [
-                  names[k],
-                  s.n,
-                  [
-                    s.outcomes.green || 0,
-                    s.outcomes.red || 0,
-                    s.outcomes.superseded || 0,
-                    (s.outcomes.cancelled || 0) + (s.outcomes.pending || 0),
-                  ].join(" / "),
-                  pair(s.green),
-                  pair(s.red),
-                ]),
-                760,
-              ),
-              p(
-                "The four classes now sit within about 2 minutes of each other at the median. Fork updates are slowest (332 s). Reds are no faster than greens: the median first failure lands at 259–349 s, because the failing action usually starts late in the Bazel run.",
+                "The daily median rose from 191 s on 22 Nov to 437 s on 25 Nov, then fell to 155 s on 28 Nov. The last day had only 97 greens. Its lower median includes a different mix of work. First red across the week took 327 / 774 s (p50 / p90, 432 heads).",
               ),
               disclosure(
-                "Daily values in seconds",
+                "Daily counts and exact seconds",
                 table(
                   [
                     "UTC day",
-                    "Heads",
-                    "Green p50 / p90 (n)",
-                    "Red p50 / p90 (n)",
+                    "Arrivals",
+                    "Reached green",
+                    "Green p50 / p90 s",
+                    "First red p50 / p90 s (n)",
                   ],
                   e.daily.map((d) => [
                     d.day,
-                    d.heads,
-                    pair(d.green),
+                    d.n,
+                    d.green.n,
+                    d.green.p50 + " / " + d.green.p90,
                     pair(d.red),
                   ]),
                 ),
               ),
-              disclosure(
-                "Clocks and sources",
-                p(
-                  "The start clock is the PR opened time or the synchronize event's updated_at, read from the stored GitHub webhooks (CDviz). It is not the push time. Same-repo verdicts come from CDviz's ci_feedback view. Fork verdicts come from GitHub check runs on the head SHA, because that view mislabels most fork heads (see Data collection). Required checks: Bazel (bazel-ci / Test & Build), Build artifacts + imports check, Pre-commit checks; zero approvals required. Superseded heads are censored at their replacement. The previous report used a smaller audited sample with a workflow-creation clock, so compare its numbers loosely: ",
-                  previous,
-                  ".",
-                ),
+              table(
+                [
+                  "PR head",
+                  "Arrivals",
+                  "Green / red only / superseded / other",
+                  "Green p50 / p90 s (n)",
+                  "First red p50 / p90 s (n)",
+                ],
+                Object.entries(e.classes).map(([k, v]) => [
+                  k,
+                  v.n,
+                  [
+                    v.outcomes.green,
+                    v.outcomes.red,
+                    v.outcomes.superseded,
+                    (v.outcomes.pending || 0) + (v.outcomes.cancelled || 0),
+                  ].join(" / "),
+                  pair(v.green),
+                  pair(v.red),
+                ]),
+                720,
               ),
             )}
             ${section(
               "drivers",
-              "What sets the time",
+              "Which changes take longest?",
               p(
-                "We sampled 12 same-repo and 8 fork green heads per day and read the critical path of each Bazel test invocation. Bazel finished last on 77 of 80 heads in 20–23 Nov and 71 of 80 in 24–27 Nov. Pre-commit was last six times in the later period. Each row counts heads by the largest category on their critical path.",
+                "The new workload sample covers 80 successful Bazel jobs starting after the previous report’s cutoff. We compared the base and head from the PR event. The green-time column includes heads that reached required green within follow-up. Available Bazel time is the maximum a faster Bazel job could save before another required gate determines the finish.",
               ),
               table(
                 [
-                  "Critical path dominated by",
-                  ...periods.map((per) => `${per}: heads · green p50 / p90 s`),
+                  "Changed paths",
+                  "Jobs",
+                  "Green p50 / p90 s (n)",
+                  "Available Bazel time p50 / p90 s (n)",
                 ],
-                catRows,
-                700,
+                Object.entries(e.workloads)
+                  .sort((a, b) => b[1].n - a[1].n)
+                  .map(([k, v]) => [k, v.n, pair(v.green), pair(v.margin)]),
               ),
               p(
-                "The regression is a workload shift. Before 24 Nov, 36 of 80 sampled heads had a path under a minute or a small test. After it, 29 of 80 spent most of their path compiling Lean or Rust. The KVM suites appear on about one head in eight in both periods, but they own the longest tails. The 15,925 s Firecracker tail is one head that failed at 996 s and passed on a rerun four hours later.",
+                "Eight of nine non-proof Debundle jobs spent the largest share of their critical path compiling Rust. Of 48 split-proof jobs, 26 were Lean-dominated. Three of 11 Agentplane jobs waited on Firecracker. Two Agentplane heads needed a second attempt, which accounts for much of that class’s tail. The single cluster observation cannot support a cdk8s trend.",
               ),
               disclosure(
-                "Sampled heads",
-                table(
-                  ["Head", "Day", "Green s", "Path s", "Dominant", "Trace"],
-                  e.critical_path_sample.rows.map((r) => [
-                    link(`${repo}/commit/${r.sha}`, r.sha.slice(0, 10)),
-                    r.d.slice(5),
-                    fmt(r.green),
-                    fmt(r.cp),
-                    cats[r.cat],
-                    r.inv ? inv(r.inv, "path") : "—",
-                  ]),
-                  700,
-                ),
+                "Changed-file counts and sampling",
+                html`<${Stack}
+                  >${table(
+                    ["Files in compared diff", "Jobs", "Green p50 / p90 s (n)"],
+                    Object.entries(e.sizes).map(([k, v]) => [
+                      k,
+                      v.n,
+                      pair(v.green),
+                    ]),
+                  )}${p("Systematic sample in SHA order of successful Bazel jobs starting 27 Nov 05:00 through 29 Nov 00:00 UTC. Class priority is docs/text only, split proof, other Debundle, Agentplane, cluster, then other. Ten jobs lacked a test critical-path log. Path-class figures condition on a successful Bazel job. The weekly census above includes unsuccessful jobs.")}<//
+                >`,
               ),
             )}
             ${section(
               "opportunities",
-              "Best opportunities",
+              "What to change first",
               sub(
-                "1. KubeVirt suite (test_vm): stop paying for a cold stack every run",
+                "1. Debundle Rust edits — give the build rule a run-only executable",
               ),
               p(
-                "Every scenario in ",
-                source("agentplane/system_tests/vm/defs.bzl", "test_vm"),
-                " shares one K3s/KubeVirt stack. Its OTel spans show where a run goes. In the fastest sampled run (428 s), stack setup took 242 s, the two scenarios ran side by side for 131 s, and cleanup took 42 s. In each scenario the VM sandbox took 65–71 s to become ready and the agent turn 12–15 s. Setup is dominated by 24 container-image imports done one at a time (",
-                source(
-                  "agentplane/system_tests/k3s/baseline.py",
-                  "import_images",
-                ),
-                "): 190 s in that run, 572 s in the slowest. The K3s, KubeVirt and PKI installs overlap the imports, but the last import (the VM guest root disk, 34–84 s) gates KubeVirt readiness.",
-              ),
-              p(
-                "The suite is built to skip imports on a recycled runner, but it never gets one. In 6 of 6 sampled runs it started fresh. After the end-of-test memory reclaim the runner still held 2.152–2.339 GB, over the 2 GiB (2.147 GB) cap, mostly anonymous memory of the retained K3s, KubeVirt, Kyverno and cert-manager processes. ",
-                pr(19002),
-                " (22 Nov) caps paused runners at 2 GiB to stop memory stalls, so BuildBuddy discards every test_vm runner. test_firecracker stays near 1.4 GB and does recycle: warm setup took 40–47 s against 125–179 s cold.",
-              ),
-              table(
-                [
-                  "Suite",
-                  "Trace",
-                  "Warm runner",
-                  "Memory after reclaim (cap 2.147 GB)",
-                  "Stack setup s",
-                  "Pytest s",
-                ],
-                vmRuns.map((r) => [
-                  r.suite,
-                  inv(r.invocation, r.invocation.slice(0, 8)),
-                  r.recycled ? "yes" : "no",
-                  (r.memory_after_reclaim_bytes / 1e9).toFixed(3) + " GB",
-                  fmt(r.stack_setup_s),
-                  fmt(r.pytest_s),
-                ]),
-                700,
-              ),
-              p(
-                "Queueing is not the problem: these KVM actions waited 0.1–5 s (one 87 s) and fetched inputs in 1–17 s (max 56 s). The time is execution.",
-              ),
-              table(
-                ["Change", "Mechanism", "Expected effect on test_vm", "Status"],
-                [
-                  [
-                    "Retain only the image store",
-                    "Stop K3s before the runner is paused and keep the ext4 image disk. Anonymous memory falls well under the 2 GiB cap, so BuildBuddy keeps the runner; the next run boots K3s and reinstalls controllers but skips imports.",
-                    "−150 to −550 s setup on a warm hit. The 17 Nov spike measured 41 s warm vs 144 s cold setup on one source.",
-                    "Proposed. Measure warm-hit rate and setup spans on PR traffic.",
-                  ],
-                  [
-                    "Skip baseline cleanup when the runner cannot be kept",
-                    "stack.cleanup (42–73 s) resets the stack for reuse that never happens. The test already measures memory after reclaim and can skip the reset when it exceeds the cap.",
-                    "−40 to −70 s on every current run.",
-                    "Proposed; small change.",
-                  ],
-                  [
-                    "Import images concurrently",
-                    "Imports are serial and are the setup critical path. 11 of 24 images are pinned upstream (KubeVirt, cert-manager, Kyverno) and never change.",
-                    "Up to the serial sum minus the longest image; bounded by worker disk and CPU.",
-                    "Untested. Shared blobs need one importer each to avoid containerd ingest locks.",
-                  ],
-                ],
-                820,
-              ),
-              p(
-                "Cold runs also vary threefold: setup 187 vs 657 s, with every phase slower by a similar factor. That points to contention on the worker rather than one stalled step. Over the week, guests on wyrm2 (about 28% of KVM busy time) had the most IO waiting while busy (median 0.18 vs 0.07–0.11 on the OVH hosts) and the highest CPU-wait tail (p90 0.43). The two slowest test_vm runs (1,234 and 1,016 s) ran on the same executor. Spans carry no host identity, so these runs cannot be tied to a host. Add the VM and node name to the test span resource; then decide whether to keep KVM workers off wyrm2.",
-              ),
-              sub("2. Debundle Rust: a 26-crate dependency chain"),
-              p(
-                'On 9 of the 29 later Lean/Rust heads, the path ended in building the debundler "for tool" (115–315 s) before any Debundle test could start. In one example trace, ten crate-metadata compiles ran in sequence (8–17 s each, including one-file crates), then the full cli rlib (62 s), the binary link (49 s), graph export (22 s), the editor-spec step (29 s) and the test (30 s). ',
-                inv("b67f9f5b-9cf2-5f62-a778-a16577f09253", "Trace"),
-                ". The debundler depends on 100 crates; its longest dependency chain is 26 crates, each a direct Bazel dependency of the next (checked edge by edge). Each level costs a metadata compile of 8–17 s, mostly fixed overhead. An edit to a low crate therefore costs minutes before any test runs.",
-              ),
-              p(
-                "The ongoing crate splits (",
-                pr(20219),
-                ", ",
-                pr(20237),
-                ", ",
-                pr(20292),
-                ", ",
-                pr(20303),
-                ", ",
-                pr(20387),
-                ") cut work only where they make the graph wider. A split that adds a layer adds 8–17 s to every edit below it. Proposal: track the longest crate chain as a number in review, flatten chains such as cli → comment → binding → candidate_assessment, and give apply and graph export binaries that link only what they call. Next experiment: profile one one-file metadata compile to see what the 8–10 s floor is (dependency metadata loading, proc macros or action setup).",
-              ),
-              p(
-                "Rejected: building exec-configuration Rust at opt-level 1 instead of Bazel's default optimized exec build. A same-source pair sped up the largest full compiles (cli 43→26 s, staged_analysis 58→43 s) but not the metadata chain. The link got slower (24→30 s), and so did the tool's analysis run (22→34 s). It was one pair on different workers, so the net effect is within noise. ",
-                inv("f7d3db0f-0be3-468c-a745-70e6b9cd1ae0", "Control"),
+                "The full CLI library compile and binary build both occurred on eight of nine non-proof Debundle critical paths. Together they took 68–107 s, with a median of 82 s. DebundleAnalyze already has a dedicated analyzer. DebundleExportGraphs and DebundleApply still call the general debundle executable. Move the existing Run arm and its parser into a shared crate, then point those two actions at a binary that links the transform pipeline without the interactive editing commands. Keep the full CLI using the same implementation. ",
+                source("devinfra/js/debundle/pipeline.bzl", "Action wiring"),
                 " · ",
-                inv("a98eb4a6-1da3-4241-a22a-85dce99dd70b", "opt-level 1"),
+                source("devinfra/js/debundle/cli/mod.rs", "Run dispatch"),
+                ".",
               ),
-              sub("3. Lean: modules in one library compile one after another"),
-              p(
-                pr(20059),
-                " (26 Nov) moved Lean to one cached action per module. Before it, grouped library builds set paths of 313–1,176 s (24–25 Nov, 6 heads). After it, sampled Lean paths took 111–299 s (n = 5). One core-library edit still recompiled 26 modules strictly in sequence, 8–54 s each, 515 s in total. ",
-                inv("eebd453d-7384-500f-a02e-5eade1555aa6", "Trace"),
-              ),
-              p(
-                "That sequence is mostly not the import graph: only 7 of its 25 links are real imports. rules_lean compiles the modules of one lean_library in listed order and gives each compile every earlier module of the library as an input (",
-                link(
-                  "https://github.com/martianoff/rules_lean/blob/44fc4e4b299a32fd278865a45df24e0d05eb96a8/lean/private/rules.bzl#L108-L145",
-                  "rules.bzl",
+              disclosure(
+                "Where the Rust build time went on #20571",
+                p(
+                  "On ",
+                  pr(20571),
+                  ", four successive metadata compiles for candidate_assessment, graph_edit, binding and comment cost 27.7 s. The full CLI library and binary then cost 56.2 and 25.6 s. Export and JS spec generation still needed 17.6 and 22.4 s. That identifies about 110 s of exposed compilation on a 451 s head. A smaller binary still needs its own compile and link. Even removing all 110 s would miss a 30% reduction on this head. Medium effort, no extra workers. ",
+                  inv("550b1367-45ac-5f5f-b895-31a80549cd2c", "Critical path"),
+                  ".",
                 ),
-                "). Bazel therefore cannot start a module until all modules listed before it finish. Scheduling each compile on its real imports would cut this edit's Lean path to about 149 s over 7 modules (ObjectFrame → … → LinkedBehaviorExamples). That estimate assumes enough parallel workers and unchanged per-module times.",
               ),
               p(
-                "Proposal: give each module only its own imports' outputs as inputs. Either declare one lean_library per module with explicit deps (generated from the import lines), or patch rules_lean to take a per-module import map. This is the largest single Lean lever we found.",
+                "With shared dependencies warm, a temporary run-only binary took 23.0 s to build versus 112.1 s for a fresh compile and link of the full CLI. The test workload was the Excalidraw graph-to-editor-spec build. Its critical paths were 54.9 and 112.8 s. Downstream cache hits differed, so use the tool timings for the comparison. ",
+                inv("62ee2a28-314b-4fff-9a76-e87f16a2d7e5", "Run-only build"),
+                " · ",
+                inv("40f7dbfe-7de5-4454-9ed6-e3e6652f83f1", "Full CLI rebuild"),
+                ".",
               ),
               p(
-                "Each step also has a high fixed cost. Lean's profiler shows per-module time is mostly import, not proof work: HiddenRegion (50 lines) reported 7 s of import against 0.4 s of elaboration. Remotely each module compile stages 15,500 files (2.7 GB) and uses 10–13 CPU-s; locally the same compile takes 1.3–3.2 s. Keeping low-level modules off the `Lean` package (HostProfile pulls in Lean.Data.Json) would lower that floor. Rejected: dropping the per-module C output that rules_lean emits; local timing showed no difference.",
+                "Before routing graph exports to the new binary, fix how both commands verify the producer. Across the export and apply trees, 1,697 of 1,698 file entries matched byte for byte. The only decoded differences were the executable digest and regeneration command in program_graph.json.gz. Verification hashes the current executable, so the full CLI would reject that graph on an engine mismatch. Have both entry points verify the same versioned transform producer, retain checks for stale engines and replay existing graphs through the full CLI. Test fresh, relocated and genuinely stale graphs before rollout. ",
+                source(
+                  "devinfra/js/debundle/graph_provenance.rs",
+                  "Verification code",
+                ),
+                " · ",
+                inv(
+                  "d2005b48-55ce-44eb-a535-402a3012f529",
+                  "Full output hashes",
+                ),
+                " · ",
+                inv(
+                  "ecf555c6-bb73-4f9b-8d93-4c9b6503d35c",
+                  "Prototype output hashes",
+                ),
+                ".",
               ),
-              sub("4. Smaller items"),
+              sub(
+                "2. Split-proof Lean builds — remove an unused certificate dependency",
+              ),
               p(
-                "The Excalidraw integration tests dominated six later heads (green 738 / 1,350 s). The previous report's overlap of certification and the stock browser still applies. The two pre-commit tool-install PRs (",
-                pr(19640),
-                ", ",
-                pr(19653),
-                ") are still open; pre-commit was last on six later heads. The printer-test narrowing has started (",
-                pr(20463),
-                ", ",
-                pr(20470),
-                ").",
+                "Remove :corejs_certificate_support from :corejs_single_module in the split-proof BUILD. SingleModule imports LinkedBehavior, Move, Reachability and Split. Its declared closure contains 48 local Lean libraries including itself. Removing this edge leaves 21, the same count as its source-import closure. A change confined to those 27 other libraries can no longer invalidate SingleModule through this edge. ",
+                source(
+                  "devinfra/js/debundle/x/split_proof/BUILD.bazel",
+                  "Build rule",
+                ),
+                ".",
+              ),
+              p(
+                "In ",
+                pr(20622),
+                ", SingleModule took 63 s on a 340 s test path, followed by IndexedEntryLink and IndexedUnitsAgree. Required green came at 493 s. On an edit that invalidates SingleModule only through that edge, avoiding its compile alone could save up to 63 s on a similar path. This head also edited a retained input. Only two of the 80 diffs, ",
+                pr(20595),
+                " and ",
+                pr(20729),
+                ", touched the removed libraries without also editing a retained one. Both edited FromESTree. Their critical paths went through LowerSplit, so neither demonstrates a 63 s reduction in feedback.",
+              ),
+              p(
+                "The one-edge patch built and a forced fresh downstream IndexedSortedScopes axiom test passed. Low implementation cost, no additional worker demand. Compare a FromESTree-only edit with a real SingleModule edit and record both rebuild counts and time to required green. Keep theorem and axiom checks enabled. ",
+                inv("6e59a883-e508-41a6-ad40-7fce87cbe405", "Fresh audit"),
+                " · ",
+                inv("7dc47f59-954c-5128-b1ca-59209cd4a1db", "Production path"),
+                ".",
+              ),
+              disclosure(
+                "What changed since the Lean recommendation",
+                p(
+                  "The library split landed in ",
+                  pr(20549),
+                  ". Of 27 Lean-dominated sampled paths, the recorded source contained that commit on 25 (median 106 s, p90 152 s). The other two paths were 182 and 753 s. They cover different edits. A second spike moved HostProfile.read to its JSON consumer. Only 3 of 296 local Lean modules lost reachability to Lean.Data.Json, and none of SingleModule, IndexedSortedScopes or HiddenRegion gained that isolation. Defer that change as a general speedup. ",
+                  inv("60d4aecf-1c84-44b7-927d-efa9b3adbfba", "Import trial"),
+                  ".",
+                ),
+              ),
+              sub(
+                "3. Agentplane — separate Firecracker case time from retry delay",
+              ),
+
+              p(
+                "Keep the two Firecracker cases together on the recycled runner. A fresh RBE comparison passed both scenarios in both configurations. The serial run took 465 s from queue to process completion on a reused runner. Two parallel shards took 668 s and consumed 799 worker-process seconds versus 464 s serially. Both shards got cold runners. The guest-preservation shard spent 57 s fetching inputs and 253 s setting up K3s, versus 80 s of setup in the serial run. The runs overlapped and had different cache states. This pair demonstrates the cost of losing reuse. It does not establish a universal sharding penalty. Revisit sharding only if both shards can regularly get warm KVM workers and matched runs reduce required-green time. ",
+                inv("87f66b4b-4ef7-430c-a295-0790ad158b7a", "Serial control"),
+                " · ",
+                inv(
+                  "3b89bb2e-16ce-459d-805d-b9f4e5364799",
+                  "Two passing shards",
+                ),
+                ".",
+              ),
+              disclosure(
+                "Cold CI trace on #20490",
+                p(
+                  "In ",
+                  pr(20490),
+                  ", the job joined a Firecracker execution already in flight. Its physical action queued for 0.7 s, prepared for 4.3 s and ran for 802 s. The test trace shows 235 s of cold stack setup, 374 s for live guest preservation, 116 s for the trust case and 43 s of stack cleanup. Both cases created and cleaned up their own guest. The first exercised suspension, restoration and credential renewal. ",
+                  inv(
+                    "dbf91492-fb47-59ac-9bdf-a2875af64ff4",
+                    "Shared action and spans",
+                  ),
+                  ".",
+                ),
+              ),
+              p(
+                "For two longer Agentplane heads the immediate opportunity was earlier failure feedback. ",
+                pr(20486),
+                " failed test_services_central at 566 s. Attempt two’s job was created 1,315 s later. ",
+                pr(20753),
+                " failed the history ingress integration test at 454 s, then waited 2,407 s until the second job was created. Both jobs started two seconds after creation. GitHub records a different User triggering each rerun than the original actor. The reason for those intervals is unobserved. Send the first failed target and its invocation link to the agent watching the PR, using the correct SHA for forks (see below). Keep reruns explicit until the first failure has been classified.",
+              ),
+              disclosure(
+                "KubeVirt runner retention after rollout",
+                p(
+                  "Image-store retention and a read-only host disk landed in ",
+                  pr(20585),
+                  " and ",
+                  pr(20592),
+                  ". In 11 distinct source-verified CI executions without either change, none reused a runner. The one verified CI origin with both changes reused one, held 1.497 GB after reclaim and ran for 189 s. The earlier report’s recommendation is implemented. Keep the 2 GiB cap and collect more cold and warm receipts before changing capacity. Across all recycled suites, Mimir’s 48-hour counter increase ending 29 Nov 00:00 UTC was 32.1% hits. That pooled rate cannot estimate the VM suite’s hit rate. ",
+                  inv("b3567aae-f3d9-598b-9bb5-3a4629c002dd", "Warm VM run"),
+                  ".",
+                ),
+              ),
+              sub(
+                "4. Docs-only changes — keep path-aware checks and target the shared floor",
+              ),
+              p(
+                "On six green docs-only heads, eliminating the entire Bazel tail would save a median 5 s. Two sampled documentation changes actually ran skill tests. A blanket Markdown exemption would lose coverage. On ",
+                pr(20750),
+                ", Bazel, pre-commit and imports finished at 100, 77 and 76 s. Setting up Nix and the pinned pre-commit package took 44 s. Running the hooks took 13 s. The 76 s imports result was a fork confirmation step that itself took one second. A 30 s Bazel gain alone therefore saves 23 s here. To reach 60 s, all three gates would have to finish earlier. Keep file selection. If a 60 s docs target matters, enable the existing Nix debug trace on a matched PR to separate install time from public-cache transfer, and inspect when the fork coordinator releases its confirmation job. Time all three gates again after any change. ",
+                source(
+                  ".github/actions/setup-nix-devtools/action.yml",
+                  "Nix setup and trace option",
+                ),
+                ".",
+              ),
+            )}
+            ${section(
+              "timelines",
+              "Where the time went",
+              p(
+                "Elapsed seconds from the head event. The invocation path sits inside the Bazel job. The other two gate offsets are pre-commit and artifact/import checks.",
+              ),
+              cases(),
+              p(
+                "¹ On #20753 the first attempt’s imports and pre-commit jobs finished at 93 s and 153 s respectively. The rerun became green one second after its Bazel job finished. Outer BuildBuddy admission and Bazel loading are included in job elapsed time where their separate clocks were unavailable.",
+              ),
+              disclosure(
+                "Runner demand and conditional savings",
+                html`<${Stack}
+                  >${table(
+                    [
+                      "Completed, assigned jobs",
+                      "Jobs",
+                      "GitHub runner-hours",
+                      "Created → started p50 / p90 s",
+                      "Finished → collector p50 / p90 s",
+                    ],
+                    Object.entries(e.jobs).map(([k, v]) => [
+                      k,
+                      v.assigned,
+                      v.runner_hours,
+                      pair(v.created_to_start),
+                      v.receipt.p50 + " / " + v.receipt.p90,
+                    ]),
+                    750,
+                  )}${p("These completed-job lower bounds for the three required job names include push jobs and end at the UTC window boundary. GitHub hosts the launcher while BuildBuddy runs Bazel remotely and dispatches its actions. KVM actions require the dedicated self-hosted pool. The 05:00–06:00 UTC Actions cohort on 28 Nov peaked at 25 simultaneous completed jobs. CI occupied 139 runner-minutes and visual publication 95. That peak alone cannot identify an exhausted account quota. Among the " + e.bazel_last_runner_admission.n + " reconciled green heads where an assigned successful Bazel job finished last, only " + e.bazel_last_runner_admission.at_least_60s + " waited at least a minute between job creation and runner start. Keep the week-wide 78 s queue p90 for the Bazel job separate from the PR feedback population. There is little evidence for increasing hosted-runner capacity as the first fix.")}
+                  ${p("Holding the other two gate clocks fixed on 2,134 greens, a hypothetical 120 s cut to every Bazel offset yields at least 30% faster feedback on 1,008 heads and at least 60% on only three. Even 240 s yields 60% on only 429. These are per-head sensitivity calculations. No measured intervention delivers either uniform reduction.")}<//
+                >`,
               ),
             )}
             ${section(
               "signals",
-              "When agents can see results",
+              "When an agent can act",
               p(
-                "GitHub's job-completion webhook reached our collector at p50 2.9 s, p90 5.7 s and p99 7.4 s for about 19,700 required-gate completions (one 2,178 s outlier). This is receipt in the cluster, not an agent reading it. Delivery is not a meaningful part of feedback time.",
+                "For required jobs the GitHub completion event reached the CDviz collector in about 2.4 s at the median and 5 s at p90. The live ordinary-test failure appeared before required red on 28 of 36 sampled red heads when matched by CI attempt. Looking only at the PR head finds four. The workflow posts fork statuses to the tested merge SHA. We recovered that SHA for 25 of 32 fork heads and found 24 more signals. The lead on matched heads was " +
+                  fmt(e.signals.routed.lead.p50) +
+                  " s at the median and " +
+                  fmt(e.signals.routed.lead.p90) +
+                  " s at p90. On " +
+                  e.signals.routed.at_least_one_minute +
+                  " heads it exceeded a minute.",
               ),
               p(
-                "The live BuildBuddy test status, which can report red before the job ends, is a GitHub commit status. CDviz does not subscribe to status or check-run events, so its lead time stays unmeasured.",
-              ),
-            )}
-            ${section(
-              "collection",
-              "Data collection fixes",
-              p(
-                "CDviz stores near-raw webhook payloads, which made this refresh possible. Three gaps showed up:",
-              ),
-              table(
-                ["Gap", "Effect", "Proposed fix"],
-                [
-                  [
-                    "ci_feedback view mislabels fork heads",
-                    "745 of 1,451 fork heads stay pending although GitHub shows them green. Same-repo: 4 of 2,877. The skipped CI pull_request run (higher run ID) emits pending rows for bazel-ci / Test & Build that outrank the real trusted-fork result.",
-                    "View only, raw data is intact: a new migration that emits run-level pending rows only for gates the run actually produced, or clears them when the run completes without that job.",
-                  ],
-                  [
-                    "No status or check_run events",
-                    "Early-red clock from the live BuildBuddy status is missing.",
-                    "Subscribe to status and check_run in the webhook; store raw.",
-                  ],
-                  [
-                    "No push clock",
-                    "Updates use pull_request.updated_at as a proxy.",
-                    "Subscribe to push events and keep X-GitHub-Delivery; imported_at then gives push arrival and duplicate detection.",
-                  ],
-                ],
-                760,
-              ),
-              p(
-                "The skills now include tested queries for this store (",
-                pr(20512),
-                ").",
+                "For same-repository PRs, watch the head status. For a fork, resolve the run and attempt to the BuildBuddy test invocation and its tested SHA, then watch that commit’s status for the matching invocation URL. Discard superseded heads. A red status can send the agent to the first failing target while required checks finish. Webhook receipt, first log availability and the agent reading the notification have different clocks. The last two were unobserved. ",
+                source(".github/workflows/bazel-ci.yml", "Status routing"),
+                " · ",
+                pr(20687),
+                " (221 s lead).",
               ),
             )}
             ${section(
               "evidence",
-              "Source and measurements",
+              "Scope and evidence",
               p(
-                "Source ",
-                link(
-                  `${repo}/tree/${e.source_devel_commit}`,
-                  e.source_devel_commit,
-                ),
-                ". Raw API pages, logs and traces are kept locally; this page publishes aggregates and links only. Critical paths are BuildBuddy's critical-path tool log for each sampled head's first successful Bazel job. Sixteen sampled heads had no test invocation and count as such.",
+                "Start is the opened or synchronize event for the exact head. End is the first simultaneous green in CDviz’s corrected three-context view. We followed each UTC arrival day until 05:00 the following day, censoring a head at replacement. Percentiles use nearest rank. The live devel rules require these three checks and zero ordinary approvals. Draft transitions, conflicts, exceptional approvals and actual merge eligibility were not reconstructed. The 375 heads targeting another base were excluded.",
               ),
-              html`<${Group}
-                >${link("./evidence.json", "Evidence")}
-                ${link("./manifest.json", "Manifest")} ${previous}<//
-              >`,
+              p(
+                "The earlier report covered all bases and used a separate API reconstruction for forks. CDviz now recomputes older events using its corrected fork-workflow handling.  The archived report retains its Lean and Rust profiles, rejected optimization-level trial and cold VM traces. ",
+                previous,
+                ".",
+              ),
+              disclosure(
+                "Sampled jobs and invocation links",
+                table(
+                  [
+                    "PR · head",
+                    "Changed paths",
+                    "Dominant work",
+                    "Green s",
+                    "Path s",
+                    "Evidence",
+                  ],
+                  e.sample.map((r) => [
+                    link(
+                      repo + "/pull/" + r.pr + "/commits/" + r.head,
+                      "#" + r.pr + " · " + r.head.slice(0, 8),
+                    ),
+                    r.label,
+                    r.category,
+                    fmt(r.green),
+                    fmt(r.cp),
+                    html`<${Group}
+                      >${job(r)}${r.cp != null ? inv(r.inv, "Trace") : null}<//
+                    >`,
+                  ]),
+                  750,
+                ),
+              ),
+              p(
+                link("./evidence.json", "Measurement data"),
+                " · ",
+                link("./manifest.json", "Manifest"),
+                " · ",
+                link(
+                  repo + "/tree/" + e.source_devel_commit,
+                  "Inspected devel " + e.source_devel_commit.slice(0, 10),
+                ),
+              ),
             )}
-          <//>
-        <//>`;
+          <//><//
+        >`;
       }
       mount(Report);
     </script>
