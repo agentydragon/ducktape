@@ -27,7 +27,6 @@ def _policy_service(**overrides: object) -> dict[str, object]:
 def _settings_source() -> dict[str, object]:
     return {
         "actions_target": "actions:8080",
-        "policy_namespace": "test-policy",
         "policy_service": _policy_service(),
         "rpc_tls": {
             "listen": "0.0.0.0:8443",
@@ -57,13 +56,11 @@ def _oauth_settings() -> dict[str, object]:
 def test_identity_settings_are_typed() -> None:
     source = _settings_source()
     settings = Settings.model_validate(source)
-    assert settings.policy_namespace == "test-policy"
     assert settings.actions_token_file is None
     assert "operator_services" not in settings.model_dump(mode="json")
 
     source["actions_token_file"] = "/var/run/actions"
     settings = Settings.model_validate(source)
-    assert settings.policy_namespace == "test-policy"
     assert settings.actions_token_file == "/var/run/actions"
 
 

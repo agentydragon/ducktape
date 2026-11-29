@@ -36,8 +36,6 @@ type config struct {
 	RequestTimeoutSeconds float64         `mapstructure:"request_timeout_s"`
 	RPC                   listener.Config `mapstructure:"rpc"`
 	Kubeconfig            string          `mapstructure:"kubeconfig"`
-	// CLEANUP(added 2026-11-26): Remove once the manifests stop setting policy_namespace for History (manifest PR after this one).
-	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves every Identity this service resolves.
 	PolicyService   identitycache.Peer `mapstructure:"policy_service"`
 	Ingress         ingressConfig      `mapstructure:"ingress"`

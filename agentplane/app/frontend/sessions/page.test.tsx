@@ -1449,7 +1449,6 @@ it("does not send a retained command whose admission it already holds", async ()
     `agentplane.pending:${encodeURIComponent(THREAD.metadata.threadId)}:${command.commandId}`,
     JSON.stringify({
       command,
-      sessionAddressed: true,
       submittedAt: 1,
       admission: toJson(EventEntrySchema, admission(command)),
     })
@@ -1465,29 +1464,6 @@ it("does not send a retained command whose admission it already holds", async ()
       light.getAttribute("data-state")
     )
   ).toEqual(["done", "done", "done", "waiting"]);
-});
-
-it("keeps legacy input visible for reconciliation without replaying it on mount or reconnect", async () => {
-  const threadId = THREAD.metadata.threadId;
-  const legacy = message("legacy-targeted");
-  localStorage.setItem(
-    `agentplane.pending:${encodeURIComponent(threadId)}:${legacy.commandId}`,
-    JSON.stringify({ command: legacy, target: COMMAND_TARGET, submittedAt: 1, admission: null })
-  );
-  new LocalCommands(threadId).remember(message("session-retry"));
-  vi.mocked(submitInput).mockImplementation(admit);
-
-  const container = await render();
-  expect(sentIds()).toEqual(["session-retry"]);
-  const row = pendingRow(container, legacy.commandId);
-  expect(row.textContent).toContain("Test input legacy-targeted");
-  expect((await openDeliveryDetails(row)).textContent).toContain("Dispatcher could not verify");
-  expect(buttonIn(row, "Check status")).toBeDefined();
-  expect(buttonIn(row, "Retry")).toBeUndefined();
-  expect(buttonIn(row, "Cancel")).toBeUndefined();
-
-  await act(async () => window.dispatchEvent(new Event("online")));
-  expect(sentIds()).toEqual(["session-retry"]);
 });
 
 it.each([

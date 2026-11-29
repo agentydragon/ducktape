@@ -27,13 +27,6 @@ class Settings(BaseModel):
     def sort_allowed_service_account_namespaces(self, value: frozenset[str]) -> list[str]:
         return sorted(value)
 
-    # CLEANUP(added 2026-11-26): Remove once the manifests stop setting policy_namespace for llm_ingress (manifest PR after this one).
-    policy_namespace: str | None = Field(
-        default=None,
-        min_length=1,
-        exclude_if=lambda value: value is None,
-        description="Unused; Identities come from policy_service.",
-    )
     policy_service: PolicyServicePeer = Field(description="PolicyService supplying Identities through WatchIdentities.")
 
     @field_validator("policy_service")

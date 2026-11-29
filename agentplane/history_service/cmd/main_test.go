@@ -501,7 +501,6 @@ func TestCompactHistoryAllContinuesPastLockedSession(t *testing.T) {
 		"  auth:",
 		"    - mode: spiffe",
 		"      ca_file: /test/workload-ca.crt",
-		"policy_namespace: test-policies",
 		"policy_service:",
 		"  target: test-policy-controller:8443",
 		"  tls:",

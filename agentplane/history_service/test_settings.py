@@ -84,7 +84,6 @@ def test_disabled_service_callers_are_absent_from_serialized_settings() -> None:
     assert "service_delegation" not in serialized
     assert "sampler_service_actor" not in serialized["ingress"]
     assert "compact_execution_evidence" not in serialized["ingress"]
-    assert "policy_namespace" not in serialized
 
 
 def test_policy_service_is_reached_as_history() -> None:

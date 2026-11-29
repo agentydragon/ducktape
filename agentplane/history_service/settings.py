@@ -70,8 +70,6 @@ class Settings(BaseModel):
     migration_timeout_s: float = Field(default=600, ge=0.001, le=86400)
     rpc: Listener
     kubeconfig: Path | None = None
-    # CLEANUP(added 2026-11-26): Remove once the manifests stop setting policy_namespace for History (manifest PR after this one).
-    policy_namespace: str | None = Field(default=None, exclude_if=lambda value: value is None)
     policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity this service resolves.")
     ingress: IngressSettings
     fold_concurrency: int = Field(default=4, ge=1, le=64)

@@ -52,12 +52,7 @@ function subject(operation: Operation | PendingCommand["operation"]["case"]): Co
 }
 
 function commandIssue(value: LocalCommand, errors: ReadonlyMap<string, CommandIssue>): CommandIssue | undefined {
-  const issue = errors.get(value.command.commandId);
-  if (issue) return issue;
-  if (value.destination.kind === "reconcile-only" && !value.admission && !value.dispatch && !value.interruptResult) {
-    return { kind: "unconfirmed", message: "Saved by an older app version. Waiting for History evidence." };
-  }
-  return undefined;
+  return errors.get(value.command.commandId);
 }
 
 function missingLocalReceipt(receipt: LocalCommand["dispatch"]): boolean {
@@ -258,12 +253,7 @@ export function PendingInputMessages({
         const dispatchAdmitted =
           dispatchState !== undefined && normalizeDeliveryState(dispatchState) === DeliveryState.RUNNER_ADMITTED;
         const admitted = row !== undefined || value.admission !== null || dispatchAdmitted;
-        const canAct =
-          (value.attempted || value.destination.kind === "session") &&
-          !admitted &&
-          !notice?.hasDispatcherReceipt &&
-          value.dispatch === null &&
-          !value.interruptResult;
+        const canAct = !admitted && !notice?.hasDispatcherReceipt && value.dispatch === null && !value.interruptResult;
         const stage = progressStage(outcome, admitted, value.dispatch, issue);
         const failed =
           notice?.failed ||
@@ -302,7 +292,7 @@ export function PendingInputMessages({
               canAct
                 ? value.attempted
                   ? {
-                      label: value.destination.kind === "reconcile-only" ? "Check status" : "Retry",
+                      label: "Retry",
                       onClick: () => void deliver(value),
                     }
                   : { label: "Cancel", onClick: () => store.cancelUnsent(id) }
@@ -395,7 +385,6 @@ function LocalControlRows({
                 )
               }
               action={
-                (value.attempted || value.destination.kind === "session") &&
                 !admitted &&
                 !notice?.hasDispatcherReceipt &&
                 value.dispatch === null &&
@@ -407,11 +396,7 @@ function LocalControlRows({
                       value.attempted ? void deliver(value) : store.cancelUnsent(value.command.commandId)
                     }
                   >
-                    {value.attempted
-                      ? value.destination.kind === "reconcile-only"
-                        ? "Check status"
-                        : "Retry"
-                      : "Cancel"}
+                    {value.attempted ? "Retry" : "Cancel"}
                   </Button>
                 )
               }
