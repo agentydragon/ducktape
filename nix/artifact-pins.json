@@ -45,8 +45,8 @@
       "sha256": "hBvaVw/rAp+kRRPSKcrEI7Y3Og1TCb3QLOWrLyOs63Y="
     },
     "gterm-theme": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/gterm-theme-39053c011e3c/gterm_theme-0.1.0-py3-none-any.whl",
-      "sha256": "OQU8AR48/VWczuPGzcARitgnP3Bh55078e4QayUAlNo="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/gterm-theme-b3a38024f057/gterm_theme-0.1.0-py3-none-any.whl",
+      "sha256": "s6OAJPBXyHX8sFJFWXrowgv/C8e5vi16NHEaABsERrA="
     },
     "claude-hook": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/claude-hook-697f62f77d48/claude_hook",
@@ -265,8 +265,8 @@
       "sha256": "TBhdccLZg9MSCfl2UURJVSHrtBUcgmejqOyv5nfYgbQ="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-7b4ec9521731/agentplane-cli",
-      "sha256": "e07JUhcxs5cg/VyNIRHS58VCTZwLE0tDQemQNq5i8VM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-f555bcc20f5f/agentplane-cli",
+      "sha256": "9VW8wg9fsOfJo/sVKC1Hd32xR3T7REPw+IoPT7K808o="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/ducktape-network-monitor-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
