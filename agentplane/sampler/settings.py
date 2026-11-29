@@ -348,11 +348,17 @@ class Settings(BaseModel):
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
         description="Maximum provider retry delay, including Retry-After; defaults to 30 seconds.",
     )
+    provider_capacity_retry_window_seconds: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
+        description="Extend retries after the first Responses capacity failure for this many seconds (default 600, zero disables).",
+    )
     provider_attempt_budget: int | None = Field(
         default=None,
         ge=1,
         le=16,
-        description="Maximum attempts per new provider step, including the first; defaults to 3.",
+        description="Ordinary attempts per provider step, including the first. Defaults to 3.",
     )
     turn_timeout_seconds: int | None = Field(
         default=None,

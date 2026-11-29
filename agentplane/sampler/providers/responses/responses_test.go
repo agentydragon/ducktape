@@ -149,7 +149,7 @@ func TestResponsesServerOverloadedIsTransient(t *testing.T) {
 		stream := "data: " + terminal + "\n\n"
 		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
 		var transient *protocol.ProviderTransientError
-		if !errors.As(err, &transient) {
+		if !errors.As(err, &transient) || !transient.Capacity {
 			t.Fatalf("error = %v, want transient provider failure", err)
 		}
 	}
