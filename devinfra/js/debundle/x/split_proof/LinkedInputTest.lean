@@ -311,6 +311,23 @@ private def indexedInlinePlan (input : Json) : Except String Json := do
         toJson output.fileUnitPlacements, toJson ownerChecks,
         toJson (decoded.source.exports.map Prod.fst)]
 
+/-- A handwritten glue alias distinguishes the supplied plan from the default
+planner. The public entry still reads the original source binding. -/
+private def suppliedInlinePlan (input : Json) : Except String Json := do
+  let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
+  let ast ← input.getObjVal? "source"
+  let text ← input.getObjValAs? String "sourceText"
+  let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
+  let bundle := CoreJS.CheckedSplit.summarize decoded.program
+  let localName ← input.getObjValAs? String "exportLocal"
+  let candidate : EsmSplit.Plan :=
+    { entry := "entry.mjs",
+      mods := [⟨"entry.mjs", [2], [("worker.mjs", ["seed"])], []⟩,
+               ⟨"worker.mjs", [0, 1], [], [("bridge", localName)]⟩] }
+  let constructed ← CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request candidate
+  let some entry := constructed.program.find "entry.mjs" | throw "missing entry"
+  return toJson (entry.imports.flatMap (·.names))
+
 /-- Replay the internal slice on parsed candidate files without publishing them. -/
 private def indexedArraySlice (input : Json) : Except String Json := do
   let source ← input.getObjVal? "source"
@@ -587,6 +604,8 @@ private def fixtures (input : Json) : Except String Json := do
                 pure (defaultLayout (← fixture.getObjVal? "input"))
               | "indexedInlinePlan" =>
                 pure (indexedInlinePlan (← fixture.getObjVal? "input"))
+              | "suppliedInlinePlan" =>
+                pure (suppliedInlinePlan (← fixture.getObjVal? "input"))
               | "indexedArraySlice" =>
                 pure (indexedArraySlice (← fixture.getObjVal? "input"))
               | "constructorContexts" =>

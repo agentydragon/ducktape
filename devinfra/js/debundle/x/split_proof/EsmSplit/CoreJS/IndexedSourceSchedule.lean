@@ -7,7 +7,7 @@ import EsmSplit.Split
 /-! A checked schedule for source units whose original ordinals include
 non-executable local-export rows. The decoder owns source recognition; this
 layer checks that its classified rows form the exact original schedule and
-that the actual authored planner preserves that schedule. -/
+that the candidate plan preserves that schedule. -/
 
 namespace CoreJS.IndexedSourceSchedule
 
@@ -202,26 +202,24 @@ theorem noOmittedSourceRows {decoded bundle} (sequence : Sequence decoded bundle
   | nil => rfl
   | cons head tail => simp [omitted] at omittedLength
 
-/-- Evidence that the actual `mkPlan` preserves the full source-unit order;
+/-- Evidence that the supplied plan preserves the full source-unit order;
 the sparse executable projection is checked separately for the real indexed
 CoreJS constructor. -/
 structure Evidence (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle)
-    (request : Spec) where
+    (request : Spec) (candidate : Plan := EsmSplit.mkPlan bundle request) where
   sequence : Sequence decoded bundle
   plan : Plan
-  planEq : plan = EsmSplit.mkPlan bundle request
+  planEq : plan = candidate
   valid : EsmSplit.Valid bundle request plan
   fullOrder : plan.execOrder = sequence.units.map SourceUnit.ordinal
   executableOrder : SparseProjectedOrder.OrderKept sequence.source.body plan
   safePaths : ∀ module ∈ plan.mods, EsmSplit.safeModulePath module.name = true
 
-/-- Check only the original decoded source, actual bundle, and authored
-request. No replacement request, split-time Lean, or candidate execution is
-introduced. -/
-def check (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (request : Spec) :
-    Except String (Evidence decoded bundle request) := do
+/-- Validate the supplied plan against the authored request and the decoded source
+ordinals. No candidate execution is needed. -/
+def checkWithPlan (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (request : Spec)
+    (plan : Plan) : Except String (Evidence decoded bundle request plan) := do
   let sequence ← checkSequence decoded bundle
-  let plan := EsmSplit.mkPlan bundle request
   let .isTrue valid :=
     (inferInstance :
       Decidable (EsmSplit.Valid bundle request plan)) | throw "authored source-unit plan is invalid"
@@ -244,9 +242,14 @@ def check (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (reque
             true)) | throw "authored plan contains an unsafe module path"
   return ⟨sequence, plan, rfl, valid, fullOrder, executableOrder, safePaths⟩
 
+def check (decoded : AuthenticatedSource.IndexedSource) (bundle : Bundle) (request : Spec) :
+    Except String (Evidence decoded bundle request) :=
+  checkWithPlan decoded bundle request (EsmSplit.mkPlan bundle request)
+
 /-- The real source-indexed splitter retains every executable statement with
 its original ID; non-executable metadata is omitted from CoreJS bodies. -/
-theorem constructedRows {decoded bundle request} (evidence : Evidence decoded bundle request) :
+theorem constructedRows {decoded bundle request candidate}
+    (evidence : Evidence decoded bundle request candidate) :
     (splitProgramIndexed evidence.sequence.source.body bundle evidence.plan).loaded.flatMap
         (·.body) =
       evidence.sequence.source.body :=
@@ -254,8 +257,8 @@ theorem constructedRows {decoded bundle request} (evidence : Evidence decoded bu
 
 /-- Every file-unit placement emitted by the actual indexed constructor has
 the unique owner claimed by the authored request. -/
-theorem constructedPlacementOwner {decoded bundle request}
-    (evidence : Evidence decoded bundle request) {ordinal : Nat} {owner : String}
+theorem constructedPlacementOwner {decoded bundle request candidate}
+    (evidence : Evidence decoded bundle request candidate) {ordinal : Nat} {owner : String}
     (member :
       (ordinal, owner) ∈
         (splitProgramIndexed evidence.sequence.source.body bundle
@@ -265,7 +268,8 @@ theorem constructedPlacementOwner {decoded bundle request}
 
 /-- A classified metadata ordinal is absent from the emitted executable body
 sequence while later executable IDs remain unchanged. -/
-theorem metadataOmitted {decoded bundle request} (evidence : Evidence decoded bundle request)
+theorem metadataOmitted {decoded bundle request candidate}
+    (evidence : Evidence decoded bundle request candidate)
     {row : LocalExportUnit} (member : row ∈ decoded.localExports) :
     row.ordinal ∉
       ((splitProgramIndexed evidence.sequence.source.body bundle evidence.plan).loaded.flatMap
@@ -299,7 +303,8 @@ private theorem assignment_owner_unique {bundle : Bundle} {request : Spec} {plan
 `assignmentOwnerIsAuthored` theorem ties that assignment to the request's
 claimant. This covers metadata ordinals as well as executable rows without
 treating metadata as code. -/
-theorem uniquePlanOwner {decoded bundle request} (evidence : Evidence decoded bundle request)
+theorem uniquePlanOwner {decoded bundle request candidate}
+    (evidence : Evidence decoded bundle request candidate)
     {unit : SourceUnit} (member : unit ∈ evidence.sequence.units) :
     ∃ owner : String,
       (unit.ordinal, owner) ∈ CoreJS.PlanPlacement.assignments evidence.plan ∧
@@ -317,8 +322,8 @@ theorem uniquePlanOwner {decoded bundle request} (evidence : Evidence decoded bu
         (ordinal := unit.ordinal) (owner := owner) (other := other) evidence.valid.2.2.1 ownerMember
         otherMember).symm
 
-theorem assignmentOwnerIsAuthored {decoded bundle request}
-    (evidence : Evidence decoded bundle request) {ordinal : Nat} {owner : String}
+theorem assignmentOwnerIsAuthored {decoded bundle request candidate}
+    (evidence : Evidence decoded bundle request candidate) {ordinal : Nat} {owner : String}
     (owned : (ordinal, owner) ∈ CoreJS.PlanPlacement.assignments evidence.plan) :
     request.claimants bundle ordinal = [owner] :=
   CoreJS.PlanPlacement.authored_owner evidence.valid.2.2.1 owned

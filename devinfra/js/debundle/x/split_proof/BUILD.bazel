@@ -1246,6 +1246,7 @@ lean_proof_test(
         "CoreJS.IndexedSourceSchedule.sourceInductionFacts",
         "CoreJS.IndexedSourceSchedule.noOmittedSourceRows",
         "CoreJS.IndexedSourceSchedule.check",
+        "CoreJS.IndexedSourceSchedule.checkWithPlan",
         "CoreJS.IndexedSourceSchedule.constructedRows",
         "CoreJS.IndexedSourceSchedule.constructedPlacementOwner",
         "CoreJS.IndexedSourceSchedule.metadataOmitted",
@@ -4360,6 +4361,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.IndexedInlinePlan.checkSource",
         "CoreJS.IndexedInlinePlan.check",
+        "CoreJS.IndexedInlinePlan.checkWithPlan",
         "CoreJS.IndexedInlinePlan.allOutcomes",
         "CoreJS.IndexedInlinePlan.sameExports",
         "CoreJS.IndexedInlinePlan.placementOwner",
@@ -4401,6 +4403,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.IndexedInlineConstructor"],
     required_theorems = [
         "CoreJS.IndexedInlineConstructor.construct",
+        "CoreJS.IndexedInlineConstructor.constructWithPlan",
         "CoreJS.IndexedInlineConstructor.dense_program",
     ],
     deps = [":corejs_indexed_inline_constructor"],

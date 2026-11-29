@@ -88,6 +88,17 @@ cases.push({
   expected: /each executable row must be selected exactly once/,
 });
 
+// The same input and authored owners admit a renamed glue export, but exporting
+// a different cell with the same current value cannot satisfy the entry's import.
+const recipeSource = "const seed = 7; const twin = 7; export const result = seed;";
+const recipeSpec = { ...inlineLexicalSpec, modules: { "entry.mjs": ["#2"], "worker.mjs": ["#0", "#1"] } };
+const recipeInput = { spec: recipeSpec, source: parse(recipeSource), sourceText: recipeSource, exportLocal: "seed" };
+cases.push(
+  { kind: "suppliedInlinePlan", input: recipeInput, expected: [["bridge", "seed"]] },
+  { kind: "suppliedInlinePlan", input: { ...recipeInput, exportLocal: "twin" }, expected: /plan is invalid/ },
+  { kind: "suppliedInlinePlan", input: { ...recipeInput, spec: inlineLexicalSpec }, expected: /plan is invalid/ }
+);
+
 // Sample the source-size-independent proof on real parsed const and let chains.
 // The last binding keeps its exact address, and both graphs agree at zero fuel
 // and on their complete final state (checked by the Lean runner).

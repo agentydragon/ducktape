@@ -5,7 +5,7 @@ import EsmSplit.CoreJS.PrimitiveRhs
 import EsmSplit.CoreJS.VarInitializer
 
 /-! A proof-carrying indexed constructor for the actual decoded inline source
-and authored plan. Its output is the same indexed program used by local export
+and a plan checked against the authored request. Its output is the same indexed program used by local export
 rows; no emitted program or execution pair is supplied as evidence. -/
 
 namespace CoreJS.IndexedInlineConstructor
@@ -52,8 +52,8 @@ instance (body : List (Nat × Stmt)) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) :
   infer_instance
 
 structure Construction (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
-    (S : EsmSplit.Spec) where
-  checked : IndexedInlinePlan.Checked decoded B S
+    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan := EsmSplit.mkPlan B S) where
+  checked : IndexedInlinePlan.Checked decoded B S candidate
   publicEntry : S.privateEntryBody = false
   sequential : S.sequential = true
   selectorsOnce : SelectorsOnce decoded.source.body B S
@@ -68,10 +68,11 @@ structure Construction (decoded : AuthenticatedSource.IndexedSource) (B : EsmSpl
   sameExports : SameExports decoded.program program
   allOutcomes : ∀ w fuel, runProgram w fuel decoded.program = runProgram w fuel program
 
-/-- Check only decoded-source and authored-plan facts, then return the actual
-indexed construction with its placement, live exports and all-outcome proofs. -/
-def construct (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
-    (S : EsmSplit.Spec) : Except String (Construction decoded B S) := do
+/-- Construct from a supplied plan. The authored request still fixes owners and
+the full evaluation order; the plan supplies the imports and glue exports. -/
+def constructWithPlan (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
+    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan) :
+    Except String (Construction decoded B S candidate) := do
   let .isTrue publicEntry :=
     (inferInstance :
       Decidable (S.privateEntryBody = false)) | throw "checked split requires no private entry body"
@@ -83,7 +84,7 @@ def construct (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle
       Decidable
         (SelectorsOnce decoded.source.body B
           S)) | throw "each executable row must be selected exactly once"
-  let checked ← IndexedInlinePlan.check decoded B S
+  let checked ← IndexedInlinePlan.checkWithPlan decoded B S candidate
   let P := checked.schedule.plan
   let .isTrue schedule :=
     (inferInstance :
@@ -109,6 +110,10 @@ def construct (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle
   return ⟨checked, publicEntry, sequential, selectorsOnce, schedule, labels, rfl,
       splitProgramIndexed decoded.source.body B P, rfl, placed, ownerProof,
       IndexedInlinePlan.sameExports checked, IndexedInlinePlan.allOutcomes checked⟩
+
+def construct (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
+    (S : EsmSplit.Spec) : Except String (Construction decoded B S) :=
+  constructWithPlan decoded B S (EsmSplit.mkPlan B S)
 
 /-- For an original dense body, the indexed constructor yields exactly the
 existing dense CoreJS program when supplied the same source-derived bundle. -/
