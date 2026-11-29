@@ -72,7 +72,6 @@ createRoot(root).render(
         error={null}
         connecting={false}
         stopped={false}
-        onRefresh={() => undefined}
       />
     )}
   </MantineProvider>

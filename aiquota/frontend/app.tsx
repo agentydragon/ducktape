@@ -62,16 +62,5 @@ export function App(): JSX.Element {
     return () => globalThis.clearInterval(tick);
   }, []);
 
-  return (
-    <Dashboard
-      quotas={quotas}
-      now={now}
-      error={error}
-      connecting={connecting}
-      stopped={stopped}
-      onRefresh={() => {
-        setSubscription((value) => value + 1);
-      }}
-    />
-  );
+  return <Dashboard quotas={quotas} now={now} error={error} connecting={connecting} stopped={stopped} />;
 }

@@ -46,8 +46,7 @@ describe("quota subscription", () => {
     const stream = Stream.instances[0]!;
     expect(stream.url).toBe("/v1/events");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Connecting to live updates…");
-    expect(container.querySelector<HTMLButtonElement>("button")?.textContent).toContain("Reconnect");
-    expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
+    expect(container.querySelector("button")).toBeNull();
 
     act(() => stream.view("2026-01-15T12:00:00Z"));
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
@@ -68,13 +67,10 @@ describe("quota subscription", () => {
     act(() => stream.onerror?.());
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates unavailable");
     expect(container.querySelector(".aiquota-notice")?.textContent).toContain("browser is retrying");
-    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("use Reconnect");
+    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("retrying");
     expect(container.querySelector(".aiquota-board")?.textContent).toBe(initialBoard);
-    expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
-
-    act(() => container.querySelector<HTMLButtonElement>("button")?.click());
-    expect(stream.close).toHaveBeenCalledOnce();
-    expect(Stream.instances).toHaveLength(2);
+    act(() => stream.view("2026-01-15T12:01:00Z"));
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
   });
 
   it("automatically replaces a closed stream", () => {
@@ -85,7 +81,6 @@ describe("quota subscription", () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates unavailable");
     expect(container.querySelector(".aiquota-notice")?.textContent).toContain("retrying the live stream");
     expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("automatically");
-    expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
     act(() => {
       vi.advanceTimersByTime(5_000);
     });
