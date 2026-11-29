@@ -2,7 +2,6 @@ package storage
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -26,7 +25,7 @@ import (
 
 func repackTestPackers(t *testing.T) map[historypb.EventKind]*eventblock.Packer {
 	t.Helper()
-	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 4 << 10, TargetEntries: 4, Level: 1})
+	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 4 << 10, TargetEntries: 32, Level: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,25 +156,7 @@ func nonCanonicalCursorWire(entry *eventlogpb.EventEntry) ([]byte, error) {
 	return append(prefix, wire[tagSize+valueSize:]...), nil
 }
 
-func legacyRawBlock(t *testing.T, frames []rawFrame) []byte {
-	t.Helper()
-	var wire []byte
-	for _, frame := range frames {
-		wire = protowire.AppendTag(wire, 1, protowire.BytesType)
-		wire = protowire.AppendBytes(wire, frame.payload)
-	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	if _, err := writer.Write(wire); err != nil {
-		t.Fatal(err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return compressed.Bytes()
-}
-
-func seedBlockFromRows(t *testing.T, db *sql.DB, sessionID uuid.UUID, cursors []int64, versioned bool) {
+func seedBlockFromRows(t *testing.T, db *sql.DB, sessionID uuid.UUID, cursors []int64, _ bool) {
 	t.Helper()
 	rows, err := db.QueryContext(t.Context(), `SELECT cursor,kind,payload FROM session_event
 		WHERE session_id=$1 AND cursor=ANY($2::bigint[]) ORDER BY cursor`, sessionID, pq.Array(cursors))
@@ -208,28 +189,18 @@ func seedBlockFromRows(t *testing.T, db *sql.DB, sessionID uuid.UUID, cursors []
 	if len(frames) != len(cursors) || len(frames) == 0 {
 		t.Fatalf("loaded %d fixture frames for %d cursors", len(frames), len(cursors))
 	}
-	kind := frames[0].kind
-	wireFrames := make([][]byte, len(frames))
+	wire := make([][]byte, len(frames))
 	values, sizes := make([]int64, len(frames)), make([]int64, len(frames))
-	for index, frame := range frames {
-		if frame.kind != kind {
-			t.Fatalf("fixture mixes kinds %s and %s", kind, frame.kind)
-		}
-		wireFrames[index] = frame.payload
-		values[index], sizes[index] = int64(frame.cursor), int64(frame.size)
+	for i, frame := range frames {
+		wire[i], values[i], sizes[i] = frame.payload, int64(frame.cursor), int64(frame.size)
 	}
-	var payload []byte
-	if versioned {
-		packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: eventblock.MaxBytes, TargetEntries: eventblock.MaxEntries, Level: 1})
-		if err != nil {
-			t.Fatal(err)
-		}
-		payload, err = packer.Encode(wireFrames)
-		if err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		payload = legacyRawBlock(t, frames)
+	packer, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: eventblock.MaxBytes, TargetEntries: eventblock.MaxEntries, Level: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := packer.Encode(wire)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if err := dbpostgres.Transaction(t.Context(), db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(t.Context(), `DELETE FROM session_event WHERE session_id=$1 AND cursor=ANY($2::bigint[])`, sessionID, pq.Array(values)); err != nil {
@@ -237,104 +208,11 @@ func seedBlockFromRows(t *testing.T, db *sql.DB, sessionID uuid.UUID, cursors []
 		}
 		_, err := tx.ExecContext(t.Context(), `INSERT INTO session_event_block
 			(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-			sessionID, values[0], values[len(values)-1], kind, pq.Array(values), pq.Array(sizes), payload)
+			sessionID, values[0], values[len(values)-1], frames[0].kind, pq.Array(values), pq.Array(sizes), payload)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestOnlineRepackDryRunMixedFormatsAndRerunPreserveWireFrames(t *testing.T) {
-	writer := testStore(t)
-	id := opened(t, writer)
-	original := repackTestEntries(180)
-	appendEntries(t, writer, id, original...)
-	for _, index := range []int{4, 6} {
-		nonCanonical, err := nonCanonicalCursorWire(original[index])
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := writer.db.ExecContext(t.Context(), `UPDATE session_event SET payload=$3 WHERE session_id=$1 AND cursor=$2`, id, original[index].GetCursor(), nonCanonical); err != nil {
-			t.Fatal(err)
-		}
-	}
-	seedBlockFromRows(t, writer.db, id, []int64{1, 5, 9, 13, 17}, false)
-	seedBlockFromRows(t, writer.db, id, []int64{81, 85, 89, 93, 97}, true)
-	before := logicalFrames(t, writer.db, id)
-	if len(before) != len(original) {
-		t.Fatalf("fixture contains %d frames, want %d", len(before), len(original))
-	}
-	compactor := NewStore(writer.db, Options{EventPackers: repackTestPackers(t)})
-	if tables := testpostgres.Count(t, writer.db, `SELECT count(*) FROM information_schema.tables
-		WHERE table_schema=current_schema() AND table_name IN ('history_event_repack_run','history_event_repack_checkpoint')`); tables != 0 {
-		t.Fatalf("repacker added database progress tables: %d", tables)
-	}
-	inventoryBefore, err := compactor.InventoryEventBlocks(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	ordinaryBefore, blocksBefore := packedRows(t, compactor, id)
-	dryRun, err := compactor.RepackSession(t.Context(), id, false, nil)
-	if err != nil || dryRun.Entries != int64(len(original)) || dryRun.SourceBlocks != 2 ||
-		dryRun.LegacyBlocks != 1 || dryRun.VersionedSourceBlocks != 1 || dryRun.Blocks == 0 || dryRun.PackedBytes >= dryRun.UncompressedBytes {
-		t.Fatalf("mixed-format dry run: %+v, %v", dryRun, err)
-	}
-	ordinaryAfterDryRun, blocksAfterDryRun := packedRows(t, compactor, id)
-	if ordinaryAfterDryRun != ordinaryBefore || blocksAfterDryRun != blocksBefore {
-		t.Fatalf("dry run wrote journal rows: ordinary %d->%d blocks %d->%d",
-			ordinaryBefore, ordinaryAfterDryRun, blocksBefore, blocksAfterDryRun)
-	}
-	apply, err := compactor.RepackSession(t.Context(), id, true, nil)
-	if err != nil || apply != dryRun {
-		t.Fatalf("apply %+v differs from dry run %+v: %v", apply, dryRun, err)
-	}
-	assertLogicalFrames(t, logicalFrames(t, writer.db, id), before)
-	assertBlocksDoNotOverlap(t, compactor, id)
-	page := readPage(t, compactor, id, 0, len(original)+1)
-	assertEntries(t, page.Entries, original...)
-	inventoryAfter, err := compactor.InventoryEventBlocks(t.Context())
-	if err != nil || inventoryAfter.LegacyBlocks != inventoryBefore.LegacyBlocks-1 || inventoryAfter.InvalidBlocks != inventoryBefore.InvalidBlocks {
-		t.Fatalf("inventory after repack: before %+v, after %+v, err %v", inventoryBefore, inventoryAfter, err)
-	}
-	// A logically identical replay is insufficient: fail on any physical journal write.
-	if _, err := writer.db.ExecContext(t.Context(), `
- CREATE FUNCTION reject_history_rewrite() RETURNS trigger LANGUAGE plpgsql AS $$
- BEGIN RAISE EXCEPTION 'second repack wrote to %',TG_TABLE_NAME; END $$;
- CREATE TRIGGER reject_raw_rewrite BEFORE INSERT OR UPDATE OR DELETE ON session_event FOR EACH ROW EXECUTE FUNCTION reject_history_rewrite();
- CREATE TRIGGER reject_block_rewrite BEFORE INSERT OR UPDATE OR DELETE ON session_event_block FOR EACH ROW EXECUTE FUNCTION reject_history_rewrite()`); err != nil {
-		t.Fatal(err)
-	}
-	again, err := compactor.RepackSession(t.Context(), id, true, nil)
-	if err != nil || again.Entries != int64(len(original)) {
-		t.Fatalf("safe rescan did not revisit the committed prefix: %+v, %v", again, err)
-	}
-	assertLogicalFrames(t, logicalFrames(t, writer.db, id), before)
-
-	if _, err := writer.db.ExecContext(t.Context(), `DROP TRIGGER reject_raw_rewrite ON session_event; DROP TRIGGER reject_block_rewrite ON session_event_block; DROP FUNCTION reject_history_rewrite()`); err != nil {
-		t.Fatal(err)
-	}
-	suffix := repackTestEntries(4)
-	for index, entry := range suffix {
-		entry.Cursor = uint64(len(original) + index + 1)
-		entry.Origin.Sequence = entry.Cursor
-	}
-	appendEntries(t, writer, id, suffix...)
-	resumed, err := compactor.RepackSession(t.Context(), id, true, nil)
-	if err != nil || resumed.Entries != int64(len(original)+len(suffix)) {
-		t.Fatalf("fresh rescan did not process the retained prefix and appended suffix: %+v, %v", resumed, err)
-	}
-	wantAfterSuffix := make(map[uint64][]byte, len(before)+len(suffix))
-	for cursor, wire := range before {
-		wantAfterSuffix[cursor] = bytes.Clone(wire)
-	}
-	for _, entry := range suffix {
-		wire, err := proto.Marshal(entry)
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantAfterSuffix[entry.Cursor] = wire
-	}
-	assertLogicalFrames(t, logicalFrames(t, writer.db, id), wantAfterSuffix)
 }
 
 func TestOnlineRepackRevalidatesDeletionAndSettlementBeforeCommit(t *testing.T) {
@@ -363,7 +241,7 @@ func TestOnlineRepackRevalidatesDeletionAndSettlementBeforeCommit(t *testing.T) 
 			})
 		})
 	})
-	if err != nil || !mutated || result.LegacyBlocks != 1 {
+	if err != nil || !mutated {
 		t.Fatalf("settlement during repack: %+v, mutated=%t, err=%v", result, mutated, err)
 	}
 	want := make(map[uint64][]byte, len(before)-6)
@@ -700,8 +578,7 @@ func TestEventBlockInventoryCountsInvalidSeparately(t *testing.T) {
 		t.Fatal(err)
 	}
 	after, err := store.InventoryEventBlocks(t.Context())
-	if err != nil || after.InvalidBlocks != before.InvalidBlocks+1 || after.Blocks != before.Blocks+1 ||
-		after.LegacyBlocks != before.LegacyBlocks || after.VersionedBlocks != before.VersionedBlocks {
+	if err != nil || after.InvalidBlocks != before.InvalidBlocks+1 || after.Blocks != before.Blocks+1 {
 		t.Fatalf("invalid block inventory: before %+v, after %+v, err %v", before, after, err)
 	}
 }
@@ -734,35 +611,4 @@ func TestRepackGroupsOutputBlocksInBoundedTransactions(t *testing.T) {
 			t.Fatalf("largest transaction installed %d blocks, want %d", got, limit)
 		}
 	}
-}
-
-func TestRepackKeepsMatchingBlockBesideLegacyBlock(t *testing.T) {
-	writer := testStore(t)
-	id := opened(t, writer)
-	var entries []*eventlogpb.EventEntry
-	for i := 1; i <= 12; i++ {
-		entries = append(entries, nativeEntry(uint64(i), strings.Repeat("compressible frame ", 20)))
-	}
-	appendEntries(t, writer, id, entries...)
-	seedBlockFromRows(t, writer.db, id, int64s(1, 4), false)
-	seedBlockFromRows(t, writer.db, id, int64s(5, 8), true)
-	seedBlockFromRows(t, writer.db, id, int64s(9, 12), false)
-	var xmin string
-	getVersion := func() string {
-		t.Helper()
-		if err := writer.db.QueryRowContext(t.Context(), `SELECT xmin::text FROM session_event_block WHERE session_id=$1 AND first_cursor=5`, id).Scan(&xmin); err != nil {
-			t.Fatal(err)
-		}
-		return xmin
-	}
-	before := getVersion()
-	compactor := NewStore(writer.db, Options{EventPackers: repackTestPackers(t)})
-	result, err := compactor.RepackSession(t.Context(), id, true, nil)
-	if err != nil || result.LegacyBlocks != 2 || result.Entries != 12 {
-		t.Fatalf("mixed repack: %+v, %v", result, err)
-	}
-	if getVersion() != before {
-		t.Fatal("rewrote unchanged block between two legacy blocks")
-	}
-	assertEntries(t, readPage(t, compactor, id, 0, 20).Entries, entries...)
 }

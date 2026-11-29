@@ -39,8 +39,8 @@ const (
 
 // CompactionResult reports logical work and stored payload bytes, excluding table and index pages.
 type CompactionResult struct {
-	Entries, Blocks, SourceBlocks, LegacyBlocks, VersionedSourceBlocks int64
-	UncompressedBytes, PackedBytes, Skipped                            int64
+	Entries, Blocks, SourceBlocks           int64
+	UncompressedBytes, PackedBytes, Skipped int64
 }
 
 // RepackBeforeBatch is called after a bounded candidate is prepared and before its short
@@ -232,8 +232,6 @@ func addCompactionResult(total *CompactionResult, result CompactionResult) {
 	total.Entries += result.Entries
 	total.Blocks += result.Blocks
 	total.SourceBlocks += result.SourceBlocks
-	total.LegacyBlocks += result.LegacyBlocks
-	total.VersionedSourceBlocks += result.VersionedSourceBlocks
 	total.UncompressedBytes += result.UncompressedBytes
 	total.PackedBytes += result.PackedBytes
 	total.Skipped += result.Skipped
@@ -296,7 +294,7 @@ func (s *Store) runRepackSession(ctx context.Context, checkpoint *repackSessionC
 		}
 		if n == 0 && found {
 			keep := false
-			if available == 0 && block.first > checkpoint.PackAfter && block.last <= checkpoint.Through && eventblock.IsBlock(block.payload) {
+			if available == 0 && block.first > checkpoint.PackAfter && block.last <= checkpoint.Through {
 				keep, err = s.matchesRepackCut(ctx, *checkpoint, block, packer)
 				if err != nil {
 					return result, err
@@ -315,11 +313,6 @@ func (s *Store) runRepackSession(ctx context.Context, checkpoint *repackSessionC
 				return result, err
 			}
 			result.SourceBlocks++
-			if eventblock.IsBlock(block.payload) {
-				result.VersionedSourceBlocks++
-			} else {
-				result.LegacyBlocks++
-			}
 			if keep {
 				checkpoint.PackAfter = block.last
 				result.Entries += int64(len(block.frames))

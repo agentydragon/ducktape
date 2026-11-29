@@ -60,22 +60,6 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 	if !c.Ingress.SettleDeltas {
 		t.Error("default ingress does not settle deltas")
 	}
-	if c.Ingress.CompactDeltas {
-		t.Error("compaction must be explicitly enabled")
-	}
-	if c.Ingress.CompactExecutionEvidence {
-		t.Error("execution evidence compaction must be explicitly enabled after rollout")
-	}
-}
-
-func TestExecutionEvidenceCompactionIsExplicitInSettings(t *testing.T) {
-	c, err := loadTestConfig(t, strings.Replace(requiredFile, "ingress:\n", "ingress:\n  compact_execution_evidence: true\n", 1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !c.Ingress.CompactExecutionEvidence {
-		t.Fatal("execution evidence compaction setting was ignored")
-	}
 }
 
 func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) {
@@ -170,10 +154,6 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	}
 	if c.Ingress.SettleDeltas {
 		t.Error("settle_deltas: false was not applied")
-	}
-	c, err = loadTestConfig(t, strings.Replace(requiredFile, "  writer_namespaces", "  compact_deltas: true\n  writer_namespaces", 1))
-	if err != nil || !c.Ingress.CompactDeltas {
-		t.Fatalf("compact_deltas: true was not applied: %v", err)
 	}
 }
 

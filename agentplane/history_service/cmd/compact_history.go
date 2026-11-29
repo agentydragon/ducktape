@@ -148,7 +148,6 @@ func runCompactHistory(ctx context.Context, args []string) error {
 		"all_sessions", options.all, "apply", options.apply, "batch_transaction_budget", options.batchBudget, "max_blocks_per_txn", options.maxBlocksPerTxn,
 		"entries", result.Entries,
 		"new_versioned_blocks", result.Blocks, "source_blocks", result.SourceBlocks,
-		"legacy_source_blocks", result.LegacyBlocks, "versioned_source_blocks", result.VersionedSourceBlocks,
 		"uncompressed_bytes", result.UncompressedBytes, "packed_bytes", result.PackedBytes,
 		"left_ordinary", result.Skipped)
 	return err

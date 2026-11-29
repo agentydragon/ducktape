@@ -156,13 +156,11 @@ type Store struct {
 
 // Options controls writes and online History repacking. Every reader supports packed entries regardless of these flags.
 type Options struct {
-	EventPackers             map[historypb.EventKind]*eventblock.Packer
-	RepackBlocksPerTxn       int
-	RepackBatchBudget        time.Duration
-	RepackLockWait           time.Duration
-	SettleDeltas             bool
-	CompactDeltas            bool
-	CompactExecutionEvidence bool
+	EventPackers       map[historypb.EventKind]*eventblock.Packer
+	RepackBlocksPerTxn int
+	RepackBatchBudget  time.Duration
+	RepackLockWait     time.Duration
+	SettleDeltas       bool
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
@@ -469,7 +467,6 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 		if err != nil {
 			return err
 		}
-		legacyKinds := legacyCompactionKinds(s.options)
 		var appended []*eventlogpb.EventEntry
 		for _, entry := range entries {
 			cursor, sourceID := entry.GetCursor(), entry.GetOrigin().GetSourceId()
@@ -493,10 +490,8 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 				return err
 			}
 			kind := observationNumber(entry)
-			compactable := len(payload) <= blockBytes/2 && slices.Contains(legacyKinds, historypb.EventKind(kind))
-			if s.options.EventPackers != nil {
-				compactable = s.options.EventPackers[historypb.EventKind(kind)] != nil && len(payload) <= eventblock.MaxBytes-4
-			}
+			compactable := s.options.EventPackers != nil &&
+				s.options.EventPackers[historypb.EventKind(kind)] != nil && len(payload) <= eventblock.MaxBytes-4
 			if _, err := tx.ExecContext(ctx, "INSERT INTO session_event (session_id, cursor, payload, kind, compactable) VALUES ($1, $2, $3, $4, $5)",
 				sessionID, cursor, payload, kind, compactable); err != nil {
 				return err
@@ -528,8 +523,6 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 						}
 					}
 				}
-			} else if err := compactEvents(ctx, tx, sessionID, legacyKinds); err != nil {
-				return err
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1",
 				sessionID, *row.sourceID, row.lastCursor); err != nil {

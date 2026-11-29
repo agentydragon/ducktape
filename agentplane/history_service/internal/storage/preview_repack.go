@@ -51,8 +51,6 @@ func (s *Store) previewHistorySession(ctx context.Context, sessionID uuid.UUID,
 		stream := &repackPreviewStream{tx: tx, sessionID: sessionID, kind: kind, through: through}
 		result, err := s.previewRepackKind(ctx, stream, s.options.EventPackers[kind], before)
 		result.SourceBlocks += stream.result.SourceBlocks
-		result.LegacyBlocks += stream.result.LegacyBlocks
-		result.VersionedSourceBlocks += stream.result.VersionedSourceBlocks
 		addCompactionResult(&total, result)
 		if err != nil {
 			return total, err
@@ -157,11 +155,6 @@ func (stream *repackPreviewStream) next(ctx context.Context) (repackRawFrame, bo
 				stream.blockIndex = 0
 				stream.blockAfter = block.first
 				stream.result.SourceBlocks++
-				if eventblock.IsBlock(block.payload) {
-					stream.result.VersionedSourceBlocks++
-				} else {
-					stream.result.LegacyBlocks++
-				}
 			}
 		}
 		rawOK := stream.rawIndex < len(stream.rawPage)

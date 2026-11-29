@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -85,7 +84,7 @@ func insertRawFrame(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, frame 
 
 // InventoryEventBlocks validates each block and returns aggregate counts without
 // exposing session identifiers or payloads. One repeatable-read snapshot lets a
-// zero-legacy result be used as a reproducible cutover check while writers continue.
+// reproducible inventory snapshot while writers continue.
 func (s *Store) InventoryEventBlocks(ctx context.Context) (BlockInventory, error) {
 	var inventory BlockInventory
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -110,10 +109,6 @@ func (s *Store) InventoryEventBlocks(ctx context.Context) (BlockInventory, error
 		valid := decodeErr == nil && validStoredBlockIndex(block, frames)
 		if !valid {
 			inventory.InvalidBlocks++
-		} else if eventblock.IsBlock(block.payload) {
-			inventory.VersionedBlocks++
-		} else {
-			inventory.LegacyBlocks++
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -138,8 +133,6 @@ type BlockInventory struct {
 	OrdinaryRows        int64 `json:"ordinary_rows"`
 	OrdinaryStoredBytes int64 `json:"ordinary_stored_bytes"`
 	Blocks              int64 `json:"blocks"`
-	VersionedBlocks     int64 `json:"versioned_blocks"`
-	LegacyBlocks        int64 `json:"legacy_blocks"`
 	InvalidBlocks       int64 `json:"invalid_blocks"`
 	StoredBytes         int64 `json:"block_stored_bytes"`
 }

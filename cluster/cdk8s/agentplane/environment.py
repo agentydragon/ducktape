@@ -214,7 +214,6 @@ class Environment:
     # Whether the History Service's writers remove an item's streamed delta entries once its
     # completion provably holds them (agentplane/history_service/README.md#delta-settlement).
     settle_deltas: bool
-    compact_deltas: bool
     llm_ingress: LlmIngressProps
     egress: EgressProps
     app: AppProps | None
@@ -224,9 +223,6 @@ class Environment:
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
-    # Whether History packs BoundaryRecord and ExecutionProgress entries. Enable only after all reader
-    # replicas support those block kinds.
-    compact_execution_evidence: bool = False
     history_event_block_writes: bool = False
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: Catalog | None = None
