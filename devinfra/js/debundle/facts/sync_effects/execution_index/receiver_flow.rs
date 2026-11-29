@@ -1,7 +1,9 @@
 //! Receiver-flow analysis: which native roots a receiver value can denote.
 
 use super::ExecutionIndex;
-use super::intrinsic_roots::{NativeReceiverRoot, NativeReceiverRoots, intrinsic_roots};
+use super::intrinsic_roots::{
+    NativeReceiverRoot, NativeReceiverRoots, add_contained_ordinary_root, intrinsic_roots,
+};
 use analysis_vocabulary::inputs::{NativeIntrinsic, ValueInputRef};
 use analysis_vocabulary::value::{Kind, Value};
 use inference::{FactContext, IterativeInference, IterativeRules};
@@ -277,7 +279,6 @@ fn evaluate_object_literal_receiver(
     rules: &ReceiverFlowRules<'_>,
 ) -> ReceiverFlowValue {
     let mut result = ReceiverFlowValue::default();
-    let mut ordinary_refs = BTreeSet::new();
     result.fact.safe = true;
     result.fact.complete = true;
     for (_, field) in fields.iter() {
@@ -299,42 +300,11 @@ fn evaluate_object_literal_receiver(
             .extend(field.fact.capture_dependencies);
         result.fact.complete &= field.fact.complete;
         for root in field.fact.roots {
-            match root {
-                NativeReceiverRoot::OrdinaryDirect {
-                    reference,
-                    available_after,
-                }
-                | NativeReceiverRoot::OrdinaryDescendant {
-                    reference,
-                    available_after,
-                } => {
-                    ordinary_refs.insert((reference, available_after));
-                }
-                NativeReceiverRoot::Intrinsic(_)
-                | NativeReceiverRoot::IntrinsicPrototype(_)
-                | NativeReceiverRoot::IntrinsicDescendant(_)
-                | NativeReceiverRoot::ArrayIteratorPrototype
-                | NativeReceiverRoot::SetIteratorPrototype
-                | NativeReceiverRoot::BundleGlobal => {}
+            if add_contained_ordinary_root(&mut result.fact.roots, root) {
+                result.fact.safe = false;
             }
         }
     }
-    if !ordinary_refs.is_empty() {
-        result.fact.safe = false;
-        result.fact.roots.insert(NativeReceiverRoot::Intrinsic(
-            NativeIntrinsic::UnknownGlobalValue,
-        ));
-    }
-    result.fact.roots.extend(
-        ordinary_refs
-            .into_iter()
-            .map(
-                |(reference, available_after)| NativeReceiverRoot::OrdinaryDescendant {
-                    reference,
-                    available_after,
-                },
-            ),
-    );
     // A returned object containing a callable can expose that callable's
     // later native return through a projection. This bounded model does
     // not inspect arbitrary object protocols, so keep that escape opaque.

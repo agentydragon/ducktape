@@ -565,6 +565,8 @@ fn returned_descendant_alias_wrapper_and_container_keep_array_iterator_barriers(
         "function getChild() { return captured.child; }\nconst receiver = getChild();",
         "function getChild() { return captured.child; }\nconst child = getChild();\nconst receiver = child;",
         "function wrap(param) { const result = get(param); return result; }\nconst receiver = wrap('child');",
+        "const holder = { state: captured };\nconst receiver = holder.state.child;",
+        "const holder = { child: get('child') };\nconst receiver = holder.child;",
         "function wrap() { return { child: get('child') }; }\nconst receiver = wrap().child;",
         "function makeReader() { return function readChild() { return captured.child; }; }\nconst reader = makeReader();\nconst receiver = reader();",
     ] {

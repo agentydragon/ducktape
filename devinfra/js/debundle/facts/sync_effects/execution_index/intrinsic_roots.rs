@@ -36,6 +36,10 @@ pub(super) enum NativeReceiverRoot {
 
 impl NativeReceiverRoot {
     pub(super) fn cloned_ordinary_input(&self) -> Option<(ValueInputRef, SourceUnitOrdinal)> {
+        self.clone().into_ordinary_input()
+    }
+
+    fn into_ordinary_input(self) -> Option<(ValueInputRef, SourceUnitOrdinal)> {
         match self {
             Self::OrdinaryDirect {
                 reference,
@@ -44,7 +48,7 @@ impl NativeReceiverRoot {
             | Self::OrdinaryDescendant {
                 reference,
                 available_after,
-            } => Some((reference.clone(), *available_after)),
+            } => Some((reference, available_after)),
             Self::Intrinsic(_)
             | Self::IntrinsicPrototype(_)
             | Self::IntrinsicDescendant(_)
@@ -69,6 +73,25 @@ impl NativeReceiverRoot {
 }
 
 pub(super) type NativeReceiverRoots = BTreeSet<NativeReceiverRoot>;
+
+/// A fresh container can expose an ordinary input's descendants, but cannot
+/// itself be an intrinsic just because it contains one.
+pub(super) fn add_contained_ordinary_root(
+    output: &mut NativeReceiverRoots,
+    root: NativeReceiverRoot,
+) -> bool {
+    let Some((reference, available_after)) = root.into_ordinary_input() else {
+        return false;
+    };
+    output.insert(NativeReceiverRoot::Intrinsic(
+        NativeIntrinsic::UnknownGlobalValue,
+    ));
+    output.insert(NativeReceiverRoot::OrdinaryDescendant {
+        reference,
+        available_after,
+    });
+    true
+}
 
 /// A return that is statically primitive cannot expose a captured native
 /// descendant. This is a value-shape boundary; it does not assert that
@@ -383,7 +406,7 @@ pub(super) fn intrinsic_roots_read(
             // A fresh container is not native merely because it stores a
             // native value. Preserve this value-input extension only when a
             // field actually carries the selected ordinary input.
-            let mut references = BTreeSet::new();
+            let mut out = NativeReceiverRoots::new();
             for (_, field) in fields.iter() {
                 for root in intrinsic_roots_read(
                     field,
@@ -393,35 +416,8 @@ pub(super) fn intrinsic_roots_read(
                     ordinary_inputs,
                     callable_return_inputs,
                 ) {
-                    match root {
-                        NativeReceiverRoot::OrdinaryDirect {
-                            reference,
-                            available_after,
-                        }
-                        | NativeReceiverRoot::OrdinaryDescendant {
-                            reference,
-                            available_after,
-                        } => {
-                            references.insert((reference, available_after));
-                        }
-                        NativeReceiverRoot::Intrinsic(_)
-                        | NativeReceiverRoot::IntrinsicPrototype(_)
-                        | NativeReceiverRoot::IntrinsicDescendant(_)
-                        | NativeReceiverRoot::ArrayIteratorPrototype
-                        | NativeReceiverRoot::SetIteratorPrototype
-                        | NativeReceiverRoot::BundleGlobal => {}
-                    }
+                    add_contained_ordinary_root(&mut out, root);
                 }
-            }
-            let mut out = NativeReceiverRoots::new();
-            if !references.is_empty() {
-                out.insert(intrinsic(NativeIntrinsic::UnknownGlobalValue));
-                out.extend(references.into_iter().map(|(reference, available_after)| {
-                    NativeReceiverRoot::OrdinaryDescendant {
-                        reference,
-                        available_after,
-                    }
-                }));
             }
             out
         }
