@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const source = process.argv[2];
 const digest = (text) => createHash("sha256").update(text).digest("hex");
@@ -123,15 +122,15 @@ function instances(api) {
   return { position, location: token.loc };
 }
 
-async function checkExtractedArtifacts(request, api, modules, order) {
-  const constructors = await readModule(path.join(request.out, locations));
+async function checkExtractedArtifacts(output, api) {
+  const constructors = await readModule(path.join(output, locations));
   const { position, location } = instances(api);
   assert(position instanceof constructors.Position);
   assert(position.offset(4) instanceof constructors.Position);
   assert(location instanceof constructors.SourceLocation);
 
-  const entryCode = readFileSync(path.join(request.out, entry), "utf8");
-  const locationCode = readFileSync(path.join(request.out, locations), "utf8");
+  const entryCode = readFileSync(path.join(output, entry), "utf8");
+  const locationCode = readFileSync(path.join(output, locations), "utf8");
   const locationAst = parse(locationCode).ast;
   const locationImports = locationAst.body.filter((node) => node.type === "ImportDeclaration");
   assert.deepEqual(locationImports, []);
@@ -160,8 +159,8 @@ async function checkExtractedArtifacts(request, api, modules, order) {
 
   // Rebind only Node's imported constructor. Its fields and the public API
   // still agree, but the object no longer has the original prototype.
-  const wrongCell = request.out + "-wrong-cell";
-  cpSync(request.out, wrongCell, { recursive: true });
+  const wrongCell = output + "-wrong-cell";
+  cpSync(output, wrongCell, { recursive: true });
   const { id } = secondCtor.declarations[0];
   const twin =
     locationCode.slice(secondCtor.start, id.start) + "TwinLocation" + locationCode.slice(id.end, secondCtor.end);
@@ -179,11 +178,10 @@ async function checkExtractedArtifacts(request, api, modules, order) {
   const wrong = instances(wrongApi).location;
   assert(wrong instanceof wrongConstructors.TwinLocation);
   assert(!(wrong instanceof wrongConstructors.SourceLocation));
-  assert.equal(split({ ...request, out: wrongCell, checkOutput: true }).status, "refused");
 
   // The prototype installation is an eager write, not closure metadata.
-  const earlyWrite = request.out + "-early-prototype";
-  cpSync(request.out, earlyWrite, { recursive: true });
+  const earlyWrite = output + "-early-prototype";
+  cpSync(output, earlyWrite, { recursive: true });
   writeFileSync(
     path.join(earlyWrite, locations),
     locationCode.slice(prototype.start, prototype.end) +
@@ -192,14 +190,6 @@ async function checkExtractedArtifacts(request, api, modules, order) {
       locationCode.slice(prototype.end)
   );
   await assert.rejects(readModule(path.join(earlyWrite, entry)), TypeError);
-  assert.equal(split({ ...request, out: earlyWrite, checkOutput: true }).status, "refused");
-
-  const swapped = path.join(tmp, "locations-before-scanner.json");
-  writeFileSync(swapped, JSON.stringify({ entry, modules, order: [order[0], order[2], order[1]], sequential: true }));
-  const wrongOrder = split({ ...request, spec: swapped, allowExistingOut: true });
-  assert.equal(wrongOrder.status, "refused", wrongOrder.log);
-  assert.equal(wrongOrder.reasonCode, "no_constructed_rule");
-  assert.equal(split({ ...request, checkOutput: true }).status, "certified");
 }
 
 const results = [];
@@ -259,57 +249,7 @@ for (const [name, locationRows] of [
 
   const spec = path.join(artifacts, name + "-spec.json");
   writeFileSync(spec, JSON.stringify({ entry, modules, order, sequential: true }, null, 2));
-  const request = { source: input, spec, out: path.join(tmp, name + "-cli"), require: "all-outcomes" };
-  const result = split(request);
-  if (moveLineInfo) assert.equal(result.status, "certified", result.log);
-  if (result.status === "certified") {
-    assert.equal(result.guarantee, "all-outcomes", result.log);
-    request.rule = result.scope;
-    assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
-    const emitted = await readModule(path.join(request.out, entry));
-    assert.deepEqual(Object.keys(emitted), publicNames);
-    assert.deepEqual(observe(emitted), expected);
-    assert.deepEqual(result.files, moveLocations ? [entry, locations, newline, scanner] : [entry, newline, scanner]);
-    if (moveLocations && !moveLineInfo) await checkExtractedArtifacts(request, emitted, modules, order);
-    if (moveLineInfo) {
-      const groupFile = path.join(request.out, locations);
-      const group = readFileSync(groupFile, "utf8");
-      const groupModule = await readModule(groupFile);
-      const { position, location } = instances(emitted);
-      assert.equal(emitted.getLineInfo, groupModule.getLineInfo);
-      assert(location instanceof groupModule.SourceLocation);
-      assert.equal(Object.getPrototypeOf(position.offset(4)), Object.getPrototypeOf(position));
-      const parsedGroup = parse(group);
-      const originalSequence = parsedGroup.ast.body.filter(
-        (row) => row.type !== "ImportDeclaration" && row.type !== "ExportNamedDeclaration"
-      );
-      assert.deepEqual(
-        originalSequence.map(({ start, end }) => group.slice(start, end)),
-        locationRows.map(statement)
-      );
-      const [reader] = parsedGroup.ast.body.filter((row) => row.type === "ImportDeclaration");
-      assert.equal(reader.source.value, "./scanner.mjs");
-      assert.deepEqual(
-        reader.specifiers.map(({ imported, local }) => [imported.name, local.name]),
-        [["nextLineBreak", "nextLineBreak"]]
-      );
-      // Same group, but link its scanner name to a different function.
-      const wrong = request.out + "-wrong-locutil-reader";
-      cpSync(request.out, wrong, { recursive: true });
-      writeFileSync(
-        path.join(wrong, scanner),
-        readFileSync(path.join(wrong, scanner), "utf8") + "\nexport function noBreak() { return -1; }\n"
-      );
-      const replacement = 'import { noBreak as nextLineBreak } from "./scanner.mjs";';
-      writeFileSync(path.join(wrong, locations), group.slice(0, reader.start) + replacement + group.slice(reader.end));
-      const changed = await readModule(path.join(wrong, entry));
-      assert.deepEqual(Object.keys(changed), publicNames);
-      assert.notDeepEqual(positionFields(changed.getLineInfo(programText, start)), expected.position);
-      assert.equal(split({ ...request, out: wrong, checkOutput: true }).status, "refused");
-    }
-  } else {
-    assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-  }
+  if (moveLocations && !moveLineInfo) await checkExtractedArtifacts(control, node);
   const row = {
     name,
     sourceSha256,
@@ -320,35 +260,9 @@ for (const [name, locationRows] of [
     order,
     owners,
     modules,
-    verdict: result.verdict,
-    files: result.files,
     node: expected,
   };
   results.push(row);
   console.log(JSON.stringify(row));
 }
 writeFileSync(path.join(artifacts, "results.json"), JSON.stringify(results, null, 2));
-
-if (process.env.EXPECT_NODE_LOCATION) {
-  for (const row of results) assert.equal(row.verdict.status, process.env.EXPECT_NODE_LOCATION, row.name);
-}
-
-// Spread invokes the iterator protocol, outside this dense array fragment.
-const spreadSource = path.join(tmp, "spread.mjs");
-const spreadSpec = path.join(tmp, "spread-spec.json");
-writeFileSync(
-  spreadSource,
-  "function predicate(n) { return n === 10; }\nfunction copy(items) { return [...items]; }\nexport { predicate, copy };\n"
-);
-writeFileSync(
-  spreadSpec,
-  JSON.stringify({ entry, modules: { [newline]: ["#0"], [entry]: ["#1", "#2"] }, order: [newline], sequential: true })
-);
-const spread = split({
-  source: spreadSource,
-  spec: spreadSpec,
-  out: path.join(tmp, "spread-out"),
-  require: "all-outcomes",
-});
-assert.equal(spread.reasonCode, "no_constructed_rule", spread.log);
-assert.match(spread.reason, /entry unit 1: expected concrete retained code/);

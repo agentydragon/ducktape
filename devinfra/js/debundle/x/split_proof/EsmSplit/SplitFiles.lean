@@ -1,4 +1,3 @@
-import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.ESTreeUnits
 import EsmSplit.ModulePath
 
@@ -84,57 +83,6 @@ def readModules (root work : System.FilePath) (requests : Array String) : IO Jso
   javascript #["--read-modules"] #[root, names, output]
   readJson output
 
-/-- Walk the root's static imports, reusing the programs already parsed for supplied chunks. -/
-def loadProviders (entry : String) (originals : Std.HashMap String Json)
-    (root : Option System.FilePath) (work : System.FilePath) (allowEntryImport : Bool := true) :
-    IO (List (String × Json)) := do
-  let some ast := originals[entry]? | throw (IO.userError s!"missing entry program: {entry}")
-  let mut providers := #[]
-  let mut seen := Std.HashSet.ofList [entry]
-  let mut frontier := #[(entry, ast)]
-  while !frontier.isEmpty do
-    let mut requests := #[]
-    for (name, ast) in frontier do
-      for node in ← IO.ofExcept (ast.getObjValAs? (Array Json) "body") do
-        if (node.getObjValAs? String "type").toOption == some "ImportDeclaration" then
-          let source ← IO.ofExcept (CoreJS.ModuleInput.importSource name node)
-          unless source.endsWith ".mjs" || source.endsWith ".js" do
-            throw (IO.userError s!"expected a JavaScript module dependency, got {source}")
-          if !allowEntryImport && source == entry then
-            throw (IO.userError s!"unsupported request back to the source entry: {entry}")
-          unless seen.contains source do
-            seen := seen.insert source
-            requests := requests.push source
-    if requests.isEmpty then
-      break
-    let missing := requests.filter (!originals.contains ·)
-    let parsed ←
-      if missing.isEmpty then
-        pure (Json.mkObj [])
-      else
-        do
-          let some root :=
-            root | throw (IO.userError "supply the original JavaScript file to resolve its relative imports")
-          readModules root work missing
-    frontier ←
-      requests.mapM fun name => do
-          let ast ←
-            match originals[name]? with
-            | some ast =>
-              pure ast
-            | none =>
-              IO.ofExcept (parsed.getObjVal? name)
-          pure (name, ast)
-    providers := providers ++ frontier
-  return providers.toList
-
-/-- Planned modules may replace their own original entry only. The remaining
-paths must be fresh even if an original asset is outside the static graph. -/
-def checkNewRoutes (root work : System.FilePath) (paths : List String) : IO Unit := do
-  let names := work / "new-routes.json"
-  IO.FS.writeFile names (toJson paths).compress
-  javascript #["--check-new-routes"] #[root, names]
-
 /-- Preserve module headers and compare the same ordered declaration units used by the linker. -/
 private def unitProgram (ast : Json) : Except String Json := do
   let units ← ESTreeUnits.nodes ast
@@ -155,19 +103,12 @@ structure OutputPart where
   input : System.FilePath
   work : System.FilePath
 
-/-- Reparse the complete tree, comparing its syntax and preserving the
-observed scope annotations for the certificate. Copied providers must have
-the exact source text that supplied the original graph. -/
-private def compareDirectory (parts : List OutputPart) (providers : List (String × String))
-    (dir work : System.FilePath) (parseProviders : Bool) : IO Json := do
+/-- Reparse the output tree and check its syntax and scope annotations. -/
+private def compareDirectory (parts : List OutputPart) (dir work : System.FilePath) : IO Json := do
   let manifest := work / "deployment-programs.json"
   let descriptors :=
     parts.map fun part => Json.mkObj [("programs", part.programs), ("source", toJson part.source)]
-  let copied := Json.mkObj (providers.map fun (name, source) => (name, .str source))
-  IO.FS.writeFile manifest
-      (Json.mkObj
-          [("parts", toJson descriptors), ("providers", copied),
-            ("parseProviders", toJson parseProviders)]).compress
+  IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
   javascript #["--check-output"] #[manifest, dir, checked]
   let observed ← readJson checked
@@ -183,19 +124,15 @@ private def compareDirectory (parts : List OutputPart) (providers : List (String
         files.toList.mapM fun (name, ast) => do
             return (name, ← IO.ofExcept (unitProgram ast)))
 
-/-- Finish comparison and proof before publishing by rename. Fixed files
-are checked by path and bytes, and parsed if they participate in the linked
-certificate. The destination guard runs before staging and before promotion. -/
-def certifyOutputWithFixed {α : Type} (parts : List OutputPart) (sources : List (String × String))
-    (out work : System.FilePath) (checkOnly timings : Bool)
-    (check : Json → IO (Except CertificationRefusal α)) (confirmDestination : IO Unit := pure ())
-    (recheckPublished : Bool := false) (parseProviders : Bool := false) :
+/-- Verify every staged module before publishing the directory by rename. -/
+def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
+    (checkOnly timings : Bool) (check : Json → IO (Except CertificationRefusal α)) :
     IO (Except CertificationRefusal α) := do
   let groups ←
     IO.ofExcept <|
         parts.mapM fun part => do
           return (← part.programs.getObj?).toList.map Prod.fst
-  let names := groups.flatten ++ sources.map Prod.fst
+  let names := groups.flatten
   IO.ofExcept (EsmSplit.validateModulePaths names)
   unless names.Nodup do
     throw (IO.userError "output module path collision")
@@ -206,47 +143,41 @@ def certifyOutputWithFixed {α : Type} (parts : List OutputPart) (sources : List
       ancestor := if ancestor.isEmpty then segment else ancestor ++ "/" ++ segment
       if routes.contains ancestor then
         throw (IO.userError s!"output module {name} crosses output file {ancestor}")
-  confirmDestination
   let verify dir := do
     let observed ←
       timePhase timings "output_comparison" fun _ =>
-          compareDirectory parts sources dir work parseProviders
+          compareDirectory parts dir work
     check observed
+  let some outputName := out.fileName | throw (IO.userError "expected an output directory name")
+  let parent := out.parent.getD "."
+  unless checkOnly do
+    IO.FS.createDirAll parent
+  -- Resolve symlinks before Node joins paths. Its lexical normalization of
+  -- '..' can otherwise select a different parent than the filesystem does.
+  let parent ← IO.FS.realPath parent
+  let out := parent / outputName
   if checkOnly then
     return ← verify out
-  let parent := out.parent.getD "."
-  IO.FS.createDirAll parent
   let stage := parent / (".split-proof-" ++ work.fileName.get!)
   IO.FS.createDir stage
+  let promoted ← IO.mkRef false
   try
     timePhase timings "output_staging" fun _ => do
         for part in parts do
           let manifest ← writeProgramManifest part.programs part.work
           javascript #["--print"] #[manifest, stage, part.input]
-        for (name, source) in sources do
-          let dest := stage / name
-          IO.FS.createDirAll (dest.parent.getD stage)
-          IO.FS.writeFile dest source
     let result ← verify stage
     if result.isOk then
-      confirmDestination
-      timePhase timings "output_publication" fun _ => IO.FS.rename stage out
-      if recheckPublished then
-        let _ ← compareDirectory parts sources out work parseProviders
+      timePhase timings "output_publication" fun _ => do
+        IO.FS.rename stage out
+        promoted.set true
     return result
   finally
-    if ← stage.pathExists then
-      IO.FS.removeDirAll stage
-
-def certifyOutput {α : Type} (parts : List OutputPart) (providers : Json)
-    (out work : System.FilePath) (checkOnly timings : Bool)
-    (check : Json → IO (Except CertificationRefusal α)) (parseProviders : Bool := false) :
-    IO (Except CertificationRefusal α) := do
-  let dependencies ← IO.ofExcept (providers.getObj?)
-  let sources ←
-    dependencies.toList.mapM fun (name, ast) => do
-        return (name, ← IO.ofExcept (ast.getObjValAs? String "sourceText"))
-  certifyOutputWithFixed parts sources out work checkOnly timings check (parseProviders :=
-      parseProviders)
+    unless ← promoted.get do
+      match ← stage.symlinkMetadata.toBaseIO with
+      | .ok metadata =>
+        if metadata.type == .dir then IO.FS.removeDirAll stage
+      | .error (.noFileOrDirectory ..) => pure ()
+      | .error error => throw error
 
 end EsmSplit.SplitFiles

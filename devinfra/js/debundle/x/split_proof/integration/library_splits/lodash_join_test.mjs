@@ -8,10 +8,8 @@ import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 import { sha256 } from "./source_ownership.mjs";
 
-const nodeOnly = process.argv.includes("--node-only");
 const require = createRequire(import.meta.url);
 const publish = "join.js";
 const helper = "join-implementation.mjs";
@@ -110,15 +108,6 @@ assert.deepEqual(before, {
   separatorPassed: true,
 });
 
-const request = {
-  source: path.join(original, publish),
-  spec,
-  out: path.join(dir, "strict"),
-  require: "all-outcomes",
-};
-const result = nodeOnly ? null : split(request);
-let disk = null;
-let emittedNode = null;
 function checkLayout(root) {
   const read = (file) => readFileSync(path.join(root, file), "utf8");
   const ownerCode = read(helper);
@@ -132,24 +121,6 @@ function checkLayout(root) {
   assert(publishRow);
   assert.equal(entryCode.slice(publishRow.start, publishRow.end), code.slice(snapshot.start, snapshot.end));
 }
-if (result?.status === "certified") {
-  assert.equal(result.guarantee, "all-outcomes");
-  disk = split({ ...request, rule: result.scope, checkOutput: true });
-  assert.equal(disk.status, "certified", disk.log);
-  assert.equal(disk.guarantee, result.guarantee);
-  assert.equal(disk.scope, result.scope);
-  checkLayout(request.out);
-  const deployed = makeRoot("cli-with-original-package");
-  for (const file of result.files) {
-    if (file === "package.json") assert.deepEqual(readFileSync(path.join(request.out, file)), packageBytes);
-    copyFileSync(path.join(request.out, file), path.join(deployed, file));
-  }
-  emittedNode = observe(deployed);
-  assert.deepEqual(emittedNode, before);
-} else if (result) {
-  assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-}
-
 // A concrete reference for the exact placement, used only as a Node oracle.
 // It keeps the complete original prefix (including comments) and the
 // executable default in its original public route.
@@ -189,12 +160,6 @@ for (const [name, node, insert, distinguish] of edits) {
   assert.equal(observed.identicalThrown, false, name);
   assert.equal(observed.writes, 0, name);
   assert(distinguish(observed), JSON.stringify({ name, observed }));
-  if (disk) {
-    const changed = path.join(dir, `tampered-${name}`);
-    cpSync(request.out, changed, { recursive: true });
-    copyFileSync(path.join(tree, helper), path.join(changed, helper));
-    assert.equal(split({ ...request, out: changed, checkOutput: true }).status, "refused");
-  }
 }
 
 const evidence = {
@@ -202,13 +167,12 @@ const evidence = {
   placement: JSON.parse(readFileSync(spec)),
   projection: null,
   reachedCallProof: null, // The caller relation is a separate proof interface.
-  cli: result && { verdict: result.verdict, files: result.files, sourceShape: probeSource() },
-  disk: disk?.verdict ?? null,
-  node: { original: before, reference: referenceNode, cli: emittedNode },
+  sourceShape: probeSource(),
+  node: { original: before, reference: referenceNode },
   deployment: {
     format: "node-esm",
     manifestSha256: sha256(packageBytes),
-    referenceOnly: emittedNode === null,
+    referenceOnly: true,
     commonjsRejected: true,
   },
 };

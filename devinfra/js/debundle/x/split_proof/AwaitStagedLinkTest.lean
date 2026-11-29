@@ -5,15 +5,14 @@ import EsmSplit.CoreJS.LinkedPrimitiveAwaitProof
 import EsmSplit.CoreJS.PrimitiveAwait
 import EsmSplit.CoreJS.ProgramTurn
 import EsmSplit.CoreJS.StateMatch
-import EsmSplit.CoreJS.TwoJobAwait
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
 import EsmSplit.LowerSplit.Input
 import EsmSplit.Plan
 import EsmSplit.SplitFiles
 
-/-! Replay a real staged graph in the explicit await model. The gate's callback
-always refuses publication, even when the finite witness matches. -/
+/-! Replay a real staged graph in the explicit await model. The test callback
+always refuses publication after checking the stages. -/
 
 open Lean (Json toJson)
 open CoreJS CoreJS.PrimitiveAwait
@@ -108,17 +107,6 @@ private def replay (source files : Json) (plan : EsmSplit.Plan) (swap abrupt : B
     if swap then
       throw "swapped call sites passed the all-fuel check"
     let _ := proof.down
-  if !abrupt then
-    match
-      LinkedPrimitiveAwait.checkStagedPublication source files plan TwoJobAwait.checkSupport with
-    | .error "different ordered linked units or bindings" =>
-      unless swap do
-        throw "the preserving readback lost publication evidence"
-    | .error reason =>
-      throw reason
-    | .ok _ =>
-      if swap then
-        throw "the swapped readback acquired publication evidence"
   let .ok .paused firstTurn := drain 96 1 ta | throw "one job must leave the second job pending"
   let .str "A7" ←
     value firstTurn ea "trace" | throw "lost the write before the first continuation threw"
@@ -161,7 +149,7 @@ def main (args : List String) : IO Unit := do
       let part : EsmSplit.SplitFiles.OutputPart := ⟨programs, source, input, work⟩
       let observed ← IO.mkRef (none : Option Json)
       let result ←
-        EsmSplit.SplitFiles.certifyOutput (α := Unit) [part] (Json.mkObj []) out work false false
+        EsmSplit.SplitFiles.certifyOutput (α := Unit) [part] out work false false
             fun files => do
             if importedCapture then
               match LinkedPrimitiveAwait.decodePlaced ast files plan with

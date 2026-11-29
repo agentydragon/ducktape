@@ -63,18 +63,15 @@ function snapshot(name, entry, original) {
   return copy;
 }
 
-const multi = "no constructor supports multi-chunk deployments";
-const singleton = (file) => `no constructor accepts the requested placement of ${file}`;
-const noHost = "no constructor supports host or structural deployment options";
-
-function refused(name, entry, source, files, existing, reason, { authored = false, flags = {} } = {}) {
+function refused(name, entry, source, files, existing, { authored = false, require } = {}) {
+  const stmts = authored ? topLevelStatements(parse(read(source, entry))).map((_, i) => i) : [];
   const spec = authored
     ? write(
         tmp,
         `${name}.spec.json`,
         JSON.stringify({
           entry,
-          modules: { [entry]: topLevelStatements(parse(read(source, entry))).map((_, i) => `#${i}`) },
+          modules: { [entry]: stmts.map((i) => `#${i}`) },
           order: [],
           sequential: true,
         })
@@ -92,24 +89,15 @@ function refused(name, entry, source, files, existing, reason, { authored = fals
       })),
     })
   );
-  const fresh = split({ manifest, out: path.join(tmp, name, "fresh"), ...flags });
-  const occupied = split({ manifest, out: existing, rule: "named-declarations", allowExistingOut: true, ...flags });
-  const readback = split({ manifest, out: existing, rule: "named-declarations", checkOutput: true, ...flags });
+  const plan = { entry, modules: [{ name: entry, stmts, imports: [], exports: [] }] };
+  const request = { manifest, plan, require };
+  const fresh = split({ ...request, out: path.join(tmp, name, "fresh") });
+  const occupied = split({ ...request, out: existing, allowExistingOut: true });
+  const readback = split({ ...request, out: existing, checkOutput: true });
   assert.deepEqual(fresh.verdict, occupied.verdict);
   assert.deepEqual(fresh.verdict, readback.verdict);
-  assert.deepEqual(
-    fresh.verdict,
-    {
-      status: "rejected",
-      requested: flags.require ?? "normal-completion",
-      guarantee: null,
-      scope: null,
-      every_ending_matches: false,
-      reason_code: "no_constructed_rule",
-      reason,
-    },
-    fresh.log
-  );
+  assert.equal(fresh.status, "refused", fresh.log);
+  assert.equal(fresh.reasonCode, "certificate_rejected", fresh.log);
   // split() also checks the exit status, absence of a fresh output path,
   // and that the pre-existing output is untouched in both modes.
   report.cli[name] = {
@@ -129,15 +117,11 @@ const main = read(ex, "main.js").toString("utf8");
 assert(main.includes("import.meta"));
 assert.match(main, /\b(?:window|document)\b/);
 assert(exJs.some((file) => read(ex, file).includes('import("@excalidraw/mermaid-to-excalidraw")')));
-refused("excalidraw", "main.js", ex, exJs, exCopy, multi);
-refused("excalidraw-authored-main-only", "main.js", ex, ["main.js"], exCopy, singleton("main.js"), {
+refused("excalidraw", "main.js", ex, exJs, exCopy);
+refused("excalidraw-authored-main-only", "main.js", ex, ["main.js"], exCopy, {
   authored: true,
-  flags: { require: "all-outcomes" },
+  require: "all-outcomes",
 });
-refused("excalidraw-host-option", "main.js", ex, exJs, exCopy, noHost, {
-  flags: { hostContract: "browser-page" },
-});
-
 const libraries = path.join(tmp, "libraries");
 execFileSync(process.env.LIBRARY_PREPARE, [libraries], { stdio: "inherit" });
 const variants = readdirSync(libraries)
@@ -149,18 +133,12 @@ assert.deepEqual(
 );
 for (const file of variants) {
   const copy = snapshot(file, file, new Map([[file, read(libraries, file)]]));
-  refused(file, file, libraries, [file], copy, singleton(file));
+  refused(file, file, libraries, [file], copy);
 }
 assert(parse(read(libraries, "acorn.mjs")).body.some((node) => node.type === "ExportNamedDeclaration"));
-refused(
-  "acorn-authored",
-  "acorn.mjs",
-  libraries,
-  ["acorn.mjs"],
-  path.join(tmp, "acorn.mjs", "copy"),
-  singleton("acorn.mjs"),
-  { authored: true }
-);
+refused("acorn-authored", "acorn.mjs", libraries, ["acorn.mjs"], path.join(tmp, "acorn.mjs", "copy"), {
+  authored: true,
+});
 
 const zod = process.env.ZOD_PACKAGE;
 assert.equal(JSON.parse(read(zod, "package.json")).version, "4.6.7");
@@ -183,7 +161,7 @@ assert.equal(zodGraph.size, 10);
 const zodModules = sorted(zodGraph.keys());
 for (const file of ["package.json", "v3/package.json"]) zodGraph.set(file, read(zod, file));
 const zodCopy = snapshot("published-zod-v3", zodEntry, zodGraph);
-refused("published-zod-v3", zodEntry, zod, zodModules, zodCopy, multi);
+refused("published-zod-v3", zodEntry, zod, zodModules, zodCopy);
 
 // Two native observations disprove inferring unchanged behavior from
 // bytes, relative routes, and import spellings across different deployments.
@@ -206,7 +184,7 @@ assert.notEqual(copyModule.url, originalModule.url);
 assert.notEqual(copyModule.token, originalModule.token);
 assert.equal(copyModule.token, (await asModule(nativeCopy, "node_modules/provider/index.js")).token);
 assert.equal(originalModule.token, (await asModule(nativeOriginal, "node_modules/provider/index.js")).token);
-refused("native-authored", nativeEntry, nativeOriginal, [nativeEntry], nativeCopy, singleton(nativeEntry), {
+refused("native-authored", nativeEntry, nativeOriginal, [nativeEntry], nativeCopy, {
   authored: true,
 });
 const renamed = "renamed.mjs";
@@ -249,16 +227,20 @@ const inlineSpec = write(
   })
 );
 const inlineOut = path.join(tmp, "inline", "out");
-const inline = split({ source: inlineSource, spec: inlineSpec, out: inlineOut });
+const inlinePlan = {
+  entry: "entry.mjs",
+  modules: [{ name: "entry.mjs", stmts: [0], imports: [], exports: [] }],
+};
+const inline = split({ source: inlineSource, spec: inlineSpec, plan: inlinePlan, out: inlineOut });
 assert.equal(inline.status, "certified", inline.log);
-assert.equal(inline.scope, "named-declarations");
+assert.equal(inline.scope, "ordered-plan");
 assert.deepEqual(inline.files, ["entry.mjs"]);
 assert(!read(inlineOut, "entry.mjs").equals(readFileSync(inlineSource)));
 const inlineReadback = split({
   source: inlineSource,
   spec: inlineSpec,
   out: inlineOut,
-  rule: inline.scope,
+  plan: inlinePlan,
   checkOutput: true,
 });
 assert.deepEqual(inlineReadback.verdict, inline.verdict);
@@ -281,13 +263,20 @@ const spec = write(
   })
 );
 const out = path.join(tmp, "real-split", "out");
-const emission = split({ source, spec, out });
+const plan = {
+  entry: "entry.mjs",
+  modules: [
+    { name: "entry.mjs", stmts: [1], imports: [["worker.mjs", ["seed"]]], exports: [] },
+    { name: "worker.mjs", stmts: [0], imports: [], exports: [["seed", "seed"]] },
+  ],
+};
+const emission = split({ source, spec, out, plan });
 assert.equal(emission.status, "certified", emission.log);
 assert.equal(emission.guarantee, "all-outcomes", emission.log);
 assert.equal(emission.verdict.strategy, "compiled-constructor", emission.log);
 assert.deepEqual(emission.files, ["entry.mjs", "worker.mjs"]);
 assert(!read(out, "entry.mjs").equals(readFileSync(source)));
-const readback = split({ source, spec, out, rule: emission.scope, checkOutput: true });
+const readback = split({ source, spec, out, plan, checkOutput: true });
 assert.deepEqual(readback.verdict, emission.verdict);
 assert.equal((await asModule(out, "entry.mjs")).result, 7);
 report.nontrivial_split_control = { owners: emission.files, verdict: emission.verdict, readback: readback.status };

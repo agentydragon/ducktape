@@ -7,6 +7,7 @@ import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
 import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
+import { split } from "../../translation/testing/split.mjs";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 
 const chunks = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/chunks"));
@@ -169,21 +170,16 @@ const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
 const spec = path.join(artifacts, "scroll-spec.json");
 writeFileSync(spec, JSON.stringify(strictPlacement, null, 2));
 const out = path.join(process.env.TEST_TMPDIR, "modules");
-const run = spawnSync(
-  process.env.LOWERSPLIT,
-  [
-    "--find-certificate",
-    writeDeployment(strictSource, spec, out),
-    path.join(artifacts, "scroll-certificate.json"),
-    "--require",
-    "normal-completion",
-  ],
-  { encoding: "utf8" }
-);
-if (run.error) throw run.error;
-assert.equal(run.signal, null);
-assert.equal(run.status, 1, run.stdout + run.stderr);
-const verdict = JSON.parse(run.stdout.trimEnd().split("\n").at(-1));
+const candidate = {
+  entry: strictPlacement.entry,
+  modules: Object.entries(strictPlacement.modules).map(([name, units]) => ({
+    name,
+    stmts: units.map((unit) => Number(unit.slice(1))),
+    imports: name === strictPlacement.entry ? [[scroll, []]] : [],
+    exports: [],
+  })),
+};
+const { verdict } = split({ source: strictSource, spec, out, plan: candidate });
 const first = program.body[0];
 writeFileSync(
   path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "result.json"),
@@ -204,7 +200,7 @@ assert.equal(first.type, "ImportDeclaration");
 assert.equal(verdict.requested, "normal-completion");
 assert.equal(verdict.status, "rejected");
 assert.equal(verdict.guarantee, null);
-assert.equal(verdict.reason_code, "no_constructed_rule", JSON.stringify(verdict));
+assert.equal(verdict.reason_code, "certificate_rejected", JSON.stringify(verdict));
 assert(!existsSync(out), "a rejected trial published modules");
 
 // Keep the structural conflict report without asking the diagnostic command to
@@ -213,12 +209,12 @@ const planReports = [];
 for (const moved of [selected, selected.slice(0, 1)]) {
   const tag = moved.join("_");
   const diagnostic = path.join(process.env.TEST_TMPDIR, "report-only-" + tag);
-  const candidate = path.join(process.env.TEST_TMPDIR, "candidate-" + tag + ".json");
-  writeFileSync(candidate, JSON.stringify(placement(moved)));
+  const layout = path.join(process.env.TEST_TMPDIR, "candidate-" + tag + ".json");
+  writeFileSync(layout, JSON.stringify(placement(moved)));
   const plan = path.join(process.env.TEST_TMPDIR, "plan-" + tag + ".json");
-  const args = ["--diagnostic", writeDeployment(ast, candidate, diagnostic), diagnostic, "--plan", plan];
+  const args = [writeDeployment(ast, layout, diagnostic), diagnostic, "--plan", plan];
   if (moved.length === 1) args.push("--all-conflicts");
-  const result = spawnSync(process.env.LOWERSPLIT, args, { encoding: "utf8" });
+  const result = spawnSync(process.env.SPLIT_DIAGNOSTIC, args, { encoding: "utf8" });
   if (result.error) throw result.error;
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /rejected; report sidecar written; no modules written/);

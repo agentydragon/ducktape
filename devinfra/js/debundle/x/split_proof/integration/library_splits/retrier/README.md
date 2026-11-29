@@ -13,23 +13,14 @@ Run:
 bbr test --test_output=all //devinfra/js/debundle/x/split_proof/integration/library_splits:retrier_baseline_test
 ```
 
-The `{"rule":"retained-classes"}` certificate and `--require all-outcomes`
-publish this placement and verify the published files with `--check-output`.
-Both class bodies are retained as original syntax. The constructor requires
-the same linked statements in the same order, identical captured cells and
-public bindings, and rechecks those facts on the parsed output. The receipt
-covers the modeled module graph and leaves deployment and client coverage
-unclaimed. A duplicated source row or an altered on-disk export is rejected.
-
-In Node on the original and the published files, the public `retry` method fulfills a simple task with 42.
-The discriminator holds an async task at an explicit promise with concurrency
+The model runner stages the two modules. In Node, the original and the
+staged entry both fulfill a simple task with 42. The discriminator holds an async task at an explicit promise with concurrency
 one. One job is working and one is pending. The held task writes before
 throwing, the retry predicate sees the same error and declines it, and the
 second job starts, writes, and fulfills with 7. Both queues and the working
 count are then zero. A controlled replacement for the retrieved `shift` method sees the original
 queue, returns its first callback by identity, and sees the pending count
-drop before the callback runs. This is a Node observation, separate from
-the constructor's same-order proof. The timer path is untested.
+drop before the callback runs. The model reports the original unit order. The timer path is untested.
 
 The separate concrete classifier and concrete decoder still first refuse unit 7: `unsupported global Math`. It comes from
 `RetryTask.id = Math.random().toString(36).slice(2)`, even though the observed
@@ -38,8 +29,7 @@ diagnostic exposes earlier bodies that cannot be lowered directly, including
 the ambient `globalThis` root in `debug`, `Date` in `isTimeToRetry`, and
 `Promise` in `createPromise`. The optional member tail now lowers when its
 root is a modeled lexical value. Those function declarations can be deferred in the linked
-classifier; the direct-unit verdicts are not the ordinary CLI verdict or
-proofs of the deferred bodies. The Node observations supply no host or
+classifier; the direct-unit verdicts are not proofs of the deferred bodies. The Node observations supply no host or
 checkpoint premises to the splitter.
 
 ## Synchronous pending receiver

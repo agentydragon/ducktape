@@ -144,7 +144,7 @@ js_test(
 
 js_test(
     name = "nested_output_paths_test",
-    data = _NESTED_OUTPUT_DATA,
+    data = _NESTED_OUTPUT_DATA + ["//devinfra/js/debundle/x/split_proof/translation/linked:ordered_plan_fixtures"],
     entry_point = "nested_output_paths_test.mjs",
     env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
 )
@@ -459,7 +459,7 @@ js_test(
         ":scope_metadata",
         ":split_dump",
         "//devinfra/js/debundle/x/split_proof:corejs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
+        "//devinfra/js/debundle/x/split_proof:split_diagnostic",
         "//devinfra/js/debundle/x/split_proof/model:to_core",
         "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
     ],
@@ -467,7 +467,7 @@ js_test(
     env = {
         "COREJS": "$(rootpath //devinfra/js/debundle/x/split_proof:corejs)",
         "DUMP_AST": "$(rootpath :dump_ast)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
+        "SPLIT_DIAGNOSTIC": "$(rootpath //devinfra/js/debundle/x/split_proof:split_diagnostic)",
     },
 )
 

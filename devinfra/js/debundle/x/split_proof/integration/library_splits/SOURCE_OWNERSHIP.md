@@ -84,10 +84,7 @@ Artifact bytes count the printed JS files, including imports and exports.
 
 All five Rust outputs matched the original public API smoke probe in Node.
 Rust refused semver's source-file layout with a module-quotient initialization
-cycle and both Zod layouts with an atomic-group conflict. All eight strict
-requests refused the requested `all-outcomes` guarantee with
-`no_constructed_rule`, before producing a deployment. A refusal has no actual
-owner or behavior observation. Rust smoke results are finite observations;
+cycle and both Zod layouts with an atomic-group conflict. At the recorded revision, all eight Lean requests refused before producing a deployment. The current test reruns the Rust placements and native observations. Rust smoke results are finite observations;
 they do not establish the strict proof scope.
 
 Grouping exposes what the halves counts hide. Among units with known source

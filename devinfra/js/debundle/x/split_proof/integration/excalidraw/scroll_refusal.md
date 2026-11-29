@@ -5,29 +5,23 @@ Baseline: Ducktape commit `c0ef3be4f3bcf4725777e1f260f146ec54926bc8`,
 `chunk-PN7KOLDJ.js` at SHA-256
 `fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c`.
 
-The [unchanged replay](https://app.buildbuddy.io/invocation/b8da5e60-fbfd-4914-a4b3-e55365d94171)
+The [historical unchanged replay](https://app.buildbuddy.io/invocation/b8da5e60-fbfd-4914-a4b3-e55365d94171)
 runs the ordinary CLI with a deployment manifest and `--require normal-completion`
 on the original file beside its pinned providers. The pair moves `#1337` and
 `#1338` into `packages/excalidraw/scene/scroll.mjs`; the single move leaves `#1338`
-in the entry. Both exit 1 with `no_constructed_rule`, null guarantee and scope,
+in the entry. Both exited 1 with `no_constructed_rule`, null guarantee and scope,
 and no output directory. The replay writes `scroll-spec.json` and `result.json`
 as test artifacts. Separate `--diagnostic --plan` invocations report 518 and 259
 `OrderOk` conflicts, respectively, starting with `[5,1337]`. Those artifacts
 measure structural inversions; the ordinary CLI does not report an order error.
 
-The ordinary singleton path classifies the original source before selecting
-placement units or applying a proof. Its current verdict discards the
-classification error. The manual diagnostic uses the same `module_io --parse`
-and indexed source decoder as that path. Its first error on the unchanged file
-is `statement 41: unsupported global Uint8Array`. Unit `#41` eagerly evaluates
-`new Uint8Array([...])`. The current `constructor_acceptance_test` also reaches
-that refusal through the authenticated classifier. An older version of that
-probe reported `statement 5: unsupported global Object`
-([run](https://app.buildbuddy.io/invocation/b522966b-068a-4e30-b8ff-5b8a7443610d)).
-That probe omits the opaque capture annotations that let the ordinary frontend
-retain the deferred React callback containing `Object.assign`. The first
-`ImportExpression` refusal at `#354` is from a separate lowering census.
-Neither explains the ordinary CLI's first refusal.
+The current replay supplies a plan with each authored placement and checks
+`certificate_rejected` and the absence of published output. Its independent
+`split_diagnostic` sidecars check the structural inversions. In the
+authenticated source classification, the first editor error is
+`statement 41: unsupported global Uint8Array`. Unit `#41` eagerly evaluates
+`new Uint8Array([...])`. A separate lowering census first refuses an
+`ImportExpression` in unit `#354`.
 
 ## Reproduce the reduced cases
 
@@ -48,15 +42,9 @@ reproduction, not a claim of semantic slicing of the editor.
 | Pair crossing and #41   | 340, including 1337 and 1338 | Lowering: slice #6 (original #41), unsupported global `Uint8Array`                |
 | Single crossing alone   | 4, 5, 1337, 1786             | Indexed source admission: `checked construction requires an import-free original` |
 
-All three receive `no_constructed_rule` through the ordinary CLI and leave
-its destination absent. The test artifacts are the generated source and
-provider files, specs, ordinal maps and verdicts (`result.json`), the single
-structural plan (`structural.json`), and the full source probe and isolated
-empty-profile census (`full-lowering.json`). The census also records eager
-`Array` at `#46` and `navigator.platform` at `#376`; [an earlier pair
-projection](https://app.buildbuddy.io/invocation/df1cddb9-783f-430f-a762-9835d36b1d63)
-without `#41` reproduces the latter. None of the reductions evaluates the editor
-or exercises its lazy dependency graph.
+The test archives the projected sources, retained providers, ordinal maps,
+decoder results, and the single-crossing diagnostic plan. Its empty-profile
+census also records eager `Array` at `#46` and `navigator.platform` at `#376`.
 
 ## Candidate operations and counterexamples
 

@@ -34,17 +34,11 @@ the original linear-type test, which expects a type string instead of an
 element object. That layout incorrectly keeps `short-freedraw`. The
 observations execute the actual filter using static module files.
 
-The full chunk still refuses the unchanged scroll-pair request before any
-placement proof. The authenticated decoder stops at original `#41`,
-`unsupported global Uint8Array`. The visible-elements projection decodes, and
-the diagnostic planner finds zero order conflicts. The ordinary CLI still
-returns `no_constructed_rule` and creates no output to recheck. The indexed
-inline constructor probe refuses at the standalone export row. The ordinary
-local-export route handles concrete `const` initializers, while the callable
-routes begin with `FunctionDeclaration`. These six rows are initialized
-`var` arrows. The missing admission for this fixture is their order-preserving
-placement with the original alias row and crossed captures; the measured
-refusal does not require a host or loader extension.
+The authenticated decoder stops in the full chunk at original `#41`,
+`unsupported global Uint8Array`. The visible-elements projection decodes,
+and the diagnostic planner finds zero order conflicts. The indexed inline
+plan probe refuses at the standalone export row. A separate staging runner
+checks the original aliases and linked cells for the projected graph.
 
 ```sh
 bbr test //devinfra/js/debundle/x/split_proof/integration/excalidraw:visible_elements_region --test_output=all
@@ -71,9 +65,8 @@ On the staged files Node again returns a fresh array containing the
 same element objects. Rewiring the private predicate is rejected on disk
 and reproduces the extra short free-draw element in Node. An eager
 `typeof st` before the original initializer returns `"undefined"` in the
-flat source but `"function"` if the typechecks owner runs first. The authored
-plan check and the ordinary CLI reject that request; the previous output is
-unchanged.
+flat source but `"function"` if the typechecks owner runs first. The authored plan check rejects that request, and the staged files still
+pass their independent readback.
 
 At fuel 128 the actual `Vc` call for the short free-draw element completes
 with `true` in both CoreJS programs. The actual `Lm` call on a modeled array
@@ -81,9 +74,7 @@ reaches `unknown: host function Array.prototype.filter is called`. The
 method dispatch has not run the filter callback or allocated any returned
 array. With an ordinary receiver that supplies its own `filter`, dispatch
 calls that property; defining an own non-index property on an array is
-separately unsupported by the current model. No intrinsic assumption or
-call certificate follows from the equal initialization states. Ordinary
-`lowersplit` still refuses the original region without publishing.
+separately unsupported by the current model. Equal initialization states support the modeled receiver observations described below.
 
 [The staged replay and axiom audit](https://app.buildbuddy.io/invocation/39c7a34d-d0f1-4f22-86f8-2fc0c7a3f785)
 exercise the model and Node on this fixed projection.
@@ -96,5 +87,4 @@ supplied `filter` with its own callback. The callback excludes the short
 free-draw element and retains the original rectangle. If the first element's
 getter for `isDeleted` throws, the exact sentinel escapes, the receiver's
 first write survives, and the second element is never tested. The wrong
-private-cell layout keeps both objects in Node. These observations leave
-the native-array filter boundary and ordinary CLI refusal in place.
+private-cell layout keeps both objects in Node. The native-array filter call remains outside the model.

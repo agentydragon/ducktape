@@ -246,16 +246,8 @@ for (const [chunk, spec] of [
     const planFile = path.join(dir, name + "-plan.json");
     const moveFile = path.join(dir, name + "-moves.json");
     const result = spawnSync(
-      process.env.LOWERSPLIT,
-      [
-        "--diagnostic",
-        writeDeployment(input, layout, destination),
-        destination,
-        "--plan",
-        planFile,
-        "--move-report",
-        moveFile,
-      ],
+      process.env.SPLIT_DIAGNOSTIC,
+      [writeDeployment(input, layout, destination), destination, "--plan", planFile, "--move-report", moveFile],
       { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 120_000 }
     );
     const log = result.stdout + result.stderr;
@@ -267,13 +259,6 @@ for (const [chunk, spec] of [
   }
   const { plan, moves, log, status } = diagnostic("full", spec, raw);
   const subset = diagnostic("selected", write("selection", selection), raw);
-  const ordinary = split({
-    source: raw,
-    spec,
-    out: path.join(process.env.TEST_TMPDIR, chunk + "-ordinary"),
-    require: "all-outcomes",
-  });
-  assert.equal(ordinary.status, "refused", ordinary.log);
   assert.deepEqual(
     plan.order.flatMap((name) => plan.modules[name]),
     schedule
@@ -331,7 +316,6 @@ for (const [chunk, spec] of [
     moveReportError: moves.error,
     selectedMoveReportError: subset.moves.error,
     sourceClassification: classification.error ?? "decoded",
-    ordinary: ordinary.verdict,
   };
   write("result", summary);
   summaries.push(summary);
@@ -342,10 +326,11 @@ const jointManifest = path.join(artifactRoot, "selected-deployment.json");
 writeFileSync(jointManifest, JSON.stringify({ entry: "main.js", chunks: joint }));
 const combined = split({
   manifest: jointManifest,
+  plan: { entry: "main.js", modules: [{ name: "main.js", stmts: [], imports: [], exports: [] }] },
   out: path.join(process.env.TEST_TMPDIR, "selected-joint"),
   require: "all-outcomes",
 });
 assert.equal(combined.status, "refused", combined.log);
-assert.match(combined.reason, /no constructor supports multi-chunk deployments/);
+assert.match(combined.reason, /ordered plans require a single source chunk/);
 writeFileSync(path.join(artifactRoot, "summary.json"), JSON.stringify({ summaries, joint: combined.verdict }, null, 2));
 console.log(JSON.stringify({ joint: combined.verdict }));

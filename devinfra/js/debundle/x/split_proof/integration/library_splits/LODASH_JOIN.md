@@ -42,23 +42,13 @@ still reaches the saved function's `.call` getter, but returns the empty
 string and never enters the original receiver. Neither negative catches
 the original thrown object.
 
-| Boundary                  | Evidence                                                                                                                                                                     |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Whole original            | One, all four rows and no module dependencies; exact byte pins                                                                                                               |
-| Source projection         | None                                                                                                                                                                         |
-| Ordinary CLI              | On the wrapper repair, rejects the whole request at `all-outcomes`, with no files. A separate authenticated source probe reports `statement 0: unsupported global Array`.    |
-| Independent disk readback | No CLI artifact to read back. If a later run emits one, the fixture checks it from disk and rejects the two modified helper trees.                                           |
-| Reached-call proof        | Pending the shared caller relation and the admission of the original lookup/dispatch; the Node trace is an observation.                                                      |
-| Node                      | The exact original and separately staged reference agree; both altered references fail the distinguished observations.                                                       |
-| Deployment                | Both Node trees have the exact shipped ESM package manifest. Node syntax checking rejects the staged entry under explicit CommonJS. No strict deployment receipt is claimed. |
-
-The reference stages the original three prefix rows and the original default
-row at their requested destinations; only boundary import/export glue is
-authored by the fixture. It is not an ordinary CLI output.
+The source classifier refuses row #0 at `unsupported global Array`.
+Node checks the exact package manifest and public entry. Syntax checking
+rejects the same entry with an explicit CommonJS manifest.
 
 ```sh
 p=//devinfra/js/debundle/x/split_proof/integration/library_splits
-bbr test "$p:lodash_join_test" "$p:lodash_join_node_test" "$p:eslint_test" --test_output=all
+bbr test "$p:lodash_join_test" "$p:eslint_test" --test_output=all
 ```
 
 [Strict baseline and Node replay](https://app.buildbuddy.io/invocation/433d0e7a-571f-4b84-87c4-7125d0bd6679),

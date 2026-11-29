@@ -20,7 +20,21 @@ def test_relocated_stack_key_is_refused(tmp_path: Path) -> None:
     out = tmp_path / "split"
     request = tmp_path / "split-request.json"
     request.write_text(
-        json.dumps({"source": str(source), "spec": str(spec), "out": str(out), "require": "normal-completion"})
+        json.dumps(
+            {
+                "source": str(source),
+                "spec": str(spec),
+                "out": str(out),
+                "require": "normal-completion",
+                "plan": {
+                    "entry": ENTRY,
+                    "modules": [
+                        {"name": ENTRY, "stmts": [], "imports": [[OWNER, []]], "exports": []},
+                        {"name": OWNER, "stmts": [0], "imports": [], "exports": []},
+                    ],
+                },
+            }
+        )
     )
 
     runfiles = Runfiles.CreateOrRaise()
@@ -31,7 +45,7 @@ def test_relocated_stack_key_is_refused(tmp_path: Path) -> None:
     verdict = json.loads(checked.stdout)
     assert verdict["status"] == "refused", checked.stdout
     assert verdict["reason"], checked.stdout
-    assert verdict["reasonCode"] == "no_constructed_rule", checked.stdout
+    assert verdict["reasonCode"] == "certificate_rejected", checked.stdout
     assert not out.exists(), "a refused stack observation must not emit modules"
 
 

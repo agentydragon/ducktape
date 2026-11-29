@@ -8,7 +8,6 @@ import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const source = process.argv[2];
 const digest = (text) => createHash("sha256").update(text).digest("hex");
@@ -104,16 +103,6 @@ async function trial(name, names, observe, expectedOrdinals) {
   writeFileSync(spec, JSON.stringify(placement, null, 2));
   const values = observe(full);
   assert.deepEqual(observe(await import(pathToFileURL(input).href)), values);
-  const out = path.join(process.env.TEST_TMPDIR, name);
-  const request = { source: input, spec, out, require: "all-outcomes" };
-  const result = split(request);
-  if (result.status === "certified") {
-    assert.deepEqual(split({ ...request, rule: result.scope, checkOutput: true }).verdict, result.verdict);
-    assert.deepEqual(observe(await import(pathToFileURL(path.join(out, entry)).href)), values);
-  } else {
-    assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-    assert.equal(result.guarantee, null);
-  }
   const stages = sourceProbe(projected, placement);
   const first = /^statement (\d+):/.exec(stages.classification);
   const row = {
@@ -125,8 +114,6 @@ async function trial(name, names, observe, expectedOrdinals) {
     globals,
     ...stages,
     ...(first && { firstOriginalUnit: ordinals[Number(first[1])] }),
-    verdict: result.verdict,
-    files: result.files,
     node: values,
   };
   results.push(row);
@@ -151,7 +138,6 @@ const identifiers = await trial(
 );
 assert.equal(identifiers.firstOriginalUnit, 8);
 assert.match(identifiers.classification, /unsupported global RegExp/);
-assert.equal(identifiers.verdict.status, "rejected");
 assert.deepEqual(
   [...new Set(identifiers.globals.filter(({ name }) => name === "RegExp").map(({ phase }) => phase))],
   ["initialization"]

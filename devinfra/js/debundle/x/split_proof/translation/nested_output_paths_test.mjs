@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { split } from "./testing/split.mjs";
 
 const temp = process.env.TEST_TMPDIR;
@@ -28,12 +29,13 @@ writeFileSync(
   })
 );
 
+const certificate = fileURLToPath(new URL("./linked/fixtures/ordered_plan/nested-certificate.json", import.meta.url));
 const out = path.join(work, "generated");
 assert(!existsSync(out), "the output root starts absent");
 // The constructor does not yet support a retained external relative import.
-const external = split({ source: bundlePath, spec: specPath, out });
+const external = split({ source: bundlePath, spec: specPath, certificate, out });
 assert.equal(external.status, "refused", external.log);
-assert.equal(external.reasonCode, "no_constructed_rule", external.log);
+assert.equal(external.reasonCode, "certificate_rejected", external.log);
 assert(!existsSync(out));
 
 const unsafeSpec = path.join(work, "unsafe-spec.json");
@@ -42,7 +44,7 @@ writeFileSync(
   unsafeSpec,
   JSON.stringify({ entry: "../escape.mjs", modules: { "../escape.mjs": ["#0", "#1", "#2", "#3"] } })
 );
-const rejected = split({ source: bundlePath, spec: unsafeSpec, out: unsafeOut });
+const rejected = split({ source: bundlePath, spec: unsafeSpec, certificate, out: unsafeOut });
 assert.equal(rejected.status, "refused", rejected.log);
 assert.match(rejected.reason, /unsafe output module path/);
 assert(!existsSync(unsafeOut), "an invalid spec does not create its output root");
@@ -64,7 +66,13 @@ writeFileSync(
   })
 );
 const certifiedOut = path.join(work, "certified-nested");
-const certified = split({ source: bundlePath, spec: specPath, out: certifiedOut, require: "all-outcomes" });
+const certified = split({
+  source: bundlePath,
+  spec: specPath,
+  certificate,
+  out: certifiedOut,
+  require: "all-outcomes",
+});
 assert.equal(certified.status, "certified", certified.log);
 assert.equal(certified.guarantee, "all-outcomes");
 assert.equal(
@@ -90,7 +98,7 @@ const wrongTarget = split({
   source: bundlePath,
   spec: specPath,
   out: certifiedOut,
-  rule: "named-declarations",
+  certificate,
   require: "all-outcomes",
   checkOutput: true,
 });
@@ -99,7 +107,13 @@ assert.match(wrongTarget.reason, /output module public\/entry\.mjs differs from 
 
 // A trailing separator names the same output directory. Publication stages beside it.
 const slashOut = path.join(work, "certified-trailing-slash");
-const slashed = split({ source: bundlePath, spec: specPath, out: slashOut + path.sep, require: "all-outcomes" });
+const slashed = split({
+  source: bundlePath,
+  spec: specPath,
+  certificate,
+  out: slashOut + path.sep,
+  require: "all-outcomes",
+});
 assert.equal(slashed.status, "certified", slashed.log);
 assert.deepEqual(readdirSync(slashOut).sort(), ["other", "parts", "public"]);
 assert.deepEqual(
@@ -114,7 +128,7 @@ const parent = split({
   source: bundlePath,
   spec: specPath,
   out: parentOut,
-  rule: "named-declarations",
+  certificate,
   allowExistingOut: true,
 });
 assert.equal(parent.status, "refused", parent.log);

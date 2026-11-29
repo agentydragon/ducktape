@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const source = process.argv[2];
 const digest = (text) => createHash("sha256").update(text).digest("hex");
@@ -168,142 +167,6 @@ async function nodeLayout(dir, owners, order, miswired = false) {
   return readModule(path.join(dir, entry));
 }
 
-function checkUnionGraph(out) {
-  const read = (file) => parse(readFileSync(path.join(out, file), "utf8"));
-  const imports = ({ ast }) =>
-    ast.body
-      .filter((node) => node.type === "ImportDeclaration")
-      .map(({ source, specifiers }) => [
-        source.value,
-        specifiers.map(({ imported, local }) => [imported.name, local.name]),
-      ]);
-  const retainedSource = ({ ast, code }) =>
-    topLevelStatements(ast)
-      .filter(({ node }) => !["ImportDeclaration", "ExportNamedDeclaration"].includes(node.type))
-      .map(({ start, end }) => code.slice(start, end));
-  const helper = read(newline);
-  const reader = read(scanner);
-  const main = read(entry);
-  assert.deepEqual(imports(helper), []);
-  assert.deepEqual(imports(reader), [["./" + newline, [["isNewLine", "isNewLine"]]]]);
-  assert.deepEqual(imports(main), [
-    ["./" + newline, [["isNewLine", "isNewLine"]]],
-    ["./" + scanner, [["nextLineBreak", "nextLineBreak"]]],
-  ]);
-  assert.deepEqual(retainedSource(helper), [text.get(a)]);
-  assert.deepEqual(retainedSource(reader), [text.get(b)]);
-  assert.deepEqual(
-    retainedSource(main),
-    ordinals.slice(2).map((id) => text.get(id))
-  );
-  const publicRow = main.ast.body.find((node) => node.type === "ExportNamedDeclaration");
-  assert.deepEqual(
-    publicRow.specifiers.map(({ exported, local }) => [exported.name, local.name]),
-    exports.map(({ exported, local }) => [exported.name, local.name])
-  );
-}
-
-// Replace just the callee identifier with the scanner's own name. All
-// statements, declarations and imports stay in place. Use a separate tree
-// so the scanner cannot be loaded from Node's cache of the valid output.
-async function checkMiswiredArtifact(request, owner) {
-  const tamperedOut = request.out + "-wrong-scanner";
-  cpSync(request.out, tamperedOut, { recursive: true });
-  const file = path.join(tamperedOut, owner);
-  const originalBytes = readFileSync(file, "utf8");
-  const parsed = parse(originalBytes);
-  const module = parsed.scopes.scopes.find((scope) => scope.type === "module");
-  const scanner = topLevelStatements(parsed.ast).find(({ node }) => node.id?.name === names.get(b));
-  const scannerReads = module.set.get(names.get(a)).references.filter(({ identifier }) => {
-    return scanner.start <= identifier.start && identifier.end <= scanner.end;
-  });
-  assert.equal(scannerReads.length, 1);
-  const [{ identifier }] = scannerReads;
-  const tampered = originalBytes.slice(0, identifier.start) + names.get(b) + originalBytes.slice(identifier.end);
-  const statementTypes = ({ ast }) => ast.body.map(({ type }) => type);
-  assert.deepEqual(statementTypes(parse(tampered)), statementTypes(parsed));
-  writeFileSync(file, tampered);
-  const wrong = await readModule(path.join(tamperedOut, entry));
-  assert.deepEqual(Object.keys(wrong), publicNames);
-  const actual = observe(wrong);
-  assert.deepEqual(actual.direct, expected.direct);
-  assert.notDeepEqual(actual.positions[2], expected.positions[2]);
-  const reread = split({ ...request, out: tamperedOut, checkOutput: true });
-  assert.equal(reread.status, "refused", reread.log);
-  assert(reread.reason.includes(owner), reread.log);
-}
-
-// Change only the entry export's local cell. The scanner still asks for
-// isNewLine and the two files still form the same cycle.
-function checkScannerCycle(request) {
-  const imports = (file) =>
-    parse(readFileSync(path.join(request.out, file), "utf8"))
-      .ast.body.filter((node) => node.type === "ImportDeclaration")
-      .map((node) => [node.source.value, node.specifiers.map((sp) => [sp.imported.name, sp.local.name])]);
-  assert.deepEqual(imports(scanner), [["./entry.mjs", [["isNewLine", "isNewLine"]]]]);
-  assert.deepEqual(imports(entry), [["./scanner.mjs", [["nextLineBreak", "nextLineBreak"]]]]);
-
-  const wrong = request.out + "-wrong-cell";
-  cpSync(request.out, wrong, { recursive: true });
-  const file = path.join(wrong, entry);
-  const originalBytes = readFileSync(file, "utf8");
-  const exportSpec = parse(originalBytes)
-    .ast.body.find((node) => node.type === "ExportNamedDeclaration")
-    .specifiers.find((sp) => sp.exported.name === "isNewLine");
-  const changed =
-    originalBytes.slice(0, exportSpec.start) + "getLineInfo as isNewLine" + originalBytes.slice(exportSpec.end);
-  writeFileSync(file, changed);
-  const wrongResult = split({ ...request, out: wrong, checkOutput: true });
-  assert.equal(wrongResult.status, "refused", wrongResult.log);
-  assert.match(wrongResult.reason, /entry\.mjs differs from its generated ESTree/);
-  cpSync(wrong, path.join(artifacts, "B-wrong-cell"), { recursive: true });
-  return wrongResult.verdict;
-}
-
-function checkEagerCycle(request, modules, order) {
-  const call = 'getLineInfo("a\\nb", 2);\n';
-  const eagerSource = path.join(artifacts, "B-eager-source.mjs");
-  writeFileSync(eagerSource, code + call);
-  const eagerSpec = path.join(artifacts, "B-eager-spec.json");
-  writeFileSync(
-    eagerSpec,
-    JSON.stringify(
-      { entry, modules: { ...modules, [scanner]: [...modules[scanner], "#6"] }, order, sequential: true },
-      null,
-      2
-    )
-  );
-
-  // Use real emitted files as the basis for the eager control.
-  const eagerDir = path.join(artifacts, "B-eager-node");
-  cpSync(request.out, eagerDir, { recursive: true });
-  const file = path.join(eagerDir, scanner);
-  writeFileSync(file, 'import { getLineInfo } from "./entry.mjs";\n' + readFileSync(file, "utf8") + "\n" + call);
-  const run = (main) => spawnSync(process.execPath, [main], { encoding: "utf8" });
-  const flat = run(eagerSource);
-  const early = run(path.join(eagerDir, entry));
-  assert.ifError(flat.error);
-  assert.ifError(early.error);
-  assert.equal(flat.status, 0, flat.stderr);
-  assert.equal(early.status, 1, early.stderr);
-  assert.match(early.stderr, /TypeError: Position is not a constructor/);
-
-  const refusals = [false, true].map((checkOutput) => {
-    // split snapshots the previous certified B tree and checks that every
-    // byte and file timestamp is unchanged on refusal.
-    const result = split({ ...request, source: eagerSource, spec: eagerSpec, allowExistingOut: true, checkOutput });
-    assert.equal(result.status, "refused", result.log);
-    assert.equal(result.scope, "indexed-hoisted-swap", result.log);
-    assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-    assert.match(
-      result.reason,
-      /authored plan (failed validity checks|changes ordinals beyond the adjacent declaration swap)/
-    );
-    return result.verdict;
-  });
-  return { flatNodeStatus: flat.status, eagerNodeStatus: early.status, refusals };
-}
-
 const results = [];
 for (const [name, moved] of [
   ["A", [a]],
@@ -330,34 +193,6 @@ for (const [name, moved] of [
   }
   const spec = path.join(artifacts, name + "-spec.json");
   writeFileSync(spec, JSON.stringify({ entry, modules, order, sequential: true }, null, 2));
-  const request = { source: input, spec, out: path.join(tmp, "cli-" + name), require: "all-outcomes" };
-  const result = split(request);
-  assert.equal(result.status, "certified", result.log);
-  assert.equal(result.scope, name === "B" ? "indexed-hoisted-swap" : "indexed-exported-function", result.log);
-  assert.deepEqual(result.files, [entry, ...order.toSorted()]);
-  assert.equal(result.verdict.strategy, "compiled-constructor", result.log);
-  assert.equal(result.guarantee, "all-outcomes", result.log);
-  request.rule = result.scope;
-  assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
-  const actual = await readModule(path.join(request.out, entry));
-  assert.deepEqual(Object.keys(actual), publicNames);
-  assert.deepEqual(observe(actual), expected);
-  let controls;
-  if (name === "B") {
-    cpSync(request.out, path.join(artifacts, "B-emitted"), { recursive: true });
-    controls = { wrongCell: checkScannerCycle(request), eager: checkEagerCycle(request, modules, order) };
-  } else {
-    if (name === "A+B") {
-      checkUnionGraph(request.out);
-      const swappedSpec = path.join(tmp, "union-swapped-priority.json");
-      writeFileSync(swappedSpec, JSON.stringify({ entry, modules, order: [...order].reverse(), sequential: true }));
-      const swapped = split({ ...request, rule: undefined, spec: swappedSpec, allowExistingOut: true });
-      assert.equal(swapped.status, "refused", swapped.log);
-      assert.equal(swapped.reasonCode, "no_constructed_rule", swapped.log);
-    }
-    await checkMiswiredArtifact(request, name === "A" ? entry : scanner);
-  }
-  assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
   const row = {
     name,
     sourceSha256,
@@ -366,33 +201,8 @@ for (const [name, moved] of [
     order,
     modules,
     sourceDecoded: true,
-    verdict: result.verdict,
-    files: result.files,
-    controls,
   };
   results.push(row);
   console.log(JSON.stringify(row));
 }
-// A modeled outer function must not hide a deferred body inside the entry.
-const deferredSource = path.join(tmp, "deferred.mjs");
-writeFileSync(
-  deferredSource,
-  "function predicate(value) { return value === 10; }\n" +
-    "function retained() { return async function () { return 1; }; }\n" +
-    "export { predicate, retained };\n"
-);
-const deferredSpec = path.join(tmp, "deferred-spec.json");
-writeFileSync(
-  deferredSpec,
-  JSON.stringify({ entry, modules: { [newline]: ["#0"], [entry]: ["#1", "#2"] }, order: [newline], sequential: true })
-);
-const deferred = split({
-  source: deferredSource,
-  spec: deferredSpec,
-  out: path.join(tmp, "deferred-out"),
-  require: "all-outcomes",
-});
-assert.equal(deferred.status, "refused", deferred.log);
-assert.match(deferred.reason, /entry unit 1: expected concrete retained code/);
-
 writeFileSync(path.join(artifacts, "results.json"), JSON.stringify({ expected, results }, null, 2));

@@ -14,7 +14,7 @@ node frontend.mjs bundle <bundle.js> --out bundle.json
 ../.lake/build/bin/lower bundle.json --premises premises.json              # a footprint per unit, as JSON lines
 ../.lake/build/bin/translate bundle.json output.json cert.json --premises premises.json [--table t.json]
 jq '{entry, chunks:[{path:.entry, source:"ast.json", spec:"spec.json"}]}' spec.json > deployment.json
-../.lake/build/bin/lowersplit --diagnostic deployment.json outdir [--premises premises.json | --footprints footprints.jsonl] [--plan plan.json]
+../.lake/build/bin/split_diagnostic deployment.json outdir [--premises premises.json | --footprints footprints.jsonl] [--plan plan.json]
 ```
 
 This is a diagnostic invocation. Plan output and any emitted files are uncertified previews, even when the structural checks pass.

@@ -41,27 +41,13 @@ Excalidraw app nor the pinned library workloads run in this test.
 
 ## Ordinary CLI
 
-At the baseline revision the CLI has no generic byte-preserving route. The
-table shows the result of three calls per configuration: publish to a missing
-path, publish over an existing copy, and `--check-output` against that copy.
-
-| Configurations                                                                                    | Exact reason                                                    |
-| ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| Excalidraw and published Zod v3, all JS chunks fixed                                              | `no constructor supports multi-chunk deployments`               |
-| Eight singleton library bundles, fixed                                                            | `no constructor accepts the requested placement of <filename>`  |
-| Authored all-in-entry Excalidraw `main.js`, Acorn `acorn.mjs`, and the native control `entry.mjs` | `no constructor accepts the requested placement of <filename>`  |
-| Excalidraw with `--host-contract browser-page`                                                    | `no constructor supports host or structural deployment options` |
-
-All **42** calls exit 1 and return `status: rejected`, `reason_code:
-no_constructed_rule`, `scope: null`, `guarantee: null` and
-`every_ending_matches: false`. The fresh output path is absent afterward. Both
-calls with an existing destination leave it untouched. The CLI defaults to
-`normal-completion`; the authored Excalidraw main request explicitly asks for
-`all-outcomes`. The [certification dispatch](../../EsmSplit/LowerSplit/Certified.lean)
-rejects host and structural options before trying constructors; a fixed
-singleton cannot take an authored route, and a fixed multi-chunk request
-does not meet the authored entry requirement of the finite static graph route.
-A pre-existing byte match does not bypass construction in `--check-output`.
+The checker receives a plan for each request. Tests repeat the same plan
+against a fresh destination, an existing byte-for-byte copy, and
+`--check-output` on that copy. The pinned multi-chunk graphs, fixed singleton
+chunks, and unsupported authored inputs return `certificate_rejected`. The
+fresh destination remains absent and the existing copy remains intact.
+The requested guarantee defaults to `normal-completion`. The authored
+Excalidraw main request asks for `all-outcomes`.
 
 Two synthetic controls distinguish acceptance from transformation. A supported
 authored inline `export const` certifies and passes readback with the same route

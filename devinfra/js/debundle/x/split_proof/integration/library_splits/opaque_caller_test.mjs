@@ -8,7 +8,6 @@ import { parse } from "acorn";
 import * as eslintScope from "eslint-scope";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const pinnedPath = process.argv[2];
 const code = readFileSync(pinnedPath, "utf8");
@@ -24,20 +23,6 @@ const row = units[ordinal];
 assert.equal(row.declarations[0].id.name, "__commonJS");
 const factory = code.slice(row.start, row.end);
 const tmp = process.env.TEST_TMPDIR;
-
-const spec = path.join(tmp, "placement.json");
-writeFileSync(
-  spec,
-  JSON.stringify({
-    entry: "entry.mjs",
-    modules: { "private.mjs": ["#6"], "entry.mjs": units.flatMap((_, i) => (i === ordinal ? [] : [`#${i}`])) },
-    order: ["private.mjs"],
-    sequential: true,
-  })
-);
-const ordinary = split({ source: pinnedPath, spec, out: path.join(tmp, "certified") });
-assert.equal(ordinary.status, "refused", ordinary.log);
-assert.equal(ordinary.reasonCode, "no_constructed_rule");
 
 const fromCapture = 'import { source as __getOwnPropNames } from "./capture.mjs";\n';
 const publicExports = "\nexport { __commonJS as factory, __commonJS as sameFactory };";
@@ -115,4 +100,4 @@ for (const tree of [before, after]) {
   assert.equal(initial.name, "cached");
   assert.equal(calls, 1);
 }
-console.log(JSON.stringify({ ...checked, ordinary: ordinary.verdict }));
+console.log(JSON.stringify(checked));

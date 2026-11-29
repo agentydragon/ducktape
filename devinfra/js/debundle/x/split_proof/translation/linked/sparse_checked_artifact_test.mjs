@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { split } from "../testing/split.mjs";
+import { checkedArtifact } from "../testing/split.mjs";
 import { observe, prepare, root } from "./harness.mjs";
 
 const entry = "entry.mjs";
@@ -14,8 +14,7 @@ function fixture(name, source) {
 }
 
 function run(files, options = {}) {
-  return split({
-    checkedArtifact: true,
+  return checkedArtifact({
     source: files.sourceFile,
     spec: files.specFile,
     out: files.out,

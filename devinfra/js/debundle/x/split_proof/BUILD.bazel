@@ -4,10 +4,9 @@ load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
-load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load(":executable_test.bzl", "executable_test", "test_runner")
-load(":splitter_launcher.bzl", "splitter_launcher")
+load(":splitter_launcher.bzl", "splitter_binary")
 
 npm_link_all_packages(name = "node_modules")
 
@@ -292,34 +291,14 @@ exports_files(
     visibility = ["//devinfra/js/debundle/x/split_proof/mutants/no_writes:__pkg__"],
 )
 
-splitter_launcher(
-    name = "lowersplit_launcher",
-    out = "lowersplit_launcher.sh",
+splitter_binary(
+    name = "lowersplit",
     core = ":lowersplit_core",
-    diagnostic = ":lowersplit_diagnostic_core",
-    module_io = "//devinfra/js/debundle/x/split_proof/translation:module_io",
-    template = "lowersplit.sh",
 )
 
-sh_binary(
-    name = "lowersplit",
-    srcs = [":lowersplit_launcher"],
-    data = [
-        ":lowersplit_core",
-        ":lowersplit_diagnostic_core",
-        "//devinfra/js/debundle/x/split_proof/translation:module_io",
-    ],
-    use_bash_launcher = True,
-    visibility = [
-        "//devinfra/js/debundle/x/split_proof:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/model:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:__pkg__",
-    ],
+splitter_binary(
+    name = "split_diagnostic",
+    core = ":lowersplit_diagnostic_core",
 )
 
 lean_library(
@@ -567,24 +546,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_declaration_check",
-    srcs = ["EsmSplit/CoreJS/Declaration/Check.lean"],
-    deps = [
-        ":corejs_checked_split",
-        ":corejs_indexed_inline_constructor",
-        ":literal_reorder_construct",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_declaration_check_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.Declaration.Check"],
-    required_theorems = ["CoreJS.DeclarationCertificate.check"],
-    deps = [":corejs_declaration_check"],
-)
-
-lean_library(
     name = "corejs_heritage_certificate",
     srcs = ["EsmSplit/CoreJS/HeritageCertificate.lean"],
     deps = [
@@ -753,20 +714,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_static_import_motion",
-    srcs = ["EsmSplit/CoreJS/StaticImportMotion.lean"],
-    deps = [
-        ":corejs_link_world",
-        ":corejs_linked_pivot_check",
-        ":corejs_module_location",
-        ":corejs_state_match",
-        ":corejs_static_star_exports",
-        ":estree_units",
-        ":plan",
-    ],
-)
-
-lean_library(
     name = "corejs_linked_input_census",
     srcs = ["EsmSplit/CoreJS/LinkedInputCensus.lean"],
     deps = [
@@ -863,14 +810,7 @@ lean_library(
     name = "corejs_callable_default_provider",
     srcs = ["EsmSplit/CoreJS/CallableDefaultProvider.lean"],
     deps = [
-        ":corejs_authenticated_source",
-        ":corejs_constructed_output",
-        ":corejs_deployment_placement",
-        ":corejs_indexed_exported_function",
-        ":corejs_plan_placement",
         ":corejs_static_provider_linking",
-        ":estree_emit",
-        ":lowersplit_input",
         ":shared_provider_boundary",
     ],
 )
@@ -882,8 +822,6 @@ lean_proof_test(
         "CoreJS.CallableDefaultProvider.Certificate.allOutcomes",
         "CoreJS.CallableDefaultProvider.Certificate.externalObservation",
         "CoreJS.CallableDefaultProvider.Certificate.publicCells",
-        "CoreJS.CallableDefaultProvider.Construction.authoredOwner",
-        "CoreJS.CallableDefaultProvider.Construction.checkReadback",
     ],
     deps = [":corejs_callable_default_provider"],
 )
@@ -1159,37 +1097,8 @@ lean_library(
     name = "split_files",
     srcs = ["EsmSplit/SplitFiles.lean"],
     deps = [
-        ":corejs_module_input",
         ":estree_units",
         ":module_path",
-    ],
-)
-
-lean_library(
-    name = "owned_node_package",
-    srcs = ["EsmSplit/OwnedNodePackage.lean"],
-    deps = [
-        ":module_path",
-        ":split_files",
-    ],
-)
-
-test_runner(
-    name = "owned_node_package_test_runner",
-    src = "OwnedNodePackageTest.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__"],
-    deps = [
-        ":owned_node_package",
-        ":split_files",
-    ],
-)
-
-lean_library(
-    name = "read_deployment",
-    srcs = ["EsmSplit/ReadDeployment.lean"],
-    deps = [
-        ":corejs_linked_deployment",
-        ":split_files",
     ],
 )
 
@@ -1363,34 +1272,6 @@ lean_library(
         ":corejs_syntax_match",
         ":split",
     ],
-)
-
-lean_library(
-    name = "closed_helper_boundary",
-    srcs = ["EsmSplit/CoreJS/ClosedHelperBoundary.lean"],
-    deps = [
-        ":corejs_syntax_match",
-        ":module_path",
-        ":split",
-    ],
-)
-
-executable_test(
-    name = "closed_helper_boundary_test",
-    src = "ClosedHelperBoundaryTest.lean",
-    deps = [":closed_helper_boundary"],
-)
-
-lean_proof_test(
-    name = "closed_helper_boundary_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.ClosedHelperBoundary"],
-    required_theorems = [
-        "CoreJS.ClosedHelperBoundary.check",
-        "CoreJS.ClosedHelperBoundary.helper_closed",
-        "CoreJS.ClosedHelperBoundary.helper_not_exported",
-    ],
-    deps = [":closed_helper_boundary"],
 )
 
 lean_library(
@@ -1679,9 +1560,6 @@ executable_test(
     src = "CheckedMoveSplitTest.lean",
     deps = [
         ":corejs_checked_move_split",
-        ":literal_reorder_construct",
-        ":literal_reorder_layout",
-        ":literal_reorder_link",
     ],
 )
 
@@ -1758,7 +1636,6 @@ lean_library(
         ":cli",
         ":corejs_split",
         ":effects",
-        ":owned_node_package",
         ":split_files",
     ],
 )
@@ -1777,139 +1654,31 @@ lean_library(
 )
 
 lean_library(
-    name = "lowersplit_slice_certificate",
-    srcs = ["EsmSplit/LowerSplit/SliceCertificate.lean"],
-    deps = [
-        ":corejs_authenticated_source",
-        ":corejs_binding_moves",
-        ":corejs_closed_array_schedule",
-        ":corejs_heritage_certificate",
-        ":corejs_indexed_input_checks",
-        ":corejs_linked_certificate_probe",
-        ":corejs_linked_input",
-        ":corejs_linked_pivot_certificate",
-        ":corejs_single_module",
-        ":corejs_syntax_match",
-        ":lowersplit_input",
-        ":split_files",
-    ],
-)
-
-lean_library(
-    name = "corejs_retained_class_construction",
-    srcs = ["EsmSplit/CoreJS/RetainedClassConstruction.lean"],
-    deps = [
-        ":corejs_deployment_placement",
-        ":corejs_linked_input",
-        ":corejs_linked_pivot_certificate",
-        ":corejs_plan_placement",
-        ":corejs_syntax_match",
-        ":lowersplit_input",
-    ],
-)
-
-lean_proof_test(
-    name = "retained_class_construction_axioms_test",
-    modules = ["EsmSplit.CoreJS.RetainedClassConstruction"],
-    required_theorems = [
-        "CoreJS.RetainedClassConstruction.Construction.checkOutput",
-        "CoreJS.RetainedClassConstruction.construct",
-    ],
-    deps = [":corejs_retained_class_construction"],
-)
-
-lean_library(
-    name = "corejs_retained_tail_construction",
-    srcs = ["EsmSplit/CoreJS/RetainedTailConstruction.lean"],
-    deps = [
-        ":corejs_deployment_placement",
-        ":corejs_linked_input",
-        ":corejs_linked_pivot_certificate",
-        ":corejs_syntax_match",
-        ":lowersplit_input",
-        ":ordered_const_syntax",
-    ],
-)
-
-test_runner(
-    name = "retained_tail_world_test_runner",
-    src = "RetainedTailWorldTest.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__"],
-    deps = [
-        ":corejs_linked_input",
-        ":corejs_retained_tail_construction",
-        ":lowersplit_input",
-    ],
-)
-
-lean_proof_test(
-    name = "retained_tail_construction_axioms_test",
-    modules = ["EsmSplit.CoreJS.RetainedTailConstruction"],
-    required_theorems = ["CoreJS.RetainedTailConstruction.construct"],
-    deps = [":corejs_retained_tail_construction"],
-)
-
-lean_library(
     name = "lowersplit_certified",
     srcs = ["EsmSplit/LowerSplit/Certified.lean"],
     deps = [
         ":cli",
         ":corejs_authenticated_source",
-        ":corejs_callable_default_provider",
+        ":corejs_checked_split",
         ":corejs_constructed_output",
-        ":corejs_declaration_check",
-        ":corejs_finite_static_graph",
-        ":corejs_indexed_checked_split",
-        ":corejs_indexed_default_snapshot",
-        ":corejs_indexed_exported_function",
-        ":corejs_indexed_helper_constructor",
-        ":corejs_indexed_hoisted_swap",
         ":corejs_indexed_inline_constructor",
-        ":corejs_indexed_prototype_write",
-        ":corejs_indexed_source_facts",
-        ":corejs_linked_input",
-        ":corejs_linked_primitive_await",
-        ":corejs_linked_primitive_await_proof",
-        ":corejs_resolved_placement",
-        ":corejs_retained_class_construction",
-        ":corejs_retained_tail_construction",
-        ":corejs_static_provider_construction",
-        ":corejs_terminal_source",
-        ":corejs_two_job_await",
         ":estree_emit",
-        ":estree_units",
         ":lowersplit_input",
-        ":ordered_const_syntax",
-        ":owned_node_package",
         ":plan",
-        ":terminal_export_placement",
+        ":split_files",
     ],
 )
 
 lean_library(
     name = "corejs_finite_static_graph",
     srcs = ["EsmSplit/CoreJS/FiniteStaticGraph.lean"],
-    deps = [
-        ":corejs_deployment_placement",
-        ":corejs_indexed_exported_function",
-        ":corejs_link_world",
-        ":corejs_linked_pivot_check",
-        ":corejs_ordered_arrow_init",
-        ":corejs_plan_placement",
-        ":corejs_state_match",
-        ":corejs_static_provider_construction",
-        ":lowersplit_input",
-        ":module_path",
-    ],
+    deps = [":corejs_ordered_arrow_init"],
 )
 
 lean_proof_test(
     name = "finite_static_graph_axioms_test",
     modules = ["EsmSplit.CoreJS.FiniteStaticGraph"],
     required_theorems = [
-        "CoreJS.FiniteStaticGraph.construct",
-        "CoreJS.FiniteStaticGraph.Construction.readbackGuarantees",
-        "CoreJS.FiniteStaticGraph.Construction.rootReadback",
         "CoreJS.FiniteStaticGraph.RootBehavior.observeExport_eq",
     ],
     deps = [":corejs_finite_static_graph"],
@@ -1918,103 +1687,16 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_prototype_write",
     srcs = ["EsmSplit/CoreJS/IndexedPrototypeWrite.lean"],
-    deps = [
-        ":corejs_authenticated_source",
-        ":corejs_constructed_output",
-        ":corejs_deployment_placement",
-        ":corejs_indexed_exported_function",
-        ":corejs_indexed_source_schedule",
-        ":corejs_link_world",
-        ":corejs_linked_pivot_check",
-        ":corejs_move",
-        ":corejs_plan_placement",
-        ":corejs_scope",
-        ":corejs_state_match",
-        ":hoisted_function_link",
-    ],
+    deps = [":hoisted_function_link"],
 )
 
 lean_proof_test(
     name = "indexed_prototype_write_axioms_test",
     modules = ["EsmSplit.CoreJS.IndexedPrototypeWrite"],
     required_theorems = [
-        "CoreJS.IndexedPrototypeWrite.Construction.checkReadback",
-        "CoreJS.IndexedPrototypeWrite.checkBehavior",
         "CoreJS.IndexedPrototypeWrite.runUnits_move_before_declarations",
     ],
     deps = [":corejs_indexed_prototype_write"],
-)
-
-lean_library(
-    name = "corejs_static_provider_construction",
-    srcs = ["EsmSplit/CoreJS/StaticProviderConstruction.lean"],
-    deps = [
-        ":corejs_authenticated_source",
-        ":corejs_deployment_placement",
-        ":corejs_link_world",
-        ":corejs_plan_placement",
-        ":corejs_static_provider_linking",
-        ":lowersplit_input",
-        ":module_path",
-        ":shared_provider_boundary",
-        ":split",
-    ],
-)
-
-lean_proof_test(
-    name = "static_provider_construction_axioms_test",
-    modules = ["EsmSplit.CoreJS.StaticProviderConstruction"],
-    required_theorems = [
-        "CoreJS.StaticProviderConstruction.construct",
-        "CoreJS.StaticProviderConstruction.Construction.authoredOwner",
-        "CoreJS.StaticProviderConstruction.Construction.guarantees",
-        "CoreJS.StaticProviderConstruction.Construction.readbackGuarantees",
-    ],
-    deps = [":corejs_static_provider_construction"],
-)
-
-lean_proof_test(
-    name = "slice_certificate_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.LowerSplit.SliceCertificate"],
-    required_theorems = [
-        "EsmSplit.LowerSplit.certifyClosedArraySchedule",
-        "EsmSplit.LowerSplit.certifySlice",
-        "EsmSplit.LowerSplit.certifySlice_sound",
-    ],
-    deps = [
-        ":lowersplit_certified",
-        ":lowersplit_diagnostic",
-        ":lowersplit_slice_certificate",
-    ],
-)
-
-lean_library(
-    name = "corejs_indexed_helper_constructor",
-    srcs = ["EsmSplit/CoreJS/IndexedHelperConstructor.lean"],
-    deps = [
-        ":corejs_authenticated_source",
-        ":corejs_deployment_placement",
-        ":corejs_indexed_inline_constructor",
-        ":corejs_indexed_input_checks",
-        ":corejs_indexed_reorder",
-        ":corejs_indexed_source_schedule",
-        ":corejs_link_world",
-        ":corejs_plan_placement",
-        ":corejs_primitive_rhs",
-        ":literal_swap_check",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_indexed_helper_constructor_axioms_test",
-    modules = ["EsmSplit.CoreJS.IndexedHelperConstructor"],
-    required_theorems = [
-        "CoreJS.IndexedHelperConstructor.construct",
-        "CoreJS.IndexedHelperConstructor.Construction.authoredOwner",
-        "CoreJS.IndexedHelperConstructor.Construction.readbackGuarantees",
-    ],
-    deps = [":corejs_indexed_helper_constructor"],
 )
 
 # Diagnostic runs need no linked certificate evaluator or structural proofs.
@@ -2032,16 +1714,9 @@ lean_binary(
 
 lean_library(
     name = "lowersplit_core_modules",
-    srcs = [
-        # Keep import order for the native Lean rule.
-        "EsmSplit/LowerSplit.lean",
-        "EsmSplit/LowerSplitMain.lean",
-    ],
+    srcs = ["EsmSplit/LowerSplitMain.lean"],
     visibility = ["//visibility:private"],
-    deps = [
-        ":lowersplit_certified",
-        ":lowersplit_diagnostic",
-    ],
+    deps = [":lowersplit_certified"],
 )
 
 lean_binary(
@@ -2184,11 +1859,7 @@ lean_library(
     name = "corejs_indexed_hoisted_swap",
     srcs = ["EsmSplit/CoreJS/IndexedHoistedSwap.lean"],
     deps = [
-        ":corejs_constructed_output",
         ":corejs_hoisted_adjacent_swap",
-        ":corejs_indexed_checked_split",
-        ":corejs_indexed_exported_function",
-        ":corejs_indexed_source_schedule",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_state_match",
@@ -2200,9 +1871,7 @@ lean_proof_test(
     allow_empty = True,
     modules = ["EsmSplit.CoreJS.IndexedHoistedSwap"],
     required_theorems = [
-        "CoreJS.IndexedHoistedSwap.Construction.checkReadback",
         "CoreJS.IndexedHoistedSwap.checkBehavior",
-        "CoreJS.IndexedHoistedSwap.construct",
     ],
     deps = [":corejs_indexed_hoisted_swap"],
 )
@@ -2331,14 +2000,12 @@ test_runner(
         ":corejs_module_location",
         ":corejs_opaque_input",
         ":corejs_state_match",
-        ":corejs_static_import_motion",
         ":corejs_static_star_exports",
         ":corejs_syntax_match",
         ":corejs_wrapper_loader",
         ":estree_emit",
         ":estree_units",
         ":lowersplit_input",
-        ":lowersplit_slice_certificate",
     ],
 )
 
@@ -3839,112 +3506,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "literal_reorder_link",
-    srcs = ["EsmSplit/CoreJS/LiteralReorderLink.lean"],
-    deps = [
-        ":corejs_deployment_placement",
-        ":literal_swap_check",
-    ],
-)
-
-lean_proof_test(
-    name = "literal_reorder_link_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.LiteralReorderLink"],
-    required_theorems = [
-        "CoreJS.LiteralReorderLink.authored_owners",
-        "CoreJS.LiteralReorderLink.construct",
-        "CoreJS.LiteralReorderLink.fixture_plan",
-        "CoreJS.LiteralReorderLink.outcomes",
-        "CoreJS.LiteralReorderLink.outputLink",
-        "CoreJS.LiteralReorderLink.placement",
-        "CoreJS.LiteralReorderLink.sameExports",
-        "CoreJS.LiteralReorderLink.sound",
-    ],
-    deps = [":literal_reorder_link"],
-)
-
-lean_library(
-    name = "literal_reorder_layout",
-    srcs = ["EsmSplit/CoreJS/LiteralReorderLayout.lean"],
-    deps = [":literal_reorder_link"],
-)
-
-lean_proof_test(
-    name = "literal_reorder_layout_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.LiteralReorderLayout"],
-    required_theorems = [
-        "CoreJS.LiteralReorderLayout.check",
-        "CoreJS.LiteralReorderLayout.checked",
-        "CoreJS.LiteralReorderLayout.sourceLink",
-        "CoreJS.LiteralReorderLayout.source_loaded",
-    ],
-    deps = [":literal_reorder_layout"],
-)
-
-lean_library(
-    name = "literal_reorder_graph",
-    srcs = ["EsmSplit/CoreJS/LiteralReorderGraph.lean"],
-    deps = [":literal_reorder_layout"],
-)
-
-lean_proof_test(
-    name = "literal_reorder_graph_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.LiteralReorderGraph"],
-    required_theorems = [
-        "CoreJS.LiteralReorderGraph.execution_perm",
-        "CoreJS.LiteralReorderGraph.graph_regions",
-        "CoreJS.LiteralReorderGraph.graph_tops",
-        "CoreJS.LiteralReorderGraph.graphLink",
-        "CoreJS.LiteralReorderGraph.graph_loaded",
-        "CoreJS.LiteralReorderGraph.import_left",
-        "CoreJS.LiteralReorderGraph.entry_imports",
-        "CoreJS.LiteralReorderGraph.graph_of_checked",
-        "CoreJS.LiteralReorderGraph.graph_of_plan",
-        "CoreJS.LiteralReorderGraph.graph_order",
-        "CoreJS.LiteralReorderGraph.graph_scopes",
-    ],
-    deps = [":literal_reorder_graph"],
-)
-
-lean_library(
-    name = "literal_reorder_exact",
-    srcs = ["EsmSplit/CoreJS/LiteralReorderExact.lean"],
-    deps = [":literal_reorder_graph"],
-)
-
-lean_proof_test(
-    name = "literal_reorder_exact_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.LiteralReorderExact"],
-    required_theorems = [
-        "CoreJS.LiteralReorderExact.outcomes",
-        "CoreJS.LiteralReorderExact.placement",
-        "CoreJS.LiteralReorderExact.sameExports",
-    ],
-    deps = [":literal_reorder_exact"],
-)
-
-lean_library(
-    name = "literal_reorder_construct",
-    srcs = ["EsmSplit/CoreJS/LiteralReorderConstruct.lean"],
-    deps = [":literal_reorder_exact"],
-)
-
-lean_proof_test(
-    name = "literal_reorder_construct_axioms_test",
-    allow_empty = True,
-    modules = ["EsmSplit.CoreJS.LiteralReorderConstruct"],
-    required_theorems = [
-        "CoreJS.LiteralReorderConstruct.construct",
-        "CoreJS.LiteralReorderConstruct.sound",
-    ],
-    deps = [":literal_reorder_construct"],
-)
-
-lean_library(
     name = "corejs_indexed_export_cells",
     srcs = ["EsmSplit/CoreJS/IndexedExportCells.lean"],
     deps = [":corejs_linked_cells"],
@@ -4280,58 +3841,16 @@ lean_library(
 lean_library(
     name = "corejs_indexed_default_snapshot",
     srcs = ["EsmSplit/CoreJS/IndexedDefaultSnapshot.lean"],
-    deps = [
-        ":corejs_authenticated_source",
-        ":corejs_deployment_placement",
-        ":corejs_indexed_inline_constructor",
-        ":corejs_indexed_input_checks",
-        ":corejs_indexed_reorder",
-        ":corejs_indexed_source_schedule",
-        ":corejs_link_world",
-        ":corejs_plan_placement",
-        ":corejs_primitive_rhs",
-        ":corejs_syntax_match",
-    ],
+    deps = [":corejs_eval"],
 )
 
 lean_proof_test(
     name = "corejs_indexed_default_snapshot_axioms_test",
     modules = ["EsmSplit.CoreJS.IndexedDefaultSnapshot"],
     required_theorems = [
-        "CoreJS.IndexedDefaultSnapshot.Construction.readbackGuarantees",
-        "CoreJS.IndexedDefaultSnapshot.construct",
         "CoreJS.IndexedDefaultSnapshot.snapshotStep",
     ],
     deps = [":corejs_indexed_default_snapshot"],
-)
-
-lean_library(
-    name = "corejs_indexed_exported_function",
-    srcs = ["EsmSplit/CoreJS/IndexedExportedFunction.lean"],
-    deps = [
-        ":corejs_authenticated_source",
-        ":corejs_deployment_placement",
-        ":corejs_export_rows_order",
-        ":corejs_fragment",
-        ":corejs_indexed_checked_split",
-        ":corejs_indexed_inline_constructor",
-        ":corejs_indexed_input_checks",
-        ":corejs_indexed_sorted_scopes",
-        ":corejs_indexed_source_schedule",
-        ":corejs_link_world",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_indexed_exported_function_axioms_test",
-    modules = ["EsmSplit.CoreJS.IndexedExportedFunction"],
-    required_theorems = [
-        "CoreJS.IndexedExportedFunction.construct",
-        "CoreJS.IndexedExportedFunction.constructClassPrefix",
-        "CoreJS.IndexedExportedFunction.Construction.linkedCaptures",
-        "CoreJS.IndexedExportedFunction.Construction.readbackGuarantees",
-    ],
-    deps = [":corejs_indexed_exported_function"],
 )
 
 lean_library(
@@ -4382,7 +3901,6 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.IndexedInlinePlan"],
     required_theorems = [
         "CoreJS.IndexedInlinePlan.checkSource",
-        "CoreJS.IndexedInlinePlan.check",
         "CoreJS.IndexedInlinePlan.checkWithPlan",
         "CoreJS.IndexedInlinePlan.allOutcomes",
         "CoreJS.IndexedInlinePlan.sameExports",
@@ -4414,8 +3932,6 @@ lean_library(
         ":corejs_authenticated_source",
         ":corejs_indexed_checked_split",
         ":corejs_indexed_inline_plan",
-        ":corejs_primitive_rhs",
-        ":corejs_var_initializer",
     ],
 )
 
@@ -4424,9 +3940,7 @@ lean_proof_test(
     allow_empty = True,
     modules = ["EsmSplit.CoreJS.IndexedInlineConstructor"],
     required_theorems = [
-        "CoreJS.IndexedInlineConstructor.construct",
         "CoreJS.IndexedInlineConstructor.constructWithPlan",
-        "CoreJS.IndexedInlineConstructor.dense_program",
     ],
     deps = [":corejs_indexed_inline_constructor"],
 )
@@ -4755,33 +4269,21 @@ lean_library(
     ],
 )
 
-lean_library(
-    name = "corejs_literal_reorder_turn",
-    srcs = ["EsmSplit/CoreJS/LiteralReorderTurn.lean"],
-    deps = [
-        ":corejs_turn_publication",
-        ":literal_reorder_construct",
-    ],
-)
-
 lean_proof_test(
     name = "corejs_turn_publication_axioms_test",
     allow_empty = True,
     modules = [
-        "EsmSplit.CoreJS.LiteralReorderTurn",
         "EsmSplit.CoreJS.ProgramTurn",
         "EsmSplit.CoreJS.TurnPublication",
     ],
     required_theorems = [
-        "CoreJS.LiteralReorderConstruct.Construction.checkTurnReadback",
-        "CoreJS.LiteralReorderConstruct.Construction.turnPublication",
         "CoreJS.TurnPublication.drains",
         "CoreJS.TurnPublication.ordinary",
         "CoreJS.checkTurnPublication_sameAcceptance",
         "CoreJS.erase_does_not_determine_checkpoint",
         "CoreJS.runProgram_eq_erase",
     ],
-    deps = [":corejs_literal_reorder_turn"],
+    deps = [":corejs_turn_publication"],
 )
 
 lean_library(
@@ -4892,7 +4394,6 @@ test_runner(
         ":corejs_primitive_await",
         ":corejs_program_turn",
         ":corejs_state_match",
-        ":corejs_two_job_await",
         ":estree_emit",
         ":estree_units",
         ":lowersplit_input",
@@ -4930,23 +4431,6 @@ lean_proof_test(
     deps = [":corejs_linked_primitive_await_proof"],
 )
 
-test_runner(
-    name = "callable_default_provider_test_runner",
-    src = "CallableDefaultProviderTest.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__"],
-    deps = [
-        ":corejs_callable_default_provider",
-        ":split_files",
-    ],
-)
-
-alias(
-    name = "callable_default_provider_test_module_io",
-    testonly = True,
-    actual = "//devinfra/js/debundle/x/split_proof/translation:module_io",
-    visibility = ["//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__"],
-)
-
 lean_library(
     name = "corejs_two_job_await",
     srcs = ["EsmSplit/CoreJS/TwoJobAwait.lean"],
@@ -4964,7 +4448,6 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.TwoJobAwait"],
     required_theorems = [
         "CoreJS.TwoJobAwait.exactFixtureSupported",
-        "CoreJS.TwoJobAwait.checkSupport",
     ],
     deps = [":corejs_two_job_await"],
 )

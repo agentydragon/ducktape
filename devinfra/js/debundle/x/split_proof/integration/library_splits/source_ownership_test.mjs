@@ -9,7 +9,6 @@ import * as eslintScope from "eslint-scope";
 import ts from "typescript";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 import { attribute, composeAcorn, sha256 } from "./source_ownership.mjs";
 import { smoke } from "./smoke.mjs";
 import { compareRegExpConstruction } from "./acorn_regexp.mjs";
@@ -346,20 +345,12 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
     const specSha256 = sha256(specText);
     if (id === "halves") assert.equal(specSha256, halves.specSha256);
     const owners = requestedOwners(placement, rows);
-    const strictOut = path.join(work, "strict");
-    const request = { source, spec, out: strictOut, require: "all-outcomes", timeoutMs: 90_000 };
-    const strict = split(request);
-    const accepted = strict.status === "certified";
-    const checked = accepted ? split({ ...request, rule: strict.scope, checkOutput: true }) : null;
-    if (accepted) assert.deepEqual(checked.verdict, strict.verdict);
-    const behavior = accepted ? await smoke(library, path.join(strictOut, placement.entry)) : null;
     const rust = await replayRust(source, parsed, units, rows, placement, owners, work, library, baseline);
     const outputGrouping = (output, residual) => {
       if (!output?.files.length) return null;
       const matched = new Map(output.matches.map(({ ordinal, owner }) => [ordinal, owner]));
       return grouping(rows, ({ ordinal }) => matched.get(ordinal), residual);
     };
-    const strictOutput = resultFiles(strictOut, strict.files, units, rows);
     const row = {
       library,
       sourceSha256: pin,
@@ -369,16 +360,8 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
       requested: summarize(rows, ({ ordinal }) => owners.get(ordinal)),
       requestedGrouping: grouping(rows, ({ ordinal }) => owners.get(ordinal), placement.entry),
       rust: { ...rust, grouping: outputGrouping(rust.output, rust.routes?.[placement.entry]) },
-      strict: {
-        verdict: strict.verdict,
-        output: strictOutput,
-        grouping: outputGrouping(strictOutput, placement.entry),
-        diskChecked: accepted,
-        smokeMatches: behavior === null ? null : JSON.stringify(behavior) === JSON.stringify(baseline),
-      },
     };
     if (rust.status === "emitted") assert(rust.smokeMatches, library + "/" + id);
-    if (accepted) assert(row.strict.smokeMatches, library + "/" + id);
     if (locutil) {
       if (id === "source_files") {
         const prior = compressed("./results/source-ownership.json.gz").placements.find(
@@ -437,13 +420,7 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
           );
         }
       }
-      const strictLocationConsumer = accepted
-        ? await checkLocutilOutput(path.join(strictOut, placement.entry), path.join(strictOut, modeOwner), consumer)
-        : null;
-      if (strictLocationConsumer) {
-        assert.deepEqual(strictLocationConsumer.extraExports, []);
-        assert.deepEqual(strictLocationConsumer.missingExports, []);
-      }
+
       const classification = spawnSync(process.env.LINKED_INPUT_CHECKER, {
         input:
           JSON.stringify([
@@ -488,14 +465,7 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
           ...(rust.diagnostic && { diagnostic: rust.diagnostic }),
           wholeBundleEmittedBytes: rust.output.files.reduce((sum, file) => sum + file.emittedBytes, 0),
         },
-        strict: {
-          verdict: strict.verdict,
-          sourceShape: sourceShape.error ?? "decoded",
-          diskChecked: accepted,
-          locationConsumer: strictLocationConsumer,
-          files: strict.files,
-          group: accepted ? getGroup(row.strict.grouping) : null,
-        },
+        sourceShape: sourceShape.error ?? "decoded",
       };
       if (id === "locutil")
         writeFileSync(path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "acorn-locutil-spec.json"), specText);
@@ -510,8 +480,6 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
         rustSmoke: rust.smokeMatches,
         rustFiles: rust.output?.files.length,
         rustError: rust.diagnostic?.slice(0, 350),
-        strict: strict.status,
-        strictFiles: strict.files.length,
         requestedOwners: row.requested.length,
         rustRecovered: rust.output?.matches.length,
         rustMatchedBytes: rust.output?.recovered.reduce((sum, owner) => sum + owner.inputBytes, 0),
@@ -521,7 +489,6 @@ for (const sourceArg of locutil ? args : [mode, ...args]) {
           inputPairs: row.rust.grouping.sameInputFilePairs,
           outputPairs: row.rust.grouping.knownOutputPairs,
         },
-        strictReason: strict.reasonCode,
       })
     );
   }

@@ -1,6 +1,6 @@
 @README.md
 
-Before extending the production checker, read the [intent and recipe decision](PLAN.md#admission-pivot-compose-the-evidence-for-a-split) and the [migration order](CONSTRUCTION_ROADMAP.md#recipe-migration). Test a reusable check in combination and retire the recognizer it replaces.
+Production splits require a supplied certificate. Extend the checker with reusable proof obligations over the source, placement, and supplied plan. Add committed positive and counterexample certificates. The [checker contract](PLAN.md) and [roadmap](CONSTRUCTION_ROADMAP.md) describe the supported evidence.
 
 ## Lean proof output
 

@@ -16,6 +16,10 @@ name = "lowersplit"
 root = "EsmSplit.LowerSplitMain"
 
 [[lean_exe]]
+name = "split_diagnostic"
+root = "EsmSplit.LowerSplitDiagnosticMain"
+
+[[lean_exe]]
 name = "evalorder"
 root = "EsmSplit.EvalOrder"
 

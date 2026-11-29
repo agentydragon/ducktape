@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 bundles=${BUNDLES_DIR:-bundles}
-lowersplit=${LOWERSPLIT:-../.lake/build/bin/lowersplit}
+diagnostic=${SPLIT_DIAGNOSTIC:-../.lake/build/bin/split_diagnostic}
 work=$(mktemp -d "${T:-${TMPDIR:-/tmp}}/split-proof-scale.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 failed=0
@@ -31,7 +31,7 @@ JS
   )
   read -r statements modules deployment <<<"$dimensions"
 
-  local -a command=("$lowersplit" --diagnostic "$deployment" "$dir/out")
+  local -a command=("$diagnostic" "$deployment" "$dir/out")
   local rejection="rejected; nothing written"
   if [[ $# -eq 4 ]]; then
     command=("${REPLICATE_PLAN:-../.lake/build/bin/replicate_plan}" "$bundle" "$dir/spec.json" "$copies")

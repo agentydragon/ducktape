@@ -1,0 +1,1 @@
+{ "entry": "entry.mjs", "chunks": [{ "path": "entry.mjs", "source": "source.mjs", "spec": "placement.json" }] }

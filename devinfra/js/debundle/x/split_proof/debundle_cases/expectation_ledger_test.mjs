@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { writeDeployment } from "../translation/testing/deployment_manifest.mjs";
@@ -18,101 +18,100 @@ const root = process.env.TEST_TMPDIR;
 const out = path.join(root, "report.jsonl");
 const keep = path.join(root, "kept");
 const runner = fileURLToPath(new URL("./run_cases.mjs", import.meta.url));
-const result = spawnSync(
-  process.execPath,
-  [runner, "--certify", "--filter", "emission/catchall_exports/unclaimed", "--out", out, "--keep", keep],
-  { encoding: "utf8" }
-);
-assert.equal(result.status, 0, result.stdout + result.stderr);
-const row = JSON.parse(readFileSync(out, "utf8").trim());
-assert.equal(row.id, "emission/catchall_exports/unclaimed");
-assert.equal(row.outcome, "certified");
-assert.equal(row.behavior, "pass");
-assert(
-  row.expectations.every(({ status }) => ["pass", "inapplicable"].includes(status)),
-  JSON.stringify(row)
-);
-const exports = row.expectations.find(({ assertion }) => assertion === "exports:main/entry.js");
-assert.deepEqual(exports.detail.original, ["foo", "x-y"]);
-assert.deepEqual(exports.detail.emitted, ["foo", "x-y"]);
-assert.equal(row.expectations.find(({ assertion }) => assertion === "probes:read.probe.mjs").status, "pass");
-
-// Alter only the staged copy after its successful independent disk check.
-const stage = path.join(keep, row.id);
-const output = path.join(stage, "certified");
-const entry = path.join(output, row.entry);
-const bytes = readFileSync(entry, "utf8");
-const wrong = bytes.replace(/\bfoo\b/, "f00");
-assert.notEqual(wrong, bytes);
-writeFileSync(entry, wrong);
 const run = (cmd, args, opts) => {
   const r = spawnSync(cmd, args, { encoding: "utf8", ...opts });
   return { code: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", failure: r.error?.message ?? null };
 };
 const nodeRun = (_, file, cwd) => run(process.execPath, [file], { cwd });
-const accept = {
-  stdout: "",
-  exports: { "main/entry.js": { include: ["foo", "x-y"] } },
-  probes: { "read.probe.mjs": { stdout: "1 1\n" } },
-};
-const observed = observeExpectations({ accept, stage, chunkFile: "main.js", output, entry: row.entry, run, nodeRun });
-assert.equal(observed.find(({ assertion }) => assertion === "exports:main/entry.js").status, "fail");
 
-// Run the saved declarator case through the actual certificate and ledger adapters.
-const declaratorId = "emission/lowering/split_declarator_fragments/spec";
-const declarators = run(process.execPath, [
+const missingId = "emission/catchall_exports/unclaimed";
+const missing = run(process.execPath, [runner, "--certify", "--filter", missingId, "--out", out]);
+assert.equal(missing.code, 0, missing.stdout + missing.stderr);
+const missingRow = JSON.parse(readFileSync(out, "utf8").trim());
+assert.equal(missingRow.id, missingId);
+assert.equal(missingRow.outcome, "missing-certificate");
+assert.equal(missingRow.behavior, "unchecked");
+assert(missingRow.expectations.every(({ status }) => ["unchecked", "inapplicable"].includes(status)));
+
+const id = "ordered_plan/spec";
+const baseline = path.join(root, "baseline.jsonl");
+writeFileSync(baseline, JSON.stringify({ id, outcome: "agree-accept" }) + "\n");
+const certified = run(process.execPath, [
   runner,
   "--certify",
-  "--filter",
-  declaratorId,
+  "--cases",
+  fileURLToPath(new URL("./fixtures/", import.meta.url)),
+  "--baseline",
+  baseline,
   "--out",
   out,
   "--keep",
   keep,
 ]);
-assert.equal(declarators.code, 0, declarators.stdout + declarators.stderr);
-const declarator = JSON.parse(readFileSync(out, "utf8").trim());
-assert.equal(declarator.id, declaratorId);
-assert.equal(declarator.outcome, "certified");
-assert.equal(declarator.emission.scope, "retained-tail");
-assert.deepEqual(declarator.disk, declarator.emission);
-assert.equal(declarator.behavior, "pass");
+assert.equal(certified.code, 0, certified.stdout + certified.stderr);
+const row = JSON.parse(readFileSync(out, "utf8").trim());
+assert.equal(row.id, id);
+assert.equal(row.outcome, "certified");
+assert.deepEqual(row.emission, { guarantee: "all-outcomes", scope: "ordered-plan" });
+assert.deepEqual(row.disk, row.emission);
+assert.equal(row.behavior, "pass");
+assert(row.expectations.every(({ status }) => ["pass", "inapplicable"].includes(status)));
+assert.equal(row.expectations.find(({ assertion }) => assertion === "probes:read.probe.mjs").status, "pass");
+const entryNamespace = row.expectations.find(({ assertion }) => assertion === "exports:static/app/entry.js");
+assert.deepEqual(entryNamespace.detail, { original: ["result"], emitted: ["result"] });
+
 const authoredOwner = "static/app/modules/x.js";
-const authoredResidual = "static/app/modules/residual/unhandled.js";
+const authoredResidual = "static/app/modules/residual.js";
 const assertion = (ledger, name) => ledger.find((item) => item.assertion === name);
-assert.deepEqual(assertion(declarator.expectations, `exports:${authoredOwner}`), {
+assert.deepEqual(assertion(row.expectations, `exports:${authoredOwner}`), {
   assertion: `exports:${authoredOwner}`,
   status: "pass",
-  detail: { original: ["c", "z"], emitted: ["c"], file: "x.mjs" },
+  detail: { original: ["result"], emitted: ["c"], file: "x.mjs" },
 });
-assert.deepEqual(assertion(declarator.expectations, `exports:${authoredResidual}`), {
+assert.deepEqual(assertion(row.expectations, `exports:${authoredResidual}`), {
   assertion: `exports:${authoredResidual}`,
   status: "pass",
-  detail: { original: ["c", "z"], emitted: ["a", "b", "z"], file: "residual.mjs" },
+  detail: { original: ["result"], emitted: ["a", "z"], file: "residual.mjs" },
 });
-assert.deepEqual(assertion(declarator.expectations, "check_all_js"), {
+assert.deepEqual(assertion(row.expectations, "check_all_js"), {
   assertion: "check_all_js",
   status: "pass",
   detail: { files: ["entry.mjs", "residual.mjs", "x.mjs"], failures: [] },
 });
-const declStage = path.join(keep, declaratorId);
-const declOutput = path.join(declStage, "certified");
-const residual = path.join(declOutput, "residual.mjs");
+const stage = path.join(keep, id);
+const output = path.join(stage, "certified");
+const residual = path.join(output, "residual.mjs");
 const originalResidual = readFileSync(residual, "utf8");
+const source = path.join(stage, "static/app.js");
+const certificate = path.join(stage, "spec.certificate.json");
+const spec = path.join(stage, "certificate-spec.json");
+
+const wrongSpec = path.join(stage, "wrong-owner.json");
+const wrongPlacementSpec = JSON.parse(readFileSync(spec, "utf8"));
+wrongPlacementSpec.modules["x.mjs"] = [];
+wrongPlacementSpec.modules["entry.mjs"].unshift("#2");
+writeFileSync(wrongSpec, JSON.stringify(wrongPlacementSpec));
+const wrongOutput = path.join(stage, "wrong-owner");
+const wrongManifest = writeDeployment(source, wrongSpec, wrongOutput);
+const wrongPlacement = run(process.env.LOWERSPLIT, [wrongManifest, wrongOutput, "--certificate", certificate]);
+assert.equal(wrongPlacement.code, 1, wrongPlacement.stdout + wrongPlacement.stderr);
+assert.equal(JSON.parse(wrongPlacement.stdout).reason_code, "certificate_rejected");
+assert(!existsSync(wrongOutput));
+
 const observe = () =>
   observeExpectations({
     accept: {
-      stdout: "3\n",
+      stdout: "",
       exports: {
         [authoredOwner]: { include: ["c"] },
         [authoredResidual]: { exclude: ["c"] },
       },
       check_all_js: true,
     },
-    stage: declStage,
+    stage: stage,
     chunkFile: "static/app.js",
-    output: declOutput,
-    entry: declarator.entry,
+    output: output,
+    entry: row.entry,
     moduleOutputs: new Map([
       [authoredOwner, "x.mjs"],
       [authoredResidual, "residual.mjs"],
@@ -129,36 +128,28 @@ assert.equal(assertion(wrongOwner, "stdout:emitted").status, "pass");
 assert.equal(assertion(wrongOwner, `exports:${authoredOwner}`).status, "pass");
 assert.equal(assertion(wrongOwner, `exports:${authoredResidual}`).status, "fail");
 assert.equal(assertion(wrongOwner, "check_all_js").status, "pass");
-const source = path.join(declStage, "static/app.js");
-const manifest = writeDeployment(source, path.join(declStage, "certificate-spec.json"), declOutput);
-const diskCheck = () =>
-  run(process.env.LOWERSPLIT, [
-    manifest,
-    declOutput,
-    "--certificate",
-    path.join(declStage, "certificate.json"),
-    "--check-output",
-  ]);
+const manifest = writeDeployment(source, spec, output);
+const diskCheck = () => run(process.env.LOWERSPLIT, [manifest, output, "--certificate", certificate, "--check-output"]);
 const wrongNamespace = diskCheck();
 assert.equal(wrongNamespace.code, 1, wrongNamespace.stdout + wrongNamespace.stderr);
-assert.equal(JSON.parse(wrongNamespace.stdout).status, "rejected");
+assert.equal(JSON.parse(wrongNamespace.stdout).reason_code, "certificate_rejected");
 
 writeFileSync(residual, originalResidual);
-const ownerFile = path.join(declOutput, "x.mjs");
+const ownerFile = path.join(output, "x.mjs");
 const ownerSource = readFileSync(ownerFile, "utf8");
 const sourceLedger = () =>
   observeExpectations({
     accept: {
-      stdout: "3\n",
+      stdout: "",
       source: {
         [authoredOwner]: { contains: ["export"], excludes: ["forbidden"], occurrences_at_least: { export: 1 } },
         "static/app/modules/unmapped.js": { contains: ["export"] },
       },
     },
-    stage: declStage,
+    stage: stage,
     chunkFile: "static/app.js",
-    output: declOutput,
-    entry: declarator.entry,
+    output: output,
+    entry: row.entry,
     moduleOutputs: new Map([[authoredOwner, "x.mjs"]]),
     run,
     nodeRun,
@@ -198,7 +189,7 @@ const wrongBinding = diskCheck();
 assert.equal(wrongBinding.code, 1, wrongBinding.stdout + wrongBinding.stderr);
 assert.equal(JSON.parse(wrongBinding.stdout).status, "rejected");
 writeFileSync(ownerFile, ownerSource);
-const unused = path.join(declOutput, "unused.mjs");
+const unused = path.join(output, "unused.mjs");
 writeFileSync(unused, "const = ;");
 const badSyntax = observe();
 assert.equal(assertion(badSyntax, "stdout:emitted").status, "pass");

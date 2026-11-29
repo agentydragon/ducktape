@@ -64,7 +64,7 @@ def main (args : List String) : IO Unit := do
       IO.FS.createDir out
       let manifest ← writeProgramManifest programs work
       javascript #["--print"] #[manifest, out, projected]
-    let readback ← certifyOutput [part] (Json.mkObj []) out work true false (fun files => pure (.ok files))
+    let readback ← certifyOutput [part] out work true false (fun files => pure (.ok files))
     let .ok files := readback | throw (IO.userError "artifact readback refused")
     let checked ← IO.ofExcept (DeferredClassCreation.check ast files plan 0 32)
     IO.ofExcept (observe checked)

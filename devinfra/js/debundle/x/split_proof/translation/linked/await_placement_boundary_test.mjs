@@ -50,7 +50,32 @@ writeFileSync(
   })
 );
 const out = path.join(root, "out");
-const result = split({ source, spec, out, require: "all-outcomes" });
+const plan = {
+  entry: "entry.mjs",
+  modules: [
+    {
+      name: "entry.mjs",
+      stmts: [5, 6, 7, 8, 9],
+      imports: [["worker.mjs", ["trace", "left", "right", "setValue"]]],
+      exports: [],
+    },
+    {
+      name: "worker.mjs",
+      stmts: [0, 1, 2, 3, 4],
+      imports: [],
+      exports: [
+        ["trace", "trace"],
+        ["left", "left"],
+        ["right", "right"],
+        ["setValue", "setValue"],
+      ],
+    },
+  ],
+};
+const request = { source, spec, plan, require: "all-outcomes" };
+const result = split({ ...request, out });
 assert.equal(result.status, "refused", result.log);
-assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-assert.deepEqual(result.files, []);
+assert.equal(result.reasonCode, "certificate_rejected", result.log);
+const readback = split({ ...request, out: path.join(root, "preserve"), checkOutput: true });
+assert.equal(readback.status, "refused", readback.log);
+assert.equal(readback.reason, result.reason);

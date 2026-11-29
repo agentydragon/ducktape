@@ -63,7 +63,7 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
                     | .error reason => pure (.error { reason }))
       let part : OutputPart := { programs, source := input.source, input := input.input, work }
       let verified ←
-        certifyOutput (α := Unit) [part] (Json.mkObj []) out work checkOnly timings check
+        certifyOutput (α := Unit) [part] out work checkOnly timings check
       IO.ofExcept (verified.mapError (·.reason))
 
 def main (args : List String) : IO UInt32 := do

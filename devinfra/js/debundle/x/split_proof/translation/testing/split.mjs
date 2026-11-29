@@ -1,15 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  readlinkSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeDeployment } from "./deployment_manifest.mjs";
@@ -45,8 +36,8 @@ function inspectOutput(directory, stat, capture) {
   return { files: files.sort(), snapshot };
 }
 
-function invoke(args, timeoutMs) {
-  const result = spawnSync(process.env.LOWERSPLIT, args, {
+function invoke(binary, args, timeoutMs) {
+  const result = spawnSync(binary, args, {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     ...(timeoutMs ? { timeout: timeoutMs } : {}),
@@ -55,30 +46,36 @@ function invoke(args, timeoutMs) {
   return result;
 }
 
-/** Verify a fixed rule, or search for a certificate before verifying an exploratory fixture. */
-export function split({
-  source,
-  ast,
-  manifest,
-  spec,
-  out,
-  rule,
-  checkedArtifact = false,
-  hostContract,
-  require: guarantee,
-  structural = false,
-  checkOutput = false,
-  allowExistingOut = false,
-  deploymentOrigin,
-  deploymentPreset,
-  deploymentImportMap,
-  timeoutMs,
-}) {
+/** Check or publish a production split under a committed certificate or an explicit plan. */
+export function split({ plan, certificate, ...request }) {
+  assert(process.env.LOWERSPLIT, "LOWERSPLIT is required");
+  assert(Boolean(plan) !== Boolean(certificate), "provide exactly one certificate or plan");
+  if (certificate) return runFixture(request, process.env.LOWERSPLIT, ["--certificate", certificate]);
+  const scratch = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? tmpdir(), "split-certificate-"));
+  try {
+    const file = path.join(scratch, "certificate.json");
+    writeFileSync(file, JSON.stringify({ plan }));
+    return runFixture(request, process.env.LOWERSPLIT, ["--certificate", file]);
+  } finally {
+    rmSync(scratch, { recursive: true });
+  }
+}
+
+/** Run the independent, test-only checked artifact fixture. */
+export function checkedArtifact(request) {
+  assert(process.env.CHECKED_ARTIFACT, "CHECKED_ARTIFACT is required");
+  return runFixture(request, process.env.CHECKED_ARTIFACT, []);
+}
+
+function runFixture(
+  { source, ast, manifest, spec, out, require: guarantee, checkOutput = false, allowExistingOut = false, timeoutMs },
+  binary,
+  flags
+) {
   const inputCount = Number(source !== undefined) + Number(ast !== undefined);
   assert.equal(inputCount + Number(manifest !== undefined), 1, "provide source, ast, or a deployment manifest");
   assert(manifest || spec, "spec is required when source or ast is provided");
   assert(out, "out is required");
-  assert(process.env.LOWERSPLIT, "LOWERSPLIT is required");
   const originalOutput = outputStat(out);
   const existed = originalOutput !== undefined;
   assert(
@@ -90,38 +87,10 @@ export function split({
 
   const input = source ?? ast;
   const deployment = manifest ?? writeDeployment(input, spec, out);
-  const args = [];
+  const args = [deployment, out, ...flags];
   if (guarantee) args.push("--require", guarantee);
-  if (hostContract) args.push("--host-contract", hostContract);
-  if (structural) args.push("--structural");
-  if (deploymentOrigin) args.push("--deployment-origin", deploymentOrigin);
-  if (deploymentPreset) args.push("--deployment-preset", deploymentPreset);
-  if (deploymentImportMap) args.push("--deployment-import-map", deploymentImportMap);
-  const outputArgs = (...flags) => [deployment, out, ...flags, ...args, ...(checkOutput ? ["--check-output"] : [])];
-  let result;
-  if (checkedArtifact) {
-    // These fixtures call the test-only artifact checker directly.
-    assert(!rule, "the test-only artifact checker does not take a rule");
-    result = invoke(outputArgs(), timeoutMs);
-  } else {
-    const scratch = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? tmpdir(), "split-certificate-"));
-    try {
-      const certificate = path.join(scratch, "certificate.json");
-      if (rule) {
-        writeFileSync(certificate, JSON.stringify({ rule }));
-      } else {
-        result = invoke(["--find-certificate", deployment, certificate, ...args], timeoutMs);
-        assert.equal(existsSync(certificate), result.status === 0, result.stdout + result.stderr);
-        if (result.status === 0) {
-          const found = JSON.parse(result.stdout);
-          assert.deepEqual(found, { status: "found", ...JSON.parse(readFileSync(certificate)) });
-        }
-      }
-      if (rule || result.status === 0) result = invoke(outputArgs("--certificate", certificate), timeoutMs);
-    } finally {
-      rmSync(scratch, { recursive: true });
-    }
-  }
+  if (checkOutput) args.push("--check-output");
+  const result = invoke(binary, args, timeoutMs);
   const log = result.stdout + result.stderr;
   assert([0, 1].includes(result.status), log);
   const lines = result.stdout.trim().split(/\r?\n/);

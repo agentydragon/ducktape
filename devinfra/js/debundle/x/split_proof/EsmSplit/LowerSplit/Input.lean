@@ -1,7 +1,6 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.Split
 import EsmSplit.Effects
-import EsmSplit.OwnedNodePackage
 import EsmSplit.SplitFiles
 
 /-! Source, footprints and placement shared by the certified split and the diagnostic preview. -/
@@ -48,45 +47,17 @@ structure DeploymentChunk where
 structure DeploymentManifest where
   entry : String
   chunks : List DeploymentChunk
-  ownedNodePackage : Option OwnedNodePackage.Spec := none
-  nodeEsmRoot : Option System.FilePath := none
 
 private def relativeTo (manifest : System.FilePath) (value : String) : System.FilePath :=
   let path : System.FilePath := value
   if path.isAbsolute then path else manifest.parent.getD "." / path
 
-def readDeploymentManifest (path : System.FilePath) (allowOwnedPackage : Bool := false)
-    (allowNodeEsmRoot : Bool := false) : IO DeploymentManifest := do
-  let json ← readJson path
+def readDeploymentManifest (path : System.FilePath) : IO DeploymentManifest := do
+  let json ← IO.ofExcept (StrictJson.parse "deployment manifest" (← IO.FS.readFile path))
   let fields ← IO.ofExcept json.getObj?
-  unless
-    fields.toList.all
-      (fun (field, _) =>
-        ["entry", "chunks"].contains field ||
-          (allowOwnedPackage && field == "owned_node_package") ||
-          (allowNodeEsmRoot && field == "node_esm_root")) do
+  unless fields.toList.all (fun (field, _) => ["entry", "chunks"].contains field) do
     throw (IO.userError "unexpected deployment manifest field")
   let entry ← IO.ofExcept (json.getObjValAs? String "entry")
-  let ownedNodePackage : Option OwnedNodePackage.Spec ←
-    (fields.get? "owned_node_package").mapM fun pkg => do
-        let fields ← IO.ofExcept pkg.getObj?
-        unless
-          fields.toList.all (fun (field, _) => ["root", "provider", "caller"].contains field) do
-          throw (IO.userError "unexpected owned_node_package field")
-        let root : System.FilePath := ⟨← IO.ofExcept (pkg.getObjValAs? String "root")⟩
-        unless root.isAbsolute do
-          throw (IO.userError "owned_node_package requires an absolute source root")
-        let provider ← IO.ofExcept (pkg.getObjValAs? String "provider")
-        let caller ← IO.ofExcept (pkg.getObjValAs? String "caller")
-        return ⟨root, entry, provider, caller⟩
-  let nodeEsmRoot ←
-    (fields.get? "node_esm_root").mapM fun value => do
-        let root : System.FilePath := ⟨← IO.ofExcept value.getStr?⟩
-        unless root.isAbsolute do
-          throw (IO.userError "node_esm_root requires an absolute source root")
-        unless ownedNodePackage.isNone do
-          throw (IO.userError "supply only one Node format premise")
-        pure root
   let chunks ←
     (← IO.ofExcept (json.getObjValAs? (List Json) "chunks")).mapM fun chunk => do
         let route ← IO.ofExcept (chunk.getObjValAs? String "path")
@@ -131,7 +102,7 @@ def readDeploymentManifest (path : System.FilePath) (allowOwnedPackage : Bool :=
     throw (IO.userError "duplicate original chunk path")
   unless routes.contains entry do
     throw (IO.userError "deployment entry must name an original chunk")
-  return { entry, chunks, ownedNodePackage, nodeEsmRoot }
+  return { entry, chunks }
 
 def DeploymentChunk.spec (chunk : DeploymentChunk) (unitCount : Nat) : Except String Spec := do
   match chunk.placement with
@@ -151,26 +122,6 @@ def DeploymentChunk.sourceHash (chunk : DeploymentChunk) : Except String (Option
 
 def javascriptSource (path : System.FilePath) : Bool :=
   path.extension == some "js" || path.extension == some "mjs"
-
-/-- A deployment mirrors the original JS tree. Verify its declared files have
-the named routes in that tree before collecting additional modules from it. -/
-def deploymentRoot (manifest : DeploymentManifest) : IO System.FilePath := do
-  let mut root := none
-  for chunk in manifest.chunks do
-    unless javascriptSource chunk.source do
-      throw (IO.userError s!"{chunk.path}: a deployment requires the original JavaScript file")
-    let mut dir ← IO.FS.realPath chunk.source
-    for segment in (chunk.path.splitOn "/").reverse do
-      unless dir.fileName == some segment do
-        throw (IO.userError s!"{chunk.source} does not have the deployment path {chunk.path}")
-      let some parent := dir.parent | throw (IO.userError s!"{chunk.source} has no deployment root")
-      dir := parent
-    if let some previous := root then
-      unless dir == previous do
-        throw (IO.userError "original chunks must belong to one deployment tree")
-    root := some dir
-  let some directory := root | throw (IO.userError "expected at least one original source")
-  return directory
 
 structure BundleInput where
   program : Json
@@ -234,21 +185,6 @@ def linkedLayoutBundle (asts units : Array Json) : Bundle :=
 /-- Build the planner bundle from all checked source nodes, including export metadata. -/
 def sourceBundle (nodes : Array Json) : EsmSplit.Bundle :=
   linkedLayoutBundle nodes (Effects.footprintUnits nodes)
-
-/-- An identifier default expression creates its own internal binding. Do not
-treat it as a named export of the operand, which would create a live alias. -/
-def isIdentifierDefault (node : Json) : Bool :=
-  Lower.typ node == "ExportDefaultDeclaration" &&
-    Lower.typ (Lower.fld node "declaration") == "Identifier"
-
-/-- Model the implicit binding in the footprint of the original executable
-export row. Its actual eager read, AST, and ordinal are unaffected. -/
-def snapshotSourceBundle (nodes : Array Json) : Bundle :=
-  ((sourceBundle nodes).zip nodes.toList).map fun (row, ast) =>
-    if isIdentifierDefault ast then
-      { row with
-        defs := ["default"], exports := [("default", some "default")] }
-    else row
 
 /-- The entry module keeps the published interface and loads outside imports before the rest of the bundle. -/
 def entryPlacementProblem (B : Bundle) (S : Spec) (ast : Json) (i : Nat) : Option String :=

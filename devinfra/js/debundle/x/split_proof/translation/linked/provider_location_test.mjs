@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { lower, prepare, root } from "./harness.mjs";
+import { split } from "../testing/split.mjs";
+import { prepare, root } from "./harness.mjs";
 
 const provider = "nested/provider.mjs";
 const lazy = "nested/lazy.mjs";
@@ -28,8 +29,16 @@ const files = prepare(dir, {
   },
 });
 const out = path.join(dir, "out");
-const { verdict, log } = lower(files.sourceFile, files.specFile, out);
-assert.equal(verdict.reason_code, "no_constructed_rule", log);
+
+const plan = {
+  entry,
+  modules: [
+    { name: entry, stmts: [0, 1, 3, 4], imports: [[worker, ["render"]]], exports: [] },
+    { name: worker, stmts: [2], imports: [], exports: [["render", "render"]] },
+  ],
+};
+const { verdict, log } = split({ source: files.sourceFile, spec: files.specFile, out, plan });
+assert.equal(verdict.reason_code, "certificate_rejected", log);
 assert(!existsSync(out));
 const api = await import(pathToFileURL(path.join(dir, entry)));
 assert.deepEqual(Object.keys(api), ["entryMeta", "load", "meta", "render", "update"]);

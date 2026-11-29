@@ -12,13 +12,11 @@ import EsmSplit.CoreJS.LinkedInputCensus
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StateMatch
-import EsmSplit.CoreJS.StaticImportMotion
 import EsmSplit.CoreJS.StaticStarExports
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.CoreJS.WrapperLoader
 import EsmSplit.ESTreeEmit
 import EsmSplit.LowerSplit.Input
-import EsmSplit.LowerSplit.SliceCertificate
 
 open Lean (Json toJson)
 
@@ -190,9 +188,10 @@ private def inlineConstructor (input : Json) : Except String Json := do
     (CoreJS.AuthenticatedSource.checkIndexedSource classified).mapError ("source provenance: " ++ ·)
   unless decoded.localExports.isEmpty do
     throw "source provenance: standalone export rows require source-indexed placement"
+  let bundle := CoreJS.CheckedSplit.summarize decoded.program
   let built ←
-    (CoreJS.IndexedInlineConstructor.construct decoded
-            (CoreJS.CheckedSplit.summarize decoded.program) request).mapError
+    (CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request
+        (EsmSplit.mkPlan bundle request)).mapError
         ("indexed inline construction: " ++ ·)
   let output := built.program
   let mut fields :=
@@ -302,7 +301,8 @@ private def indexedInlinePlan (input : Json) : Except String Json := do
   let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource sourceAst sourceText request.entry
   let bundle := EsmSplit.LowerSplit.sourceBundle decoded.nodes
-  let constructed ← CoreJS.IndexedInlineConstructor.construct decoded bundle request
+  let constructed ←
+    CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request (EsmSplit.mkPlan bundle request)
   let output := constructed.program
   let ownerChecks :=
     output.fileUnitPlacements.all fun (ordinal, owner) =>
@@ -363,34 +363,6 @@ private def realizedInlinePlan (input : Json) : Except String Json := do
       expected with
   | .ok _ => return toJson true
   | .error reason => throw reason
-
-/-- Replay the internal slice on parsed candidate files without publishing them. -/
-private def indexedArraySlice (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
-  let files ← input.getObjVal? "files"
-  let spec ← EsmSplit.parseSpec (← input.getObjVal? "spec")
-  let sourceText ← source.getObjValAs? String "sourceText"
-  let indexed ← CoreJS.AuthenticatedSource.decodeIndexedSource source sourceText spec.entry
-  let bundle := EsmSplit.LowerSplit.sourceBundle indexed.nodes
-  let plan := EsmSplit.mkPlan bundle spec
-  let providers := Json.mkObj []
-  match decoded : CoreJS.LinkedInput.decodeSingleton source providers files plan with
-  | .error reason =>
-    throw reason
-  | .ok deployment =>
-    let ⟨placed⟩ ← CoreJS.checkPlaces deployment.assignment deployment.before deployment.after
-    match probed : CoreJS.LinkedBehavior.probeWitness .empty deployment.before deployment.after with
-    | .error refusal =>
-      throw refusal.reason
-    | .ok probe =>
-      let eligible : EsmSplit.LowerSplit.SliceEligibility .empty source providers files plan :=
-        { deployment, decodedSingleton := decoded, placed, probe, probeSucceeded := probed
-          checkedLinks := CoreJS.LinkedBehavior.checkProbePair deployment.before deployment.after }
-      let ⟨kind, _⟩ ←
-        (EsmSplit.LowerSplit.certifySlice .empty source providers files plan bundle spec
-              eligible) |>.mapError
-            (·.reason)
-      return toJson (kind.scope, kind.level.label)
 
 /-- Compare the planner's default publication to the real link before and
 after evaluation. The callable object can already exist at instantiation. -/
@@ -578,19 +550,6 @@ private def namespaceLinks (input : Json) : Except String Json := do
         ("exports", toJson publicExports), ("locals", toJson locals),
         ("namespaceBinding", addr localCell)]
 
-private def importMotion (input : Json) : Except String Json := do
-  let entry ← input.getObjValAs? String "entry"
-  let spec ← EsmSplit.parseSpec (← input.getObjVal? "spec")
-  let checked ← CoreJS.StaticImportMotion.check entry spec
-    (← input.getObjVal? "before") (← input.getObjVal? "reread")
-  let concrete : Except String Json := do
-    let programs ← checked.checkPrograms
-    let .ok () _ := CoreJS.runProgram CoreJS.World.probe 256 programs.before |
-      throw "program proved equal but did not complete in the probe"
-    return toJson "all modeled runs agree"
-  return Json.mkObj [("requests", toJson checked.requestCount), ("before", toJson checked.order),
-    ("after", toJson checked.orderAfter), ("concrete", report concrete)]
-
 private def fixtures (input : Json) : Except String Json := do
   let cases ← input.getArr?
   return .arr
@@ -610,8 +569,6 @@ private def fixtures (input : Json) : Except String Json := do
                 pure (structural (← fixture.getObjVal? "input"))
               | "structuralSparseHole" =>
                 pure (structuralSparseHole (← fixture.getObjVal? "input"))
-              | "importMotion" =>
-                pure (importMotion (← fixture.getObjVal? "input"))
               | "namespaceLinks" =>
                 pure (namespaceLinks (← fixture.getObjVal? "input"))
               | "starMetadata" =>
@@ -644,8 +601,6 @@ private def fixtures (input : Json) : Except String Json := do
                 pure (suppliedInlinePlan (← fixture.getObjVal? "input"))
               | "realizedInlinePlan" =>
                 pure (realizedInlinePlan (← fixture.getObjVal? "input"))
-              | "indexedArraySlice" =>
-                pure (indexedArraySlice (← fixture.getObjVal? "input"))
               | "constructorContexts" =>
                 pure (constructorContexts (← fixture.getObjVal? "input"))
               | "opaque" =>

@@ -103,10 +103,10 @@ function readMap(file, description) {
 }
 
 function checkOutput(manifestPath, dir, checkedPath) {
-  const { parts, providers, parseProviders = false } = readMap(manifestPath, "output manifest");
+  const { parts } = readMap(manifestPath, "output manifest");
   if (!fs.lstatSync(dir).isDirectory()) throw new Error(`expected a module directory at ${dir}`);
 
-  const wanted = new Set(Object.keys(providers));
+  const wanted = new Set();
   for (const { programs } of parts) {
     for (const name of Object.keys(programs)) {
       if (wanted.has(name)) throw new Error(`output module path collision: ${name}`);
@@ -146,142 +146,7 @@ function checkOutput(manifestPath, dir, checkedPath) {
       grouped.push({ name, planned, observed });
     }
   }
-  for (const [name, sourceText] of Object.entries(providers)) {
-    const bytes = fs.readFileSync(actual[name]);
-    if (!bytes.equals(Buffer.from(sourceText))) throw new Error(`provider ${name} differs from the source graph`);
-    if (parseProviders && /\.m?js$/.test(name)) files[name] = linkedProgram(utf8.decode(bytes));
-  }
   writeJson(checkedPath, { files, grouped });
-}
-
-function checkNewRoutes(root, names) {
-  for (const name of names) {
-    const file = outputPath(root, name);
-    if (fs.lstatSync(file, { throwIfNoEntry: false })) throw new Error(`output path already exists: ${name}`);
-    for (let dir = path.dirname(file); dir !== root; dir = path.dirname(dir)) {
-      const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
-      if (stat && !stat.isDirectory()) throw new Error(`output path crosses an original asset: ${name}`);
-    }
-  }
-}
-
-function canonicalDirectory(dir) {
-  const absolute = path.resolve(dir);
-  if (dir !== absolute || !fs.lstatSync(absolute).isDirectory() || fs.realpathSync(absolute) !== absolute)
-    throw new Error(`expected a canonical package directory: ${dir}`);
-  return absolute;
-}
-
-function overlapsDirectories(left, right) {
-  const overlaps = (parent, child) => {
-    const relative = path.relative(parent, child);
-    return (
-      relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep))
-    );
-  };
-  return overlaps(left, right) || overlaps(right, left);
-}
-
-function readNodePackage(dir, result, entry, provider, caller) {
-  const root = canonicalDirectory(dir);
-  if (overlapsDirectories(root, canonicalDirectory(path.dirname(result))))
-    throw new Error("scratch overlaps the original package root");
-  const names = [entry, provider, caller];
-  if (
-    new Set(names).size !== 3 ||
-    !names.every((name) => typeof name === "string" && name.endsWith(".js") && /^[A-Za-z0-9_.~-]+$/.test(name))
-  )
-    throw new Error("expected distinct flat .js routes for entry, provider, and caller");
-  const readFixed = (name) => {
-    const file = path.join(root, name);
-    if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile())
-      throw new Error(`expected a regular package file: ${name}`);
-    return utf8.decode(fs.readFileSync(file));
-  };
-  const manifest = readFixed("package.json");
-  if (JSON.parse(manifest)?.type !== "module") throw new Error('package.json must explicitly declare "type": "module"');
-  const callerText = readFixed(caller);
-  const body = linkedProgram(callerText).body;
-  const requests = body.filter(
-    (node) => ["ImportDeclaration", "ExportNamedDeclaration", "ExportAllDeclaration"].includes(node.type) && node.source
-  );
-  const [request] = requests;
-  if (
-    requests.length !== 1 ||
-    request.type !== "ImportDeclaration" ||
-    request.source.value !== `./${entry}` ||
-    request.attributes?.length ||
-    request.specifiers.length !== 1 ||
-    request.specifiers[0].type !== "ImportDefaultSpecifier"
-  )
-    throw new Error("expected the fixed caller to import only the original entry default");
-  // A complete positive grammar: the caller only snapshots the checked
-  // entry's default binding. There are no calls, property reads, or other
-  // expressions through which the caller can observe this deployment.
-  const [, snapshot] = body;
-  const callerIsDefaultSnapshot =
-    body.length === 2 &&
-    body[0] === request &&
-    snapshot.type === "ExportDefaultDeclaration" &&
-    snapshot.declaration.type === "Identifier" &&
-    snapshot.declaration.name === request.specifiers[0].local.name;
-  writeJson(result, {
-    manifest,
-    entry: linkedProgram(readFixed(entry)),
-    provider: linkedProgram(readFixed(provider)),
-    caller: callerText,
-    callerIsDefaultSnapshot,
-  });
-}
-
-// This root supplies only the format premise for the bounded .js graph.
-function readNodeEsmRoot(dir, requests, result) {
-  const root = canonicalDirectory(dir);
-  const names = readJson(requests);
-  if (
-    !Array.isArray(names) ||
-    ![2, 3].includes(names.length) ||
-    new Set(names).size !== names.length ||
-    !names.every(
-      (name) =>
-        typeof name === "string" &&
-        name.endsWith(".js") &&
-        name.split("/").every((part) => /^[A-Za-z0-9_.~-]+$/.test(part) && ![".", "..", "node_modules"].includes(part))
-    )
-  )
-    throw new Error("expected two or three distinct local .js routes");
-  const packageFile = path.join(root, "package.json");
-  if (!fs.lstatSync(packageFile, { throwIfNoEntry: false })?.isFile())
-    throw new Error("expected a regular package.json at node_esm_root");
-  const manifest = utf8.decode(fs.readFileSync(packageFile));
-  if (JSON.parse(manifest)?.type !== "module") throw new Error('package.json must explicitly declare "type": "module"');
-  const files = Object.fromEntries(
-    names.map((name) => {
-      const file = outputPath(root, name);
-      if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile() || fs.realpathSync(file) !== file)
-        throw new Error(`expected a canonical regular .js file: ${name}`);
-      for (let at = path.dirname(file); at !== root; at = path.dirname(at)) {
-        if (fs.lstatSync(path.join(at, "package.json"), { throwIfNoEntry: false }))
-          throw new Error(`nested package scope is unsupported: ${name}`);
-      }
-      return [name, readProgram(file, linkedProgram)];
-    })
-  );
-  writeJson(result, { manifest, files });
-}
-
-function checkNodePackageDestination(source, destination, scratch, mode) {
-  const root = canonicalDirectory(source);
-  const out = path.resolve(destination);
-  if (out !== destination) throw new Error("expected a canonical package destination");
-  canonicalDirectory(path.dirname(out));
-  if (overlapsDirectories(root, out)) throw new Error("destination overlaps the original package root");
-  const work = canonicalDirectory(scratch);
-  if (overlapsDirectories(work, root) || overlapsDirectories(work, out))
-    throw new Error("scratch overlaps a package root");
-  if (mode === "reread") canonicalDirectory(out);
-  else if (mode !== "fresh") throw new Error("expected a fresh or reread package destination");
-  else if (fs.lstatSync(out, { throwIfNoEntry: false })) throw new Error("owned package destination must not exist");
 }
 
 try {
@@ -309,17 +174,6 @@ try {
     writeJson(output, loadSnapshot(readJson(input), linkedAnnotations));
   } else if (mode === "--check-output") {
     checkOutput(...args);
-  } else if (mode === "--check-new-routes") {
-    const [root, names] = args;
-    checkNewRoutes(fs.realpathSync(root), readJson(names));
-  } else if (mode === "--read-node-package") {
-    const [entry, provider, caller, root, result] = args;
-    readNodePackage(root, result, entry, provider, caller);
-  } else if (mode === "--read-node-esm-root") {
-    readNodeEsmRoot(...args);
-  } else if (mode === "--check-node-package-destination") {
-    const [readback, source, destination, scratch] = args;
-    checkNodePackageDestination(source, destination, scratch, readback);
   } else if (mode === "--read-modules") {
     const [directory, names, output] = args;
     const root = fs.realpathSync(directory);

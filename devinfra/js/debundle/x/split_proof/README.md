@@ -1,15 +1,8 @@
 # Splitting a bundle into ES modules, with a Lean proof
 
-A spec assigns source units to modules and gives their import priority.
-A separate certificate names the proof rule that justifies the placement. The
-splitter checks its premises and emits the modules covered by that rule. The [target theorem](PLAN.md#target) covers every input and spec accepted by the constructor, with its proof checked when building the splitter. [Certification commands and guarantees](#request-a-corejs-guarantee)
+Give the splitter a deployment, a placement spec, and a handwritten certificate. The spec says where each source unit belongs. The certificate supplies a concrete module plan with the imports, exports, and statement order that realize those placements. Lean checks that plan against the decoded source before the CLI publishes any files. [Certificate format and example](#request-a-corejs-guarantee)
 
-The [import guarantees specification](docs/import_guarantees.md) separates the
-resolved CoreJS graph comparison, the public-client contract, and
-deployment realization. A graph proof does not by itself establish that a
-runtime loads those graphs or that arbitrary clients satisfy the stated
-boundary. The [receipt audit](docs/publication_receipt_boundary.md) records
-current route coverage and a measured Node package-format gap.
+The [import guarantees specification](docs/import_guarantees.md) describes the additional obligations for claims about external clients and deployment in a JavaScript runtime.
 
 [`SUPPORT.md`](SUPPORT.md) inventories the syntax, standard library and host
 features the intended inputs require. [CoreJS coverage](model/README.md) tracks
@@ -42,77 +35,55 @@ bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --
 bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --certificate certificate.json --check-output
 ```
 
-Use a single source chunk with an authored, sequential placement. For example, for
-`const seed = 7; export const result = seed;`, write the deployment and placement beside the source:
+Both commands require the same three inputs. Omitting `--certificate FILE` is a usage error (exit 2, usage on stderr). A supplied certificate that fails verification returns a rejection (exit 1). Success returns a JSON verdict with `scope: ordered-plan` and `guarantee: all-outcomes` (exit 0).
+
+To run the committed example from the repository root, pass absolute input and output paths to the Bazel launcher.
+
+```sh
+fixture="$PWD/devinfra/js/debundle/x/split_proof/translation/linked/fixtures/ordered_plan"
+bb run //devinfra/js/debundle/x/split_proof:lowersplit -- "$fixture/deployment.json" "$PWD/out" --certificate "$fixture/certificate.json"
+```
+
+For the source `const seed = 7; export const result = seed;`, put the following files beside `source.mjs`. The deployment names the source and placement files relative to the manifest.
+
+**deployment.json**
 
 ```json
 { "entry": "entry.mjs", "chunks": [{ "path": "entry.mjs", "source": "source.mjs", "spec": "placement.json" }] }
 ```
 
+**placement.json**
+
 ```json
 {
   "entry": "entry.mjs",
-  "modules": { "worker.mjs": ["#0"], "entry.mjs": ["#1"] },
-  "order": ["worker.mjs"],
+  "modules": { "part.mjs": ["#0"], "entry.mjs": ["#1"] },
+  "order": ["part.mjs"],
   "sequential": true
 }
 ```
 
-For this example, the complete `certificate.json` is:
+**certificate.json**
 
 ```json
-{ "rule": "named-declarations" }
+{
+  "plan": {
+    "entry": "entry.mjs",
+    "modules": [
+      { "name": "entry.mjs", "stmts": [1], "imports": [["part.mjs", ["seed"]]], "exports": [] },
+      { "name": "part.mjs", "stmts": [0], "imports": [], "exports": [["seed", "seed"]] }
+    ]
+  }
+}
 ```
 
-For `named-declarations`, the verifier checks the initializers, ownership and
-linked execution order. The `literal-reorder` rule justifies a specific adjacent
-exchange of independent literal declarations. Both use the same [Lean result
-type](EsmSplit/CoreJS/Declaration/Check.lean): success carries the constructed
-program, a proof that it realizes the requested owners, the same public live
-exports, and equal CoreJS outcomes in every world at every fuel. Choosing the
-wrong rule rejects the request even if another rule would succeed.
+List modules in the spec decoder’s module-name order (lexicographic). Within each module, `stmts` lists zero-based source ordinals in execution order. An import gives the target module and the names it supplies. An empty names list requests evaluation for side effects. A glue export pairs its public name with its local binding. Source-level inline exports stay on their declarations. The [committed fixtures](translation/linked/fixtures/ordered_plan) give further examples.
 
-To search the current compiled rules, run the following command with a fresh
-certificate path. It tries candidates in temporary storage and writes the rule
-of the first successful construction. Both publication and disk verification
-take the resulting file exactly as they would a handwritten certificate.
+The current checker accepts a single source chunk containing supported declarations, an authored sequential spec, and `.mjs` output paths. Each executable declaration must occur once with its requested owner. Lean derives the evaluation order from the supplied imports and checks that it preserves the original declaration order. An actual exchange of source statements needs additional evidence that the current certificate format cannot express. Users author certificates by hand.
 
-```sh
-bb run //devinfra/js/debundle/x/split_proof:lowersplit -- --find-certificate deployment.json certificate.json
-```
+A successful [Lean construction](EsmSplit/CoreJS/IndexedInlineConstructor.lean) carries the placement proof, the equality of public export names and live bindings, and equality of `runProgram` on the original and constructed CoreJS programs for every modeled world and fuel. The CLI prints the files to a staging directory, reparses them, and checks that their CoreJS representation matches that construction before publication. `--check-output` runs the same checks against an existing tree. The JavaScript claim relies on parsing, scope annotations, lowering, and the fidelity of the CoreJS model. External callers and runtime resolution need separate arguments.
 
-Lean constructs the modules from the source, placement and certificate. Supported rules cover
-ordered named declarations and indexed local exports. A success reports
-`compiled-constructor` and `all-outcomes`, including when the caller requests
-only normal completion. The CLI stages and reparses output before publication.
-An unsupported request exits nonzero without creating or replacing the destination.
-The same constructor must accept before `--check-output` can verify an existing tree.
-
-For a flat owned Node package, the
-[callable provider example](integration/library_splits/LODASH_SORTED_UNIQ.md#ordinary-cli)
-shows how to declare the package root, provider and a caller that only
-snapshots the imported entry default. This route requires an explicit
-`--require all-outcomes` and a fresh destination for publication. The
-verdict's `proof_scope` is the linked entry and provider, not general
-package behavior.
-
-A finite static graph can declare three or more original `.mjs` files in one
-tree. Only the public entry has an authored placement, with one new helper;
-the other declared modules are fixed. Every file must be reachable through
-named relative imports. The constructor rejects cycles and any change to the
-order of original executable units. It currently accepts only primitive
-synchronous `const` initializers. Publication and `--check-output` parse the
-complete graph on disk, including the fixed files. The receipt covers the
-public entry's live cells and complete modeled outcomes. Its client coverage
-is unchecked and it makes no deployment claim.
-
-Host-dependent and structural checks, and other multi-chunk deployments, cannot
-publish output. The [receipt audit](docs/publication_receipt_boundary.md)
-describes the route boundaries and deployment premises.
-The [construction roadmap](CONSTRUCTION_ROADMAP.md) tracks coverage. For the
-scope of earlier artifact certificates, see the
-[historical checker guide](https://github.com/agentydragon/ducktape/blob/b88098ac2a1cbaa970a7019f50ec78df94054629/devinfra/js/debundle/x/split_proof/README.md).
-Use `--diagnostic` for plan or conflict reports; it does not write modules.
+For placement and conflict reports, run the separate `:split_diagnostic` command. It can write report sidecars.
 
 ## What is proved
 
@@ -196,4 +167,4 @@ For validation of a separately authored tree, see the
 - [Structural checker experiments and Node comparisons](experiments/README.md)
 - [Historical scale measurements](experiments/TIMINGS.md)
 - [Lessons from the experiment](docs/lessons_learned.md)
-- [Excalidraw: certified placement, upstream ownership, and browser replay](integration/excalidraw/README.md#certified-placement)
+- [Excalidraw placement and browser experiments](integration/excalidraw/README.md)

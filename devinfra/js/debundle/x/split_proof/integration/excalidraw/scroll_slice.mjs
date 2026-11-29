@@ -7,7 +7,6 @@ import { walk } from "../../translation/syntax_inventory.mjs";
 import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
 import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
 assert(bundle);
@@ -156,22 +155,14 @@ function trial(name, moved, retainFirstRefusal) {
   const spec = path.join(dir, "spec.json");
   const plan = placement(ids, moved);
   writeFileSync(spec, JSON.stringify(plan, null, 2));
-  const result = split({
-    source: slice,
-    spec,
-    out: path.join(tmp, name),
-    require: "normal-completion",
-  });
-  assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-  assert.equal(result.guarantee, null);
   const ast = path.join(tmp, name + ".json");
   const decoded = probe(slice, plan, annotated(slice, ast));
   if (moved.length === 1 && retainFirstRefusal) {
     const dest = path.join(tmp, "structural");
     const sidecar = path.join(dir, "structural.json");
     const diag = spawnSync(
-      process.env.LOWERSPLIT,
-      ["--diagnostic", writeDeployment(ast, spec, dest), dest, "--plan", sidecar, "--all-conflicts"],
+      process.env.SPLIT_DIAGNOSTIC,
+      [writeDeployment(ast, spec, dest), dest, "--plan", sidecar, "--all-conflicts"],
       { encoding: "utf8" }
     );
     if (diag.error) throw diag.error;
@@ -184,11 +175,8 @@ function trial(name, moved, retainFirstRefusal) {
   const failure = /^statement (\d+):/.exec(decoded.error);
   const report = {
     ids,
-    exitCode: 1,
-    files: result.files,
     providers: [...providers],
     urlSites,
-    verdict: result.verdict,
     decoded,
     originalFailure: failure ? ids[Number(failure[1])] : null,
   };

@@ -6,7 +6,7 @@ handed handles, and job queue. Admission gives equality of complete
 `callFnTurn` results at every common fuel. The existing model exposes no
 intermediate state on fuel exhaustion.
 
-The full pinned semver 7.8.6 bundle still refuses ordinary construction,
+The pinned semver 7.8.6 bundle supplies the factory source,
 and its authenticated source classification stops at row 0, the ambient
 `Object.create` read. The trial extracts the byte-identical row-6
 `__commonJS` factory and uses the two reread owner files to recover its

@@ -354,7 +354,7 @@ private def parseDiagnosticOptions (args : List String) :
     | _ =>
       do
         IO.eprintln
-            "usage: lowersplit --diagnostic <deployment.json> <outdir> [--premises <file> | --footprints <file>] [--plan <file> [--all-conflicts]] [--move-report <file>]"
+            "usage: split_diagnostic <deployment.json> <outdir> [--premises <file> | --footprints <file>] [--plan <file> [--all-conflicts]] [--move-report <file>]"
         throw (IO.userError "usage")
   return (manifest, out, { prem, footprintPath, planPath, moveReportPath, allConflicts })
 
@@ -437,7 +437,7 @@ def diagnostic (args : List String) : IO UInt32 := do
   if
       args.contains "--require" || args.contains "--check-output" || args.contains "--structural" ||
         args.contains "--deployment-origin" then
-    IO.eprintln "certification options cannot be combined with --diagnostic"
+    IO.eprintln "split_diagnostic accepts reporting options only"
     return 1
   IO.println "Diagnostic run. No modules will be written."
   IO.FS.withTempDir fun work => do
