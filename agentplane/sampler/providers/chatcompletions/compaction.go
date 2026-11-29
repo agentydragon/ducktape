@@ -22,10 +22,8 @@ type CompactionReplacement struct {
 }
 
 type CompactionConfig struct {
-	MaxTokens        int  `json:"max_tokens"`
-	KeepRecentTokens *int `json:"keep_recent_tokens,omitempty"`
-	// CLEANUP(added 2026-11-24): Remove after staging has rolled out settings with keep_recent_tokens.
-	KeepRecentTurns       *int                  `json:"keep_recent_turns,omitempty"`
+	MaxTokens             int                   `json:"max_tokens"`
+	KeepRecentTokens      *int                  `json:"keep_recent_tokens,omitempty"`
 	SummaryPromptTemplate string                `json:"summary_prompt_template"`
 	Replacement           CompactionReplacement `json:"replacement"`
 }
@@ -34,14 +32,11 @@ func (c CompactionConfig) Validate() error {
 	if c.MaxTokens <= 0 {
 		return errors.New("compaction max_tokens must be positive")
 	}
-	if (c.KeepRecentTokens == nil) == (c.KeepRecentTurns == nil) {
-		return errors.New("compaction requires exactly one of keep_recent_tokens or legacy keep_recent_turns")
+	if c.KeepRecentTokens == nil {
+		return errors.New("compaction keep_recent_tokens is required")
 	}
 	if c.RecentTokenBudget() < userMessageTokens(userTruncationMarker) {
 		return errors.New("compaction keep_recent_tokens must be at least 9 to fit a truncated user message")
-	}
-	if c.KeepRecentTurns != nil && *c.KeepRecentTurns <= 0 {
-		return errors.New("compaction legacy keep_recent_turns must be positive")
 	}
 	if _, err := c.summaryPrompt(); err != nil {
 		return err
@@ -54,10 +49,10 @@ func (c CompactionConfig) Validate() error {
 }
 
 func (c CompactionConfig) RecentTokenBudget() int {
-	if c.KeepRecentTokens != nil {
-		return *c.KeepRecentTokens
+	if c.KeepRecentTokens == nil {
+		return 0
 	}
-	return 16_000
+	return *c.KeepRecentTokens
 }
 
 func (c CompactionConfig) summaryPrompt() (string, error) {
