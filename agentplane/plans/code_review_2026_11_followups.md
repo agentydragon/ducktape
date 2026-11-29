@@ -1,7 +1,7 @@
 # Code review follow-ups (2026-11-26)
 
 Open findings from the 2026-11-26 read-only Agentplane review that were not dispatched. The operator will triage them later.
-Each entry is the reviewer's text and has not been re-verified. Re-check against current code before acting.
+Re-check the failure scenario against current code before acting.
 Dispatched findings are tracked in their PRs and are not listed here. Delete an entry when it lands or is rejected,
 and delete this file when it is empty.
 
@@ -189,14 +189,6 @@ Rejected by the operator, do not re-propose:
 - **What:** The lease holder is a `uuid.UUID`. It is stringified at `Claim` and re-parsed, with an error path, on every lease operation. STYLE.md asks identifiers to carry their type.
 - **Fix:** Make `Owner.Token` a `uuid.UUID` and convert only for SQL `ANY($1::uuid[])` and logs. About -5 LOC.
 
-### SAMPLER-15 Journal compaction retries a persistently failing Session about once a second, forever
-
-- **Category:** bug
-- **Severity:** low **Confidence:** medium
-- **Where:** `internal/sessionstore/journal_compaction_worker.go:12-44`
-- **What:** If `compactPendingJournal` keeps failing for one Session (for example on a row that fails to decode), the loop lists that Session again on each pass: a 50 ms pace, then a 1 s idle wait. The result is a WARN log about once a second with no backoff and no cap.
-- **Fix:** Add per-Session exponential backoff. The workqueue rate limiter that `historyexport` already uses would do, or a small `map[id]time.Time` skip-until. About +10 LOC.
-
 ### SAMPLER-16 `FollowEvents` sends without a deadline, unlike `WatchSessions`
 
 - **Category:** bug
@@ -267,7 +259,7 @@ Rejected by the operator, do not re-propose:
 - **What:** `Methods()` already binds every reader method to `auth.Services(readerServiceIDs)`. That rule admits only
   a `ServiceAdmission` from a listed SPIFFE ID (`identity/auth/service.go:84,156-159`). `requireReader` then repeats
   both checks against `readerServices`, the same list stored a second time as a set. It cannot fail after admission.
-- **Fix:** Drop `readerServices` and `requireReader` (6 call sites). If defence in depth is wanted, keep one comment at
+- **Fix:** Drop `readerServices` and `requireReader` at its callers. If defence in depth is wanted, keep one comment at
   `Methods()`. About −25 LOC.
 
 ### ACTIONS-12 llm_ingress `central_sampler_identity_callers` is a redundant derived flag
@@ -377,9 +369,9 @@ Rejected by the operator, do not re-propose:
 
 - **Category:** economy
 - **Severity:** low **Confidence:** medium
-- **Where:** `environments/lifecycle/policy.go:255` (`identityWakeAssessment`), `:320` (`identityEligibility`), `:479` (`identityCanReadTarget`), each calling `sandboxes.ExecutionIdentity`. That re-GETs the Sandbox (`sandboxes/sandboxreader/reader.go` `ExecutionIdentity`) right after `ReadTarget` (`:489`) has read it uncached.
+- **Where:** `agentplane/environments/lifecycle/policy.go:253` (`identityWakeAssessment`) and `:319` (`identityEligibility`). Both have the Sandbox object and call `sandboxes.ExecutionIdentity`, which fetches it again.
 - **What:** In each `applyResume` loop iteration (`:135`), up to 5 attempts, an Identity caller costs two uncached API-server GETs of the same Sandbox. `identityEligibility` then compares the second read's identity name with the first read's `view.Spec.Identity`, which only guards against a change between two reads microseconds apart. The optimistic-lock Patch already refuses a changed object.
-- **Fix:** Add `sandboxreader.Reader.ExecutionIdentityOf(ctx, *sandboxapi.Sandbox)`, which takes the already-read object and does only the Identity lookup. Use it in these three places. About -10 LOC, and half the API reads.
+- **Fix:** Add `sandboxreader.Reader.ExecutionIdentityOf(ctx, *sandboxapi.Sandbox)`, which takes the already-read object and does only the Identity lookup. Use it in these two callers to save one Sandbox GET per authorization check.
 
 ### INFRA-6 `applyResume` hand-rolls a conflict-retry loop; the sibling package uses `retry.RetryOnConflict`
 
@@ -397,20 +389,20 @@ Rejected by the operator, do not re-propose:
 - **What:** At low request rates each batch holds one record, so every egress decision costs an INSERT plus a DELETE…LIMIT scan. When the database is down, each batch's three failed `Append` attempts are followed by a cleanup that also fails, counted in `CleanupFailures`, which doubles the noise. Retention is coarse (hours), so per-batch cleanup buys nothing.
 - **Fix:** Rate-limit cleanup to the `idleCleanup` cadence: keep a `lastCleanup` timestamp and run it only when a minute has passed. Skip it when the preceding write failed. About +5 LOC.
 
-### INFRA-9 vsock `dialListener` hand-rolls a backoff that never resets
+### INFRA-9 vsock `dialListener` hand-rolls capped exponential backoff
 
 - **Category:** library
 - **Severity:** low **Confidence:** high
 - **Where:** `firecracker/vsock/reverse.go:39-102` (`delay` in `Accept`), `:283-291` (`retryDelay`).
-- **What:** `delay` lives across loop iterations and is never reset after a successful dial. After one outage reaches the 1s cap, every later single failure, for example the first redial after a stream closes, waits the full second. The doubling and cap repeat what `sethvargo/go-retry` (STYLE.md § Go "Retry") provides.
-- **Fix:** Use `retry.WithCappedDuration(time.Second, retry.NewExponential(10*time.Millisecond))`, creating a fresh backoff after each successful dial. Delete `retryDelay`/`maxRetryDelay`. About -10 LOC.
+- **What:** Each `Accept` call doubles the delay between failed dials from 10 ms up to 1 s. The doubling and cap repeat what `sethvargo/go-retry` (STYLE.md § Go "Retry") provides.
+- **Fix:** Use `retry.WithCappedDuration(time.Second, retry.NewExponential(10*time.Millisecond))`, with a fresh backoff per `Accept`. Delete `retryDelay`/`maxRetryDelay`. About -10 LOC.
 
 ### INFRA-12 vsock `DialBroker` discards a fresh stream when it dequeues a cancelled request
 
 - **Category:** bug
 - **Severity:** low **Confidence:** medium
 - **Where:** `firecracker/vsock/reverse.go:216-224` (`dispatch`: `if r.ctx.Err() != nil { _ = conn.Close(); return true }`)
-- **What:** The request channel has a buffer of 1. A `DialContext` whose context expired while queued makes `dispatch` close the stream it just accepted, instead of looping to the next waiting request. The guest then has to redial, which costs a round trip through `dialListener`'s backoff (INFRA-9) during gRPC reconnects. Confirm by checking whether the guest side treats an immediately closed stream as a failure that triggers backoff.
+- **What:** The request channel has a buffer of 1. A `DialContext` whose context expired while queued makes `dispatch` close the stream it just accepted, instead of looping to the next waiting request. The guest then has to dial again to serve the next request.
 - **Fix:** On a cancelled request, `continue` the `for` loop so the same `conn` goes to the next request. Close it only on `b.done`. 1 LOC.
 
 ### INFRA-13 Small stdlib/apimachinery replacements
@@ -485,9 +477,9 @@ Rejected by the operator, do not re-propose:
 
 - **Category:** bug
 - **Severity:** low **Confidence:** medium
-- **Where:** `agentplane/app/frontend/connections/management.tsx:50-90` (watch `setRows`) and `92-111` (`load` → `listConnections` → `setRows` on mount); also `reloadAfterConflict` at `management.tsx:112-121`
-- **What:** On mount, both start. If a watch upsert lands while `listConnections` is in flight, the list response written afterwards replaces the newer row with the pre-upsert copy. It stays stale until the next upsert. The watch's snapshot already gives the full list, so the list fetch is redundant for rows. It is only needed for `connectionIdentities()`.
-- **Fix:** Load only identities in `load`. On an ABORTED conflict, rely on the watch, which delivers the competing write, instead of re-listing. Confirm by checking that `WatchConnections` always replays a full snapshot on connect, which `readConnectionWatchFrame` suggests. About -10 LOC.
+- **Where:** `agentplane/app/frontend/connections/management.tsx:61` starts the watch. The mount effect at `:91` and `reloadAfterConflict` at `:95` both call `load`, which replaces the rows with `reset(connections)` at `:73`.
+- **What:** On mount, both start. If a watch upsert lands while `listConnections` is in flight, the list response written afterwards replaces the newer row with the pre-upsert copy. It stays stale until the next upsert. `WatchConnections` subscribes and sends a full snapshot before sending updates (`agentplane/mcp_edge/internal/connections/watch.go:32`). Only the identities need a separate fetch.
+- **Fix:** Load only identities in `load`. On an ABORTED conflict, rely on the watch, which delivers the competing write, instead of re-listing. About -10 LOC.
 
 ### APP-15 JWKS and OIDC discovery block every caller under a mutex; JWKS refresh is hand-rolled beside go-oidc
 
@@ -515,17 +507,15 @@ Rejected by the operator, do not re-propose:
 - **What:** Both shield a task until it finishes despite caller cancellation, then re-raise the deferred cancellation. `finish_cleanup` is the tested version: it tracks `cancelling()` counts and tells a cancelled child apart from a cancelled caller.
 - **Fix:** have `async_port_forward` call `finish_cleanup(asyncio.to_thread(...))` and use the PY-3 helper to raise. About -15 LOC.
 
-### PY-6 History event pagers in `central_sampler.py` bypass `SessionEventPages` and stop early or truncate
+### PY-6 History event pagers in `central_sampler.py` bypass `SessionEventPages` or read only the first page
 
 - **Category:** bug + library
 - **Severity:** medium **Confidence:** medium
-- **Where:** `agentplane/system_tests/scenarios/central_sampler.py:451,510,778-795` (hand-rolled cursor loops), `:81,128,1596,1895,1932,1980,2210` (one read with `limit=1000`, treated as the whole Session); `x/native_contracts/test_recovery.py:99,180,215,243,278,317,333`, `test_admission_reply_loss.py:175`, `test_session_driver.py:32` (same single-page pattern); shared helper at `agentplane/history_service/testing/session_events.py:53` (`SessionEventPages`, already used by `driver/session.py:162`)
+- **Where:** `agentplane/system_tests/scenarios/central_sampler.py:451,510,695-716` (hand-rolled cursor loops), `:81,128,1517,1816,1853,1901,2131` (one read with `limit=1000`, treated as the whole Session); `x/native_contracts/test_recovery.py:99,180,215,243,278,317,333`, `test_admission_reply_loss.py:175`, `test_session_driver.py:32` (same single-page pattern); shared helper at `agentplane/history_service/testing/session_events.py:53` (`SessionEventPages`, already used by `driver/session.py:162`)
 - **What:**
-  - `_assert_single_command_settlement` (`:778-795`) breaks on `if not page.entries`. A page that carries only an unstored range before later events ends the scan and undercounts commands.
-  - The other loops advance `cursor = entry.cursor` and ignore unstored ranges and corrections.
+  - The hand-rolled loops advance `cursor = entry.cursor` and ignore unstored ranges and corrections.
   - The single-page reads silently drop anything after 1000 events. Diagnostics and assertions then see a prefix without saying so.
 - **Fix:** add a `read_all(history, session_id, after_cursor=0)` to `history_service/testing/session_events.py` that loops `SessionEventPages.apply_page` until `not more_available`, and use it everywhere. The waiting loops become `GoHistoryService.until` (`x/`) or a `SessionEventPages`-driven poll. About -60 LOC.
-- **Confirm:** check whether History can return an entry-less page with `last_cursor` above the cursor. `covered_cursor`'s handling of unstored intervals implies it can.
 
 ### PY-7 Three identical "wait until History has an entry matching a predicate" helpers in `x/native_contracts`
 
@@ -574,9 +564,9 @@ Rejected by the operator, do not re-propose:
 
 - **Category:** idiom
 - **Severity:** low **Confidence:** high
-- **Where:** `agentplane/system_tests/scenarios/workload_trust.py:327-333` (`contextlib.suppress(RuntimeError)` around `_object(...)`); similar `kubectl get` + `sleep` loops at `agentplane/system_tests/suites/mcp/test_delegation.py:78-90` and `agentplane/system_tests/driver/app_sandbox.py:340-349`
+- **Where:** `agentplane/system_tests/scenarios/workload_trust.py:327-333` (`contextlib.suppress(RuntimeError)` around `_object(...)`)
 - **What:** `Cluster.kubectl` raises `RuntimeError` for any non-zero exit. Suppressing it turns RBAC denials, a wrong resource name or a dead apiserver into a generic `TimeoutError` 300 s later. Only NotFound is a foreseeable "not yet" state.
-- **Fix:** use `--ignore-not-found` (empty output means not yet) and let other errors raise, as `_wait_for_sandbox_deletion` already does. Where a rollout condition exists, use `kubectl wait --for=jsonpath=...` or `kubectl rollout status`. About -10 LOC.
+- **Fix:** use `--ignore-not-found` (empty output means not yet) and let other errors raise, as `_wait_for_sandbox_deletion` does in `agentplane/system_tests/driver/app_sandbox.py:342`.
 
 ## Checked and not reported
 
@@ -626,8 +616,8 @@ Rejected by the operator, do not re-propose:
 - **Severity:** low **Confidence:** high
 - **Where:**
   - Path from env plus "required": `agentplane/action_service/cmd/config.go:86-89`, `agentplane/history_service/cmd/config.go:122-125`, `agentplane/notification_service/cmd/config.go:137-140`, `agentplane/mcp_edge/cmd/config.go:63-66`, `agentplane/session_dispatcher/internal/app/config.go:61-64`, `agentplane/app/internal/settings/config.go:185-188`, `agentplane/policy_controller/cmd/config.go:37-40`, plus egress, environments and LLM ingress through `configFileEnv`
-  - Redaction switch duplicated for the KnownFields path: `agentplane/policy_controller/cmd/config.go:42-51`, `agentplane/action_service/cmd/config.go:287-297`, `agentplane/mcp_edge/cmd/config.go:67-73`, `agentplane/app/internal/settings/config.go:194-204`
-- **What:** `configfile.RedactMapstructureError` exists, but only for the mapstructure path, so four services re-implement the same `PathError` / `ErrInvalidYAML` / `ErrMultipleDocuments` switch. They differ on `ErrTrailingYAML` and on `TrimSpace` of the path. The app wraps the raw decoder error (`%w`), which can carry the offending value, while action_service deliberately strips values ("a setting can be a credential", `action_service/cmd/config.go:301-305`).
+  - Redaction switch duplicated for the KnownFields path: `agentplane/policy_controller/cmd/config.go:42-51`, `agentplane/action_service/cmd/config.go:287-297`, `agentplane/mcp_edge/cmd/config.go:67-73`
+- **What:** `configfile.RedactMapstructureError` exists, but only for the mapstructure path, so the three KnownFields callers still handle file and decoder errors separately. They differ on `ErrTrailingYAML` and on `TrimSpace` of the path. App uses `DecodeMapstructureYAML` and wraps the raw decoder error in `agentplane/app/internal/settings/config.go:183-191` (`%w`), which can carry the offending value, while action_service deliberately strips values ("a setting can be a credential", `action_service/cmd/config.go:301-305`).
 - **Fix:** add `configfile.LoadFile(envName, service string, decode func(path string) error) error`. It reads and requires the env path and redacts every `configfile` error kind uniformly. Rename `RedactMapstructureError` to `RedactError` and cover `ErrTrailingYAML`. About −60 LOC.
 
 ### CROSS-12 Client-side timeout interceptor and token-file reads duplicated; Sampler re-implements delegation
