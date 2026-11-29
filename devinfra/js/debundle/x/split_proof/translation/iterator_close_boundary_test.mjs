@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { dump } from "./parser.mjs";
-import { split } from "./testing/split.mjs";
+import { split, writeCertificate } from "./testing/split.mjs";
 
 const helper = `function collect(exit, closeThrows) {
   let trace = "";
@@ -89,7 +89,8 @@ const plan = {
     { name: "iterator.mjs", stmts: [0], imports: [], exports: [["collect", "collect"]] },
   ],
 };
-const request = { source: sourceFile, spec: specFile, plan };
+const certificate = writeCertificate(plan, path.join(root, "certificate.json"));
+const request = { source: sourceFile, spec: specFile, certificate };
 for (const require of ["all-outcomes", "normal-completion"]) {
   const emitted = split({ ...request, require, out: path.join(root, "output") });
   assert.equal(emitted.reasonCode, "certificate_rejected", emitted.log);
@@ -207,7 +208,13 @@ const parameterPlan = {
     { name: "iterator.mjs", stmts: [0], imports: [], exports: [["pick", "pick"]] },
   ],
 };
-const parameterRequest = { source: parameterFile, spec: parameterSpec, plan: parameterPlan, require: "all-outcomes" };
+const parameterCertificate = writeCertificate(parameterPlan, path.join(root, "parameter-certificate.json"));
+const parameterRequest = {
+  source: parameterFile,
+  spec: parameterSpec,
+  certificate: parameterCertificate,
+  require: "all-outcomes",
+};
 const parameterEmission = split({ ...parameterRequest, out: path.join(root, "parameter-certified") });
 assert.equal(parameterEmission.reasonCode, "certificate_rejected", parameterEmission.log);
 const parameterReadback = split({

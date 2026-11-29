@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { split } from "../testing/split.mjs";
+import { split, writeCertificate } from "../testing/split.mjs";
 
 const root = process.env.TEST_TMPDIR;
 const original = path.join(root, "original.mjs");
@@ -30,7 +30,8 @@ const plan = {
     { name: "worker.mjs", stmts: [1], imports: [["provider.mjs", ["value"]]], exports: [["result", "result"]] },
   ],
 };
-const request = { source: original, spec, out, plan, require: "all-outcomes" };
+const certificate = writeCertificate(plan, path.join(root, "certificate.json"));
+const request = { source: original, spec, out, certificate, require: "all-outcomes" };
 const fresh = split(request);
 assert.equal(fresh.status, "refused", fresh.log);
 assert.equal(fresh.reasonCode, "certificate_rejected", fresh.log);

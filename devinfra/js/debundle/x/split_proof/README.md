@@ -1,6 +1,6 @@
 # Splitting a bundle into ES modules, with a Lean proof
 
-Give the splitter a deployment, a placement spec, and a handwritten certificate. The spec says where each source unit belongs. The certificate supplies a concrete module plan with the imports, exports, and statement order that realize those placements. Lean checks that plan against the decoded source before the CLI publishes any files. [Certificate format and example](#request-a-corejs-guarantee)
+Give the splitter a deployment manifest. The manifest names the source chunks, the placement request, and the certificate. The placement says where each source unit belongs. The certificate supplies a concrete module plan with the imports, exports, and statement order that realize those placements, together with the proof rule used to check it. Lean checks that plan against the decoded source before the CLI publishes any files. [Certificate format and example](#request-a-corejs-guarantee)
 
 The [import guarantees specification](docs/import_guarantees.md) describes the additional obligations for claims about external clients and deployment in a JavaScript runtime.
 
@@ -31,17 +31,17 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 ## Request a CoreJS guarantee
 
 ```sh
-bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --certificate certificate.json
-bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --certificate certificate.json --check-output
+bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out
+bb run //devinfra/js/debundle/x/split_proof:lowersplit -- deployment.json out --check-output
 ```
 
-Both commands require the same three inputs. Omitting `--certificate FILE` is a usage error (exit 2, usage on stderr). A supplied certificate that fails verification returns a rejection (exit 1). Success returns a JSON verdict with `scope: ordered-plan` and `guarantee: all-outcomes` (exit 0).
+Both commands read the placement and certificate paths from the deployment manifest. A certificate that fails verification returns a rejection (exit 1). Success returns a JSON verdict with `scope: ordered-plan` and `guarantee: all-outcomes` (exit 0).
 
 To run the committed example from the repository root, pass absolute input and output paths to the Bazel launcher.
 
 ```sh
 fixture="$PWD/devinfra/js/debundle/x/split_proof/translation/linked/fixtures/ordered_plan"
-bb run //devinfra/js/debundle/x/split_proof:lowersplit -- "$fixture/deployment.json" "$PWD/out" --certificate "$fixture/certificate.json"
+bb run //devinfra/js/debundle/x/split_proof:lowersplit -- "$fixture/deployment.json" "$PWD/out"
 ```
 
 For the source `const seed = 7; export const result = seed;`, put the following files beside `source.mjs`. The deployment names the source and placement files relative to the manifest.
@@ -49,7 +49,12 @@ For the source `const seed = 7; export const result = seed;`, put the following 
 **deployment.json**
 
 ```json
-{ "entry": "entry.mjs", "chunks": [{ "path": "entry.mjs", "source": "source.mjs", "spec": "placement.json" }] }
+{
+  "entry": "entry.mjs",
+  "chunks": [{ "logical_path": "entry.mjs", "source_file": "source.mjs" }],
+  "placement": "placement.json",
+  "certificate": "certificate.json"
+}
 ```
 
 **placement.json**
@@ -67,13 +72,15 @@ For the source `const seed = 7; export const result = seed;`, put the following 
 
 ```json
 {
+  "format": 1,
   "plan": {
     "entry": "entry.mjs",
     "modules": [
       { "name": "entry.mjs", "stmts": [1], "imports": [["part.mjs", ["seed"]]], "exports": [] },
       { "name": "part.mjs", "stmts": [0], "imports": [], "exports": [["seed", "seed"]] }
     ]
-  }
+  },
+  "proof": { "kind": "ordered-plan" }
 }
 ```
 

@@ -65,11 +65,9 @@ valid deployment origin for that static tree and the same host contract:
 ```sh
 echo '{"profile":"browser-page","stableIntrinsicValues":["Math.PI@1"]}' > host.json
 jq --arg path "$(basename "$source")" --arg source "$source" \
-  '{entry:$path, chunks:[{path:$path, source:$source, placement:.}]}' proposal.json > deployment.json
-lowersplit deployment.json out --structural \
-  --require normal-completion --host-contract host.json --deployment-origin "$origin"
-lowersplit deployment.json out --structural \
-  --require normal-completion --host-contract host.json --deployment-origin "$origin" --check-output
+  '{entry:$path, chunks:[{logical_path:$path, source_file:$source}], placement:"placement.json", certificate:"certificate.json"}' proposal.json > deployment.json
+lowersplit deployment.json out --require normal-completion
+lowersplit deployment.json out --require normal-completion --check-output
 ```
 
 ## Units per canonical owner

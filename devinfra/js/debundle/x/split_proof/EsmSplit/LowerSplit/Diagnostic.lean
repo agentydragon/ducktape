@@ -362,7 +362,7 @@ private def runDiagnostic (chunk : DeploymentChunk) (_out : System.FilePath)
     (options : DiagnosticOptions) (work : System.FilePath) : IO UInt32 := do
   let tStart ← IO.monoMsNow
   let ⟨program, source, _⟩ ←
-    readBundle chunk.source work false false (← IO.ofExcept chunk.sourceHash)
+    readBundle chunk.sourceFile work false false (← IO.ofExcept chunk.sourceHash)
   let t1 ← reportElapsed "read + parse JSON" tStart
   let asts ← IO.ofExcept (ESTreeUnits.checkedNodes program source)
   if let some reason := asts.findSome? unsupportedStatement then

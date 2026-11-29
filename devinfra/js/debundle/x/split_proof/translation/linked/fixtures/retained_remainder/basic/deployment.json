@@ -1,1 +1,11 @@
-{ "entry": "entry.mjs", "chunks": [{ "path": "entry.mjs", "source": "source.mjs", "spec": "placement.json" }] }
+{
+  "entry": "entry.mjs",
+  "chunks": [
+    {
+      "logical_path": "entry.mjs",
+      "source_file": "source.mjs"
+    }
+  ],
+  "placement": "placement.json",
+  "certificate": "certificate.json"
+}

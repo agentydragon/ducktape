@@ -17,6 +17,13 @@ open Lean EsmSplit.SplitFiles
 
 namespace CertificateJson
 
+inductive Proof where
+  | orderedPlan
+
+structure Certificate where
+  plan : Plan
+  proof : Proof
+
 private def exactFields (json : Json) (keys : List String) : Except String Unit := do
   unless ((← json.getObj?).toList.map Prod.fst).Perm keys do
     throw s!"expected certificate fields {", ".intercalate keys}"
@@ -29,14 +36,27 @@ private def decodeModule (json : Json) : Except String EsmSplit.Module := do
     imports := ← json.getObjValAs? (List (String × List String)) "imports"
     exports := ← json.getObjValAs? (List (String × String)) "exports" }
 
-private def decode (text : String) : Except String Plan := do
+private def decodeProof (json : Json) : Except String Proof := do
+  exactFields json ["kind"]
+  let kind ← json.getObjValAs? String "kind"
+  if kind == "ordered-plan" then
+    pure .orderedPlan
+  else
+    throw s!"unsupported certificate proof kind `{kind}`"
+
+def decode (text : String) : Except String Certificate := do
   let json ← StrictJson.parse "certificate" text
-  exactFields json ["plan"]
+  exactFields json ["format", "plan", "proof"]
+  unless (← json.getObjValAs? Nat "format") == 1 do
+    throw "unsupported certificate format"
   let plan ← json.getObjVal? "plan"
+  let proof ← json.getObjVal? "proof"
   exactFields plan ["entry", "modules"]
   return {
-    entry := ← plan.getObjValAs? String "entry"
-    mods := ← (← plan.getObjValAs? (List Json) "modules").mapM decodeModule }
+    plan := {
+      entry := ← plan.getObjValAs? String "entry"
+      mods := ← (← plan.getObjValAs? (List Json) "modules").mapM decodeModule }
+    proof := ← decodeProof proof }
 
 end CertificateJson
 
@@ -46,7 +66,7 @@ private def reject (requested reason : String) : IO UInt32 := do
     ("reason_code", toJson "certificate_rejected"), ("reason", toJson reason)]).compress
   return 1
 
-private def checkDeployment (manifestPath out work : System.FilePath) (plan : Plan)
+private def checkDeployment (manifestPath out work : System.FilePath) (certificate : CertificateJson.Certificate)
     (checkOnly timings : Bool) : IO Unit := do
   let manifest ← readDeploymentManifest manifestPath
   let [chunk] := manifest.chunks |
@@ -55,10 +75,13 @@ private def checkDeployment (manifestPath out work : System.FilePath) (plan : Pl
     throw (IO.userError "ordered plans require an authored placement")
   unless spec.modules.all (fun (name, _) => (System.FilePath.mk name).extension == some "mjs") do
     throw (IO.userError "ordered plans require .mjs output paths")
-  let source ← readBundle chunk.source work true timings
+  let source ← readBundle chunk.sourceFile work true timings
   let decoded ← IO.ofExcept <|
     CoreJS.AuthenticatedSource.decodeIndexedSource source.program source.source spec.entry
   let bundle := CoreJS.CheckedSplit.summarize decoded.program
+  let plan := certificate.plan
+  match certificate.proof with
+  | .orderedPlan => pure ()
   let built ← IO.ofExcept <|
     CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle spec plan
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms built.program decoded.nodes source.source)
@@ -78,7 +101,6 @@ private def checkDeployment (manifestPath out work : System.FilePath) (plan : Pl
 private structure Arguments where
   manifest : System.FilePath
   out : System.FilePath
-  certificate : System.FilePath
   requested : String
   checkOnly : Bool
 
@@ -87,10 +109,6 @@ private def parseArguments (args : List String) : Except String Arguments := do
   let requested := level.getD "normal-completion"
   unless ["normal-completion", "all-outcomes"].contains requested do
     throw "--require expects all-outcomes or normal-completion"
-  let (certificate, args) := EsmSplit.takeFlag "--certificate" args
-  let some file := certificate | throw "--certificate FILE is required"
-  if file.isEmpty || file.startsWith "-" then
-    throw "--certificate requires a file path"
   let checks := args.filter (· == "--check-output")
   if checks.length > 1 then
     throw "--check-output may be supplied only once"
@@ -100,7 +118,7 @@ private def parseArguments (args : List String) : Except String Arguments := do
   let [manifest, out] := args | throw "expected a deployment manifest and output directory"
   if manifest.isEmpty || out.isEmpty then
     throw "expected nonempty deployment manifest and output directory paths"
-  return ⟨manifest, out, file, requested, !checks.isEmpty⟩
+  return ⟨manifest, out, requested, !checks.isEmpty⟩
 
 def certified (args : List String) : IO UInt32 := do
   let args ←
@@ -108,14 +126,16 @@ def certified (args : List String) : IO UInt32 := do
     | .ok args => pure args
     | .error reason =>
       IO.eprintln reason
-      IO.eprintln "usage: lowersplit DEPLOYMENT OUT --certificate FILE [--require LEVEL] [--check-output]"
+      IO.eprintln "usage: lowersplit DEPLOYMENT OUT [--require LEVEL] [--check-output]"
       return 2
   try
     let out ← IO.ofExcept (outputDirectory args.out)
-    let plan ← IO.ofExcept (CertificateJson.decode (← IO.FS.readFile args.certificate))
+    let manifest ← readDeploymentManifest args.manifest
+    let certificate ←
+      IO.ofExcept (CertificateJson.decode (← IO.FS.readFile manifest.certificateFile))
     let timings := (← IO.getEnv "SPLIT_PROOF_TIMINGS") == some "1"
     IO.FS.withTempDir fun work =>
-      checkDeployment args.manifest out work plan args.checkOnly timings
+      checkDeployment args.manifest out work certificate args.checkOnly timings
     IO.println (Json.mkObj [("status", toJson "certified"), ("requested", toJson args.requested),
       ("scope", toJson "ordered-plan"), ("guarantee", toJson "all-outcomes"),
       ("every_ending_matches", toJson true), ("strategy", toJson "compiled-constructor")]).compress

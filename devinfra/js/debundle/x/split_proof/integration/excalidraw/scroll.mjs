@@ -7,7 +7,7 @@ import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
 import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
-import { split } from "../../translation/testing/split.mjs";
+import { split, writeCertificate } from "../../translation/testing/split.mjs";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 
 const chunks = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/chunks"));
@@ -179,7 +179,8 @@ const candidate = {
     exports: [],
   })),
 };
-const { verdict } = split({ source: strictSource, spec, out, plan: candidate });
+const certificate = writeCertificate(candidate, path.join(process.env.TEST_TMPDIR, "scroll-certificate.json"));
+const { verdict } = split({ source: strictSource, spec, certificate, out });
 const first = program.body[0];
 writeFileSync(
   path.join(process.env.TEST_UNDECLARED_OUTPUTS_DIR, "result.json"),

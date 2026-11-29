@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { split } from "../testing/split.mjs";
+import { split, writeCertificate } from "../testing/split.mjs";
 
 const root = process.env.TEST_TMPDIR;
 const worker = `let trace = "";
@@ -72,7 +72,8 @@ const plan = {
     },
   ],
 };
-const request = { source, spec, plan, require: "all-outcomes" };
+const certificate = writeCertificate(plan, path.join(root, "certificate.json"));
+const request = { source, spec, certificate, require: "all-outcomes" };
 const result = split({ ...request, out });
 assert.equal(result.status, "refused", result.log);
 assert.equal(result.reasonCode, "certificate_rejected", result.log);

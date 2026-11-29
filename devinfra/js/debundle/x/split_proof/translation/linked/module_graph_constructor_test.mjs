@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { dump } from "../parser.mjs";
-import { split } from "../testing/split.mjs";
+import { split, writeCertificate } from "../testing/split.mjs";
 import { sparseNonterminalFixture } from "./module_graph_fixture.mjs";
 
 function probe(kind, input) {
@@ -52,7 +52,8 @@ const plan = {
     { name: "worker.mjs", stmts: [0], imports: [], exports: [["seed", "seed"]] },
   ],
 };
-const request = { source, spec, out, plan, require: "all-outcomes" };
+const certificate = writeCertificate(plan, path.join(root, "certificate.json"));
+const request = { source, spec, out, certificate, require: "all-outcomes" };
 const rejected = split(request);
 assert.equal(rejected.status, "refused", rejected.log);
 mkdirSync(out);

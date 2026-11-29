@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeDeployment } from "./deployment_manifest.mjs";
+
+/** Write the explicit certificate envelope consumed by lowersplit. */
+export function writeCertificate(plan, file) {
+  writeFileSync(file, JSON.stringify({ format: 1, plan, proof: { kind: "ordered-plan" } }));
+  return file;
+}
 
 function outputStat(file) {
   try {
@@ -46,35 +51,42 @@ function invoke(binary, args, timeoutMs) {
   return result;
 }
 
-/** Check or publish a production split under a committed certificate or an explicit plan. */
+/** Check or publish a production split under the certificate named by its deployment. */
 export function split({ plan, certificate, ...request }) {
   assert(process.env.LOWERSPLIT, "LOWERSPLIT is required");
-  assert(Boolean(plan) !== Boolean(certificate), "provide exactly one certificate or plan");
-  if (certificate) return runFixture(request, process.env.LOWERSPLIT, ["--certificate", certificate]);
-  const scratch = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? tmpdir(), "split-certificate-"));
-  try {
-    const file = path.join(scratch, "certificate.json");
-    writeFileSync(file, JSON.stringify({ plan }));
-    return runFixture(request, process.env.LOWERSPLIT, ["--certificate", file]);
-  } finally {
-    rmSync(scratch, { recursive: true });
-  }
+  assert(plan === undefined, "plan input is retired; supply a certificate file");
+  assert(!(request.manifest && certificate), "certificate is selected by the deployment manifest");
+  assert(certificate || request.manifest, "certificate is required when creating a deployment");
+  return runFixture({ ...request, certificate }, process.env.LOWERSPLIT, []);
 }
 
 /** Run the independent, test-only checked artifact fixture. */
 export function checkedArtifact(request) {
   assert(process.env.CHECKED_ARTIFACT, "CHECKED_ARTIFACT is required");
-  return runFixture(request, process.env.CHECKED_ARTIFACT, []);
+  return runFixture({ ...request, requireCertificate: false }, process.env.CHECKED_ARTIFACT, []);
 }
 
 function runFixture(
-  { source, ast, manifest, spec, out, require: guarantee, checkOutput = false, allowExistingOut = false, timeoutMs },
+  {
+    source,
+    ast,
+    manifest,
+    spec,
+    certificate,
+    requireCertificate = true,
+    out,
+    require: guarantee,
+    checkOutput = false,
+    allowExistingOut = false,
+    timeoutMs,
+  },
   binary,
   flags
 ) {
   const inputCount = Number(source !== undefined) + Number(ast !== undefined);
   assert.equal(inputCount + Number(manifest !== undefined), 1, "provide source, ast, or a deployment manifest");
   assert(manifest || spec, "spec is required when source or ast is provided");
+  assert(!requireCertificate || manifest || certificate, "certificate is required when creating a deployment");
   assert(out, "out is required");
   const originalOutput = outputStat(out);
   const existed = originalOutput !== undefined;
@@ -86,7 +98,7 @@ function runFixture(
     existed && (allowExistingOut || checkOutput) ? inspectOutput(out, originalOutput, true).snapshot : null;
 
   const input = source ?? ast;
-  const deployment = manifest ?? writeDeployment(input, spec, out);
+  const deployment = manifest ?? writeDeployment(input, spec, out, certificate);
   const args = [deployment, out, ...flags];
   if (guarantee) args.push("--require", guarantee);
   if (checkOutput) args.push("--check-output");

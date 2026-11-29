@@ -16,12 +16,12 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
   let [chunk] := manifest.chunks | throw (IO.userError "the fixture requires one original module")
   let .authored spec :=
     chunk.placement | throw (IO.userError "the fixture requires an authored spec")
-  unless javascriptSource chunk.source && (spec.modules.map Prod.fst).all (·.endsWith ".mjs") do
+  unless javascriptSource chunk.sourceFile && (spec.modules.map Prod.fst).all (·.endsWith ".mjs") do
     throw (IO.userError "the fixture requires JavaScript input and .mjs output modules")
   let out ← IO.ofExcept (outputDirectory out)
   let timings := (← IO.getEnv "SPLIT_PROOF_TIMINGS") == some "1"
   IO.FS.withTempDir fun work => do
-      let input ← readBundle chunk.source work true timings
+      let input ← readBundle chunk.sourceFile work true timings
       let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes input.program input.source)
       let source ←
         timePhase timings "source_lowering" fun _ =>

@@ -129,12 +129,12 @@ const badSpecs = [
   [
     "duplicate-field",
     `{"entry":"${entry}","modules":${modules},"sequential":false,"\\u0073equential":true}`,
-    /duplicate authored spec key/,
+    /duplicate (authored spec|placement) key/,
   ],
   [
     "duplicate-module",
     `{"entry":"${entry}","modules":{"entry.mjs":["result","decoy"],"worker.mjs":["seed","read","other"],"\\u0077orker.mjs":[]}}`,
-    /duplicate authored spec key/,
+    /duplicate (authored spec|placement) key/,
   ],
 ];
 for (const [name, text, reason] of badSpecs) {
@@ -146,7 +146,7 @@ for (const [name, text, reason] of badSpecs) {
 }
 const malformedFresh = path.join(root, "malformed-fresh");
 const freshMalformed = check("malformed-fresh", "rejected", { spec: schemaFile, out: malformedFresh });
-assert.match(freshMalformed.run.verdict.reason, /duplicate authored spec key/);
+assert.match(freshMalformed.run.verdict.reason, /duplicate (authored spec|placement) key/);
 assert(!existsSync(malformedFresh));
 
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
@@ -156,7 +156,20 @@ writeFileSync(path.join(artifacts, "source.mjs"), source);
 writeFileSync(path.join(artifacts, "spec.json"), JSON.stringify(spec, null, 2));
 writeFileSync(path.join(artifacts, "unsupported.json"), JSON.stringify(unsupportedSpec, null, 2));
 writeFileSync(
+  path.join(artifacts, "certificate.json"),
+  JSON.stringify({ format: 1, plan: { entry, modules: [] }, proof: { kind: "ordered-plan" } }, null, 2)
+);
+writeFileSync(
   path.join(artifacts, "deployment.json"),
-  JSON.stringify({ entry, chunks: [{ path: entry, source: "source.mjs", spec: "spec.json" }] }, null, 2)
+  JSON.stringify(
+    {
+      entry,
+      chunks: [{ logical_path: entry, source_file: "source.mjs" }],
+      placement: "spec.json",
+      certificate: "certificate.json",
+    },
+    null,
+    2
+  )
 );
 cpSync(out, path.join(artifacts, "output"), { recursive: true, filter: (file) => !file.endsWith("keep.txt") });
