@@ -273,9 +273,9 @@ fn full_report_selection_errors_remain_failures() {
             "report policy suppresses output",
         ),
     ] {
-        let mut args = vec!["run", "--spec", fixture.spec_path.to_str().unwrap()];
+        let mut args = vec!["--spec", fixture.spec_path.to_str().unwrap()];
         args.extend(flags);
-        let result = run_debundle(&args);
+        let result = run_materializer(&args);
         assert!(!result.status.success(), "{result:?}");
         assert!(
             String::from_utf8_lossy(&result.stderr).contains(diagnostic),
@@ -290,8 +290,7 @@ fn invalid_spec_still_fails_with_reading_only_and_full_report_flags() {
         "export const value = 7;\n",
         vec![logical_module("missing", &[Member::new("absent")])],
     ));
-    let result = run_debundle(&[
-        "run",
+    let result = run_materializer(&[
         "--spec",
         fixture.spec_path.to_str().unwrap(),
         "--emit-on-rejection",
@@ -313,9 +312,8 @@ fn invalid_spec_still_fails_with_reading_only_and_full_report_flags() {
 fn invocation_record_retains_full_report_sink_selection_without_claiming_execution() {
     let fixture =
         write_validate_fixture_spec(FixtureOpts::new("export const value = 7;\n", vec![]));
-    let result = run_debundle(&[
+    let result = run_materializer(&[
         "--print-invocation",
-        "run",
         "--spec",
         fixture.spec_path.to_str().unwrap(),
         "--full-report",

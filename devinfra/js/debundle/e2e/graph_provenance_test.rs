@@ -2,13 +2,15 @@
 
 use debundle_e2e_graph_support::{FixtureGraphExt, GraphFixture, program_graph_path};
 use std::fs;
+use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use debundle_e2e_support::{
     FixtureOpts, TreeFixture, TreeRun, assert_node_output, debundler_path, parse_stdout_json,
-    process, read_tree, run_fixture_with_graphs, run_tree_graph_fixture, tree_spec_args,
-    write_tree_fixture,
+    process, read_tree, run_fixture_with_graphs, run_tree_graph_fixture, runner_path,
+    tree_spec_args, write_tree_fixture,
 };
 use tempfile::TempDir;
 
@@ -182,9 +184,7 @@ fn aliased_chunk_sources_use_the_verified_physical_input_for_queries() {
     ));
     let out_root = fixture.root().join("after-peel");
     let materialized = debundle_e2e_support::process::debundle_output(
-        Command::new(debundler_path())
-            .arg("run")
-            .args(tree_spec_args(fixture.root(), &out_root)),
+        Command::new(runner_path()).args(tree_spec_args(fixture.root(), &out_root)),
     )
     .unwrap();
     process::assert_success(&materialized);
@@ -489,6 +489,69 @@ fn config_assumption_and_engine_change_reject() {
 }
 
 #[test]
+fn changed_runner_is_rejected_and_regenerates_with_the_installed_runner() {
+    let fixture = GraphFixture::acyclic_pair();
+    let install = TempDir::new().unwrap();
+    let cli = install.path().join("debundle");
+    let runner = install.path().join("debundle-run");
+    fs::copy(debundler_path(), &cli).unwrap();
+    fs::copy(runner_path(), &runner).unwrap();
+
+    let coverage = |graph: &Path| {
+        process::debundle_output(
+            Command::new(&cli)
+                .env_clear()
+                .args(["coverage", "--format", "json", "--graph"])
+                .arg(graph)
+                .arg("--modules")
+                .arg(&fixture.modules)
+                .arg("--source-root")
+                .arg(fixture.root().join("snapshot")),
+        )
+        .unwrap()
+    };
+    process::assert_success(&coverage(&fixture.graph));
+
+    // Change only the producer bytes while keeping the executable runnable.
+    let permissions = fs::metadata(&runner).unwrap().permissions();
+    fs::set_permissions(
+        &runner,
+        fs::Permissions::from_mode(permissions.mode() | 0o200),
+    )
+    .unwrap();
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&runner)
+        .unwrap()
+        .write_all(b"changed runner\n")
+        .unwrap();
+    fs::set_permissions(&runner, permissions).unwrap();
+
+    let rejected = assert_graph_mismatch(&coverage(&fixture.graph), "engine");
+    let argv: Vec<_> = rejected["mismatch"]["regenerate_command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|arg| arg.as_str().unwrap())
+        .collect();
+    assert_eq!(Path::new(argv[0]), runner.canonicalize().unwrap());
+    assert!(argv[1].starts_with("--"), "{argv:?}");
+    let cwd = rejected["mismatch"]["regenerate_cwd"].as_str().unwrap();
+    let replay = process::debundle_output(
+        Command::new(argv[0])
+            .env_clear()
+            .current_dir(cwd)
+            .args(&argv[1..]),
+    )
+    .unwrap();
+    process::assert_success(&replay);
+    let out_root = Path::new(argv[argv.iter().position(|arg| *arg == "--out-root").unwrap() + 1]);
+    let graph = out_root.join("reports/tree/main/dependency_graph.json.gz");
+    process::assert_success(&coverage(&graph));
+    assert_node_output(&out_root.join("app/main/entry.js"), "2\n", "");
+}
+
+#[test]
 fn provider_chunk_analysis_option_invalidates_consumer_graph() {
     let run = run_tree_graph_fixture(
         &TreeFixture {
@@ -676,6 +739,11 @@ fn relocated_mismatch_recipe_rebuilds_after_original_inputs_are_removed() {
         .iter()
         .map(|arg| arg.as_str().unwrap().to_string())
         .collect::<Vec<_>>();
+    assert_eq!(
+        Path::new(&command[0]),
+        runner_path().canonicalize().unwrap()
+    );
+    assert!(command[1].starts_with("--"), "{command:?}");
     assert!(
         command
             .iter()
@@ -753,10 +821,9 @@ fn env_only_run_records_replayable_absolute_argv_across_cwd() {
     let fixture = GraphFixture::acyclic_pair();
     let out = fixture.root().join("env_out");
     let result = debundle_e2e_support::process::debundle_output(
-        std::process::Command::new(debundler_path())
+        std::process::Command::new(runner_path())
             .current_dir(fixture.root())
             .args([
-                "run",
                 "--graphs",
                 "--tree-config",
                 "spec_config.yaml",
@@ -784,6 +851,8 @@ fn env_only_run_records_replayable_absolute_argv_across_cwd() {
         .iter()
         .map(|arg| arg.as_str().unwrap())
         .collect::<Vec<_>>();
+    assert_eq!(Path::new(argv[0]), runner_path().canonicalize().unwrap());
+    assert!(argv[1].starts_with("--"), "{argv:?}");
     assert!(argv.contains(&"--tree-source-root"));
     assert!(argv.contains(&"--out-root"));
     assert!(argv.contains(&fixture.root().to_str().unwrap()));

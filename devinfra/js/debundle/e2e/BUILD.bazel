@@ -1401,12 +1401,14 @@ rust_test(
     crate = ":corpus_runner",
     data = [
         ":corpus_files",
+        "//devinfra/js/debundle:debundle-run",
         "//devinfra/js/debundle:debundle_e2e",
     ],
     edition = "2024",
     env = {
         "DEBUNDLE_TEST_CORPUS_MANIFEST": "$(rlocationpath :corpus_files)",
         "DEBUNDLE_TEST_DEBUNDLER": "$(rlocationpath //devinfra/js/debundle:debundle_e2e)",
+        "DEBUNDLE_TEST_RUNNER": "$(rlocationpath //devinfra/js/debundle:debundle-run)",
         "DEBUNDLE_TV_ORACLE": "1",
     },
 )

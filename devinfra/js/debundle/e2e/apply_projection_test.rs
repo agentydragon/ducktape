@@ -165,7 +165,6 @@ fn assert_projected_parity(opts: FixtureOpts<'_>, extra: &[&str], expected_statu
     // hidden from Bazel would fail here even outside an enforcing sandbox.
     fs::rename(spec, spec.with_extension("held")).unwrap();
     let mut args = vec![
-        "run",
         "--spec",
         path(spec),
         "--analysis",
@@ -174,7 +173,7 @@ fn assert_projected_parity(opts: FixtureOpts<'_>, extra: &[&str], expected_statu
         path(&projection),
     ];
     args.extend(extra);
-    let projected = command(&args);
+    let projected = materializer_command(&args);
     assert_eq!(
         projected.status.code(),
         Some(expected_status),
@@ -248,8 +247,7 @@ fn projection_ignores_only_module_notes_and_yaml_presentation() {
     spec.host_behavior.note = Some("current host audit note".into());
     fs::write(&staged.spec, serde_yaml::to_string(&spec).unwrap()).unwrap();
     assert_ne!(project(&staged.spec, &projection), with_comment);
-    let run = command(&[
-        "run",
+    let run = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--analysis",
@@ -274,8 +272,7 @@ fn projection_ignores_only_module_notes_and_yaml_presentation() {
     let source = spec.inputs.input_root.join("static/app.js");
     fs::write(&source, "export const value = 43;").unwrap();
     fs::remove_dir_all(out).unwrap();
-    let stale = command(&[
-        "run",
+    let stale = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--analysis",
@@ -321,16 +318,16 @@ fn tree_projection_preserves_full_graph_authored_inventory() {
     .unwrap();
     assert_ok(&command(&project_args), "project edited tree apply");
     assert_eq!(fs::read(&projection).unwrap(), before);
-    let args: Vec<&str> = ["run"]
-        .into_iter()
-        .chain(context.iter().map(String::as_str))
+    let args: Vec<&str> = context
+        .iter()
+        .map(String::as_str)
         .chain(["--apply-projection", path(&projection)])
         .collect();
-    assert_ok(&command(&args), "apply tree projection");
+    assert_ok(&materializer_command(&args), "apply tree projection");
     let mut forbidden = args.clone();
     forbidden.push("--graphs");
     assert!(
-        !command(&forbidden).status.success(),
+        !materializer_command(&forbidden).status.success(),
         "projected inputs must not produce replayable graphs"
     );
     let graph = staged.run_with_analysis(&staged.artifact, false);
@@ -435,12 +432,15 @@ fn tree_projection_is_shared_across_consumer_output_roots() {
         staged.root().join("snapshot")
     );
 
-    let run_args: Vec<&str> = ["run"]
-        .into_iter()
-        .chain(second_context.iter().map(String::as_str))
+    let run_args: Vec<&str> = second_context
+        .iter()
+        .map(String::as_str)
         .chain(["--apply-projection", path(&projection)])
         .collect();
-    assert_ok(&command(&run_args), "apply at second output root");
+    assert_ok(
+        &materializer_command(&run_args),
+        "apply at second output root",
+    );
     assert_source_file(&second_out.join("app/main/values.js"), &["42"], &[]);
     assert!(second_out.join("reports/tree/main").is_dir());
     assert!(second_out.join("app/index.html").is_file());
@@ -492,8 +492,7 @@ fn flat_projection_still_requires_its_authored_spec_path() {
     project(&staged.spec, &projection);
     let alternate = staged.root().join("other.yaml");
     fs::copy(&staged.spec, &alternate).unwrap();
-    let result = command(&[
-        "run",
+    let result = materializer_command(&[
         "--spec",
         path(&alternate),
         "--analysis",
@@ -577,9 +576,9 @@ fn projection_and_analysis_transfer_between_execution_roots() {
         .map(|arg| arg.replace(root, path(&relocated)))
         .collect();
     let projection = relocated.join("apply.json");
-    let args: Vec<&str> = ["run"]
-        .into_iter()
-        .chain(context.iter().map(String::as_str))
+    let args: Vec<&str> = context
+        .iter()
+        .map(String::as_str)
         .chain([
             "--projection-root",
             path(&relocated),
@@ -588,7 +587,7 @@ fn projection_and_analysis_transfer_between_execution_roots() {
         ])
         .collect();
     assert_ok(
-        &command(&args),
+        &materializer_command(&args),
         "core applies after relocation without authored YAML",
     );
     assert_source_file(

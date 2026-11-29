@@ -3,8 +3,8 @@
 
 use debundle_e2e_support::process;
 use debundle_e2e_support::{
-    TreeFixture, TreeRun, assert_module_exports, assert_module_source, debundler_path,
-    read_chunk_selector_outcomes, run_tree_fixture, tree_spec_args,
+    TreeFixture, TreeRun, assert_module_exports, assert_module_source,
+    read_chunk_selector_outcomes, run_tree_fixture, runner_path, tree_spec_args,
 };
 use serde_json::{Value, json};
 use std::fs;
@@ -42,9 +42,7 @@ fn assert_failed(run: &TreeRun) {
 fn rerun_tree(run: &TreeRun, output_dir: &str) -> std::process::Output {
     let root = run.root();
     process::debundle_output(
-        Command::new(debundler_path())
-            .args(["run"])
-            .args(tree_spec_args(root, &root.join(output_dir))),
+        Command::new(runner_path()).args(tree_spec_args(root, &root.join(output_dir))),
     )
     .unwrap_or_else(|err| panic!("{err}"))
 }

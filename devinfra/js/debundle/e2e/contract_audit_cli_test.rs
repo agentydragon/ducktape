@@ -781,12 +781,7 @@ fn prepared_probes_match_independent_fresh_pipeline_runs() {
             serde_yaml::to_string(&candidate).unwrap(),
         )
         .unwrap();
-        let fresh = run_debundle(&[
-            "run",
-            "--spec",
-            fixture.spec_path.to_str().unwrap(),
-            "--dry-run",
-        ]);
+        let fresh = run_materializer(&["--spec", fixture.spec_path.to_str().unwrap(), "--dry-run"]);
         assert_eq!(
             fresh.status.success(),
             row["verdict"] == "removable_under_remaining_assumptions",

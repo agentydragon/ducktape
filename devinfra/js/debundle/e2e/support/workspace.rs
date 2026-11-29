@@ -1,6 +1,6 @@
 //! Owned tree inputs shared by ordinary, graph and staged CLI workflows.
 
-use super::{CaseWorkspace, CommandResult, case_commands, debundler_path, write_text_file};
+use super::{CaseWorkspace, CommandResult, case_commands, runner_path, write_text_file};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -57,7 +57,7 @@ pub fn run_tree_graph_fixture(fixture: &TreeFixture<'_>, extra_args: &[&str]) ->
     run_tree_fixture(fixture, &args)
 }
 
-/// Writes `fixture` and runs `debundle run` on it in tree form with
+/// Writes `fixture` and runs `debundle-run` on it in tree form with
 /// `extra_args`, writing the JS tree.
 pub fn run_tree_fixture(fixture: &TreeFixture<'_>, extra_args: &[&str]) -> TreeRun {
     write_tree_fixture(fixture).run(extra_args)
@@ -77,10 +77,9 @@ impl TreeWorkspace {
     /// Execute the current on-disk spec and transfer its lifetime to the result.
     pub fn run(self, extra_args: &[&str]) -> TreeRun {
         let out_root = self.root().join("out");
-        let bin = debundler_path();
+        let bin = runner_path();
         let mut command = Command::new(&bin);
         command
-            .arg("run")
             .args(tree_spec_args(self.root(), &out_root))
             .args(extra_args);
         let output = case_commands::debundle_fixture_output(&mut command, self.root())

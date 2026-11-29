@@ -190,8 +190,7 @@ fn default_reports_are_graph_free_and_full_export_reuses_the_analysis() {
     assert_eq!(without_graphs(small_files), without_graphs(full));
     let small_export = staged.root().join("small-report-export");
     assert_ok(
-        &command(&[
-            "run",
+        &materializer_command(&[
             "--spec",
             path(&staged.spec),
             "--analysis",
@@ -300,8 +299,7 @@ fn reports_only_requires_analysis_and_keeps_final_program_validation() {
         vec![logical_module("missing", &[Member::new("missing")])],
     ));
     let export = staged.root().join("invalid-export");
-    let contradictory = command(&[
-        "run",
+    let contradictory = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--analysis",
@@ -324,8 +322,7 @@ fn reports_only_requires_analysis_and_keeps_final_program_validation() {
         "{}",
         contradictory.stderr
     );
-    let dry = command(&[
-        "run",
+    let dry = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--analysis",
@@ -335,8 +332,7 @@ fn reports_only_requires_analysis_and_keeps_final_program_validation() {
         "--dry-run",
     ]);
     assert_eq!(dry.status.code(), Some(2), "{}", dry.stderr);
-    let no_analysis = command(&[
-        "run",
+    let no_analysis = materializer_command(&[
         "--spec",
         path(&staged.spec),
         "--reports-only",
