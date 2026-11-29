@@ -96,7 +96,7 @@ def _resolve_placement_action(ctx, chunks, batch = False):
     if canonical:
         extra_args += ["--canonical-out", shell.quote(canonical.short_path)]
 
-    args = (["batch"] if batch else []) + _spec_args(ctx, plan, ctx.label.name + ".unused")
+    args = (["batch"] if batch else []) + plan.spec_args
     for chunk in chunks:
         args += ["--chunk", shell.quote(chunk)]
     args += ["--out", shell.quote(out.short_path)]

@@ -54,7 +54,8 @@ pub struct SpecSourceArgs {
     #[arg(long)]
     pub spec: Option<PathBuf>,
     /// Path to a tree-shaped authoring config YAML. Requires
-    /// `--tree-modules`, `--tree-vendor-marks`, and `--out-root`.
+    /// `--tree-modules` and `--tree-vendor-marks`. Transform runs also require
+    /// `--out-root`.
     #[arg(long = "tree-config")]
     pub tree_config: Option<PathBuf>,
     /// Root directory containing tree-shaped logical module YAML files.
@@ -126,6 +127,21 @@ impl TransformContextAuxArgs {
 }
 
 impl SpecSourceArgs {
+    /// Resolve authored placement inputs without constructing emission paths.
+    pub fn load_placement(&self) -> Result<spec::PlacementSpec> {
+        match (&self.spec, &self.tree_config) {
+            (Some(_), Some(_)) => bail!("pass either --spec or --tree-config, not both"),
+            (Some(path), None) => Ok(read_flat_transform_spec(path)?.into()),
+            (None, Some(config)) => spec_tree::compile_placement_tree(
+                config,
+                &required_tree_arg("--tree-modules", &self.tree_modules)?,
+                &required_tree_arg("--tree-vendor-marks", &self.tree.tree_vendor_marks)?,
+                self.tree.tree_source_root.as_deref(),
+            ),
+            (None, None) => bail!("pass either --spec or --tree-config"),
+        }
+    }
+
     pub fn resolve(&self) -> Result<TransformSpecSource> {
         match (&self.spec, &self.tree_config) {
             (Some(_), Some(_)) => {

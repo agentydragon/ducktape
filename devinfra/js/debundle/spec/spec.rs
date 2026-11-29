@@ -135,6 +135,43 @@ pub struct TransformSpec {
     pub emit_browser_harness: Option<EmitBrowserHarnessConfig>,
 }
 
+/// Source and authored ownership inputs needed by placement resolution.
+pub struct PlacementSpec {
+    pub inputs: LoadJsChunksArgs,
+    pub logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    pub import_order: BTreeMap<String, Vec<ModulePath>>,
+    pub unassigned_mode: BTreeMap<String, UnassignedMode>,
+    pub chunks: BTreeSet<String>,
+    pub file: Option<String>,
+}
+
+pub fn materialized_chunks(
+    logical_modules: &BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    unassigned_mode: &BTreeMap<String, UnassignedMode>,
+    chunk_renames: &BTreeMap<String, ChunkRenames>,
+) -> BTreeSet<String> {
+    logical_modules
+        .keys()
+        .chain(unassigned_mode.keys())
+        .chain(chunk_renames.keys())
+        .cloned()
+        .collect()
+}
+
+impl From<TransformSpec> for PlacementSpec {
+    fn from(spec: TransformSpec) -> Self {
+        let chunks = spec.materialize_chunk_ids();
+        Self {
+            inputs: spec.inputs,
+            logical_modules: spec.logical_modules,
+            import_order: spec.import_order,
+            unassigned_mode: spec.unassigned_mode,
+            chunks,
+            file: spec.materialize_logical_modules.file,
+        }
+    }
+}
+
 /// Author-declared behaviors of the embedding host. Each key is one assertion
 /// with one engine reader; an omitted key takes its conservative value. The
 /// identity of the executable a behavior was audited against is provenance in
@@ -435,12 +472,11 @@ impl TransformSpec {
     /// validate stage completion; input chunks without stage metadata are not
     /// selected for materialization.
     pub fn materialize_chunk_ids(&self) -> BTreeSet<String> {
-        self.logical_modules
-            .keys()
-            .chain(self.unassigned_mode.keys())
-            .chain(self.chunk_renames.keys())
-            .cloned()
-            .collect()
+        materialized_chunks(
+            &self.logical_modules,
+            &self.unassigned_mode,
+            &self.chunk_renames,
+        )
     }
 }
 

@@ -5,7 +5,7 @@ use super::chunk_preparation::solve_selectors;
 use anyhow::{Context, Result, ensure};
 use artifact::ChunkBundle;
 use source_identity::SourceUnitOrdinal;
-use spec::{ModulePath, TransformSpec};
+use spec::{ModulePath, PlacementSpec};
 use std::collections::{BTreeMap, BTreeSet};
 use swc_ecma_ast::{ModuleDecl, ModuleItem};
 
@@ -28,16 +28,16 @@ pub struct CanonicalOwnership {
 /// Solve before selecting any owners: other modules and chunks are anchors.
 pub fn resolve_ownership(
     artifact: &ChunkBundle,
-    spec: &TransformSpec,
+    spec: &PlacementSpec,
     diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<BTreeMap<String, CanonicalOwnership>> {
-    let chunks = spec.materialize_chunk_ids();
+    let chunks = &spec.chunks;
     let inputs = chunks
         .iter()
         .map(|id| FrontendChunkInput {
             artifact,
             chunk_id: id,
-            file: spec.materialize_logical_modules.file.as_deref(),
+            file: spec.file.as_deref(),
         })
         .collect();
     let mut result = BTreeMap::new();

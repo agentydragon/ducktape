@@ -11,7 +11,7 @@ use spec::vendor_marks::{
 };
 use spec::{
     ChunkExportPurity, ChunkRenames, DependencyGraphOptions, EmitBrowserHarnessConfig,
-    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModulePath,
+    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModulePath, PlacementSpec,
     SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape, WriteJsTreeConfig,
 };
 use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
@@ -274,29 +274,26 @@ pub fn compile_spec_tree(options: &CompileSpecTreeOptions) -> Result<TransformSp
 pub fn compile_spec_tree_with_roots(
     options: &CompileSpecTreeOptions,
 ) -> Result<(TransformSpec, BTreeMap<String, Vec<PathBuf>>)> {
-    let config: AuthoringConfig = read_yaml(&options.config_path)?;
-    let roots = module_roots_from_config(&config)?;
+    let LoadedTree {
+        config,
+        roots,
+        logical_modules,
+        vendor,
+    } = load_tree(
+        &options.config_path,
+        &options.modules_root,
+        &options.vendor_marks_path,
+        options.source_root.as_deref(),
+    )?;
     let source_root = options.source_root.as_deref();
-    let input_root = source_path(source_root, config.inputs.root);
-    let js_list_path = source_path(source_root, config.inputs.js_list_path);
-    let embedded_loaders_path = config
-        .inputs
-        .embedded_loaders_path
-        .map(|path| source_path(source_root, path));
+    let inputs = resolve_inputs(config.inputs, source_root);
+    let input_root = inputs.input_root.clone();
     let layout = DebundleOutputLayout::new(&options.out_root);
-    let logical_modules = load_logical_modules(&options.modules_root, &roots)?;
     let spec = TransformSpec {
         host_behavior: config.host_behavior,
         program_premises: config.program_premises,
-        inputs: LoadJsChunksArgs {
-            input_root: input_root.clone(),
-            js_list_path,
-            embedded_loaders_path,
-        },
-        vendor: vendor_map(
-            read_yaml::<VendorMarksFile>(&options.vendor_marks_path)?.vendor_marks,
-            source_root,
-        )?,
+        inputs,
+        vendor,
         logical_modules,
         chunk_renames: config.chunk_renames,
         import_order: config.import_order,
@@ -326,6 +323,71 @@ pub fn compile_spec_tree_with_roots(
         }),
     };
     Ok((spec, roots))
+}
+
+/// Load the same authored tree for selector resolution without binding output paths.
+pub fn compile_placement_tree(
+    config_path: &Path,
+    modules_root: &Path,
+    vendor_marks_path: &Path,
+    source_root: Option<&Path>,
+) -> Result<PlacementSpec> {
+    let LoadedTree {
+        config,
+        logical_modules,
+        ..
+    } = load_tree(config_path, modules_root, vendor_marks_path, source_root)?;
+    let chunks = spec::materialized_chunks(
+        &logical_modules,
+        &config.unassigned_mode,
+        &config.chunk_renames,
+    );
+    Ok(PlacementSpec {
+        inputs: resolve_inputs(config.inputs, source_root),
+        logical_modules,
+        import_order: config.import_order,
+        unassigned_mode: config.unassigned_mode,
+        chunks,
+        file: None,
+    })
+}
+
+fn resolve_inputs(inputs: AuthoringInputs, source_root: Option<&Path>) -> LoadJsChunksArgs {
+    LoadJsChunksArgs {
+        input_root: source_path(source_root, inputs.root),
+        js_list_path: source_path(source_root, inputs.js_list_path),
+        embedded_loaders_path: inputs
+            .embedded_loaders_path
+            .map(|path| source_path(source_root, path)),
+    }
+}
+
+struct LoadedTree {
+    config: AuthoringConfig,
+    roots: BTreeMap<String, Vec<PathBuf>>,
+    logical_modules: BTreeMap<String, BTreeMap<String, LogicalModule>>,
+    vendor: BTreeMap<String, VendorMark>,
+}
+
+fn load_tree(
+    config_path: &Path,
+    modules_root: &Path,
+    vendor_marks_path: &Path,
+    source_root: Option<&Path>,
+) -> Result<LoadedTree> {
+    let config: AuthoringConfig = read_yaml(config_path)?;
+    let roots = module_roots_from_config(&config)?;
+    let logical_modules = load_logical_modules(modules_root, &roots)?;
+    let vendor = vendor_map(
+        read_yaml::<VendorMarksFile>(vendor_marks_path)?.vendor_marks,
+        source_root,
+    )?;
+    Ok(LoadedTree {
+        config,
+        roots,
+        logical_modules,
+        vendor,
+    })
 }
 
 pub fn graph_module_roots(config_path: &Path) -> Result<BTreeMap<String, Vec<PathBuf>>> {
@@ -725,6 +787,36 @@ chunk_renames:
         fs::create_dir_all(&options.modules_root).unwrap();
         write_file(&options.vendor_marks_path, "vendor_marks: []\n");
         options
+    }
+
+    #[test]
+    fn placement_inputs_match_compiled_transform() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut options = fixture(temp.path());
+        options.source_root = Some(temp.path().to_owned());
+        let expected: PlacementSpec = compile_spec_tree(&options).unwrap().into();
+        let actual = compile_placement_tree(
+            &options.config_path,
+            &options.modules_root,
+            &options.vendor_marks_path,
+            options.source_root.as_deref(),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_yaml::to_value(&actual.inputs).unwrap(),
+            serde_yaml::to_value(&expected.inputs).unwrap()
+        );
+        assert_eq!(
+            serde_yaml::to_value(&actual.logical_modules).unwrap(),
+            serde_yaml::to_value(&expected.logical_modules).unwrap()
+        );
+        assert_eq!(actual.import_order, expected.import_order);
+        assert_eq!(
+            serde_yaml::to_value(&actual.unassigned_mode).unwrap(),
+            serde_yaml::to_value(&expected.unassigned_mode).unwrap()
+        );
+        assert_eq!(actual.chunks, expected.chunks);
+        assert_eq!(actual.file, expected.file);
     }
 
     #[test]
