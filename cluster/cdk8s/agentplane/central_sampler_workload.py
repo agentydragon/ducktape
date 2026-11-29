@@ -2,11 +2,23 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from cdk8s import ApiObjectMetadata, Duration, Size
-from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources, PathMapping, Secret, Volume
+from cdk8s_plus_34 import (
+    ContainerResources,
+    Cpu,
+    CpuResources,
+    DeploymentStrategy,
+    EnvValue,
+    MemoryResources,
+    PathMapping,
+    PercentOrAbsolute,
+    Secret,
+    Volume,
+)
 from constructs import Construct
 
 from agentplane.net.peertls.config import (
@@ -126,6 +138,15 @@ class CentralSampler(Construct):
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(100), limit=Cpu.millis(2000)),
                 memory=MemoryResources(request=Size.mebibytes(512), limit=Size.gibibytes(4)),
+            ),
+            # The sampler has two replicas in steady state, but it can temporarily
+            # run with one during a rollout when the placement pool has no surge
+            # capacity.
+            replica_profile=replace(
+                env.replicas,
+                strategy=DeploymentStrategy.rolling_update(
+                    max_surge=PercentOrAbsolute.absolute(0), max_unavailable=PercentOrAbsolute.absolute(1)
+                ),
             ),
             termination_grace=Duration.seconds(60),
             placement=placement,

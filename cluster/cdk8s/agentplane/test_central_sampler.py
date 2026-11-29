@@ -57,6 +57,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert find_resource(staging_manifests, "Database", "central-sampler")["spec"]["databaseReclaimPolicy"] == "retain"
     deployment = find_resource(staging_manifests, "Deployment", central_sampler.NAME)
     pod = deployment["spec"]["template"]["spec"]
+    assert deployment["spec"]["replicas"] == 2
+    assert deployment["spec"]["strategy"] == {
+        "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1},
+        "type": "RollingUpdate",
+    }
     container = one(pod["containers"])
     assert container["startupProbe"]["grpc"]["port"] == central_sampler.HEALTH_PORT
     serving_certificate = find_resource(staging_manifests, "Certificate", f"{central_sampler.NAME}-workload")
