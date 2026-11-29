@@ -99,6 +99,8 @@ const maxFilterCommands = 1000
 // serve an IdentityAdmission as an IdentityCaller, so the rule may admit Identity callers.
 func Methods(rule auth.Rule) auth.Methods {
 	return auth.Methods{
+		dispatcherpb.SessionDispatcher_StopSession_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcher_ResumeSession_FullMethodName:         rule,
 		dispatcherpb.SessionDispatcher_SubmitInput_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
@@ -262,6 +264,8 @@ func apiError(err error) error {
 		return status.Error(codes.FailedPrecondition, "sandbox was deleted")
 	case errors.Is(err, store.ErrSessionUnconfirmed):
 		return status.Error(codes.FailedPrecondition, "Session is not confirmed")
+	case errors.Is(err, store.ErrSessionStopped):
+		return status.Error(codes.FailedPrecondition, "Session is stopped")
 	case errors.Is(err, store.ErrQueueFull):
 		return status.Error(codes.ResourceExhausted, err.Error())
 	case errors.Is(err, store.ErrNotFound):
@@ -351,6 +355,38 @@ func (s *Service) SubmitInput(ctx context.Context, request *dispatcherpb.SubmitI
 		return nil, err
 	}
 	return &dispatcherpb.SubmitInputResponse{Dispatch: row}, nil
+}
+
+func (s *Service) StopSession(ctx context.Context, request *dispatcherpb.StopSessionRequest) (*dispatcherpb.StopSessionResponse, error) {
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.TransitionLifecycle(ctx, request.GetSessionId(), caller, store.SessionStoppingLifecycle, request.GetReason())
+	if err != nil {
+		return nil, apiError(err)
+	}
+	session, err := DescribeSession(row)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.StopSessionResponse{Session: session}, nil
+}
+
+func (s *Service) ResumeSession(ctx context.Context, request *dispatcherpb.ResumeSessionRequest) (*dispatcherpb.ResumeSessionResponse, error) {
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	row, err := s.Store.TransitionLifecycle(ctx, request.GetSessionId(), caller, store.SessionRunningLifecycle, "")
+	if err != nil {
+		return nil, apiError(err)
+	}
+	session, err := DescribeSession(row)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.ResumeSessionResponse{Session: session}, nil
 }
 
 func (s *Service) ChangeModel(ctx context.Context, request *dispatcherpb.ChangeModelRequest) (*dispatcherpb.ChangeModelResponse, error) {

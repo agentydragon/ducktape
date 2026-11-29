@@ -26,21 +26,24 @@ import (
 )
 
 const (
-	QueueState             = dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER
-	DeliveringState        = dispatcherpb.DeliveryState_DELIVERY_STATE_DELIVERING_TO_RUNNER
-	AdmittedState          = dispatcherpb.DeliveryState_DELIVERY_STATE_RUNNER_ADMITTED
-	FailedState            = dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED
-	CancelledState         = dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER
-	UnknownState           = dispatcherpb.DeliveryState_DELIVERY_STATE_UNKNOWN
-	SessionWaitingState    = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING
-	SessionInProgressState = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_IN_PROGRESS
-	SessionAcceptedState   = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED
-	SessionFailedState     = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED
-	SessionUnknownState    = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_UNKNOWN
-	WakeLimit              = 10
-	WakeWindow             = time.Minute
-	WakeDeadline           = 10 * time.Minute
-	NotifyChannel          = "agentplane_dispatcher_dispatch"
+	QueueState               = dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER
+	DeliveringState          = dispatcherpb.DeliveryState_DELIVERY_STATE_DELIVERING_TO_RUNNER
+	AdmittedState            = dispatcherpb.DeliveryState_DELIVERY_STATE_RUNNER_ADMITTED
+	FailedState              = dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED
+	CancelledState           = dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER
+	UnknownState             = dispatcherpb.DeliveryState_DELIVERY_STATE_UNKNOWN
+	SessionWaitingState      = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING
+	SessionInProgressState   = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_IN_PROGRESS
+	SessionAcceptedState     = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED
+	SessionFailedState       = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED
+	SessionUnknownState      = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_UNKNOWN
+	SessionRunningLifecycle  = sessionpb.SessionLifecycle_SESSION_LIFECYCLE_RUNNING
+	SessionStoppingLifecycle = sessionpb.SessionLifecycle_SESSION_LIFECYCLE_STOPPING
+	SessionStoppedLifecycle  = sessionpb.SessionLifecycle_SESSION_LIFECYCLE_STOPPED
+	WakeLimit                = 10
+	WakeWindow               = time.Minute
+	WakeDeadline             = 10 * time.Minute
+	NotifyChannel            = "agentplane_dispatcher_dispatch"
 )
 
 var (
@@ -52,6 +55,7 @@ var (
 	ErrNotAuthorized      = errors.New("caller does not own the Session")
 	ErrSandboxDeleted     = errors.New("sandbox was deleted")
 	ErrSessionUnconfirmed = errors.New("Session is not confirmed")
+	ErrSessionStopped     = errors.New("Session is stopped")
 )
 
 // SameIdentity compares Identity incarnations, nil meaning none.
@@ -240,6 +244,7 @@ type Session struct {
 	Spec                 *sessionpb.SessionSpec
 	SetupScript          *string
 	State                dispatcherpb.SessionStatus_Materialization
+	Lifecycle            sessionpb.SessionLifecycle
 	Reason               string
 	DeliveryBlocker      *environmentpb.DeliveryBlocker
 	WakeAssessment       *environmentpb.WakeAssessment
@@ -461,6 +466,9 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 		if session.State == SessionFailedState || session.State == SessionUnknownState {
 			return ErrSessionUnconfirmed
 		}
+		if session.Lifecycle != SessionRunningLifecycle {
+			return ErrSessionStopped
+		}
 		var count int
 		err = tx.QueryRowContext(ctx, "SELECT count(*) FROM dispatch WHERE session_id=$1 AND state_value=$2", sessionID, QueueState).Scan(&count)
 		if err == nil && count >= s.QueueCap {
@@ -580,7 +588,7 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	spec, setup_script, COALESCE(state_value,0), reason, traceparent, created_at, updated_at,
 	delivery_blocker, wake_assessment, environment_deleted_at, execution_identity_name, execution_identity_uid::text,
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
-	service_attribution, version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false)`
+	service_attribution, version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false), lifecycle_value)`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	o := &Session{}
@@ -592,7 +600,7 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
-		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive)
+		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive, &o.Lifecycle)
 	if err != nil {
 		return nil, err
 	}
@@ -778,9 +786,9 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 		}
 		result, err = scanSession(tx.QueryRowContext(ctx, `INSERT INTO session
 			(session_id,sandbox_name,sandbox_uid,spec,setup_script,state_value,traceparent,created_at,updated_at,wake_assessment,
-			 execution_identity_name,execution_identity_uid,
+				 execution_identity_name,execution_identity_uid,lifecycle_value,
 			 creator_identity_name,creator_identity_uid,creator_identity_pod_name,creator_identity_pod_uid,service_attribution)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15) RETURNING `+sessionColumns,
+		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,1,$11,$12,$13,$14,$15) RETURNING `+sessionColumns,
 			sessionID, sandboxName, sandboxUID, data, setupScript, SessionWaitingState,
 			observability.Traceparent(ctx), wakeAssessment, execution.Identity.GetName(), execution.Identity.GetUid(),
 			identityArgs[0], identityArgs[1], identityArgs[2], identityArgs[3], serviceBytes))
@@ -813,6 +821,58 @@ func (s *Store) GetSessionForCaller(ctx context.Context, id string, caller Calle
 		return nil, ErrNotFound
 	}
 	return session, err
+}
+
+// TransitionLifecycle atomically changes the Dispatcher-owned lifecycle and closes queued work
+// when stopping. Command admission uses the same Session lock, so no command can commit after the
+// stop transition.
+func (s *Store) TransitionLifecycle(ctx context.Context, id string, caller Caller, lifecycle sessionpb.SessionLifecycle, reason string) (*Session, error) {
+	if lifecycle != SessionRunningLifecycle && lifecycle != SessionStoppingLifecycle && lifecycle != SessionStoppedLifecycle {
+		return nil, errors.New("invalid Session lifecycle")
+	}
+	var result *Session
+	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
+		if err := sessionLock(ctx, tx, id); err != nil {
+			return err
+		}
+		query, args := sessionForCaller(id, caller)
+		current, err := scanSession(tx.QueryRowContext(ctx, query+" FOR UPDATE", args...))
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if current.Lifecycle == lifecycle {
+			result = current
+			return nil
+		}
+		if lifecycle == SessionRunningLifecycle && current.Lifecycle != SessionStoppedLifecycle {
+			return fmt.Errorf("cannot resume Session from lifecycle %s", current.Lifecycle)
+		}
+		if lifecycle == SessionStoppingLifecycle && current.Lifecycle != SessionRunningLifecycle {
+			return fmt.Errorf("cannot stop Session from lifecycle %s", current.Lifecycle)
+		}
+		if lifecycle == SessionStoppedLifecycle && current.Lifecycle != SessionStoppingLifecycle {
+			return fmt.Errorf("cannot finalize Session from lifecycle %s", current.Lifecycle)
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE session SET lifecycle_value=$2, reason=COALESCE(NULLIF($3,''), reason), updated_at=now(), version=version+1 WHERE session_id=$1`, id, lifecycle, reason)
+		if err != nil {
+			return err
+		}
+		if lifecycle == SessionStoppingLifecycle || lifecycle == SessionStoppedLifecycle {
+			_, err = tx.ExecContext(ctx, `UPDATE dispatch SET state_value=$2, reason='session_stopped', updated_at=now(), version=nextval('dispatch_version_seq') WHERE session_id=$1 AND state_value=$3`, id, CancelledState, QueueState)
+			if err != nil {
+				return err
+			}
+		}
+		result, err = scanSession(tx.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM session WHERE session_id=$1", id))
+		if err != nil {
+			return err
+		}
+		return notify(ctx, tx, id)
+	})
+	return result, err
 }
 
 func (s *Store) ListSessionsForCaller(ctx context.Context, after string, limit int, caller Caller) ([]*Session, error) {

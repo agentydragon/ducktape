@@ -20,7 +20,7 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 	}
 	result := &dispatcherpb.Session{
 		SessionId: row.SessionID,
-		Status:    &dispatcherpb.SessionStatus{Activity: describeActivity(row), Materialization: row.State, DeliveryBlocker: row.DeliveryBlocker, WakeAssessment: row.WakeAssessment},
+		Status:    &dispatcherpb.SessionStatus{Activity: describeActivity(row), Materialization: row.State, DeliveryBlocker: row.DeliveryBlocker, WakeAssessment: row.WakeAssessment, Lifecycle: row.Lifecycle},
 		CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
 	}
 	if row.ExecutionIdentity != nil {
