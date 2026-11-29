@@ -37,6 +37,8 @@ const policyServiceSettings = `policy_service:
 const validSettings = `rules_namespace: file-rules
 credentials_namespace: file-credentials
 allowed_service_account_namespaces: [file-namespace]
+idle_timeout_seconds: 173
+read_header_timeout_seconds: 19
 ` + forwardSettings + `admin_listen_address: 127.0.0.1:1111
 ca_cert: /ca.crt
 ca_key: /ca.key
@@ -68,6 +70,8 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 		"AGENTPLANE_EGRESS_RULES_NAMESPACE=environment-rules",
 		"AGENTPLANE_EGRESS_ADMIN_LISTEN_ADDRESS=127.0.0.1:9999",
 		"AGENTPLANE_EGRESS_DECISION_BATCH_SIZE=0",
+		"AGENTPLANE_EGRESS_IDLE_TIMEOUT_SECONDS=0",
+		"AGENTPLANE_EGRESS_READ_HEADER_TIMEOUT_SECONDS=0",
 	)
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environ)
 	if err != nil {
@@ -75,9 +79,41 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 	if c.RulesNamespace != "file-rules" || c.AdminListenAddress != "127.0.0.1:1111" ||
 		c.DecisionBatchSize != 100 || c.DatabaseURL != databaseURL ||
+		c.IdleTimeoutSeconds != 173 || c.ReadHeaderTimeoutSeconds != 19 ||
 		!slices.Equal(c.AllowedServiceAccountNamespaces, []string{"file-namespace"}) ||
 		!slices.Equal(c.ExemptNetworks, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}) {
 		t.Fatalf("unexpected config: %+v", c)
+	}
+}
+
+func TestProxyTimeoutSettingsDefaultToExistingValuesWhenAbsent(t *testing.T) {
+	contents := strings.Replace(validSettings, "idle_timeout_seconds: 173\n", "", 1)
+	contents = strings.Replace(contents, "read_header_timeout_seconds: 19\n", "", 1)
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.IdleTimeoutSeconds != 120 || c.ReadHeaderTimeoutSeconds != 30 {
+		t.Fatalf("default timeouts: idle %d, read header %d", c.IdleTimeoutSeconds, c.ReadHeaderTimeoutSeconds)
+	}
+}
+
+func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
+	for field, valid := range map[string]string{
+		"idle_timeout_seconds":        "173",
+		"read_header_timeout_seconds": "19",
+	} {
+		for name, value := range map[string]string{
+			"null": "null", "zero": "0", "negative": "-1", "fractional": "1.5", "too large": "9223372037",
+		} {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				replacement := field + ": " + value + "\n"
+				contents := strings.Replace(validSettings, field+": "+valid+"\n", replacement, 1)
+				if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil || !strings.Contains(err.Error(), field) {
+					t.Fatalf("expected an error for %s, got %v", field, err)
+				}
+			})
+		}
 	}
 }
 

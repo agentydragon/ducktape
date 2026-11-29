@@ -7,9 +7,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
+
+var testLimits = Limits{HandshakeTimeout: 5 * time.Second, MaxRefusalBodyBytes: 6}
 
 func TestOpenPreservesBytesFollowingSuccessfulResponse(t *testing.T) {
 	client, server := net.Pipe()
@@ -36,7 +39,7 @@ func TestOpenPreservesBytesFollowingSuccessfulResponse(t *testing.T) {
 	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	tunnel, err := Open(ctx, client, "service.test:443", http.Header{"Proxy-Authorization": {"Bearer test-token"}})
+	tunnel, err := Open(ctx, client, "service.test:443", http.Header{"Proxy-Authorization": {"Bearer test-token"}}, testLimits)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -65,7 +68,7 @@ func TestOpenReturnsTheRefusalAndClosesTheConnection(t *testing.T) {
 		_, _ = io.WriteString(server, "HTTP/1.1 407 Proxy Authentication Required\r\nX-Test-Reason: denied\r\nContent-Length: 6\r\n\r\nrefuse")
 	}()
 
-	_, err := Open(context.Background(), client, "service.test:443", nil)
+	_, err := Open(context.Background(), client, "service.test:443", nil, testLimits)
 	var refused *RefusedError
 	if !errors.As(err, &refused) || refused.Response.StatusCode != http.StatusProxyAuthRequired ||
 		refused.Response.Header.Get("X-Test-Reason") != "denied" {
@@ -92,7 +95,7 @@ func TestOpenCancellationInterruptsResponseReadAndClosesConnection(t *testing.T)
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 	go func() {
-		_, err := Open(ctx, client, "service.test:443", nil)
+		_, err := Open(ctx, client, "service.test:443", nil, testLimits)
 		result <- err
 	}()
 	if err := <-requestRead; err != nil {
@@ -107,5 +110,29 @@ func TestOpenCancellationInterruptsResponseReadAndClosesConnection(t *testing.T)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("Open did not stop after its context was canceled")
+	}
+}
+
+func TestOpenDoesNotDrainOversizedRefusal(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	go func() {
+		_, _ = http.ReadRequest(bufio.NewReader(server))
+		// Advertise more bytes than the proxy sends. Open must stop after the seventh byte.
+		_, _ = io.WriteString(server, "HTTP/1.1 403 Forbidden\r\nContent-Length: 1000\r\n\r\nrefused")
+	}()
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := Open(t.Context(), client, "service.test:443", nil, testLimits)
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if err == nil || !strings.Contains(err.Error(), "body over 6 bytes") {
+			t.Fatalf("Open error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Open did not stop after reaching the configured refusal limit")
 	}
 }

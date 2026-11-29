@@ -7,17 +7,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"time"
 )
 
-const (
-	handshakeTimeout = 10 * time.Second
-	// maxRefusalBody bounds the refusal body Open reads into a RefusedError.
-	maxRefusalBody = 64 * 1024
-)
+// Limits bounds the CONNECT exchange and the refusal body Open reads into memory.
+type Limits struct {
+	HandshakeTimeout    time.Duration
+	MaxRefusalBodyBytes int64
+}
 
 // RefusedError is a CONNECT the proxy answered with other than 200. Response's body has been read
 // into memory, so it outlives the closed connection.
@@ -35,7 +36,7 @@ func (e *RefusedError) Error() string {
 // request headers to send. Calling Open transfers ownership of connection:
 // Open closes it on every error, and the caller owns the returned connection
 // on success. A refusal is a *RefusedError.
-func Open(ctx context.Context, connection net.Conn, authority string, headers http.Header) (net.Conn, error) {
+func Open(ctx context.Context, connection net.Conn, authority string, headers http.Header, limits Limits) (net.Conn, error) {
 	keep := false
 	defer func() {
 		if !keep {
@@ -43,7 +44,10 @@ func Open(ctx context.Context, connection net.Conn, authority string, headers ht
 		}
 	}()
 
-	handshakeCtx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+	if limits.HandshakeTimeout <= 0 || limits.MaxRefusalBodyBytes <= 0 || limits.MaxRefusalBodyBytes == math.MaxInt64 {
+		return nil, fmt.Errorf("invalid CONNECT limits: %+v", limits)
+	}
+	handshakeCtx, cancel := context.WithTimeout(ctx, limits.HandshakeTimeout)
 	defer cancel()
 	deadline, _ := handshakeCtx.Deadline()
 	if err := connection.SetDeadline(deadline); err != nil {
@@ -78,13 +82,13 @@ func Open(ctx context.Context, connection net.Conn, authority string, headers ht
 		return nil, handshakeError(handshakeCtx, authority, "read response", err)
 	}
 	if response.StatusCode != http.StatusOK {
-		body, err := io.ReadAll(io.LimitReader(response.Body, maxRefusalBody+1))
-		_ = response.Body.Close()
+		// The connection closes on refusal. Closing the original response body here would drain it.
+		body, err := io.ReadAll(io.LimitReader(response.Body, limits.MaxRefusalBodyBytes+1))
 		if err != nil {
 			return nil, handshakeError(handshakeCtx, authority, "read refusal body", err)
 		}
-		if len(body) > maxRefusalBody {
-			return nil, fmt.Errorf("CONNECT to %q refused (%s) with a body over %d bytes", authority, response.Status, maxRefusalBody)
+		if int64(len(body)) > limits.MaxRefusalBodyBytes {
+			return nil, fmt.Errorf("CONNECT to %q refused (%s) with a body over %d bytes", authority, response.Status, limits.MaxRefusalBodyBytes)
 		}
 		response.Body = io.NopCloser(bytes.NewReader(body))
 		return nil, &RefusedError{Authority: authority, Response: response}

@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"net/netip"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
@@ -36,6 +38,8 @@ type config struct {
 	CredentialsNamespace            string             `mapstructure:"credentials_namespace"`
 	AllowedServiceAccountNamespaces []string           `mapstructure:"allowed_service_account_namespaces"`
 	Forward                         listener.Config    `mapstructure:"forward"`
+	IdleTimeoutSeconds              int64              `mapstructure:"idle_timeout_seconds"`
+	ReadHeaderTimeoutSeconds        int64              `mapstructure:"read_header_timeout_seconds"`
 	TLSPassthroughTargets           []string           `mapstructure:"tls_passthrough_targets"`
 	AdminListenAddress              string             `mapstructure:"admin_listen_address"`
 	AdminGRPCServiceCallers         []string           `mapstructure:"admin_grpc_service_callers"`
@@ -66,6 +70,7 @@ func defaultConfig() config {
 	return config{
 		AdminListenAddress: "0.0.0.0:8081", DecisionHistorySize: 200,
 		DecisionRetentionDays: 7, DecisionQueueSize: 2000, DecisionBatchSize: 100,
+		IdleTimeoutSeconds: 120, ReadHeaderTimeoutSeconds: 30,
 	}
 }
 
@@ -75,10 +80,33 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("%s is required", configFileEnv)
 	}
 	c := defaultConfig()
-	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
+	settings, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
 		ExactFieldNames: true,
-	}); err != nil {
+	})
+	if err != nil {
 		return config{}, fmt.Errorf("decode egress settings file: %w", err)
+	}
+	const maxTimeoutSeconds = math.MaxInt64 / int64(time.Second)
+	for _, timeout := range []struct {
+		name    string
+		seconds int64
+	}{
+		{"idle_timeout_seconds", c.IdleTimeoutSeconds},
+		{"read_header_timeout_seconds", c.ReadHeaderTimeoutSeconds},
+	} {
+		value, present := settings[timeout.name]
+		if !present {
+			continue // Old manifests omit the setting and retain the existing timeout.
+		}
+		// Mapstructure accepts floats for integer fields by truncation.
+		switch value.(type) {
+		case int, int64:
+		default:
+			return config{}, fmt.Errorf("%s must be an integer", timeout.name)
+		}
+		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
+			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
+		}
 	}
 	c.DatabaseURL = os.Getenv(databaseURLEnv)
 	if err := c.validate(); err != nil {

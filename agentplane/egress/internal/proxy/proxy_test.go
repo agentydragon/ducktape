@@ -148,10 +148,10 @@ func failWatch(l *lab, kind watchhealth.Kind) {
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
-	return newLabWithIdentityReader(t, nil)
+	return newLabWith(t, 120*time.Second, 30*time.Second, nil)
 }
 
-func newLabWithIdentityReader(t *testing.T, wrap func(client.Reader) client.Reader) *lab {
+func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(client.Reader) client.Reader) *lab {
 	t.Helper()
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
@@ -214,7 +214,7 @@ func newLabWithIdentityReader(t *testing.T, wrap func(client.Reader) client.Read
 	}
 	l.options = Options{
 		CA: intercept, UpstreamRoots: upstreamRoot, Policy: l.index, Record: l.records.record,
-		Authentication: authentication,
+		Authentication: authentication, IdleTimeout: idleTimeout, ReadHeaderTimeout: readHeaderTimeout,
 		// Loopback addresses stand in for upstream hosts.
 		Upstream: upstream.NewResolver(
 			[]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
@@ -227,6 +227,33 @@ func newLabWithIdentityReader(t *testing.T, wrap func(client.Reader) client.Read
 	}
 	l.start(t, proxyTLS)
 	return l
+}
+
+func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
+	const idleTimeout = 173 * time.Second
+	const readHeaderTimeout = 19 * time.Second
+	l := newLabWith(t, idleTimeout, readHeaderTimeout, nil)
+	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	_, client := l.tunnel(t, portOf(upstream), true)
+	if status := tunnelStatus(t, client, portOf(upstream)); status != http.StatusNoContent {
+		t.Fatalf("tunneled request returned status %d", status)
+	}
+	var inner *http.Server
+	l.proxy.tunnels.mu.Lock()
+	for _, server := range l.proxy.tunnels.open {
+		inner = server
+	}
+	l.proxy.tunnels.mu.Unlock()
+	if inner == nil {
+		t.Fatal("no HTTP server recorded for the intercepted tunnel")
+	}
+	for name, server := range map[string]*http.Server{"forward": l.proxy.server, "intercepted": inner} {
+		if server.IdleTimeout != idleTimeout || server.ReadHeaderTimeout != readHeaderTimeout {
+			t.Errorf("%s server timeouts: idle %v, read header %v", name, server.IdleTimeout, server.ReadHeaderTimeout)
+		}
+	}
 }
 
 // allow grants runner exactly rules, replacing what it was granted.
