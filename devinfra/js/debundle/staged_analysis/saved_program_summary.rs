@@ -280,8 +280,8 @@ struct SavedInitializerCallEffectInput {
     provider_chunk: String,
     provider_export: String,
     provider_sha256: String,
-    #[serde(default)]
     returns_opaque_function_from_const_primitive: bool,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     effective_replacement: Option<analysis_vocabulary::inputs::EffectiveInitializerCallReplacement>,
     provider_dependency_closure: BTreeSet<String>,
 }
@@ -464,6 +464,51 @@ impl SavedInferredSetOperation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initializer_receipt_requires_explicit_result_and_replacement() {
+        let ordinals = ContextOrdinals::new(std::iter::empty::<&swc_ecma_ast::Module>());
+        let binding = ordinals
+            .snapshot_binding(&("slot".into(), swc_common::SyntaxContext::empty()))
+            .expect("empty context has an ordinal");
+        for opaque_result in [false, true] {
+            let input = SavedInitializerCallEffectInput {
+                reference: InitializerCallEffectInputRef {
+                    defining_chunk: "app".into(),
+                    input_index: 0,
+                },
+                binding: binding.clone(),
+                callee: binding.clone(),
+                call_span: swc_common::DUMMY_SP,
+                source_sha256: "source".into(),
+                provider_chunk: "provider".into(),
+                provider_export: "make".into(),
+                provider_sha256: "provider".into(),
+                returns_opaque_function_from_const_primitive: opaque_result,
+                effective_replacement: None,
+                provider_dependency_closure: BTreeSet::new(),
+            };
+            let json = serde_json::to_value(&input).unwrap();
+            let decoded: SavedInitializerCallEffectInput =
+                serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(
+                decoded.returns_opaque_function_from_const_primitive,
+                opaque_result
+            );
+            assert!(decoded.effective_replacement.is_none());
+            for field in [
+                "returns_opaque_function_from_const_primitive",
+                "effective_replacement",
+            ] {
+                let mut missing = json.clone();
+                missing.as_object_mut().unwrap().remove(field);
+                assert!(
+                    serde_json::from_value::<SavedInitializerCallEffectInput>(missing).is_err(),
+                    "missing {field}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn required_saved_summary_fields_cannot_be_omitted() {

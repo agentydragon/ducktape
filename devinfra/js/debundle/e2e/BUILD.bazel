@@ -733,6 +733,7 @@ debundle_graph_e2e_test(
 
 debundle_graph_e2e_test(
     name = "initializer_call_effect_input_test",
+    saved_analysis_tools = True,
     deps = [
         "//devinfra/js/debundle/analysis_vocabulary",
         "//devinfra/js/debundle/spec",

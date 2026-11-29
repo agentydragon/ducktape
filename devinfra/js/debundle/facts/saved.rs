@@ -332,7 +332,7 @@ struct SavedStatementFacts<'a> {
     calls: PositionBucketed<BTreeSet<SavedBinding>>,
     constructor: Option<SavedConstructorFacts>,
     synchronous_calls: Option<SavedSynchronousCalls<'a>>,
-    #[serde(default)]
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     synchronous_prefix_effects: Option<(BTreeSet<SavedBinding>, BTreeSet<SavedBinding>)>,
     at_init_unresolved_sources: BTreeSet<SavedBinding>,
     at_init_unresolved_inline_fn: bool,
@@ -512,7 +512,6 @@ struct SavedSynchronousCalls<'a> {
     local_record_factory_uses: Vec<SavedLocalRecordFactoryUse<'a>>,
     local_record_factory_rejections: Vec<SavedLocalRecordFactoryRejection<'a>>,
     local_record_factory_purity: Cow<'a, Option<LocalRecordFactoryPurityCertificate>>,
-    #[serde(default)]
     proven_private_own_field_reads: Cow<'a, [(SourceUnitOrdinal, swc_common::Span)]>,
     local_record_factory_heap_call: Option<swc_common::Span>,
     reads: Vec<(SavedBinding, SourceUnitOrdinal)>,
@@ -734,14 +733,20 @@ mod tests {
         let calls = SynchronousCalls::default();
         let saved = SavedSynchronousCalls::snapshot(&calls, &ordinals, &mut purities)
             .expect("default facts snapshot");
-        let mut encoded = serde_json::to_value(saved).expect("saved facts serialize");
+        let encoded = serde_json::to_value(saved).expect("saved facts serialize");
         serde_json::from_value::<SavedSynchronousCalls<'_>>(encoded.clone())
             .expect("complete saved facts deserialize");
-        encoded
-            .as_object_mut()
-            .expect("saved synchronous facts are a struct")
-            .remove("binding_effect_coverage");
-        assert!(serde_json::from_value::<SavedSynchronousCalls<'_>>(encoded).is_err());
+        for field in ["binding_effect_coverage", "proven_private_own_field_reads"] {
+            let mut missing = encoded.clone();
+            missing
+                .as_object_mut()
+                .expect("saved synchronous facts are a struct")
+                .remove(field);
+            assert!(
+                serde_json::from_value::<SavedSynchronousCalls<'_>>(missing).is_err(),
+                "missing {field}"
+            );
+        }
     }
 
     // A disagreement denotes a classifier invariant failure, so a normal
