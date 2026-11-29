@@ -4002,10 +4002,9 @@ Grouped by the node, PR or merge each waits for.
   network-policy identities. The remaining check is the staging proxy decision log naming the
   `haku-ci` relay's Identity for the expected egress decision; this does not imply that rollout is
   blocked today.
-- **`DELIVERY_DESTINATION_CONTRACT` (in progress):** the browser's legacy command-destination records
-  (`LocalCommand` with `target` null or `sessionAddressed` false, `app/frontend/sessions/local_commands.ts`)
-  are retired once every retained record is Session-addressed; preserve unconfirmed saved input and
-  its Sandbox UID fence, and never replay an uncertain command. Source: [app TODO](../app/TODO.md).
+- **`DELIVERY_DESTINATION_CONTRACT` (in progress):** current browser command records are Session-addressed;
+  unsupported legacy records are rejected rather than replayed. The remaining work is the broader sender,
+  receiver and wake authority contract described below.
 
 #### `K3S_TEST_GUEST_RETIRE` — delete the k3s test guest
 

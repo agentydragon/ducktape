@@ -638,22 +638,6 @@ async def test_session_pending(view: VisualPage, app: AgentplaneFixture) -> None
 
 
 @DESKTOP_AND_MOBILE
-async def test_session_legacy_input_status(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.build(Scene.REMEMBER_LEGACY_INPUT)
-    await app.mount_thread(RUNNING_THREAD)
-    row = view.page.locator('[data-command-id="legacy-input"]')
-    await row.get_by_role("button", name="Dispatcher receipt unconfirmed · delivery details").click()
-    details = view.page.get_by_role("dialog", name="Delivery details")
-    await expect(details).to_contain_text("Dispatcher could not verify the stored command")
-    await view.page.keyboard.press("Escape")
-    await expect(details).to_have_count(0)
-    action = row.get_by_role("button", name="Check status")
-    await action.scroll_into_view_if_needed()
-    await expect(action).to_be_in_viewport(ratio=1)
-    await view.capture()
-
-
-@DESKTOP_AND_MOBILE
 async def test_session_pending_input_echo(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.build(Scene.PENDING_INPUT_ECHO)
     await app.build(Scene.REMEMBER_INPUT_ECHO)

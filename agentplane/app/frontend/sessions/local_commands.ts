@@ -33,14 +33,10 @@ export function sameCommand(left: PendingCommand, right: PendingCommand): boolea
   return equals(CommandSchema, create(CommandSchema, left), create(CommandSchema, right));
 }
 
-type SandboxDestination = { sandbox: string; sandboxUid: string };
-
 export interface LocalCommand {
   command: PendingCommand;
-  /** The original Sandbox destination, when saved, fences legacy receipt reconciliation. */
-  destination: { kind: "session" } | { kind: "reconcile-only"; target: SandboxDestination | null };
   submittedAt: number;
-  /** Persisted before an HTTP attempt; older records are conservatively treated as attempted. */
+  /** Persisted before an HTTP attempt. */
   attempted: boolean;
   /** HTTP admission evidence can be ahead of the consumed Event prefix. It never advances it. */
   admission: EventEntry | null;
@@ -75,23 +71,18 @@ function decode(value: Record<string, unknown>): LocalCommand {
   if (typeof value.submittedAt !== "number") {
     throw new Error("Invalid locally retained command submission time");
   }
-  const saved = value.command as Record<string, unknown>;
-  // Preserve locally authored, unconfirmed inputs saved by the previous protobuf-JSON format.
-  const protoJson = saved.operation === undefined;
-  const command: PendingCommand = protoJson ? fromJson(CommandSchema, saved as JsonValue) : (saved as PendingCommand);
-  if (!command.commandId || !command.operation.case) throw new Error("Invalid locally retained Command");
-  const target = value.target ?? null;
-  if (
-    target !== null &&
-    (typeof target !== "object" ||
-      Array.isArray(target) ||
-      typeof (target as Record<string, unknown>).sandbox !== "string" ||
-      typeof (target as Record<string, unknown>).sandboxUid !== "string" ||
-      !(target as SandboxDestination).sandbox ||
-      !(target as SandboxDestination).sandboxUid)
-  ) {
-    throw new Error("Invalid locally retained Sandbox destination");
+  if ("target" in value || "sessionAddressed" in value) {
+    throw new Error("Unsupported locally retained command format");
   }
+  const command = value.command as PendingCommand;
+  if (
+    command === null ||
+    typeof command !== "object" ||
+    typeof command.commandId !== "string" ||
+    !command.commandId ||
+    !command.operation?.case
+  )
+    throw new Error("Invalid locally retained Command");
   const admission = value.admission === null ? null : fromJson(EventEntrySchema, value.admission as JsonValue);
   if (admission) checkAdmission(command, admission);
   let dispatch: Dispatch | null = null;
@@ -124,10 +115,6 @@ function decode(value: Record<string, unknown>): LocalCommand {
     submittedAt: value.submittedAt,
     attempted: value.attempted ?? true,
     command,
-    destination:
-      value.sessionAddressed === true && target === null && !protoJson
-        ? { kind: "session" }
-        : { kind: "reconcile-only", target: target as SandboxDestination | null },
     admission,
     dispatch,
     interruptResult,
@@ -218,12 +205,9 @@ export class LocalCommands {
       dispatch: null,
       interruptResult: null,
     };
-    localStorage.setItem(
-      this.key(command.commandId),
-      JSON.stringify({ ...value, sessionAddressed: true, target: null })
-    );
+    localStorage.setItem(this.key(command.commandId), JSON.stringify(value));
     this.reload();
-    return { ...value, destination: { kind: "session" } };
+    return value;
   }
 
   /** Record the attempt *before* sending: a lost response can never become a cancellable draft. */
@@ -233,7 +217,7 @@ export class LocalCommands {
     if (raw === null) return false;
     const record = parseRecord(raw);
     const value = decode(record);
-    if (value.destination.kind === "reconcile-only" || value.admission || value.dispatch || value.interruptResult) {
+    if (value.admission || value.dispatch || value.interruptResult) {
       return false;
     }
     if (value.attempted) return retryCommand !== undefined && sameCommand(value.command, retryCommand);
@@ -248,7 +232,7 @@ export class LocalCommands {
     const raw = localStorage.getItem(key);
     if (raw === null) return false;
     const value = decode(parseRecord(raw));
-    if (value.destination.kind === "reconcile-only" || value.attempted) return false;
+    if (value.attempted) return false;
     localStorage.removeItem(key);
     this.reload();
     return true;
@@ -259,23 +243,19 @@ export class LocalCommands {
     if (this.snapshot.error) return result;
     for (const value of this.snapshot.commands) {
       const id = value.command.commandId;
-      if (
-        value.attempted &&
-        !this.serverCopies.has(this.key(id)) &&
-        (value.destination.kind === "session" || value.destination.target !== null)
-      )
+      if (value.attempted && !this.serverCopies.has(this.key(id)))
         result.set(id, Boolean(value.dispatch || value.admission || value.interruptResult));
     }
     for (const echo of this.snapshot.inputEchoes) {
       const raw = localStorage.getItem(this.echoKey(echo.commandId));
-      if (raw !== null && parseRecord(raw).sessionAddressed === true) result.set(echo.commandId, true);
+      if (raw !== null) result.set(echo.commandId, true);
     }
     return result;
   }
 
   /** Re-read the authored bytes after the asynchronous batch lookup before releasing them. */
   transferToDispatcher({ commandId: id, result }: BatchGetDispatchesResponse_Result): boolean {
-    // Legacy deletion evidence can hold an admission echo. Only a current Dispatch owns the authored original.
+    // Only a current Dispatch owns the authored original.
     if (result.case !== "dispatch") return false;
     const receipt = result.value;
     const key = this.key(id);
@@ -299,7 +279,6 @@ export class LocalCommands {
       if (echo === null) return false;
       const saved = parseRecord(echo);
       if (
-        saved.sessionAddressed !== true ||
         saved.commandId !== id ||
         receipt.command.commandId !== id ||
         receipt.command.operation.case !== "submitInput" ||
@@ -316,11 +295,7 @@ export class LocalCommands {
       !existing.attempted ||
       !sameCommand(existing.command, receipt.command) ||
       (existing.dispatch?.sandboxUid &&
-        (existing.dispatch.sandboxUid !== receipt.sandboxUid || existing.dispatch.sandbox !== receipt.sandbox)) ||
-      (existing.destination.kind === "reconcile-only" &&
-        (!existing.destination.target ||
-          existing.destination.target.sandbox !== receipt.sandbox ||
-          existing.destination.target.sandboxUid !== receipt.sandboxUid))
+        (existing.dispatch.sandboxUid !== receipt.sandboxUid || existing.dispatch.sandbox !== receipt.sandbox))
     )
       return false;
     if (!this.acknowledgeDispatch(existing.command, receipt)) return false;
@@ -363,16 +338,9 @@ export class LocalCommands {
     const record = parseRecord(stored);
     const existing = decode(record);
     if (!sameCommand(existing.command, command)) throw new Error("Local command payload changed");
-    const target = existing.destination.kind === "reconcile-only" ? existing.destination.target : null;
     const hasSandbox = normalizedDispatch.sandbox !== "";
     const hasSandboxUid = normalizedDispatch.sandboxUid !== "";
-    if (
-      normalizedDispatch.sessionId !== this.threadId ||
-      hasSandbox !== hasSandboxUid ||
-      (target &&
-        hasSandbox &&
-        (normalizedDispatch.sandbox !== target.sandbox || normalizedDispatch.sandboxUid !== target.sandboxUid))
-    ) {
+    if (normalizedDispatch.sessionId !== this.threadId || hasSandbox !== hasSandboxUid) {
       throw new Error("Dispatcher receipt has a different Sandbox destination");
     }
     const previousUpdate = existing.dispatch?.updatedAt;
@@ -576,7 +544,6 @@ export class LocalCommands {
           JSON.stringify({
             commandId: value.command.commandId,
             text: operation.value.text,
-            sessionAddressed: value.destination.kind === "session",
           })
         );
       }
