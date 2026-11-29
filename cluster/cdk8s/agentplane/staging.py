@@ -467,6 +467,7 @@ def environment(*, identity_catalog: bool) -> Environment:
     config = staging_config.config(
         namespace=STAGING_NAMESPACE,
         sandbox_template=POD_TEMPLATE,
+        ssd_sandbox_template=SSD_POD_TEMPLATE,
         firecracker_template=environment_firecracker.NAME,
         runtime=_RUNTIME_CATALOG,
         action_federation=_ACTION_FEDERATION,

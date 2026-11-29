@@ -4238,7 +4238,7 @@ data:
           `agentydragon-agent` GitHub identity, not the operator's identity. Check the current Agentplane
           egress rules before GitHub access. The `github-agentydragon-agent` rule supplies a substituted PAT:
           use its exact returned placeholder as an HTTP Basic password for Git push and as a Bearer token
-          for GitHub API calls through the proxy. Never read, log, or persist the real PAT.
+          for GitHub API calls through the proxy.
 
           Work in a ducktape checkout (not nested inside another repository). Fork to
           `agentydragon-agent/ducktape` if the fork does not exist, push the change branch to that fork,
@@ -4246,6 +4246,35 @@ data:
           branch with the substituted PAT. Never push directly to the upstream repository. Check the
           diff for personal data before pushing; public ducktape must contain only generic tooling and
           public-safe instructions.
+
+          ## Worker checkout and collaboration contract
+
+          The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+          `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+          ```bash
+          git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+          ```
+
+          The setup may install a local credential helper containing the literal placeholder
+          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+          `github-clone` is a read-only public clone route.
+
+          An orchestrator gives each worker an exact base commit and a unique branch. Push durable work with
+          `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+          refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+          checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+          share uncommitted edits as the handoff artifact.
+
+          `bbr` selects a Git remote when more than one is present. The configured
+          `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+          fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+          working tree is valid for ordinary iteration and includes the patch in the remote invocation;
+          `--run_from_commit` disables patches and must refer to a clean commit already pushed to the fork.
         setup_script: ""
       haku-codex:
         title: Haku
@@ -4391,7 +4420,7 @@ data:
           `agentydragon-agent` GitHub identity, not the operator's identity. Check the current Agentplane
           egress rules before GitHub access. The `github-agentydragon-agent` rule supplies a substituted PAT:
           use its exact returned placeholder as an HTTP Basic password for Git push and as a Bearer token
-          for GitHub API calls through the proxy. Never read, log, or persist the real PAT.
+          for GitHub API calls through the proxy.
 
           Work in a ducktape checkout (not nested inside another repository). Fork to
           `agentydragon-agent/ducktape` if the fork does not exist, push the change branch to that fork,
@@ -4399,6 +4428,35 @@ data:
           branch with the substituted PAT. Never push directly to the upstream repository. Check the
           diff for personal data before pushing; public ducktape must contain only generic tooling and
           public-safe instructions.
+
+          ## Worker checkout and collaboration contract
+
+          The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+          `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+          ```bash
+          git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+          ```
+
+          The setup may install a local credential helper containing the literal placeholder
+          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+          `github-clone` is a read-only public clone route.
+
+          An orchestrator gives each worker an exact base commit and a unique branch. Push durable work with
+          `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+          refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+          checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+          share uncommitted edits as the handoff artifact.
+
+          `bbr` selects a Git remote when more than one is present. The configured
+          `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+          fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+          working tree is valid for ordinary iteration and includes the patch in the remote invocation;
+          `--run_from_commit` disables patches and must refer to a clean commit already pushed to the fork.
         setup_script: |
           #!/bin/sh
           git clone --branch main --single-branch http://finance-agent:agentplane-credential-forgejo-finance-agent@forgejo-http.forgejo.svc.cluster.local:3000/finance-agent/finance-agent.git .
@@ -4421,7 +4479,7 @@ data:
           `agentydragon-agent` GitHub identity, not the operator's identity. Check the current Agentplane
           egress rules before GitHub access. The `github-agentydragon-agent` rule supplies a substituted PAT:
           use its exact returned placeholder as an HTTP Basic password for Git push and as a Bearer token
-          for GitHub API calls through the proxy. Never read, log, or persist the real PAT.
+          for GitHub API calls through the proxy.
 
           Work in a ducktape checkout (not nested inside another repository). Fork to
           `agentydragon-agent/ducktape` if the fork does not exist, push the change branch to that fork,
@@ -4429,6 +4487,35 @@ data:
           branch with the substituted PAT. Never push directly to the upstream repository. Check the
           diff for personal data before pushing; public ducktape must contain only generic tooling and
           public-safe instructions.
+
+          ## Worker checkout and collaboration contract
+
+          The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+          `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+          ```bash
+          git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+          ```
+
+          The setup may install a local credential helper containing the literal placeholder
+          `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+          `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+          `github-clone` is a read-only public clone route.
+
+          An orchestrator gives each worker an exact base commit and a unique branch. Push durable work with
+          `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+          refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+          checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+          share uncommitted edits as the handoff artifact.
+
+          `bbr` selects a Git remote when more than one is present. The configured
+          `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+          fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+          working tree is valid for ordinary iteration and includes the patch in the remote invocation;
+          `--run_from_commit` disables patches and must refer to a clean commit already pushed to the fork.
 
           You are using the ducktape-specific `environment-tools` container, built with Nix (not NixOS).
           The repository's shared tool set is already on PATH: `bb`, `bbr`, Bazelisk, `pre-commit`,
@@ -4445,6 +4532,13 @@ data:
           This is still a container sharing resources with the harness, not a VM with isolated tool
           processes. A large local build or indiscriminate process kill can terminate your own session.
           Prefer remote execution and target only processes you created when cleaning up.
+
+          The ducktape Thread setup also configures `agent-fork` as the push remote and as the `bbr` remote
+          source, while retaining upstream `origin` for public source and comparison. Standalone workers
+          must read `ducktape_pr_instructions.md` and reproduce those settings before committing, pushing,
+          or running a clean-commit `bbr` invocation. Two Git remotes without
+          `buildbuddy.remote-bazel-remote-name` make `bbr` prompt or choose the wrong source in a
+          non-interactive worker.
         setup_script: |
           #!/bin/sh
           # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
@@ -4461,6 +4555,26 @@ data:
             echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
             exit 1
           fi
+
+          # Keep the public upstream as the source of truth while making the dedicated bot fork the
+          # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
+          # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
+          # wrong GitHub identity.
+          fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
+          if git remote get-url agent-fork >/dev/null 2>&1; then
+            git remote set-url agent-fork "$fork_url"
+          else
+            git remote add agent-fork "$fork_url"
+          fi
+          git config --local remote.pushDefault agent-fork
+          git config --local buildbuddy.remote-bazel-remote-name agent-fork
+          git config --local buildbuddy.remote-bazel-default-branch devel
+
+          # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
+          # It is local checkout configuration and must never be replaced with or printed as the real PAT.
+          git config --local --unset-all credential.helper 2>/dev/null || true
+          git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
+
           # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
           pre-commit install
       firecracker-codex:
@@ -4570,6 +4684,35 @@ data:
       public-coder-ducktape:
         title: Public coder / ducktape
         template: environment-tools
+        policy_sets:
+          - basic-identity
+          - inference-experiments
+          - k8s-account-shared-diagnostics
+          - packages
+          - github-agentydragon-agent
+          - github-clone
+          - github-actions-logs
+          - buildbuddy
+          - public-coder-pr-visuals
+          - common-github-read
+          - github-identity-reads
+          - ssh-reads
+          - sandbox-self
+          - k8s-account-public-coder
+          - ducktape-pr-failed-jobs
+          - send-to-public-coder
+        inbox_tags:
+          - public-coder
+        thread_preset: public-coder-ducktape-codex
+        bootstrap: |
+          marker=/state/workspaces/.agentplane-public-coder-ready
+          mkdir -p /state/workspaces
+          if [ ! -f "$marker" ]; then
+            printf '%s\n' 'public-coder workspace initialized' > "$marker"
+          fi
+      public-coder-ducktape-ssd:
+        title: Public coder / ducktape / SSD
+        template: environment-tools-ssd
         policy_sets:
           - basic-identity
           - inference-experiments
@@ -8194,7 +8337,7 @@ data:
                     `agentydragon-agent` GitHub identity, not the operator's identity. Check the current Agentplane
                     egress rules before GitHub access. The `github-agentydragon-agent` rule supplies a substituted PAT:
                     use its exact returned placeholder as an HTTP Basic password for Git push and as a Bearer token
-                    for GitHub API calls through the proxy. Never read, log, or persist the real PAT.
+                    for GitHub API calls through the proxy.
 
                     Work in a ducktape checkout (not nested inside another repository). Fork to
                     `agentydragon-agent/ducktape` if the fork does not exist, push the change branch to that fork,
@@ -8202,6 +8345,35 @@ data:
                     branch with the substituted PAT. Never push directly to the upstream repository. Check the
                     diff for personal data before pushing; public ducktape must contain only generic tooling and
                     public-safe instructions.
+
+                    ## Worker checkout and collaboration contract
+
+                    The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+                    `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+                    ```bash
+                    git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+                    git config --local remote.pushDefault agent-fork
+                    git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                    git config --local buildbuddy.remote-bazel-default-branch devel
+                    ```
+
+                    The setup may install a local credential helper containing the literal placeholder
+                    `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+                    `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+                    `github-clone` is a read-only public clone route.
+
+                    An orchestrator gives each worker an exact base commit and a unique branch. Push durable work with
+                    `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+                    refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+                    checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+                    share uncommitted edits as the handoff artifact.
+
+                    `bbr` selects a Git remote when more than one is present. The configured
+                    `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+                    fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+                    working tree is valid for ordinary iteration and includes the patch in the remote invocation;
+                    `--run_from_commit` disables patches and must refer to a clean commit already pushed to the fork.
                 setup_script: ""
             haku:
               title: Haku
@@ -8413,7 +8585,7 @@ data:
                     `agentydragon-agent` GitHub identity, not the operator's identity. Check the current Agentplane
                     egress rules before GitHub access. The `github-agentydragon-agent` rule supplies a substituted PAT:
                     use its exact returned placeholder as an HTTP Basic password for Git push and as a Bearer token
-                    for GitHub API calls through the proxy. Never read, log, or persist the real PAT.
+                    for GitHub API calls through the proxy.
 
                     Work in a ducktape checkout (not nested inside another repository). Fork to
                     `agentydragon-agent/ducktape` if the fork does not exist, push the change branch to that fork,
@@ -8421,6 +8593,35 @@ data:
                     branch with the substituted PAT. Never push directly to the upstream repository. Check the
                     diff for personal data before pushing; public ducktape must contain only generic tooling and
                     public-safe instructions.
+
+                    ## Worker checkout and collaboration contract
+
+                    The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+                    `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+                    ```bash
+                    git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+                    git config --local remote.pushDefault agent-fork
+                    git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                    git config --local buildbuddy.remote-bazel-default-branch devel
+                    ```
+
+                    The setup may install a local credential helper containing the literal placeholder
+                    `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+                    `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+                    `github-clone` is a read-only public clone route.
+
+                    An orchestrator gives each worker an exact base commit and a unique branch. Push durable work with
+                    `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+                    refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+                    checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+                    share uncommitted edits as the handoff artifact.
+
+                    `bbr` selects a Git remote when more than one is present. The configured
+                    `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+                    fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+                    working tree is valid for ordinary iteration and includes the patch in the remote invocation;
+                    `--run_from_commit` disables patches and must refer to a clean commit already pushed to the fork.
                 setup_script: |
                   #!/bin/sh
                   git clone --branch main --single-branch http://finance-agent:agentplane-credential-forgejo-finance-agent@forgejo-http.forgejo.svc.cluster.local:3000/finance-agent/finance-agent.git .
@@ -8472,7 +8673,7 @@ data:
                     `agentydragon-agent` GitHub identity, not the operator's identity. Check the current Agentplane
                     egress rules before GitHub access. The `github-agentydragon-agent` rule supplies a substituted PAT:
                     use its exact returned placeholder as an HTTP Basic password for Git push and as a Bearer token
-                    for GitHub API calls through the proxy. Never read, log, or persist the real PAT.
+                    for GitHub API calls through the proxy.
 
                     Work in a ducktape checkout (not nested inside another repository). Fork to
                     `agentydragon-agent/ducktape` if the fork does not exist, push the change branch to that fork,
@@ -8480,6 +8681,35 @@ data:
                     branch with the substituted PAT. Never push directly to the upstream repository. Check the
                     diff for personal data before pushing; public ducktape must contain only generic tooling and
                     public-safe instructions.
+
+                    ## Worker checkout and collaboration contract
+
+                    The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+                    `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+                    ```bash
+                    git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+                    git config --local remote.pushDefault agent-fork
+                    git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                    git config --local buildbuddy.remote-bazel-default-branch devel
+                    ```
+
+                    The setup may install a local credential helper containing the literal placeholder
+                    `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+                    `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+                    `github-clone` is a read-only public clone route.
+
+                    An orchestrator gives each worker an exact base commit and a unique branch. Push durable work with
+                    `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+                    refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+                    checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+                    share uncommitted edits as the handoff artifact.
+
+                    `bbr` selects a Git remote when more than one is present. The configured
+                    `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+                    fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+                    working tree is valid for ordinary iteration and includes the patch in the remote invocation;
+                    `--run_from_commit` disables patches and must refer to a clean commit already pushed to the fork.
 
                     You are using the ducktape-specific `environment-tools` container, built with Nix (not NixOS).
                     The repository's shared tool set is already on PATH: `bb`, `bbr`, Bazelisk, `pre-commit`,
@@ -8496,6 +8726,13 @@ data:
                     This is still a container sharing resources with the harness, not a VM with isolated tool
                     processes. A large local build or indiscriminate process kill can terminate your own session.
                     Prefer remote execution and target only processes you created when cleaning up.
+
+                    The ducktape Thread setup also configures `agent-fork` as the push remote and as the `bbr` remote
+                    source, while retaining upstream `origin` for public source and comparison. Standalone workers
+                    must read `ducktape_pr_instructions.md` and reproduce those settings before committing, pushing,
+                    or running a clean-commit `bbr` invocation. Two Git remotes without
+                    `buildbuddy.remote-bazel-remote-name` make `bbr` prompt or choose the wrong source in a
+                    non-interactive worker.
                 setup_script: |
                   #!/bin/sh
                   # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
@@ -8512,6 +8749,172 @@ data:
                     echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
                     exit 1
                   fi
+
+                  # Keep the public upstream as the source of truth while making the dedicated bot fork the
+                  # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
+                  # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
+                  # wrong GitHub identity.
+                  fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
+                  if git remote get-url agent-fork >/dev/null 2>&1; then
+                    git remote set-url agent-fork "$fork_url"
+                  else
+                    git remote add agent-fork "$fork_url"
+                  fi
+                  git config --local remote.pushDefault agent-fork
+                  git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                  git config --local buildbuddy.remote-bazel-default-branch devel
+
+                  # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
+                  # It is local checkout configuration and must never be replaced with or printed as the real PAT.
+                  git config --local --unset-all credential.helper 2>/dev/null || true
+                  git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
+
+                  # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
+                  pre-commit install
+            public-coder-ducktape-ssd:
+              title: Public coder / ducktape / SSD
+              launch:
+                template: environment-tools-ssd
+                policy_sets:
+                  - basic-identity
+                  - inference-experiments
+                  - k8s-account-shared-diagnostics
+                  - packages
+                  - github-agentydragon-agent
+                  - github-clone
+                  - github-actions-logs
+                  - buildbuddy
+                  - public-coder-pr-visuals
+                  - common-github-read
+                  - github-identity-reads
+                  - ssh-reads
+                  - sandbox-self
+                  - k8s-account-public-coder
+                  - ducktape-pr-failed-jobs
+                  - send-to-public-coder
+                inbox_tags:
+                  - public-coder
+                bootstrap: |
+                  marker=/state/workspaces/.agentplane-public-coder-ready
+                  mkdir -p /state/workspaces
+                  if [ ! -f "$marker" ]; then
+                    printf '%s\n' 'public-coder workspace initialized' > "$marker"
+                  fi
+              create_session:
+                spec:
+                  harness: HARNESS_CODEX
+                  model: chatgpt-sub/oai-responses/gpt-6-luna
+                  cwd: /state/workspaces/{session_id}
+                  reasoning_effort: medium
+                  instructions: |-
+                    Work as a public-repository coding agent. You will usually work on the public GitHub repository
+                    agentydragon/ducktape. Follow the shared ducktape contribution instructions below.
+
+                    The public-coder preset grants BuildBuddy diagnostics through Agentplane egress. Use its
+                    credential placeholder as the `x-buildbuddy-api-key` header through the proxy when reading
+                    invocation details or logs from the allowed BuildBuddy API host. The proxy substitutes the
+                    cluster-held API key; never read, print, or persist the real key or bypass the proxy.
+
+                    When contributing to the public `agentydragon/ducktape` repository, use the dedicated
+                    `agentydragon-agent` GitHub identity, not the operator's identity. Check the current Agentplane
+                    egress rules before GitHub access. The `github-agentydragon-agent` rule supplies a substituted PAT:
+                    use its exact returned placeholder as an HTTP Basic password for Git push and as a Bearer token
+                    for GitHub API calls through the proxy.
+
+                    Work in a ducktape checkout (not nested inside another repository). Fork to
+                    `agentydragon-agent/ducktape` if the fork does not exist, push the change branch to that fork,
+                    then open a PR from `agentydragon-agent:<branch>` against `agentydragon/ducktape`'s `devel`
+                    branch with the substituted PAT. Never push directly to the upstream repository. Check the
+                    diff for personal data before pushing; public ducktape must contain only generic tooling and
+                    public-safe instructions.
+
+                    ## Worker checkout and collaboration contract
+
+                    The normal ducktape Thread setup clones `https://github.com/agentydragon/ducktape.git` as
+                    `origin`, then configures the dedicated bot fork as `agent-fork`:
+
+                    ```bash
+                    git remote add agent-fork https://github.com:443/agentydragon-agent/ducktape.git
+                    git config --local remote.pushDefault agent-fork
+                    git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                    git config --local buildbuddy.remote-bazel-default-branch devel
+                    ```
+
+                    The setup may install a local credential helper containing the literal placeholder
+                    `agentplane-credential-github-pat`; Agentplane substitutes it at the egress boundary. If the
+                    `github-agentydragon-agent` policy is missing, stop before pushing and request that narrow binding;
+                    `github-clone` is a read-only public clone route.
+
+                    An orchestrator gives each worker an exact base commit and a unique branch. Push durable work with
+                    `git push -u agent-fork HEAD:<branch>` and verify it with `git ls-remote agent-fork
+                    refs/heads/<branch>`. Workers collaborate through those fork branches: report the pushed SHA and
+                    checks, and let the orchestrator fetch and review it before combining or opening a PR. Do not
+                    share uncommitted edits as the handoff artifact.
+
+                    `bbr` selects a Git remote when more than one is present. The configured
+                    `buildbuddy.remote-bazel-remote-name=agent-fork` makes the choice deterministic and supplies the
+                    fork's `devel` branch as the comparison base. `bbr` rejects local and `file:` remotes. A dirty
+                    working tree is valid for ordinary iteration and includes the patch in the remote invocation;
+                    `--run_from_commit` disables patches and must refer to a clean commit already pushed to the fork.
+
+                    You are using the ducktape-specific `environment-tools` container, built with Nix (not NixOS).
+                    The repository's shared tool set is already on PATH: `bb`, `bbr`, Bazelisk, `pre-commit`,
+                    Ruff, Prettier and its pinned plugins, nixfmt, Buildifier, and the repo-configured Gazelle.
+                    Use these installed tools; do not install standalone substitutes or bypass repository hooks.
+                    Use the checkout's normal commands and configuration, preferring `bbr` for remote builds/tests.
+                    The Thread setup clones `devel` into its own workspace and installs the repo's Git hooks.
+                    The image has neither `nix` nor `direnv`; do not run `direnv allow` here.
+
+                    Outbound access still follows Agentplane egress policy. Check the current rules for credentials
+                    and destinations; tool availability does not imply authenticated BuildBuddy access. Preserve the
+                    sandbox's proxy and CA configuration, and report an unavailable route rather than bypassing it.
+
+                    This is still a container sharing resources with the harness, not a VM with isolated tool
+                    processes. A large local build or indiscriminate process kill can terminate your own session.
+                    Prefer remote execution and target only processes you created when cleaning up.
+
+                    The ducktape Thread setup also configures `agent-fork` as the push remote and as the `bbr` remote
+                    source, while retaining upstream `origin` for public source and comparison. Standalone workers
+                    must read `ducktape_pr_instructions.md` and reproduce those settings before committing, pushing,
+                    or running a clean-commit `bbr` invocation. Two Git remotes without
+                    `buildbuddy.remote-bazel-remote-name` make `bbr` prompt or choose the wrong source in a
+                    non-interactive worker.
+                setup_script: |
+                  #!/bin/sh
+                  # Setup runs once per Thread, from its dedicated workspace. Leave an existing checkout
+                  # and its uncommitted changes alone when a Thread is resumed or an operator supplied one.
+                  set -eu
+                  if [ ! -d .git ]; then
+                    if [ -n "$(ls -A)" ]; then
+                      echo 'ducktape setup: nonempty directory is not a checkout; refusing to clone over it' >&2
+                      exit 1
+                    fi
+                    git clone --depth 1 --branch devel --single-branch https://github.com/agentydragon/ducktape.git .
+                  fi
+                  if [ "$(git rev-parse --show-toplevel)" != "$PWD" ]; then
+                    echo 'ducktape setup: expected a checkout rooted in the Thread workspace' >&2
+                    exit 1
+                  fi
+
+                  # Keep the public upstream as the source of truth while making the dedicated bot fork the
+                  # durable write and BuildBuddy source. A second remote without these settings makes `bbr`
+                  # prompt for a remote in a non-interactive worker, and an inherited push remote can act as the
+                  # wrong GitHub identity.
+                  fork_url='https://github.com:443/agentydragon-agent/ducktape.git'
+                  if git remote get-url agent-fork >/dev/null 2>&1; then
+                    git remote set-url agent-fork "$fork_url"
+                  else
+                    git remote add agent-fork "$fork_url"
+                  fi
+                  git config --local remote.pushDefault agent-fork
+                  git config --local buildbuddy.remote-bazel-remote-name agent-fork
+                  git config --local buildbuddy.remote-bazel-default-branch devel
+
+                  # The placeholder is substituted only when the request crosses the Agentplane egress proxy.
+                  # It is local checkout configuration and must never be replaced with or printed as the real PAT.
+                  git config --local --unset-all credential.helper 2>/dev/null || true
+                  git config --local --add credential.helper '!f() { if test "$1" = get; then printf "%s\\n" username=agentydragon-agent password=agentplane-credential-github-pat; fi; }; f'
+
                   # Uses the repository's default_install_hook_types (pre-commit and prepare-commit-msg).
                   pre-commit install
             firecracker:

@@ -48,5 +48,12 @@ evidence and validation of the combined result. The
 [task chooser](references/README.md#choose-a-task) routes individual authoring
 operations.
 
+For Agentplane rounds on public ducktape, use the reviewed `public-coder-ducktape-ssd` preset for
+SSD workers once deployed. Copy all of its launch and session fields before adding task input;
+custom setup scripts replace preset setup and do not inherit its GitHub or `bbr` configuration.
+Workers must use `agent-fork`, push a durable branch, and report its SHA and BuildBuddy evidence.
+Give recipe authoring or generation and checking or realization separate concrete deliverables so
+the authored plan and emitted behavior can be reviewed at their boundary.
+
 If Debundle tooling blocks a lane, follow the
 [bug reproduction workflow](references/docs/bug_reproductions.md).

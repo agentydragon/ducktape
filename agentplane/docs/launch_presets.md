@@ -11,7 +11,9 @@ lock them or grant capabilities beyond the caller's authority.
 
 The first concrete preset is `public-coder`: a Codex runner Sandbox composing the `basic` and
 `github-agentydragon-agent` egress `PolicySet`s, a runner-owned workspace initialization script, and a Codex Thread
-default.
+default. Staging also publishes `public-coder-ducktape` and
+`public-coder-ducktape-ssd`; the latter selects the SSD `environment-tools` template while
+retaining the same GitHub write policy and Thread setup.
 
 ## Split and ownership
 
@@ -103,7 +105,9 @@ there. A successful exit starts the harness in that same directory. Owner accept
 setup has finished. A failed or interrupted setup leaves a readable Thread and workspace, but cannot
 be retried in that Thread; the operator starts a new Thread. Haku and Finance presets use this
 mechanism to create independent repository checkouts per Thread. The platform mechanism has no
-Git-specific fields.
+Git-specific fields. A public ducktape preset's setup script is the product-specific layer that
+configures the upstream and bot-fork remotes and selects the fork for `bbr`. An Action caller
+must copy that script from `list_launch_presets`; passing its own `setup_script` replaces it.
 
 ## UX
 

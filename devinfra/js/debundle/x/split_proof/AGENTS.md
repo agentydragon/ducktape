@@ -19,3 +19,14 @@ generated source). Missing deps fail the compile; extra deps only delay scheduli
 
 Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Module names follow file paths
 (`rules_lean` and Lake), so moving a file renames its module.
+
+## Agentplane worker handoff
+
+Use the repository's canonical public ducktape worker handoff in the root `AGENTS.md` and
+`cluster/cdk8s/agentplane/ducktape_pr_instructions.md`. Every split-proof round names an exact
+base commit, a unique fork branch, an SSD or reviewed ducktape preset, and a concrete check. Push
+the worker branch before reporting it. Split the concrete roadmap by evidence: recipe authoring
+and deterministic generation should produce an inspectable authored representation, while
+checking and realization should prove that the emitted layout matches it and reject meaningful
+mismatches. A worker report includes the commit SHA, dirty state, test labels and BuildBuddy
+invocation IDs so the orchestrator can review and combine durable artifacts.

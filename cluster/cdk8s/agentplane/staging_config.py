@@ -59,7 +59,7 @@ _FINANCE_AGENT_THREAD_SETUP = Path(__file__).with_name("finance_agent_thread_set
 # Inbox groups and the presets that launch into them (operator, 2026-10-21 07:51 UTC). A group's Sandboxes carry
 # its inbox tag and hold its `send_to` PolicySet, so they may message one another.
 INBOX_GROUPS = {
-    "public-coder": ("public-coder", "public-coder-ducktape"),
+    "public-coder": ("public-coder", "public-coder-ducktape", "public-coder-ducktape-ssd"),
     "haku": ("haku",),
     "finance-agent": ("finance-agent",),
 }
@@ -91,6 +91,7 @@ def config(
     *,
     namespace: str,
     sandbox_template: str,
+    ssd_sandbox_template: str,
     firecracker_template: str,
     action_federation: ActionFederationSettings,
     connection_service_url: HttpEndpointUrl,
@@ -231,6 +232,10 @@ def config(
     sandbox.title = "Public coder / ducktape"
     sandbox.thread_preset = "public-coder-ducktape-codex"
     cfg.sandbox_presets["public-coder-ducktape"] = sandbox
+    ssd_sandbox = sandbox.model_copy(deep=True)
+    ssd_sandbox.title = "Public coder / ducktape / SSD"
+    ssd_sandbox.template = ssd_sandbox_template
+    cfg.sandbox_presets["public-coder-ducktape-ssd"] = ssd_sandbox
     for group, presets in INBOX_GROUPS.items():
         for name in presets:
             cfg.sandbox_presets[name].inbox_tags = [group]
