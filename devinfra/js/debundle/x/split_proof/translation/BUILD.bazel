@@ -38,6 +38,7 @@ js_library(
 js_binary(
     name = "module_io",
     data = [
+        ":annotated_estree",
         ":node_modules/astring",
         ":parser",
         ":print",
@@ -61,6 +62,16 @@ js_library(
         ["**/*.mjs"],
         exclude = ["fixtures/**"],
     ),
+)
+
+js_test(
+    name = "import_binding_readback_test",
+    data = [
+        ":module_io",
+        ":parser",
+    ],
+    entry_point = "import_binding_readback_test.mjs",
+    env = {"MODULE_IO": "$(rootpath :module_io)"},
 )
 
 eslint_test(

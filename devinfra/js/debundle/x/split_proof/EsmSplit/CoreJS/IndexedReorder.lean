@@ -244,70 +244,18 @@ theorem inline_tables {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Pl
         rw [List.lookup_append, targetCell]; rfl⟩
   exact IndexedEntryLink.resolved_entries_equal sourceLink targetLink table cellAgreement
 
-/-- Locally owned inline exports resolve to the original live cells under a
-covered plan. Both tables are computed by the actual linker. -/
-theorem same_inline_exports {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
-    (valid : EsmSplit.Valid B S P) {original : Program} {source : Module}
-    (single : original.modules = [source]) (imports : source.imports = [])
-    (found : original.find original.entry = some source)
-    (footprints : IndexedExportCells.Footprints source.body B)
-    (complete : IndexedPlanCells.DefinitionsPresent source.body B)
-    (ordered : source.body.Pairwise (fun a b => a.1 ≤ b.1))
-    (consts : ∀ p ∈ source.body, ∃ name init, p.2 = .decl .const name init)
-    (covered : (SparseProjectedOrder.executableIds source.body P).Perm (source.body.map Prod.fst))
-    {entry : EsmSplit.Module} (planEntry : P.find P.entry = some entry)
-    (own : InlineExportsOwned source B entry)
-    (table : (moduleOfIndexed source.body B P entry).exports = source.exports) :
-    LinkedBehavior.SameExports original (splitProgramIndexed source.body B P) := by
-  intro w
-  let output := splitProgramIndexed source.body B P
-  have unique := footprints.uniqueIds
-  have tops : output.tops = source.body :=
-    SparseProjectedOrder.split_indexed_tops_of_perm unique covered ordered
-  have regions : output.regions = original.regions := by
-    rw [SparseProjectedOrder.split_indexed_regions_of_perm unique covered,
-      IndexedEntryLink.singleton_source_regions single]
-  obtain ⟨frames, ready, allocated⟩ := IndexedConstLink.source_allocation rfl single consts w
-  have frameNames := declareTops_names _ allocated
-  let env : Env := { vars := source.scope frames, this := .undef }
-  let before : LinkedBehavior.CheckedLink original w :=
-    ⟨[(source, env)], ready,
-      IndexedEntryLink.link_after_const_allocation
-        (IndexedEntryLink.import_free_source_tops found imports ordered) unique allocated
-        (IndexedEntryLink.import_free_entry_scopes found imports frames)
-        (IndexedEntryLink.source_const_init consts)⟩
-  obtain ⟨linked, scopes, init⟩ :=
-    IndexedEntryLink.indexed_const_scopes_and_init valid footprints complete frameNames (source :=
-      source) rfl consts
-  let after : LinkedBehavior.CheckedLink output w :=
-    ⟨linked, ready, by
-      rw [regions]
-      exact IndexedEntryLink.link_after_const_allocation tops unique allocated scopes init⟩
-  obtain ⟨exports, sourceTable, targetTable⟩ :=
-    inline_tables valid found footprints complete frameNames scopes planEntry own table
-  refine ⟨exports, exports, ?_, ?_, .refl _⟩
-  · rw [LinkedBehavior.exports, before.equation]
-    change (EntryExports.resolve original.entry _).toOption = _
-    rw [sourceTable]
-    rfl
-  · change LinkedBehavior.exports w output = _
-    rw [LinkedBehavior.exports, after.equation]
-    change (EntryExports.resolve output.entry _).toOption = _
-    rw [targetTable]
-    rfl
-
-/-- Inline exports keep their original live cells for any source made only of
-top-level declarations. Allocation and link hoists use the declaration kind,
-so initialized and uninitialized lexical `let` rows retain their mutability
-and TDZ transitions. The schedule remains exactly the source order. -/
-theorem same_inline_exports_of_declarations {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
+/-- Inline exports resolve to the original live cells in every world when the
+linker has no function hoists to install. This covers declaration rows and
+retained entry code, such as expressions and throws. Only the link phase is
+run here. The source-order execution theorem handles runtime effects. -/
+theorem same_inline_exports_of_unhoisted {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
     {P : EsmSplit.Plan} (valid : EsmSplit.Valid B S P) {original : Program} {source : Module}
     (single : original.modules = [source]) (imports : source.imports = [])
     (found : original.find original.entry = some source)
     (footprints : IndexedExportCells.Footprints source.body B)
     (complete : IndexedPlanCells.DefinitionsPresent source.body B)
     (ordered : source.body.Pairwise (fun a b => a.1 ≤ b.1))
-    (decls : ∀ p ∈ source.body, ∃ kind name init, p.2 = .decl kind name init)
+    (unhoisted : ∀ p ∈ source.body, p.2.unhoisted = true)
     (covered : (SparseProjectedOrder.executableIds source.body P).Perm (source.body.map Prod.fst))
     {entry : EsmSplit.Module} (planEntry : P.find P.entry = some entry)
     (own : InlineExportsOwned source B entry)
@@ -321,7 +269,7 @@ theorem same_inline_exports_of_declarations {B : EsmSplit.Bundle} {S : EsmSplit.
   have regions : output.regions = original.regions := by
     rw [SparseProjectedOrder.split_indexed_regions_of_perm unique covered,
       IndexedEntryLink.singleton_source_regions single]
-  obtain ⟨frames, ready, allocated⟩ := IndexedConstLink.source_decl_allocation rfl single decls w
+  obtain ⟨frames, ready, allocated⟩ := IndexedConstLink.source_tops_allocation rfl single w
   have frameNames := declareTops_names _ allocated
   let env : Env := { vars := source.scope frames, this := .undef }
   let before : LinkedBehavior.CheckedLink original w :=
@@ -329,11 +277,11 @@ theorem same_inline_exports_of_declarations {B : EsmSplit.Bundle} {S : EsmSplit.
       IndexedEntryLink.link_after_const_allocation
         (IndexedEntryLink.import_free_source_tops found imports ordered) unique allocated
         (IndexedEntryLink.import_free_entry_scopes found imports frames)
-        (IndexedEntryLink.source_decl_init decls)⟩
+        (IndexedEntryLink.source_unhoisted_init unhoisted)⟩
   obtain ⟨linked, scopes⟩ :=
     IndexedEntryLink.indexed_scopes_success valid footprints complete frameNames (source := source)
       rfl
-  have init := IndexedEntryLink.indexed_initFunctions_declarations (W := w) scopes decls
+  have init := IndexedEntryLink.indexed_initFunctions_unhoisted (W := w) scopes unhoisted
   let after : LinkedBehavior.CheckedLink output w :=
     ⟨linked, ready, by
       rw [regions]

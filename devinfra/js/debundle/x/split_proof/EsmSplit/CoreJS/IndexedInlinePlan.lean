@@ -4,38 +4,27 @@ import EsmSplit.CoreJS.IndexedReorder
 import EsmSplit.CoreJS.IndexedSourceSchedule
 
 /-! A checked inline-export source family for the actual indexed decoder and
-supplied plan. Source declarations retain their original IDs and exact kinds;
-the plan must keep executable order. -/
+supplied plan. Helpers extract declarations. The entry retains the remaining
+modeled statements with their original IDs, order and lexical bindings. -/
 
 namespace CoreJS.IndexedInlinePlan
 
 open AuthenticatedSource (IndexedSource)
 
-private def topLevelDeclaration : Stmt → Bool
+def topLevelDeclaration : Stmt → Bool
   | .decl _ _ _ => true
   | _ => false
 
-private theorem topLevelDeclaration_sound {stmt : Stmt}
-    (accepted : topLevelDeclaration stmt = true) :
-    ∃ kind name init, stmt = .decl kind name init := by
-  cases stmt with
-  | decl kind name init => exact ⟨kind, name, init, rfl⟩
-  | _ => simp [topLevelDeclaration] at accepted
-
-structure InlineOnlySource (decoded : IndexedSource) where
-  source : Module
-  sourceEq : source = decoded.source
+structure InlineSource (decoded : IndexedSource) : Type where
   programEntry : decoded.program.entry = decoded.source.name
   imports : decoded.source.imports = []
   noLocalExports : decoded.localExports = []
   safePath : EsmSplit.safeModulePath decoded.source.name = true
   ordered : decoded.source.body.Pairwise (fun a b => a.1 ≤ b.1)
-  declarations : ∀ p ∈ decoded.source.body, topLevelDeclaration p.2 = true
+  unhoisted : ∀ row ∈ decoded.source.body, row.2.unhoisted = true
 
-/-- Check the shared decoder's complete source identity, import boundary and
-original declaration shape. In particular, `.decl .let_ name .undef` remains
-the decoder's no-initializer form and is not reclassified as a const. -/
-def checkSource (decoded : IndexedSource) : Except String (InlineOnlySource decoded) := do
+/-- The export proof requires that linking does not run a function hoist. -/
+def checkSource (decoded : IndexedSource) : Except String (InlineSource decoded) := do
   let .isTrue programEntry :=
     (inferInstance :
       Decidable
@@ -60,21 +49,20 @@ def checkSource (decoded : IndexedSource) : Except String (InlineOnlySource deco
         (decoded.source.body.Pairwise
           (fun a b =>
             a.1 ≤ b.1))) | throw "decoded inline source rows are not in original ordinal order"
-  let .isTrue declarations :=
-    (inferInstance :
-      Decidable
-        (∀ p ∈ decoded.source.body,
-          topLevelDeclaration p.2 = true)) | throw "expected simple top-level declaration rows"
-  return ⟨decoded.source, rfl, programEntry, imports, noLocalExports, safePath, ordered,
-      declarations⟩
+  let .isTrue unhoisted :=
+    (inferInstance : Decidable (∀ row ∈ decoded.source.body,
+      row.2.unhoisted = true)) | throw "ordered plan requires rows without link-time hoists"
+  return ⟨programEntry, imports, noLocalExports, safePath, ordered, unhoisted⟩
 
 structure Checked (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
     (candidate : EsmSplit.Plan) where
-  source : InlineOnlySource decoded
+  source : InlineSource decoded
   schedule : IndexedSourceSchedule.Evidence decoded B S candidate
   scheduleSource : schedule.sequence.source = decoded.source
   entry : EsmSplit.Module
   planEntry : schedule.plan.find schedule.plan.entry = some entry
+  /-- Full source order and entry-last evaluation put these rows in a retained suffix. -/
+  retained : ∀ row ∈ decoded.source.body, topLevelDeclaration row.2 = false → row.1 ∈ entry.stmts
   noGlue : entry.exports = []
   owned : IndexedReorder.InlineExportsOwned decoded.source B entry
   table :
@@ -104,6 +92,10 @@ def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.
   | none =>
     throw "authored inline plan has no entry module"
   | some entry =>
+    let .isTrue retained :=
+      (inferInstance : Decidable (∀ row ∈ decoded.source.body,
+        topLevelDeclaration row.2 = false → row.1 ∈ entry.stmts)) |
+        throw "only declarations can be extracted into helpers"
     let .isTrue noGlue :=
       (inferInstance :
         Decidable (entry.exports = [])) | throw "inline plan entry needs generated glue exports"
@@ -117,8 +109,8 @@ def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.
         Decidable
           ((moduleOfIndexed decoded.source.body B schedule.plan entry).exports =
             decoded.source.exports)) | throw "planned inline exports differ from the original public table"
-    return ⟨source, schedule, scheduleSource, entry, planEntry, noGlue, owned, table, footprints,
-        definitions⟩
+    return ⟨source, schedule, scheduleSource, entry, planEntry, retained, noGlue, owned, table,
+        footprints, definitions⟩
 
 private theorem sourceFind {decoded B S candidate} (checked : Checked decoded B S candidate) :
     decoded.program.find decoded.program.entry = some decoded.source := by
@@ -129,11 +121,6 @@ private theorem orderedPlan {decoded B S candidate} (checked : Checked decoded B
   have kept := checked.schedule.executableOrder
   rw [checked.scheduleSource] at kept
   exact kept
-
-private theorem declarations {decoded B S candidate} (checked : Checked decoded B S candidate) :
-    ∀ p ∈ decoded.source.body, ∃ kind name init, p.2 = .decl kind name init := by
-  intro p member
-  exact topLevelDeclaration_sound (checked.source.declarations p member)
 
 /-- For every modeled world and fuel, order-kept indexed construction has the
 same outcomes, including throws, unknown results and fuel exhaustion. -/
@@ -161,9 +148,9 @@ theorem sameExports {decoded B S candidate} (checked : Checked decoded B S candi
       (decoded.source.body.map Prod.fst) := by
     rw [kept.2]
   exact
-    IndexedReorder.same_inline_exports_of_declarations checked.schedule.valid decoded.singleton
+    IndexedReorder.same_inline_exports_of_unhoisted checked.schedule.valid decoded.singleton
       checked.source.imports (sourceFind checked) footprints.1 complete checked.source.ordered
-      (declarations checked) covered checked.planEntry checked.owned checked.table
+      checked.source.unhoisted covered checked.planEntry checked.owned checked.table
 
 /-- Every executable output placement retains the unique owner from the
 authored plan at its original raw ordinal. -/

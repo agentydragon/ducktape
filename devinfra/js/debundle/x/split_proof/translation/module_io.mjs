@@ -3,13 +3,26 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { literalKey, needsPrintRange } from "./scope_metadata.mjs";
-import { dump, loadSnapshot } from "./parser.mjs";
+import { dumpParsed } from "./annotated_estree.mjs";
+import { acorn, dump, eslintScope, loadSnapshot } from "./parser.mjs";
+import { literalKey, needsPrintRange, parseModule } from "./scope_metadata.mjs";
 
 const linkedAnnotations = { includeOpaqueCaptures: true };
 
 const linkedProgram = (source) => dump(source, linkedAnnotations);
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function checkedOutputProgram(source) {
+  const parsed = parseModule(source, acorn.parse, eslintScope);
+  const scope = parsed.scopes.acquire(parsed.ast, true);
+  // References on the import variable include nested captures. This also
+  // covers exact syntax retained for callables that CoreJS cannot lower.
+  for (const variable of scope.variables) {
+    if (variable.defs.some((d) => d.type === "ImportBinding") && variable.references.some((ref) => ref.isWrite()))
+      throw new Error(`assignment to imported binding ${variable.name}`);
+  }
+  return dumpParsed(parsed, linkedAnnotations);
+}
 
 function readProgram(file, parse, expectedHash) {
   try {
@@ -129,7 +142,7 @@ function checkOutput(manifestPath, dir, checkedPath) {
   const files = Object.create(null);
   for (const { programs, source } of parts) {
     for (const [name, ast] of Object.entries(programs)) {
-      const parsed = readProgram(actual[name], linkedProgram);
+      const parsed = readProgram(actual[name], checkedOutputProgram);
       files[name] = parsed;
       if (parsed.sourceText.startsWith("#!")) parsed.hashbang = parsed.sourceText.split(/[\r\n\u2028\u2029]/, 1)[0];
       const planned = comparableAst(ast, source, `manifest module ${name}`);

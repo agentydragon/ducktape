@@ -27,7 +27,7 @@ In the baseline replay, the authenticated decoder recognizes all four
 rows and all three public bindings: `point`, `Basis`, and `default`.
 The historical CLI refused both specs at `all-outcomes` without writing output,
 and reports the narrower ordered-helper admission condition. The indexed
-inline probe instead reports `expected simple top-level declaration rows`.
+inline probe instead reports `ordered plan requires rows without link-time hoists`.
 
 With the linked export table fix in [#20666](https://github.com/agentydragon/ducktape/pull/20666),
 the ordered plan keeps `[0,1,2,3]` and retains `Basis` and the hoisted

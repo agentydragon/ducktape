@@ -118,7 +118,7 @@ const [decoded, inline] = JSON.parse(
 console.log(JSON.stringify({ spec, node, decoded, inline }));
 assert.deepEqual(decoded.output.units, [0, 1, 2, 3]);
 assert.deepEqual(decoded.output.imports, []);
-assert.equal(inline.error, "expected simple top-level declaration rows");
+assert.equal(inline.error, "ordered plan requires rows without link-time hoists");
 function checkPlan(spec) {
   return JSON.parse(
     execFileSync(process.env.PLACEMENT_CHECKER, {

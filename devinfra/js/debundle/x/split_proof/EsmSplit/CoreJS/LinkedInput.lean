@@ -469,10 +469,11 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal
 without needing template installation. -/
-def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat) :
+def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
+    (profile : HostProfile := .empty) :
     Except String Module := do
   let parsed ←
-    (parse .linked .empty name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
+    (parse .linked profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
   unless parsed.units.length == ids.length && parsed.templates.isEmpty do
     throw s!"output body of {name} differs from the constructed layout"
   return {
@@ -797,9 +798,10 @@ structure DecodedSource where
 
 /-- Classify already extracted nodes. Callers requiring authenticated source
 must obtain them from `ESTreeUnits.checkedNodes`. -/
-def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer := "bundle.mjs") :
+def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer := "bundle.mjs")
+    (profile : HostProfile := .empty) :
     Except String DecodedSource := do
-  let original ← (parse .linked .empty importer nodes 0).mapError StructuralRefusal.reason
+  let original ← (parse .linked profile importer nodes 0).mapError StructuralRefusal.reason
   let source := original.numbered entry 0
   have sourceOrdinals : original.coreSourceItems.map SourceItem.ordinal = List.range nodes.size :=
     original.coreSourceItems_ordinals

@@ -8,6 +8,8 @@ inductive HostProfile where
   | empty
   | browserPage
   | ecmascript
+  /-- Lower known ambient names as reads from the current world, without assuming their identity. -/
+  | worldReferences
   /-- Test-only: the host the Node comparison harness records. It is not a deployment profile. -/
   | nodeRecording
   deriving DecidableEq, Repr
@@ -18,6 +20,7 @@ def label : HostProfile → String
   | .empty => "empty"
   | .browserPage => "browser-page"
   | .ecmascript => "ecmascript"
+  | .worldReferences => "world-references"
   | .nodeRecording => "node-recording"
 
 /-- Fresh `Symbol(…)` calls and the ambient well-known symbols are host observations. -/
@@ -89,6 +92,11 @@ def bindingIdentity (profile : HostProfile) (name : String) : Option String := d
     return "intrinsic.Symbol"
   guard (BrowserGlobals.functions.contains name || BrowserGlobals.objects.contains name)
   return "window." ++ name
+
+/-- Ordered construction can compare reads from the same world in both layouts.
+The browser catalog supplies spellings only. Each actual lookup goes through the evaluator. -/
+def observesAmbient (profile : HostProfile) (name : String) : Bool :=
+  profile == .worldReferences && (HostProfile.browserPage.bindingIdentity name).isSome
 
 def identity (profile : HostProfile) : HostRef → Option String
   | .binding name => profile.bindingIdentity name

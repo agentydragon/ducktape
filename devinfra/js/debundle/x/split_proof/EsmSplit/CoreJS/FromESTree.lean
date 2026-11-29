@@ -112,7 +112,7 @@ private def reference (imports : List Name) (inFunction : Bool) (j : Json)
       throw s!"unlinked imported name {x}"
     return .var x
   | "G" =>
-    if (profile.bindingIdentity x).isSome then
+    if profile.observesAmbient x || (profile.bindingIdentity x).isSome then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then
       return .host x
@@ -1159,7 +1159,7 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
         op == .typeof && (← field argument "type") == "Identifier" &&
           (field argument "k").toOption == some "G" then
       let name ← identifier argument
-      if (profile.bindingType name).isSome then
+      if profile.observesAmbient name || (profile.bindingType name).isSome then
         return .prim (.globalTypeof name) []
     return .unary op (← linkedExprScoped profile imports scope "" argument)
   | "BinaryExpression" =>

@@ -88,41 +88,56 @@ theorem execute_lexical_initialized {W : World} (fuel : Nat) (env : Env) (kind :
   · intro other different
     exact State.cellAt_assign_other t addr value other different
 
-/-- Declaration allocation succeeds for any list of original identities whose
-regions exist. Const and let allocate uninitialized cells; var allocates an
-initialized mutable cell. Initializer expressions are not evaluated here. -/
-theorem declareDeclTops_ok {W : World} (tops : List (Nat × Stmt))
-    (decls : ∀ p ∈ tops, ∃ kind name value, p.2 = .decl kind name value) (s : State W)
+private theorem newCells_ok {W : World} (bindings : List (Name × Binding)) (s : State W)
+    (inside : s.region < s.cells.size) :
+    ∃ frame ready, newCells bindings s = .ok frame ready ∧ ready.cells.size = s.cells.size := by
+  induction bindings generalizing s with
+  | nil => exact ⟨[], s, rfl, rfl⟩
+  | cons pair rest ih =>
+    obtain ⟨name, binding⟩ := pair
+    let cells := s.cells[s.region]'inside
+    let next : State W := { s with cells := s.cells.set! s.region (cells.push binding) }
+    have size : next.cells.size = s.cells.size := by simp [next, Array.set!]
+    let address : Addr := ⟨s.region, cells.size⟩
+    have head : newCell binding s = .ok address next := by
+      simp [newCell, Array.getElem?_eq_getElem inside, cells, address, next]
+    have insideNext : next.region < next.cells.size := by
+      rw [size]
+      exact inside
+    obtain ⟨frame, ready, tail, readySize⟩ := ih next insideNext
+    refine ⟨(name, address) :: frame, ready, ?_, readySize.trans size⟩
+    rw [newCells, M.bind_apply, head]
+    change (newCells rest >>= fun frame => pure ((name, address) :: frame)) next = _
+    rw [M.bind_apply, tail] <;> rfl
+
+/-- Top-level allocation succeeds whenever all statement regions exist.
+The binding list may be empty or contain multiple bindings. -/
+theorem declareTops_ok {W : World} (tops : List (Nat × Stmt)) (s : State W)
     (regions : ∀ p ∈ tops, p.1 + 1 < s.cells.size) :
     ∃ frames ready, declareTops tops s = .ok frames ready ∧ ready.cells.size = s.cells.size := by
   induction tops generalizing s with
   | nil => exact ⟨[], s, rfl, rfl⟩
   | cons p rest ih =>
-    obtain ⟨id, statement⟩ := p
-    obtain ⟨kind, name, value, rfl⟩ := decls (id, statement) (by simp)
-    have inside := regions (id, .decl kind name value) (by simp)
-    let cells := s.cells[id + 1]'inside
-    let binding : Binding := ⟨if kind == .var then some .undef else none, kind != .const⟩
-    let next : State W :=
-      { s with
-        cells := s.cells.set! (id + 1) (cells.push binding), region := 0 }
-    have size : next.cells.size = s.cells.size := by simp [next, Array.set!]
-    let frame := [(name, (⟨id + 1, cells.size⟩ : Addr))]
-    have bindings : (Stmt.decl kind name value).bindings = [(name, binding)] := by
-      cases kind <;> rfl
-    have allocated :
-      inRegion id (newCells (Stmt.decl kind name value).bindings) s = .ok frame next := by
-      rw [bindings]
-      simp [inRegion, newCells, newCell, M.bind_apply, modifyState, pure,
-          Array.getElem?_eq_getElem inside, cells, frame, next] <;>
-        rfl
+    obtain ⟨id, stmt⟩ := p
+    let start : State W := { s with region := id + 1 }
+    obtain ⟨frame, allocated, head, allocatedSize⟩ :=
+      newCells_ok stmt.bindings start (regions (id, stmt) (by simp))
+    let next : State W := { allocated with region := 0 }
+    have size : next.cells.size = s.cells.size := allocatedSize
+    have region : inRegion id (newCells stmt.bindings) s = .ok frame next := inRegion_of head
     obtain ⟨frames, ready, tail, readySize⟩ :=
-      ih (fun p hp => decls p (List.mem_cons_of_mem _ hp)) next
-        (fun p hp => size.symm ▸ regions p (List.mem_cons_of_mem _ hp))
+      ih next (fun p hp => size.symm ▸ regions p (List.mem_cons_of_mem _ hp))
     refine ⟨(id, frame) :: frames, ready, ?_, readySize.trans size⟩
-    rw [declareTops, M.bind_apply, allocated]
+    rw [declareTops, M.bind_apply, region]
     change (declareTops rest >>= fun frames => pure ((id, frame) :: frames)) next = _
     rw [M.bind_apply, tail] <;> rfl
+
+/-- Declaration allocation uses the general top-level region bound. -/
+theorem declareDeclTops_ok {W : World} (tops : List (Nat × Stmt))
+    (_decls : ∀ p ∈ tops, ∃ kind name value, p.2 = .decl kind name value) (s : State W)
+    (regions : ∀ p ∈ tops, p.1 + 1 < s.cells.size) :
+    ∃ frames ready, declareTops tops s = .ok frames ready ∧ ready.cells.size = s.cells.size :=
+  declareTops_ok tops s regions
 
 /-- The const-only case uses the same declaration allocation proof. -/
 theorem declareConstTops_ok {W : World} (tops : List (Nat × Stmt))
@@ -134,18 +149,33 @@ theorem declareConstTops_ok {W : World} (tops : List (Nat × Stmt))
   obtain ⟨name, value, shape⟩ := consts p hp
   exact ⟨.const, name, value, shape⟩
 
-theorem initFunctions_declarations {W : World} (units : List LinkedUnit)
-    (decls : ∀ u ∈ units, ∃ kind name value, u.stmt = .decl kind name value) :
+/-- Whether the modeled linker leaves this statement for execution without
+installing any function value at link time. Opaque rows use their own hook. -/
+def Stmt.unhoisted : Stmt → Bool
+  | .funDecl _ | .opaque .. => false
+  | _ => true
+
+theorem initFunctions_unhoisted {W : World} (units : List LinkedUnit)
+    (unhoisted : ∀ u ∈ units, u.stmt.unhoisted = true) :
     (initFunctions units : M W Unit) = pure () := by
   induction units with
   | nil => rfl
   | cons u rest ih =>
-    obtain ⟨id, statement, env⟩ := u
-    obtain ⟨kind, name, value, eq⟩ := decls (id, statement, env) (by simp)
-    change statement = .decl kind name value at eq
-    subst statement
-    simp only [initFunctions, initFunction, M.pure_bind,
-      ih (fun u hu => decls u (List.mem_cons_of_mem _ hu))]
+    obtain ⟨id, stmt, env⟩ := u
+    have row := unhoisted (id, stmt, env) List.mem_cons_self
+    have head : (initFunction (id, stmt, env) : M W Unit) = pure () := by
+      change stmt.unhoisted = true at row
+      cases stmt <;> simp_all [Stmt.unhoisted, initFunction]
+    simp only [initFunctions, head, M.pure_bind,
+      ih (fun u hu => unhoisted u (List.mem_cons_of_mem _ hu))]
+
+theorem initFunctions_declarations {W : World} (units : List LinkedUnit)
+    (decls : ∀ u ∈ units, ∃ kind name value, u.stmt = .decl kind name value) :
+    (initFunctions units : M W Unit) = pure () := by
+  apply initFunctions_unhoisted
+  intro u member
+  obtain ⟨kind, name, value, shape⟩ := decls u member
+  simp [shape, Stmt.unhoisted]
 
 private theorem initFunctions_const {W : World} (units : List LinkedUnit)
     (consts : ∀ u ∈ units, ∃ name value, u.stmt = .decl .const name value) :

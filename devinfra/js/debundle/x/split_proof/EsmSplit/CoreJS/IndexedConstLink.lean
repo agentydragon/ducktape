@@ -26,10 +26,9 @@ private theorem mem_le_max_fold (values : List Nat) (start value : Nat) (member 
     · exact ih (max start head) later
 
 /-- Declaration allocation succeeds in every world even when original IDs have gaps. -/
-theorem source_decl_allocation {body : List (Nat × Stmt)} {sourceProgram : Program}
+theorem source_tops_allocation {body : List (Nat × Stmt)} {sourceProgram : Program}
     {source : Module} (sourceBody : source.body = body)
-    (singleton : sourceProgram.modules = [source])
-    (decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) (w : World) :
+    (singleton : sourceProgram.modules = [source]) (w : World) :
     ∃ frames ready, declareTops body (initialState w sourceProgram.regions) = .ok frames ready := by
   have extent : sourceProgram.regions = (body.map fun row => row.1 + 1).foldl max 0 := by
     rw [IndexedEntryLink.singleton_source_regions singleton, sourceBody]
@@ -40,8 +39,16 @@ theorem source_decl_allocation {body : List (Nat × Stmt)} {sourceProgram : Prog
     simp only [initialState, Array.size_replicate, extent]
     exact Nat.lt_succ_of_le le
   obtain ⟨frames, ready, allocation, _⟩ :=
-    declareDeclTops_ok body decls (initialState w sourceProgram.regions) bound
+    declareTops_ok body (initialState w sourceProgram.regions) bound
   exact ⟨frames, ready, allocation⟩
+
+/-- The declaration-only case uses the same allocation as any source body. -/
+theorem source_decl_allocation {body : List (Nat × Stmt)} {sourceProgram : Program}
+    {source : Module} (sourceBody : source.body = body)
+    (singleton : sourceProgram.modules = [source])
+    (_decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) (w : World) :
+    ∃ frames ready, declareTops body (initialState w sourceProgram.regions) = .ok frames ready :=
+  source_tops_allocation sourceBody singleton w
 
 /-- The original declaration pass succeeds in every world and returns the
 per-row binding facts for the actual sparse identities. -/

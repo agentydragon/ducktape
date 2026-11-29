@@ -10,27 +10,25 @@ namespace CoreJS.IndexedEntryLink
 
 variable {W : World}
 
-/-- The linker's identity-sorted declaration units perform no function
-hoists, independently of declaration kind or initializer. -/
-theorem sorted_initFunctions_declarations (linked : List (Module × Env))
-    (allDecl : ∀ u ∈ unitsOf linked, ∃ kind name init, u.stmt = .decl kind name init) :
+/-- Sorting the units by identity preserves the absence of link-time hoists. -/
+theorem sorted_initFunctions_unhoisted (linked : List (Module × Env))
+    (unhoisted : ∀ u ∈ unitsOf linked, u.stmt.unhoisted = true) :
     (initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id)) : M W Unit) =
       pure () := by
-  apply initFunctions_declarations
+  apply initFunctions_unhoisted
   intro u member
-  exact allDecl u ((List.mergeSort_perm _ _).mem_iff.1 member)
+  exact unhoisted u ((List.mergeSort_perm _ _).mem_iff.1 member)
 
-/-- Actual indexed scopes contain only original source statements, so
-mixed declaration kinds have no link-time function hoists. -/
-theorem indexed_initFunctions_declarations {body : List (Nat × Stmt)} {B : EsmSplit.Bundle}
+/-- Actual indexed scopes contain only original source statements. -/
+theorem indexed_initFunctions_unhoisted {body : List (Nat × Stmt)} {B : EsmSplit.Bundle}
     {P : EsmSplit.Plan} {frames : List (Nat × List (Name × Addr))} {linked : List (Module × Env)}
     (scopeResult :
       (splitProgramIndexed body B P).scopes frames (splitProgramIndexed body B P).loaded =
         .ok linked)
-    (decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) :
+    (unhoisted : ∀ p ∈ body, p.2.unhoisted = true) :
     (initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id)) : M W Unit) =
       pure () := by
-  apply sorted_initFunctions_declarations
+  apply sorted_initFunctions_unhoisted
   intro unit member
   obtain ⟨pair, pairIn, inBody, _⟩ := mem_unitsOf member
   have modules :=
@@ -43,7 +41,21 @@ theorem indexed_initFunctions_declarations {body : List (Nat × Stmt)} {B : EsmS
     List.mem_flatMap.mpr ⟨pair.1, loaded, inBody⟩
   have found := SparseProjectedOrder.loaded_row_lookup flat
   have inSource : body.lookup unit.1 = some unit.2.1 := by simpa [indexedNumbered] using found
-  exact decls (unit.1, unit.2.1) (lookup_mem inSource)
+  exact unhoisted (unit.1, unit.2.1) (lookup_mem inSource)
+
+/-- Mixed declaration kinds have no link-time function hoists. -/
+theorem indexed_initFunctions_declarations {body : List (Nat × Stmt)} {B : EsmSplit.Bundle}
+    {P : EsmSplit.Plan} {frames : List (Nat × List (Name × Addr))} {linked : List (Module × Env)}
+    (scopeResult :
+      (splitProgramIndexed body B P).scopes frames (splitProgramIndexed body B P).loaded =
+        .ok linked)
+    (decls : ∀ p ∈ body, ∃ kind name init, p.2 = .decl kind name init) :
+    (initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id)) : M W Unit) =
+      pure () := by
+  apply indexed_initFunctions_unhoisted scopeResult
+  intro p member
+  obtain ⟨kind, name, init, shape⟩ := decls p member
+  simp [shape, Stmt.unhoisted]
 
 /-- Existing const-only callers use the shared declaration proof. -/
 theorem indexed_initFunctions_consts {body : List (Nat × Stmt)} {B : EsmSplit.Bundle}
@@ -72,10 +84,10 @@ theorem sorted_initFunctions_consts (linked : List (Module × Env))
     (allConst : ∀ u ∈ unitsOf linked, ∃ name init, u.stmt = .decl .const name init) :
     (initFunctions ((unitsOf linked).mergeSort fun a b => decide (a.id ≤ b.id)) : M W Unit) =
       pure () := by
-  apply sorted_initFunctions_declarations
+  apply sorted_initFunctions_unhoisted
   intro u member
   obtain ⟨name, init, shape⟩ := allConst u member
-  exact ⟨.const, name, init, shape⟩
+  simp [shape, Stmt.unhoisted]
 
 /-- The indexed constructor's real linker constructs scopes for every loaded
 module from source/plan validity and source frames, without testing a candidate
@@ -203,6 +215,23 @@ theorem singleton_source_regions {program : Program} {source : Module}
     program.regions = (source.body.map fun row => row.1 + 1).foldl max 0 := by
   simp [Program.regions, singleton]
 
+/-- An import-free source with unhoisted rows has no link-time function
+hoists in its actual singleton scope list. -/
+theorem source_unhoisted_init {source : Module} {frames : List (Nat × List (Name × Addr))}
+    (unhoisted : ∀ p ∈ source.body, p.2.unhoisted = true) :
+    (initFunctions
+          ((unitsOf [(source, { vars := source.scope frames, this := .undef })]).mergeSort
+            fun a b => decide (a.id ≤ b.id)) :
+        M W Unit) =
+      pure () := by
+  apply sorted_initFunctions_unhoisted
+  intro unit member
+  obtain ⟨pair, pairIn, inBody, _⟩ := mem_unitsOf member
+  have pairEq : pair = (source, { vars := source.scope frames, this := .undef }) := by
+    simpa using pairIn
+  subst pair
+  exact unhoisted (unit.1, unit.2.1) inBody
+
 /-- An import-free source with declaration-only body has no link-time function
 hoists in its actual singleton scope list. -/
 theorem source_decl_init {source : Module} {frames : List (Nat × List (Name × Addr))}
@@ -212,13 +241,10 @@ theorem source_decl_init {source : Module} {frames : List (Nat × List (Name × 
             fun a b => decide (a.id ≤ b.id)) :
         M W Unit) =
       pure () := by
-  apply sorted_initFunctions_declarations
-  intro unit member
-  obtain ⟨pair, pairIn, inBody, _⟩ := mem_unitsOf member
-  have pairEq : pair = (source, { vars := source.scope frames, this := .undef }) := by
-    simpa using pairIn
-  subst pair
-  exact sourceDecls (unit.1, unit.2.1) inBody
+  apply source_unhoisted_init
+  intro p member
+  obtain ⟨kind, name, init, shape⟩ := sourceDecls p member
+  simp [shape, Stmt.unhoisted]
 
 /-- Const-only source initialization uses the shared declaration proof. -/
 theorem source_const_init {source : Module} {frames : List (Nat × List (Name × Addr))}
@@ -234,7 +260,7 @@ theorem source_const_init {source : Module} {frames : List (Nat × List (Name ×
   exact ⟨.const, name, init, shape⟩
 
 /-- The actual linker returns the constructed scope list in the post-allocation
-state when identity checking succeeds and the const-unit hoist phase is inert.
+state when identity checking succeeds and the hoist phase is inert.
 All premises describe one program and its allocation, not a compared pair. -/
 theorem link_after_const_allocation {program : Program} {body : List (Nat × Stmt)}
     {start ready : State W} {frames : List (Nat × List (Name × Addr))}
