@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { acorn } from "../../translation/parser.mjs";
 import { topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
+import { split, writeCertificate } from "../../translation/testing/split.mjs";
 
 const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "identity-"));
 const report = { unchanged: {}, cli: {}, controls: {} };
@@ -65,32 +65,33 @@ function snapshot(name, entry, original) {
 
 function refused(name, entry, source, files, existing, { authored = false, require } = {}) {
   const stmts = authored ? topLevelStatements(parse(read(source, entry))).map((_, i) => i) : [];
-  const spec = authored
-    ? write(
-        tmp,
-        `${name}.spec.json`,
-        JSON.stringify({
-          entry,
-          modules: { [entry]: stmts.map((i) => `#${i}`) },
-          order: [],
-          sequential: true,
-        })
-      )
-    : undefined;
+  const spec = write(
+    tmp,
+    `${name}.spec.json`,
+    JSON.stringify({
+      entry,
+      modules: { [entry]: stmts.map((i) => `#${i}`) },
+      order: [],
+      sequential: true,
+    })
+  );
   const manifest = write(
     tmp,
     `${name}.manifest.json`,
     JSON.stringify({
       entry,
       chunks: files.map((file) => ({
-        path: file,
-        source: path.resolve(source, file),
-        ...(file === entry && spec ? { spec } : {}),
+        logical_path: file,
+        source_file: path.resolve(source, file),
       })),
+      placement: spec,
+      certificate: writeCertificate(
+        { entry, modules: [{ name: entry, stmts, imports: [], exports: [] }] },
+        path.join(tmp, `${name}.certificate.json`)
+      ),
     })
   );
-  const plan = { entry, modules: [{ name: entry, stmts, imports: [], exports: [] }] };
-  const request = { manifest, plan, require };
+  const request = { manifest, require };
   const fresh = split({ ...request, out: path.join(tmp, name, "fresh") });
   const occupied = split({ ...request, out: existing, allowExistingOut: true });
   const readback = split({ ...request, out: existing, checkOutput: true });
@@ -231,7 +232,8 @@ const inlinePlan = {
   entry: "entry.mjs",
   modules: [{ name: "entry.mjs", stmts: [0], imports: [], exports: [] }],
 };
-const inline = split({ source: inlineSource, spec: inlineSpec, plan: inlinePlan, out: inlineOut });
+const inlineCertificate = writeCertificate(inlinePlan, path.join(tmp, "inline", "certificate.json"));
+const inline = split({ source: inlineSource, spec: inlineSpec, certificate: inlineCertificate, out: inlineOut });
 assert.equal(inline.status, "certified", inline.log);
 assert.equal(inline.scope, "ordered-plan");
 assert.deepEqual(inline.files, ["entry.mjs"]);
@@ -239,8 +241,8 @@ assert(!read(inlineOut, "entry.mjs").equals(readFileSync(inlineSource)));
 const inlineReadback = split({
   source: inlineSource,
   spec: inlineSpec,
+  certificate: inlineCertificate,
   out: inlineOut,
-  plan: inlinePlan,
   checkOutput: true,
 });
 assert.deepEqual(inlineReadback.verdict, inline.verdict);
@@ -270,13 +272,14 @@ const plan = {
     { name: "worker.mjs", stmts: [0], imports: [], exports: [["seed", "seed"]] },
   ],
 };
-const emission = split({ source, spec, out, plan });
+const certificate = writeCertificate(plan, path.join(tmp, "real-split", "certificate.json"));
+const emission = split({ source, spec, certificate, out });
 assert.equal(emission.status, "certified", emission.log);
 assert.equal(emission.guarantee, "all-outcomes", emission.log);
 assert.equal(emission.verdict.strategy, "compiled-constructor", emission.log);
 assert.deepEqual(emission.files, ["entry.mjs", "worker.mjs"]);
 assert(!read(out, "entry.mjs").equals(readFileSync(source)));
-const readback = split({ source, spec, out, plan, checkOutput: true });
+const readback = split({ source, spec, certificate, out, checkOutput: true });
 assert.deepEqual(readback.verdict, emission.verdict);
 assert.equal((await asModule(out, "entry.mjs")).result, 7);
 report.nontrivial_split_control = { owners: emission.files, verdict: emission.verdict, readback: readback.status };

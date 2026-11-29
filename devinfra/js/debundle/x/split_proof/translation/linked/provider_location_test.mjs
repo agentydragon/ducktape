@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { split } from "../testing/split.mjs";
+import { split, writeCertificate } from "../testing/split.mjs";
 import { prepare, root } from "./harness.mjs";
 
 const provider = "nested/provider.mjs";
@@ -37,7 +37,8 @@ const plan = {
     { name: worker, stmts: [2], imports: [], exports: [["render", "render"]] },
   ],
 };
-const { verdict, log } = split({ source: files.sourceFile, spec: files.specFile, out, plan });
+const certificate = writeCertificate(plan, path.join(dir, "certificate.json"));
+const { verdict, log } = split({ source: files.sourceFile, spec: files.specFile, out, certificate });
 assert.equal(verdict.reason_code, "certificate_rejected", log);
 assert(!existsSync(out));
 const api = await import(pathToFileURL(path.join(dir, entry)));

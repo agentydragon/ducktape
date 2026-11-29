@@ -1,8 +1,14 @@
 {
+  "format": 1,
   "plan": {
     "entry": "entry.mjs",
     "modules": [
-      { "name": "entry.mjs", "stmts": [2, 3], "imports": [["worker.mjs", ["count"]]], "exports": [] },
+      {
+        "name": "entry.mjs",
+        "stmts": [2, 3],
+        "imports": [["worker.mjs", ["count"]]],
+        "exports": []
+      },
       {
         "name": "worker.mjs",
         "stmts": [0, 1],
@@ -13,5 +19,8 @@
         ]
       }
     ]
+  },
+  "proof": {
+    "kind": "ordered-plan"
   }
 }

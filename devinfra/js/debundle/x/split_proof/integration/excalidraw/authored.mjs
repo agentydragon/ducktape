@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { split } from "../../translation/testing/split.mjs";
+import { split, writeCertificate } from "../../translation/testing/split.mjs";
 import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
 import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
@@ -323,10 +323,26 @@ for (const [chunk, spec] of [
 }
 const artifactRoot = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
 const jointManifest = path.join(artifactRoot, "selected-deployment.json");
-writeFileSync(jointManifest, JSON.stringify({ entry: "main.js", chunks: joint }));
+const jointPlacement = path.join(artifactRoot, "selected-placement.json");
+writeFileSync(
+  jointPlacement,
+  JSON.stringify({ entry: "main.js", modules: { "main.js": [] }, order: [], sequential: true })
+);
+const jointCertificate = writeCertificate(
+  { entry: "main.js", modules: [{ name: "main.js", stmts: [], imports: [], exports: [] }] },
+  path.join(artifactRoot, "selected-certificate.json")
+);
+writeFileSync(
+  jointManifest,
+  JSON.stringify({
+    entry: "main.js",
+    chunks: joint.map(({ path: logicalPath, source }) => ({ logical_path: logicalPath, source_file: source })),
+    placement: jointPlacement,
+    certificate: jointCertificate,
+  })
+);
 const combined = split({
   manifest: jointManifest,
-  plan: { entry: "main.js", modules: [{ name: "main.js", stmts: [], imports: [], exports: [] }] },
   out: path.join(process.env.TEST_TMPDIR, "selected-joint"),
   require: "all-outcomes",
 });

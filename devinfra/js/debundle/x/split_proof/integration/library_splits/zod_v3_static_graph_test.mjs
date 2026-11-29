@@ -109,16 +109,26 @@ const reference = {
 };
 
 const manifest = path.join(tmp, "deployment.json");
+const certificate = path.join(tmp, "certificate.json");
+writeFileSync(
+  certificate,
+  JSON.stringify({
+    format: 1,
+    plan: { entry, modules: [{ name: entry, stmts: [], imports: [], exports: [] }] },
+    proof: { kind: "ordered-plan" },
+  })
+);
 write(
   tmp,
   "deployment.json",
   JSON.stringify({
     entry,
     chunks: Object.keys(graph).map((file) => ({
-      path: file,
-      source: path.join(original.root, file),
-      ...(file === locale ? { spec: fixtureFile("split.json") } : {}),
+      logical_path: file,
+      source_file: path.join(original.root, file),
     })),
+    placement: fixtureFile("split.json"),
+    certificate,
   })
 );
 const staged = stage("reference", reference);

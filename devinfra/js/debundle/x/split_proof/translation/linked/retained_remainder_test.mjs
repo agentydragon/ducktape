@@ -21,8 +21,6 @@ function check(name, out, { prefix = "", checkOutput = false } = {}) {
     [
       fixture(name, prefix + "deployment.json"),
       out,
-      "--certificate",
-      fixture(name, prefix + "certificate.json"),
       "--require",
       "all-outcomes",
       ...(checkOutput ? ["--check-output"] : []),

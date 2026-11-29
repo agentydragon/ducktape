@@ -1,4 +1,11 @@
 {
   "entry": "entry.mjs",
-  "chunks": [{ "path": "entry.mjs", "source": "source.mjs", "spec": "effect-placement.json" }]
+  "chunks": [
+    {
+      "logical_path": "entry.mjs",
+      "source_file": "source.mjs"
+    }
+  ],
+  "placement": "placement.json",
+  "certificate": "effect-certificate.json"
 }

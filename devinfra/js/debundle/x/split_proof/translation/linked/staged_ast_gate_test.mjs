@@ -27,12 +27,13 @@ const env = {
 
 function writeCertificate(name, contents) {
   const certificate = path.join(root, name + ".json");
-  writeFileSync(certificate, JSON.stringify(contents));
+  writeFileSync(certificate, JSON.stringify({ format: 1, plan: contents, proof: { kind: "ordered-plan" } }));
   return certificate;
 }
 
 const controlCertificate = writeCertificate("control", {
-  plan: { entry: "entry.mjs", modules: [{ name: "entry.mjs", stmts: [0], imports: [], exports: [] }] },
+  entry: "entry.mjs",
+  modules: [{ name: "entry.mjs", stmts: [0], imports: [], exports: [] }],
 });
 
 function invoke(args) {
@@ -44,8 +45,8 @@ function invoke(args) {
 }
 
 function run(sourceFile, specFile, dest, args = []) {
-  const manifest = writeDeployment(sourceFile, specFile, dest);
-  return invoke([manifest, dest, "--certificate", controlCertificate, ...args]);
+  const manifest = writeDeployment(sourceFile, specFile, dest, controlCertificate);
+  return invoke([manifest, dest, ...args]);
 }
 
 // This previously required generated per-input proofs, including the large AST gate.
@@ -129,33 +130,35 @@ const handwritten = fixture("certificate.json");
 const { plan } = JSON.parse(readFileSync(handwritten));
 const absent = path.join(root, "absent-deployment.json");
 for (const args of [
-  [absent, published],
   [absent, published, "--certificate"],
-  [absent, published, "--certificate", handwritten, "--certificate", handwritten],
-  [absent, published, "--certificate", handwritten, "--unknown-option"],
-  ["-x", published, "--certificate", handwritten],
+  [absent, published, "--certificate", handwritten],
+  [absent, published, "--unknown-option"],
+  ["-x", published],
 ]) {
   const invalid = spawnSync(process.env.LOWERSPLIT, args, { encoding: "utf8", env });
   assert.ifError(invalid.error);
   assert.equal(invalid.status, 2, invalid.stdout + invalid.stderr);
   assert.equal(invalid.stdout, "");
-  assert.match(invalid.stderr, /usage:.*--certificate/i);
+  assert.match(invalid.stderr, /usage:.*DEPLOYMENT OUT/i);
   assert(!existsSync(published));
 }
 
 function changedPlan(name, change) {
   const mutated = structuredClone(plan);
   change(mutated.modules);
-  return writeCertificate(name, { plan: mutated });
+  return writeCertificate(name, mutated);
 }
 
 const duplicate = path.join(root, "duplicate-key.json");
 writeFileSync(duplicate, readFileSync(handwritten, "utf8").replace('"stmts":', '"\\u0073tmts": [], "stmts":'));
+const planOnly = path.join(root, "plan-only.json");
+writeFileSync(planOnly, JSON.stringify(JSON.parse(readFileSync(handwritten, "utf8")).plan));
 
 // Every plan here has the same set of files as the good plan. The schedule
 // mutation swaps two independent declarations, so it tests exact order.
 for (const [certificate, reason] of [
   [writeCertificate("tag-only", { rule: "named-declarations" }), /certificate|plan/],
+  [planOnly, /certificate fields/],
   [duplicate, /duplicate certificate key: stmts/],
   [changedPlan("wrong-input", ([entry]) => (entry.imports[0][1] = ["offset"])), /source-unit plan is invalid/],
   [
@@ -164,28 +167,48 @@ for (const [certificate, reason] of [
   ],
   [changedPlan("wrong-schedule", ([entry]) => entry.imports.reverse()), /source-unit plan is invalid/],
 ]) {
-  const refused = invoke([...base, "--certificate", certificate]);
+  const candidateManifest = path.join(root, "candidate.deployment.json");
+  const candidate = JSON.parse(readFileSync(deployment, "utf8"));
+  candidate.chunks[0].source_file = fixture("source.mjs");
+  candidate.placement = fixture("placement.json");
+  candidate.certificate = certificate;
+  writeFileSync(candidateManifest, JSON.stringify(candidate));
+  const refused = invoke([candidateManifest, published, "--require", "all-outcomes"]);
   assert.equal(refused.verdict.status, "rejected", refused.stdout + refused.stderr);
   assert.equal(refused.verdict.reason_code, "certificate_rejected", refused.stdout + refused.stderr);
   assert.match(refused.verdict.reason, reason);
   assert(!existsSync(published));
 }
 
+const legacyManifest = path.join(root, "legacy.deployment.json");
+writeFileSync(
+  legacyManifest,
+  JSON.stringify({
+    entry: "entry.mjs",
+    chunks: [{ path: "entry.mjs", source: fixture("source.mjs"), spec: fixture("placement.json") }],
+  })
+);
+const legacy = invoke([legacyManifest, published]);
+assert.equal(legacy.verdict.status, "rejected", legacy.stdout + legacy.stderr);
+assert.match(legacy.verdict.reason, /expected deployment manifest fields/);
+assert(!existsSync(published));
+
 const duplicateManifest = writeDeployment(
   fixture("source.mjs"),
   fixture("placement.json"),
-  path.join(root, "duplicate-manifest")
+  path.join(root, "duplicate-manifest"),
+  handwritten
 );
 writeFileSync(
   duplicateManifest,
   readFileSync(duplicateManifest, "utf8").replace('"entry":', '"entry": "other.mjs", "entry":')
 );
-const rejectedManifest = invoke([duplicateManifest, published, "--certificate", handwritten]);
+const rejectedManifest = invoke([duplicateManifest, published]);
 assert.equal(rejectedManifest.verdict.reason_code, "certificate_rejected");
 assert.match(rejectedManifest.verdict.reason, /duplicate deployment manifest key: entry/);
 assert(!existsSync(published));
 
-const accepted = [...base, "--certificate", handwritten];
+const accepted = base;
 const emitted = invoke(accepted);
 assert.equal(emitted.verdict.status, "certified", emitted.stdout + emitted.stderr);
 assert.equal(emitted.verdict.scope, "ordered-plan");
@@ -202,7 +225,7 @@ const physicalParent = path.join(root, "physical-parent");
 mkdirSync(lexicalParent);
 mkdirSync(path.join(physicalParent, "child"), { recursive: true });
 symlinkSync(path.join(physicalParent, "child"), path.join(lexicalParent, "link"));
-const viaAlias = [deployment, lexicalParent + "/link/../proof", "--certificate", handwritten];
+const viaAlias = [deployment, lexicalParent + "/link/../proof"];
 assert.equal(invoke(viaAlias).verdict.status, "certified");
 assert.equal(readFileSync(path.join(physicalParent, "proof", "entry.mjs"), "utf8"), entryText);
 assert.deepEqual(readdirSync(lexicalParent), ["link"]);
@@ -210,16 +233,19 @@ assert.equal(invoke([...viaAlias, "--check-output"]).verdict.status, "certified"
 
 const alternate = fixture("alternate-certificate.json");
 const alternateOutput = path.join(root, "alternate-output");
-const alternateArgs = [deployment, alternateOutput, "--certificate", alternate, "--require", "all-outcomes"];
+const alternateDeployment = path.join(root, "alternate.deployment.json");
+const alternateManifest = JSON.parse(readFileSync(deployment, "utf8"));
+alternateManifest.chunks[0].source_file = fixture("source.mjs");
+alternateManifest.placement = fixture("placement.json");
+alternateManifest.certificate = alternate;
+writeFileSync(alternateDeployment, JSON.stringify(alternateManifest));
+const alternateArgs = [alternateDeployment, alternateOutput, "--require", "all-outcomes"];
 assert.equal(invoke(alternateArgs).verdict.status, "certified");
 assert.equal(invoke([...alternateArgs, "--check-output"]).verdict.status, "certified");
 const alternateEntry = path.join(alternateOutput, "entry.mjs");
 assert.equal((await import(pathToFileURL(alternateEntry))).value, 7);
 assert.match(readFileSync(alternateEntry, "utf8"), /import \{\s*seedAlias as seed\s*\}/);
-assert.equal(
-  invoke([deployment, alternateOutput, "--certificate", handwritten, "--check-output"]).verdict.status,
-  "rejected"
-);
+assert.equal(invoke([deployment, alternateOutput, "--check-output"]).verdict.status, "rejected");
 
 const tampered = entryText.replace("value = seed", "value = 7");
 assert.notEqual(tampered, entryText);

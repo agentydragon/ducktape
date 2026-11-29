@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { split } from "../testing/split.mjs";
+import { split, writeCertificate } from "../testing/split.mjs";
 import { observe, prepare, root } from "./harness.mjs";
 
 // A selected right operand reads a later lexical binding in the source. Moving
@@ -31,7 +31,8 @@ for (const [operator, evaluateRight] of [
       { name: "late.mjs", stmts: [1], imports: [], exports: [["late", "late"]] },
     ],
   };
-  const request = { source: files.sourceFile, spec: files.specFile, out, plan, require: "all-outcomes" };
+  const certificate = writeCertificate(plan, path.join(dir, "certificate.json"));
+  const request = { source: files.sourceFile, spec: files.specFile, out, certificate, require: "all-outcomes" };
   const refused = split(request);
   assert.equal(refused.status, "refused", refused.log);
   assert(!existsSync(out));

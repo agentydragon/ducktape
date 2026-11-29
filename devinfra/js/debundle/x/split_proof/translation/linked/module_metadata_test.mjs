@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { split } from "../testing/split.mjs";
+import { split, writeCertificate } from "../testing/split.mjs";
 import { prepare, root } from "./harness.mjs";
 
 const entry = "entry.mjs";
@@ -30,7 +30,8 @@ const plan = {
     { name: worker, stmts: [0], imports: [], exports: [["read", "read"]] },
   ],
 };
-const { verdict, log } = split({ source: files.sourceFile, spec: files.specFile, out, plan });
+const certificate = writeCertificate(plan, path.join(dir, "certificate.json"));
+const { verdict, log } = split({ source: files.sourceFile, spec: files.specFile, out, certificate });
 assert.equal(verdict.reason_code, "certificate_rejected", log);
 assert(!existsSync(out));
 

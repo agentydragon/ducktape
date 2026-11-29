@@ -1,9 +1,23 @@
 {
+  "format": 1,
   "plan": {
     "entry": "entry.mjs",
     "modules": [
-      { "name": "entry.mjs", "stmts": [1, 2, 3], "imports": [["worker.mjs", ["seed"]]], "exports": [] },
-      { "name": "worker.mjs", "stmts": [0], "imports": [], "exports": [["seed", "seed"]] }
+      {
+        "name": "entry.mjs",
+        "stmts": [1, 2, 3],
+        "imports": [["worker.mjs", ["seed"]]],
+        "exports": []
+      },
+      {
+        "name": "worker.mjs",
+        "stmts": [0],
+        "imports": [],
+        "exports": [["seed", "seed"]]
+      }
     ]
+  },
+  "proof": {
+    "kind": "ordered-plan"
   }
 }

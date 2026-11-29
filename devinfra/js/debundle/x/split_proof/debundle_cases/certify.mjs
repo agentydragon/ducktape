@@ -55,8 +55,8 @@ export function certify({
   const spec = path.join(stage, "certificate-spec.json");
   const entry = plan.entry;
   writeFileSync(spec, JSON.stringify({ ...plan, sequential: true }));
-  const manifest = writeDeployment(path.join(stage, chunkFile), spec, output);
-  const args = [manifest, output, "--certificate", certificate, "--require", "all-outcomes"];
+  const manifest = writeDeployment(path.join(stage, chunkFile), spec, output, certificate);
+  const args = [manifest, output, "--require", "all-outcomes"];
   const refusal = (emission) => ({ outcome: existsSync(output) ? "error:refusal-output" : "rejected", emission });
   const emission = verdict(run(lowersplit, args, { timeout: certificateTimeoutMs }), "emission");
   if (emission.blocker !== undefined) return refusal(emission);

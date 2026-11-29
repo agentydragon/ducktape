@@ -40,13 +40,15 @@ inductive Placement where
   | resolved (chunkId : String) (placement : Json)
 
 structure DeploymentChunk where
-  path : String
-  source : System.FilePath
+  logicalPath : String
+  sourceFile : System.FilePath
   placement : Placement
 
 structure DeploymentManifest where
   entry : String
   chunks : List DeploymentChunk
+  placementFile : System.FilePath
+  certificateFile : System.FilePath
 
 private def relativeTo (manifest : System.FilePath) (value : String) : System.FilePath :=
   let path : System.FilePath := value
@@ -55,63 +57,59 @@ private def relativeTo (manifest : System.FilePath) (value : String) : System.Fi
 def readDeploymentManifest (path : System.FilePath) : IO DeploymentManifest := do
   let json ← IO.ofExcept (StrictJson.parse "deployment manifest" (← IO.FS.readFile path))
   let fields ← IO.ofExcept json.getObj?
-  unless fields.toList.all (fun (field, _) => ["entry", "chunks"].contains field) do
+  let names := fields.toList.map Prod.fst
+  unless names.all (fun field => ["entry", "chunks", "placement", "certificate"].contains field) do
     throw (IO.userError "unexpected deployment manifest field")
+  unless ["entry", "chunks", "placement", "certificate"].all names.contains do
+    throw (IO.userError "expected deployment manifest fields entry, chunks, placement, certificate")
   let entry ← IO.ofExcept (json.getObjValAs? String "entry")
+  let resolve := relativeTo path
+  let placementName ← IO.ofExcept (json.getObjValAs? String "placement")
+  let certificateName ← IO.ofExcept (json.getObjValAs? String "certificate")
+  if placementName.isEmpty then
+    throw (IO.userError "expected a placement path")
+  if certificateName.isEmpty then
+    throw (IO.userError "expected a certificate path")
+  let placementFile := resolve placementName
+  let placementJson ←
+    IO.ofExcept (StrictJson.parse "placement" (← IO.FS.readFile placementFile))
+  let placement : Placement ←
+    match (placementJson.getObjVal? "chunk_id").toOption with
+    | some chunkId =>
+      pure (.resolved (← IO.ofExcept chunkId.getStr?) placementJson)
+    | none =>
+      let spec ← loadAuthoredSpec placementFile
+      unless spec.entry == entry do
+        throw (IO.userError "placement entry differs from deployment entry")
+      pure (.authored spec)
   let chunks ←
     (← IO.ofExcept (json.getObjValAs? (List Json) "chunks")).mapM fun chunk => do
-        let route ← IO.ofExcept (chunk.getObjValAs? String "path")
+        let route ← IO.ofExcept (chunk.getObjValAs? String "logical_path")
         let fields ← IO.ofExcept chunk.getObj?
         unless
-          fields.toList.all
-            (fun (field, _) =>
-              ["path", "source", "spec", "placement", "chunk_id"].contains field) do
+          fields.toList.all (fun (field, _) => ["logical_path", "source_file"].contains field) do
           throw (IO.userError s!"{route}: unexpected deployment chunk field")
-        let source ← IO.ofExcept (chunk.getObjValAs? String "source")
+        let source ← IO.ofExcept (chunk.getObjValAs? String "source_file")
         if source.isEmpty then
           throw (IO.userError s!"{route}: expected a source path")
-        let resolve := relativeTo path
-        let chunkId ← IO.ofExcept <| (chunk.getObjVal? "chunk_id").toOption.mapM Json.getStr?
-        let placement : Placement ←
-          match (chunk.getObjVal? "spec").toOption, (chunk.getObjVal? "placement").toOption with
-          | some specPath, none =>
-            do
-              unless chunkId.isNone do
-                throw (IO.userError s!"{route}: chunk_id requires placement")
-              let spec ← loadAuthoredSpec (resolve (← IO.ofExcept specPath.getStr?))
-              unless spec.entry == route do
-                throw (IO.userError s!"{route}: spec entry differs from chunk path")
-              pure (.authored spec)
-          | none, some resolved =>
-            do
-              let resolvedId ← IO.ofExcept (resolved.getObjValAs? String "chunk_id")
-              if resolvedId.isEmpty then
-                throw (IO.userError s!"{route}: expected a placement chunk_id")
-              pure (.resolved (chunkId.getD resolvedId) resolved)
-          | none, none =>
-            if chunkId.isNone then
-              pure .fixed
-            else
-              throw (IO.userError s!"{route}: chunk_id requires placement")
-          | some _, some _ =>
-            throw (IO.userError s!"{route}: supply either spec or placement")
-        return { path := route, source := resolve source, placement : DeploymentChunk }
-  let routes := chunks.map (·.path)
+        let chunkPlacement : Placement := if route == entry then placement else .fixed
+        return { logicalPath := route, sourceFile := resolve source, placement := chunkPlacement }
+  let routes := chunks.map (·.logicalPath)
   IO.ofExcept (validateModulePaths routes)
   unless routes.Nodup do
     throw (IO.userError "duplicate original chunk path")
   unless routes.contains entry do
     throw (IO.userError "deployment entry must name an original chunk")
-  return { entry, chunks }
+  return { entry, chunks, placementFile, certificateFile := resolve certificateName }
 
 def DeploymentChunk.spec (chunk : DeploymentChunk) (unitCount : Nat) : Except String Spec := do
   match chunk.placement with
   | .fixed =>
-    throw s!"{chunk.path}: a fixed chunk has no placement"
+    throw s!"{chunk.logicalPath}: a fixed chunk has no placement"
   | .authored spec =>
     pure spec
   | .resolved id placement =>
-    parseResolvedSpec placement id chunk.path unitCount
+    parseResolvedSpec placement id chunk.logicalPath unitCount
 
 def DeploymentChunk.sourceHash (chunk : DeploymentChunk) : Except String (Option String) := do
   match chunk.placement with
