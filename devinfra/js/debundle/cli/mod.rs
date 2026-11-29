@@ -836,7 +836,6 @@ mod output_failure_tests {
             let error = run_debundle_cli(
                 &mut stderr,
                 args,
-                None,
                 "test-engine",
                 &mut FailingWriter { flush },
             )
