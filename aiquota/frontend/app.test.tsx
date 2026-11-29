@@ -86,7 +86,9 @@ describe("quota subscription", () => {
     expect(container.querySelector(".aiquota-notice")?.textContent).toContain("retrying the live stream");
     expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("automatically");
     expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
-    act(() => vi.advanceTimersByTime(5_000));
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
     expect(stream.close).toHaveBeenCalledOnce();
     expect(Stream.instances).toHaveLength(2);
     act(() => Stream.instances[1]!.view("2026-01-15T12:01:00Z"));
@@ -97,9 +99,13 @@ describe("quota subscription", () => {
     const stream = Stream.instances[0]!;
     stream.readyState = Stream.CLOSED;
     act(() => stream.onerror?.());
-    act(() => globalThis.dispatchEvent(new Event("online")));
+    act(() => {
+      globalThis.dispatchEvent(new Event("online"));
+    });
     expect(Stream.instances).toHaveLength(2);
-    act(() => vi.advanceTimersByTime(5_000));
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
     expect(Stream.instances).toHaveLength(2);
   });
 });
