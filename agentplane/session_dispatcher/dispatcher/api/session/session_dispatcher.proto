@@ -20,6 +20,15 @@ import "google/protobuf/empty.proto";
 // idempotency key across all of them: a retry of the same operation and payload answers with the same
 // `Dispatch`, and the same ID under another operation or payload fails `ALREADY_EXISTS`.
 service SessionDispatcher {
+  // Requests that a Session stop accepting commands and terminate its host work. The operation is
+  // idempotent and returns the current Session lifecycle.
+  rpc StopSession(StopSessionRequest) returns (StopSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:stop" body: "*"};
+  }
+  // Explicitly reopens a stopped Session. This never happens as a side effect of unarchiving it.
+  rpc ResumeSession(ResumeSessionRequest) returns (ResumeSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:resume" body: "*"};
+  }
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse) {
     option (google.api.http) = {post: "/v1/sessions/{session_id}:submitInput" body: "*"};
   }
@@ -134,6 +143,27 @@ message SubmitInputRequest {
 
 message SubmitInputResponse {
   Dispatch dispatch = 1;
+}
+
+message StopSessionRequest {
+  string session_id = 1;
+  // Idempotency key for the lifecycle mutation.
+  string operation_id = 2;
+  optional string reason = 3;
+}
+
+message StopSessionResponse {
+  Session session = 1;
+}
+
+message ResumeSessionRequest {
+  string session_id = 1;
+  // Idempotency key for the lifecycle mutation.
+  string operation_id = 2;
+}
+
+message ResumeSessionResponse {
+  Session session = 1;
 }
 
 message ChangeModelRequest {
@@ -349,6 +379,8 @@ message SessionStatus {
   // The exact Environment selected at creation. DELETED never adopts a same-name replacement.
   RequiredEnvironment required_environment = 5;
   SessionActivity activity = 6;
+  agentplane.proto.SessionLifecycle lifecycle = 7;
+  optional string lifecycle_reason = 8;
 }
 
 message SessionActivity {

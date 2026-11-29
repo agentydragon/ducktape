@@ -8,6 +8,9 @@ import "agentplane/proto/session.proto";
 import "agentplane/proto/identity.proto";
 
 service HarnessHost {
+  // Closes admission for a Session and terminates its active host work. Repeated calls are
+  // idempotent and return the host's observed Session state.
+  rpc StopSession(StopSessionRequest) returns (StopSessionResponse);
   // Durably reserve or confirm immutable Session creation configuration, before native readiness.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
   // Command responses acknowledge durable admission; delivery continues after caller disconnect.
@@ -21,6 +24,15 @@ service HarnessHost {
   // Reconcile missing Sessions only after the initial CaughtUp. Hosts retain Sessions for the
   // lifetime of a stream; a host that removes one must terminate watches for a fresh snapshot.
   rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse);
+}
+
+message StopSessionRequest {
+  string session_id = 1;
+}
+
+message StopSessionResponse {
+  string session_id = 1;
+  agentplane.proto.SessionLifecycle lifecycle = 2;
 }
 
 message CreateSessionRequest {
@@ -107,6 +119,7 @@ message Session {
     EnvironmentHostedSession environment_hosted = 4;
     CentralSamplerSession central_sampler_v1 = 5;
   }
+  agentplane.proto.SessionLifecycle lifecycle = 6;
 }
 
 message EnvironmentHostedSession {

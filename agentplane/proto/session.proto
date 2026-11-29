@@ -101,6 +101,15 @@ enum HarnessState {
   HARNESS_STATE_STOPPED = 2;
 }
 
+// Desired and observed lifecycle of a Session. Dispatcher owns the durable value and hosts
+// consume it through their Session watch.
+enum SessionLifecycle {
+  SESSION_LIFECYCLE_UNSPECIFIED = 0;
+  SESSION_LIFECYCLE_RUNNING = 1;
+  SESSION_LIFECYCLE_STOPPING = 2;
+  SESSION_LIFECYCLE_STOPPED = 3;
+}
+
 enum SetupState {
   SETUP_STATE_UNSPECIFIED = 0;
   SETUP_STATE_NOT_REQUIRED = 1;
