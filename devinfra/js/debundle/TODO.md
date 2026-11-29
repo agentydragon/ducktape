@@ -591,6 +591,15 @@ paths and source-unit IDs belong in the consuming repo.
   (for example, those three role nouns) or consolidate the stages into one CLI.
   Update Bazel labels, callers, environment variables and documentation together.
 
+- **Separate tree inputs from emission paths.** `spec resolve-placement` and
+  `spec resolve-placements` only write their requested placement JSON, but tree
+  compilation requires `--out-root` to fill emission paths in `TransformSpec`.
+  The Bazel resolver rule supplies a `.unused` output root. Separate source and
+  selector inputs from output-path binding so read-only resolution needs no
+  placeholder. Keep actual runs and saved apply projections bound to their
+  requested output roots; check flat and tree CLI/Bazel callers, including batch,
+  subsets and proposal fragments, and retain source and projection identity checks.
+
 ### Workflow and iteration follow-ups
 
 - **W1 — Execute commands from a verified snapshot context.** Reuse the current
