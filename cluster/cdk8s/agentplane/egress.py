@@ -94,6 +94,11 @@ NAME = "egress"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
 _LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
+# The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
+IDLE_TIMEOUT_SECONDS = 120
+READ_HEADER_TIMEOUT_SECONDS = 30
+CONNECT_HANDSHAKE_TIMEOUT_SECONDS = 10
+MAX_CONNECT_REFUSAL_BODY_BYTES = 64 * 1024
 PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # The health service whose verdict is "the process answers", whatever the index says; keep equal to
 # `LivenessService` in agentplane/egress/internal/admin/grpc_health.go.
@@ -573,6 +578,8 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
+            read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
             rules_namespace=env.namespace,
             credentials_namespace=env.egress.credentials_namespace,
             allowed_service_account_namespaces=frozenset((env.namespace, *env.egress.external_workload_namespaces)),
