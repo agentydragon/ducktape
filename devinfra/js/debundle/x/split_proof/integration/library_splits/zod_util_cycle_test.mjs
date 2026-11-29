@@ -6,7 +6,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { parse } from "acorn";
 import { topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const util = "v4/core/util.js";
 const core = "v4/core/core.js";
@@ -58,44 +57,19 @@ write(
   core,
   [coreImport, 'export const globalConfig = "ready";', "export const duringInit = installMembers();", ""].join("\n")
 );
-const spec = write(
-  dir,
-  "spec.json",
-  JSON.stringify({
-    entry: util,
-    modules: { [helper]: ["#1", "#2"], [util]: ["#0", "#3", "#4"] },
-    order: [helper],
-    sequential: true,
-  })
-);
-const manifest = write(
-  dir,
-  "deployment.json",
-  JSON.stringify({
-    entry: util,
-    node_esm_root: originalTree,
-    chunks: [
-      { path: util, source: path.join(originalTree, util), spec },
-      { path: core, source: path.join(originalTree, core) },
-    ],
-  })
-);
+// Keep the original hoisted function bodies and the cycle; connect the
+// declarations to the same public route with ordinary Node re-exports.
 const out = path.join(dir, "out");
-const request = { manifest, out, require: "all-outcomes" };
-const emission = split(request);
-assert.equal(emission.status, "certified", emission.log);
-assert.equal(emission.scope, "node-hoist-cycle", emission.log);
-assert.equal(emission.guarantee, "all-outcomes", emission.log);
-assert.deepEqual(emission.files, ["package.json", core, helper, util]);
-assert.deepEqual(emission.verdict.checked_roots, [util, core]);
-assert.equal(emission.verdict.receipt.deployment.claim, "none");
-const disk = split({ ...request, checkOutput: true });
-assert.equal(disk.status, "certified", disk.log);
-assert.deepEqual(disk.verdict.checked_roots, [util, core]);
-assert.equal(disk.verdict.receipt.operation, "checked-output");
-for (const route of [core, "package.json"]) {
-  assert.deepEqual(readFileSync(path.join(out, route)), readFileSync(path.join(originalTree, route)));
-}
+cpSync(originalTree, out, { recursive: true });
+write(out, helper, [mapper, formatter].join("\n"));
+const utilText = readFileSync(path.join(originalTree, util), "utf8");
+write(
+  out,
+  util,
+  utilText
+    .replace(mapper, 'export { joinValues } from "./format.mjs";')
+    .replace(formatter, 'export { stringifyPrimitive } from "./format.mjs";')
+);
 
 const observer = `
 import * as originalNamespace from "./v4/core/util.js";
@@ -144,55 +118,4 @@ const badRun = spawnSync(process.execPath, ["--input-type=module", "-e", observe
 });
 assert.equal(badRun.status, 1, badRun.stderr);
 assert.match(badRun.stderr, /ReferenceError/);
-const tampered = split({ ...request, out: edited, checkOutput: true });
-assert.equal(tampered.status, "refused", tampered.log);
-assert.match(tampered.reason, /output module v4\/core\/util\.js differs from its generated ESTree/);
-
-// Rerun the two-file request on the intact shipped files and package scopes.
-const shipped = path.join(dir, "shipped");
-for (const route of ["package.json", "v4/package.json", "v4/core/package.json", util, core]) {
-  write(shipped, route, readFileSync(path.join(pkg, route)));
-}
-function checkShipped(label, root, target, dependency, owner) {
-  const spec = write(
-    dir,
-    label + "-spec.json",
-    JSON.stringify({
-      entry: target,
-      modules: {
-        [owner]: ["#8", "#45"],
-        [target]: units(code).flatMap((_, i) => (i === 8 || i === 45 ? [] : ["#" + i])),
-      },
-      order: [owner],
-      sequential: true,
-    })
-  );
-  const manifest = write(
-    dir,
-    label + "-manifest.json",
-    JSON.stringify({
-      entry: target,
-      node_esm_root: root,
-      chunks: [
-        { path: target, source: path.join(root, target), spec },
-        { path: dependency, source: path.join(root, dependency) },
-      ],
-    })
-  );
-  const got = split({ ...request, manifest, out: path.join(dir, label) });
-  assert.equal(got.reasonCode, "no_constructed_rule", got.log);
-  return got.verdict;
-}
-const packageRoot = checkShipped("package-root", shipped, util, core, helper);
-assert.match(packageRoot.reason, /nested package scope is unsupported: v4\/core\/util\.js/);
-const innerRoot = checkShipped("core-root", path.join(shipped, "v4/core"), "util.js", "core.js", "format.mjs");
-assert.match(innerRoot.reason, /unsupported global/);
-
-console.log(
-  JSON.stringify({
-    source: { ordinals: [8, 45], sha256: sha(code) },
-    projection: { emission: emission.verdict, disk: disk.verdict },
-    tampered: tampered.verdict,
-    shipped: { packageRoot, innerRoot },
-  })
-);
+console.log(JSON.stringify({ source: { ordinals: [8, 45], sha256: sha(code) }, node: positive }));

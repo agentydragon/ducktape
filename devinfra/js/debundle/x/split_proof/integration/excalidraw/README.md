@@ -42,7 +42,7 @@ prefix just before it (`prefix-before-factory`). Both use the original chunk
 filename so the entry can be served at the original URL. The other probes use
 `entry.mjs`. A successful investigation target means the measurements
 completed, not that its splits were certified or executed successfully in a browser.
-The census results below are historical structural and CoreJS model diagnostics. Current `lowersplit --diagnostic` verdicts lower source AST directly; unsupported units produce no model verdict. The historical model counts below used a separately generated CoreJS program and do not establish a current splitter verdict.
+The census results below are historical structural and CoreJS model diagnostics. Current `split_diagnostic` verdicts lower source AST directly; unsupported units produce no model verdict. The historical model counts below used a separately generated CoreJS program and do not establish a current splitter verdict.
 Only an artifact-verified success from the normal `lowersplit` command certifies
 emitted JavaScript; diagnostic model proofs do not validate the printer's output.
 
@@ -87,20 +87,13 @@ exported helpers (1337 and 1338) to `packages/excalidraw/scene/scroll.mjs`.
 CI keeps the two exported helpers as the strict namespace-refusal replay. The
 on-demand single trial moves only `#1337`. Each keeps the other units in source
 order in `chunk-PN7KOLDJ.js`. The replay resolves the stable `editor.js` alias
-via the generated JS roster and runs the normal splitter on that original
-esbuild file beside its actual providers with the `browser-page` profile. It
-checks that all 13 `import()` and
+via the generated JS roster and submits an explicit plan to the splitter
+on the original esbuild file. It checks that all 13 `import()` and
 `import.meta` sites stay in that entry, the 11 relative dynamic imports resolve
 to existing bundle files, and the scroll module uses a new asset path.
-The decoder retains the React factory in statement 5, lowers the `Uint8Array`
-constructor reference in statement 41 and accepts the flat object bindings in
-statements 104 and 105. The concrete-checker trials lower the module-level
-`try` and `for` in statements 176 and 178. They reject the dynamic import
-in statement 354 and leave the output directory absent.
-Each target records the source filename, placement spec and verdict.
-
-See [the current first-refusal replay](scroll_refusal.md) for the ordinary CLI's
-empty-profile lowering boundary and dependency-closed reductions.
+Each target records the source filename, authored placement, and rejected
+certificate verdict. The [first-refusal report](scroll_refusal.md) records
+the separate source classification and dependency-closed reductions.
 
 One target needs the existing editor module record. Unit `#1751` imports
 `image-GAAHSSAO-YDUOJAAS.js`, which statically imports `ok`, `pk` and `qk`
@@ -108,7 +101,7 @@ from `chunk-PN7KOLDJ.js`. This unit follows the moved scroll function in both
 orders. A behavioral proof must preserve the live export cells seen on re-entry
 and account for the promise returned by the loader.
 
-Both targets request two rejected placements through `--diagnostic --plan`, without `--force`.
+Both targets request two placements through `split_diagnostic --plan`.
 The report-only runs leave their output directories absent and preserve the structural conflict
 counts as sidecars. The report does not certify an output artifact.
 
@@ -145,51 +138,20 @@ the existing local host-binding proof.
 
 ### Full scroll owner acceptance
 
-The [constructor acceptance probe](constructor_acceptance_test.mjs) keeps the
-earlier two-member request and separately tries every surviving member of the
-[upstream `scene/scroll.ts`](https://github.com/excalidraw/excalidraw/blob/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/scene/scroll.ts):
-`#1336` `isOutsideViewPort`, `#1337` `centerScrollOn`, and `#1338`
-`calculateScrollCenter`. It verifies the resolver's canonical members
-against the unmodified `chunk-PN7KOLDJ.js` (1,787 units, SHA-256
-`fa1cfc7930fe3c0e2b4d95e6cb14ebde21068014cd92db303622509d9a0d455c`).
-The sequential request restricts the canonical import priority to the single
-`packages/excalidraw/scene/scroll.mjs` owner; all other rows stay in their
-original entry, at its original route.
-
-```sh
-p=//devinfra/js/debundle/x/split_proof/integration/excalidraw
-bbr test "$p:constructor_acceptance_test" --test_output=all --remote_build_event_upload=all
-```
-
-The ordinary `--require all-outcomes` CLI currently refuses both placements
-with exit 1 and `no_constructed_rule`, without publishing a tree. The full
-request also refuses over an existing tree and in `--check-output` mode.
-An adversarial request assigning `#1338` to both entry and owner refuses
-with the same reason. The old tree is untouched in each case. These refusals
-do not show that the CLI reached duplicate-owner validation. The separate
-constructor probe on the two-member request stops at retained `#41`,
-`unsupported global Uint8Array`. See `acceptance.json` and the exact
-specs in the test's output archive.
-
-The success path requires the ordinary CLI's compiled `all-outcomes` verdict
-and the exact entry and owner files. It requires a separate `--check-output`
-pass, and a copied output with `throw 0;` added to the owner must fail the disk
-check. Only then use the existing browser harness as an observer. At the same
-origin, serve the rechecked files at their exact routes over the original
-bundle and verify the served bytes. Compare the original and candidate public
-entry namespaces. In each editor, draw a rectangle, pan until it is offscreen,
-click **Scroll back to content**, and observe the same rectangle return to the
-viewport. The [upstream button handler](https://github.com/excalidraw/excalidraw/blob/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/components/LayerUI.tsx#L541-L552)
-calls `calculateScrollCenter` directly. Loading the owner or calling a private
-helper from the test would not establish that the public action uses it.
-There is no emitted candidate to read back or exercise in Chromium today.
+The upstream [`scene/scroll.ts`](https://github.com/excalidraw/excalidraw/blob/a2ec2889babf7d2295469c6d90ebe77fae57df84/packages/excalidraw/scene/scroll.ts)
+has three recovered members in the [authored placement report](strict_fidelity.md).
+A successful replay would publish the exact entry and owner files at
+`all-outcomes`, recheck them from disk, and reject a modified owner. Chromium
+would then load the same routes at the original origin and exercise the
+**Scroll back to content** control on an offscreen rectangle. The upstream
+handler calls `calculateScrollCenter`. The current ordered certificate
+supports one declaration source chunk.
 
 ### Browser deployment replay
 
 The certified Excalidraw browser target is retired. Its historical
 [ownership subset](../../../../excalidraw/deployment_smoke_subset.json),
-[deployment notes](joint.md), pinned inputs, and
-[browser assertions](browser_smoke_test.py) remain available for investigation.
+[deployment notes](joint.md), and pinned inputs remain available for investigation.
 Past structural certificates and browser replays describe those specific runs;
 they are not evidence that the current production constructor can certify the
 placement under strict observations.
@@ -200,10 +162,11 @@ observation contract, the emitted files pass an independent disk recheck, and
 Chromium exercises an observable result from those files. The test must use the
 actual production output and report that contract.
 
-The independent original editor baseline remains available:
+The browser suite checks the original editor, bare dynamic imports, and native
+`import.meta` behavior.
 
 ```sh
-bbr test //devinfra/js/debundle/x/split_proof/integration/excalidraw:excalidraw_original_editor_browser_smoke
+bbr test //devinfra/js/debundle/x/split_proof/integration/excalidraw:{excalidraw_original_editor_browser_smoke,bare_import_browser_test,native_metadata_browser_test}
 ```
 
 ### Direct AST lowering for negated initializers
@@ -383,38 +346,15 @@ throw before construction in Node and CoreJS. Moving the subclass declarations
 ahead of the replacement makes the Node control succeed and the move checker
 refuses that placement.
 
-## Order-preserving roughjs split with the original public names
+## Roughjs public bindings and facade
 
-The [pinned terminal-export test](roughjs_terminal_exports_test.mjs) starts from
-all 73 source units of `chunk-X4ON7R5K.js` (27,188 bytes). The ordinary CLI
-moves units #0–10 to `prefix.mjs` without changing execution order. The original
-entry retains 61 executable units and the terminal `export { Z as a, L as b, is as c }`
-row. The [old CLI refused the same request](https://app.buildbuddy.io/invocation/1a1fa19a-c3c6-46c9-a273-1b35f7877c01).
-
-| Layer                        | Measured result                                                                                                                                                                                                                                                                                                             |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Original source              | 72 executable units, one original export row, three public names. No projection.                                                                                                                                                                                                                                            |
-| Ordinary CLI and disk reread | Two files: the original entry route (24,185 bytes) and private `prefix.mjs` (3,299 bytes). Both pass the normal-completion route. The all-outcomes request and the two-inversion request are refused.                                                                                                                       |
-| Public cells                 | The linked-graph proof checks that `a`, `b` and `c` resolve to the same original cells. Rebinding `a` on disk while keeping the three namespace keys makes the reread fail.                                                                                                                                                 |
-| Reached public calls in Node | Construct the exported random class and use its `next`; call the exported generator, generate a seeded filled rectangle, draw a line through the exported canvas factory, and call `newSeed`. The result, callable names and source text, constructor and prototype relationships, and ten ordered host observations agree. |
-| Wrapper replay               | Node follows the real `vendor/roughjs.js` and its two original static dependencies. The wrapper's default is the same object as the chunk's live `c` export. The new private route is the only additional module. This is a Node replay of the route graph, not a certified multi-chunk deployment or a browser test.       |
-
-The constructor checks positional order, lexical captures, exact source items
-and the original terminal aliases. Emission takes callable syntax from the
-original source and checks it against the parsed output. A method body can
-contain builtins that CoreJS does not execute: these calls remain in the
-original bodies, and the Node comparison checks the particular calls above.
-The [production regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
-records the separate layer outcomes.
-
-The same regression submits the exact three-file wrapper manifest to the
-ordinary CLI. It refuses with `no_constructed_rule` and writes no files. The
-static graph constructor currently requires the authored split to be the
-deployment entry. Here `vendor/roughjs.js` is fixed and its roughjs dependency
-is authored. A deployment proof needs to retain both fixed inputs, check their
-original request order and the wrapper's live default alias against the
-transformed dependency, and reread all output routes. The Node comparison
-does not supply that proof.
+The [terminal-export test](roughjs_terminal_exports_test.mjs) checks the
+pinned 73-unit RoughJS chunk and its original `export { Z as a, L as b, is as c }`
+row. Node runs the original graph directly and through `vendor/roughjs.js`.
+The facade's default resolves to the chunk's live `c` export. Both routes
+give the same seeded geometry, drawing effects, callable source text, and
+constructor identities. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
+records the historical 11-unit split and disk reread.
 
 ## How much can be split without modeling module URLs?
 

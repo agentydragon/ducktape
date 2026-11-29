@@ -1,5 +1,7 @@
 # Acorn's location group in the full bundle
 
+These measurements record historical checker revisions. The [current CLI](../../README.md) checks supplied plans for one inline-declaration source. The current test reruns the Rust layouts, native consumers, and Lean source classification.
+
 All four surviving units of `acorn/src/locutil.js` land together in the Rust
 output for the existing source-files request. A second, two-owner request
 extracts exactly those four units and leaves the rest in entry. Rust and

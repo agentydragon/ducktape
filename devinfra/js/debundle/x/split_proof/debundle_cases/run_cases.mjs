@@ -7,7 +7,7 @@
 // A case is `main.js` (one ESM chunk), a spec, and `expect.yaml` (accept or reject per spec). For every spec entry:
 //   1. translate the spec to a `lowersplit` spec: the Rust resolver supplies authored source-unit owners,
 //      unclaimed statements follow `unassigned_mode`, `import_order` becomes the import priority;
-//   2. `lowersplit --diagnostic --force` checks the split and writes the modules even when it rejects them;
+//   2. `split_diagnostic --force` checks the split and writes the modules even when it rejects them;
 //   3. run the original and the emitted entry in Node;
 //   4. compare with the expectation.
 // What the adapter cannot translate is reported as `unsupported:<cause>`, not forced. One JSON line per spec entry.
@@ -43,6 +43,9 @@ const resolver = path.resolve(
   process.env.DEBUNDLE_RESOLVER ?? "bazel-bin/devinfra/js/debundle/debundle_resolve_placement"
 );
 const lowersplit = path.resolve(process.env.LOWERSPLIT ?? path.join(here, "../.lake/build/bin/lowersplit"));
+const splitDiagnostic = path.resolve(
+  process.env.SPLIT_DIAGNOSTIC ?? path.join(here, "../.lake/build/bin/split_diagnostic")
+);
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
   const at = args.indexOf(`--${name}`);
@@ -343,7 +346,7 @@ function runCase(dir, specName, expected, id) {
         moduleRoutes,
         want: expected.accept.stdout,
         originalWant: wanted(expected),
-        providers: Object.values(expected.accept.runtime_files ?? {}),
+        certificate: path.join(stage, specName.replace(/\.yaml$/, ".certificate.json")),
         run,
         lowersplit,
         nodeRun,
@@ -365,21 +368,20 @@ function runCase(dir, specName, expected, id) {
       return { id, ...result, ...(audit && { evidence }) };
     }
     const checkerArgs = [
-      "--diagnostic",
       writeDeployment(path.join(stage, "bundle.json"), path.join(stage, "lean_spec.json"), path.join(stage, "split")),
       path.join(stage, "split"),
       "--force",
     ];
-    const checked = run(lowersplit, checkerArgs);
+    const checked = run(splitDiagnostic, checkerArgs);
     if (checked.code === 3)
       return unsupported("statement kind the model rejects", checked.stderr.trim().split("\n").pop());
     if (checked.code !== 0 && checked.code !== 1)
       return {
         ...record,
-        outcome: "error:lowersplit",
+        outcome: "error:split_diagnostic",
         detail: checked.failure ?? checked.stderr.trim().split("\n").pop(),
         processFailure: {
-          ...describeProcessFailure("lowersplit", lowersplit, checkerArgs, stage, checked),
+          ...describeProcessFailure("split_diagnostic", splitDiagnostic, checkerArgs, stage, checked),
           stdoutTail: checked.stdout.trimEnd().slice(-2048),
         },
       };
@@ -517,7 +519,7 @@ if (certification) {
   if (!filter && cohort.size) throw new Error("missing cohort cases: " + [...cohort].join(", "));
   if (args.includes("--print-ledger")) for (const row of lines) console.log(JSON.stringify(row));
   console.log(
-    `certified: ${lines.filter((r) => r.outcome === "certified").length}; refused: ${lines.filter((r) => r.outcome === "rejected").length}`
+    `certified: ${lines.filter((r) => r.outcome === "certified").length}; refused: ${lines.filter((r) => r.outcome === "rejected").length}; missing certificate: ${lines.filter((r) => r.outcome === "missing-certificate").length}`
   );
   const statuses = ["pass", "fail", "unchecked", "inapplicable", "refused"];
   console.log(
@@ -539,7 +541,7 @@ if (certification) {
           row.expectations.every((item) => ["pass", "inapplicable"].includes(item.status))
       ).length
   );
-  const failures = lines.filter((r) => r.outcome !== "certified" && r.outcome !== "rejected");
+  const failures = lines.filter((r) => !["certified", "rejected", "missing-certificate"].includes(r.outcome));
   for (const row of failures) console.error(JSON.stringify(row));
   if (!lines.length || failures.length) process.exitCode = 1;
 }

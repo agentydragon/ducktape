@@ -74,7 +74,7 @@ effects. The ordinary constructor currently refuses structural/host options.
 lexical shadowing, object-backed bindings and getters for a supplied **complete
 ordinary** global environment. They are not wired into the current expression
 evaluator and `runProgram`; a partial or exotic host object cannot be silently
-treated as that complete snapshot. The [existing realm proposal](../PLAN.md#host-contract)
+treated as that complete snapshot. The [existing realm proposal](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md#host-contract)
 describes broader environment work.
 
 ## Bounded alternatives

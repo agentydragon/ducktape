@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const [sourceArg, callerArg] = process.argv.slice(2);
 const [source, caller] = [sourceArg, callerArg].map((file) => path.resolve(file));
@@ -116,20 +115,10 @@ const [decoded, inline] = JSON.parse(
     encoding: "utf8",
   })
 );
-const request = {
-  source,
-  spec: specFile,
-  out: path.join(process.env.TEST_TMPDIR, "basis-split"),
-  require: "all-outcomes",
-};
-const result = split(request);
-console.log(JSON.stringify({ spec, node, decoded, inline, verdict: result.verdict, files: result.files }));
+console.log(JSON.stringify({ spec, node, decoded, inline }));
 assert.deepEqual(decoded.output.units, [0, 1, 2, 3]);
 assert.deepEqual(decoded.output.imports, []);
 assert.equal(inline.error, "expected simple top-level declaration rows");
-assert.equal(result.status, "refused", result.log);
-assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-
 function checkPlan(spec) {
   return JSON.parse(
     execFileSync(process.env.PLACEMENT_CHECKER, {
@@ -142,74 +131,6 @@ const movedExport = checkPlan(spec);
 const privateSpec = { ...spec, modules: { [helper]: ["#2"], [entry]: ["#0", "#1", "#3"] } };
 const movedPrototype = checkPlan(privateSpec);
 writeFileSync(path.join(artifacts, "basis-prototype-placement.json"), JSON.stringify(privateSpec, null, 2));
-const prototypeRequest = {
-  ...request,
-  spec: path.join(artifacts, "basis-prototype-placement.json"),
-  out: path.join(process.env.TEST_TMPDIR, "basis-prototype"),
-};
-const privateResult = split(prototypeRequest);
-console.log(JSON.stringify({ movedExport, movedPrototype, privateVerdict: privateResult.verdict }));
-
-assert.equal(privateResult.status, "certified", privateResult.log);
-assert.equal(privateResult.scope, "indexed-prototype-write", privateResult.log);
-assert.equal(privateResult.guarantee, "all-outcomes", privateResult.log);
-assert.deepEqual(privateResult.files, [entry, helper]);
-const recheck = split({ ...prototypeRequest, checkOutput: true });
-assert.deepEqual(recheck.verdict, privateResult.verdict);
-const emittedEntry = path.join(prototypeRequest.out, entry);
-const emittedHelper = path.join(prototypeRequest.out, helper);
-const emittedCode = readFileSync(emittedHelper, "utf8");
-const helperRows = parse(emittedCode).ast.body;
-assert.deepEqual(
-  helperRows.map(({ type }) => type),
-  ["ImportDeclaration", "ExpressionStatement"]
-);
-assert.equal(helperRows[0].source.value, "./basis.js");
-assert.deepEqual(helperRows[0].specifiers.map(({ imported }) => imported.name).sort(), ["Basis", "point"]);
-assert.equal(emittedCode.slice(helperRows[1].start, helperRows[1].end), code.slice(rows[2].start, rows[2].end));
-
-// Change a literal in the emitted method without changing either file's
-// paths or public names. The disk check must reject the changed behavior.
-const lineStart = helperRows[1].expression.right.properties.find(({ key }) => key.name === "lineStart");
-const pointInit = lineStart.value.body.body.at(-1).expression;
-assert.equal(pointInit.left.property.name, "_point");
-assert.equal(pointInit.right.type, "Literal");
-assert.equal(pointInit.right.value, 0);
-const { start, end } = pointInit.right;
-writeFileSync(emittedHelper, emittedCode.slice(0, start) + "1" + emittedCode.slice(end));
-let tamperedVerdict;
-try {
-  const observed = execFileSync(
-    process.execPath,
-    [
-      "--experimental-default-type=module",
-      "--input-type=module",
-      "-e",
-      `const api = await import(process.argv[1]);
-       const curve = api.default({});
-       curve.lineStart();
-       console.log(JSON.stringify({ names: Object.keys(api), point: curve._point }));`,
-      pathToFileURL(emittedEntry).href,
-    ],
-    { encoding: "utf8" }
-  );
-  assert.deepEqual(JSON.parse(observed), { names: ["Basis", "default", "point"], point: 1 });
-  // split() snapshots the existing tree and asserts that a refusal did not change it.
-  const tampered = split({ ...prototypeRequest, checkOutput: true });
-  assert.equal(tampered.status, "refused", tampered.log);
-  assert.match(tampered.reason, /output module spline\.mjs differs from its generated ESTree/);
-  tamperedVerdict = tampered.verdict;
-} finally {
-  writeFileSync(emittedHelper, emittedCode);
-}
-
-const shippedCaller = path.join(prototypeRequest.out, "bundle.js");
-copyFileSync(caller, shippedCaller);
-assert.equal(sha256(readFileSync(shippedCaller)), sha256(readFileSync(caller)));
-const emitted = observe(emittedEntry, shippedCaller);
-assert.deepEqual(emitted, node);
-copyFileSync(emittedEntry, path.join(artifacts, "emitted-basis.js"));
-copyFileSync(emittedHelper, path.join(artifacts, "emitted-spline.mjs"));
 for (const plan of [movedExport, movedPrototype]) {
   assert.equal(plan.valid, true);
   assert.deepEqual(plan.sourcePublic, ["point", "Basis", "default"]);
@@ -230,10 +151,8 @@ writeFileSync(
   JSON.stringify(
     {
       original: { node, decoded, inline },
-      emitted,
       movedExport,
       movedPrototype,
-      verdicts: [result.verdict, privateResult.verdict, recheck.verdict, tamperedVerdict],
     },
     null,
     2

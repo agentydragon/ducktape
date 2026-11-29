@@ -73,13 +73,4 @@ and update in distinct owners. The JSON contains these examples together with
 the standalone host/language probes and links every counted result to its
 distinct full-source request.
 
-```sh
-p=//devinfra/js/debundle/x/split_proof/integration/library_splits
-bbr test --nocache_test_results --test_output=all "$p:full_blocker_census"
-gzip -dc devinfra/js/debundle/x/split_proof/integration/library_splits/results/full-blocker-census.json.gz |
-  jq '.placements[] | {variant,id,specSha256,observed}'
-```
-
-The test writes JSON and gzip to its undeclared outputs. To recover the gzip on a
-runner that only returns test logs, pass `--test_env=CENSUS_PRINT_ARCHIVE=1`,
-then strip the `census-archive:` prefixes and base64-decode the concatenated lines.
+The historical ledger remains an input to [source ownership](SOURCE_OWNERSHIP.md).

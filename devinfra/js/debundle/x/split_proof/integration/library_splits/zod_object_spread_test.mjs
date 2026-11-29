@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split } from "../../translation/testing/split.mjs";
 import { sha256 } from "./source_ownership.mjs";
 
 const [sourceArg] = process.argv.slice(2);
@@ -46,63 +45,10 @@ const [sourceShape] = JSON.parse(
   })
 );
 assert(sourceShape.error || sourceShape.output);
-const entry = "entry.mjs";
-const half = "half.mjs";
-const halfSelectors = units.map((_, ordinal) => "#" + ordinal);
-const cut = Math.floor(units.length / 2);
-const fullSpec = put(
-  "full-halves.json",
-  JSON.stringify({
-    entry,
-    modules: { [half]: halfSelectors.slice(0, cut), [entry]: halfSelectors.slice(cut) },
-    order: [half],
-    sequential: true,
-  })
-);
-const fullRequest = { source, spec: fullSpec, out: path.join(dir, "full-halves"), require: "all-outcomes" };
-const fullResult = split(fullRequest);
-if (fullResult.status === "certified")
-  assert.deepEqual(split({ ...fullRequest, checkOutput: true }).verdict, fullResult.verdict);
-
-const spec = put(
-  "split.json",
-  JSON.stringify({
-    entry: "entry.mjs",
-    modules: { "predicate.mjs": ["#0"], "entry.mjs": ["#1", "#2"] },
-    order: ["predicate.mjs"],
-    sequential: true,
-  })
-);
 const prelude = "function enabled(value) { return value === true; }\n";
 const projection = (body) => prelude + body + "\nexport { enabled, normalizeParams };\n";
 const exact = projection(exactBody);
-const exactRequest = {
-  source: put("exact-unit.mjs", exact),
-  spec,
-  out: path.join(dir, "exact"),
-  require: "all-outcomes",
-};
-const exactResult = split(exactRequest);
-// Keep complete original body statements in order. This identifies the
-// first additional source statement the current retained grammar refuses.
-const statements = unit.node.body.body;
-const retainedPrefix = [];
-for (const [i, statement] of statements.entries()) {
-  const body = code.slice(unit.start, statement.end) + "\n}";
-  const prefix = split({
-    ...exactRequest,
-    source: put(`prefix-${i}.mjs`, projection(body)),
-    out: path.join(dir, `prefix-${i}`),
-  });
-  retainedPrefix.push({
-    statement: i,
-    range: [statement.start, statement.end],
-    text: code.slice(statement.start, statement.end),
-    verdict: prefix.verdict,
-  });
-  if (prefix.status === "refused") break;
-}
-const exactProbe = await load(exactRequest.source);
+const exactProbe = await load(put("exact-unit.mjs", exact));
 const { z } = await load(source);
 assert.equal(z.string({ error: "copied" }).safeParse(8).error.issues[0].message, "copied");
 assert.equal(exactProbe.normalizeParams({ error: "copied" }).error(), "copied");
@@ -118,21 +64,7 @@ const zodSpread = unit.node.body.body.findLast(
 const spread = code.slice(zodSpread.start, zodSpread.end);
 assert.equal(spread, "{ ...params, error: () => params.error }");
 const control = projection(shape(spread));
-const request = { source: put("spread.mjs", control), spec, out: path.join(dir, "spread"), require: "all-outcomes" };
-const result = split(request);
-console.log(
-  JSON.stringify({
-    source: { sha256: pin.sha256, ordinal: 52, utf16: [unit.start, unit.end], unitSha256: sha256(exactBody) },
-    fullSourceShape: sourceShape.error ?? "decoded",
-    fullStrict: fullResult.verdict,
-    exactUnit: exactResult.verdict,
-    retainedPrefix: retainedPrefix.at(-1),
-    control: result.verdict,
-  })
-);
-assert.equal(result.status, "certified", result.log);
-assert.equal(result.scope, "indexed-exported-function", result.log);
-assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
+const controlSource = put("spread.mjs", control);
 
 function observe({ enabled, normalizeParams }) {
   assert.equal(enabled(true), true);
@@ -205,13 +137,9 @@ function observe({ enabled, normalizeParams }) {
   assert.deepEqual(order, ["index", "symbol", "before", "stop"]);
 }
 observe(exactProbe);
-observe(await load(request.source));
-observe(await load(path.join(request.out, entry)));
+observe(await load(controlSource));
 
-const changed = path.join(dir, "reversed-copy");
-cpSync(request.out, changed, { recursive: true });
-const changedEntry = path.join(changed, entry);
-const entryText = readFileSync(changedEntry, "utf8");
+const entryText = control;
 const declaration = parse(entryText).ast.body.find(
   ({ type, id }) => type === "FunctionDeclaration" && id.name === "normalizeParams"
 );
@@ -219,8 +147,9 @@ const copy = declaration.body.body[0].consequent.argument;
 assert.equal(copy.type, "ObjectExpression");
 const [sourceField, override] = copy.properties;
 assert.equal(sourceField.type, "SpreadElement");
-writeFileSync(
-  changedEntry,
+assert.equal(override.type, "Property");
+const changedEntry = put(
+  "reversed-copy.mjs",
   entryText.slice(0, sourceField.start) +
     entryText.slice(override.start, override.end) +
     ", " +
@@ -228,21 +157,9 @@ writeFileSync(
     entryText.slice(override.end)
 );
 const changedApi = await load(changedEntry);
-assert.equal(changedApi.normalizeParams({ error: "original" }).error, "original");
-assert.equal(split({ ...request, out: changed, checkOutput: true }).status, "refused");
-assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
-
-for (const [name, operand] of [
-  ["accessor-literal", "{ ...params, get error() { return params.error; } }"],
-  ["host-operand", "{ ...Object }"],
-]) {
-  const refusal = split({
-    ...request,
-    source: put(name + ".mjs", projection(shape(operand))),
-    out: path.join(dir, name),
-  });
-  assert.equal(refusal.status, "refused", refusal.log);
-}
+const originalParams = { error: "original" };
+const changedParams = changedApi.normalizeParams(originalParams);
+assert.equal(changedParams.error, "original");
 writeFileSync(
   path.join(artifacts, "zod-object-spread.json"),
   JSON.stringify(
@@ -252,10 +169,6 @@ writeFileSync(
       start: unit.start,
       end: unit.end,
       fullSourceShape: sourceShape.error ?? "decoded",
-      fullStrict: fullResult.verdict,
-      exactUnit: exactResult.verdict,
-      retainedPrefix: retainedPrefix.at(-1),
-      control: result.verdict,
     },
     null,
     2

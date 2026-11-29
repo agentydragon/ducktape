@@ -8,7 +8,6 @@ import * as acorn from "acorn";
 import * as eslintScope from "eslint-scope";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
-import { split } from "../../translation/testing/split.mjs";
 import { smoke } from "./smoke.mjs";
 
 const [source] = process.argv.slice(2);
@@ -234,29 +233,6 @@ copyFileSync(
 );
 const controlRun = JSON.parse(execFileSync(process.execPath, [projectionPath], { encoding: "utf8" }));
 
-// Keep the entire original initializer chain before its first eager call.
-const entry = "entry.mjs";
-const prefix = "prefix.mjs";
-const spec = path.join(output, "semver-order-kept-spec.json");
-const ids = (start, end) => Array.from({ length: end - start }, (_, i) => "#" + (i + start));
-writeFileSync(
-  spec,
-  JSON.stringify({
-    entry,
-    modules: { [entry]: ids(56, 59), [prefix]: ids(0, 56) },
-    sequential: true,
-    order: [prefix],
-  })
-);
-const request = { source, spec, out: path.join(tmp, "published"), require: "all-outcomes" };
-const result = split(request);
-const rechecked = result.status === "certified";
-if (rechecked) {
-  assert.deepEqual(split({ ...request, checkOutput: true }).verdict, result.verdict);
-  assert.deepEqual(await smoke("semver", path.join(request.out, entry)), baseline);
-} else {
-  assert.equal(result.reasonCode, "no_constructed_rule");
-}
 writeFileSync(
   path.join(output, "semver-wrapper-node.json"),
   JSON.stringify(
@@ -274,7 +250,6 @@ writeFileSync(
         readback: "matching initializers and exact factory source",
       },
       node: { api: Object.keys(actual), baseline },
-      deployment: { prefix: [0, 55], entry: [56, 58], verdict: result.verdict, files: result.files, rechecked },
     },
     null,
     2

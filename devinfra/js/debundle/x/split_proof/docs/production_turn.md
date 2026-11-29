@@ -38,13 +38,7 @@ It requires:
    the same reason and queue, cannot serve as this witness. The witness proves
    support; it does not choose checkpoint policy or prove a host checkpoint.
 
-The literal-reorder constructor is the migration check. Its existing proof gives
-the ordinary result equality, the current kernel supplies the empty-queue
-lift, and two fuel levels suffice for a positive completion in any world.
-The readback adapter uses the same artifact identity check and proves the
-same acceptance decision for any files once this semantic proof is supplied.
-The FIFO requirement is observable: two results with identical ordinary
-state can have an empty versus a paused checkpoint even at quota zero.
+The [historical literal-reorder proof](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/docs/production_turn.md) exercised the synchronous lift. A future reorder certificate must prove preservation for the requested exchange and the resulting linked schedule.
 
 ## Before adding suspension to production
 

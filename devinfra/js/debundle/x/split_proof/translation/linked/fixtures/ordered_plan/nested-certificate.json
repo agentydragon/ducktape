@@ -1,0 +1,28 @@
+{
+  "plan": {
+    "entry": "public/entry.mjs",
+    "modules": [
+      {
+        "name": "other/right.mjs",
+        "stmts": [1],
+        "imports": [],
+        "exports": []
+      },
+      {
+        "name": "parts/left.mjs",
+        "stmts": [0],
+        "imports": [],
+        "exports": [["a", "a"]]
+      },
+      {
+        "name": "public/entry.mjs",
+        "stmts": [2],
+        "imports": [
+          ["parts/left.mjs", ["a"]],
+          ["other/right.mjs", []]
+        ],
+        "exports": []
+      }
+    ]
+  }
+}

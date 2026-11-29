@@ -10,7 +10,6 @@ js_library(
     deps = [
         "//devinfra/js/debundle/x/split_proof/translation:node_modules/acorn",
         "//devinfra/js/debundle/x/split_proof/translation:node_modules/astring",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
 )
 
@@ -49,13 +48,14 @@ js_library(
 _TEST_DATA = [
     ":harness",
     "//devinfra/js/debundle/x/split_proof:lowersplit",
+    "//devinfra/js/debundle/x/split_proof/translation/testing:split",
 ]
 
 _TEST_ENV = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"}
 
 js_test(
     name = "ranked_allocation_test",
-    data = _TEST_DATA + ["//devinfra/js/debundle/x/split_proof/translation/testing:split"],
+    data = _TEST_DATA + [":ordered_plan_fixtures"],
     entry_point = "ranked_allocation_test.mjs",
     env = _TEST_ENV,
 )
@@ -70,16 +70,26 @@ js_test(
     env = {"PROVIDER_BOUNDARY_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:provider_input_boundary_test_runner)"},
 )
 
-# Acceptance probe: distinguish this constructor from other certified strategies.
+js_library(
+    name = "ordered_plan_fixtures",
+    srcs = glob(["fixtures/ordered_plan/*.json"]),
+    data = ["fixtures/ordered_plan/source.mjs"],
+    visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
+)
+
+js_test(
+    name = "generator_test",
+    entry_point = "generator_test.mjs",
+)
+
+# Compare kept decoder metadata with the narrower publication boundary.
 js_test(
     name = "module_graph_constructor_test",
     size = "medium",
-    timeout = "long",
     data = _TEST_DATA + [
         ":module_graph_fixture",
         "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
         "//devinfra/js/debundle/x/split_proof/translation:parser",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "module_graph_constructor_test.mjs",
     env = dict(
@@ -95,10 +105,11 @@ js_test(
         ":harness",
         "//devinfra/js/debundle/x/split_proof:checked_artifact_test_runner",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
+        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "checked_artifact_test.mjs",
     env = {
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:checked_artifact_test_runner)",
+        "CHECKED_ARTIFACT": "$(rootpath //devinfra/js/debundle/x/split_proof:checked_artifact_test_runner)",
         "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
         "SPLIT_PROOF_TIMINGS": "1",
     },
@@ -111,43 +122,14 @@ js_test(
         ":harness",
         "//devinfra/js/debundle/x/split_proof:checked_artifact_test_runner",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
+        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "sparse_checked_artifact_test.mjs",
     env = {
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:checked_artifact_test_runner)",
+        "CHECKED_ARTIFACT": "$(rootpath //devinfra/js/debundle/x/split_proof:checked_artifact_test_runner)",
         "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
         "SPLIT_PROOF_TEST_SPARSE": "1",
     },
-)
-
-_CATCHALL_SOURCE = "//devinfra/js/debundle/e2e:cases/emission/catchall_exports/main.js"
-
-_CATCHALL_PROBE = "//devinfra/js/debundle/e2e:cases/emission/catchall_exports/read.probe.mjs"
-
-js_test(
-    name = "private_priority_cli_test",
-    data = _TEST_DATA + [
-        _CATCHALL_SOURCE,
-        _CATCHALL_PROBE,
-    ],
-    entry_point = "private_priority_cli_test.mjs",
-    env = dict(
-        _TEST_ENV,
-        CATCHALL_PROBE = "$(rootpath " + _CATCHALL_PROBE + ")",
-        CATCHALL_SOURCE = "$(rootpath " + _CATCHALL_SOURCE + ")",
-    ),
-    no_copy_to_bin = [
-        _CATCHALL_SOURCE,
-        _CATCHALL_PROBE,
-    ],
-)
-
-js_test(
-    name = "terminal_export_artifact_test",
-    size = "medium",
-    data = _TEST_DATA,
-    entry_point = "terminal_export_artifact_test.mjs",
-    env = _TEST_ENV,
 )
 
 js_test(
@@ -165,12 +147,8 @@ js_test(
 )
 
 _UNSHARDED_TESTS = [
-    "arithmetic_test",
-    "generator_test",
-    "hoisted_helper_constructor_test",
     "import_cells_test",
     "logical_test",
-    "module_graph_test",
     "module_metadata_test",
     "named_constructor_cli_test",
     "provider_location_test",
@@ -180,58 +158,27 @@ _UNSHARDED_TESTS = [
     js_test(
         name = name,
         size = "medium",
-        data = _TEST_DATA + ([":module_graph_fixture"] if name == "module_graph_test" else []),
+        data = _TEST_DATA + ([":ordered_plan_fixtures"] if name == "named_constructor_cli_test" else []),
         entry_point = name + ".mjs",
         env = _TEST_ENV,
     )
     for name in _UNSHARDED_TESTS
 ]
 
-# Preserve the 48-reader reduction-budget regression for explicit runs.
-js_test(
-    name = "module_graph_scale_test",
-    size = "medium",
-    args = ["--full-graph"],
-    data = _TEST_DATA + [":module_graph_fixture"],
-    entry_point = "module_graph_test.mjs",
-    env = _TEST_ENV,
-    tags = ["manual"],
-)
-
 js_test(
     name = "staged_ast_gate_test",
     size = "medium",
-    data = _TEST_DATA + ["//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest"],
+    data = _TEST_DATA + [
+        ":ordered_plan_fixtures",
+        "//devinfra/js/debundle/x/split_proof:split_diagnostic",
+        "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
+    ],
     entry_point = "staged_ast_gate_test.mjs",
     env = dict(
         _TEST_ENV,
+        SPLIT_DIAGNOSTIC = "$(rootpath //devinfra/js/debundle/x/split_proof:split_diagnostic)",
         SPLIT_PROOF_TIMINGS = "1",
     ),
-)
-
-js_test(
-    name = "certified_split_test",
-    data = [
-        ":harness",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation:parser",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "certified_split_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
-    shard_count = 6,
-)
-
-js_test(
-    name = "finite_static_graph_test",
-    data = [
-        ":harness",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "finite_static_graph_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
 )
 
 js_library(
@@ -247,6 +194,7 @@ eslint_test(
 js_test(
     name = "var_constructor_test",
     data = [
+        ":ordered_plan_fixtures",
         "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
@@ -263,12 +211,12 @@ js_test(
 
 js_test(
     name = "await_staged_link_test",
-    data = _TEST_DATA + [
+    data = [
         "//devinfra/js/debundle/x/split_proof:await_staged_link_test_runner",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
     ],
     entry_point = "await_staged_link_test.mjs",
-    env = _TEST_ENV | {
+    env = {
         "AWAIT_STAGED_LINK": "$(rootpath //devinfra/js/debundle/x/split_proof:await_staged_link_test_runner)",
         "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
     },

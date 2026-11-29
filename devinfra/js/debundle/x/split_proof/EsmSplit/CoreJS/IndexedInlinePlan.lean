@@ -69,7 +69,7 @@ def checkSource (decoded : IndexedSource) : Except String (InlineOnlySource deco
       declarations⟩
 
 structure Checked (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
-    (candidate : EsmSplit.Plan := EsmSplit.mkPlan B S) where
+    (candidate : EsmSplit.Plan) where
   source : InlineOnlySource decoded
   schedule : IndexedSourceSchedule.Evidence decoded B S candidate
   scheduleSource : schedule.sequence.source = decoded.source
@@ -119,10 +119,6 @@ def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.
             decoded.source.exports)) | throw "planned inline exports differ from the original public table"
     return ⟨source, schedule, scheduleSource, entry, planEntry, noGlue, owned, table, footprints,
         definitions⟩
-
-def check (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) :
-    Except String (Checked decoded B S) :=
-  checkWithPlan decoded B S (EsmSplit.mkPlan B S)
 
 private theorem sourceFind {decoded B S candidate} (checked : Checked decoded B S candidate) :
     decoded.program.find decoded.program.entry = some decoded.source := by

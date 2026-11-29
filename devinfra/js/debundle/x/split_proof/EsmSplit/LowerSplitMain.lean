@@ -1,4 +1,4 @@
-import EsmSplit.LowerSplit
+import EsmSplit.LowerSplit.Certified
 
 def main : List String → IO UInt32 :=
-  EsmSplit.LowerSplit.main
+  EsmSplit.LowerSplit.certified

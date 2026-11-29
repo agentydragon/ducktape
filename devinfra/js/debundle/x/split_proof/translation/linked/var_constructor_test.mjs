@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { split } from "../testing/split.mjs";
 
+const certificate = fileURLToPath(new URL("./fixtures/ordered_plan/x-certificate.json", import.meta.url));
 const placement = {
   entry: "entry.mjs",
   order: ["part.mjs"],
@@ -41,7 +42,7 @@ for (const [name, text, expected] of [
   const out = path.join(dir, "out");
   writeFileSync(source, text);
   writeFileSync(spec, JSON.stringify(placement));
-  const request = { source, spec, out, require: "all-outcomes" };
+  const request = { source, spec, out, certificate, require: "all-outcomes" };
   const result = split(request);
   assert.equal(result.status, "certified", result.log);
   assert.equal(result.verdict.strategy, "compiled-constructor");

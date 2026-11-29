@@ -3,7 +3,7 @@
 debundle moves the top-level statements of a bundle into ES modules, as this project does, but without Lean.
 Its data-driven corpus is [`e2e/cases`](../../../e2e/cases): 184 case directories, 207 entries.
 An entry is a bundle (`main.js` or `static/app.js`), a spec, and the verdict debundle must give: `accept` with the expected stdout, or `reject` as `atomic_conflict`, `cycle` or a stderr text.
-`run_cases.mjs` turns each entry into a `lowersplit` run and compares the verdicts. A run takes about 10 s.
+`run_cases.mjs` translates each entry for `split_diagnostic` and compares the verdicts.
 
 Results: [`results/summary.md`](results/summary.md) (generated tables) and [`results/cases.jsonl`](results/cases.jsonl) (one line per entry).
 These reports record the current run and the per-case Lean coverage baseline. The historical analysis below describes the initial corpus run.
@@ -33,46 +33,33 @@ DEBUNDLE_RESOLVER=/absolute/path/to/debundle_resolve_placement node run_cases.mj
 
 ## Which accepted cases have artifact certificates?
 
-The ordinary splitter runs once for every saved `agree-accept` diagnostic case, including nested entries with fixed providers. A refusal records the CLI’s reason in `emission.blocker` and its reason code when available; the output directory must remain absent. After an acceptance the runner checks the published files from disk and runs the original and emitted entries in Node. Both must exit successfully and match the fixture’s expected stdout. Missing cases, adapter errors, and failed disk or runtime checks fail the test.
+For a spec named `spec.yaml`, the runner reads the authored plan from
+`spec.certificate.json` beside it. The runner supplies that file to publication
+and independent `--check-output`. Cases without a plan report
+`missing-certificate` and leave applicable behavior assertions unchecked. Cases
+with a member rename the placement adapter cannot represent report
+`untranslated_member_rename`. A rejected certificate records the CLI's reason
+under `emission.blocker` and leaves the output directory absent.
 
-The certificate result and corpus observations are separate. Each row records `expectations` as `pass`, `fail`, `unchecked`, `inapplicable`, or `refused`, and `behavior` is `pass` only if every applicable authored observation passed. Export expectations use the authored entry and named owner routes to import the actual emitted modules. The probe also records the original unsplit namespace for comparison. Saved probes run on both the original and the published entry. When requested, `check_all_js` runs `node --check` on every emitted JavaScript file, including files the entry does not load. Unmapped module paths, source assertions, emitted-only probes, runtime file setup and unknown expectation fields remain unchecked until the adapter can represent and verify them. A refused request marks applicable observations refused; an absent assertion is inapplicable. The unchanged cohort remains the saved 122 diagnostic placements, including renames that the adapter must refuse. `--print-ledger` prints the rows as well as status totals. Disk readback separately verifies the certified export cells; runtime equality of primitive values alone does not. In `split_declarator_fragments`, the original namespace is `{c, z}`. The emitted `x.mjs` provides `c`, the residual namespace excludes it, and all three emitted files pass syntax checks. These are observations of the saved artifacts. The emission and readback verdicts record the proof guarantee separately.
+After publication and disk checking, both entries run under Node. The runner
+records each authored observation in `expectations`. Namespace and source
+assertions use the authored entry and named owner routes. Saved probes run
+against both entries, and `check_all_js` checks every emitted JavaScript file.
+Failed disk, runtime, and expectation checks fail the test.
+The [ordered plan fixture](fixtures/ordered_plan) exercises these paths with
+its committed certificate. Its ledger test mutates the emitted namespace,
+syntax, and a binding with the same observed value to test the readback and
+behavior checks.
 
 ```sh
 p=//devinfra/js/debundle/x/split_proof/debundle_cases
-bbr test "$p:ordinary_certification_test" "$p:corpus_certificate_test"
+bbr test "$p:ordinary_certification_test" "$p:expectation_ledger_test"
 bb run "$p:debundle_cases" -- --certify --out "$out/certificates.jsonl"
 ```
 
-The retained-tail constructor proves all modeled outcomes for the unchanged
-comma-list and declaration-fragments placements. Their respective executable
-orders change from `0,1,2,3,4,5` to `0,2,1,3,4,5` and from `0,1,2,3,4`
-to `0,1,3,2,4`. Each is one adjacent swap of primitive declarations. For
-declaration fragments, the checker proves the numeric operands read their
-already initialized cells; the proof expression retains the original
-arithmetic and its fuel cost.
-
-The regular move checker relates successful final states only. For instance,
-two reversed throws can have no successful states and still throw different
-values ([control](../EsmSplit/CoreJS/LiteralSwapCheck.lean)). The exact route
-checks a narrower move: if either initializer exhausts its bound, both
-schedules return the same state-free CoreJS fuel result. If both finish, their
-writes to distinct cells commute. The unchanged suffix then reaches the same
-world conversation with equal state, receiver, ordinal and capture cells.
-The proof holds for every world in the existing model and requires no console
-profile or assumption that the call returns normally. It does not promise
-the state lost at fuel exhaustion, or assert the host implementation of
-JavaScript console. An unsupported move may still qualify for the existing
-normal-completion rule. An explicit all-outcomes request requires the stronger
-proof before publication.
-
-Both saved placements are emitted and reread under an explicit all-outcomes
-request. The model regression runs each parsed original and reread output
-against worlds that read an actual capture, allocate and mutate an object,
-and then return, throw, or report an unknown operation. It also checks low
-fuel and rejects a changed capture or dependency-breaking order. Both placements pass all their authored observations, including declaration
-fragments' two non-entry namespace checks and full-tree syntax check.
-
-The separate `corpus_certificate_test` requires a compiled constructor to emit a supported placement. It checks its live export in Node, rechecks the files, and rejects a tampered provider and a wrong owner. The [historical structural report](https://github.com/agentydragon/ducktape/blob/c42cc83cf15aa5bf544ca998624af8932b2370ef/devinfra/js/debundle/x/split_proof/debundle_cases/results/certificates.jsonl) records earlier results under different proof rules.
+Use `--keep DIR` to retain a successful case's certificate, translated
+placement, and generated files. `--print-ledger` includes individual rows in
+the test log. The [historical structural report](https://github.com/agentydragon/ducktape/blob/c42cc83cf15aa5bf544ca998624af8932b2370ef/devinfra/js/debundle/x/split_proof/debundle_cases/results/certificates.jsonl) records an earlier acceptance contract.
 
 ## What the adapter does
 
@@ -80,7 +67,7 @@ The separate `corpus_certificate_test` requires a compiled constructor to emit a
 2. The debundle spec becomes a `lowersplit` spec. The standalone Rust resolver solves the authored selectors. The adapter checks its source digest, chunk ID and unit census before using the returned owners. `import_order` becomes the import priority (`Spec.order`).
 3. Unclaimed statements follow `unassigned_mode`. With `inline_in_entry` they stay in the entry. With `catchall_file` the catchall module takes the unclaimed declarations, the unclaimed anonymous statements before its last statement, and everything when it is the only module.
    Later anonymous statements stay in the entry (debundle's rule: [`docs/design.md`](../../../docs/design.md)). An `export { … }` without a declaration always stays in the entry.
-4. `lowersplit --diagnostic … --force` derives its own source units from the annotated Program, checks the split, and writes an uncertified preview even when a check rejects it. This corpus compares diagnostic checker results with debundle's expected results; it does not certify the emitted files.
+4. `split_diagnostic … --force` derives its own source units from the annotated Program, checks the split, and writes an uncertified preview even when a check rejects it. This corpus compares diagnostic checker results with debundle's expected results; it does not certify the emitted files.
 5. The adapter copies declared runtime files for the current chunk beside the emitted entry, without replacing emitted files. Node runs the original chunk and the emitted entry. The adapter compares verdict and stdout with the entry's expectation.
 6. What the adapter cannot translate is `unsupported:<cause>` and is not forced.
 

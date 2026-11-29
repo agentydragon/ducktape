@@ -3,9 +3,8 @@ import EsmSplit.CoreJS.LinkedPrimitiveAwaitProof
 import EsmSplit.CoreJS.TurnUnits
 import Lean.Elab.Tactic.Cbv
 
-/-! Positive support for the original staged fixture, independent of the
-production evaluator's rules. The checked comparison below ties this proof
-to the actual lowered source; it cannot change what the evaluator executes. -/
+/-! An example of a two-job turn with a write before rejection and a later job
+reading the updated cell. -/
 
 namespace CoreJS.TwoJobAwait
 
@@ -258,33 +257,5 @@ theorem exactFixtureSupported : LinkedPrimitiveAwait.Supported (fixture) := by
     congrArg TurnResult.completedTurn
       ((LinkedPrimitiveAwait.runImmediate_eq_programTurn (linkedEvery w) entry 7).trans
         (complete w))
-
-private def bodyEq : SyntaxMatch.MatchEq AwaitBody := fun a b => do
-  let ⟨scope⟩ ← SyntaxMatch.funcEq a.scope b.scope
-  let ⟨before⟩ ← SyntaxMatch.listEq SyntaxMatch.stmtEq a.before b.before
-  let ⟨operand⟩ ← SyntaxMatch.exprEq a.operand b.operand
-  let ⟨after⟩ ← SyntaxMatch.listEq SyntaxMatch.stmtEq a.after b.after
-  return ⟨by
-      cases a; cases b; cases scope; cases before; cases operand; cases after; rfl⟩
-
-private def cutEq : SyntaxMatch.MatchEq (Nat × DeferredAwait) := fun (i, a) (j, b) => do
-  let ⟨id⟩ ← SyntaxMatch.scalarEq i j
-  let ⟨decl⟩ ← SyntaxMatch.funcEq a.deferred b.deferred
-  let ⟨body⟩ ← bodyEq a.parts b.parts
-  return ⟨by
-      cases a; cases b; cases id; cases decl; cases body; rfl⟩
-
-def checkSupport (input : TurnProgram) :
-    Except String (PLift (LinkedPrimitiveAwait.Supported input)) := do
-  let some ⟨program⟩ :=
-    SyntaxMatch.programEq input.program
-      (fixture).program | throw "the lowered source differs from the supported two-job turn"
-  let some ⟨cuts⟩ :=
-    SyntaxMatch.listEq cutEq input.cuts
-      (fixture).cuts | throw "the lowered await bodies differ from the supported two-job turn"
-  have eq : input = fixture :=
-    (congrArg (fun p => TurnProgram.mk p input.cuts) program).trans
-      (congrArg (TurnProgram.mk (fixture).program) cuts)
-  return ⟨Eq.mpr (congrArg LinkedPrimitiveAwait.Supported eq) exactFixtureSupported⟩
 
 end CoreJS.TwoJobAwait

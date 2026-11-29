@@ -38,7 +38,7 @@ def main (args : List String) : IO Unit := do
       javascript #["--print"] #[manifest, staged, input]
       let part : OutputPart := ⟨programs, source, input, work⟩
       let .ok files ←
-        certifyOutput [part] (Json.mkObj []) staged work true false
+        certifyOutput [part] staged work true false
             (fun files => pure (.ok files)) | throw (IO.userError "scratch ESTree recheck refused")
       let units :=
         nodes.toList.zipIdx.filterMap fun (node, ordinal) => do

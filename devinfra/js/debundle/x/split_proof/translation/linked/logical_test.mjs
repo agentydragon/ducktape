@@ -13,18 +13,25 @@ for (const [operator, evaluateRight] of [
 ]) {
   const dir = path.join(root, `tdz-${operator}`);
   const files = prepare(dir, {
-    source: `const value = ${JSON.stringify(evaluateRight)} ${operator} late; const late = "ready"; export { value as result };`,
+    source: `export const result = ${JSON.stringify(evaluateRight)} ${operator} late; const late = "ready";`,
     provider: "",
     spec: {
       entry: "entry.mjs",
-      modules: { "use.mjs": ["#0"], "late.mjs": ["#1"], "entry.mjs": ["#2"] },
-      order: ["late.mjs", "use.mjs"],
+      modules: { "late.mjs": ["#1"], "entry.mjs": ["#0"] },
+      order: ["late.mjs"],
       sequential: true,
     },
   });
   assert.deepEqual(observe(files.sourceFile, "result"), { error: "ReferenceError" });
   const out = path.join(dir, "out");
-  const request = { source: files.sourceFile, spec: files.specFile, out, require: "all-outcomes" };
+  const plan = {
+    entry: "entry.mjs",
+    modules: [
+      { name: "entry.mjs", stmts: [0], imports: [["late.mjs", ["late"]]], exports: [] },
+      { name: "late.mjs", stmts: [1], imports: [], exports: [["late", "late"]] },
+    ],
+  };
+  const request = { source: files.sourceFile, spec: files.specFile, out, plan, require: "all-outcomes" };
   const refused = split(request);
   assert.equal(refused.status, "refused", refused.log);
   assert(!existsSync(out));

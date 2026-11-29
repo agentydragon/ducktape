@@ -204,7 +204,7 @@ private def inspect (input : Json) : IO Json := do
         IO.ofExcept (ESTreeEmit.programs decoded.nodes bundle schedule.plan src.source spec.entry)
       let part : OutputPart := { programs, source := src.source, input := src.input, work }
       let gate ←
-        certifyOutput (α := Json) [part] (Json.mkObj []) output work checkOnly false fun files =>
+        certifyOutput (α := Json) [part] output work checkOnly false fun files =>
             pure <|
               (do
                     let _ ← OrderedArrowInit.checkReadback proof files

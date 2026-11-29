@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { split } from "../testing/split.mjs";
 import { moduleEvaluationOrder, prepare, root } from "./harness.mjs";
 
+const certificate = fileURLToPath(new URL("./fixtures/ordered_plan/x-certificate.json", import.meta.url));
 const spec = {
   entry: "entry.mjs",
   modules: { "part.mjs": ["#0"], "entry.mjs": ["#1"] },
@@ -15,7 +16,7 @@ const require = "all-outcomes";
 function build(name, source) {
   const dir = path.join(root, name);
   const { sourceFile, specFile } = prepare(dir, { source, provider: "", spec });
-  const request = { source: sourceFile, spec: specFile, require, out: path.join(dir, "out") };
+  const request = { source: sourceFile, spec: specFile, certificate, require, out: path.join(dir, "out") };
   const built = split(request);
   assert.equal(built.status, "certified", built.log);
   assert.equal(built.guarantee, require, built.log);
@@ -88,6 +89,6 @@ for (const [name, source] of [
 ]) {
   const dir = path.join(root, name);
   const { sourceFile, specFile } = prepare(dir, { source, provider: "", spec });
-  const refused = split({ source: sourceFile, spec: specFile, require, out: path.join(dir, "out") });
-  assert.equal(refused.reasonCode, "no_constructed_rule", refused.log);
+  const refused = split({ source: sourceFile, spec: specFile, certificate, require, out: path.join(dir, "out") });
+  assert.equal(refused.reasonCode, "certificate_rejected", refused.log);
 }

@@ -1,8 +1,6 @@
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.IndexedCheckedSplit
 import EsmSplit.CoreJS.IndexedInlinePlan
-import EsmSplit.CoreJS.PrimitiveRhs
-import EsmSplit.CoreJS.VarInitializer
 
 /-! A proof-carrying indexed constructor for the actual decoded inline source
 and a plan checked against the authored request. Its output is the same indexed program used by local export
@@ -11,33 +9,6 @@ rows; no emitted program or execution pair is supplied as evidence. -/
 namespace CoreJS.IndexedInlineConstructor
 
 open LinkedBehavior
-
-/-- An inline const may allocate an empty object or a dense array of supported operands.
-The order-preserving proof uses the original initializer expression unchanged. -/
-private def constInitializer (earlier : List Name) (init : Expr) : Bool :=
-  match init with
-  | .arr elements =>
-    elements.all fun element => (PrimitiveRhs.check earlier.contains element).isSome
-  | .obj [] => true
-  | _ => (PrimitiveRhs.check earlier.contains init).isSome
-
-/-- Source-only admission for unique declarations with bounded initializers.
-Unlike a lexical declaration, a `var` can read its own hoisted cell. A
-lexical let without an initializer retains the model's `undef` initializer. -/
-def staticDeclarations : List Name → List (Nat × Stmt) → Bool
-  | _, [] => true
-  | earlier, (_, .decl .const name init) :: rest =>
-    !earlier.contains name && constInitializer earlier init &&
-      staticDeclarations (name :: earlier) rest
-  | earlier, (_, .decl .let_ name .undef) :: rest =>
-    !earlier.contains name && staticDeclarations (name :: earlier) rest
-  | earlier, (_, .decl .let_ name init) :: rest =>
-    !earlier.contains name && (PrimitiveRhs.check earlier.contains init).isSome &&
-      staticDeclarations (name :: earlier) rest
-  | earlier, (_, .decl .var name init) :: rest =>
-    !earlier.contains name && VarInitializer.check earlier name init &&
-      staticDeclarations (name :: earlier) rest
-  | _, _ => false
 
 /-- Count authored selectors before the planner deduplicates their units. -/
 def SelectorsOnce (body : List (Nat × Stmt)) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) : Prop :=
@@ -52,7 +23,7 @@ instance (body : List (Nat × Stmt)) (B : EsmSplit.Bundle) (S : EsmSplit.Spec) :
   infer_instance
 
 structure Construction (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
-    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan := EsmSplit.mkPlan B S) where
+    (S : EsmSplit.Spec) (candidate : EsmSplit.Plan) where
   checked : IndexedInlinePlan.Checked decoded B S candidate
   publicEntry : S.privateEntryBody = false
   sequential : S.sequential = true
@@ -110,21 +81,5 @@ def constructWithPlan (decoded : AuthenticatedSource.IndexedSource) (B : EsmSpli
   return ⟨checked, publicEntry, sequential, selectorsOnce, schedule, labels, rfl,
       splitProgramIndexed decoded.source.body B P, rfl, placed, ownerProof,
       IndexedInlinePlan.sameExports checked, IndexedInlinePlan.allOutcomes checked⟩
-
-def construct (decoded : AuthenticatedSource.IndexedSource) (B : EsmSplit.Bundle)
-    (S : EsmSplit.Spec) : Except String (Construction decoded B S) :=
-  constructWithPlan decoded B S (EsmSplit.mkPlan B S)
-
-/-- For an original dense body, the indexed constructor yields exactly the
-existing dense CoreJS program when supplied the same source-derived bundle. -/
-theorem dense_program {decoded : AuthenticatedSource.IndexedSource} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} (built : Construction decoded B S) {statements : List Stmt}
-    (dense : decoded.source.body = (List.range statements.length).zip statements) :
-    built.program = splitProgram statements B (EsmSplit.mkPlan B S) := by
-  rw [built.constructed, built.checked.schedule.planEq, dense]
-  exact ExportRows.indexed_program_dense statements B (EsmSplit.mkPlan B S)
-
-#print axioms dense_program
-#print axioms construct
 
 end CoreJS.IndexedInlineConstructor

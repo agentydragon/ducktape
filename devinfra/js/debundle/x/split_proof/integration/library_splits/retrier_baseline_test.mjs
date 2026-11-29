@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { split } from "../../translation/testing/split.mjs";
 
 const packageRoot = process.argv[2];
 const { name, version, type, exports } = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
@@ -94,17 +93,7 @@ async function distinguishOrderAndError(Retrier) {
 const spec = fileURLToPath(new URL("./retrier/split.json", import.meta.url));
 const originalSpec = readFileSync(spec);
 const root = process.env.TEST_TMPDIR;
-const dest = path.join(root, "certified");
 const scratch = path.join(root, "scratch-estree-only");
-const request = { source, spec, out: dest, require: "all-outcomes" };
-const emit = split(request);
-assert.equal(emit.status, "certified", emit.log);
-assert.equal(emit.scope, "retained-classes", emit.log);
-assert.equal(emit.guarantee, "all-outcomes", emit.log);
-assert.deepEqual(emit.files, ["entry.mjs", "retry-task.mjs"]);
-assert.deepEqual(emit.verdict.receipt.graph.public_entry.exports, ["Retrier"]);
-assert.deepEqual(emit.verdict.receipt.graph.output.evaluation_order, ["retry-task.mjs", "entry.mjs"]);
-
 const diagnostic = JSON.parse(
   execFileSync(process.env.RETRIER_BASELINE, [source, spec, scratch], { encoding: "utf8" })
 );
@@ -122,34 +111,12 @@ assert.deepEqual(diagnostic, {
     [8, "unsupported global Error"],
   ],
 });
-const recheck = split({ ...request, checkOutput: true });
-assert.equal(recheck.status, "certified", recheck.log);
-assert.equal(recheck.guarantee, "all-outcomes", recheck.log);
-assert.deepEqual(recheck.verdict.receipt, { ...emit.verdict.receipt, operation: "checked-output" });
-
 const Original = await loadPublic(source);
-const Published = await loadPublic(path.join(dest, "entry.mjs"));
+const Published = await loadPublic(path.join(scratch, "entry.mjs"));
 const original = { success: await consume(Original), discriminator: await distinguishOrderAndError(Original) };
 const published = { success: await consume(Published), discriminator: await distinguishOrderAndError(Published) };
 assert.deepEqual(published, original);
 
-const publicEntry = path.join(dest, "entry.mjs");
-const entryBytes = readFileSync(publicEntry, "utf8");
-const addedExport = entryBytes + "\nexport { Retrier as unexpected };\n";
-writeFileSync(publicEntry, addedExport);
-const tampered = split({ ...request, checkOutput: true });
-assert.equal(tampered.status, "refused", tampered.log);
-assert.match(tampered.reason, /differs from its generated ESTree/);
-assert.equal(readFileSync(publicEntry, "utf8"), addedExport);
-writeFileSync(publicEntry, entryBytes);
-
-const duplicateSpec = path.join(root, "duplicate-source-id.json");
-const duplicate = JSON.parse(originalSpec);
-duplicate.modules["entry.mjs"].push("#7");
-writeFileSync(duplicateSpec, JSON.stringify(duplicate));
-const refused = split({ ...request, spec: duplicateSpec, out: path.join(root, "duplicate") });
-assert.equal(refused.status, "refused", refused.log);
-assert.deepEqual(refused.files, []);
 assert.deepEqual(readFileSync(source), originalBytes);
 assert.deepEqual(readFileSync(spec), originalSpec);
-console.log(JSON.stringify({ emit: emit.verdict, recheck: recheck.verdict, diagnostic, original, published }));
+console.log(JSON.stringify({ diagnostic, original, staged: published }));

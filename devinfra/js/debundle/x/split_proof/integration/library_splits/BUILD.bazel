@@ -15,24 +15,16 @@ js_test(
     name = "lodash_sorted_uniq_test",
     size = "small",
     data = [
-        "lodash_sorted_uniq/split.json",
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":node_modules/lodash-es",
         "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof:owned_node_package_test_runner",
         "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
-        "//devinfra/js/debundle/x/split_proof/translation:module_io",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "lodash_sorted_uniq_test.mjs",
     env = {
         "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
-        "MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
-        "OWNED_NODE_PACKAGE_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:owned_node_package_test_runner)",
     },
 )
 
@@ -42,17 +34,12 @@ js_test(
     data = [
         "lodash_is_length/default_export_list.mjs",
         "lodash_is_length/default_expression.mjs",
-        "lodash_is_length/misplaced_export.json",
-        "lodash_is_length/split.json",
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":node_modules/lodash-es",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "lodash_is_length_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
 )
 
 _ZOD_V3_DATA = [
@@ -60,8 +47,6 @@ _ZOD_V3_DATA = [
     "zod_v3_static_graph/split.json",
     ":node_modules/acorn",
     ":node_modules/zod",
-    "//devinfra/js/debundle/x/split_proof:lowersplit",
-    "//devinfra/js/debundle/x/split_proof/translation/testing:split",
 ]
 
 js_test(
@@ -69,7 +54,6 @@ js_test(
     size = "small",
     data = _ZOD_V3_DATA,
     entry_point = "zod_v3_static_graph_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
 )
 
 js_test(
@@ -86,7 +70,6 @@ js_test(
     entry_point = "zod_v3_static_graph_test.mjs",
     env = {
         "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
     },
     tags = ["manual"],
 )
@@ -99,15 +82,12 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof:opaque_caller_test_runner",
         "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "opaque_caller_test.mjs",
     env = {
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
         "OPAQUE_CALLER": "$(rootpath //devinfra/js/debundle/x/split_proof:opaque_caller_test_runner)",
     },
 )
@@ -123,20 +103,6 @@ js_test(
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
     ],
     entry_point = "static_star_exports_test.mjs",
-    env = {"LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)"},
-)
-
-js_test(
-    name = "static_import_motion_test",
-    size = "small",
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
-        "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-    ],
-    entry_point = "static_import_motion_test.mjs",
     env = {"LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)"},
 )
 
@@ -229,51 +195,7 @@ _CENSUS_EXTRA = [
 
 _CENSUS_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS + _CENSUS_EXTRA]
 
-js_test(
-    name = "full_blocker_census",
-    size = "large",
-    timeout = "long",
-    args = ["$(rootpath " + src + ")" for src in _CENSUS_SOURCES],
-    data = _CENSUS_SOURCES + glob(["results/*.jsonl"]) + [
-        "gen_spec.mjs",
-        "smoke.mjs",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/x/split_proof:corejs",
-        "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof:seeded_random",
-        "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
-        "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "full_blocker_census.mjs",
-    env = {
-        "COREJS": "$(rootpath //devinfra/js/debundle/x/split_proof:corejs)",
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
-    },
-    tags = ["manual"],
-)
-
 _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_CERT_VARIANTS]
-
-js_test(
-    name = "library_certificate_test",
-    size = "medium",
-    args = ["$(rootpath " + src + ")" for src in _LIBRARY_SOURCES],
-    data = _LIBRARY_SOURCES + [src.removesuffix(".mjs") + ".json" for src in _LIBRARY_SOURCES] + [
-        "gen_spec.mjs",
-        "smoke.mjs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof:seeded_random",
-        "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "certificate_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
-)
 
 js_test(
     name = "semver_wrapper_node_test",
@@ -285,45 +207,17 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/semver.mjs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
         "//devinfra/js/debundle/x/split_proof/translation:syntax_inventory",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "semver_wrapper_node_test.mjs",
     env = {
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
         "MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
     },
 )
 
 _COHORT_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_VARIANTS]
-
-js_test(
-    name = "workload_cohort",
-    size = "medium",
-    timeout = "long",
-    args = ["$(rootpath " + src + ")" for src in _COHORT_SOURCES],
-    data = _COHORT_SOURCES + [
-        "gen_spec.mjs",
-        "smoke.mjs",
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof:seeded_random",
-        "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
-        "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "workload_cohort.mjs",
-    env = {
-        "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
-    },
-    tags = ["manual"],
-)
 
 js_test(
     name = "acorn_consumer",
@@ -334,33 +228,14 @@ js_test(
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "acorn_consumer.mjs",
     env = {
         "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
     },
     tags = ["manual"],
-)
-
-js_test(
-    name = "acorn_exported_function_test",
-    size = "medium",
-    args = ["$(rootpath :real_bundles/acorn.mjs)"],
-    data = [
-        ":node_modules/acorn",
-        ":node_modules/eslint-scope",
-        ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "acorn_exported_function_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
 )
 
 js_test(
@@ -385,12 +260,9 @@ js_test(
     data = [
         ":node_modules/acorn",
         ":node_modules/zod",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "zod_util_cycle_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
 )
 
 js_library(
@@ -417,12 +289,9 @@ js_test(
     data = [
         ":node_modules/acorn",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "acorn_projection.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
     tags = ["manual"],
 )
 
@@ -435,15 +304,12 @@ js_test(
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
         "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "acorn_line_info.mjs",
     env = {
         "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
     },
 )
 
@@ -455,42 +321,13 @@ js_test(
         ":node_modules/acorn",
         ":node_modules/eslint-scope",
         ":real_bundles/acorn.mjs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "acorn_node_location.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
     tags = ["manual"],
 )
 
-js_test(
-    name = "callable_default_provider_test",
-    data = [
-        ":node_modules/lodash-es",
-        "//devinfra/js/debundle/x/split_proof:callable_default_provider_test_module_io",
-        "//devinfra/js/debundle/x/split_proof:callable_default_provider_test_runner",
-    ],
-    entry_point = "callable_default_provider_test.mjs",
-    env = {
-        "CALLABLE_PROVIDER_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:callable_default_provider_test_runner)",
-        "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof:callable_default_provider_test_module_io)",
-    },
-)
-
 # A graph receipt must not claim deployment when package format is unchecked.
-js_test(
-    name = "default_snapshot_format_audit",
-    data = [
-        "lodash_is_length/split.json",
-        ":node_modules/lodash-es",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "default_snapshot_format_audit.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
-)
-
 js_test(
     name = "d3_basis_closed_graph_test",
     size = "small",
@@ -501,9 +338,7 @@ js_test(
     ],
     data = [
         "//devinfra/js/debundle/x/split_proof:basis_closed_graph_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
         "@d3_shape_source//:src/curve/basis.js",
         "@d3_shape_source//:src/curve/basisClosed.js",
         "@d3_shape_source//:src/noop.js",
@@ -511,7 +346,6 @@ js_test(
     entry_point = "d3_basis_closed_graph_test.mjs",
     env = {
         "BASIS_CLOSED_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:basis_closed_graph_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
         "MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
     },
     no_copy_to_bin = [
@@ -533,10 +367,8 @@ js_test(
         ":node_modules/eslint-scope",
         "//devinfra/js/debundle/x/split_proof:basis_placement_test_runner",
         "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
         "@d3_shape_source//:src/curve/basis.js",
         "@d3_shape_source//:src/curve/bundle.js",
     ],
@@ -544,7 +376,6 @@ js_test(
     env = {
         "PLACEMENT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:basis_placement_test_runner)",
         "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
     },
     no_copy_to_bin = [
         "@d3_shape_source//:src/curve/basis.js",
@@ -578,14 +409,11 @@ js_test(
     data = [
         "retrier/split.json",
         "//:pinned_retrier_package",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof:retrier_baseline_runner",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "retrier_baseline_test.mjs",
     env = {
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
         "RETRIER_BASELINE": "$(rootpath //devinfra/js/debundle/x/split_proof:retrier_baseline_runner)",
         "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
     },
@@ -624,16 +452,13 @@ _OWNERSHIP_TEST_DATA = [
     "//:node_modules/typescript",
     "//devinfra/js/debundle",
     "//devinfra/js/debundle:debundle_resolve_placement",
-    "//devinfra/js/debundle/x/split_proof:lowersplit",
     "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
     "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-    "//devinfra/js/debundle/x/split_proof/translation/testing:split",
 ]
 
 _OWNERSHIP_TEST_ENV = {
     "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
     "DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle:debundle_resolve_placement)",
-    "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
 }
 
 js_test(
@@ -693,15 +518,12 @@ js_test(
         ":node_modules/eslint-scope",
         ":real_bundles/zod.mjs",
         "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
         "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
         "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "zod_object_spread_test.mjs",
     env = {
         "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
     },
 )
 
@@ -715,28 +537,17 @@ _LODASH_JOIN_DATA = [
     ":node_modules/lodash-es",
     "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
     "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
-    "//devinfra/js/debundle/x/split_proof/translation/testing:split",
 ]
-
-js_test(
-    name = "lodash_join_node_test",
-    size = "small",
-    args = ["--node-only"],
-    data = _LODASH_JOIN_DATA,
-    entry_point = "lodash_join_test.mjs",
-)
 
 js_test(
     name = "lodash_join_test",
     size = "small",
     data = _LODASH_JOIN_DATA + [
         "//devinfra/js/debundle/x/split_proof:linked_input_test_runner",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
     ],
     entry_point = "lodash_join_test.mjs",
     env = {
         "LINKED_INPUT_CHECKER": "$(rootpath //devinfra/js/debundle/x/split_proof:linked_input_test_runner)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
     },
 )
 

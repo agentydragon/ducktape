@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { lower, prepare, root } from "./harness.mjs";
+import { split } from "../testing/split.mjs";
+import { prepare, root } from "./harness.mjs";
 
 const entry = "entry.mjs";
 const worker = "renderer.mjs";
@@ -21,8 +22,16 @@ const files = prepare(dir, {
   spec: placement("#0", ["#1", "#2"]),
 });
 const out = path.join(dir, "out");
-const { verdict, log } = lower(files.sourceFile, files.specFile, out);
-assert.equal(verdict.reason_code, "no_constructed_rule", log);
+
+const plan = {
+  entry,
+  modules: [
+    { name: entry, stmts: [1, 2], imports: [[worker, ["read"]]], exports: [] },
+    { name: worker, stmts: [0], imports: [], exports: [["read", "read"]] },
+  ],
+};
+const { verdict, log } = split({ source: files.sourceFile, spec: files.specFile, out, plan });
+assert.equal(verdict.reason_code, "certificate_rejected", log);
 assert(!existsSync(out));
 
 function instrument(api) {

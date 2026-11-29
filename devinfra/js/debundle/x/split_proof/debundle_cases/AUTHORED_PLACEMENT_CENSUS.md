@@ -1,6 +1,10 @@
-# Blockers in the 122 saved authored placements
+# Historical census of 122 authored placements
 
-[Dataset](results/authored-placement-census.jsonl): one record per saved `agree-accept` request, keyed by the existing case ID. Remove `evidence` to recover the ordinary receipt from [#20665's six shard logs](https://app.buildbuddy.io/invocation/5a974538-7cb8-4250-a975-f7a12f98ca78), unchanged after sorting by ID. The saved receipts were also independently reproduced on devel ([fresh replay](https://app.buildbuddy.io/invocation/7ddea425-5c46-46c9-bbfe-876597820f8b)). The independent evidence comes from [a second six-shard replay](https://app.buildbuddy.io/invocation/6bb5c91a-f8d3-4cf3-ac25-561f96d83765). The Rust [authored assertion suite](https://app.buildbuddy.io/invocation/273ec5b0-5e56-4b0d-9d29-d3f77c92d388) passed.
+The census below predates required authored plan certificates. Its certification
+receipts describe the checker at the linked revisions. The current runner
+reports missing certificates separately.
+
+[Dataset](results/authored-placement-census.jsonl): one record per saved `agree-accept` request, keyed by the existing case ID. Remove `evidence` to recover the original receipt from [#20665's six shard logs](https://app.buildbuddy.io/invocation/5a974538-7cb8-4250-a975-f7a12f98ca78), unchanged after sorting by ID. The saved receipts were also independently reproduced on devel ([fresh replay](https://app.buildbuddy.io/invocation/7ddea425-5c46-46c9-bbfe-876597820f8b)). The independent evidence comes from [a second six-shard replay](https://app.buildbuddy.io/invocation/6bb5c91a-f8d3-4cf3-ac25-561f96d83765). The Rust [authored assertion suite](https://app.buildbuddy.io/invocation/273ec5b0-5e56-4b0d-9d29-d3f77c92d388) passed.
 
 ```sh
 bbr test //devinfra/js/debundle/x/split_proof/debundle_cases:authored_placement_census_test
@@ -24,7 +28,7 @@ Collect the lines beginning with `{"id":` from the six test logs and sort by ID.
 | At least one observed same-function alias pair in Rust entry                       |      32 |                        32 |                 0 |
 | Additional entry glue cell in the diagnostic plan                                  |       1 |                         0 |                 1 |
 
-The ordinary result is **1 certified and complete, 121 refused**. Its assertions were 4 passed, 501 refused, and 613 inapplicable. The 501 include 242 stdout checks, 87 named entry routes, 79 source checks, 50 namespace checks, 36 full-tree syntax checks, 4 runtime-file routes, 2 saved probes and 1 emitted-only probe. Rust observations do not turn any of those refused ordinary rows into passes.
+That run recorded **1 certified and complete, 121 refused**. Its assertions were 4 passed, 501 refused, and 613 inapplicable. The 501 include 242 stdout checks, 87 named entry routes, 79 source checks, 50 namespace checks, 36 full-tree syntax checks, 4 runtime-file routes, 2 saved probes and 1 emitted-only probe. Rust observations do not turn any of those refused ordinary rows into passes.
 
 The **44 observed disagreements** prevent certifying strict preservation of the observed entry namespace or function descriptors for the **actual Rust output**. All 31 descriptor changes are within the 44. The other 78 show neither measured disagreement; that is not proof of equivalence. This is a lower bound on incompatibility under observables that include namespace membership and function own descriptors. It does not quantify what would be compatible under a different API contract. Under the authored expectations, Rust passes its different, explicit expectations. Case `residual_export_alias_collision` adds `av$1` while preserving the public alias `av`: a source-oriented implementation could hide the additional glue, but it would then emit a different public namespace than that Rust artifact.
 

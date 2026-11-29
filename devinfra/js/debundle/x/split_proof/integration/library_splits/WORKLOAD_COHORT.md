@@ -1,5 +1,7 @@
 # Ordinary CLI workload checkpoints
 
+These measurements record historical checker revisions. The [current CLI](../../README.md) checks supplied plans for one inline-declaration source. The current Acorn consumer test exercises Node and the source decoder.
+
 For the versioned cross-ladder ledger, including current ordinary requests,
 original ownership status, emissions, disk checks and consumers, see the
 [public scoreboard](../PUBLIC_SCOREBOARD.md).
@@ -188,12 +190,6 @@ pair has the different eager `Uint8Array` boundary. Keep host and loader
 behavior out of this round. Smaller public source projections can test ordinary
 allocation, capture or constructor prerequisites without changing these
 baseline requests.
-
-```sh
-p=//devinfra/js/debundle/x/split_proof
-bbr test "$p/integration/library_splits:workload_cohort" \
-  "$p/debundle_cases:ordinary_certification_test" --test_output=all
-```
 
 ## Replay on devel after the Acorn and lodash constructor changes
 

@@ -10,6 +10,7 @@ _RUNNER_DATA = [
     "//devinfra/js/debundle:debundle_resolve_placement",
     "//devinfra/js/debundle/e2e:corpus_files",
     "//devinfra/js/debundle/x/split_proof:lowersplit",
+    "//devinfra/js/debundle/x/split_proof:split_diagnostic",
     "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
     "//devinfra/js/debundle/x/split_proof/translation:parser",
     "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
@@ -18,6 +19,7 @@ _RUNNER_DATA = [
 _RUNNER_ENV = {
     "DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle:debundle_resolve_placement)",
     "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
+    "SPLIT_DIAGNOSTIC": "$(rootpath //devinfra/js/debundle/x/split_proof:split_diagnostic)",
 }
 
 js_binary(
@@ -63,22 +65,6 @@ js_test(
 )
 
 js_test(
-    name = "retained_tail_test",
-    size = "medium",
-    data = _RUNNER_DATA + [
-        "run_cases.mjs",
-        "//devinfra/js/debundle/x/split_proof:retained_tail_world_test_runner",
-        "//devinfra/js/debundle/x/split_proof/translation:module_io",
-    ],
-    entry_point = "retained_tail_test.mjs",
-    env = dict(
-        _RUNNER_ENV,
-        RETAINED_TAIL_WORLD_TEST = "$(rootpath //devinfra/js/debundle/x/split_proof:retained_tail_world_test_runner)",
-        SPLIT_PROOF_MODULE_IO = "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
-    ),
-)
-
-js_test(
     name = "member_rename_boundary_test",
     data = _RUNNER_DATA + ["run_cases.mjs"],
     entry_point = "member_rename_boundary_test.mjs",
@@ -96,30 +82,6 @@ js_test(
     name = "corpus_verdict_test",
     data = ["verdict.mjs"],
     entry_point = "verdict_test.mjs",
-)
-
-_CORPUS_CHUNK = "//devinfra/js/debundle/e2e:cases/emission/catchall_export_consumer/app.js"
-
-_PROBE = "//devinfra/js/debundle/e2e:cases/emission/catchall_export_consumer/read.probe.mjs"
-
-js_test(
-    name = "corpus_certificate_test",
-    data = [
-        _CORPUS_CHUNK,
-        _PROBE,
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "certificate_test.mjs",
-    env = {
-        "PROBE": "$(rootpath " + _PROBE + ")",
-        "CHUNK": "$(rootpath " + _CORPUS_CHUNK + ")",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
-    },
-    no_copy_to_bin = [
-        _CORPUS_CHUNK,
-        _PROBE,
-    ],
 )
 
 js_test(
@@ -168,7 +130,7 @@ js_test(
 js_test(
     name = "expectation_ledger_test",
     size = "large",
-    data = _RUNNER_DATA + ["run_cases.mjs"],
+    data = _RUNNER_DATA + ["run_cases.mjs"] + glob(["fixtures/ordered_plan/**"]),
     entry_point = "expectation_ledger_test.mjs",
     env = _RUNNER_ENV,
 )

@@ -1,5 +1,7 @@
 """Build a launcher with fixed runfile keys for the Lean and Node executables."""
 
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+
 def _splitter_launcher_impl(ctx):
     def runfile(executable):
         path = executable.short_path
@@ -11,20 +13,36 @@ def _splitter_launcher_impl(ctx):
         template = ctx.file.template,
         output = ctx.outputs.out,
         substitutions = {
-            "{DIAGNOSTIC}": runfile(ctx.executable.diagnostic),
             "{CORE}": runfile(ctx.executable.core),
             "{MODULE_IO}": runfile(ctx.executable.module_io),
         },
         is_executable = True,
     )
 
-splitter_launcher = rule(
+_splitter_launcher = rule(
     implementation = _splitter_launcher_impl,
     attrs = {
-        "diagnostic": attr.label(cfg = "target", executable = True, mandatory = True),
         "core": attr.label(cfg = "target", executable = True, mandatory = True),
         "module_io": attr.label(cfg = "target", executable = True, mandatory = True),
         "out": attr.output(mandatory = True),
         "template": attr.label(allow_single_file = [".sh"], mandatory = True),
     },
 )
+
+def splitter_binary(name, core):
+    """Run a Lean entry point with module_io from the tool's runfiles."""
+    module_io = "//devinfra/js/debundle/x/split_proof/translation:module_io"
+    _splitter_launcher(
+        name = name + "_launcher",
+        out = name + "_launcher.sh",
+        core = core,
+        module_io = module_io,
+        template = "lowersplit.sh",
+    )
+    sh_binary(
+        name = name,
+        srcs = [":" + name + "_launcher"],
+        data = [core, module_io],
+        use_bash_launcher = True,
+        visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
+    )

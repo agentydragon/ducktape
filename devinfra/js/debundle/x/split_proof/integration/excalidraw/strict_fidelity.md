@@ -3,9 +3,8 @@
 Run `excalidraw_authored_placements` and `visible_elements_region` in this
 package. The replay uses the pinned editor and main bytes from `excalidraw:bundle`
 and the full Rust-authored schedules and selected ownership export. It validates
-the original ordinals, resolved member names and actual evaluation order. The
-diagnostic plan is a sidecar; it never writes JavaScript. The ordinary
-`lowersplit --require all-outcomes` checks are separate.
+the original ordinals, resolved member names and actual evaluation order. The diagnostic plan is a sidecar. The separate ordinary certificate check
+refuses the combined deployment manifest.
 [Measured replay and owner artifacts](https://app.buildbuddy.io/invocation/cad2e2ff-0988-42c9-b087-e2d2cf436852).
 
 | Request                            | Original executable rows | Concrete / opaque fallback / refused | Lean structural conflicts |
@@ -45,8 +44,7 @@ The strict checks expose independent limitations:
   `unsupported linked expression MetaProperty`. The separate diagnostic
   move report uses a different input path and first stops at the eager calls
   at editor #5 and main #8; it does not enumerate failed semantic proof pairs
-  on either full input. The ordinary CLI refuses both full requests without
-  writing files.
+  on either full input.
 - **Private cells and public exports.** On the intact sources, the full
   editor and main plans have 208 and 968 lexical cross-owner uses of original
   nonpublic bindings respectively; the selected plans have 138 and 1.
@@ -70,7 +68,7 @@ The strict checks expose independent limitations:
   sites). The selected plans retain those sites in the original entries.
   Retention still leaves the static provider graph and lazy re-entry through
   the original module records. The normal CLI refuses the exact two-chunk
-  manifest before selecting a constructor. The seven fixed static providers
+  manifest at the one-chunk certificate boundary. The seven fixed static providers
   and the historical Chromium observation belong to the
   [retired replay](joint.md); they do not give a current production or browser
   certificate.
@@ -87,5 +85,4 @@ sentinel while the first callback is running; the receiver's preceding
 write survives and the second callback does not run. Rewiring the private
 predicate admits the short free-draw element in Node and fails staged
 readback. The actual native-array call still stops at
-`Array.prototype.filter` in CoreJS. Ordinary publication still refuses
-the projection, and no certified browser gate was enabled.
+`Array.prototype.filter` in CoreJS.

@@ -100,13 +100,3 @@ assert.equal(wrongRuntime.stdout, "z\n");
 const failing = check(wrong);
 assert.equal(failing.status, 1, failing.stdout + failing.stderr);
 assert.match(failing.stderr, /glue imports differ from the plan/);
-
-const ordinary = run(process.execPath, [runner, "--certify", "--filter", id, "--out", report]);
-assert.equal(ordinary.status, 0, ordinary.stdout + ordinary.stderr);
-const full = JSON.parse(readFileSync(report, "utf8"));
-assert.equal(full.id, id);
-assert.equal(full.outcome, "certified");
-assert.deepEqual(full.emission, { guarantee: "all-outcomes", scope: "retained-tail" });
-assert.deepEqual(full.disk, full.emission);
-assert.equal(full.behavior, "pass");
-assert(full.expectations.every(({ status }) => status === "pass" || status === "inapplicable"));

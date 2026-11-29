@@ -7,7 +7,6 @@ import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
 import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
-import { split } from "../../translation/testing/split.mjs";
 
 const chunk = "chunk-PN7KOLDJ.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
@@ -82,15 +81,6 @@ const fullSpec = {
     [chunk]: units.flatMap((_, i) => (pair.includes(i) ? [] : ["#" + i])),
   },
 };
-const full = split({
-  source: original,
-  spec: specFile("full-pair", fullSpec),
-  out: path.join(tmp, "full-pair"),
-  require: "all-outcomes",
-  timeoutMs: 90_000,
-});
-assert.equal(full.reasonCode, "no_constructed_rule", full.log);
-assert.deepEqual(full.files, []);
 const [fullSource] = probe(original, fullSpec, ["indexedInlinePlan"]);
 assert.equal(fullSource.error, "statement 41: unsupported global Uint8Array");
 assert(deps[1338].has(1337));
@@ -256,21 +246,13 @@ assert.deepEqual(wrong, {
   suppliedFilter: [{ ...expected.suppliedFilter[0], selected: 2 }, expected.suppliedFilter[1]],
 });
 
-const request = {
-  source: flat,
-  spec: specFile("visible-elements", spec),
-  out: path.join(tmp, "region-out"),
-  require: "all-outcomes",
-};
-const region = split(request);
-// The plain plan checks placement and ordering before any proof route.
+// Compare the diagnostic plan with the inspected placement.
 const diagnosticOut = path.join(tmp, "diagnostic-out");
 const planPath = path.join(artifacts, "visible-elements-plan.json");
 const diagnostic = execFileSync(
-  process.env.LOWERSPLIT,
+  process.env.SPLIT_DIAGNOSTIC,
   [
-    "--diagnostic",
-    writeDeployment(flat, request.spec, diagnosticOut),
+    writeDeployment(flat, specFile("visible-elements", spec), diagnosticOut),
     diagnosticOut,
     "--plan",
     planPath,
@@ -295,17 +277,6 @@ assert.deepEqual(decoded.output.modules[0].exports, [
   ["kc", "gs"],
   ["zj", "Vc"],
 ]);
-if (region.status === "certified") {
-  assert.equal(region.guarantee, "all-outcomes", region.log);
-  assert.equal(region.verdict.strategy, "compiled-constructor", region.log);
-  assert.deepEqual(split({ ...request, checkOutput: true }).verdict, region.verdict);
-  const copied = path.join(artifacts, "emitted");
-  cpSync(request.out, copied, { recursive: true });
-  assert.deepEqual(observe(path.join(copied, entry)), expected);
-} else {
-  assert.equal(region.reasonCode, "no_constructed_rule", region.log);
-  assert.deepEqual(region.files, []);
-}
 // The test-only staging runner uses the real printer, ESTree reread, and
 // CoreJS equality gate. Its output is an artifact, not a CLI publication.
 function model(source, authoredSpec, out, checkOnly = false) {
@@ -375,27 +346,17 @@ assert.match(
   earlyGate.refusal,
   /authored (source-unit plan is invalid|plan does not enumerate every original source ordinal in order)/
 );
-const earlyCli = split({
-  ...request,
-  source: earlySource,
-  spec: specFile("early-read", earlySpec),
-  out: staged,
-  allowExistingOut: true,
-});
-assert.equal(earlyCli.reasonCode, "no_constructed_rule", earlyCli.log);
 assert.deepEqual(model(flat, spec, staged, true).report, initialized.report);
 
 const report = {
   originalHash,
-  full: { pair, verdict: full.verdict, first: fullSource.error, scrollClosureCount: wholeScroll.length },
+  full: { pair, first: fullSource.error, scrollClosureCount: wholeScroll.length },
   region: {
     ids,
     projectionHash: sha256(flatCode),
     projectionBytes: Buffer.byteLength(flatCode),
     originalBytes: Buffer.byteLength(code),
     spec,
-    verdict: region.verdict,
-    files: region.files,
     plan,
     decoded: decoded.output,
     indexed: indexed.error ?? indexed.output,
@@ -403,7 +364,7 @@ const report = {
     initializationOnly: initialized.report,
     stagedPublic,
     stagedGlue,
-    negative: { wrongReread, earlyGate, earlyCli: earlyCli.verdict },
+    negative: { wrongReread, earlyGate },
   },
 };
 console.log(JSON.stringify(report));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { split } from "../testing/split.mjs";
+import { checkedArtifact } from "../testing/split.mjs";
 import { observe, prepare, root } from "./harness.mjs";
 
 if (process.env.SPLIT_PROOF_ASSERT_NO_LEAN === "1") {
@@ -24,7 +24,13 @@ const out = path.join(root, "out");
 const requested = "all-outcomes";
 const traces = [];
 function check(name, status, options = {}) {
-  const run = split({ source: files.sourceFile, spec: files.specFile, out, require: requested, ...options });
+  const run = checkedArtifact({
+    source: files.sourceFile,
+    spec: files.specFile,
+    out,
+    require: requested,
+    ...options,
+  });
   assert.equal(run.verdict.status, status, run.log);
   const phases = run.stderr
     .trim()

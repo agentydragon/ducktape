@@ -5,7 +5,6 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "acorn";
-import { split } from "../../translation/testing/split.mjs";
 
 const entry = "v3/index.js";
 const locale = "v3/locales/en.js";
@@ -122,18 +121,7 @@ write(
     })),
   })
 );
-const out = path.join(tmp, "cli-output");
-function assertRefusal(result) {
-  assert.equal(result.status, "refused", result.log);
-  assert.equal(result.reasonCode, "no_constructed_rule", result.log);
-  assert.equal(result.reason, "no constructor supports multi-chunk deployments", result.log);
-}
-
-const verdict = split({ manifest, out });
-assertRefusal(verdict);
 const staged = stage("reference", reference);
-const reread = split({ manifest, out: staged.root, checkOutput: true });
-assertRefusal(reread);
 const splitGraph = { ...graph, [locale]: ["./en-error-map.mjs"], [worker]: graph[locale] };
 assertGraph(staged.root, splitGraph);
 for (const file of files.filter((file) => file !== locale)) {
@@ -192,8 +180,6 @@ console.log(
     behavior: candidate.behavior,
     wrongCell: wrong.behavior.missing,
     wrongOrder: "ReferenceError",
-    ordinary: verdict.verdict,
-    checkOutput: reread.verdict,
   })
 );
 
@@ -202,7 +188,6 @@ if (process.argv.includes("--linked-diagnostic")) {
   inspect({
     original: original.root,
     candidate: staged.root,
-    wrongDependency: wrongCell.root,
     manifest,
     worker,
     observedNamespaceKeys: candidate.namespace.forwardedKeys,

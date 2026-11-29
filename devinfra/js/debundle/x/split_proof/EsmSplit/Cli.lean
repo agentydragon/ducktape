@@ -100,66 +100,66 @@ def parseSpec (j : Json) : Except String Spec := do
       pure false
   pure { entry, modules, order, sequential, privateEntryBody }
 
-/- The certification entry point accepts an authored spec, not the richer
-instance-generator control format. Check duplicates while parsing: `Json.parse`
-otherwise overwrites earlier object members, including escaped-equivalent keys. -/
-namespace AuthoredSpecJson
+namespace StrictJson
 
 open Std.Internal.Parsec Std.Internal.Parsec.String
 
-private partial def fields (value : String → Parser Json) (seen : Std.HashSet String)
-    (acc : List (String × Json)) : Parser Json := do
-  Lean.Json.Parser.lookahead (· == '"') "object key"
-  skip
-  let key ← Lean.Json.Parser.str
-  if seen.contains key then
-    fail s!"duplicate authored spec key: {key}"
-  ws
-  Lean.Json.Parser.lookahead (· == ':') ":"
-  skip
-  ws
-  let item ← value key
-  let acc := (key, item) :: acc
-  let c ← any
-  if c == '}' then
-    ws
-    return Json.mkObj acc.reverse
-  else if c == ',' then
-    ws
-    fields value (seen.insert key) acc
-  else
-    fail "unexpected character in authored spec object"
-
-private def object (value : String → Parser Json) : Parser Json := do
-  skipString "{"
-  ws
-  if (← peek!) == '}' then
-    skip
-    ws
-    return Json.mkObj []
-  fields value {} []
-
-private def rootValue (key : String) : Parser Json := do
-  if key == "modules" && (← peek!) == '{' then
-    object fun _ => Lean.Json.Parser.anyCore
-  else
-    Lean.Json.Parser.anyCore
-
-def parse (text : String) : Except String Json :=
-  Parser.run
-    (do
+-- The ordinary Json parser overwrites object keys. Detect duplicate decoded
+-- keys before checking the schema.
+mutual
+  private partial def value (context : String) : Parser Json := do
+    match ← peek! with
+    | '{' =>
+      skip
       ws
-      let result ← object rootValue
-      eof
-      pure result)
-    text
+      if (← peek!) == '}' then
+        skip
+        ws
+        return .obj ∅
+      return .obj (← objectFields context ∅)
+    | '[' =>
+      skip
+      ws
+      if (← peek!) == ']' then
+        skip
+        ws
+        return .arr #[]
+      return .arr (← arrayItems context #[])
+    | _ => Lean.Json.Parser.anyCore
 
-end AuthoredSpecJson
+  private partial def objectFields (context : String) (fields : Std.TreeMap.Raw String Json) :
+      Parser (Std.TreeMap.Raw String Json) := do
+    discard (pchar '"')
+    let key ← Lean.Json.Parser.str
+    if fields.contains key then fail s!"duplicate {context} key: {key}"
+    ws
+    discard (pchar ':')
+    ws
+    let fields := fields.insert key (← value context)
+    match ← any with
+    | '}' => ws *> pure fields
+    | ',' => ws *> objectFields context fields
+    | _ => fail s!"unexpected character in {context} object"
+
+  private partial def arrayItems (context : String) (items : Array Json) : Parser (Array Json) := do
+    let items := items.push (← value context)
+    match ← any with
+    | ']' => ws *> pure items
+    | ',' => ws *> arrayItems context items
+    | _ => fail s!"unexpected character in {context} array"
+end
+
+/-- Parse JSON without discarding duplicate object keys. The context names the
+input format in parser errors. -/
+def parse (context text : String) : Except String Json :=
+  Parser.run (ws *> value context <* eof) text
+
+end StrictJson
 
 /-- Decode exactly the externally authored certification format. Internal
 instance-control JSON has additional metadata and continues to use `parseSpec`. -/
 def parseAuthoredSpec (text : String) : Except String Spec := do
-  let j ← AuthoredSpecJson.parse text
+  let j ← StrictJson.parse "authored spec" text
   let fields ← j.getObj?
   for (key, _) in fields.toList do
     unless ["entry", "modules", "order", "sequential", "privateEntryBody"].contains key do

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { split } from "../testing/split.mjs";
+import { checkedArtifact } from "../testing/split.mjs";
 import { observe, prepare, root } from "./harness.mjs";
 
 const entry = "entry.mjs";
@@ -14,7 +14,13 @@ function fixture(name, source) {
 }
 
 function run(files, options = {}) {
-  return split({ source: files.sourceFile, spec: files.specFile, out: files.out, require: "all-outcomes", ...options });
+  return checkedArtifact({
+    source: files.sourceFile,
+    spec: files.specFile,
+    out: files.out,
+    require: "all-outcomes",
+    ...options,
+  });
 }
 
 const sample = fixture("sparse", "const seed = 42;\nexport { seed as exposed };\nconst result = seed;\n");

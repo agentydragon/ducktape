@@ -82,12 +82,19 @@ assert.deepEqual([modeled.end, modeled.out], ["normal", Object.values(expected)]
 
 // Agreement on these executions does not prove that this split preserves the
 // behavior. The ordinary CLI needs a constructor before emitting or reading it.
-const request = { source: sourceFile, spec: specFile };
+const plan = {
+  entry: "entry.mjs",
+  modules: [
+    { name: "entry.mjs", stmts: [1, 2, 3, 4], imports: [["iterator.mjs", ["collect"]]], exports: [] },
+    { name: "iterator.mjs", stmts: [0], imports: [], exports: [["collect", "collect"]] },
+  ],
+};
+const request = { source: sourceFile, spec: specFile, plan };
 for (const require of ["all-outcomes", "normal-completion"]) {
   const emitted = split({ ...request, require, out: path.join(root, "output") });
-  assert.equal(emitted.reasonCode, "no_constructed_rule", emitted.log);
+  assert.equal(emitted.reasonCode, "certificate_rejected", emitted.log);
   const checked = split({ ...request, require, out: candidate, checkOutput: true });
-  assert.equal(checked.reasonCode, "no_constructed_rule", checked.log);
+  assert.equal(checked.reasonCode, "certificate_rejected", checked.log);
 }
 
 // A fixed array parameter runs before the body. It reads the selected
@@ -193,11 +200,22 @@ writeFileSync(
     modules: { "iterator.mjs": ["#0"], "entry.mjs": ["#1", "#2", "#3", "#4", "#5", "#6"] },
   })
 );
-const parameterRequest = { source: parameterFile, spec: parameterSpec, require: "all-outcomes" };
+const parameterPlan = {
+  entry: "entry.mjs",
+  modules: [
+    { name: "entry.mjs", stmts: [1, 2, 3, 4, 5, 6], imports: [["iterator.mjs", ["pick"]]], exports: [] },
+    { name: "iterator.mjs", stmts: [0], imports: [], exports: [["pick", "pick"]] },
+  ],
+};
+const parameterRequest = { source: parameterFile, spec: parameterSpec, plan: parameterPlan, require: "all-outcomes" };
 const parameterEmission = split({ ...parameterRequest, out: path.join(root, "parameter-certified") });
-assert.equal(parameterEmission.reasonCode, "no_constructed_rule", parameterEmission.log);
-const parameterReadback = split({ ...parameterRequest, out: parameterOutput, checkOutput: true });
-assert.equal(parameterReadback.reasonCode, "no_constructed_rule", parameterReadback.log);
+assert.equal(parameterEmission.reasonCode, "certificate_rejected", parameterEmission.log);
+const parameterReadback = split({
+  ...parameterRequest,
+  out: parameterOutput,
+  checkOutput: true,
+});
+assert.equal(parameterReadback.reasonCode, "certificate_rejected", parameterReadback.log);
 
 // Ordinary lookup of the computed iterator key can throw before pick starts.
 // Compare both actual module layouts without using the recorded host model.
