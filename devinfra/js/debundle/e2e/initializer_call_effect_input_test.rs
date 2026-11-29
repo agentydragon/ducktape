@@ -3,6 +3,7 @@
 
 use analysis_vocabulary::provenance::InferenceRule;
 use debundle_e2e_graph_support::{FixtureGraphExt, source_unit_for_binding};
+use debundle_e2e_support::saved_analysis::staged;
 use debundle_e2e_support::*;
 use spec::input_contracts::InitializerCallEffectiveReplacement;
 use spec::vendor_marks::{
@@ -153,7 +154,7 @@ fn exact_string_factory_result_allows_separate_data_module() {
     receipt.resolved_member.module = "callbacks/slot".into();
     receipt.returns_opaque_function_from_const_primitive = true;
     let fixture = run_fixture_with_graphs(
-        opts().with_initializer_call_effect_inputs("static/app", vec![receipt]),
+        opts().with_initializer_call_effect_inputs("static/app", vec![receipt.clone()]),
     );
     assert_preserved_entry_output(&fixture, "3 2 4\n");
     assert!(
@@ -169,6 +170,9 @@ fn exact_string_factory_result_allows_separate_data_module() {
             .exists()
     );
     assert_eq!(fixture.translation_validation()["accepts"], true);
+    let (staged, _fixture) =
+        staged(opts().with_initializer_call_effect_inputs("static/app", vec![receipt]));
+    staged.assert_fresh_saved_parity(&[], 0, "3 2 4\n", "3 2 4\n");
 }
 
 #[test]

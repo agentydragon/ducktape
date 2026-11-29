@@ -275,6 +275,28 @@ mod tests {
         });
     }
 
+    #[test]
+    fn saved_statement_requires_explicit_synchronous_prefix_effects() {
+        GLOBALS.set(&Globals::new(), || {
+            let source = js_ast::parse_js_module("app.js", "export const value = 1;")
+                .expect("parse fixture");
+            let facts = analyze::analyze_chunk(&source.module, &AnalysisInputs::default(), None);
+            let ordinals = ContextOrdinals::new([&source.module]);
+            let mut purities = PuritySnapshot::default();
+            let saved = SavedChunkFactAnalysis::snapshot(&facts, &ordinals, &mut purities)
+                .expect("snapshot");
+            let mut encoded = serde_json::to_value(saved).expect("serialize saved chunk");
+            serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded.clone())
+                .expect("complete facts decode");
+            encoded["facts"][0]
+                .as_object_mut()
+                .expect("statement facts are a map")
+                .remove("synchronous_prefix_effects")
+                .expect("field is serialized");
+            assert!(serde_json::from_value::<SavedChunkFactAnalysis<'_>>(encoded).is_err());
+        });
+    }
+
     const CHILD_OUTPUT: &str = "ANALYSIS_ARTIFACT_TEST_OUTPUT";
     const CHILD_REVERSE: &str = "ANALYSIS_ARTIFACT_TEST_REVERSE";
 
