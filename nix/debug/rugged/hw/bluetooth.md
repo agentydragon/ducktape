@@ -4,6 +4,44 @@
 
 **Device**: Intel BE201 PCIe (`8086:a876`, subsystem `8086:000e`), driver `btintel_pcie`.
 
+## 2026-11-29: reboot baseline
+
+The running kernel is 7.2.9 (booted October 27); its probe failed with `-62`.
+The PCI function is visible without a bound driver, BlueZ is running, and
+`bluetoothctl show` reports no controller. The default boot entry is NixOS
+system generation 242 with kernel 7.3.4; a one-time EFI override was not
+observable from this environment.
+
+The retained journal contains 28 boots from June 4 through November 29 with a
+recognizable Bluetooth outcome: eight loaded firmware and 20 logged probe
+failure. Both outcomes occurred on 7.0.11, 7.1.13, and 7.2.9. Most recently,
+7.2.9 loaded firmware on October 20 but failed on October 21 and October 27.
+Firmware loading establishes initialization, not successful pairing or audio.
+The October 20 boot also recorded a reset and successful firmware reload on
+October 21; its trigger is unknown. These observations do not establish a
+single kernel regression or whether cold power-off changes the outcome.
+
+Linux 7.3.4 adds a [shared hardware reset during PCI probe][reset], before
+interrupt setup, to clear stale device state. This is relevant to the failure
+but has not been tested on this machine and does not establish its cause.
+A later [power-management fix series][pm] addresses suspend/resume; its
+presence in 7.3.4 has not been established.
+
+On the next boot, record whether it was a reboot or cold power-off, then run:
+
+```bash
+uname -r
+bluetoothctl list
+journalctl -k -b --no-pager --grep='btintel_pcie|Bluetooth: hci0|0000:00:14.7'
+```
+
+If the controller appears, test an actual device and suspend/resume. One
+successful boot is not proof of a fix given the intermittent history. Compare
+several subsequent boots and capture any probe or resume errors.
+
+[reset]: https://github.com/torvalds/linux/commit/1465494e8d07426fa41c0021530cccb2a1ac38fa
+[pm]: https://lists.openwall.net/linux-kernel/2026/09/29/2107
+
 ## 2026-06-11 follow-up note
 
 After several suspend/resume cycles, Bluetooth disappeared from userspace. This is
@@ -28,7 +66,7 @@ firmware: intel/ibt-0190-0291-iml.sfi`, then
   `crash` when the June 8 boot started), so a stuck device power state is still
   plausible.
 
-Next boot triage:
+Historical next-boot triage (superseded by the 2026-11-29 baseline above):
 
 1. First check whether a true cold power-off restored Bluetooth on kernel
    `7.0.11`:
