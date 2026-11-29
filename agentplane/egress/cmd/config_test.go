@@ -86,28 +86,19 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
-func TestProxyTimeoutSettingsDefaultToExistingValuesWhenAbsent(t *testing.T) {
-	contents := strings.Replace(validSettings, "idle_timeout_seconds: 173\n", "", 1)
-	contents = strings.Replace(contents, "read_header_timeout_seconds: 19\n", "", 1)
-	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.IdleTimeoutSeconds != 120 || c.ReadHeaderTimeoutSeconds != 30 {
-		t.Fatalf("default timeouts: idle %d, read header %d", c.IdleTimeoutSeconds, c.ReadHeaderTimeoutSeconds)
-	}
-}
-
 func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 	for field, valid := range map[string]string{
 		"idle_timeout_seconds":        "173",
 		"read_header_timeout_seconds": "19",
 	} {
 		for name, value := range map[string]string{
-			"null": "null", "zero": "0", "negative": "-1", "fractional": "1.5", "too large": "9223372037",
+			"missing": "", "zero": "0", "negative": "-1", "fractional": "1.5", "too large": "9223372037",
 		} {
 			t.Run(field+"/"+name, func(t *testing.T) {
-				replacement := field + ": " + value + "\n"
+				replacement := ""
+				if value != "" {
+					replacement = field + ": " + value + "\n"
+				}
 				contents := strings.Replace(validSettings, field+": "+valid+"\n", replacement, 1)
 				if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil || !strings.Contains(err.Error(), field) {
 					t.Fatalf("expected an error for %s, got %v", field, err)

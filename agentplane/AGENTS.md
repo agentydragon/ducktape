@@ -26,6 +26,10 @@ The integration app is a client of the backend services, never their dependency
 Service settings reject unknown keys, and the cdk8s manifests set them: add a setting in code before
 a manifest sets it; remove one from the manifests first and the field after rollout.
 
+Make operational limits such as timeouts, queue capacities and maximum buffer sizes required
+fields in service configuration. Set their values in the deployment and test fixtures, validate
+their ranges at startup, and pass them to the component that enforces them.
+
 New or migrated deployment settings use a typed `Settings` model; `yaml_config` and `SettingsFile`
 render static settings as a required, read-only YAML file. The config-file path is the only bootstrap
 environment variable, with no generic per-setting environment or CLI override layer. A service may

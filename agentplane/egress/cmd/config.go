@@ -70,7 +70,6 @@ func defaultConfig() config {
 	return config{
 		AdminListenAddress: "0.0.0.0:8081", DecisionHistorySize: 200,
 		DecisionRetentionDays: 7, DecisionQueueSize: 2000, DecisionBatchSize: 100,
-		IdleTimeoutSeconds: 120, ReadHeaderTimeoutSeconds: 30,
 	}
 }
 
@@ -94,15 +93,11 @@ func loadConfig() (config, error) {
 		{"idle_timeout_seconds", c.IdleTimeoutSeconds},
 		{"read_header_timeout_seconds", c.ReadHeaderTimeoutSeconds},
 	} {
-		value, present := settings[timeout.name]
-		if !present {
-			continue // Old manifests omit the setting and retain the existing timeout.
-		}
 		// Mapstructure accepts floats for integer fields by truncation.
-		switch value.(type) {
+		switch settings[timeout.name].(type) {
 		case int, int64:
 		default:
-			return config{}, fmt.Errorf("%s must be an integer", timeout.name)
+			return config{}, fmt.Errorf("%s is required and must be an integer", timeout.name)
 		}
 		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
 			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)

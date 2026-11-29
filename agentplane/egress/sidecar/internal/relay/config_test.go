@@ -222,7 +222,7 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 	}
 }
 
-func TestSidecarRefusesInvalidSuppliedProxyLimits(t *testing.T) {
+func TestSidecarRequiresValidProxyLimits(t *testing.T) {
 	for _, field := range []struct {
 		name    string
 		setting string
@@ -233,13 +233,16 @@ func TestSidecarRefusesInvalidSuppliedProxyLimits(t *testing.T) {
 		{"connect_handshake_timeout_seconds", "connect_handshake_timeout_seconds: 10, ", "9223372037"},
 		{"max_connect_refusal_body_bytes", "max_connect_refusal_body_bytes: 65536, ", "9223372036854775807"},
 	} {
-		for _, value := range []string{"null", "0", "-1", "1.5", "'2'", field.tooHigh} {
+		for _, value := range []string{"", "null", "0", "-1", "1.5", "'2'", field.tooHigh} {
 			t.Run(field.name+"/"+value, func(t *testing.T) {
-				suffix := "\n"
-				if strings.HasSuffix(field.setting, ", ") {
-					suffix = ", "
+				content := strings.Replace(requiredSidecarSettings, field.setting, "", 1)
+				if value != "" {
+					suffix := "\n"
+					if strings.HasSuffix(field.setting, ", ") {
+						suffix = ", "
+					}
+					content = strings.Replace(requiredSidecarSettings, field.setting, field.name+": "+value+suffix, 1)
 				}
-				content := strings.Replace(requiredSidecarSettings, field.setting, field.name+": "+value+suffix, 1)
 				c, err := loadConfig(configtest.WriteSettings(t, content))
 				if err == nil {
 					err = c.validate()
@@ -249,25 +252,6 @@ func TestSidecarRefusesInvalidSuppliedProxyLimits(t *testing.T) {
 				}
 			})
 		}
-	}
-}
-
-func TestLoadConfigPreservesFormerLimitsWhenSettingsAreOmitted(t *testing.T) {
-	content := `proxy: {address: p.example:8888, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}`
-	c, err := loadConfig(configtest.WriteSettings(t, content))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.validate(); err != nil {
-		t.Fatal(err)
-	}
-	limits := c.Proxy.connectLimits()
-	if limits.HandshakeTimeout != 10*time.Second || limits.MaxRefusalBodyBytes != 64*1024 {
-		t.Fatalf("legacy CONNECT limits = %+v", limits)
-	}
-	server := (&sidecar{config: c}).newProxyServer(nil)
-	if server.ReadHeaderTimeout != 30*time.Second || server.IdleTimeout != 2*time.Minute {
-		t.Fatalf("legacy workload proxy timeouts: header = %v, idle = %v", server.ReadHeaderTimeout, server.IdleTimeout)
 	}
 }
 
