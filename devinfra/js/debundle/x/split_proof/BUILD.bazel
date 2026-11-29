@@ -1085,7 +1085,6 @@ lean_library(
     name = "estree_emit",
     srcs = ["EsmSplit/ESTreeEmit.lean"],
     deps = [
-        ":corejs_number",
         ":corejs_syntax",
         ":lower_module",
         ":module_path",
@@ -1335,9 +1334,11 @@ lean_proof_test(
         "CoreJS.OrderedRegion.planned_scopes",
         "CoreJS.OrderedRegion.sameUnits_capture",
         "CoreJS.declareDeclTops_ok",
+        "CoreJS.declareTops_ok",
         "CoreJS.execute_lexical",
         "CoreJS.execute_lexical_initialized",
         "CoreJS.initFunctions_declarations",
+        "CoreJS.initFunctions_unhoisted",
         "CoreJS.link_singleModuleConst",
     ],
     deps = [
@@ -3647,6 +3648,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.IndexedEntryLink.source_const_init",
         "CoreJS.IndexedEntryLink.source_decl_init",
+        "CoreJS.IndexedEntryLink.source_unhoisted_init",
         "CoreJS.IndexedEntryLink.link_allocation_failure",
         "CoreJS.IndexedEntryLink.link_after_const_allocation",
         "CoreJS.IndexedEntryLink.import_free_source_tops",
@@ -3666,6 +3668,7 @@ lean_proof_test(
         "CoreJS.IndexedEntryLink.scopes_find",
         "CoreJS.IndexedEntryLink.indexed_initFunctions_consts",
         "CoreJS.IndexedEntryLink.indexed_initFunctions_declarations",
+        "CoreJS.IndexedEntryLink.indexed_initFunctions_unhoisted",
         "CoreJS.IndexedEntryLink.initFunctions_consts",
         "CoreJS.IndexedEntryLink.sorted_initFunctions_consts",
     ],
@@ -3760,6 +3763,7 @@ lean_proof_test(
         "CoreJS.IndexedConstLink.source_allocation",
         "CoreJS.IndexedConstLink.source_decl_allocation",
         "CoreJS.IndexedConstLink.source_decl_bindings",
+        "CoreJS.IndexedConstLink.source_tops_allocation",
     ],
     deps = [":corejs_indexed_const_link"],
 )
@@ -3784,8 +3788,7 @@ lean_proof_test(
         "CoreJS.IndexedReorder.inline_tables",
         "CoreJS.IndexedReorder.normal_of_unit_schedule",
         "CoreJS.IndexedReorder.run_of_schedule",
-        "CoreJS.IndexedReorder.same_inline_exports",
-        "CoreJS.IndexedReorder.same_inline_exports_of_declarations",
+        "CoreJS.IndexedReorder.same_inline_exports_of_unhoisted",
     ],
     deps = [":corejs_indexed_reorder"],
 )

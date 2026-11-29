@@ -181,6 +181,17 @@ js_test(
     ),
 )
 
+js_test(
+    name = "retained_remainder_test",
+    data = glob(["fixtures/retained_remainder/**"]) + [
+        "//devinfra/js/debundle/x/split_proof:lowersplit",
+        "//devinfra/js/debundle/x/split_proof/translation:node_modules/acorn",
+        "//devinfra/js/debundle/x/split_proof/translation:node_modules/astring",
+    ],
+    entry_point = "retained_remainder_test.mjs",
+    env = _TEST_ENV,
+)
+
 js_library(
     name = "lint_sources",
     srcs = glob(["*.mjs"]),

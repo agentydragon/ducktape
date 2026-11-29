@@ -1,0 +1,17 @@
+{
+  "plan": {
+    "entry": "entry.mjs",
+    "modules": [
+      { "name": "entry.mjs", "stmts": [2, 3], "imports": [["worker.mjs", ["count"]]], "exports": [] },
+      {
+        "name": "worker.mjs",
+        "stmts": [0, 1],
+        "imports": [],
+        "exports": [
+          ["count", "count"],
+          ["peer", "peer"]
+        ]
+      }
+    ]
+  }
+}

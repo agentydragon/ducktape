@@ -24,9 +24,9 @@ For example, suppose a main chunk registers a factory that calls `makeStore()`, 
 
 ## Acceptance contract
 
-Today the Lean result for a single source chunk carries the placement, live-export, and execution properties as fields of `IndexedInlineConstructor.Construction`. The checker uses the supplied statement lists and import/export glue, derives the linked execution order, and requires the original declaration order. The spec and certificate remain independent inputs. [Construction](EsmSplit/CoreJS/IndexedInlineConstructor.lean) · [Format, scope, and worked example](README.md#request-a-corejs-guarantee)
+Today the Lean result for a single source chunk carries the placement, live-export, and execution properties as fields of `IndexedInlineConstructor.Construction`. The checker uses the supplied statement lists and import/export glue, derives the linked execution order, and requires the original executable statement order. The spec and certificate remain independent inputs. [Construction](EsmSplit/CoreJS/IndexedInlineConstructor.lean) · [Format, scope, and worked example](README.md#request-a-corejs-guarantee)
 
-The verifier accepts evidence for one source chunk and an authored sequential declaration placement. It checks every premise at split time using proof-producing code compiled with the tool. A rejected certificate leaves open whether different evidence could establish the placement. Producing a certificate is currently the user's responsibility.
+The verifier accepts evidence for one source chunk and an authored sequential placement with extracted declarations and a retained entry suffix. It checks every premise at split time using proof-producing code compiled with the tool. A rejected certificate leaves open whether different evidence could establish the placement. Producing a certificate is currently the user's responsibility.
 
 The publication boundary links that proof to files. After printing the proposed graph, the CLI enumerates and reparses the complete output tree and checks it against the constructed CoreJS graph. The same certificate is required to check a tree already on disk. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
 

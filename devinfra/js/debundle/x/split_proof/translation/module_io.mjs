@@ -3,13 +3,28 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { literalKey, needsPrintRange } from "./scope_metadata.mjs";
-import { dump, loadSnapshot } from "./parser.mjs";
+import { dumpParsed } from "./annotated_estree.mjs";
+import { acorn, dump, eslintScope, loadSnapshot } from "./parser.mjs";
+import { literalKey, needsPrintRange, parseModule } from "./scope_metadata.mjs";
 
 const linkedAnnotations = { includeOpaqueCaptures: true };
 
 const linkedProgram = (source) => dump(source, linkedAnnotations);
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+function readOutputProgram(source) {
+  const parsed = parseModule(source, acorn.parse, eslintScope);
+  const scope = parsed.scopes.acquire(parsed.ast, true);
+  // References on the import variable include nested captures. This also
+  // covers exact syntax retained for callables that CoreJS cannot lower.
+  const writtenImports = scope.variables
+    .filter(
+      (variable) =>
+        variable.defs.some((d) => d.type === "ImportBinding") && variable.references.some((ref) => ref.isWrite())
+    )
+    .map((variable) => variable.name);
+  return { program: dumpParsed(parsed, linkedAnnotations), writtenImports };
+}
 
 function readProgram(file, parse, expectedHash) {
   try {
@@ -129,9 +144,9 @@ function checkOutput(manifestPath, dir, checkedPath) {
   const files = Object.create(null);
   for (const { programs, source } of parts) {
     for (const [name, ast] of Object.entries(programs)) {
-      const parsed = readProgram(actual[name], linkedProgram);
-      files[name] = parsed;
+      const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);
       if (parsed.sourceText.startsWith("#!")) parsed.hashbang = parsed.sourceText.split(/[\r\n\u2028\u2029]/, 1)[0];
+      files[name] = { ...parsed, writtenImports };
       const planned = comparableAst(ast, source, `manifest module ${name}`);
       const observed = comparableAst(parsed, parsed.sourceText, `output module ${name}`);
       if (isDeepStrictEqual(planned, observed)) continue;

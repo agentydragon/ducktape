@@ -19,7 +19,7 @@ def decodeConstructedOutput (files : Json) (constructed : Program) : Except Stri
   let modules : List Module ←
     constructed.modules.mapM fun m => do
         let nodes ← ESTreeUnits.nodes (← files.getObjVal? m.name)
-        LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst)
+        LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) .worldReferences
   return { entry := constructed.entry, modules }
 
 /-- Check exact CoreJS identity at the artifact boundary. This checks the

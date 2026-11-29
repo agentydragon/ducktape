@@ -8,7 +8,7 @@ import EsmSplit.LowerSplit.Input
 import EsmSplit.Plan
 import EsmSplit.SplitFiles
 
-/-! Check an authored, order-preserving declaration split against a supplied
+/-! Check an authored, order-preserving split against a supplied
 plan, then publish or independently check the realized artifact. -/
 
 namespace EsmSplit.LowerSplit
@@ -61,11 +61,16 @@ private def checkDeployment (manifestPath out work : System.FilePath) (plan : Pl
   let bundle := CoreJS.CheckedSplit.summarize decoded.program
   let built ← IO.ofExcept <|
     CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle spec plan
-  let programs ← IO.ofExcept (ESTreeEmit.corePrograms built.program source.source)
+  let programs ← IO.ofExcept (ESTreeEmit.corePrograms built.program decoded.nodes source.source)
   let part : OutputPart := { programs, source := source.source, input := source.input, work }
   let checked ← certifyOutput [part] out work checkOnly timings fun files =>
-    pure <| (CoreJS.ConstructedOutput.checkConstructedOutput files built.program).map
-      (fun _ => ()) |>.mapError (fun reason => { reason })
+    let verified : Except String Unit := do
+      for (path, ast) in (← files.getObj?).toList do
+        if let name :: _ ← ast.getObjValAs? (List String) "writtenImports" then
+          throw s!"{path}: assignment to imported binding {name}"
+      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files built.program
+      return ()
+    pure (verified.mapError fun reason => { reason })
   match checked with
   | .ok () => return ()
   | .error refusal => throw (IO.userError refusal.reason)
