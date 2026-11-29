@@ -731,6 +731,13 @@ func TestRepackedBlockInventoryColumns(t *testing.T) {
 	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1 AND block_format='apb_v1' AND uncompressed_bytes=$2`, session.ID, size); got != 1 {
 		t.Fatal("APB block missing from format and size inventory")
 	}
+	// The old classifier inferred a size from the last four bytes of a gzip member.
+	migrationExec(t, store.DB(), `UPDATE sampler_event_block SET payload=decode('1f8b080000000000000303000000000000000000','hex')
+		WHERE session_id=$1 AND first_sequence=1`, session.ID)
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1
+		AND block_format='unknown' AND uncompressed_bytes IS NULL`, session.ID); got != 1 {
+		t.Fatal("gzip payload retained recognized block metadata")
+	}
 }
 
 func TestSingleSessionRepackBacksOffAndResumes(t *testing.T) {

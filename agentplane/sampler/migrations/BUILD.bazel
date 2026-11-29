@@ -16,6 +16,7 @@ go_library(
         "schema/0024_command_admission_metadata.sql",
         "schema/0025_sampling_recovery_projection.sql",
         "schema/0026_block_metadata.sql",
+        "schema/0027_retire_gzip_compaction.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

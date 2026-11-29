@@ -200,7 +200,6 @@ func removePostV17SamplerMigrations(t *testing.T, db *sql.DB) {
 		DROP COLUMN admission_origin_source_id,
 		DROP COLUMN admission_event_at_seconds,
 		DROP COLUMN admission_event_at_nanos`)
-	migrationExec(t, db, `ALTER TABLE sampler_session DROP COLUMN journal_compacted_through`)
 	migrationExec(t, db, `DROP TABLE sampler_event_block`)
 	migrationExec(t, db, `DROP FUNCTION notify_sampler_turn() CASCADE`)
 	migrationExec(t, db, `ALTER TABLE sampler_conversation DROP CONSTRAINT sampler_conversation_api_check,
