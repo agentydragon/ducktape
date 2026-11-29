@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.IndexedInputChecks
 import EsmSplit.CoreJS.IndexedReorder
 import EsmSplit.CoreJS.IndexedSourceSchedule
+import EsmSplit.Recipe
 
 /-! A checked inline-export source family for the actual indexed decoder and
 supplied plan. Helpers extract declarations. The entry retains the remaining
@@ -111,6 +112,14 @@ def checkWithPlan (decoded : IndexedSource) (B : EsmSplit.Bundle) (S : EsmSplit.
             decoded.source.exports)) | throw "planned inline exports differ from the original public table"
     return ⟨source, schedule, scheduleSource, entry, planEntry, retained, noGlue, owned, table,
         footprints, definitions⟩
+
+/-- Check a handwritten recipe after deterministically realizing its plan.
+The supplied-plan entry point remains available for callers that already have
+a plan from another generator. -/
+def checkWithRecipe (decoded : IndexedSource) (B : EsmSplit.Bundle)
+    (recipe : EsmSplit.Recipe) :
+    Except String (Checked decoded B recipe.toSpec (recipe.realize B)) :=
+  checkWithPlan decoded B recipe.toSpec (recipe.realize B)
 
 private theorem sourceFind {decoded B S candidate} (checked : Checked decoded B S candidate) :
     decoded.program.find decoded.program.entry = some decoded.source := by

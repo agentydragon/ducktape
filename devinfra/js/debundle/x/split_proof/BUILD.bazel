@@ -91,6 +91,21 @@ lean_library(
 )
 
 lean_library(
+    name = "recipe",
+    srcs = ["EsmSplit/Recipe.lean"],
+    deps = [":split"],
+)
+
+executable_test(
+    name = "recipe_test",
+    src = "RecipeTest.lean",
+    deps = [
+        ":corejs_plan_placement",
+        ":recipe",
+    ],
+)
+
+lean_library(
     name = "cli",
     srcs = ["EsmSplit/Cli.lean"],
     visibility = ["//devinfra/js/debundle/x/split_proof/mutants:__subpackages__"],
@@ -3895,6 +3910,7 @@ lean_library(
         ":corejs_indexed_input_checks",
         ":corejs_indexed_reorder",
         ":corejs_indexed_source_schedule",
+        ":recipe",
     ],
 )
 
@@ -3905,6 +3921,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.IndexedInlinePlan.checkSource",
         "CoreJS.IndexedInlinePlan.checkWithPlan",
+        "CoreJS.IndexedInlinePlan.checkWithRecipe",
         "CoreJS.IndexedInlinePlan.allOutcomes",
         "CoreJS.IndexedInlinePlan.sameExports",
         "CoreJS.IndexedInlinePlan.placementOwner",
