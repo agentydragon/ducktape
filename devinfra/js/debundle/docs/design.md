@@ -678,7 +678,7 @@ state in invocation memo validity as well as preserve emitted read/write order.
 
 ### Saved-graph input contract
 
-`debundle run` embeds a `GraphProvenance` inventory in each saved graph. It
+`debundle-run` embeds a `GraphProvenance` inventory in each saved graph. It
 records SHA-256 of the bytes returned to the spec, source, and vendor readers,
 the complete YAML path membership of the authored module tree, absent optional
 inputs, the chunk-to-source-file mapping, the engine executable's SHA-256 (computed once per process), and
@@ -2405,7 +2405,7 @@ resolution, so it can also run in another process:
   canonical source-site provenance keys, and writes an analysis artifact
   (`staged_analysis::analysis_artifact`): a header naming the engine, the projection
   and every chunk's parser-input digest, then the encoded body.
-- `debundle run --analysis` checks that header against its own engine,
+- `debundle-run --analysis` checks that header against its own engine,
   parser inputs and projection, refuses a mismatch naming the differing
   fields, and otherwise skips analysis. It still runs the facts' admission
   and top-level `await` checks and prints the same warnings, so its output,
@@ -2592,7 +2592,7 @@ Five layers, bottom-up:
 5. **Module placement reports** — `debundle modules propose` constructs exact
    graph placements from the captured graph and reports a witness, scoped
    exhaustion, or incomplete analysis. The report is not emitted by
-   `debundle run`.
+   `debundle-run`.
 
 When debugging a candidate assignment, start with its atomic groups. If an
 assignment would split a group, the assignment is wrong regardless of how
@@ -2601,7 +2601,7 @@ atomic-DAG edges and source that constrain it; decide whether the edge
 classification is too conservative or whether the larger module is genuinely
 required.
 
-### Assignment assembly inside `debundle run`
+### Assignment assembly inside `debundle-run`
 
 The spec's explicit claims are resolved against the dependency graph in
 `graph/assignment_assembly.rs`. The rules are deliberately strict:
@@ -2618,7 +2618,7 @@ The spec's explicit claims are resolved against the dependency graph in
   the author. The coarse-mode opt-in is an explicit placement instruction and
   still leaves the complete-assignment gate authoritative.
 
-If the explicit assignment is inconsistent, `debundle run` rejects
+If the explicit assignment is inconsistent, `debundle-run` rejects
 and emits diagnostic side outputs (`cycles.json` or
 `atomic_group_conflicts.json` under `reports/tree/<chunk-id>/`).
 
@@ -2787,7 +2787,7 @@ implicit transformation in the middle.
 
 The same dependency graph drives the next-spec workflow. A pipeline that only
 reports whether the current spec passed forces authors into speculative
-edit/build/test loops. `debundle run` therefore emits the atomic-group DAG in
+edit/build/test loops. `debundle-run` therefore emits the atomic-group DAG in
 `dependency_graph.json.gz`. Read-only queries (`modules propose`, `atoms`,
 `coverage`, `describe`, `inspect-source --id`, `scc`, `cluster`, and
 `graph-summary`) provide graph-grounded evidence from that stable report.
@@ -2801,7 +2801,7 @@ graph-feasibility inventory, or a completed negative scoped to that family. It d
 The atomic DAG records structural co-location constraints. It does not carry
 semantic module boundaries or selector quality; authors decide those from
 source, callers and project conventions. The source-unit facts, module quotient
-and atomic DAG are emitted by `debundle run`; no second planner representation
+and atomic DAG are emitted by `debundle-run`; no second planner representation
 is needed for inspection or editing.
 
 ### Detailed graph side output

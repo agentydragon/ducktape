@@ -15,7 +15,7 @@ pub const SOURCE_ASSETS_REPORT: &str = "source_assets.json";
 pub const PROVENANCE_REPORT: &str = "provenance.json";
 pub const RENAME_QUEUE_REPORT: &str = "rename_queue.json";
 pub const VENDOR_SWAPS_REPORT: &str = "vendor_swaps.json";
-/// Written at the output root by `debundle run --emit-on-rejection` when the
+/// Written at the output root by `debundle-run --emit-on-rejection` when the
 /// realizability gate rejected the spec: the tree beside it is not runnable.
 pub const GATE_REJECTED_MARKER: &str = "GATE_REJECTED";
 

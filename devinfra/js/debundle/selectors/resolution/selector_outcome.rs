@@ -1,5 +1,5 @@
 //! The per-entity selector outcome record, shared by every command that
-//! resolves selectors: `debundle run --dry-run` (per-chunk
+//! resolves selectors: `debundle-run --dry-run` (per-chunk
 //! `selector_diagnostics.json` and its stderr report), `debundle spec validate`
 //! (both modes) and `debundle spec match-selector`. Each command emits a
 //! [`SelectorOutcomeReport`], and every human line comes from

@@ -8,13 +8,13 @@ from pathlib import Path
 import pytest_bazel
 
 
-def test_callback_contract_recipe_and_conservative_controls(shared: Path, engine: str, node: str) -> None:
+def test_callback_contract_recipe_and_conservative_controls(shared: Path, runner: str, node: str) -> None:
     result = subprocess.run(
         [
             sys.executable,
             str(shared / "examples/contract_examples.py"),
-            "--debundle",
-            engine,
+            "--debundle-run",
+            runner,
             "--node",
             node,
             "--fixtures",

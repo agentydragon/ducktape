@@ -150,9 +150,9 @@ pub(super) enum GateOutcome<'a> {
 /// Write per-chunk validation reports (dependency graph, atomic-group
 /// conflicts, cycles) and, when the spec is unrealizable, either bail with a
 /// human-readable summary or hand the rejected assignment back for the
-/// reading-only lowering of `debundle run --emit-on-rejection`.
+/// reading-only lowering of `debundle-run --emit-on-rejection`.
 ///
-/// Under [`ReportEmission::OnRejection`] (the `debundle run
+/// Under [`ReportEmission::OnRejection`] (the `debundle-run
 /// --dry-run` mode) the accept path writes nothing, but a rejection
 /// still writes rejection evidence (and explicitly selected full graphs) so
 /// the documented `debundle gate list/describe` follow-up works.

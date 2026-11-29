@@ -98,7 +98,7 @@ impl ValidatedAssignment<'_> {
 }
 
 /// An immutable assignment the gate rejected. It still projects to syntax
-/// placement so `debundle run --emit-on-rejection` can lower it for reading;
+/// placement so `debundle-run --emit-on-rejection` can lower it for reading;
 /// the report says why the result is not runnable.
 #[derive(Debug)]
 pub struct RejectedAssignment<'a> {
@@ -859,7 +859,7 @@ pub fn tv_audit_dir() -> Option<&'static std::path::Path> {
 /// `<pid>-<n>.conflicts.jsonl` (every effect conflict row, as
 /// `--effect-conflicts-jsonl` exports them) under the Bazel test's
 /// `$TEST_UNDECLARED_OUTPUTS_DIR/debundle_tv_audit/`, beside the
-/// `<pid>.sources.json` input sources `debundle run` writes there. Process id
+/// `<pid>.sources.json` input sources `debundle-run` writes there. Process id
 /// and sequence keep the CLI runs of one test apart. Diagnostic only.
 struct TvAudit {
     stem: std::path::PathBuf,

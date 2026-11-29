@@ -92,7 +92,7 @@ function observeRustSurface({ stage, chunkFile, spec, accept, run, cases }) {
       write_js_tree: { ...spec.write_js_tree, out_dir: output },
     })
   );
-  const rust = run(path.resolve(process.env.DEBUNDLE), ["run", "--spec", specFile], { cwd: stage });
+  const rust = run(path.resolve(process.env.DEBUNDLE_RUN), ["--spec", specFile], { cwd: stage });
   if (rust.code !== 0 || rust.failure) return { status: "emission_failed" };
   for (const [dest, source] of Object.entries(accept.runtime_files ?? {})) {
     if (!safeRoute(dest) || !safeRoute(source)) throw new Error(`invalid runtime file route: ${dest}: ${source}`);

@@ -30,7 +30,7 @@ struct Cli {
     /// The emitted order as comma-separated source-unit ordinals.
     #[arg(long, value_delimiter = ',')]
     order: Option<Vec<usize>>,
-    /// The chunk's rows of `debundle run --effect-conflicts-jsonl`.
+    /// The chunk's rows of `debundle-run --effect-conflicts-jsonl`.
     #[arg(long)]
     current_conflicts: Option<PathBuf>,
     /// Which analysis to measure.

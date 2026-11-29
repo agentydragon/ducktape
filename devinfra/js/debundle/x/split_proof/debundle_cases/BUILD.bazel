@@ -48,7 +48,7 @@ js_test(
         "--print-ledger",
     ],
     data = _RUNNER_DATA + [
-        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:debundle-run",
         "//devinfra/js/debundle/x/split_proof:authored_placement_census_runner",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
     ],
@@ -56,7 +56,7 @@ js_test(
     env = dict(
         _RUNNER_ENV,
         AUTHORED_PLACEMENT_CENSUS = "$(rootpath //devinfra/js/debundle/x/split_proof:authored_placement_census_runner)",
-        DEBUNDLE = "$(rootpath //devinfra/js/debundle:debundle)",
+        DEBUNDLE_RUN = "$(rootpath //devinfra/js/debundle:debundle-run)",
         SPLIT_PROOF_MODULE_IO = "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
     ),
     shard_count = 6,
@@ -152,14 +152,14 @@ js_test(
     size = "medium",
     data = _RUNNER_DATA + [
         "run_cases.mjs",
-        "//devinfra/js/debundle",
+        "//devinfra/js/debundle:debundle-run",
         "//devinfra/js/debundle/x/split_proof:prefix_readback_test_runner",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
     ],
     entry_point = "prefix_readback_test.mjs",
     env = dict(
         _RUNNER_ENV,
-        DEBUNDLE = "$(rootpath //devinfra/js/debundle:debundle)",
+        DEBUNDLE_RUN = "$(rootpath //devinfra/js/debundle:debundle-run)",
         PREFIX_READBACK = "$(rootpath //devinfra/js/debundle/x/split_proof:prefix_readback_test_runner)",
         SPLIT_PROOF_MODULE_IO = "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
     ),

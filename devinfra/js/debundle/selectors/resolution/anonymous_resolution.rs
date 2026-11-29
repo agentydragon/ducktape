@@ -1,7 +1,7 @@
 //! Source-backed selector claim resolution for graph-backed CLI paths.
 //!
 //! Resolve source-backed and relational module claims against the same chunk
-//! sources and selector solver as `debundle run`.
+//! sources and selector solver as `debundle-run`.
 
 use source_identity::StatementId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};

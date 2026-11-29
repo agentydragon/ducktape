@@ -348,7 +348,7 @@ authoring specs in parallel produces several at once.
    `selector_constraint_model_builder`: an arm of `lower_atom_constraint` and of
    `DerivedFactRequirements::from_program`, and its tables in `FactDomains` and
    `RelationSupportCache`.
-3. Prove it through `debundle run` on a fixture whose chunk also exports and
+3. Prove it through `debundle-run` on a fixture whose chunk also exports and
    uses the anchor, as the cases in <../e2e/cases/emission/cross_ref> do: real
    graphs model `export { … }` and side-effect statements as source units that
    reference every binding they touch, which is the discriminating case bare

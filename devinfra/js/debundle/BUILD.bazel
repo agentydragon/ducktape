@@ -959,6 +959,19 @@ rust_binary(
 )
 
 rust_binary(
+    name = "debundle_project_apply",
+    srcs = ["project_apply_main.rs"],
+    crate_root = "project_apply_main.rs",
+    edition = "2024",
+    deps = [
+        ":analysis_thread",
+        ":transform_command",
+        ":transform_inputs",
+        "@crates//:clap",
+    ],
+)
+
+rust_binary(
     name = "debundle_resolve_placement",
     srcs = ["resolve_placement_main.rs"],
     crate_root = "resolve_placement_main.rs",

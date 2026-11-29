@@ -194,7 +194,7 @@ canonical IDs. All global and closure predicates still run, including closure
 predicates when a global blocker has already forced conservative policy.
 
 `example_limit` is twenty. `full_detail_export_available` indicates a capability;
-`full_detail_export_command` names `debundle run --full-report export_reentry`.
+`full_detail_export_command` names `debundle-run --full-report export_reentry`.
 This explicit request streams compact `export_reentry.full.json` containing the
 complete original `ExportReentryReport` schema: full policy name sets, full
 loader requests/loaded chunks, full blocker/builtin arrays, and the original
@@ -342,7 +342,7 @@ cells with their access provenance. Each sampled pair retains its exact
 `cell_count` and `cells_truncated` marker;
 `examples_truncated` makes omitted pairs explicit. Counts remain exact when
 examples are truncated. `full_detail_export_available` is true: request
-`debundle run --effect-conflicts-jsonl` for complete per-chunk rows in
+`debundle-run --effect-conflicts-jsonl` for complete per-chunk rows in
 `effect_conflicts.jsonl`. The default does not write this file.
 Repeatable `--effect-conflicts-chunk <chunk-id>` selects only JSONL sinks;
 it leaves every graph, bounded summary, source input and census scope intact.
@@ -399,7 +399,7 @@ deterministic order as the complete checker. Conflict examples contain
 not the sample length, when comparing results.
 
 `example_limit` is twenty. `full_detail_export_available` is a capability and
-`full_detail_export_command` names `debundle run --full-report translation_validation`.
+`full_detail_export_command` names `debundle-run --full-report translation_validation`.
 An explicit request writes `translation_validation.full.jsonl`; nothing writes
 that stream by default. Each row's `category` is `conflict`, `forward_edge_kept`,
 `forward_edge_swapped` or `placement_split`. Conflict rows flatten the complete
@@ -469,7 +469,7 @@ compares restored facts with fresh analysis.
 | `debundle atoms` / `coverage` / `graph-summary` / `scc` / `cluster` / `describe` / `inspect-source --id` / `modules propose` | `dependency_graph.json.gz`, source bytes + spec                          | yes (Atom-only)       |
 | `debundle gate diagnose <binding>`                                                                                           | `dependency_graph.json.gz`, source bytes + module spec                   | yes (Atom-only)       |
 | `debundle bindings assign` / `modules merge`                                                                                 | spec YAMLs + `dependency_graph.json.gz` (gate)                           | yes                   |
-| Materializer (`debundle run`)                                                                                                | spec + chunk bytes + optional saved analysis                             | yes with `--analysis` |
+| Materializer (`debundle-run`)                                                                                                | spec + chunk bytes + optional saved analysis                             | yes with `--analysis` |
 
 ## Reconstruction recipe
 

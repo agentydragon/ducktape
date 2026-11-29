@@ -220,7 +220,7 @@ async function replayRust(source, parsed, units, rows, placement, owners, work, 
     owner === (routes.get(owners.get(ordinal)) ?? null) ? [] : [{ ordinal, resolved: owner }]
   );
   if (mismatches.length) return { status: "different_assignment", mismatches, output: null };
-  const result = run(process.env.DEBUNDLE, ["run", "--spec", spec]);
+  const result = run(process.env.DEBUNDLE_RUN, ["--spec", spec]);
   if (result.error) return { status: "timeout", phase: "run", routes: Object.fromEntries(expected), output: null };
   const out = rustSpec.write_js_tree.out_dir;
   const paths = files(out);

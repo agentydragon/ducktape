@@ -55,7 +55,8 @@ def _pipeline_report_flags_test_impl(ctx):
         asserts.true(env, "BAZEL_BINDIR" in action.env)
         asserts.false(env, "RAYON_NUM_THREADS" in action.env)
         files = action.inputs.to_list()
-        asserts.true(env, any([file.basename == "debundle" for file in files]))
+        asserts.true(env, any([file.basename == "debundle-run" for file in files]))
+        asserts.false(env, any([file.basename == "debundle" for file in files]))
         asserts.false(env, any([file.basename == "debundle_analyze" for file in files]))
         asserts.false(env, any([file.basename == "debundle_project_analysis" for file in files]))
     for mnemonic in sorted(actions):
@@ -97,7 +98,7 @@ def _pipeline_report_flags_test_impl(ctx):
     groups = target[OutputGroupInfo]
     asserts.equals(env, 2, len(groups.analysis.to_list()))
     asserts.equals(env, ["debundle_project_analysis"], [file.basename for file in groups.projector.to_list()])
-    asserts.equals(env, ["debundle"], [file.basename for file in groups.debundler.to_list()])
+    asserts.equals(env, ["debundle-run"], [file.basename for file in groups.runner.to_list()])
     analyzed = [file for file in groups.analysis.to_list() if file.extension == "analysis"][0]
     native_inputs = groups.native_inputs.to_list()
     projected = groups.apply_projection.to_list()[0]
@@ -105,7 +106,7 @@ def _pipeline_report_flags_test_impl(ctx):
     apply_source_inputs = [
         file
         for file in pipeline_inputs
-        if file not in [analyzed, projected] and file.basename not in ["debundle", "debundle.runfiles"]
+        if file not in [analyzed, projected] and file.basename not in ["debundle-run", "debundle-run.runfiles"]
     ]
     asserts.false(env, any([file.extension in ["yaml", "yml"] for file in pipeline_inputs]))
     asserts.true(env, projected in pipeline_inputs)
@@ -113,7 +114,7 @@ def _pipeline_report_flags_test_impl(ctx):
     for file in apply_source_inputs:
         asserts.true(env, file in native_inputs)
     asserts.false(env, analyzed in native_inputs)
-    asserts.false(env, any([file.basename == "debundle" for file in native_inputs]))
+    asserts.false(env, any([file.basename == "debundle-run" for file in native_inputs]))
     if ctx.attr.readable:
         export = actions["DebundleExportGraphs"]
         asserts.true(env, "--graphs --reports-only" in export.argv[-1])
@@ -212,6 +213,8 @@ def _apply_projection_inputs_test_impl(ctx):
     projection_inputs = [file.path for file in projection_action.inputs.to_list()]
     apply_inputs = [file.path for file in apply_action.inputs.to_list()]
 
+    asserts.true(env, any([path.endswith("/debundle_project_apply") for path in projection_inputs]))
+    asserts.false(env, any([path.endswith("/debundle") for path in projection_inputs]))
     for suffix in ctx.attr.spec_inputs:
         asserts.true(
             env,

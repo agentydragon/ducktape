@@ -62,7 +62,7 @@ writeFileSync(
     write_js_tree: { out_dir: tree },
   })
 );
-const emitted = run(path.resolve(process.env.DEBUNDLE), ["run", "--spec", "spec.json"], stage);
+const emitted = run(path.resolve(process.env.DEBUNDLE_RUN), ["--spec", "spec.json"], stage);
 assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
 
 function check(tree) {

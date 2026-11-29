@@ -7,7 +7,7 @@
 //! before emit. This pass deliberately does *not* extend a single-
 //! member claim to cover the rest of the group — that promotion is
 //! an authoring decision surfaced by `debundle coverage`.
-//! See `docs/design.md` §"Assignment assembly inside `debundle run`".
+//! See `docs/design.md` §"Assignment assembly inside `debundle-run`".
 
 use analysis_model::DepKind;
 use std::collections::{BTreeSet, HashMap};

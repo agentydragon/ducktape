@@ -36,7 +36,7 @@ def _debundle_apply_impl(ctx):
 
     output_groups = {
         "analysis": saved.files,
-        "debundler": depset([ctx.executable.debundler]),
+        "runner": depset([ctx.executable.runner]),
         "projector": depset([saved.projector]),
         "native_inputs": depset(ctx.files.ownership_subset, transitive = [plan.inputs]),
     }
@@ -50,7 +50,8 @@ def _debundle_apply_impl(ctx):
             # analysis. Its apply inputs must be projected independently.
             inputs = plan.spec_inputs,
             outputs = [projection],
-            args = ["spec", "project-apply"] + _spec_args(ctx, plan, out_dir.short_path) +
+            tool = ctx.executable._apply_projector,
+            args = _spec_args(ctx, plan, out_dir.short_path) +
                    ["--projection-root", "\"${OLDPWD}\"", "--out", shell.quote(projection.short_path)],
             mnemonic = "DebundleProjectApply",
             progress = "Projecting debundle apply inputs for %{label}",
@@ -197,15 +198,15 @@ def _run_apply(ctx, plan, analysis, out_dir, projection = None):
         ctx,
         inputs = inputs,
         outputs = [out_dir],
-        args = ["run"] + run_flags + _spec_args(ctx, plan, out_dir.short_path) + plan.package_args +
+        tool = ctx.executable.runner,
+        args = run_flags + _spec_args(ctx, plan, out_dir.short_path) + plan.package_args +
                ["--analysis", shell.quote(analysis.short_path)] + extra_flags,
         mnemonic = mnemonic,
         progress = progress,
         gate_marker = paths.join(out_dir.short_path, "GATE_REJECTED") if ctx.attr.emit_on_rejection or graph_export else None,
     )
 
-def _run_debundler(ctx, inputs, outputs, args, mnemonic, progress, tool = None, analysis_threads = 0, gate_marker = None):
-    tool = tool or ctx.executable.debundler
+def _run_debundler(ctx, inputs, outputs, args, mnemonic, progress, tool, analysis_threads = 0, gate_marker = None):
     command = _shell_execroot_path(tool.path) + " " + " ".join(args)
     if gate_marker:
         # Reading output must have both the typed status and its marker.
@@ -463,11 +464,16 @@ debundle_apply = rule(
             providers = [DebundleAnalysisInfo],
             doc = "Explicit debundle_analysis target. Source, engine and semantic projection compatibility are checked before using its saved facts.",
         ),
-        "debundler": attr.label(
+        "_apply_projector": attr.label(
             executable = True,
             cfg = "exec",
-            default = Label("//devinfra/js/debundle:debundler"),
-            doc = "Debundler binary; must support `run` with flat transform spec or tree-shaped spec args.",
+            default = Label("//devinfra/js/debundle:debundle_project_apply"),
+        ),
+        "runner": attr.label(
+            executable = True,
+            cfg = "exec",
+            default = Label("//devinfra/js/debundle:runner"),
+            doc = "Transform executable used for emission and graph export.",
         ),
         "ownership_subset": attr.label(
             allow_single_file = [".json"],
@@ -499,7 +505,7 @@ debundle_apply = rule(
         ),
         "fail_fast": attr.bool(
             default = False,
-            doc = "Pass --fail-fast to debundle run for debugging; by default broad pipeline runs aggregate supported diagnostics.",
+            doc = "Pass --fail-fast to debundle-run for debugging; by default broad pipeline runs aggregate supported diagnostics.",
         ),
         "effect_conflicts_jsonl": attr.bool(
             default = False,

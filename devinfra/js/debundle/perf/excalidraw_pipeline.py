@@ -110,7 +110,7 @@ def main() -> None:
     binaries = {
         "projector": runfile(runfiles, "DEBUNDLE_BENCH_CANDIDATE_PROJECTOR"),
         "analyzer": runfile(runfiles, "DEBUNDLE_BENCH_CANDIDATE_ANALYZER"),
-        "debundler": runfile(runfiles, "DEBUNDLE_BENCH_CANDIDATE_DEBUNDLER"),
+        "runner": runfile(runfiles, "DEBUNDLE_BENCH_CANDIDATE_RUNNER"),
     }
     if profile != ProfileMode.NONE:
         analyze_outputs = output_root / "analyze"
@@ -153,8 +153,7 @@ def main() -> None:
         ],
         "analyze": [str(binaries["analyzer"]), *source, *opts(("projection", projection), ("out", analysis))],
         "apply": [
-            str(binaries["debundler"]),
-            "run",
+            str(binaries["runner"]),
             *tree,
             *opts(
                 ("out-root", work / "apply-out"),

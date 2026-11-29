@@ -23,7 +23,7 @@ def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def test_worker_patch_is_integrated_only_after_baseline_verification(
-    engine: str, node: str, shared: Path, original: Path, tmp_path: Path
+    engine: str, runner: str, node: str, shared: Path, original: Path, tmp_path: Path
 ) -> None:
     evidence = undeclared_outputs_dir() / "delegation"
     evidence.mkdir()
@@ -32,7 +32,7 @@ def test_worker_patch_is_integrated_only_after_baseline_verification(
     packages = tmp_path / "package inputs"
     packages.mkdir()
     recorded_run(
-        [*tree_run_argv(engine, original, output), "--graphs", "--packages-root", str(packages)],
+        [*tree_run_argv(runner, original, output), "--graphs", "--packages-root", str(packages)],
         tmp_path,
         evidence / "initial-run",
     )

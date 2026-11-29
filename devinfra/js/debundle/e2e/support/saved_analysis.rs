@@ -13,7 +13,7 @@ pub struct StagedInvocation {
 }
 
 impl StagedInvocation {
-    fn tree_command(binary: &Path, args: &[String], outputs: CaseWorkspace) -> Self {
+    pub fn tree_command(binary: &Path, args: &[String], outputs: CaseWorkspace) -> Self {
         Self {
             result: command_with(binary, &args.iter().map(String::as_str).collect::<Vec<_>>()),
             _outputs: outputs,

@@ -622,7 +622,7 @@ _OWNERSHIP_TEST_DATA = [
     ":node_modules/eslint-scope",
     ":node_modules/zod",
     "//:node_modules/typescript",
-    "//devinfra/js/debundle",
+    "//devinfra/js/debundle:debundle-run",
     "//devinfra/js/debundle:debundle_resolve_placement",
     "//devinfra/js/debundle/x/split_proof:lowersplit",
     "//devinfra/js/debundle/x/split_proof/translation:annotated_estree",
@@ -631,7 +631,7 @@ _OWNERSHIP_TEST_DATA = [
 ]
 
 _OWNERSHIP_TEST_ENV = {
-    "DEBUNDLE": "$(rootpath //devinfra/js/debundle:debundle)",
+    "DEBUNDLE_RUN": "$(rootpath //devinfra/js/debundle:debundle-run)",
     "DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle:debundle_resolve_placement)",
     "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
 }

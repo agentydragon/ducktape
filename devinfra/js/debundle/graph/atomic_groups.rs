@@ -5,7 +5,7 @@
 //! [`crate::assignment_assembly::assemble_assignment`] consumes the groups
 //! plus YAML claims and `unassigned_mode` to produce the final
 //! assignment. See `docs/design.md` §"Two classes of atom" + §"Factor
-//! assembly inside `debundle run`" for the architecture.
+//! assembly inside `debundle-run`" for the architecture.
 //!
 //! Closure rules for `G_atomic` — for each edge `e: u → v` with
 //! `e.from != e.to`:

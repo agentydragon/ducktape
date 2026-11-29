@@ -74,7 +74,7 @@ pub enum GateVerdict {
 }
 
 /// A chunk the realizability gate rejected but lowering continued for, under
-/// `debundle run --emit-on-rejection`. Its files are readable, not runnable.
+/// `debundle-run --emit-on-rejection`. Its files are readable, not runnable.
 #[derive(Debug, Clone)]
 pub struct ChunkGateRejection {
     pub chunk_id: String,
