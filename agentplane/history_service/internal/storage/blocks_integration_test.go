@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -44,63 +43,8 @@ func executionEvidenceEntry(cursor uint64, boundary bool) *eventlogpb.EventEntry
 	return entry
 }
 
-func TestExecutionEvidenceBlocksAreGatedForMixedVersionRollout(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true, CompactExecutionEvidence: true})
-	sessionID := opened(t, store)
-	var original []*eventlogpb.EventEntry
-	appendEvidence := func(count int) {
-		var batch []*eventlogpb.EventEntry
-		for index := range count {
-			batch = append(batch, executionEvidenceEntry(uint64(len(original)+len(batch)+1), index%2 == 0))
-			batch = append(batch, executionEvidenceEntry(uint64(len(original)+len(batch)+1), index%2 != 0))
-		}
-		if len(original) == 0 {
-			batch[5].ProtoReflect().SetUnknown([]byte{0xa0, 0x06, 0x01})
-		}
-		original = append(original, batch...)
-		appendEntries(t, store, sessionID, batch...)
-	}
-	appendEvidence(20)
-	if raw, blocks := packedRows(t, store, sessionID); raw != 40 || blocks != 0 {
-		t.Fatalf("small evidence tails should remain ordinary: %d raw, %d blocks", raw, blocks)
-	}
-	store.options.CompactExecutionEvidence = false
-	appendEvidence(20)
-	if raw, blocks := packedRows(t, store, sessionID); raw != 80 || blocks != 0 {
-		t.Fatalf("disabled evidence gate packed a mixed-version tail: %d raw, %d blocks", raw, blocks)
-	}
-	store.options.CompactExecutionEvidence = true
-	appendEvidence(50)
-	if raw, blocks := packedRows(t, store, sessionID); raw != 40 || blocks < 2 {
-		t.Fatalf("enabled evidence gate did not pack both kinds: %d raw, %d blocks", raw, blocks)
-	}
-	reader := NewStore(store.db, Options{})
-	page := readPage(t, reader, sessionID, 0, len(original))
-	assertEntries(t, page.Entries, original...)
-	filtered := followPage(t, reader, sessionID, 0, historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD)
-	if len(filtered.Entries) != 90 {
-		t.Fatalf("boundary follow returned %d entries, want 90", len(filtered.Entries))
-	}
-	sequences, err := reader.ReadSequences(t.Context(), sessionID, []uint64{1, 2, 38, 39, 100, 120, 180}, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for index, sequence := range []uint64{1, 2, 38, 39, 100, 120, 180} {
-		read := sequences.Reads[index]
-		if read.Unstored || read.NextEntry == nil || !proto.Equal(read.NextEntry, original[sequence-1]) {
-			t.Fatalf("sequence %d read: %+v", sequence, read)
-		}
-	}
-	appendEntries(t, reader, sessionID, page.Entries[50:55]...)
-	changed := proto.Clone(page.Entries[51]).(*eventlogpb.EventEntry)
-	changed.Event.Observation = &eventpb.Event_BoundaryRecord{BoundaryRecord: &eventpb.BoundaryRecord{Boundary: "changed"}}
-	if _, err := reader.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{changed}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("changed packed replay: %v", err)
-	}
-}
-
 func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	chunks := make([]string, 320)
 	for index := range chunks {
@@ -186,7 +130,7 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 }
 
 func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true, SettleDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t), SettleDeltas: true})
 	sessionID := opened(t, store)
 	chunks := make([]string, 80)
 	for index := range chunks {
@@ -215,7 +159,7 @@ func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T)
 }
 
 func TestLongUnfinishedItemIsCompactedBeyondSettlementScanLimit(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	chunks := make([]string, 10_050)
 	for index := range chunks {
@@ -248,10 +192,10 @@ func TestLongUnfinishedItemIsCompactedBeyondSettlementScanLimit(t *testing.T) {
 }
 
 func TestCompactionLeavesOversizedFramesReadable(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	batch := []*eventlogpb.EventEntry{nativeEntry(1, strings.Repeat("large", FollowBytesLimit))}
-	batch = append(batch, nativeEntry(2, strings.Repeat("a", blockBytes/2+1)), nativeEntry(3, strings.Repeat("b", blockBytes/2+1)))
+	batch = append(batch, nativeEntry(2, strings.Repeat("a", 128<<10+1)), nativeEntry(3, strings.Repeat("b", 128<<10+1)))
 	for cursor := uint64(4); cursor < 104; cursor++ {
 		batch = append(batch, nativeEntry(cursor, "small"))
 	}
@@ -267,33 +211,12 @@ func TestCompactionLeavesOversizedFramesReadable(t *testing.T) {
 	assertEntries(t, followPage(t, store, sessionID, 1).Entries, batch[1:]...)
 }
 
-func TestCompactionOnlyPacksEnabledAppendIntervals(t *testing.T) {
-	store := NewStore(testDB(t), Options{})
-	id := opened(t, store)
-	var all []*eventlogpb.EventEntry
-	for _, enabled := range []bool{false, true, false, true} {
-		store.options.CompactDeltas = enabled
-		var batch []*eventlogpb.EventEntry
-		for range 80 {
-			entry := nativeEntry(uint64(len(all)+len(batch)+1), "frame")
-			batch = append(batch, entry)
-		}
-		appendEntries(t, store, id, batch...)
-		all = append(all, batch...)
-	}
-	ordinary := postgres.Count(t, store.db, "SELECT count(*) FROM session_event WHERE session_id=$1", id)
-	if ordinary != 160 {
-		t.Fatalf("expected the two disabled intervals to retain 160 ordinary entries, got %d", ordinary)
-	}
-	assertEntries(t, readPage(t, store, id, 0, 1000).Entries, all...)
-}
-
 func TestCorruptPackedContentOrIndexFailsBodyRead(t *testing.T) {
 	for _, corrupt := range []string{
 		"UPDATE session_event_block SET payload=$2 WHERE session_id=$1",
 		"UPDATE session_event_block SET sizes[1]=sizes[1]+1 WHERE session_id=$1 AND $2::bytea IS NOT NULL",
 	} {
-		store := NewStore(testDB(t), Options{CompactDeltas: true})
+		store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 		id := opened(t, store)
 		var batch []*eventlogpb.EventEntry
 		for cursor := uint64(1); cursor <= 80; cursor++ {

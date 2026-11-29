@@ -192,25 +192,15 @@ one to an unassociated legacy Session. Configured platform readers can still rea
 
 ## Incremental storage compaction
 
-For the APB writer rollout, see [Verify new journal blocks](../eventblock/rollout.md).
-
-`ingress.compact_deltas: true` losslessly packs native frames and streamed deltas into bounded
-compressed blocks during ingress, before an item completes. The default is false. Original events,
-native JSON, cursors and evidence references are reconstructed by every reader, including after the
-flag is disabled. Existing completion-based settlement applies independently to both storage forms.
-
-`ingress.compact_execution_evidence: true` separately packs BoundaryRecord and ExecutionProgress
-events. It defaults to false so this reader support can roll out to every History replica first;
-older versions cannot read those block kinds. Keep the gate off during mixed-version deployment.
-The online historical repack covers every concrete event kind using the configured per-kind block
-profile, so run it only after every reader has the new block support. Disabling the gate does not
-unpack existing blocks. The [read contract](api/history/README.md) defines pagination, replay,
-atomicity and rollout requirements.
+History ingress uses the APB v1 zstd writer configured by `ingress.event_block_writes`,
+`ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind`. Every concrete
+event kind can be packed into bounded blocks. Existing completion-based settlement applies
+independently to packed and ordinary storage.
 
 This packs retained events; it does not share bodies across raw history and projection tables or
 backfill old Sessions. Ordinary insertion/deletion still generates WAL.
 
-### Online historical repack and legacy inventory
+### Online historical repack
 
 Deploy reader support to every History replica before starting an apply run.
 The maintenance command loads the service YAML named by
@@ -229,9 +219,8 @@ history-service compact-history --session "$SESSION_ID" --dry-run
 
 The command requires exactly one scope (`--session UUID` or `--all`) and one mode (`--dry-run`
 or `--apply`). Dry-run uses a read-only repeatable-read snapshot and writes no journal or progress
-state. It simulates the configured packer over ordinary rows and decoded legacy and versioned
-blocks in cursor order. Its totals include source format counts, candidate block counts, logical
-event bytes and estimated packed bytes.
+state. It simulates the configured packer over ordinary rows and APB blocks in cursor order. Its totals
+include source block counts, candidate block counts, logical event bytes and estimated packed bytes.
 
 Apply holds the opening `recorded_position`, each Session cursor watermark, and run cursors in
 memory only. It enumerates `session_history` directly, including inactive Sessions, in pages of 100. Candidate decoding and compression happen outside the append lock. A short transaction then
@@ -242,8 +231,7 @@ packing transaction is bounded to 256 frames and 8 MiB of block input. Set the f
 to install a single block per commit. PostgreSQL `transaction_timeout` and the transaction context enforce the budget;
 an expired batch rolls back and retries the same candidate up to three times. Existing blocks matching the next cut and encoded payload stay in place. Other blocks are
 unpacked in bounded units as their frames are merged with ordinary rows and repacked, which
-handles sparse cursors, interleaved kinds, partial block boundaries and mixed formats without
-nested block spans. The unpack transaction compares raw block metadata and bytes to its prepared
+handles sparse cursors, interleaved kinds and partial block boundaries without nested block spans. The unpack transaction compares raw block metadata and bytes to its prepared
 candidate and inserts already-validated raw frames without decoding the source payload under lock.
 
 Each batch logs `lock_wait`, `lock_wait_budget`, `lock_hold`, `budget` and `outcome` separately.
@@ -281,9 +269,8 @@ After the canary apply, inspect aggregate inventory:
 AGENTPLANE_HISTORY_SERVICE_DATABASE_URL="$HISTORY_DATABASE_URL" history-service inventory-history
 ```
 
-The JSON reports ordinary row counts and bytes plus total, versioned, legacy and invalid block
-counts. Legacy cleanup is ready only when `legacy_blocks` and `invalid_blocks` are both zero.
-Invalid blocks are counted separately instead of being mistaken for legacy gzip.
+The JSON reports ordinary row counts and bytes plus total and invalid block counts. Invalid blocks
+are counted separately and must be investigated before relying on the inventory.
 Run another all-session dry-run, then schedule `compact-history --all --apply` in bounded windows.
 Use [the manual Job template](ops/compact-history-job.yaml) and the
 [inventory Job template](ops/inventory-history-job.yaml) with the deployed image. Watch database
@@ -518,6 +505,4 @@ ingress:
 
 Events share a block only within one session and kind. Ingress adds the crossing
 event before sealing, including an oversized singleton if it fits the decoder
-limit. Incompressible groups can remain ordinary rows. The new writer supersedes
-the legacy packing switches when enabled. Reader behavior is independent of the
-write settings; changing them does not rewrite existing blocks.
+limit. Incompressible groups can remain ordinary rows. Reader behavior is independent of the write settings; changing them does not rewrite existing blocks.

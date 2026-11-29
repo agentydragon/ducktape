@@ -439,7 +439,6 @@ def environment(
         notifications_debounce=NoticeDebounceSettings(quiet_seconds=1, max_wait_seconds=2),
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
-        compact_deltas=True,
         central_sampler=central_sampler,
         llm_ingress=LlmIngressProps(
             litellm_key_secret_name=_LITELLM_KEY_SECRET, models=model_configs(routes), codex_routes=routes.codex

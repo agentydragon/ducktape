@@ -120,8 +120,6 @@ class HistoryService(Construct):
             writer_namespaces=frozenset((env.namespace,)),
             sampler_service_actor=CENTRAL_SAMPLER_URI,
             settle_deltas=env.settle_deltas,
-            compact_deltas=env.compact_deltas,
-            compact_execution_evidence=env.compact_execution_evidence,
             event_block_writes=env.history_event_block_writes,
         )
         service_delegation = (

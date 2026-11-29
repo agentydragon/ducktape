@@ -1,13 +1,10 @@
 package storage
 
 import (
-	"bytes"
-	"compress/gzip"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
@@ -15,48 +12,8 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
-	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
-
-const (
-	blockEntries       = 256
-	blockMinimum       = 64
-	blockBytes         = 128 * 1024
-	legacyDecodedLimit = blockBytes + 6*blockEntries
-)
-
-// Blocks retain original entries, including unknown protobuf fields and native JSON bytes. Kind and
-// cursor/size arrays are the bounded read index; gzip-compressed Entries is private to this store.
-// compactDeltaKinds are the kinds controlled by the original compact_deltas rollout flag.
-var compactDeltaKinds = []historypb.EventKind{
-	historypb.EventKind_EVENT_KIND_NATIVE,
-	historypb.EventKind_EVENT_KIND_TEXT_DELTA,
-	historypb.EventKind_EVENT_KIND_TOOL_ARGUMENTS_DELTA,
-	historypb.EventKind_EVENT_KIND_TOOL_OUTPUT_DELTA,
-}
-
-// Execution evidence has a separate rollout gate because older replicas cannot read its blocks.
-var executionEvidenceKinds = []historypb.EventKind{
-	historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD,
-	historypb.EventKind_EVENT_KIND_EXECUTION_PROGRESS,
-}
-
-// The legacy writer can enable both groups at once.
-var allLegacyKinds = slices.Concat(compactDeltaKinds, executionEvidenceKinds)
-
-func legacyCompactionKinds(options Options) []historypb.EventKind {
-	switch {
-	case options.CompactDeltas && options.CompactExecutionEvidence:
-		return allLegacyKinds
-	case options.CompactDeltas:
-		return compactDeltaKinds
-	case options.CompactExecutionEvidence:
-		return executionEvidenceKinds
-	default:
-		return nil
-	}
-}
 
 type eventReference struct {
 	cursor uint64
@@ -65,80 +22,8 @@ type eventReference struct {
 	block  *uint64
 }
 
-func encodeBlock(entries []*eventlogpb.EventEntry) ([]byte, error) {
-	raw, err := marshal(&historypb.Entries{Entries: entries})
-	if err != nil {
-		return nil, err
-	}
-	var buffer bytes.Buffer
-	writer := gzip.NewWriter(&buffer)
-	if _, err := writer.Write(raw); err != nil {
-		return nil, err
-	}
-	if err := writer.Close(); err != nil {
-		return nil, err
-	}
-	return buffer.Bytes(), nil
-}
-
-// blockFrames returns immutable views of the original EventEntry messages. A legacy
-// block is a gzipped Entries protobuf. Read its repeated field directly so rewriting
-// a block can preserve even noncanonical encodings of the entries.
-func blockFrames(payload []byte) ([][]byte, error) {
-	if eventblock.IsBlock(payload) {
-		return eventblock.Decode(payload)
-	}
-	reader, err := gzip.NewReader(bytes.NewReader(payload))
-	if err != nil {
-		return nil, fmt.Errorf("legacy event block gzip: %w", err)
-	}
-	raw, readErr := io.ReadAll(io.LimitReader(reader, legacyDecodedLimit+1))
-	closeErr := reader.Close()
-	if readErr != nil {
-		return nil, fmt.Errorf("legacy event block read: %w", readErr)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("legacy event block close: %w", closeErr)
-	}
-	if len(raw) > legacyDecodedLimit {
-		return nil, errors.New("legacy event block exceeds decoded size limit")
-	}
-	var wireFrames [][]byte
-	for len(raw) > 0 {
-		number, typ, n := protowire.ConsumeTag(raw)
-		if n < 0 {
-			return nil, protowire.ParseError(n)
-		}
-		if !number.IsValid() {
-			return nil, fmt.Errorf("invalid legacy event block field %d", number)
-		}
-		raw = raw[n:]
-		if number == 1 && typ == protowire.BytesType {
-			frame, consumed := protowire.ConsumeBytes(raw)
-			if consumed < 0 {
-				return nil, protowire.ParseError(consumed)
-			}
-			if len(wireFrames) == blockEntries {
-				return nil, fmt.Errorf("legacy event block exceeds %d entries", blockEntries)
-			}
-			wireFrames = append(wireFrames, frame[:len(frame):len(frame)])
-			raw = raw[consumed:]
-			continue
-		}
-		consumed := protowire.ConsumeFieldValue(number, typ, raw)
-		if consumed < 0 {
-			return nil, protowire.ParseError(consumed)
-		}
-		raw = raw[consumed:]
-	}
-	if len(wireFrames) == 0 {
-		return nil, errors.New("empty legacy event block")
-	}
-	return wireFrames, nil
-}
-
 func decodeBlock(payload []byte) ([]*eventlogpb.EventEntry, [][]byte, error) {
-	frames, err := blockFrames(payload)
+	frames, err := eventblock.Decode(payload)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -158,80 +43,7 @@ func decodeBlock(payload []byte) ([]*eventlogpb.EventEntry, [][]byte, error) {
 	return entries, frames, nil
 }
 
-func insertBlock(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) (int, error) {
-	payload, err := encodeBlock(entries)
-	if err != nil {
-		return 0, err
-	}
-	cursors, sizes := make([]int64, len(entries)), make([]int64, len(entries))
-	kind := observationNumber(entries[0])
-	for index, entry := range entries {
-		if observationNumber(entry) != kind {
-			return 0, fmt.Errorf("event block mixes observation kinds")
-		}
-		cursors[index], sizes[index] = int64(entry.GetCursor()), int64(proto.Size(entry))
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO session_event_block
-		(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload) VALUES($1,$2,$3,$4,$5,$6,$7)`,
-		sessionID, cursors[0], cursors[len(cursors)-1], kind, pq.Array(cursors), pq.Array(sizes), payload)
-	return len(payload), err
-}
-
-// compactEvents seeks only the partial index of eligible new writes. Oversized frames and entries
-// written with compaction disabled cannot make each append rescan an ever-growing retained prefix.
-func compactEvents(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, kinds []historypb.EventKind) error {
-	for _, kind := range kinds {
-		for {
-			rows, err := tx.QueryContext(ctx, `SELECT payload FROM session_event
-				WHERE session_id=$1 AND kind=$2 AND compactable
-				ORDER BY cursor LIMIT $3`, sessionID, kind, blockEntries)
-			if err != nil {
-				return err
-			}
-			var entries []*eventlogpb.EventEntry
-			var size int
-			for rows.Next() {
-				var payload []byte
-				if err := rows.Scan(&payload); err != nil {
-					rows.Close()
-					return err
-				}
-				if size+len(payload) > blockBytes {
-					break
-				}
-				entry := &eventlogpb.EventEntry{}
-				if err := proto.Unmarshal(payload, entry); err != nil {
-					rows.Close()
-					return err
-				}
-				entries, size = append(entries, entry), size+len(payload)
-			}
-			if err := rows.Err(); err != nil {
-				rows.Close()
-				return err
-			}
-			rows.Close()
-			if len(entries) < blockMinimum {
-				if size < blockBytes/2 || len(entries) < 2 {
-					break
-				}
-			}
-			if _, err := insertBlock(ctx, tx, sessionID, entries); err != nil {
-				return err
-			}
-			cursors := make([]int64, len(entries))
-			for index, entry := range entries {
-				cursors[index] = int64(entry.GetCursor())
-			}
-			if _, err := tx.ExecContext(ctx, `DELETE FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors)); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// All concrete enum values are readable even with only legacy writers enabled.
+// All concrete enum values are readable when every writer uses APB blocks.
 var readableKinds = func() []int64 {
 	var result []int64
 	for n := range historypb.EventKind_name {
@@ -523,17 +335,14 @@ func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ran
 			return err
 		}
 		kept := retainedBlock{first: first}
-		versioned := eventblock.IsBlock(payload)
 		for i, entry := range entries {
 			if slices.ContainsFunc(ranges, func(r *historypb.CursorRange) bool { return entry.Cursor >= r.First && entry.Cursor <= r.Last }) {
 				continue
 			}
 			kept.entries = append(kept.entries, entry)
-			if versioned {
-				kept.frames = append(kept.frames, frames[i])
-			}
+			kept.frames = append(kept.frames, frames[i])
 		}
-		if len(kept.entries) < len(entries) || !versioned {
+		if len(kept.entries) < len(entries) {
 			retained = append(retained, kept)
 		}
 	}
@@ -547,17 +356,12 @@ func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ran
 			return err
 		}
 		if len(block.frames) > 0 {
-			// Restore exact survivor frames as ordinary rows. Legacy block encoding cannot
-			// represent every versioned block; a later explicit repack can seal them again.
+			// Restore exact survivor frames as ordinary rows; a later repack can seal them again.
 			for i, f := range block.frames {
 				e := block.entries[i]
 				if _, err := tx.ExecContext(ctx, `INSERT INTO session_event(session_id,cursor,kind,payload) VALUES($1,$2,$3,$4)`, sessionID, e.Cursor, observationNumber(e), f); err != nil {
 					return err
 				}
-			}
-		} else if len(block.entries) > 0 {
-			if _, err := insertBlock(ctx, tx, sessionID, block.entries); err != nil {
-				return err
 			}
 		}
 	}

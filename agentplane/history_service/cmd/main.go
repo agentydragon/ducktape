@@ -218,7 +218,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, identities i
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
 	defer stopGate()
 	healthpb.RegisterHealthServer(server, healthServer)
-	ingressOptions := storage.Options{SettleDeltas: c.Ingress.SettleDeltas, CompactDeltas: c.Ingress.CompactDeltas, CompactExecutionEvidence: c.Ingress.CompactExecutionEvidence}
+	ingressOptions := storage.Options{SettleDeltas: c.Ingress.SettleDeltas}
 	if c.Ingress.EventBlockWrites {
 		ingressOptions.EventPackers, err = c.Ingress.packers()
 		if err != nil {
