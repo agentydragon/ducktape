@@ -38,7 +38,7 @@ impl ContractAudit {
         )?;
         prepared
             .provenance
-            .verify(&CurrentRoots::default())
+            .verify_current_execution()
             .context("audit inputs changed during baseline")?;
         Ok(Self { spec, prepared })
     }
@@ -57,7 +57,7 @@ impl ContractAudit {
         diagnostics: &analysis::diagnostics::Diagnostics,
     ) -> Result<ContractProbeOutcome> {
         self.provenance()
-            .verify(&CurrentRoots::default())
+            .verify_current_execution()
             .context("audit inputs changed after baseline")?;
         let mut spec = self.spec.clone();
         spec.chunk_export_purity = contracts;
@@ -74,7 +74,7 @@ impl ContractAudit {
             diagnostics,
         );
         self.provenance()
-            .verify(&CurrentRoots::default())
+            .verify_current_execution()
             .context("audit inputs changed between baseline and probe")?;
         Ok(match outcome {
             Ok(_) => ContractProbeOutcome::Accepted,
@@ -133,7 +133,7 @@ impl AnnotationProbe {
     ) -> Result<AnnotationProbeRun> {
         self.prepared
             .provenance
-            .verify(&CurrentRoots::default())
+            .verify_current_execution()
             .context("probe inputs changed after preparation")?;
         if let Err(error) = validate_transform_spec(spec) {
             return Ok(AnnotationProbeRun::Inconclusive(error));
@@ -156,7 +156,7 @@ impl AnnotationProbe {
         );
         self.prepared
             .provenance
-            .verify(&CurrentRoots::default())
+            .verify_current_execution()
             .context("probe inputs changed during a probe")?;
         Ok(match outcome {
             Ok(_) => AnnotationProbeRun::Accepted,

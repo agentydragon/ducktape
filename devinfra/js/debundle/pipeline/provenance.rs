@@ -78,7 +78,7 @@ pub(super) fn canonical_generation_command(
     fn path_arg(path: &Path) -> Result<String> {
         resolved_arg(&graph_provenance::absolute(path)?)
     }
-    let mut argv = vec![path_arg(&std::env::current_exe()?)?, "run".to_string()];
+    let mut argv = vec![resolved_arg(&graph_provenance::runner_path()?)?];
     match &cli.spec_source {
         TransformSpecSource::Flat { path } => {
             argv.extend(["--spec".to_string(), path_arg(path)?]);
