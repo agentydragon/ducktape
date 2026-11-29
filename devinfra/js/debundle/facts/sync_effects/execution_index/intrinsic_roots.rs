@@ -591,7 +591,7 @@ pub(super) fn intrinsic_member_roots(
 }
 
 /// Project a native receiver through one member. Callers supply their own
-/// global-object lookup because only the source census has bundle facts.
+/// global-object lookup; the source census consults bundle and shadowing facts.
 pub(super) fn project_member_roots(
     base_roots: NativeReceiverRoots,
     property: Option<&str>,
