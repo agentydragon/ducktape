@@ -23,7 +23,6 @@ const requiredHead = `rpc:
   auth:
     - mode: spiffe
       ca_file: /test/workload-ca.crt
-policy_namespace: test-policies
 `
 
 const policyServiceFile = `policy_service:
@@ -73,7 +72,6 @@ reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/notificati
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
   methods: [/agentplane.history_service.HistoryService/ReadSessionEvents]
-policy_namespace: test-policies
 ` + policyServiceFile + `ingress:
   writer_namespaces: [test-agentplane]
   sampler_service_actor: spiffe://agentplane/central-sampler

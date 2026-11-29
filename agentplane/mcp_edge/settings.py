@@ -27,8 +27,6 @@ class Settings(BaseModel):
     )
 
     actions_target: str = Field(min_length=1)
-    # CLEANUP(added 2026-11-26): Remove once the manifests stop setting policy_namespace for the MCP edge (manifest PR after this one).
-    policy_namespace: str | None = Field(default=None, exclude_if=lambda value: value is None, description="Unused.")
     policy_service: PolicyServicePeer = Field(description="Where Identities come from: PolicyService.WatchIdentities.")
     actions_token_file: str | None = Field(
         default=None, description="The MCP edge's projected token when it uses bearer authentication to Action Service."
