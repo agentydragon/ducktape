@@ -263,12 +263,9 @@ Keep these bounded reuse opportunities distinct from premise-dependent analysis:
   themselves have changed assumptions and cannot simply be reused.
 - Program-backed `values_of_expr` queries in `value_flow/program.rs`
   repeatedly lower syntax, rebuild coordinate mappings, evaluate completed facts
-  and project origins. Some heap
-  consumers query one expression separately for adjacent classifications.
-  Prepare source-qualified query operations once and share their immutable
-  inputs/results within an explicit lifetime; remove immediately duplicate
-  queries. Cover long member chains and shared consumers, including lowering,
-  projection and retained-state costs.
+  and project origins. Prepare source-qualified query operations once and share
+  their immutable inputs/results within an explicit lifetime. Cover long member
+  chains and shared consumers, including lowering, projection and retained-state costs.
 - Export preparation and chunk analysis repeat structural census/completion for
   overlapping modules; tracked-allocation registration and heap analysis also
   rebuild initializer metadata. Share syntax-derived preparation first. Reuse
