@@ -23,9 +23,6 @@ pub(super) fn write_chunk_report_json<T: Serialize>(
     value: &T,
 ) -> Result<()> {
     let path = chunk_report_path(report_out_dir, chunk_id, filename);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     if filename == DEPENDENCY_GRAPH_REPORT {
         report_io::write_json_gzip(&path, value)
     } else {
@@ -67,7 +64,6 @@ impl<'a> ProgramGraphOutput<'a> {
     pub(super) fn reference_for(&self, report_out_dir: &Path, chunk_id: &str) -> Result<PathBuf> {
         let mut written = self.written.lock().expect("program graph lock poisoned");
         if !*written {
-            fs::create_dir_all(report_out_dir)?;
             let report = ProgramGraphReport {
                 provenance: self.provenance.cloned(),
                 native_integrity_witnesses: self

@@ -802,8 +802,6 @@ fn run_prepared_transform(
         && !suppress_reports
         && let Some(report_dir) = &report_out_dir
     {
-        fs::create_dir_all(report_dir)
-            .with_context(|| format!("create report directory {}", report_dir.display()))?;
         report_io::write_json(
             report_dir.join(GLOBAL_RESOLUTION_REPORT),
             validated_plan.global_resolution(),
