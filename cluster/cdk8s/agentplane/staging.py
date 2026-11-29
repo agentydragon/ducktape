@@ -559,7 +559,7 @@ def environment(*, identity_catalog: bool) -> Environment:
                     auto_compact_tokens=192 * 1024,
                     chat_compaction=ChatCompactionConfig(
                         max_tokens=8_192,
-                        keep_recent_turns=2,
+                        keep_recent_tokens=16_000,
                         summary_prompt_template=(
                             "Write a handoff for the assistant continuing this conversation. "
                             "Summarize the conversation preceding this request, including any earlier handoff.\n\n"

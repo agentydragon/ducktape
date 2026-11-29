@@ -487,10 +487,6 @@ chat_compaction:
       </handoff>
 ```
 
-During the settings rollout, an existing positive `keep_recent_turns` setting selects the
-16,000-token user budget. Configure only one retention field and update custom templates to use
-`.KeepRecentTokens`.
-
 [Codex rust-v0.162.1 local compaction](https://github.com/openai/codex/blob/rust-v0.162.1/codex-rs/core/src/compact.rs).
 
 Anthropic preserves signed thinking, redacted thinking and compaction content without translating

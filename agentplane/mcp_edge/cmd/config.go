@@ -26,8 +26,6 @@ type config struct {
 	RPCTLS        *peertls.ServerTLSListener `yaml:"rpc_tls,omitempty"`
 	DatabaseURL   string                     `mapstructure:"-" yaml:"-"`
 	ActionsTarget string                     `yaml:"actions_target"`
-	// CLEANUP(added 2026-11-26): Remove once the manifests stop setting policy_namespace for the MCP edge (manifest PR after this one).
-	PolicyNamespace string `yaml:"policy_namespace,omitempty"`
 	// PolicyService supplies Identities through PolicyService.WatchIdentities.
 	PolicyService identitycache.Peer `yaml:"policy_service"`
 	// ActionsTokenFile is the rotating Action-audience token.

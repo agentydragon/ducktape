@@ -143,7 +143,6 @@ spec:
       labels:
         agentplane.io/otel-class: service
         agentplane.io/otel-emitter: "true"
-        app.kubernetes.io/component: sessions
         app.kubernetes.io/name: sessions
         cdk8s.io/metadata.addr: agentplane-runner-gateway-sessions-deployment-c8f786e6
     spec:
