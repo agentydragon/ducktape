@@ -473,7 +473,7 @@ fn tree_projection_is_shared_across_consumer_output_roots() {
         .unwrap()
         + 1;
     wrong_source[source_arg] = path(&first_out);
-    let rejected = command(&wrong_source);
+    let rejected = materializer_command(&wrong_source);
     assert_eq!(rejected.status.code(), Some(1), "{}", rejected.stderr);
     assert!(
         rejected.stderr.contains("other spec paths"),
