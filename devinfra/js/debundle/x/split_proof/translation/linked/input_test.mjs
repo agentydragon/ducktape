@@ -98,6 +98,14 @@ cases.push(
   { kind: "suppliedInlinePlan", input: { ...recipeInput, exportLocal: "twin" }, expected: /plan is invalid/ },
   { kind: "suppliedInlinePlan", input: { ...recipeInput, spec: inlineLexicalSpec }, expected: /plan is invalid/ }
 );
+cases.push(
+  { kind: "realizedInlinePlan", input: recipeInput, expected: true },
+  {
+    kind: "realizedInlinePlan",
+    input: { ...recipeInput, tamper: "same-value-wrong-cell" },
+    expected: /realized output differs from the constructed CoreJS program/,
+  }
+);
 
 // Sample the source-size-independent proof on real parsed const and let chains.
 // The last binding keeps its exact address, and both graphs agree at zero fuel

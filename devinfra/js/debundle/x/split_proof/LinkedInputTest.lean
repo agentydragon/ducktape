@@ -1,6 +1,7 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.DynamicImports
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.HeritageCertificate
@@ -15,6 +16,7 @@ import EsmSplit.CoreJS.StaticImportMotion
 import EsmSplit.CoreJS.StaticStarExports
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.CoreJS.WrapperLoader
+import EsmSplit.ESTreeEmit
 import EsmSplit.LowerSplit.Input
 import EsmSplit.LowerSplit.SliceCertificate
 
@@ -328,6 +330,40 @@ private def suppliedInlinePlan (input : Json) : Except String Json := do
   let some entry := constructed.program.find "entry.mjs" | throw "missing entry"
   return toJson (entry.imports.flatMap (·.names))
 
+/-- The plan and emitted files are checked at separate evidence boundaries. The
+same-value cell retargeting below changes a live cell without changing its
+observed primitive value, so only the structural realization check can reject
+it. -/
+private def realizedInlinePlan (input : Json) : Except String Json := do
+  let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
+  let ast ← input.getObjVal? "source"
+  let text ← input.getObjValAs? String "sourceText"
+  let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
+  let bundle := CoreJS.CheckedSplit.summarize decoded.program
+  let candidate : EsmSplit.Plan :=
+    { entry := "entry.mjs",
+      mods := [⟨"entry.mjs", [2], [("worker.mjs", ["seed"])], []⟩,
+               ⟨"worker.mjs", [0, 1], [], [("bridge", "seed")]⟩] }
+  let constructed ← CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request candidate
+  let files ← EsmSplit.ESTreeEmit.programs decoded.nodes bundle candidate text
+  let expected :=
+    if (input.getObjVal? "tamper").toOption.bind (·.getStr?.toOption) |>.isSome then
+      { constructed.program with
+        modules := constructed.program.modules.map fun module =>
+          if module.name == "entry.mjs" then
+            { module with
+              body := module.body.map fun unit =>
+                match unit with
+                | (2, .decl kind name _) => (2, .decl kind name (.var "twin"))
+                | unit => unit }
+          else module }
+    else
+      constructed.program
+  match CoreJS.ConstructedOutput.checkRealizedOutput files decoded.program bundle request candidate
+      expected with
+  | .ok _ => return toJson true
+  | .error reason => throw reason
+
 /-- Replay the internal slice on parsed candidate files without publishing them. -/
 private def indexedArraySlice (input : Json) : Except String Json := do
   let source ← input.getObjVal? "source"
@@ -606,6 +642,8 @@ private def fixtures (input : Json) : Except String Json := do
                 pure (indexedInlinePlan (← fixture.getObjVal? "input"))
               | "suppliedInlinePlan" =>
                 pure (suppliedInlinePlan (← fixture.getObjVal? "input"))
+              | "realizedInlinePlan" =>
+                pure (realizedInlinePlan (← fixture.getObjVal? "input"))
               | "indexedArraySlice" =>
                 pure (indexedArraySlice (← fixture.getObjVal? "input"))
               | "constructorContexts" =>

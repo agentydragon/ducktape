@@ -764,6 +764,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ConstructedOutput.lean"],
     deps = [
         ":corejs_linked_input",
+        ":corejs_plan_placement",
         ":corejs_syntax_match",
         ":estree_units",
     ],
@@ -773,7 +774,10 @@ lean_proof_test(
     name = "constructed_output_axioms_test",
     allow_empty = True,
     modules = ["EsmSplit.CoreJS.ConstructedOutput"],
-    required_theorems = ["CoreJS.ConstructedOutput.checkConstructedOutput_sound"],
+    required_theorems = [
+        "CoreJS.ConstructedOutput.checkConstructedOutput_sound",
+        "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
+    ],
     deps = [":corejs_constructed_output"],
 )
 
@@ -2299,6 +2303,7 @@ test_runner(
         ":cli",
         ":corejs_authenticated_source",
         ":corejs_checked_split",
+        ":corejs_constructed_output",
         ":corejs_dynamic_imports",
         ":corejs_entry_exports",
         ":corejs_heritage_certificate",
@@ -2313,6 +2318,7 @@ test_runner(
         ":corejs_static_star_exports",
         ":corejs_syntax_match",
         ":corejs_wrapper_loader",
+        ":estree_emit",
         ":estree_units",
         ":lowersplit_input",
         ":lowersplit_slice_certificate",
