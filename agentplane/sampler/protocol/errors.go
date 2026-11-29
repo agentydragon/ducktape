@@ -33,6 +33,7 @@ type KnownFailureError struct {
 type ProviderTransientError struct {
 	Cause      error
 	RetryAfter time.Duration
+	Capacity   bool
 }
 
 func (e *ProviderTransientError) Error() string {

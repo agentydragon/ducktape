@@ -277,7 +277,7 @@ func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
 func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 	settings := fixtureSettings()
 	if settings.ProviderProgressLeaseCoalescing() != 30*time.Second ||
-		settings.ProviderRetryInitialBackoff() != time.Second ||
+		settings.ProviderCapacityRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
 		settings.ProviderRetryMaxBackoff() != 30*time.Second || settings.ProviderAttemptLimit() != 3 {
 		t.Fatal("provider timing defaults changed")
 	}
@@ -285,6 +285,7 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 	settings.ProviderRetryInitialBackoffSeconds = new(2)
 	settings.ProviderRetryMaxBackoffSeconds = new(7)
 	settings.ProviderAttemptBudget = new(5)
+	settings.ProviderCapacityRetryWindowSeconds = new(90)
 	encoded, err := json.Marshal(settings)
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +295,7 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	if configured.ProviderProgressLeaseCoalescing() != 19*time.Second ||
-		configured.ProviderRetryInitialBackoff() != 2*time.Second ||
+		configured.ProviderCapacityRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
 		configured.ProviderRetryMaxBackoff() != 7*time.Second || configured.ProviderAttemptLimit() != 5 {
 		t.Fatal("configured provider timing did not round-trip")
 	}
@@ -326,6 +327,7 @@ func TestProviderTimingValidationAndOverflow(t *testing.T) {
 		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(-1) }},
 		{"provider_retry_max_backoff_seconds", func(s *Settings) { s.ProviderRetryMaxBackoffSeconds = new(maxSeconds + 1) }},
 		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(31) }},
+		{"provider_capacity_retry_window_seconds", func(s *Settings) { s.ProviderCapacityRetryWindowSeconds = new(-1) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(0) }},
 		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(MaxProviderAttemptBudget + 1) }},
 	} {

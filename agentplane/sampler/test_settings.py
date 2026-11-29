@@ -148,6 +148,7 @@ def test_provider_attempt_policy_overrides() -> None:
         "provider_retry_initial_backoff_seconds": 2,
         "provider_retry_max_backoff_seconds": 40,
         "provider_attempt_budget": 4,
+        "provider_capacity_retry_window_seconds": 90,
     }
     assert Settings.model_validate({**settings_data(), **policy}).model_dump(include=set(policy)) == policy
     for invalid in (
@@ -157,6 +158,7 @@ def test_provider_attempt_policy_overrides() -> None:
         {"provider_retry_max_backoff_seconds": 0},
         {"provider_attempt_budget": 0},
         {"provider_attempt_budget": 17},
+        {"provider_capacity_retry_window_seconds": -1},
     ):
         with pytest.raises(ValidationError):
             Settings.model_validate({**settings_data(), **invalid})

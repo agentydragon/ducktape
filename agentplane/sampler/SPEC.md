@@ -646,7 +646,7 @@ state and other live cells/processes. JavaScript syntax errors and exceptions li
 normal `Script failed` output. Internal store, host-protocol and transport failures are not
 classified as model input errors.
 
-Provider sampling and compaction use at most `provider_attempt_budget` attempts per prepared step (default 3, range 1–16). HTTP 408, 429 and
+Provider sampling and compaction ordinarily use at most `provider_attempt_budget` attempts per prepared step (default 3, range 1–16). HTTP 408, 429 and
 5xx, upstream transport/truncated-stream failures, response-head/semantic-idle timeouts, and a
 Chat Completions sample that reaches `finish_reason: length` or emits an empty or malformed
 function call are transient. No tool from the rejected sample has run.
@@ -655,6 +655,10 @@ owner abandons its exact intent, retains raw evidence,
 and records retry due time using PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
 `Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
+For OpenAI Responses overload and model-capacity errors, the sampler can extend the step one attempt at a time
+until `provider_capacity_retry_window_seconds` has elapsed since the first capacity failure (default 600, zero disables the extension).
+A capacity failure before that deadline schedules the next attempt at the usual backoff, even if it comes due just after the deadline.
+PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to 32,767 total attempts per step.
 Changed routing or parser profiles fail the command rather than silently rerouting its request.
 Compaction also pins its kept-suffix and effort-restoration policy, so a configuration change
 cannot apply a frozen summary to a different suffix.
