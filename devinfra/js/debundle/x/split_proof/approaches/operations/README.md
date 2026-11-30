@@ -104,7 +104,19 @@ exports that variable by name so the consumer can observe both values.
 This path supports inline exports and standalone named export lists. A move
 must keep assignments with their binding declarations, including assignments
 inside nested functions. Retained statements can declare block-local bindings.
-A module-scoped `var` inside a retained statement is outside this construction.
+
+A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
+as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
+`var` such a statement declares, such as the loop counter of
+`for (var i = 0; …)`, is a cell of the module that holds the statement. A
+move keeps every writer of those cells with the statement, and other modules
+import them as live bindings. The statement can also move as a whole,
+together with its writers. If another unit also declares one of its `var`
+names, the module allows no moves. The [retained loop fixture](fixtures/retained_var_loop/) keeps a
+registration loop in the entry while its input string moves. Its consumer
+reads the loop's final counter and sees an entry-local writer advance it.
+The same fixture also moves the loop together with that writer.
+
 Direct `eval`, top-level `await`, and code that requires the original module
 location also prevent this construction.
 
