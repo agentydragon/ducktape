@@ -82,13 +82,14 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | .decl .let_ _ value@(.cls ..) => value.allocOnly
   | .decl .let_ _ (.derived _ _ parent members _) =>
     (parent.allocOnly || parent matches .prim (.globalRef _) []) && allocOnlyClassMembers members
-  | .decl .let_ _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
-  | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
-  | .decl .const _ value@(.obj methods) =>
-    (!methods.isEmpty && methods.all fun
-      | .method (.str _) fn => fn.kind == .method && fn.opaqueBody.isNone
-      | _ => false) || value.allocOnly
-  | .decl .const _ value@(.arr _) | .decl .const _ value@(.regexp _) => value.allocOnly
+  | .decl _ _ (.cls ..) | .decl _ _ (.derived ..) => false
+  -- Any other declaration that lowers concretely is one unit of the linked
+  -- schedule, whatever its initializer calls or constructs. The schedule check
+  -- keeps it in source order relative to every non-inert unit or proves each
+  -- exchange, so an effectful initializer (`new C()`, an object literal that
+  -- calls) moves only where its order is kept. Destructuring (`.bind`) stays:
+  -- the planner cannot yet extract a pattern declaration.
+  | .decl _ _ _ => true
   | .funDecl fn => hoistedDeclarationKind fn.kind
   | .opaque _ [(_, .const)] [] _ .world => true
   | .opaque _ decls@(_ :: _) [] _ .world => decls.all (·.2 == .var)

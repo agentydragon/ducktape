@@ -49,15 +49,13 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
-- [ ] **Widen what moves among retained declarations.** A variable
-      declaration that lowers but is not a movable shape now stays in its
-      module ([retained declaration test](retained_declaration_test.mjs)), and
-      the linked schedule check orders other moves around it. Moving one is
-      still refused (`unsupported unit N`). ~1,060 such units in 19 chunks,
-      386 in the entry. By initializer: `new C()` 398, objects/arrays that are
-      not allocation-only 186, `function` expressions 109, async arrows 91,
-      destructuring 52, `let` with a non-primitive initializer ~61, template
-      literals with expressions 24, sync arrows whose body lowers opaquely ~28.
+- [ ] **Move destructuring declarations.** Any single-name declaration whose
+      initializer lowers now moves under the linked schedule check
+      ([retained declaration test](retained_declaration_test.mjs)): effectful
+      ones only where their order relative to other effects is kept.
+      Destructuring declarations (52 units in the probed app) still stay in
+      their module and refuse when selected (`unsupported unit N`): the
+      planner refuses to extract a pattern declaration.
 - [ ] **Tagged template text with an isolated UTF-16 surrogate.** Such
       cooked or raw text refuses the whole module
       (`tagged template contains an isolated UTF-16 surrogate`).
@@ -65,10 +63,6 @@ Handling ideas below are untested sketches, not decisions.
       statement wrappers, a class pinned for its `import()` (see dynamic-import
       step 2), and 3 worker scripts (see classic scripts). #21055 admitted
       `super` on the concrete path only.
-- [ ] **Object literals with `__proto__:` or accessors cannot move.** A
-      `const` whose initializer is an object literal with a `__proto__:` entry
-      (even `{ __proto__: null }`) or a getter/setter stays in its module
-      (`unsupported unit N` when moved), though CoreJS represents both.
 - [ ] **Classes outside the allocation-only definition.** Allocation-only
       class declarations move; with the other blockers stubbed, all 21 in
       the leaf move and the leaf peels completely. Still refused: static
