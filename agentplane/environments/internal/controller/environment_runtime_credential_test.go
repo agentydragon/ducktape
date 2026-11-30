@@ -119,7 +119,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		WithStatusSubresource(&sandboxapi.Sandbox{}, &workloadapi.WorkloadCredential{}).
 		WithObjects(append(objects, credentialTestIdentity())...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
-	return &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), States: NewRuntimeStates(nil, time.Now), Now: time.Now}, c
+	return &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), Identities: identityView(t, c, "sandboxes"), States: NewRuntimeStates(nil, time.Now), Now: time.Now}, c
 }
 
 func credentialTestSandbox() *sandboxapi.Sandbox {
@@ -629,7 +629,7 @@ func TestVMChildWriteSurvivesCredentialStatusConflict(t *testing.T) {
 				t.Fatalf("VMI acceptance did not survive: %v", vm.Annotations)
 			}
 			// Fresh API objects and a new Reconciler model a leader restart after the conflict.
-			recovered := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+			recovered := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

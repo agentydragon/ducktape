@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const runtimeCredentialRetry = 5 * time.Second
@@ -26,7 +27,7 @@ type Gate struct {
 // read uncached. Only Requester writes, and only to WorkloadCredentials.
 type Requests struct {
 	Requester requester.Requester
-	Identity  *policyapi.Identity
+	Identity  *auth.Identity
 	Record    *workloadapi.WorkloadCredential
 }
 
@@ -83,14 +84,14 @@ func (r Requests) requestCredential(ctx context.Context, sandbox *sandboxapi.San
 }
 
 // Identity returns the live subject the Sandbox names, or a gate preventing the next start.
-func Identity(sandbox *sandboxapi.Sandbox, identity *policyapi.Identity) (requester.Identity, *Gate) {
+func Identity(sandbox *sandboxapi.Sandbox, identity *auth.Identity) (requester.Identity, *Gate) {
 	if sandbox.Spec.Identity == nil {
 		return requester.Identity{}, &Gate{Reason: "IdentityMissing", Message: "spec.identity names no Identity"}
 	}
-	if identity == nil || !identity.DeletionTimestamp.IsZero() {
+	if identity == nil {
 		return requester.Identity{}, &Gate{Reason: "IdentityMissing", Message: fmt.Sprintf("Identity %s does not exist", sandbox.Spec.Identity.Name)}
 	}
-	return requester.Identity{Name: identity.Name, UID: identity.UID}, nil
+	return requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)}, nil
 }
 
 // credentialSubject is who the Sandbox's WorkloadCredential is requested for. An incarnation keeps

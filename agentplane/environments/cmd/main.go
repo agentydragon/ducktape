@@ -111,15 +111,11 @@ func run(c config) error {
 	if err := mgr.Add(states); err != nil {
 		return err
 	}
-	var identities *identitycache.Cache
-	var stopIdentities func()
-	if c.PolicyService != nil {
-		identities, stopIdentities, err = identitycache.Start(ctx, *c.PolicyService, identitycache.StandardGrace)
-		if err != nil {
-			return fmt.Errorf("PolicyService Identity view: %w", err)
-		}
-		defer stopIdentities()
+	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	if err != nil {
+		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
+	defer stopIdentities()
 	reconciler := &sandboxcontroller.Reconciler{
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: kubeVirt,
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Now: time.Now,

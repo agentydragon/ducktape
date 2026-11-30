@@ -340,7 +340,7 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			restarted := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}}
+			restarted := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}}
 			if _, err := restarted.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

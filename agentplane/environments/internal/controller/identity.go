@@ -4,12 +4,9 @@ import (
 	"context"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 // identityGate is why no workload may start, or nil: the Sandbox names no live Identity. A running workload
@@ -27,25 +24,13 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 	return blocked, nil
 }
 
-func (r *Reconciler) readIdentity(ctx context.Context, sandbox *sandboxapi.Sandbox) (*policyapi.Identity, error) {
+func (r *Reconciler) readIdentity(ctx context.Context, sandbox *sandboxapi.Sandbox) (*auth.Identity, error) {
 	if sandbox.Spec.Identity == nil {
 		return nil, nil
 	}
-	if r.Identities != nil {
-		identity, found, err := r.Identities.Lookup(sandbox.Spec.Identity.Name)
-		if err != nil {
-			return nil, err
-		}
-		if !found {
-			return nil, nil
-		}
-		return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{
-			Namespace: sandbox.Namespace, Name: identity.Name, UID: types.UID(identity.UID),
-		}}, nil
-	}
-	var identity policyapi.Identity
-	if err := r.Get(ctx, client.ObjectKey{Namespace: sandbox.Namespace, Name: sandbox.Spec.Identity.Name}, &identity); err != nil {
-		return nil, client.IgnoreNotFound(err)
+	identity, found, err := r.Identities.Lookup(sandbox.Spec.Identity.Name)
+	if err != nil || !found {
+		return nil, err
 	}
 	return &identity, nil
 }

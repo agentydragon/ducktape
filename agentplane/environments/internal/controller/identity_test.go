@@ -203,9 +203,7 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 		t.Fatalf("no Pod: %s", runningReason(t, c))
 	}
 
-	if err := c.Delete(context.Background(), identity); err != nil {
-		t.Fatal(err)
-	}
+	deleteIdentity(t, r, c, identity)
 	reconcileOnce(t, r)
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
 		t.Fatalf("Pod = %v, want the running incarnation kept", current)

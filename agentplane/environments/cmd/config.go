@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -18,16 +17,15 @@ const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
 // which renders the Deployment's required settings file.
 type config struct {
 	EnvironmentService *serving.Config `mapstructure:"environment_service"`
-	// PolicyService supplies EnvironmentService's Identities through PolicyService.WatchIdentities; required exactly
-	// when environment_service is set. The reconciler reads Identity resources directly.
-	PolicyService          *identitycache.Peer `mapstructure:"policy_service"`
-	RunnerGatewayTLS       *peertls.ClientTLS  `mapstructure:"runner_gateway_tls"`
-	RunnerSecurity         peertls.Security    `mapstructure:"runner_security"`
-	Namespace              string              `mapstructure:"namespace"`
-	MetricsBindAddress     string              `mapstructure:"metrics_bind_address"`
-	HealthProbeBindAddress string              `mapstructure:"health_probe_bind_address"`
-	RunnerGatewayTarget    string              `mapstructure:"runner_gateway_target"`
-	RunnerGatewayTokenFile string              `mapstructure:"runner_gateway_token_file"`
+	// PolicyService supplies the reconciler's and EnvironmentService's Identities through PolicyService.WatchIdentities.
+	PolicyService          identitycache.Peer `mapstructure:"policy_service"`
+	RunnerGatewayTLS       *peertls.ClientTLS `mapstructure:"runner_gateway_tls"`
+	RunnerSecurity         peertls.Security   `mapstructure:"runner_security"`
+	Namespace              string             `mapstructure:"namespace"`
+	MetricsBindAddress     string             `mapstructure:"metrics_bind_address"`
+	HealthProbeBindAddress string             `mapstructure:"health_probe_bind_address"`
+	RunnerGatewayTarget    string             `mapstructure:"runner_gateway_target"`
+	RunnerGatewayTokenFile string             `mapstructure:"runner_gateway_token_file"`
 }
 
 func defaultConfig() config {
@@ -60,13 +58,8 @@ func (c config) validate() error {
 			return fmt.Errorf("environment_service: %w", err)
 		}
 	}
-	if (c.EnvironmentService == nil) != (c.PolicyService == nil) {
-		return errors.New("policy_service and environment_service must be set together")
-	}
-	if c.PolicyService != nil {
-		if err := c.PolicyService.Validate(peertls.SandboxControllerURI); err != nil {
-			return err
-		}
+	if err := c.PolicyService.Validate(peertls.SandboxControllerURI); err != nil {
+		return err
 	}
 	if err := c.RunnerSecurity.Validate(); err != nil {
 		return fmt.Errorf("runner_security: %w", err)

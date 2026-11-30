@@ -76,11 +76,8 @@ class Settings(BaseModel):
     runner_gateway_tls: ClientTLS | None = None
     runner_security: Security
     environment_service: EnvironmentService | None = Field(default=None, exclude_if=lambda value: value is None)
-    policy_service: PolicyServicePeer | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-        description="Where EnvironmentService follows Identities; required exactly when environment_service is set. "
-        "The reconciler reads Identity resources directly.",
+    policy_service: PolicyServicePeer = Field(
+        description="Where the reconciler and EnvironmentService follow Identities through PolicyService."
     )
 
     namespace: str = Field(
@@ -105,8 +102,5 @@ class Settings(BaseModel):
             self.runner_gateway_tls.validate_caller(self.runner_gateway_token_file, SANDBOX_CONTROLLER_URI)
         elif self.runner_gateway_token_file is None:
             raise ValueError("a bearer token file or service SVID is required")
-        if (self.environment_service is None) != (self.policy_service is None):
-            raise ValueError("policy_service and environment_service must be set together")
-        if self.policy_service is not None:
-            self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
+        self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
         return self

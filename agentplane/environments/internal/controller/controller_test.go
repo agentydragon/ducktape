@@ -12,6 +12,7 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -111,8 +112,20 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 	return &Reconciler{
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
-		Credentials: testRequester(t, c), Now: func() time.Time { return testNow },
+		Credentials: testRequester(t, c), Identities: identityView(t, c, namespace), Now: func() time.Time { return testNow },
 	}, c
+}
+
+// deleteIdentity deletes identity and returns once r's view no longer holds it.
+func deleteIdentity(t *testing.T, r *Reconciler, c client.Client, identity *policyapi.Identity) {
+	t.Helper()
+	if err := c.Delete(context.Background(), identity); err != nil {
+		t.Fatal(err)
+	}
+	eventually.Eventually(t, "the PolicyService view to drop Identity "+identity.Name, func() bool {
+		_, found, err := r.Identities.Lookup(identity.Name)
+		return err == nil && !found
+	})
 }
 
 func reconcileOnce(t *testing.T, r *Reconciler) {
@@ -1172,7 +1185,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 	restarted := &Reconciler{
 		Client: c, Objects: c, KubeVirt: true, Quiescer: afterRestart,
 		States:      NewRuntimeStates(nil, func() time.Time { return now }),
-		Credentials: r.Credentials, Now: func() time.Time { return now },
+		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
 	}
 	// A resume followed by another suspend continues this same Environment Runtime's quiesce operation; it does not
 	// make a new request intent that reopens the per-incarnation retry budget.
@@ -1429,7 +1442,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	restarted := &Reconciler{
 		Client: c, Objects: c, KubeVirt: true, Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
-		Credentials: r.Credentials, Now: func() time.Time { return testNow },
+		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },
 	}
 	setRunning(t, c, false)
 	reconcileOnce(t, restarted)

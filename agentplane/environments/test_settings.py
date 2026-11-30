@@ -48,15 +48,12 @@ def policy_service(*, target: str = "policy-controller:8443", **tls: object) -> 
 
 
 def test_receiver_omission_does_not_add_a_deployment_key() -> None:
-    settings = Settings.model_validate(controller_settings())
+    settings = Settings.model_validate(controller_settings() | {"policy_service": policy_service()})
     assert settings.environment_service is None
-    assert settings.policy_service is None
-    dumped = settings.model_dump(mode="json")
-    assert "environment_service" not in dumped
-    assert "policy_service" not in dumped
+    assert "environment_service" not in settings.model_dump(mode="json")
 
 
-def test_policy_service_is_rendered_for_the_environment_service() -> None:
+def test_policy_service_is_rendered_with_or_without_the_environment_service() -> None:
     settings = Settings.model_validate(
         controller_settings() | {"environment_service": receiver_settings(), "policy_service": policy_service()}
     )
@@ -66,7 +63,7 @@ def test_policy_service_is_rendered_for_the_environment_service() -> None:
 @pytest.mark.parametrize(
     "settings",
     [
-        {"policy_service": policy_service()},
+        {},
         {"environment_service": receiver_settings()},
         {"environment_service": receiver_settings(), "policy_service": policy_service(target="")},
         {"environment_service": receiver_settings(), "policy_service": policy_service(client_uri=APP_URI)},
@@ -76,7 +73,7 @@ def test_policy_service_is_rendered_for_the_environment_service() -> None:
             "policy_service": policy_service(cert_file=None, key_file=None, client_uri=None),
         },
     ],
-    ids=["no-environment-service", "no-policy-service", "no-target", "another-caller", "another-server", "no-svid"],
+    ids=["no-policy-service-alone", "no-policy-service", "no-target", "another-caller", "another-server", "no-svid"],
 )
 def test_policy_service_rejects_incomplete_or_foreign_peers(settings: dict[str, object]) -> None:
     with pytest.raises(ValidationError):

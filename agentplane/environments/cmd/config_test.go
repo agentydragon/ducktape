@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
-const validSettings = `namespace: agentplane
+const settingsWithoutPolicyService = `namespace: agentplane
 metrics_bind_address: ":9090"
 health_probe_bind_address: ":9091"
 runner_gateway_target: "environments.{namespace}.svc:8082"
@@ -23,6 +23,8 @@ runner_security:
     key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
     ca_file: /run/agentplane/workload-trust/ca.crt
 `
+
+var validSettings = settingsWithoutPolicyService + policyServiceSettings
 
 func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings))
@@ -42,7 +44,8 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := config{
-		Namespace: "agentplane", MetricsBindAddress: ":9090", HealthProbeBindAddress: ":9091",
+		PolicyService: c.PolicyService,
+		Namespace:     "agentplane", MetricsBindAddress: ":9090", HealthProbeBindAddress: ":9091",
 		RunnerGatewayTarget:    "environments.{namespace}.svc:8082",
 		RunnerGatewayTokenFile: "/var/run/secrets/agentplane-runner-gateway/token",
 		RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &peertls.Config{
@@ -232,7 +235,7 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	if err != nil || c.EnvironmentService != nil {
 		t.Fatalf("existing settings enabled EnvironmentService: %+v, %v", c.EnvironmentService, err)
 	}
-	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+policyServiceSettings))
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings))
 	c, err = loadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -242,13 +245,12 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 		t.Fatalf("lost EnvironmentService peer roles: %+v", c.EnvironmentService)
 	}
 	for name, invalid := range map[string]string{
-		"incomplete":            "environment_service: {}\n" + policyServiceSettings,
-		"no policy_service":     environmentServiceSettings,
-		"unknown nested key":    environmentServiceSettings + "  unknown: true\n" + policyServiceSettings,
-		"unknown listener key":  strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1) + policyServiceSettings,
-		"wrong service role":    strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1) + policyServiceSettings,
-		"foreign method":        strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1) + policyServiceSettings,
-		"connection provenance": strings.Replace(environmentServiceSettings, "      - spiffe_id: spiffe://agentplane/actions", "      - spiffe_id: spiffe://agentplane/actions\n        connection_provenance: true", 1) + policyServiceSettings,
+		"incomplete":            "environment_service: {}\n",
+		"unknown nested key":    environmentServiceSettings + "  unknown: true\n",
+		"unknown listener key":  strings.Replace(environmentServiceSettings, "    listen_address:", "    misspelled_address:", 1),
+		"wrong service role":    strings.Replace(environmentServiceSettings, "[spiffe://agentplane/app]", "[spiffe://agentplane/test-unknown]", 1),
+		"foreign method":        strings.Replace(environmentServiceSettings, "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment", "/other.Service/Method", 1),
+		"connection provenance": strings.Replace(environmentServiceSettings, "      - spiffe_id: spiffe://agentplane/actions", "      - spiffe_id: spiffe://agentplane/actions\n        connection_provenance: true", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+invalid))
@@ -260,7 +262,7 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 }
 
 func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
-	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+policyServiceSettings))
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings))
 	c, err := loadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +271,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 		t.Fatalf("omitted runtime_proxy was populated: %+v", c.EnvironmentService.RuntimeProxy)
 	}
 
-	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+environmentRuntimeProxySettings+policyServiceSettings))
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+environmentRuntimeProxySettings))
 	c, err = loadConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -292,7 +294,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	}
 	for name, runtimeProxySettings := range invalid {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+runtimeProxySettings+policyServiceSettings))
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+environmentServiceSettings+runtimeProxySettings))
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("accepted invalid runtime_proxy settings")
 			}
@@ -308,7 +310,8 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 		valid    bool
 	}{
 		{"complete", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy), true},
-		{"no EnvironmentService to read it", policyServiceBlock("policy-controller:8443", controller, policy), false},
+		{"without EnvironmentService", policyServiceBlock("policy-controller:8443", controller, policy), true},
+		{"absent", "", false},
 		{"EnvironmentService without it", environmentServiceSettings, false},
 		{"no target", environmentServiceSettings + policyServiceBlock("", controller, policy), false},
 		{"another caller identity", environmentServiceSettings + policyServiceBlock("policy-controller:8443", peertls.AppURI, policy), false},
@@ -317,9 +320,9 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 		{"unknown key", environmentServiceSettings + policyServiceBlock("policy-controller:8443", controller, policy) + "  unknown: true\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+tc.settings))
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, settingsWithoutPolicyService+tc.settings))
 			c, err := loadConfig()
-			if tc.valid && (err != nil || c.PolicyService == nil || c.PolicyService.Target != "policy-controller:8443") {
+			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
 				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
 			}
 			if !tc.valid && err == nil {

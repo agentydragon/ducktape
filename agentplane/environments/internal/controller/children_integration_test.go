@@ -177,7 +177,14 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &Reconciler{Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+	identityObjects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &Reconciler{
+		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: identityView(t, identityObjects, ns),
+		States: NewRuntimeStates(nil, time.Now), Now: time.Now,
+	}
 	if err := r.SetupWithManager(mgr); err != nil {
 		t.Fatal(err)
 	}
@@ -228,9 +235,14 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	identityObjects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := &Reconciler{
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
-		States: NewRuntimeStates(nil, time.Now), Now: time.Now,
+		Identities: identityView(t, identityObjects, ns),
+		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
 	}
 	r.Credentials, err = requester.New(mgr.GetAPIReader(), mgr.GetClient())
 	if err != nil {
@@ -277,6 +289,12 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	if err := objects.Create(ctx, agent); err != nil {
 		t.Fatal(err)
 	}
+	// The view follows the API server asynchronously; a Sandbox created before it holds the Identity waits on a
+	// change signal this test does not need to exercise.
+	eventually.Eventually(t, "the PolicyService view to hold the Identity", func() bool {
+		_, found, err := r.Identities.Lookup(agent.Name)
+		return err == nil && found
+	})
 	acting := &sandboxapi.IdentityRef{Name: agent.Name}
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{
 		Template: template.Name, Running: true, Identity: acting, Bootstrap: "echo desired",
