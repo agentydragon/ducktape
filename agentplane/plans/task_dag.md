@@ -222,19 +222,16 @@ flowchart LR
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history]
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
-    DISPATCHER_MAILBOX_FOUNDATION[Blocked: create Dispatcher-owned Session mailboxes]
-    DISPATCHER_ACTIVE_INBOX_BACKFILL[Blocked: backfill active inboxes into Dispatcher]
-    DISPATCHER_INBOX_READ_ACK_CUTOVER[Blocked: route inbox reads and acknowledgements through Dispatcher]
-    DISPATCHER_INBOX_WRITE_CUTOVER[Blocked: route provider and direct-message writes through Dispatcher]
+    DISPATCHER_MAILBOX_FOUNDATION[In review #20834: create Dispatcher-owned Session mailboxes]
+    DISPATCHER_INBOX_CUTOVER[Blocked: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
+    EXECUTOR_OPEN_SESSION_RENAME[Unscheduled: rename the executor's OpenSession handshake]
     SESSION_ADMISSION_CLOSE_REOPEN[Blocked: Session admission close and reopen]
-    DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_ACTIVE_INBOX_BACKFILL
-    DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_INBOX_READ_ACK_CUTOVER
-    DISPATCHER_ACTIVE_INBOX_BACKFILL --> DISPATCHER_INBOX_WRITE_CUTOVER
-    DISPATCHER_INBOX_READ_ACK_CUTOVER --> DISPATCHER_INBOX_WRITE_CUTOVER
-    DISPATCHER_INBOX_WRITE_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
+    DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_INBOX_CUTOVER
+    DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
     DISPATCHER_MAILBOX_FOUNDATION --> SESSION_ADMISSION_CLOSE_REOPEN
-    DISPATCHER_INBOX_WRITE_CUTOVER -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
+    EXECUTOR_OPEN_SESSION_RENAME --> SESSION_ADMISSION_CLOSE_REOPEN
+    DISPATCHER_INBOX_CUTOVER -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
@@ -406,45 +403,35 @@ restart and mailbox reads for Sessions with no existing notification activity.
 **Exit:** every newly created Dispatcher Session has one authoritative mailbox and the compatibility
 facade can address it.
 
-### `DISPATCHER_ACTIVE_INBOX_BACKFILL` — backfill active inboxes into Dispatcher
+### `DISPATCHER_INBOX_CUTOVER` — switch inbox storage and API to Dispatcher
 
-**Blocked on `DISPATCHER_MAILBOX_FOUNDATION`.** Backfill existing non-archived inboxes while
-preserving inbox IDs, entries, cursors, acknowledgements, message idempotency and provider event
-identities. The archived-inbox exception is complete in #20815. Its Job classified 307 archived
-Sessions and deleted their 100 legacy inboxes. Sessions archived after that snapshot follow the
-normal Dispatcher path. A deleted legacy Session later becomes a new mailbox only through explicit
-reconciliation and does not recover the deleted data.
+**Blocked on `DISPATCHER_MAILBOX_FOUNDATION` and its full rollout; operator direction, 2026-11-30.**
+No backfill: the operator stops every Session that expects an inbox, and one release switches the
+Notifications API reads, watches and acknowledgements, provider-event writes and direct-message
+writes to Dispatcher mailboxes together. Unacknowledged entries, message history and past message
+idempotency keys are discarded, as the archived-inbox cleanup in #20815 already did for 100 legacy
+inboxes. Notification Service keeps provider subscriptions, source authorization, provider cursors
+and source retry state, and addresses each mailbox by Session ID. Initially keep separate event and
+message append paths.
 
-Use a retry-safe handoff for duplicate or missed rows, and test active migration, restart, duplicate
-ingestion, acknowledgement, retention, wrong Identity and same-name Identity replacement.
+The release's migration gives every existing Session without a mailbox one
+(`INSERT … SELECT session_id FROM session ON CONFLICT DO NOTHING`); that is safe only after the
+foundation release has fully replaced older replicas. It also removes the old inbox write path.
+Decide before landing: how Sessions are stopped (admission close does not exist yet, so Sandbox
+pause with wake-on-send off or cancelled subscriptions), what happens to provider events arriving
+during the switch, whether the old inbox tables drop in the same release, and the operator diagnostic
+view.
 
-**Exit:** every active preexisting inbox has a Dispatcher mailbox with equivalent retained state.
+Preserve authorization, cursor semantics and frozen/read-only behavior. Test the switch with
+subscriptions that exist before it, a Session without a prior inbox, restart, duplicate provider
+events, acknowledgement, wrong Identity and same-name Identity replacement.
 
-### `DISPATCHER_INBOX_READ_ACK_CUTOVER` — route inbox reads and acknowledgements through Dispatcher
-
-**Blocked on `DISPATCHER_MAILBOX_FOUNDATION`; may proceed alongside active backfill.** Route the
-existing Notification Service inbox reads, watches and acknowledgements through Dispatcher for
-migrated Sessions. Preserve authorization, cursor semantics, frozen/read-only behavior and the
-operator diagnostic view. Keep the old read path only for the bounded migration cutover and remove
-it after verification.
-
-**Exit:** clients observe one mailbox read and acknowledgement authority, with no split cursor or
-acknowledgement state.
-
-### `DISPATCHER_INBOX_WRITE_CUTOVER` — route provider and direct-message writes through Dispatcher
-
-**Blocked on `DISPATCHER_ACTIVE_INBOX_BACKFILL` and `DISPATCHER_INBOX_READ_ACK_CUTOVER`.** Route
-provider events and direct messages through Dispatcher-owned mailbox storage. Initially preserve
-separate internal append paths. Keep provider subscriptions and source-specific retries in
-Notification Service. Reconcile missed or duplicate writes through an outbox or equivalent
-retry-safe handoff, then remove independent Notification Service mailbox writes.
-
-**Exit:** Notification Service has no independent mailbox write path for active migrated Sessions,
-and concurrent provider/direct writes preserve one cursor sequence.
+**Exit:** Notification Service has no mailbox storage or write path; clients observe one mailbox
+read, acknowledgement and append authority with one cursor sequence.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**Blocked on `DISPATCHER_INBOX_WRITE_CUTOVER`.** Initially preserve two explicit internal operations
+**Blocked on `DISPATCHER_INBOX_CUTOVER`.** Initially preserve two explicit internal operations
 because their contracts differ. `AppendInboxEvent` accepts a provider identity, source event key,
 matched subscription identities and immutable provider payload. `AppendInboxMessage` accepts sender
 identity, sender idempotency key and message body, applying sender access and per-sender quota.
@@ -457,9 +444,21 @@ cursor continuity across restart.
 **Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
 their distinct provenance or retry semantics.
 
+### `EXECUTOR_OPEN_SESSION_RENAME` — rename the executor's `OpenSession` handshake
+
+**Unscheduled; operator direction, 2026-11-30.** The logical `OpenSession` became `CreateSession` on
+2026-11-04. The streaming `Executor.OpenSession` connection handshake still carries the name, which
+should mean only Session admission (`OPEN`/`CLOSED`). Rename that RPC across the executor proto,
+Runtime proxy and coordinator, native and typed backends, central Sampler, test fakes and
+`agentplane/sampler/SPEC.md`, with no compatibility alias per the repository's refactoring rule. The
+new name is undecided.
+
+**Exit:** no `OpenSession` remains in the RPC surface, and the ADR's note on the retained name is
+removed.
+
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
 
-**Blocked on `DISPATCHER_MAILBOX_FOUNDATION`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
+**Blocked on `DISPATCHER_MAILBOX_FOUNDATION` and `EXECUTOR_OPEN_SESSION_RENAME`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
 admission state. Closing atomically rejects new Session commands and inbox appends, cancels queued
 undispatched work, suppresses automatic wake and asks the selected host to stop. A frozen mailbox
 continues to allow reads and acknowledgements. Reopening restores admission and asks Notification
