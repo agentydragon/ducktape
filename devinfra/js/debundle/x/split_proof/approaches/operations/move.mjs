@@ -52,16 +52,14 @@ export function applyMove(sourceFile, operation, directory) {
 }
 
 /** Run the Lean operation checker on the exact annotated source passed to the emitter. */
-export function checkMove(binary, sourceFile, operation, directory) {
+export function checkMove(binary, sourceFile, operationFile, directory) {
   mkdirSync(directory, { recursive: true });
   const astFile = path.join(directory, "source.ast.json");
-  const operationFile = path.join(directory, "operation.json");
   writeFileSync(astFile, JSON.stringify(dump(readFileSync(sourceFile, "utf8"))));
-  writeFileSync(operationFile, JSON.stringify(operation));
   const result = spawnSync(binary, [astFile, operationFile], { encoding: "utf8" });
-  assert.equal(result.status, operation.expectRejected ? 1 : 0, result.stderr);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
   const verdict = JSON.parse(result.stdout.trim());
-  assert.equal(verdict.status, operation.expectRejected ? "rejected" : "accepted");
+  assert.equal(verdict.status, "accepted");
   return verdict;
 }
 

@@ -15,8 +15,9 @@ js_library(
 js_test(
     name = "move_bundle_test",
     data = [
+        "fixtures/simple_move/entry.mjs",
+        "fixtures/simple_move/operation.json",
         ":move",
-        ":simple_bundle.mjs",
         "//devinfra/js/debundle/x/split_proof:operations",
     ],
     entry_point = "move_bundle_test.mjs",
@@ -25,7 +26,7 @@ js_test(
 
 js_library(
     name = "lint_sources",
-    srcs = glob(["*.mjs"]),
+    srcs = glob(["**/*.mjs"]),
 )
 
 eslint_test(
