@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, mountWithMantine, renderWithMantine } from "../../../../util/frontend/testing/react";
 import { getSession, listSessionEvents, listSessions, watchSessions } from "./api";
 import { SessionViewer } from "./viewer";
-import { narrationSession, narrationSessionEvents, noisySession, noisySessionEvents } from "./fixtures/noisy-session";
+import { narrationSession, narrationSessionEvents, noisySession, noisySessionEvents } from "./testing/noisy-session";
 import type { SessionEventPage } from "./schema";
 
 vi.mock("./api", () => ({
