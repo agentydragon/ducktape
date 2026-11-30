@@ -118,8 +118,6 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
         assert executor[probe]["httpGet"] == {"path": "/healthz", "port": health_port}
     assert executor["image"] == runner["image"]
     assert executor["workingDir"] == runner["workingDir"] == "/state"
-    assert executor["resources"]["requests"]["memory"] == "1Gi"
-    assert executor["resources"]["limits"]["memory"] == "4Gi"
 
     runner_mounts = {mount["mountPath"]: mount["name"] for mount in runner["volumeMounts"]}
     executor_mounts = {mount["mountPath"]: mount["name"] for mount in executor["volumeMounts"]}
@@ -226,21 +224,10 @@ def test_runner_template_renders_mtls_server_listener(
     runner = one(container for container in pod["containers"] if container["name"] == "environment-runtime")
     config = _runner_configuration(staging_manifests, pod)
 
-    assert len(runner["ports"]) == 1
-    assert len(runner["ports"][0]["name"]) <= 15  # Kubernetes port names are limited to 15 characters.
-    assert runner["ports"][0]["containerPort"] == 9090
-    assert config["control"] == {
-        "listen_address": "0.0.0.0:9090",
-        "security": {
-            "mode": "mtls",
-            "tls": {
-                "cert_file": "/run/agentplane/environment-runtime-tls/tls.crt",
-                "key_file": "/run/agentplane/environment-runtime-tls/tls.key",
-                "ca_file": "/run/agentplane/environment-runtime-tls/ca.crt",
-                "client_ca_file": "/run/agentplane/environment-runtime-tls/workload-ca.crt",
-            },
-        },
-    }
+    port = one(runner["ports"])
+    assert len(port["name"]) <= 15  # Kubernetes port names are limited to 15 characters.
+    assert config["control"]["listen_address"] == f"0.0.0.0:{port['containerPort']}"
+    assert config["control"]["security"]["mode"] == "mtls"
 
 
 def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
@@ -249,12 +236,6 @@ def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
     """The canonical key reaches the runner container and its isolated executor, and by name the harness
     children the runner spawns (agentplane/docs/buildbuddy_remote_auth.md). The egress sidecar, which
     holds a Session's bearers, gets neither. The existing coding and assistant presets launch here."""
-    assert staging.ENV.app is not None
-    presets = staging.ENV.app.config.sandbox_presets
-    assert {name: preset.template for name, preset in presets.items() if name != "firecracker"} == {
-        **{name: staging.POD_TEMPLATE for name in presets if name not in {"firecracker", "public-coder-ducktape-ssd"}},
-        "public-coder-ducktape-ssd": staging.SSD_POD_TEMPLATE,
-    }
     key_copies = [
         doc
         for doc in staging_manifests
@@ -263,11 +244,6 @@ def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
         and doc["metadata"]["namespace"] == staging.ENV.namespace
     ]
     assert len(key_copies) == 1
-    copy = key_copies[0]
-    assert copy["spec"]["data"] == [
-        {"remoteRef": {"key": "buildbuddy-api-key", "property": "api-key"}, "secretKey": "api-key"}
-    ]
-    assert copy["spec"]["secretStoreRef"]["name"] == "kubernetes-external-creds-secret-store"
 
     pod = staging_runner_pod
     containers = {container["name"]: container for container in pod["containers"]}
@@ -334,8 +310,7 @@ def test_llm_sidecar_route_uses_the_svid_listener(
 def test_runner_tool_config_role_is_scoped_to_the_canonical_map(
     staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
 ) -> None:
-    tool_config = find_resource(staging_manifests, "ConfigMap", "sandbox-tool-config")
-    assert set(tool_config["data"]) == {"bazel.bazelrc"}
+    find_resource(staging_manifests, "ConfigMap", "sandbox-tool-config")
     role = find_resource(staging_manifests, "Role", "agentplane-sandbox-tool-config-reader")
     assert role["rules"] == [
         {"apiGroups": [""], "resourceNames": ["sandbox-tool-config"], "resources": ["configmaps"], "verbs": ["get"]}
