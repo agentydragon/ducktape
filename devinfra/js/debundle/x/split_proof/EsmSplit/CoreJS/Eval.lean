@@ -1482,6 +1482,7 @@ def initFunction : LinkedUnit → M W Unit
     inRegion id
       (do
         initVar env f.name (← makeFunc env f))
+  | (_, .opaque _ _ [] _ _, _) => pure ()
   | (id, .opaque code decls funs free _, env) =>
     inRegion id (initOpaque code (opaqueCells env decls funs free) env funs 1)
   | _ => pure ()

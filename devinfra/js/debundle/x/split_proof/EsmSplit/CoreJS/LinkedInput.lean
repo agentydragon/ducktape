@@ -28,7 +28,8 @@ private def typ (j : Json) :=
 
 /-- Reparsing can change offsets, literal spellings, and local binder indices. A module
 binding marked `T` can become an import marked `V`. The linker checks its actual cell. -/
-private partial def unitSyntax (j : Json) (taggedQuasi := false) : Json :=
+private partial def unitSyntax (j : Json) (taggedQuasi := false) (keepMalformedTemplateRaw := false) :
+    Json :=
   match j with
   | .obj fields =>
     Json.mkObj <|
@@ -38,12 +39,15 @@ private partial def unitSyntax (j : Json) (taggedQuasi := false) : Json :=
         else
           if k == "k" && (v == .str "T" || v == .str "V") then some (k, .str "T")
           else
-            -- A tag observes segment spellings, including when the enclosing function is opaque.
+            -- A tag observes segment spellings. Ill-formed cooked text may lose UTF-16
+            -- code units in Lean's JSON decoder, so opaque readback preserves its spelling.
             let quasi :=
               (k == "quasi" && fields.get? "type" == some (.str "TaggedTemplateExpression")) ||
-                (taggedQuasi && (k == "quasis" || k == "value"))
-            some (k, unitSyntax v quasi)
-  | .arr nodes => .arr (nodes.map fun node => unitSyntax node taggedQuasi)
+                (taggedQuasi && (k == "quasis" || k == "value")) ||
+                (keepMalformedTemplateRaw && k == "value" &&
+                  fields.get? "cookedWellFormed" == some (.bool false))
+            some (k, unitSyntax v quasi keepMalformedTemplateRaw)
+  | .arr nodes => .arr (nodes.map fun node => unitSyntax node taggedQuasi keepMalformedTemplateRaw)
   | _ => j
 
 private structure TemplateSite where
@@ -253,6 +257,7 @@ private def Parsed.body {nodeCount : Nat} (p : Parsed nodeCount) (base : Nat) : 
 with a part-zero script and can script individual callable bodies. -/
 private inductive BodyFormat where
   | linked
+  | operations
   | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : Json)
   | recorded (scripts : Std.HashSet (Nat × Nat))
@@ -289,6 +294,9 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         return ← retain names
   | .recorded scripts =>
     if scripts.contains (origin, 0) then
+      return ← retain none
+  | .operations =>
+    if !exported && Lower.typ j == "ExpressionStatement" then
       return ← retain none
   | .linked | .deferredClass _ =>
     pure ()
@@ -468,18 +476,31 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal
-without needing template installation. -/
+without needing template installation. When the operation checker supplies its
+original nodes, independently reparse opaque expression statements and verify
+their scope-annotated syntax against the original unit at each ordinal. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
-    (profile : HostProfile := .empty) :
+    (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none) :
     Except String Module := do
+  let format := if sourceNodes.isSome then BodyFormat.operations else .linked
   let parsed ←
-    (parse .linked profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
-  unless parsed.units.length == ids.length && parsed.templates.isEmpty do
+    (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
+  let units := parsed.units
+  unless units.length == ids.length && parsed.templates.isEmpty do
     throw s!"output body of {name} differs from the constructed layout"
+  let body ← (ids.zip units).mapM fun (id, (_, stmt, ast)) => do
+    if let some original := sourceNodes then
+      if let .opaque .. := stmt then
+        let some expected := original[id]? | throw s!"source unit {id} is missing"
+        unless
+          unitSyntax ast (keepMalformedTemplateRaw := true) ==
+            unitSyntax expected (keepMalformedTemplateRaw := true) do
+          throw s!"{name}: emitted syntax differs from original opaque unit {id}"
+    return (id, stmt)
   return {
       name
       imports := parsed.imports
-      body := ids.zip (parsed.units.map fun (_, stmt, _) => stmt)
+      body
       exports := parsed.exports }
 
 private def Parsed.numbered {nodeCount : Nat} (p : Parsed nodeCount) (name : String) (base : Nat) :
@@ -743,7 +764,7 @@ private def decode (format : BodyFormat) (source providers files : Json) (P : Es
         StructuralRefusal.unclassified
   let (before, after) ←
     match format with
-    | .linked | .deferredClass _ | .recorded _ =>
+    | .linked | .operations | .deferredClass _ | .recorded _ =>
       pure (before, after)
     | .structural _ location _ =>
       pure
@@ -796,12 +817,10 @@ structure DecodedSource where
       (((source.body.map Prod.fst ++ localExports.map (·.ordinal)) ++
         sourceItems.filterMap SourceItem.omitted?))
 
-/-- Classify already extracted nodes. Callers requiring authenticated source
-must obtain them from `ESTreeUnits.checkedNodes`. -/
-def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer := "bundle.mjs")
-    (profile : HostProfile := .empty) :
+private def decodeSourceNodes (format : BodyFormat) (profile : HostProfile)
+    (nodes : Array Json) (entry importer : String) :
     Except String DecodedSource := do
-  let original ← (parse .linked profile importer nodes 0).mapError StructuralRefusal.reason
+  let original ← (parse format profile importer nodes 0).mapError StructuralRefusal.reason
   let source := original.numbered entry 0
   have sourceOrdinals : original.coreSourceItems.map SourceItem.ordinal = List.range nodes.size :=
     original.coreSourceItems_ordinals
@@ -829,6 +848,18 @@ def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer :
       executableProjection := executableProjection
       sourceOrdinals := sourceOrdinals
       sourceProjection := sourceProjection }
+
+/-- Classify already extracted nodes. Callers requiring authenticated source
+must obtain them from `ESTreeUnits.checkedNodes`. -/
+def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer := "bundle.mjs")
+    (profile : HostProfile := .empty) : Except String DecodedSource :=
+  decodeSourceNodes .linked profile nodes entry importer
+
+/-- Operations retain top-level expression statements as whole world requests.
+Their declaration rows use the linked lowering. -/
+def decodeOperationsSourceNodes (nodes : Array Json) (entry : String) :
+    Except String DecodedSource :=
+  decodeSourceNodes .operations .openWorldReferences nodes entry "bundle.mjs"
 
 /-- Lower an import-free original in one pass, retaining each actual standalone
 local export list's original ordinal and ordered `(public, local)` names. Inline

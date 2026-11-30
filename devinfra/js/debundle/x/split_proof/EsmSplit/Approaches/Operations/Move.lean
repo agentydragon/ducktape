@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.CheckedMoveSplit
 import EsmSplit.CoreJS.CheckedSplit
 import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.Lower
 
 /-!
 # Operation-driven CoreJS moves
@@ -33,6 +34,7 @@ private structure IndexedBaseline (baseline : Program) where
   source : AuthenticatedSource.IndexedSource
   sourceEq : source.program = baseline
   bundle : EsmSplit.Bundle
+  retainedWrites : List Name
 
 structure ProvenCoreJS where
   private mk ::
@@ -58,16 +60,6 @@ def initial (program : Program) : ProvenCoreJS :=
       intro world _ final
       rfl }
 
--- Preserve the ordinary world lookup and method call. Only simple arguments
--- are admitted, so no retained row can assign to a binding that becomes an import.
-private def retainedWorldCall : CoreJS.Stmt → Bool
-  | .expr (.callMethod (.prim (.globalRef _) []) (.str _) args) =>
-    args.all fun arg =>
-      match arg with
-      | .prim (.globalRef _) [] => true
-      | _ => CheckedMoveSplit.simpleValue arg
-  | _ => false
-
 def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do
   unless decoded.source.imports.isEmpty do
     throw "checked construction requires an import-free original"
@@ -78,11 +70,21 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
   let source ← AuthenticatedSource.checkIndexedSource decoded
   unless source.localExports.isEmpty do
     throw "retained-entry moves require inline exports"
+  let mut retainedWrites := []
   for (id, stmt) in source.source.body do
-    unless CheckedMoveSplit.simpleConst stmt || retainedWorldCall stmt do
-      throw s!"unsupported retained unit {id}: expected a simple const or a world method call with a fixed key and simple arguments"
+    match stmt with
+    | .opaque _ [] [] captures .world =>
+      -- A retained write must keep targeting a local binding, including writes
+      -- in deferred code. A move turns this entry's references into ESM imports.
+      let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
+      let writes := Lower.analyzeTop node
+      let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
+      retainedWrites := assigned.filter captures.contains ++ retainedWrites
+    | _ =>
+      unless CheckedMoveSplit.simpleConst stmt do
+        throw s!"unsupported retained unit {id}: expected a simple const or an expression statement"
   return { initial source.program with
-    indexed := some ⟨source, rfl, CheckedSplit.summarize source.program⟩ }
+    indexed := some ⟨source, rfl, CheckedSplit.summarize source.program, retainedWrites.eraseDups⟩ }
 
 private def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
@@ -137,6 +139,10 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       | none => throw s!"unknown source unit {unit}"
     unless CheckedMoveSplit.simpleConst stmt do
       throw s!"unsupported unit {unit}: expected a simple const"
+    if let some indexed := state.indexed then
+      if let .decl .const name _ := stmt then
+        if indexed.retainedWrites.contains name then
+          throw s!"moving unit {unit} would introduce an assignment to imported binding {name}"
   let spec := placement state.program operation
   let result ←
     match state.indexed with

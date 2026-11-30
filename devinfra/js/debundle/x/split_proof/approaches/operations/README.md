@@ -58,12 +58,14 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 prevents publication of the output directory.
 
 A move extracts simple constant declarations from one import-free input.
-If every statement declares a simple constant, Lean can also accept a change
-in execution order when it proves the crossed declarations commute. The entry
-may instead retain a method call on a global of any name, with a fixed string
-key. Arguments can be literals, module binding reads, or global name lookups.
-In that case the checker requires inline exports and the exact original order
-of all executable source units.
+If every statement declares a simple constant, Lean can accept a change in
+execution order that preserves normal completion. See [Uncaught exceptions](#uncaught-exceptions).
+An entry can also retain top-level expression statements. In that case the
+checker requires inline exports and preserves the exact order of executable
+source units. It refuses to extract a binding that a retained expression
+assigns to, including inside a nested function. Direct `eval`, top-level
+`await`, and expressions that require the original module location also
+prevent this construction.
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion
 equivalence between the current and next programs. Only the final graph is
@@ -93,16 +95,23 @@ exports `result`. The test compares original and split modules in fresh Node
 processes. It checks stdout and exports with Node’s usual console and checks
 lookup order, receiver, arguments, and the exception with a replacement logger.
 
-The checker uses the world-reference lowering for the global lookup and method
-call. Its indexed linking proof preserves the sequence of statements and the
-binding cells read by each statement. It requires no assumption about what
-`console.log` prints. CoreJS can end evaluation with `unknown` for a host
-function it cannot execute. The replacement-logger test exercises that
-JavaScript behavior directly. The [ambient-call fixture](fixtures/ambient_call/)
-runs `foo.bar(1234, xyzzy)` with both names supplied by the host, with the
-receiver missing, and with the argument missing. The last case reads `bar`
-before raising `ReferenceError`. A world that supplies no answer to a lookup
-produces `unknown` in CoreJS. Node exercises the actual missing-name exception.
+The checker gives each retained expression a stable identity from its source
+ordinal and records the module bindings it captures. The output check reparses
+the emitted statement, compares its syntax and scope annotations with the
+original, and checks its captures against the constructed module graph. In
+CoreJS the same world interprets the expression on both sides of the move.
+It can read a captured cell, return so that the next statement runs, or
+throw and stop module evaluation. The indexed linking proof covers each of
+those outcomes for every modeled world. JavaScript's internal evaluation of
+the expression is delegated to that world.
+
+The [computed-call fixture](fixtures/computed_call/) moves `const n = 7`
+and retains `foo[key()](n); export const result = n;`. The Node tests observe
+the receiver lookup, key call, method getter, receiver identity, argument, and
+final export. A throwing `key()` stops both programs before the getter runs.
+The [ambient-call fixture](fixtures/ambient_call/) exercises
+`foo.bar(1234, xyzzy)` with both names supplied, with the receiver missing,
+and with the argument missing.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the worker would
@@ -121,6 +130,31 @@ The state may eventually carry the correspondence facts that later operations
 need, including public exports, live cells, observable effects, loaders, and
 module evaluation facts. These facts are part of the proof state rather than
 an implicit assumption of the operation implementation.
+
+## Uncaught exceptions
+
+The default guarantee is normal-completion equivalence. In each modeled host,
+if either program finishes normally, the other finishes with the same final
+state, including output and host effects. This covers a module that catches an
+exception and recovers. If an exception escapes module evaluation, a move can
+change which exception reaches the importer and the state at the point of failure.
+
+For example, the CLI accepts moving unit 1 (`second`) into `worker.mjs`:
+
+```js
+const first = first;
+const second = second;
+export const result = second;
+```
+
+The original throws a `ReferenceError` while initializing `first`. The split
+entry imports `second`, so the worker runs first and throws a `ReferenceError`
+naming `second`. Both executions satisfy the default guarantee because neither
+finishes normally.
+
+For moves that retain a top-level expression, the checker preserves the exact
+statement order and proves the same modeled outcome even when the expression
+throws. Revisit the default before allowing effectful initializers to change order.
 
 ## Import order
 

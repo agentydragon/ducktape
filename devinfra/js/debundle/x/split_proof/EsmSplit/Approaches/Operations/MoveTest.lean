@@ -83,9 +83,68 @@ private def testRequestedOrder : IO Unit := do
     throw (IO.userError "the requested dependency order did not drive evaluation")
   checkResult baseline movedPair.program
 
+private def opaqueWorld (throws : Bool) : World where
+  σ := Nat
+  init := 0
+  step := fun _ _ _ state => (.unknown "unexpected host call", state)
+  talk := fun told state =>
+    match told, state with
+    | .run 1 0 (.prim .undef) (.prim .undef) [] false, 0 => (.readVar 0, 1)
+    | .value (.prim (.bool true)), 1 =>
+      (if throws then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
+    | _, _ => (.unknown "unexpected opaque conversation", state)
+
+private def testRetainedOpaque : IO Unit := do
+  let items : List LinkedInput.SourceItem :=
+    [.executable 0 (.decl .const "seed" (.bool true)),
+      .executable 1 (.opaque 1 [] [] ["seed"] .world),
+      .executable 2 (.decl .const "result" (.bool true))]
+  let entry : CoreJS.Module :=
+    ⟨"entry.mjs", [], items.filterMap LinkedInput.SourceItem.executable?, [("result", "result")]⟩
+  let baseline : Program := ⟨entry.name, [entry]⟩
+  let decoded : LinkedInput.DecodedSource :=
+    { nodes := #[.null, .null, .null]
+      program := baseline
+      source := entry
+      singleton := rfl
+      localExports := []
+      hasTemplates := false
+      sourceItems := items
+      localExportProjection := rfl
+      executableProjection := rfl
+      sourceOrdinals := rfl
+      sourceProjection := LinkedInput.sourceItemOrdinalsPermProjections items }
+  let indexed ← IO.ofExcept (AuthenticatedSource.checkIndexedSource decoded)
+  let bundle := CheckedSplit.summarize baseline
+  let request : EsmSplit.Spec :=
+    { entry := entry.name
+      modules := [(entry.name, [.stmt 1, .stmt 2]), ("worker.mjs", [.stmt 0])]
+      sequential := true
+      order := ["worker.mjs"] }
+  let built ← IO.ofExcept
+    (IndexedInlineConstructor.constructWithPlan indexed bundle request (EsmSplit.mkPlan bundle request))
+  checkModule built.program entry.name [1, 2] [⟨"worker.mjs", [("seed", "seed")]⟩]
+  checkModule built.program "worker.mjs" [0] []
+  let some [("result", resultCell)] := exports World.probe baseline
+    | throw (IO.userError "source lost its result export")
+  for program in [baseline, built.program] do
+    unless exports World.probe program == some [("result", resultCell)] do
+      throw (IO.userError "retained opaque code changed the result export cell")
+    let .ok () normal := runProgram (opaqueWorld false) 16 program
+      | throw (IO.userError "the opaque expression did not return normally")
+    unless Nat.beq normal.world.state 2 && (normal.cellAt resultCell).bind Binding.value == some (.bool true) do
+      throw (IO.userError "the opaque expression did not read the capture and continue")
+    let .throw (.str "opaque failure") abrupt := runProgram (opaqueWorld true) 16 program
+      | throw (IO.userError "the opaque expression did not propagate its throw")
+    let some uninitialized := abrupt.cellAt resultCell
+      | throw (IO.userError "abrupt evaluation lost the allocated result cell")
+    unless Nat.beq abrupt.world.state 2 && uninitialized.value.isNone do
+      throw (IO.userError "the opaque throw lost its world state or ran the continuation")
+
 def test : IO Unit := do
   testChain
   testRequestedOrder
+  testRetainedOpaque
   let forwardRead := source [.decl .const "a" (.var "b"), .decl .const "b" (.num 7),
     .decl .const "result" (.var "a")]
   reject (initial forwardRead) (extract "b.mjs" [1]) "plan failed the placement, linkage or scope checks"
