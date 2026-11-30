@@ -7,7 +7,7 @@ import { deferred } from "../../util/frontend/testing/deferred";
 import type { EventPage, EventRecord, SessionPage } from "./schema";
 import type { SessionBrowserApi } from "./api";
 import type { SessionSummary } from "./openapi_schema";
-import { createSessionSummary, sessionFixtureApi } from "./fixtures/session-data";
+import { createSessionSummary, sessionFixtureApi } from "./testing/fixtures/session-data";
 import {
   cleanupViewer,
   findControl,

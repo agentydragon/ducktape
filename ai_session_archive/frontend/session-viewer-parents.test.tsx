@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { SessionBrowserApi } from "./api";
 import type { SessionSummary } from "./openapi_schema";
-import { createSessionSummary, sessionFixtureApi } from "./fixtures/session-data";
+import { createSessionSummary, sessionFixtureApi } from "./testing/fixtures/session-data";
 import { cleanupViewer, findControl, flush, openRelatedSessions, renderViewer } from "./testing/viewer";
 
 afterEach(cleanupViewer);
