@@ -13,6 +13,7 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -1062,24 +1063,38 @@ type identityChangeSource struct {
 }
 
 func (s identityChangeSource) Start(ctx context.Context) error {
+	changed := s.view.Changed()
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-s.view.Changed():
-			var sandboxes sandboxapi.SandboxList
-			if err := s.objects.List(ctx, &sandboxes); err != nil {
-				continue
+		case <-changed:
+		}
+		// Taken before listing: a change landing during the list or the enqueue closes it, so the
+		// next turn runs instead of waiting for the manager's resync.
+		changed = s.view.Changed()
+		var sandboxes sandboxapi.SandboxList
+		if err := retry.Do(ctx, identityChangeRetry(), func(ctx context.Context) error {
+			err := s.objects.List(ctx, &sandboxes)
+			if err != nil {
+				ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after an Identity change failed; retrying")
 			}
-			for i := range sandboxes.Items {
-				select {
-				case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
-				case <-ctx.Done():
-					return nil
-				}
+			return retry.RetryableError(err)
+		}); err != nil {
+			return nil // Every failure is retried, so only ctx ending stops it: the manager is stopping.
+		}
+		for i := range sandboxes.Items {
+			select {
+			case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
+			case <-ctx.Done():
+				return nil
 			}
 		}
 	}
+}
+
+func identityChangeRetry() retry.Backoff {
+	return retry.WithCappedDuration(30*time.Second, retry.NewExponential(time.Second))
 }
 
 // sandboxesNaming enqueues the Sandboxes whose index field names the object.
