@@ -1396,7 +1396,11 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	client.OnOpenSession = func(context.Context, *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 		return nil, status.Error(codes.Unavailable, "session resume failed")
 	}
-	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{reconnectTimeout: 150 * time.Millisecond})
+	// Each resume handshake gets max(100 ms, reconnectTimeout/4) (transport/session.go). With a
+	// 150 ms budget that is the 100 ms floor, which a loaded CI executor can miss even against this
+	// instant fake: the handshake then ends with an unknown outcome instead of transport loss. One
+	// second gives each attempt 250 ms and still exhausts the budget on refused resumes alone.
+	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{reconnectTimeout: time.Second})
 	establishFakeExecutorSession(t, e, client)
 	for range 2 {
 		progressed, err := e.ReconcileProcesses(t.Context(), time.Second)
