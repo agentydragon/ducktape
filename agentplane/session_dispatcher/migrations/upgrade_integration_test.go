@@ -604,3 +604,32 @@ func TestInterruptedReceiptIndexBuildResumes(t *testing.T) {
 	}
 	assertRetainedEvidence(t, db)
 }
+
+func TestSessionMailboxBackfillCoversEverySession(t *testing.T) {
+	db := openMigrationDatabase(t)
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 25); err != nil {
+		t.Fatal(err)
+	}
+	insertRetainedEvidence(t, db)
+	if err := upWithEnumBackfill(t, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 36); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 38); err != nil {
+		t.Fatal(err)
+	}
+	var missing int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM session s
+		WHERE NOT EXISTS (SELECT 1 FROM session_mailbox m WHERE m.session_id=s.session_id)`).Scan(&missing); err != nil {
+		t.Fatal(err)
+	}
+	if missing != 0 {
+		t.Fatalf("%d Sessions have no mailbox after backfill", missing)
+	}
+}
