@@ -308,6 +308,7 @@ data:
   settings.yaml: |
     sandbox_namespace: agentplane-staging
     policy_namespace: agentplane-staging
+    identity_claims: disabled
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

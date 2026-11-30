@@ -82,6 +82,9 @@ type Service struct {
 	SendRules *reader.Index[inboxaccess.Rule]
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
 	MailboxNoticeDebounce store.NoticeDebounce
+	// Claims claims the Identity of every open Session at PolicyService; nil when `identity_claims` is disabled,
+	// in which case no claim call is made.
+	Claims *SessionClaims
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {
@@ -496,27 +499,34 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if !store.SameIdentity(named, execution.Identity) {
 		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
 	}
-	row, err = s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), target.GetName(), current.UID, sessionPlacement,
-		request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {
-			if isIdentityCaller {
-				return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
-			}
-			latest, err := s.sandbox(ctx, target.GetName())
-			if err != nil {
-				return err
-			}
-			if latest.UID != current.UID {
-				return status.Error(codes.FailedPrecondition, "sandbox identity changed")
-			}
-			identityNow, found, err := s.executionIdentity(ctx, latest)
-			if err != nil {
-				return status.Error(codes.Unavailable, "sandbox execution identity unavailable")
-			}
-			if !found || identityNow == nil || identityNow.GetName() == "" || identityNow.GetUid() == "" || !store.SameIdentity(identityNow, execution.Identity) {
-				return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
-			}
-			return nil
-		})
+	commit := func(ctx context.Context) (*store.Session, error) {
+		return s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), target.GetName(), current.UID, sessionPlacement,
+			request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {
+				if isIdentityCaller {
+					return s.checkIdentityPlacement(ctx, identityCaller, current, execution.Identity)
+				}
+				latest, err := s.sandbox(ctx, target.GetName())
+				if err != nil {
+					return err
+				}
+				if latest.UID != current.UID {
+					return status.Error(codes.FailedPrecondition, "sandbox identity changed")
+				}
+				identityNow, found, err := s.executionIdentity(ctx, latest)
+				if err != nil {
+					return status.Error(codes.Unavailable, "sandbox execution identity unavailable")
+				}
+				if !found || identityNow == nil || identityNow.GetName() == "" || identityNow.GetUid() == "" || !store.SameIdentity(identityNow, execution.Identity) {
+					return status.Error(codes.FailedPrecondition, "sandbox execution identity changed")
+				}
+				return nil
+			})
+	}
+	if s.Claims != nil {
+		row, err = s.Claims.Bind(ctx, execution.Identity, request.GetSessionId(), commit)
+	} else {
+		row, err = commit(ctx)
+	}
 	if err != nil {
 		if isIdentityCaller && errors.Is(err, store.ErrSandboxDeleted) {
 			return nil, status.Error(codes.NotFound, "sandbox not found")

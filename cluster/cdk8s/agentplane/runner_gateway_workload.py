@@ -42,7 +42,7 @@ from agentplane.net.peertls.config import (
     PolicyServicePeer,
     ServiceSPIFFEID,
 )
-from agentplane.session_dispatcher.settings import CentralSamplerTarget, Settings
+from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -246,6 +246,8 @@ class RunnerGateway(Construct):
         sessions_settings = Settings(
             sandbox_namespace=namespace,
             policy_namespace=namespace,
+            # Off until the Identity store cutover: with identity_store kubernetes the claim RPCs answer UNIMPLEMENTED.
+            identity_claims=IdentityClaims.DISABLED,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),

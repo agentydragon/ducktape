@@ -71,6 +71,8 @@ type DeliveryWorker struct {
 	Delivery SessionDelivery
 	Hub      *wakeups.Hub
 	Logger   *slog.Logger
+	// Claims releases the Identity claims of the Sessions a deleted Sandbox ends; nil when `identity_claims` is disabled.
+	Claims *SessionClaims
 	// Ready closes after the first complete inventory and pending-work scan.
 	// Each queued Session recovers under its own lease before processing its head.
 	Ready chan struct{}
@@ -202,11 +204,29 @@ func (w *DeliveryWorker) reconcileSandbox(ctx context.Context, key SandboxKey) e
 		return err
 	}
 	if !live {
-		return w.Store.EndSandbox(ctx, key.UID)
+		return w.endSandbox(ctx, key.UID)
 	}
 	for _, id := range sessions {
 		w.enqueue(id)
 	}
+	return nil
+}
+
+// endSandbox ends the Sandbox's Sessions, which stops them being open, then releases their Identity claims. A crash
+// or failure between the two leaves the claims for the next claim sync.
+func (w *DeliveryWorker) endSandbox(ctx context.Context, sandboxUID string) error {
+	if err := w.Store.EndSandbox(ctx, sandboxUID); err != nil {
+		return err
+	}
+	if w.Claims == nil {
+		return nil
+	}
+	ended, err := w.Store.ListSandboxSessionClaims(ctx, sandboxUID)
+	if err != nil {
+		slog.Warn("list ended Sessions to release their claims; the next sync repairs them", "sandbox_uid", sandboxUID, "error", err)
+		return nil
+	}
+	w.Claims.Release(ctx, ended)
 	return nil
 }
 
@@ -246,7 +266,7 @@ func (w *DeliveryWorker) reconcile(ctx context.Context) (result error) {
 		}
 		for _, uid := range candidates {
 			if _, live := currentUIDs[uid]; !live {
-				if err := w.Store.EndSandbox(ctx, uid); err != nil {
+				if err := w.endSandbox(ctx, uid); err != nil {
 					return err
 				}
 			}

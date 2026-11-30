@@ -158,6 +158,32 @@ subscription intents and reports source gaps or failures.
   own principal to resume it. Messaging between Sessions of one Identity, and the wake it causes, is implied;
   a direct resume or wake request by an Identity still has no rule type and is refused.
 
+## Identity claims
+
+With `identity_claims: enabled`, the Dispatcher claims the exact Identity incarnation every open Session executes as at
+PolicyService, keyed by Session ID, so PolicyService refuses to delete that Identity while the Session is open
+([ownership plan](../../plans/identity_ownership.md), decision 4). With `disabled` it makes no claim call. The setting is
+required, with `identity_claim_sync_interval_seconds` and `identity_claim_timeout_seconds` required exactly when enabled.
+PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps `spiffe://agentplane/sessions` to `session`).
+
+- **Open.** A Session is open until its Sandbox is deleted (`environment_deleted_at`, set by `EndSandbox` from the delivery
+  worker's reconcile). The Dispatcher has no stop, close, delete or rebind operation for a Session yet
+  (`SessionAdmissionState` above is not stored); those paths must release their claim when they land, and
+  `store.ListOpenSessionClaims` must exclude the Session.
+- **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
+  equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
+  exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
+  recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
+  registers the same claim again, which is idempotent.
+- **Release.** After `EndSandbox` commits, the claims of the Sandbox's Sessions are released. A failed release is logged and
+  left to the sync.
+- **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims with the open Sessions in the database,
+  repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
+  (a bind holds a shared gate from register to commit, a sync the exclusive one), so a sync never sweeps a claim whose
+  Session has not committed yet. Another replica's uncommitted claim can be swept and is restored by the next sync.
+- **Roll.** The new settings arrive with their manifest values; a pod with the new manifest and the old image crash-loops
+  (unknown keys) until the image rolls, while the old pods keep serving.
+
 ## Method scope
 
 - SubmitInput, ChangeModel, ChangeReasoningEffort and InterruptTurn require an existing Dispatcher Session

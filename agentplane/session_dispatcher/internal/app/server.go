@@ -19,8 +19,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -165,6 +167,17 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		return fmt.Errorf("configure Gateway SVID authentication: %w", err)
 	}
 	failed := make(chan error, 10)
+	var claims *dispatcher.SessionClaims
+	if c.IdentityClaims == identityClaimsEnabled {
+		connection, err := c.PolicyService.Dial()
+		if err != nil {
+			return fmt.Errorf("PolicyService claims connection: %w", err)
+		}
+		defer connection.Close()
+		claims = dispatcher.NewSessionClaims(identityclaims.NewClient(policypb.NewPolicyServiceClient(connection)), queueStore,
+			time.Duration(*c.IdentityClaimTimeoutSeconds)*time.Second, time.Duration(*c.IdentityClaimSyncIntervalSeconds)*time.Second)
+		go claims.Run(ctx)
+	}
 	go func() {
 		reportUnexpected(ctx, failed, "Dispatcher tombstone retention", queueStore.RunTombstonePruner(ctx))
 	}()
@@ -196,7 +209,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	ready := make(chan struct{})
 	worker := &dispatcher.DeliveryWorker{
 		Store: queueStore, Catalog: catalog, Wake: wakeManager,
-		Delivery: runtime, Hub: hub, Ready: ready,
+		Delivery: runtime, Hub: hub, Ready: ready, Claims: claims,
 	}
 	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
 	noticeDebounce := store.NoticeDebounce{
@@ -241,6 +254,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
 		MailboxNoticeDebounce: noticeDebounce,
 		SendRules:             dispatchSendRules,
+		Claims:                claims,
 	}
 	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(c.DispatcherServiceCallers)
 	if err != nil {

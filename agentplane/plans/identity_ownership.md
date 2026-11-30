@@ -680,6 +680,10 @@ managed kind that declares a record through PolicyService, with the record UID i
   sync), settings for the claim client, cdk8s allowlist, `environments/SPEC.md`.
 - **b. Dispatcher** (`session_dispatcher/dispatcher/api.go` `CreateSession`, resume, stop; claims only for open
   Sessions per decision 4, so stop releases; periodic sync from its database; its settings, `SPEC.md`).
+  **Landed (4.7b):** `CreateSession` register-before-commit with compensation, release when `EndSandbox` ends a Session,
+  startup and periodic sync, `identity_claims` setting (staging `disabled`), `SPEC.md` § Identity claims. The Dispatcher has no
+  Session stop, close, delete or rebind operation yet, so "open" is "Sandbox not deleted"; those operations must release or
+  re-register claims when they land.
 - **c. MCP edge** (`mcp_edge/internal/connections/{store,service}.go`: register before create and rebind,
   release on delete and rebind; sync; settings).
 - Staging risk: each is dark until the claims RPCs are implemented and the store is `database`; a claim failure
