@@ -3865,9 +3865,9 @@ test and the test-support migration run in parallel, and the three claim owners 
 
 ### `IDENTITY_DB_WIRE` — proto contract for claims, declared records and revision
 
-Slice 4.1. Additive `policy_service.proto` messages and `Unimplemented` handlers, plus the method
-authorization table. **Exit:** protos build, generated clients compile, the authorization table test
-covers the new methods.
+Slice 4.1, landed (#21049): additive `policy_service.proto` messages, the `declaration_services` and
+`claim_owners` caller roles and the method authorization table. Contract:
+[`policy_controller/SPEC.md`](../policy_controller/SPEC.md); handlers are slices 4.4 and 4.5.
 
 ### `IDENTITY_DB_FOUNDATION` — PolicyService gets its own database and migrations
 
