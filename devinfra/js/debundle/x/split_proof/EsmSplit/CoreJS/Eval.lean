@@ -38,15 +38,31 @@ inductive Ref where
   /-- A name that an `import` binds. -/
   | frozen (x : Name)
   | prop (base key : Val)
+  /-- A super reference: the home object, its prototype when the reference was made (`none` for
+  null), the receiver and the raw key. -/
+  | superProp (home : Addr) (parent : Option Addr) (receiver key : Val)
 
 def getRef (call : Call W) (env : Env) : Ref → M W Val
   | .name x | .frozen x => readVar env x
   | .prop base key => getProp call base key
+  | .superProp _ parent receiver key => do
+    match parent with
+    | some parent => getFrom call parent receiver (← toKey key)
+    | none => throwErr .type "cannot read properties of null super base"
 
+/-- The specification fixes a super reference's base before the right-hand side runs; V8 reads
+it again when it writes. Refuse a right-hand side that changed it, where the two disagree. -/
 def putRef (call : Call W) (env : Env) : Ref → Val → M W Unit
   | .name x, v => writeVar env x v
   | .frozen _, _ => throwErr .type "assignment to constant variable"
   | .prop base key, v => setProp call base key v
+  | .superProp home parent receiver key, v => do
+    if (← getObj home).proto != parent then
+      unknown "the right-hand side changed the super base"
+    else
+      match parent with
+      | some parent => setFrom call parent receiver (← toKey key) v
+      | none => throwErr .type "cannot set properties of null super base"
 
 /-- The scope the body of a function or a class sees: with a binding for its own name, if it has one (`self`). -/
 def selfScope (env : Env) (self : Bool) (name : Name) : M W Env :=
@@ -809,6 +825,12 @@ def evalTarget : Nat → Env → Target → M W Ref
   | n + 1, env, .member o k => do
     let base ← evalExpr n env o
     pure (.prop base (← evalExpr n env k))
+  | n + 1, env, .superMember k => do
+    -- MakeSuperPropertyReference reads the home object's prototype after the key expression
+    -- and before the right-hand side. PutValue converts the key.
+    let key ← evalExpr n env k
+    let some home := env.home | unknown "super property requires a home object"
+    pure (.superProp home (← getObj home).proto env.this key)
 /-- The properties of an object literal, in order, on the new object at `a`. -/
 def evalProps : Nat → Env → Addr → List PropDef → M W Unit
   | 0, _, _, _ => outOfFuel

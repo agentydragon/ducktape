@@ -271,6 +271,7 @@ private def replayTargetBlockers : Target → List ReplayBlocker
   | .frozen _ => [.other "import-write"]
   | .member object key =>
     .other "property-write" :: replayExprBlockers object ++ replayExprBlockers key
+  | .superMember key => .other "super-property-write" :: replayExprBlockers key
 private def replayPropBlockers : List PropDef → List ReplayBlocker
   | [] => []
   | .init key value :: rest =>

@@ -604,6 +604,8 @@ private def linkedTarget (profile : HostProfile) (imports : List Name) (scope : 
       return .frozen name
     return .var name
   | "MemberExpression" =>
+    if isSuperMember j then
+      return .superMember (← memberKey lower j)
     let (base, key) ← linkedMember lower j
     return .member base key
   | kind =>
@@ -824,11 +826,13 @@ private partial def opaqueContext?
 
 /-- Detached bodies require their source module and method context. When the entire statement is
 retained, a direct super call within the body of its own derived constructor retains its class.
-Direct eval can refer to cells absent from the static capture list in either case. -/
+`superMembers` admits `super.x` and `super[k]` for a caller whose lowering gives each method
+its home object. Direct eval can refer to cells absent from the static capture list in either case. -/
 def needsOpaqueContext (j : Json)
-    (checkPrivateNames wholeUnit moduleLocationChecked : Bool := false) : Bool :=
-  (opaqueContext? checkPrivateNames false false false [] j).isSome &&
-    (!wholeUnit || (opaqueContext? checkPrivateNames true moduleLocationChecked false [] j).isSome)
+    (checkPrivateNames wholeUnit moduleLocationChecked superMembers : Bool := false) : Bool :=
+  (opaqueContext? checkPrivateNames false false superMembers [] j).isSome &&
+    (!wholeUnit ||
+      (opaqueContext? checkPrivateNames true moduleLocationChecked superMembers [] j).isSome)
 
 /-- LinkedInput numbers each callable by its original unit and lexical site and checks emitted syntax.
 The scope resolver supplies references to cells outside the retained callable. -/

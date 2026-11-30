@@ -1171,27 +1171,46 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
 def getProp (call : Call W) (base key : Val) : M W Val :=
   getPropWith (fun x => x) call base key
 
+/-- The receiver's half of OrdinarySet once the lookup found no setter and no read-only property.
+An own writable data property keeps its attributes; a missing one becomes a new own property. -/
+def setOnReceiver (receiver : Val) (k : PropertyKey) (v : Val) : M W Unit := do
+  match receiver with
+  | .obj r =>
+    match (← getObj r).props.lookup k with
+    | some (.accessor ..) =>
+      throwErr .type s!"cannot set property {k}, which is an accessor of the receiver"
+    | some (.data _ false ..) =>
+      throwErr .type s!"cannot assign to read only property {k}"
+    | some _ =>
+      defineOwn r k { value := some v }
+    | none =>
+      defineOwn r k
+        { value := some v, writable := some true, enumerable := some true,
+          configurable := some true }
+  | _ =>
+    unknown "a property is set on a primitive receiver"
+
+/-- OrdinarySet in strict code: look `k` up from `a`. An inherited setter runs with `receiver`
+as `this`; otherwise `receiver` gets the property. A plain assignment passes `a` itself. -/
+def setFrom (call : Call W) (a : Addr) (receiver : Val) (k : PropertyKey) (v : Val) :
+    M W Unit := do
+  match ← lookupProp a k with
+  | some (.accessor _ .undef ..) =>
+    throwErr .type s!"cannot set property {k}, which has only a getter"
+  | some (.accessor _ setter ..) =>
+    discard (call setter receiver [v])
+  | some (.data _ false ..) =>
+    throwErr .type s!"cannot assign to read only property {k}"
+  | _ =>
+    setOnReceiver receiver k v
+
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
   | .undef | .null =>
     throwErr .type "cannot set properties of undefined or null"
   | .obj a =>
-    let k ← toKey key
-    match ← lookupProp a k with
-    | some (.accessor _ .undef ..) =>
-      throwErr .type s!"cannot set property {k}, which has only a getter"
-    | some (.accessor _ setter ..) =>
-      discard (call setter base [v])
-    | some (.data _ false ..) =>
-      throwErr .type s!"cannot assign to read only property {k}"
-    | _ =>
-      -- an own writable data property keeps its attributes; an inherited or a missing one makes a new own property
-      defineOwn a k
-          (if ((← getObj a).props.lookup k).isSome then { value := some v }
-          else
-            { value := some v, writable := some true, enumerable := some true,
-              configurable := some true })
+    setFrom call a base (← toKey key) v
   | .str s =>
     let k ← toKey key
     if (stringOwn s k).isSome then

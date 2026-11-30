@@ -172,7 +172,7 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
             (iteratorValues_reachFrame away (callFn n) (prev.call cells) objectRoot (Ne.symm hr) n)
             es
       · intro cells env t safe
-        exact evalTarget_reachFrame_step (fun e => prev.expr cells env e safe) t
+        exact evalTarget_reachFrame_step away safe (fun e => prev.expr cells env e safe) t
       · intro cells env a ps safe ha
         have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
           (f : Func) :
