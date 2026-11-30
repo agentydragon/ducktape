@@ -1591,6 +1591,7 @@ lean_library(
     name = "operations_hoisted",
     srcs = ["EsmSplit/Approaches/Operations/Hoisted.lean"],
     deps = [
+        ":corejs_exact_projected_swap",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_state_match",
@@ -1609,6 +1610,7 @@ lean_library(
         ":corejs_indexed_inline_constructor",
         ":corejs_linked_input",
         ":corejs_primitive_rhs",
+        ":literal_swap_check",
         ":lower_module",
         ":module_path",
         ":operations_hoisted",
