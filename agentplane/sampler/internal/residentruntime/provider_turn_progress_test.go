@@ -36,7 +36,9 @@ func writeProviderTurnEvent(w http.ResponseWriter, flusher http.Flusher, event a
 	return nil
 }
 
-func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, lastDeltaSent chan<- time.Time, streamDuration chan<- time.Duration) error {
+// providerTurnProgressResponse streams semantic deltas every interval. A positive deltaCount ends
+// the response after that many; zero keeps streaming until the runtime cancels the request.
+func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, interval time.Duration, deltaCount int, lastDeltaSent chan<- time.Time, streamDuration chan<- time.Duration) error {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return fmt.Errorf("test HTTP writer %T does not support streaming flush", w)
@@ -51,10 +53,9 @@ func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, lastDe
 	if err := writeProviderTurnEvent(w, flusher, map[string]any{"type": responses.EventOutputItemAdded, "item": item}); err != nil {
 		return err
 	}
-	const deltaCount = 8
-	for index := 0; index < deltaCount; index++ {
+	for index := 0; deltaCount == 0 || index < deltaCount; index++ {
 		if index > 0 {
-			timer := time.NewTimer(350 * time.Millisecond)
+			timer := time.NewTimer(interval)
 			select {
 			case <-timer.C:
 			case <-r.Context().Done():
@@ -86,7 +87,7 @@ func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, lastDe
 func TestRuntimeRenewsProviderAttemptAcrossLongSemanticProgress(t *testing.T) {
 	t.Run("unlimited", func(t *testing.T) { checkRuntimeTurnProgress(t, nil) })
 	t.Run("configured limit", func(t *testing.T) {
-		seconds := 1
+		seconds := 3
 		checkRuntimeTurnProgress(t, &seconds)
 	})
 }
@@ -99,6 +100,17 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 	lastDeltaSent := make(chan time.Time, 1)
 	streamDuration := make(chan time.Duration, 1)
 	streamStopped := make(chan struct{})
+	// Each delta resets the idle budget only once it is durably recorded, so the budget must
+	// exceed a delta interval plus a Postgres write under the race detector. With a turn limit,
+	// the stream runs until turn expiry cancels it, and the idle budget outlasts the turn limit
+	// so expiry, not idleness, ends the attempt however long dispatch took.
+	idleSeconds, deltaInterval, deltaCount := 2, 700*time.Millisecond, 8
+	// The handler reads the attempt lease before sending headers; keep that read inside the
+	// header budget, which also bounds the attempt lease the final-lease check is relative to.
+	headerSeconds := 3
+	if turnTimeoutSeconds != nil {
+		idleSeconds, deltaCount = 10**turnTimeoutSeconds, 0
+	}
 	var requestCount atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requestCount.Add(1) != 1 {
@@ -117,13 +129,12 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 			return
 		}
 		requestObserved <- providerTurnRequest{initialLease: initialLease}
-		if err := providerTurnProgressResponse(w, r, lastDeltaSent, streamDuration); err != nil && r.Context().Err() == nil {
+		if err := providerTurnProgressResponse(w, r, deltaInterval, deltaCount, lastDeltaSent, streamDuration); err != nil && r.Context().Err() == nil {
 			t.Errorf("write provider stream: %v", err)
 		}
 	}))
 	defer server.Close()
 
-	headerSeconds, idleSeconds := 1, 1
 	settings := samplersettings.Settings{
 		MaxLiveSessions: 1, RPCTimeoutSeconds: 5, LeaseSeconds: 60,
 		TurnTimeoutSeconds:                   turnTimeoutSeconds,
@@ -190,8 +201,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("provider server did not report its stream duration")
 	}
-	if streamed <= 2*time.Second {
-		t.Fatalf("semantic stream duration=%s, want more than two one-second idle windows", streamed)
+	if idle := time.Duration(idleSeconds) * time.Second; streamed <= 2*idle {
+		t.Fatalf("semantic stream duration=%s, want more than two %s idle windows", streamed, idle)
 	}
 	if got := requestCount.Load(); got != 1 {
 		t.Fatalf("provider requests=%d, want one", got)
