@@ -169,7 +169,8 @@ request until it resyncs. A name the current view lacks is read through `PolicyS
 so an Identity created moments ago resolves before its watch event arrives. Step 3's
 WorkloadCredential read stays uncached.
 
-An API server error on that read, or a stale Identity view, fails closed. Headers, metadata and
+An API server error on that read, or a stale Identity view, fails closed for every verifier; the Sandbox
+Controller gates only starts on a stale view. Headers, metadata and
 request bodies never select the subject.
 Services see every workload SVID as an `IdentityPrincipal` naming the Identity and its UID, with
 `spec.pod` as provenance when the record binds one. It also carries the record (`auth.Workload`:

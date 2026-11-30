@@ -33,8 +33,9 @@ Who creates it decides its lifetime: Flux for a standing agent; the app at launc
 operator's explicit "finish with this agent"; Dispatcher for a Session-managed identity, deleted
 with the Session. Every binding, grant and `ManagedServiceAccount` of the agent is owned by the
 identity, so its whole authority goes with one delete and survives any number of environment
-changes. Deleting an environment never deletes the identity; deleting the identity leaves an
-environment naming it unable to start (`IdentityMissing`). A leaked identity costs nothing while
+changes. Deleting an environment never deletes the identity; deleting the identity is blocked while a
+Sandbox, open Session or Connection names it (operator, 2026-11-30;
+[Identity ownership](identity_ownership.md#3-deleting-an-identity)). A leaked identity costs nothing while
 nothing authenticates as it, but its bindings stay latent authority for whoever can later run as it.
 
 Identities that exist for a single Session stay wanted from the app (operator, 2026-11-10): "create
