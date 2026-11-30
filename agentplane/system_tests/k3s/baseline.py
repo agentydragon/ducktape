@@ -531,6 +531,8 @@ class K3s:
         def sample() -> None:
             with (output / "working-sets.jsonl").open("a") as log:
                 while not stop.wait(WORKING_SET_SAMPLE_SECONDS):
+                    # Kernel pressure is read without the API server, so a starved node still records why.
+                    pressure = _pressure_stall()
                     try:
                         raw = self.kubectl(
                             "get",
@@ -542,6 +544,8 @@ class K3s:
                         )
                     except RuntimeError, subprocess.TimeoutExpired:
                         logger.warning("kubelet stats summary unavailable", exc_info=True)
+                        log.write(json.dumps({"time": time.time(), "pressure": pressure}) + "\n")
+                        log.flush()
                         continue
                     summary = json.loads(raw)
                     pods = {
@@ -561,7 +565,19 @@ class K3s:
                                 key = f"{namespace}/{name}"
                                 peaks[key] = max(peaks.get(key, 0), working_set)
                     node = summary["node"].get("memory", {})
-                    log.write(json.dumps({"time": time.time(), "node": node, "pods": pods}) + "\n")
+                    node_cpu = summary["node"].get("cpu", {}).get("usageNanoCores")
+                    log.write(
+                        json.dumps(
+                            {
+                                "time": time.time(),
+                                "node": node,
+                                "node_cpu_nanocores": node_cpu,
+                                "pressure": pressure,
+                                "pods": pods,
+                            }
+                        )
+                        + "\n"
+                    )
                     log.flush()
 
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="working-sets") as sampling:
@@ -1013,6 +1029,11 @@ class K3s:
                 )
                 parts.append(f"--- {pod}\n{logs}\n--- previous\n{previous}")
         return "\n".join(parts)
+
+
+def _pressure_stall() -> dict[str, str]:
+    """Return the kernel's CPU, IO and memory pressure lines (`/proc/pressure/*`), keyed by resource."""
+    return {resource: Path(f"/proc/pressure/{resource}").read_text() for resource in ("cpu", "io", "memory")}
 
 
 _BASELINE_ROOT = Path("/var/lib/k3s-persistence-v7")

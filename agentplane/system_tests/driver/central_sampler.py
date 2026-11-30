@@ -131,6 +131,11 @@ async def _diagnostics(cluster: Cluster) -> None:
                     pod_output = output / "sandbox-pods" / name
                     pod_output.mkdir(parents=True, exist_ok=True)
                     (pod_output / "pod.json").write_text(json.dumps(pod, indent=2) + "\n")
+                    restarted = {
+                        status["name"]
+                        for status in pod.get("status", {}).get("containerStatuses", [])
+                        if status.get("restartCount", 0) > 0
+                    }
                     for container in pod.get("spec", {}).get("containers", []):
                         container_name = container["name"]
                         try:
@@ -138,6 +143,15 @@ async def _diagnostics(cluster: Cluster) -> None:
                         except ApiException as error:
                             log = f"Container logs unavailable: {error}"
                         (pod_output / f"{container_name}.log").write_text(log)
+                        # A restarted container's own exit reason lives only in its previous log.
+                        if container_name in restarted:
+                            try:
+                                log = await core.read_namespaced_pod_log(
+                                    name, cluster.namespace, container=container_name, previous=True
+                                )
+                            except ApiException as error:
+                                log = f"Previous container logs unavailable: {error}"
+                            (pod_output / f"{container_name}.previous.log").write_text(log)
         for component in ("sessions", "history-service"):
             (output / f"central-{component}.log").write_text(
                 await cluster.kubectl("logs", f"deployment/{component}", "--all-containers")
