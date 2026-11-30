@@ -67,11 +67,12 @@ test("refuse a callback registration that would run with the previous receiver",
   writeFileSync(
     source,
     `
-    export const first = { register(cb) { this.callback = cb; } };
-    export const second = { register(cb) { this.callback = cb; } };
+    const first = { register(cb) { this.callback = cb; } };
+    const second = { register(cb) { this.callback = cb; } };
     first.current = first;
     first.current = second;
     first.current.register(function () { return this; });
+    export { first, second };
   `
   );
   const { first, second } = await import(pathToFileURL(source).href);
