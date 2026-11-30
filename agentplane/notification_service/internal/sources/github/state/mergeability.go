@@ -17,7 +17,7 @@ import (
 var mergeabilityRetries = [...]time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
 
 // observePullRequest runs under the subject lease and access fences checked by CompleteSubject. Its event and
-// observation commit together; inbox fan-out can retry independently without losing a transition.
+// observation commit together; mailbox fan-out can retry independently without losing a transition.
 func (s *State) observePullRequest(ctx context.Context, tx transaction.Tx, subject SubjectKey, fences []AccessFence, observation githubmodel.PullRequestObservation, at time.Time) error {
 	if subject.Kind != "pull_request" || len(fences) == 0 {
 		return errors.New("a pull request observation needs its subject and repository access fence")

@@ -3,7 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 package(default_visibility = ["//agentplane/notification_service:__subpackages__"])
 
 go_library(
-    name = "inbox",
+    name = "subscriptionstore",
     srcs = [
         "actions.go",
         "claims.go",
@@ -12,7 +12,7 @@ go_library(
         "store.go",
         "subscriptions.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox",
+    importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore",
     deps = [
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/transaction",
@@ -37,7 +37,7 @@ go_test(
         "subscriptions_integration_test.go",
         "wakeups_integration_test.go",
     ],
-    embed = [":inbox"],
+    embed = [":subscriptionstore"],
     tags = ["requires_docker"],
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",

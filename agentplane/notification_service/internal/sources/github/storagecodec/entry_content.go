@@ -86,7 +86,7 @@ func MergeabilityPayloadFromStorage(c commonmodel.EntryContentStorage, number in
 // PayloadFromStorage returns native JSON for a webhook or current-state observation.
 func PayloadFromStorage(payload []byte) (json.RawMessage, error) {
 	if payload == nil {
-		return nil, errors.New("GitHub payload expired before the inbox's expired prefix")
+		return nil, errors.New("GitHub payload expired before the mailbox's expired prefix")
 	}
 	return json.RawMessage(payload), nil
 }

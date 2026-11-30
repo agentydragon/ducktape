@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -43,7 +43,7 @@ func unavailable(what string, err error) error { return &unavailableError{what: 
 func failure(ctx context.Context, err error) error {
 	var (
 		refused      admissionRefused
-		quota        *inboxstore.QuotaError
+		quota        *subscriptionstore.QuotaError
 		limited      *client.RateLimitedError
 		providerErr  *sources.ProviderError
 		notInstalled *client.NotInstalledError
@@ -57,11 +57,11 @@ func failure(ctx context.Context, err error) error {
 		return refused.err
 	case errors.Is(err, model.ErrInvalid):
 		return status.Error(codes.InvalidArgument, err.Error())
-	case errors.Is(err, inboxstore.ErrNotFound), errors.Is(err, errNoSession):
-		return status.Error(codes.NotFound, inboxstore.ErrNotFound.Error())
-	case errors.Is(err, inboxstore.ErrIdempotencyKeyReused):
+	case errors.Is(err, subscriptionstore.ErrNotFound), errors.Is(err, errNoSession):
+		return status.Error(codes.NotFound, subscriptionstore.ErrNotFound.Error())
+	case errors.Is(err, subscriptionstore.ErrIdempotencyKeyReused):
 		return status.Error(codes.AlreadyExists, err.Error())
-	case errors.Is(err, inboxstore.ErrVersionChanged):
+	case errors.Is(err, subscriptionstore.ErrVersionChanged):
 		return status.Error(codes.Aborted, err.Error())
 	case errors.As(err, &quota):
 		return status.Error(codes.ResourceExhausted, quota.Error())

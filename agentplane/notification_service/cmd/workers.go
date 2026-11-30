@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// workerStopped is a worker that returned while the service was serving, which ends the process: its inboxes
+// workerStopped is a worker that returned while the service was serving, which ends the process: its subscriptions
 // would wait for a worker that is not coming back. It names the error's types, never its message, which a source
 // or a delivery can fill with a payload or a credential.
 type workerStopped struct {

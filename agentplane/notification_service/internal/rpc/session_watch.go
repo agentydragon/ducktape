@@ -7,8 +7,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -21,7 +21,7 @@ const sessionWatchHeartbeat = 15 * time.Second
 
 // sessionOwner admits the configured app reader to the namespace, returned as a nil owner, and other
 // callers only when the Session authority recorded their exact Identity for that Session.
-func (s *Notifications) sessionOwner(ctx context.Context, sessionID string) (*inboxstore.Owner, error) {
+func (s *Notifications) sessionOwner(ctx context.Context, sessionID string) (*subscriptionstore.Owner, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 	if sessionID == "" || len([]rune(sessionID)) > 200 {
@@ -38,11 +38,11 @@ func (s *Notifications) sessionOwner(ctx context.Context, sessionID string) (*in
 	if err := s.requireSessionIdentity(ctx, caller.identity, sessionID); err != nil {
 		return nil, err
 	}
-	return &inboxstore.Owner{Identity: caller.identity}, nil
+	return &subscriptionstore.Owner{Identity: caller.identity}, nil
 }
 
 // nextSessionChange is when a subscription's expiry or GitHub access validity next changes what a watch shows.
-func nextSessionChange(subscriptions []inboxstore.Subscription, observed time.Time) time.Time {
+func nextSessionChange(subscriptions []subscriptionstore.Subscription, observed time.Time) time.Time {
 	var next time.Time
 	consider := func(value time.Time) {
 		if value.After(observed) && (next.IsZero() || value.Before(next)) {
@@ -64,11 +64,11 @@ func nextSessionChange(subscriptions []inboxstore.Subscription, observed time.Ti
 
 // followSession subscribes before reading. A dropped listener fails the stream so a client reconnects
 // and receives a fresh snapshot. A quiet stream revalidates its credential and sends bounded heartbeats.
-func followSession[T any](ctx context.Context, s *Notifications, sessionID string, caller *inboxstore.Owner, stream grpc.ServerStreamingServer[T], read func(context.Context) (*T, time.Time, error), heartbeat *T) error {
+func followSession[T any](ctx context.Context, s *Notifications, sessionID string, caller *subscriptionstore.Owner, stream grpc.ServerStreamingServer[T], read func(context.Context) (*T, time.Time, error), heartbeat *T) error {
 	if s.wakeups == nil {
 		return status.Error(codes.Unavailable, "notification change feed unavailable")
 	}
-	changes, unsubscribe, err := s.wakeups.SubscribeKey(wakeup.InboxChannel, sessionID)
+	changes, unsubscribe, err := s.wakeups.SubscribeKey(wakeup.SubscriptionChannel, sessionID)
 	if err != nil {
 		return failure(ctx, err)
 	}
@@ -151,7 +151,7 @@ func followSession[T any](ctx context.Context, s *Notifications, sessionID strin
 	}
 }
 
-func subscriptionInfoView(sub inboxstore.Subscription, owner bool) (*pb.Subscription, error) {
+func subscriptionInfoView(sub subscriptionstore.Subscription, owner bool) (*pb.Subscription, error) {
 	view, err := subscriptionView(sub)
 	if err != nil {
 		return nil, err

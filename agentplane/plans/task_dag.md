@@ -507,13 +507,21 @@ observe one mailbox read, acknowledgement and append authority with one cursor s
 archived-inbox cleanup (`--migrate-archived-inboxes`), the data-migration tests of landed migrations
 18–25 and the inbox-table tests went with them. The release discards whatever the tables held.
 
-Left: names that still say inbox. The `internal/inbox` package holds subscriptions and their source
-leases, so rename it after what it holds (STYLE.md, directory is the namespace). The settings keys
-`quotas.inboxes_per_account` and `quotas.active_subscriptions_per_inbox` keep their old names, and
-renaming them needs a settings-key roll like the retired settings above. The wakeup channel
-`agentplane_notification_inbox` (`wakeup.InboxChannel`) is shared by two images during a roll. The
-README, `docs/api.md` and `docs/transactions.md` still use "inbox" for the Session's subscriptions;
-`transactions.md` also describes `AppendTx`, which no longer exists.
+The `internal/inbox` package is now `internal/subscriptionstore`, and the README, `docs/api.md`,
+`docs/architecture.md`, `docs/transactions.md` and the proto comments say what the service holds today.
+
+Left: the settings keys `quotas.inboxes_per_account` and `quotas.active_subscriptions_per_inbox` keep their
+old names, and renaming them needs a settings-key roll like the retired settings above. The wakeup channel
+`agentplane_notification_inbox` (`wakeup.SubscriptionChannel`) is shared by two images during a roll.
+
+Names that stay on purpose: the migrations and their tests, which describe the tables they changed; the
+Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
+Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`).
+
+Suspected dead code, not examined: the typed entry and append machinery (`model/append.go`,
+`internal/sourceadapter/{append,summary,entry_content}.go`, `internal/storagecodec/entry_*.go`,
+`internal/sources/github/storagecodec/{append,entry_content}.go`) has no caller outside itself and its
+tests since the sources append through the Dispatcher.
 
 **Exit:** no table, query, test, package, settings key or doc in Notification Service names an inbox
 except in a tombstone.

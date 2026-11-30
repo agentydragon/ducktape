@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -22,14 +22,14 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTestsWithCloneTemplate(m, migrations.Up, &fanoutIntegrationDatabase))
 }
 
-func defaultQuotas() inboxstore.Quotas {
-	return inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}
+func defaultQuotas() subscriptionstore.Quotas {
+	return subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}
 }
 
 // fixture is a public Store over the integration database. Each test uses a unique Identity. newFixture gives
 // a test a database of its own; newSharedFixture gives several fixtures the same one.
 type fixture struct {
-	*inboxstore.Store
+	*subscriptionstore.Store
 	db          *sql.DB
 	databaseURL string
 	runner      *transaction.Runner
@@ -37,24 +37,24 @@ type fixture struct {
 	sessionID   string
 }
 
-func newFixture(t *testing.T, quotas inboxstore.Quotas) fixture {
+func newFixture(t *testing.T, quotas subscriptionstore.Quotas) fixture {
 	t.Helper()
 	databaseURL := fanoutIntegrationDatabase.Clone(t)
 	db := postgres.Open(t, databaseURL)
 	return fixtureForDatabase(t, db, databaseURL, quotas)
 }
 
-func newSharedFixture(t *testing.T, quotas inboxstore.Quotas) fixture {
+func newSharedFixture(t *testing.T, quotas subscriptionstore.Quotas) fixture {
 	t.Helper()
 	db := postgres.Open(t, fanoutIntegrationDatabase.URL)
 	return fixtureForDatabase(t, db, fanoutIntegrationDatabase.URL, quotas)
 }
 
-func fixtureForDatabase(t *testing.T, db *sql.DB, databaseURL string, quotas inboxstore.Quotas) fixture {
+func fixtureForDatabase(t *testing.T, db *sql.DB, databaseURL string, quotas subscriptionstore.Quotas) fixture {
 	t.Helper()
 	runner := transaction.New(db)
 	return fixture{
-		Store: inboxstore.New(db, runner, quotas), db: db, databaseURL: databaseURL, runner: runner,
+		Store: subscriptionstore.New(db, runner, quotas), db: db, databaseURL: databaseURL, runner: runner,
 		identity:  model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()},
 		sessionID: uuid.NewString(),
 	}
@@ -76,8 +76,8 @@ func (f fixture) transaction(ctx context.Context, run func(transaction.Tx) error
 	return f.runner.Run(ctx, run)
 }
 
-func (f fixture) incarnation() inboxstore.Owner {
-	return inboxstore.Owner{Identity: f.identity}
+func (f fixture) incarnation() subscriptionstore.Owner {
+	return subscriptionstore.Owner{Identity: f.identity}
 }
 
 func (f fixture) body(key string) sourceadapter.Subscribe {
@@ -90,7 +90,7 @@ func (f fixture) body(key string) sourceadapter.Subscribe {
 	return body
 }
 
-func (f fixture) subscribe(t *testing.T, creation sourceadapter.Subscribe) inboxstore.Subscription {
+func (f fixture) subscribe(t *testing.T, creation sourceadapter.Subscribe) subscriptionstore.Subscription {
 	t.Helper()
 	subscription, err := f.Store.Subscribe(t.Context(), f.incarnation(), creation, sourceadapter.ActionsAuthorization{})
 	if err != nil {
@@ -99,7 +99,7 @@ func (f fixture) subscribe(t *testing.T, creation sourceadapter.Subscribe) inbox
 	return subscription
 }
 
-func (f fixture) renew(t *testing.T, id uuid.UUID, version, lifetimeDays int64) inboxstore.Subscription {
+func (f fixture) renew(t *testing.T, id uuid.UUID, version, lifetimeDays int64) subscriptionstore.Subscription {
 	t.Helper()
 	subscription, err := f.Renew(t.Context(), f.incarnation(), id, version, lifetimeDays)
 	if err != nil {
@@ -108,7 +108,7 @@ func (f fixture) renew(t *testing.T, id uuid.UUID, version, lifetimeDays int64) 
 	return subscription
 }
 
-func (f fixture) cancel(t *testing.T, id uuid.UUID) inboxstore.Subscription {
+func (f fixture) cancel(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
 	t.Helper()
 	subscription, err := f.Cancel(t.Context(), f.incarnation(), id)
 	if err != nil {
@@ -117,7 +117,7 @@ func (f fixture) cancel(t *testing.T, id uuid.UUID) inboxstore.Subscription {
 	return subscription
 }
 
-func (f fixture) get(t *testing.T, id uuid.UUID) inboxstore.Subscription {
+func (f fixture) get(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
 	t.Helper()
 	subscription, err := f.GetSubscription(t.Context(), f.incarnation(), id)
 	if err != nil {

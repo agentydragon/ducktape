@@ -10,7 +10,7 @@ import (
 )
 
 // Golden holds the retired Python service's accepted and rejected webhook vectors.
-// internal/inbox/golden.json was written by generate_golden.py at commit 180ae8a62d.
+// internal/subscriptionstore/golden.json was written by generate_golden.py at commit 180ae8a62d.
 type Golden struct {
 	Deliveries         []GoldenDelivery `json:"deliveries"`
 	RejectedDeliveries []struct {

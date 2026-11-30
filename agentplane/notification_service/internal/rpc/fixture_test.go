@@ -12,9 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -124,7 +124,7 @@ func useAPIServer(server *kubeapiserver.Server) (err error) {
 }
 
 type actionsCall struct {
-	owner         inboxstore.Owner
+	owner         subscriptionstore.Owner
 	requestID     uuid.UUID
 	afterSequence int64
 }
@@ -136,7 +136,7 @@ type fakeActions struct {
 	calls []actionsCall
 }
 
-func (a *fakeActions) Events(_ context.Context, owner inboxstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error) {
+func (a *fakeActions) Events(_ context.Context, owner subscriptionstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.calls = append(a.calls, actionsCall{owner: owner, requestID: requestID, afterSequence: afterSequence})
@@ -232,7 +232,7 @@ type testServer struct {
 	client          notificationspb.NotificationsClient
 	serviceClient   notificationspb.NotificationsClient
 	clientRoutes    *routedClientConn
-	store           *inboxstore.Store
+	store           *subscriptionstore.Store
 	hub             *wakeups.Hub
 	db              *sql.DB
 	actions         *fakeActions
@@ -288,7 +288,7 @@ func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workl
 	return connection
 }
 
-// newServer serves the API over the shared database, emptied of earlier tests' inboxes, with a hub listening to
+// newServer serves the API over the shared database, emptied of earlier tests' subscriptions, with a hub listening to
 // the channel the watches follow. Sandboxes are read through the real reader from the API server, where newServer
 // replaces the earlier test's with fresh ones.
 func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
@@ -304,7 +304,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, wakeup.WorkChannel, wakeup.InboxChannel)
+	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
 	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()
 	server := testServer{
-		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{
+		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{
 			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		}),
 		hub: hub, db: db, config: config,
@@ -497,7 +497,7 @@ func (s testServer) record(t *testing.T, subscription *notificationspb.Subscript
 	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
 }
 
-// inboxIDs are the IDs of the inboxes the execution Identity incarnation owns.
+// subscribedSessionIDs are the IDs of the Sessions with subscriptions the execution Identity incarnation owns.
 func (s testServer) subscribedSessionIDs(t *testing.T, identity model.Identity) []string {
 	t.Helper()
 	rows, err := s.db.QueryContext(t.Context(), `SELECT DISTINCT session_id FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, identity.Name, identity.UID)
@@ -519,10 +519,10 @@ func (s testServer) subscribedSessionIDs(t *testing.T, identity model.Identity) 
 	return ids
 }
 
-// requireNoInbox checks that the test Identity has no inbox.
-func (s testServer) requireNoInbox(t *testing.T) {
+// requireNoSubscribedSession checks that the test Identity has no Session with subscriptions.
+func (s testServer) requireNoSubscribedSession(t *testing.T) {
 	t.Helper()
-	if inboxes := s.subscribedSessionIDs(t, model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}); len(inboxes) != 0 {
-		t.Fatalf("inboxes = %v, want none", inboxes)
+	if sessions := s.subscribedSessionIDs(t, model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}); len(sessions) != 0 {
+		t.Fatalf("subscribed Sessions = %v, want none", sessions)
 	}
 }

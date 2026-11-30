@@ -8,12 +8,12 @@ import (
 	"log/slog"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	model "github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
 
 // stepBudget leaves ten seconds of the subscription lease for fenced writes and release.
-const stepBudget = inboxstore.LeaseDuration - 10*time.Second
+const stepBudget = subscriptionstore.LeaseDuration - 10*time.Second
 
 const (
 	storageRetry = 5 * time.Second
@@ -22,7 +22,7 @@ const (
 
 // Worker claims due source subscriptions and runs the provider named by the stored source_provider value.
 type Worker struct {
-	Store     *inboxstore.Store
+	Store     *subscriptionstore.Store
 	Providers map[string]Provider
 }
 
@@ -96,7 +96,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 		releaseContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseGrace)
 		defer cancel()
 		releaseErr := w.Store.ReleaseSource(releaseContext, *claim)
-		if errors.Is(releaseErr, inboxstore.ErrClaimLost) {
+		if errors.Is(releaseErr, subscriptionstore.ErrClaimLost) {
 			releaseErr = nil
 		}
 		if ctx.Err() != nil && releaseErr != nil {
@@ -129,13 +129,13 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 			Kind: model.FailureUnavailable, Message: "source processing timed out",
 		})
 	}
-	if processErr == nil || errors.Is(processErr, inboxstore.ErrClaimLost) {
+	if processErr == nil || errors.Is(processErr, subscriptionstore.ErrClaimLost) {
 		return true, nil
 	}
 
 	var deferred *ProviderDeferred
 	var failure *ProviderError
-	var quota *inboxstore.QuotaError
+	var quota *subscriptionstore.QuotaError
 	switch {
 	case errors.As(processErr, &deferred):
 		return true, w.Store.SourceDeferred(ctx, *claim, due.Subscription, deferred.Until)
@@ -150,7 +150,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 	}
 }
 
-func (w *Worker) recordFailure(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription, failure *ProviderError) error {
+func (w *Worker) recordFailure(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription, failure *ProviderError) error {
 	retry := failure.RetryAfter
 	if retry == 0 {
 		retry = DefaultRetry

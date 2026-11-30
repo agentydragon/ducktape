@@ -18,19 +18,18 @@ import "google/protobuf/timestamp.proto";
 // An error carries the gRPC status code that names it. `INVALID_ARGUMENT` is a malformed or out-of-range request,
 // `NOT_FOUND` a missing or unowned resource, `PERMISSION_DENIED` a source the account may not follow,
 // `ALREADY_EXISTS` a creation key reused for other arguments, `ABORTED` a renewal on a stale `version`,
-// `FAILED_PRECONDITION` a retired inbox, `RESOURCE_EXHAUSTED` a quota, and `UNAVAILABLE` the service's backend or
+// `RESOURCE_EXHAUSTED` a quota, and `UNAVAILABLE` the service's backend or
 // a source being down; a GitHub rate limit also carries `google.rpc.RetryInfo`.
 service Notifications {
-  // Subscribes a Session's inbox to a source. The inbox is the Session's inbox for the caller's account; it is
-  // created with its first subscription.
+  // Subscribes a Session to a source. The Session's events are appended to its mailbox in the Session Dispatcher.
   //
   // `session_id` must have a Dispatcher Session whose exact Sandbox UID belongs to the caller and whose Runtime
   // currently holds the Session, else `NOT_FOUND`. Direct Runtime-only Sessions have no Dispatcher resource.
-  // A creation is identified by `idempotency_key` within the inbox: an identical retry answers with
+  // A creation is identified by `idempotency_key` within the Session: an identical retry answers with
   // the same subscription, the key reused for other arguments fails `ALREADY_EXISTS`, and the key of a cancelled
   // subscription answers with that cancelled subscription rather than creating a replacement. An Action request
   // source must belong to the caller, else `PERMISSION_DENIED`; so must a GitHub repository the service's
-  // GitHub App can read. A retired inbox fails `FAILED_PRECONDITION`.
+  // GitHub App can read.
   rpc CreateSubscription(CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
     option (google.api.http) = {post: "/v1/subscriptions" body: "*"};
   }
@@ -47,15 +46,13 @@ service Notifications {
   }
 
   // Extends a subscription to `lifetime_days` from now, up to 30. `version` must be the one last read, else
-  // `ABORTED`, which is also the answer for a cancelled subscription; a retired inbox fails
-  // `FAILED_PRECONDITION`. Renewing an expired subscription takes an active slot and is subject to the same quota
+  // `ABORTED`, which is also the answer for a cancelled subscription. Renewing an expired subscription takes an active slot and is subject to the same quota
   // as creating one.
   rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {
     option (google.api.http) = {patch: "/v1/subscriptions/{subscription_id}" body: "*"};
   }
 
-  // Cancels a subscription; cancelling a cancelled one answers with it. A retired inbox fails
-  // `FAILED_PRECONDITION`. Entries it already delivered stay in the inbox, and cancelling never cancels an Action
+  // Cancels a subscription; cancelling a cancelled one answers with it. Entries it already delivered stay in the Session's mailbox, and cancelling never cancels an Action
   // request.
   rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {
     option (google.api.http) = {delete: "/v1/subscriptions/{subscription_id}"};
@@ -72,9 +69,9 @@ service Notifications {
 message CreateSubscriptionRequest {
   reserved 1;
   reserved "destination_ref";
-  // The globally addressed Session whose inbox receives the events: 1 to 200 characters.
+  // The globally addressed Session whose mailbox receives the events: 1 to 200 characters.
   string session_id = 2;
-  // Chosen by the caller, unique within the inbox: 1 to 200 characters. Identical retries return the existing
+  // Chosen by the caller, unique within the Session: 1 to 200 characters. Identical retries return the existing
   // subscription.
   string idempotency_key = 3;
   // Immutable once created.
@@ -154,7 +151,7 @@ message ActionsSource {
   // UUID of an Action request the caller owns.
   string request_id = 1;
   // Replay starts after this event sequence, 0 to 2147483647; 0 replays from the first. It is the request's own
-  // sequence, not an inbox cursor.
+  // sequence, not a mailbox cursor.
   int32 after_sequence = 2;
 }
 

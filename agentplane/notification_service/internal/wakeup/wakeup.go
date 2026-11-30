@@ -1,7 +1,7 @@
-// Package wakeup names the Notification Service's committed work and inbox wake channels.
+// Package wakeup names the Notification Service's committed work and Session subscription wake channels.
 package wakeup
 
 const (
-	WorkChannel  = "agentplane_notification_work"
-	InboxChannel = "agentplane_notification_inbox"
+	WorkChannel         = "agentplane_notification_work"
+	SubscriptionChannel = "agentplane_notification_inbox"
 )

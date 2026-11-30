@@ -1,4 +1,4 @@
-package inbox
+package subscriptionstore
 
 import (
 	"database/sql"

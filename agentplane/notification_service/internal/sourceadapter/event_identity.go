@@ -5,7 +5,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
 
-// EventIdentity is the closed set of source event identities accepted by inbox storage.
+// EventIdentity is the closed set of source event identities accepted by mailbox appends.
 type EventIdentity interface{ isEventIdentity() }
 
 type (

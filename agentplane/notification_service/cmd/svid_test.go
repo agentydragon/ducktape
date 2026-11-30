@@ -11,8 +11,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -34,9 +34,9 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
 		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
 	})
-	inboxes := inboxstore.New(service.db, transaction.New(service.db), defaultConfig().Quotas)
-	owner := inboxstore.Owner{Identity: model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}}
-	if _, err := inboxes.Subscribe(t.Context(), owner, sourceadapter.Subscribe{
+	subscriptions := subscriptionstore.New(service.db, transaction.New(service.db), defaultConfig().Quotas)
+	owner := subscriptionstore.Owner{Identity: model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}}
+	if _, err := subscriptions.Subscribe(t.Context(), owner, sourceadapter.Subscribe{
 		SessionID: "svid-session", IdempotencyKey: "svid", LifetimeDays: 7,
 		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}),
 	}, sourceadapter.ActionsAuthorization{}); err != nil {

@@ -16,8 +16,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 )
 
@@ -31,10 +31,10 @@ type config struct {
 	// Namespace is the workload credential, Identity and destination Sandbox namespace.
 	Namespace string `mapstructure:"namespace"`
 	// OperatorReaderServices are exact service SVIDs admitted to the same read-only diagnostic methods.
-	OperatorReaderServices []string          `mapstructure:"operator_reader_services"`
-	Quotas                 inboxstore.Quotas `mapstructure:"quotas"`
-	Actions                actionPeer        `mapstructure:"actions"`
-	SessionDispatcher      peer              `mapstructure:"session_dispatcher"`
+	OperatorReaderServices []string                 `mapstructure:"operator_reader_services"`
+	Quotas                 subscriptionstore.Quotas `mapstructure:"quotas"`
+	Actions                actionPeer               `mapstructure:"actions"`
+	SessionDispatcher      peer                     `mapstructure:"session_dispatcher"`
 	// Retention can be configured even when the source is disabled.
 	GitHub githubConfig `mapstructure:"github"`
 	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
@@ -111,7 +111,7 @@ type githubConfig struct {
 
 func defaultConfig() config {
 	return config{
-		Quotas: inboxstore.Quotas{
+		Quotas: subscriptionstore.Quotas{
 			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		},
 		Actions:               actionPeer{RequestTimeoutSeconds: 5},

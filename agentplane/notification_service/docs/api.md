@@ -14,13 +14,13 @@ validity, then checks that the leaf names the live Sandbox and its current accep
 It resolves the principal to the credential's exact live Identity name and UID; caller
 headers cannot select another Identity. The listener rejects bearer credentials and delegation metadata,
 including alongside a valid SVID. Exact service SVID grants admit only diagnostic readers and do not
-confer an Identity or inbox ownership. Subscription creation addresses a Session by `session_id`.
+confer an Identity or Session ownership. Subscription creation addresses a Session by `session_id`.
 The service reads its Dispatcher Session and compares the recorded execution Identity with the
 caller's exact Identity before source authorization. It does not require a Sandbox target or call
 Runtime for a subscription. An absent Dispatcher Session is `NOT_FOUND`;
 an unavailable lookup is `UNAVAILABLE`. Direct Runtime-only Sessions cannot create subscriptions
 without a Dispatcher record. Subscription IDs identify subsequent operations. Agents read and
-acknowledge events and message Sessions through the Dispatcher's mailbox; this service has no inbox
+acknowledge events and message Sessions through the Dispatcher's mailbox; this service has no mailbox
 or message calls.
 The caller's subscriptions must match the exact execution Identity name and UID recorded
 by the Dispatcher Session. Any admitted workload running as that Identity can manage the Session's
@@ -33,7 +33,7 @@ while preserving retained entries.
 - `POST /v1/subscriptions`: immutable provider-owned source/filter and `idempotency_key`; identical retries return
   the same subscription, conflicting reuse returns 409. Actions replay defaults to sequence zero;
   GitHub starts after the latest committed webhook at creation.
-  Resolving the Session records its exact Identity as owner; the inbox key is the Session ID and
+  Resolving the Session records its exact Identity as owner; subscriptions are keyed by the Session ID, which
   remains stable across placement changes.
 - `GET /v1/subscriptions[?after_id=…]`: ordered pages of 128; continue after the last ID.
 - `GET`, `PATCH`, `DELETE /v1/subscriptions/{id}`: inspect, renew with an expected version,
@@ -62,7 +62,7 @@ in camelCase and 64-bit integers as strings, and accepts either spelling in requ
 ```
 
 The returned `source` is the immutable subscription specification, including its original starting
-sequence, not a moving worker checkpoint. Inbox entries use a separate `event` identity, also a oneof; one
+sequence, not a moving worker checkpoint. Mailbox entries are keyed by their provider and source event key in the Dispatcher; one
 event can match multiple subscriptions. Payload content remains provider-defined:
 
 ```json
@@ -84,7 +84,7 @@ checked against the request owner independently of the actor who cancelled it.
 Pull-request subscriptions include the Agentplane-generated `mergeability_changed` selector by
 default. Selecting it explicitly replaces the defaults and accepts no `actions` filter. The service
 records mergeability observations when the pull request is conflicted and later changes to either
-mergeable or conflicted; it creates no inbox entry while the result is pending. A subscriber joining a
+mergeable or conflicted; it creates no mailbox entry while the result is pending. A subscriber joining a
 PR that is already conflicted receives a snapshot of current state, which may use a cached observation
 made before subscription creation, so its `observedAt` can predate the subscription. A conflict
 observed after subscription is a transition, including the first transition from unknown. The service
@@ -109,11 +109,11 @@ Neither those refs nor elapsed time
 proves a fresh conflict calculation. Read current state before acting on either kind of notice.
 
 A `source` with neither field set is rejected as `INVALID_ARGUMENT`. A service without the GitHub App refuses
-a `github` source with `PERMISSION_DENIED`; no route lists enabled providers. Inbox cursors,
+a `github` source with `PERMISSION_DENIED`; no route lists enabled providers. Mailbox cursors,
 acknowledgement, and runner notices remain provider-neutral.
 
 Agent workflows are bundled with the CLI and described in the [workflow guide](agents/llms.txt). Notices
-identify the inbox and its preparation-time acknowledgement/coverage cursors; reading and acknowledging the inbox
+identify the mailbox and its preparation-time acknowledgement/coverage cursors; reading and acknowledging the mailbox
 remain explicit client operations. A retried notice retains its original text.
 
 ## Subscriptions, retention and quotas
@@ -150,7 +150,7 @@ the same retained ID returns 409. A signed ping returns 202 without creating an 
 Invalid signatures return 401; invalid delivery IDs, malformed or unsupported events return 400;
 oversized bodies return 413. Saturated ingress returns 503 with `Retry-After: 5`. Acceptance means
 the delivery is durably stored, not that it matched a subscription, reached a runner or was
-acknowledged. Rejected deliveries create no inbox entries. Installation lifecycle events are not
+acknowledged. Rejected deliveries create no mailbox entries. Installation lifecycle events are not
 PR activity. Upstream signatures and installation tokens are never returned to agents.
 
 An ordinary issue can be followed with `subject={"issue":{"number":123}}`. Its defaults
@@ -168,7 +168,7 @@ GitHub subscriptions consider accepted deliveries after their creation boundary.
 late PR/commit association matching and delivery-ID deduplication are bounded by the configured
 [fact retention](../README.md#github-event-retention). A receipt that expires before
 matching is no longer available for catch-up. Redelivery after expiry is accepted as new, but an
-inbox already containing the event still deduplicates it. Delivered inbox payload copies have
+mailbox already containing the event still deduplicates it. Delivered mailbox payload copies have
 their own 30-day lifetime.
 
 Webhook `payload` is a normalized event-specific projection, not the signed request body. It retains the exact
@@ -185,11 +185,11 @@ branch push/create/delete, and immutable commit matching are distinct. Branch de
 following that name. CI matching uses current heads, retained PR/branch-to-SHA associations, explicit
 upstream subject references, and currently accessible installed PR forks. Empty PR arrays are supported
 by SHA correlation. A later observed association can make an earlier retained CI delivery eligible.
-Already delivered event identities remain deduplicated, including after inbox payload expiry.
+Already delivered event identities remain deduplicated, including after mailbox payload expiry.
 
 Association evidence may predate the subscription, but delivered receipts must follow its creation
 boundary. This is not complete reconstruction of uncaptured heads or events from an uninstalled fork.
-Payload SHA, not inbox order, identifies the revision involved.
+Payload SHA, not mailbox order, identifies the revision involved.
 
 The service reads current check-run and commit-status facts for followed PR heads when subscription
 creation/renewal, an ingested webhook, or a specific failed/pending job triggers work. Success leaves the
@@ -214,7 +214,7 @@ GitHub cannot be recovered. Branch and fixed-commit CI notifications use the ret
 
 Observations retained from before the native-resource split keep their original payload and identity. Those
 legacy payloads use `headSha`, `name`, `status`, `detailsUrl`, `event` and optional `action`/`checkAppId` for both
-categories. New observations use the native category-specific fields above. Migration does not rewrite inbox
+categories. New observations use the native category-specific fields above. Migration does not rewrite mailbox
 copies or reissue unchanged facts merely to change their payload shape.
 
 Event and action filters are unordered sets. Reordering or repeating identical selectors does not
@@ -265,7 +265,7 @@ Repeated failures of one kind preserve `error_since` and update their details an
 time. A different kind starts a new `error_since`. Subscription `retry_at` is set for a current
 failure on an active subscription. Cancelled and expired subscriptions retain their observations
 without an active retry. A successful pass does not prove complete webhook coverage, current
-remote authorization or runner delivery. Observation changes do not create inbox entries or
+remote authorization or runner delivery. Observation changes do not create mailbox entries or
 acknowledge anything.
 
 GitHub subscriptions additionally expose access and subject observations in `github.access` and
@@ -273,7 +273,7 @@ GitHub subscriptions additionally expose access and subject observations in `git
 GitHub status. Access observations include validation time, expiry and `currently_valid` at the
 time of the read; that is not a promise about later delivery. Observations include failure facts,
 retry and refresh-lease deadlines. `github.subject.retryAt` also gives the next refresh time while
-mergeability is pending or a negative result is being rechecked; this does not imply a failure or a pending inbox notice. Subject refreshes
+mergeability is pending or a negative result is being rechecked; this does not imply a failure or a pending mailbox notice. Subject refreshes
 monitor both PR head and base changes and retry pending mergeability checks. They can produce
 mergeability observations but do not recover missing webhook activity.
 

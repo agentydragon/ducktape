@@ -456,14 +456,14 @@ func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	before := g.wakeState(t, sub)
 	g.exec(t, `
-		CREATE FUNCTION reject_inbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
+		CREATE FUNCTION reject_mailbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
 			RAISE EXCEPTION 'simulated source wake publication failure';
 		END $$`)
-	g.exec(t, fmt.Sprintf(`CREATE TRIGGER reject_inbox_publication BEFORE UPDATE ON subscription
-		FOR EACH ROW WHEN (OLD.id = '%s') EXECUTE FUNCTION reject_inbox_publication()`, sub.ID))
+	g.exec(t, fmt.Sprintf(`CREATE TRIGGER reject_mailbox_publication BEFORE UPDATE ON subscription
+		FOR EACH ROW WHEN (OLD.id = '%s') EXECUTE FUNCTION reject_mailbox_publication()`, sub.ID))
 	t.Cleanup(func() {
-		for _, statement := range []string{"DROP TRIGGER reject_inbox_publication ON subscription", "DROP FUNCTION reject_inbox_publication()"} {
+		for _, statement := range []string{"DROP TRIGGER reject_mailbox_publication ON subscription", "DROP FUNCTION reject_mailbox_publication()"} {
 			if _, err := g.db.ExecContext(context.Background(), statement); err != nil {
 				t.Error(err)
 			}
@@ -579,7 +579,7 @@ func TestDeliveriesPythonStoredAreRecognisedAsRedeliveries(t *testing.T) {
 	}
 }
 
-func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesInboxCopies(t *testing.T) {
+func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	delivered := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("copied"))
@@ -613,7 +613,7 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesInboxCopies(t *testin
 		t.Fatal(err)
 	}
 	g.requireDelivered(t, "copied", "boundary", "recent")
-	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to an inbox holding it.
+	// Raw IDs/digests expire too. Redelivery is new to ingress, but not to an mailbox holding it.
 	if !g.ingest(t, delivered) {
 		t.Fatal("expired ID was still deduplicated")
 	}

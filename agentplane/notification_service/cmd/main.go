@@ -1,4 +1,4 @@
-// Command notification-service serves subscriptions and Session inboxes, works them into runner notices, and
+// Command notification-service serves subscriptions, works their sources into Session mailbox entries, and
 // takes GitHub's webhooks.
 package main
 
@@ -27,7 +27,6 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/actions"
@@ -36,6 +35,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/webhook"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
@@ -133,7 +133,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		return err
 	}
 	defer db.Close()
-	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.InboxChannel)
+	hub, err := wakeups.Listen(ctx, c.DatabaseURL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}
@@ -159,13 +159,13 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	}
 	defer actionsConnection.Close()
 	runner := transaction.New(db)
-	inboxes := inboxstore.New(db, runner, c.Quotas)
-	githubFanout := fanout.New(db, runner, inboxes, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
+	subscriptions := subscriptionstore.New(db, runner, c.Quotas)
+	githubFanout := fanout.New(db, runner, subscriptions, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
 	actionsSource := &actions.Source{
-		Service: actionpb.NewActionServiceClient(actionsConnection), Store: inboxes,
+		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
 		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
 	}
-	// Source processing is independent of inbox delivery and the destination being online.
+	// Source processing is independent of mailbox delivery and the destination being online.
 	var githubAPI rpc.GitHub
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
@@ -181,7 +181,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	}
 
 	options := rpc.Options{
-		Store: inboxes, Wakeups: hub,
+		Store: subscriptions, Wakeups: hub,
 		// The Action Service source authorizes a subscription the same way it reads one.
 		Actions: actionsSource, GitHub: githubAPI,
 		Sessions:               dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
@@ -222,7 +222,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		defer unsubscribe()
 		signals[i] = changes
 	}
-	sourceWorker := &sources.Worker{Store: inboxes, Providers: providers}
+	sourceWorker := &sources.Worker{Store: subscriptions, Providers: providers}
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	failed := make(chan error, workers+4)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the

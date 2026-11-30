@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	model "github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -14,7 +14,7 @@ import (
 
 // Provider processes one due subscription and commits any resulting entries through fenced store operations.
 type Provider interface {
-	Process(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error
+	Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error
 }
 
 // ProviderError is a source failure the coordinator records on the subscription and retries.

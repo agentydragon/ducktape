@@ -15,7 +15,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -41,13 +41,13 @@ func resetSchema(t *testing.T, db *sql.DB) {
 	}
 }
 
-func newStore(db *sql.DB) *inboxstore.Store {
-	return inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
+func newStore(db *sql.DB) *subscriptionstore.Store {
+	return subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 }
 
-func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (inboxstore.Owner, inboxstore.Subscription) {
+func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (subscriptionstore.Owner, subscriptionstore.Subscription) {
 	t.Helper()
-	owner := inboxstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
+	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
 	subscription, err := newStore(db).Subscribe(t.Context(), owner, sourceadapter.Subscribe{
 		SessionID: sessionID, IdempotencyKey: "adoption-subscription",
 		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7,

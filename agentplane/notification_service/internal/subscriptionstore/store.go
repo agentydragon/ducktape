@@ -1,9 +1,9 @@
-// Package inbox holds the Notification Service's subscriptions and their source scheduling in its PostgreSQL
+// Package subscriptionstore holds the Notification Service's subscriptions and their source scheduling in its PostgreSQL
 // database. The mailboxes they feed belong to the Session Dispatcher.
 //
 // Every write is one short transaction, and a write that changes what a worker follows commits a NOTIFY on
 // wakeup.WorkChannel. A notification carries nothing: the rows stay the authority.
-package inbox
+package subscriptionstore
 
 import (
 	"context"

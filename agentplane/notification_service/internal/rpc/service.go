@@ -10,10 +10,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -25,7 +25,7 @@ import (
 // Identity incarnation submitted the request. A subscription is refused when it cannot, so a caller cannot follow
 // another's requests.
 type Actions interface {
-	Events(ctx context.Context, owner inboxstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error)
+	Events(ctx context.Context, owner subscriptionstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error)
 }
 
 type Sessions interface {
@@ -40,8 +40,8 @@ type GitHub interface {
 
 // Options are what the servicers read and whom they admit.
 type Options struct {
-	Store *inboxstore.Store
-	// Wakeups must listen to wakeup.InboxChannel, which the Session watches follow.
+	Store *subscriptionstore.Store
+	// Wakeups must listen to wakeup.SubscriptionChannel, which the Session watches follow.
 	Wakeups *wakeups.Hub
 	Actions Actions
 	// GitHub is nil while the provider is off: a GitHub source is then refused.

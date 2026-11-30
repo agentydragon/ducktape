@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -22,12 +22,12 @@ func TestFailureAnswersEachTypedErrorWithTheStatusCodeTheProtoNames(t *testing.T
 		want codes.Code
 	}{
 		{"invalid request", fmt.Errorf("%w: limit must be 1 to 128", model.ErrInvalid), codes.InvalidArgument},
-		{"missing or foreign resource", inboxstore.ErrNotFound, codes.NotFound},
-		{"wrapped missing resource", fmt.Errorf("renew: %w", inboxstore.ErrNotFound), codes.NotFound},
+		{"missing or foreign resource", subscriptionstore.ErrNotFound, codes.NotFound},
+		{"wrapped missing resource", fmt.Errorf("renew: %w", subscriptionstore.ErrNotFound), codes.NotFound},
 		{"Session the runner lacks", errNoSession, codes.NotFound},
-		{"reused key", inboxstore.ErrIdempotencyKeyReused, codes.AlreadyExists},
-		{"moved version", inboxstore.ErrVersionChanged, codes.Aborted},
-		{"quota", &inboxstore.QuotaError{Quota: inboxstore.SessionsPerAccount, Limit: 64}, codes.ResourceExhausted},
+		{"reused key", subscriptionstore.ErrIdempotencyKeyReused, codes.AlreadyExists},
+		{"moved version", subscriptionstore.ErrVersionChanged, codes.Aborted},
+		{"quota", &subscriptionstore.QuotaError{Quota: subscriptionstore.SessionsPerAccount, Limit: 64}, codes.ResourceExhausted},
 		{"GitHub provider off", errGitHubDisabled, codes.PermissionDenied},
 		{"source denied", &sources.ProviderError{Kind: model.FailureAccessDenied, Message: "denied"}, codes.PermissionDenied},
 		{"source throttled", &sources.ProviderError{Kind: model.FailureRateLimited, Message: "throttled"}, codes.Unavailable},
