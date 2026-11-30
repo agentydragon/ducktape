@@ -93,21 +93,6 @@ type running struct {
 
 // start serves groups over a database of its own, reading the policy objects of, and running the sandbox groups on,
 // the API server kubeConfig reaches.
-var testPolicies sync.Map
-
-// policyFor is the PolicyService of test t, over the real API server: the one the service started by t resolves
-// Identities through, and the one t creates Identities with.
-func policyFor(t *testing.T) *policyservice.Fixture {
-	t.Helper()
-	if policy, ok := testPolicies.Load(t); ok {
-		return policy.(*policyservice.Fixture)
-	}
-	policy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.ActionsURI)
-	testPolicies.Store(t, policy)
-	t.Cleanup(func() { testPolicies.Delete(t) })
-	return policy
-}
-
 func start(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog) running {
 	t.Helper()
 	return startConfigured(t, kubeConfig, groups, func(*config, *deps) {})
@@ -126,7 +111,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
 	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
-	c.PolicyService = policyFor(t).Peer()
+	c.PolicyService = policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).Peer()
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
 	db := postgres.Open(t, c.DatabaseURL)
@@ -331,7 +316,7 @@ func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
 	objects := workloadCredentials(t)
-	live := policyFor(t).CreateIdentityAndWait(t, "box-"+uuid.NewString())
+	live := policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).CreateIdentityAndWait(t, "box-"+uuid.NewString())
 	service := start(t, kube.Config, sandboxGroups(t, namespace, "null"))
 	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: live.UID}}
 	id := service.allow(t, caller, store.ActionIdentity{Group: "test-sandbox", Name: "create"},

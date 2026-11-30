@@ -3,6 +3,7 @@ package policyservice
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -48,6 +49,31 @@ func objectsOf(t *testing.T, config *rest.Config) client.WithWatch {
 func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI string) *Fixture {
 	t.Helper()
 	return New(t, objectsOf(t, config), namespace, clientURI)
+}
+
+type forTestKey struct {
+	t         *testing.T
+	config    *rest.Config
+	namespace string
+	clientURI string
+}
+
+var fixturesForTest sync.Map
+
+// ForTest is NewFromConfig, once per test: the first call from t with this config, namespace and clientURI creates
+// the Fixture, and later calls from t (and its helpers) return it, so a test's services and the Identities it
+// creates share one PolicyService without a Fixture parameter on every helper. Subtests are tests of their own and
+// get their own Fixture. The Fixture is forgotten when t ends.
+func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fixture {
+	t.Helper()
+	key := forTestKey{t, config, namespace, clientURI}
+	if fixture, ok := fixturesForTest.Load(key); ok {
+		return fixture.(*Fixture)
+	}
+	fixture := NewFromConfig(t, config, namespace, clientURI)
+	fixturesForTest.Store(key, fixture)
+	t.Cleanup(func() { fixturesForTest.Delete(key) })
+	return fixture
 }
 
 // ServeObjects is Serve for tests that already own a controller-runtime client, including the

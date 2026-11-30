@@ -110,7 +110,7 @@ type ingressTestServer struct {
 
 func identityWorkload(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), testNamespace, "llm-"+uuid.NewString()).Workload
+	return workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-"+uuid.NewString()).Workload
 }
 
 func newIngressTestServer(t *testing.T, backendURL string) *ingressTestServer {
@@ -170,31 +170,10 @@ func newIngressFixture(t *testing.T) (*fakeLiteLLM, *ingressTestServer, *http.Cl
 	return backend, ingress, ingress.client(t, caller.URI)
 }
 
-type policyKey struct {
-	t         *testing.T
-	namespace string
-}
-
-var testPolicies sync.Map
-
-// policyFor is the PolicyService of test t over policyNamespace: the one t creates workload Identities with and the one
-// the ingress under test reads them through.
-func policyFor(t *testing.T, policyNamespace string) *policyservice.Fixture {
-	t.Helper()
-	key := policyKey{t, policyNamespace}
-	if policy, ok := testPolicies.Load(key); ok {
-		return policy.(*policyservice.Fixture)
-	}
-	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionsURI)
-	testPolicies.Store(key, policy)
-	t.Cleanup(func() { testPolicies.Delete(key) })
-	return policy
-}
-
-// identityViewOf is an Identity view of policyFor(t, policyNamespace).
+// identityViewOf is an Identity view of the PolicyService of t over policyNamespace.
 func identityViewOf(t *testing.T, policyNamespace string) *identitycache.Cache {
 	t.Helper()
-	return policyFor(t, policyNamespace).View()
+	return policyservice.ForTest(t, api.Config, policyNamespace, peertls.SessionsURI).View()
 }
 
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
@@ -730,7 +709,7 @@ func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing
 
 func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	caller := identityWorkload(t)
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), "test-elsewhere", "llm-"+uuid.NewString()).Workload
+	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), "test-elsewhere", "llm-"+uuid.NewString()).Workload
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	ingress := newIngressTestServer(t, backendServer.URL)

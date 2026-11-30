@@ -29,7 +29,7 @@ import (
 
 func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	namespace := "history-svid-" + uuid.NewString()
-	policy := newIngressPolicy(t)
+	policy := defaultPolicyOf(t)
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "first-writer").Workload
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "other-writer").Workload
 	ca := transporttesting.NewCA(t)
@@ -181,12 +181,6 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 
 const testPolicyNamespace = "test-history-policies"
 
-// newIngressPolicy serves PolicyService for the Identities of testPolicyNamespace.
-func newIngressPolicy(t *testing.T) *policyservice.Fixture {
-	t.Helper()
-	return policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
-}
-
 // serveSVIDIngress serves service on a SPIFFE listener admitting Push as History does, resolving
 // Identity subjects through policy, and returns a client for a workload certificate URI.
 func serveSVIDIngress(t *testing.T, service *Service, namespace string, policy *policyservice.Fixture) func(uri string) testIngress {
@@ -241,7 +235,7 @@ func readsAs(t *testing.T, history *storage.Store, identity *policyapi.Identity,
 
 func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	namespace := "history-identity-" + uuid.NewString()
-	policy := newIngressPolicy(t)
+	policy := defaultPolicyOf(t)
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-first-sandbox")
 	sibling := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-sibling-sandbox"), first.Identity)
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-other-sandbox")
