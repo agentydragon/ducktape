@@ -51,12 +51,14 @@ private partial def unitSyntax (j : Json) (taggedQuasi := false) (keepMalformedT
   | .arr nodes => .arr (nodes.map fun node => unitSyntax node taggedQuasi keepMalformedTemplateRaw)
   | _ => j
 
-private structure TemplateSite where
+/-- One tagged template call site: its original unit ordinal and lexical position
+in that unit. Both survive a move, so a moved site keeps its binding. -/
+structure TemplateSite where
   unit : Nat
   part : Nat
   quasis : Json
 
-private def TemplateSite.binding (site : TemplateSite) :=
+def TemplateSite.binding (site : TemplateSite) :=
   s!":template:{site.unit}:{site.part}"
 
 private structure Numbering where
@@ -530,10 +532,11 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
       templates := templates.toList }
 
 /-- Lower linked output syntax using its original executable ordinals. Imports
-and exports come from the syntax, and the body must account for every ordinal
-without needing template installation. When the operation checker supplies its
-original nodes, independently check the reparsed scope-annotated syntax of
-opaque statements and moved closures against the original unit at each ordinal. -/
+and exports come from the syntax, and the body must account for every ordinal.
+When the operation checker supplies its original nodes, independently check the
+reparsed scope-annotated syntax of opaque statements and moved closures against
+the original unit at each ordinal. Only operations output may reference template
+sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none)
     (pinLocation := false) : Except String Module := do
@@ -541,7 +544,7 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
   let units := parsed.units
-  unless units.length == ids.length && parsed.templates.isEmpty do
+  unless units.length == ids.length && (sourceNodes.isSome || parsed.templates.isEmpty) do
     throw s!"output body of {name} differs from the constructed layout"
   let body ← (ids.zip units).mapM fun (id, (_, stmt, ast)) => do
     if let some original := sourceNodes then
@@ -637,7 +640,7 @@ private def readSplit (format : BodyFormat) (profile : HostProfile) (files : Jso
 pair once per linked realm, before any consumer can call the tag, including a hoisted
 function invoked from an import cycle. Initializers contain only primitive literals and
 intrinsic array allocation. Sites with identical strings still receive distinct bindings. -/
-private def installTemplates (p : Program) (sites : List TemplateSite) : Except String Program := do
+def installTemplates (p : Program) (sites : List TemplateSite) : Except String Program := do
   if sites.isEmpty then
     return p
   let provider := ":corejs:template-objects"
@@ -924,12 +927,12 @@ def decodeOperationsSourceNodes (nodes : Array Json) (entry : String) :
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
 follow the preceding files in the graph-wide identity space. Units that use
-`import()` or `import.meta` lower opaquely; the graph checker pins them. -/
+`import()` or `import.meta` lower opaquely; the graph checker pins them. The
+module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array Json) (base : Nat) :
-    Except String Module := do
+    Except String (Module × List TemplateSite) := do
   let parsed ← (parse (.operations true) .openWorldReferences name nodes base).mapError StructuralRefusal.reason
-  unless parsed.templates.isEmpty do throw "checked construction does not install template objects"
-  return parsed.numbered name base
+  return (parsed.numbered name base, parsed.templates)
 
 /-- Lower an import-free original in one pass, retaining each actual standalone
 local export list's original ordinal and ordered `(public, local)` names. Inline

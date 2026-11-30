@@ -58,13 +58,9 @@ Handling ideas below are untested sketches, not decisions.
       not allocation-only 186, `function` expressions 109, async arrows 91,
       destructuring 52, `let` with a non-primitive initializer ~61, template
       literals with expressions 24, sync arrows whose body lowers opaquely ~28.
-- [ ] **Tagged templates refuse the whole module.** Graph inputs refuse in
-      `LinkedInput.decodeOperationsModule`, standalone inputs in
-      [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean)
-      (`checked construction does not install template objects`), so 13
-      such units block every move from the entry. Needs the per-site template object (frozen strings array with a
-      frozen `raw` array, identity stable per call site) in the construction,
-      or such units retained as opaque units.
+- [ ] **Tagged template text with an isolated UTF-16 surrogate.** Such
+      cooked or raw text refuses the whole module
+      (`tagged template contains an isolated UTF-16 surrogate`).
 - [ ] **`super.x` in units that lower opaquely.** 6 units: expression
       statement wrappers, a class pinned for its `import()` (see dynamic-import
       step 2), and 3 worker scripts (see classic scripts). #21055 admitted
