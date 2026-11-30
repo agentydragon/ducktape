@@ -10,7 +10,7 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **CI test cost:** [test and fixture audit](ci-test-cost/index.html), with fresh Action and Thread browser costs, devel push controls, and a current dependency graph probe. [Evidence](ci-test-cost/evidence.json) · [Manifest](ci-test-cost/manifest.json)
 
-- **Latency (22–28 November UTC):** [CI feedback latency](latency/index.html). Required green took 245 s at the median and 667 s at p90 across 2,149 green devel PR heads. [Workload recommendations](latency/index.html#opportunities) cover split-proof Lean, Debundle Rust, Agentplane suites and docs. [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
+- **Latency (22–28 November UTC):** [CI feedback latency](latency/index.html). Required green took 245 s at the median and 667 s at p90 across 2,149 green devel PR heads. The Debundle Rust and split-proof Lean recommendations have landed; [what was applied](latency/index.html#applied) still awaits post-change measurement. [Remaining recommendations](latency/index.html#opportunities) cover Agentplane failure feedback and docs. [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
 
 - **Reliability (15–21 November UTC; partial 22 November):** [report](reliability/index.html). Thirteen of 168 sampled heads remained red. The separate 22 November sample includes one verified fresh sandbox frontend recovery and four fresh first-attempt VM passes. [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
