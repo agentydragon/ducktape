@@ -24,7 +24,8 @@ minimal public fixture (no private source) before the fix, per
 
 Status of the entry graph (entry plus statically imported vendor chunk) with
 computed class keys: the entry decodes up to two remaining blockers
-(tagged templates, `super` in an opaque unit; see the basic features), and
+(tagged templates, see the basic features; and a class pinned as a whole
+opaque unit by dynamic-import step 2 below), and
 with those stubbed the stub loop reaches the vendor chunk, whose blockers are
 not yet listed. Each run of the graph takes 20–42 s and ~1.8 GB peak RSS
 before any vendor unit is checked.
@@ -49,10 +50,6 @@ Handling ideas below are untested sketches, not decisions.
       such units block every move from the entry. Needs the per-site template object (frozen strings array with a
       frozen `raw` array, identity stable per call site) in the construction,
       or such units retained as opaque units.
-- [ ] **`super` inside an opaque unit.** A subclass whose constructor calls
-      `super(...)` in a unit that lowers opaquely refuses with
-      `opaque unit requires source-module or method context` (1 unit in the
-      entry). #21055 admitted `super` for concretely lowered methods only.
 - [ ] **Object literals with `__proto__:` or accessors.** A `const` whose
       initializer is an object literal with a `__proto__:` entry (even
       `{ __proto__: null }`) or a getter/setter is refused as a unit
@@ -122,6 +119,12 @@ Handling ideas below are untested sketches, not decisions.
          URL) that returns a pending Promise, and `import.meta.url` to a
          per-module host value. Units containing it lower concretely instead
          of opaquely.
+         Pinning is all-or-nothing today: one `import()` in a class method
+         makes the whole class opaque, and the opaque route refuses `super`,
+         so a 9 KB subclass in the entry refuses with
+         `opaque unit requires source-module or method context`. An
+         intermediate step lowers such units concretely with only the
+         `import()` expression opaque.
   3. [ ] **Move units containing literal `import()`.** Rewrite the specifier
          for the new location; with resolved URLs in the model the rewrite is
          part of the proof. `import.meta.url` readers stay pinned.
