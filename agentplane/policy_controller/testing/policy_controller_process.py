@@ -24,6 +24,7 @@ from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import (
     APP_URI,
+    EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
@@ -48,10 +49,10 @@ _BINARY = (
 )
 _GRACE_SECONDS = 10
 
-# The services the test launchers start that read PolicyService: the App, History, the Dispatcher and the Environments
-# service.
+# The services the test launchers start that read PolicyService: the App, the egress proxy, History, the Dispatcher
+# and the Environments service.
 LAUNCHED_SERVICE_URIS: frozenset[ServiceSPIFFEID] = frozenset(
-    {APP_URI, HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI}
+    {APP_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI}
 )
 
 
