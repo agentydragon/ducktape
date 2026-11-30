@@ -577,6 +577,7 @@ _OPERATIONS_SEMVER_DATA = [
     "operations_ladder/replay.mjs",
     "operations_ladder/semver.json",
     "operations_ladder/semver.mjs",
+    ":node_modules/acorn",
     ":node_modules/semver",
     "//:node_modules/esbuild",
     "//devinfra/js/debundle/x/split_proof:operations",
@@ -586,10 +587,7 @@ _OPERATIONS_LADDER_ENV = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/spl
 
 js_binary(
     name = "operations_ladder",
-    data = _OPERATIONS_SEMVER_DATA + [
-        "operations_ladder/acorn.json",
-        ":node_modules/acorn",
-    ],
+    data = _OPERATIONS_SEMVER_DATA + ["operations_ladder/acorn.json"],
     entry_point = "operations_ladder/run.mjs",
     env = _OPERATIONS_LADDER_ENV,
 )
