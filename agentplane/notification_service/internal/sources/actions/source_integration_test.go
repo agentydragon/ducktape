@@ -18,9 +18,9 @@ import (
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -43,8 +43,8 @@ const (
 // testOwner is retained ServiceAccount attribution on historical Action events.
 var testOwner = model.ServiceAccount{Namespace: testNamespace, Name: testSandbox}
 
-// testIncarnation owns the inboxes as an Identity incarnation.
-var testIncarnation = inboxstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
+// testIncarnation owns the subscriptions as an Identity incarnation.
+var testIncarnation = subscriptionstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
 
 // wireEvent is the payload the Notification Service retains for an Action event.
 func wireEvent(sequence int64) string {
@@ -169,7 +169,7 @@ func (m *fakeMailbox) fail(err error) {
 
 type fixture struct {
 	db         *sql.DB
-	store      *inboxstore.Store
+	store      *subscriptionstore.Store
 	mailbox    *fakeMailbox
 	service    *fakeActionService
 	server     *grpc.Server
@@ -179,7 +179,7 @@ type fixture struct {
 	source     *Source
 }
 
-// newFixture starts from a database without the other tests' inboxes: Claim takes whichever inbox is due.
+// newFixture starts from a database without the other tests' subscriptions: Claim takes whichever subscription is due.
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
@@ -203,7 +203,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	f := fixture{
 		db: db, service: service, server: server, listener: listener, tokenFile: tokenFile,
-		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}),
+		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}),
 	}
 	f.mailbox = &fakeMailbox{}
 	f.source = &Source{Service: f.client(t, 5), Store: f.store, Mailbox: f.mailbox}
@@ -220,7 +220,7 @@ func (f fixture) client(t *testing.T, timeoutSeconds float64) actionpb.ActionSer
 	return actionpb.NewActionServiceClient(connection)
 }
 
-func (f fixture) subscribe(t *testing.T) inboxstore.Subscription {
+func (f fixture) subscribe(t *testing.T) subscriptionstore.Subscription {
 	t.Helper()
 	subscription, err := f.store.Subscribe(t.Context(), testIncarnation, sourceadapter.Subscribe{
 		SessionID:      "test-session",
@@ -234,7 +234,7 @@ func (f fixture) subscribe(t *testing.T) inboxstore.Subscription {
 	return subscription
 }
 
-func (f fixture) claim(t *testing.T) inboxstore.Claim {
+func (f fixture) claim(t *testing.T) subscriptionstore.Claim {
 	t.Helper()
 	claim, err := f.store.ClaimSource(t.Context())
 	if err != nil || claim == nil {
@@ -244,12 +244,12 @@ func (f fixture) claim(t *testing.T) inboxstore.Claim {
 }
 
 // reconcile reads the subscription's source as the worker does when it is due.
-func (f fixture) reconcile(t *testing.T, claim inboxstore.Claim) error {
+func (f fixture) reconcile(t *testing.T, claim subscriptionstore.Claim) error {
 	t.Helper()
 	return f.reconcileWith(t, f.source, claim)
 }
 
-func (f fixture) reconcileWith(t *testing.T, source *Source, claim inboxstore.Claim) error {
+func (f fixture) reconcileWith(t *testing.T, source *Source, claim subscriptionstore.Claim) error {
 	t.Helper()
 	if _, err := f.db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now() - interval '1 second'`); err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func (f fixture) reconcileWith(t *testing.T, source *Source, claim inboxstore.Cl
 
 // appendedSequences are the sequences of the events appended to the mailbox, in order, each checked to be an
 // event of the subscription's request in the Session.
-func (f fixture) appendedSequences(t *testing.T, subscription inboxstore.Subscription) []int64 {
+func (f fixture) appendedSequences(t *testing.T, subscription subscriptionstore.Subscription) []int64 {
 	t.Helper()
 	request := subscription.Source.(sourceadapter.ActionsSource).RequestID
 	var sequences []int64
@@ -435,7 +435,7 @@ func TestEventsReturnsTheOwnersEventsAndRefusesAnotherIdentity(t *testing.T) {
 		t.Errorf("events call = %+v", call)
 	}
 
-	_, err = f.source.Events(t.Context(), inboxstore.Owner{Identity: model.Identity{Name: "another-identity", UID: "another-identity-uid"}}, request, 0)
+	_, err = f.source.Events(t.Context(), subscriptionstore.Owner{Identity: model.Identity{Name: "another-identity", UID: "another-identity-uid"}}, request, 0)
 	requireFailure(t, err, model.FailureAccessDenied, "SourceNotOwnedError")
 }
 

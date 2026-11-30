@@ -12,8 +12,8 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -74,7 +74,7 @@ func TestCreateSubscriptionReplaysItsIdempotencyKey(t *testing.T) {
 	requireCode(t, err, codes.AlreadyExists)
 }
 
-func TestSessionAddressedCreationRetainsAnExistingSubscriptionAndInbox(t *testing.T) {
+func TestSessionAddressedCreationRetainsAnExistingSubscription(t *testing.T) {
 	s := newServer(t)
 	request := createRequest("retained-subscription")
 	source, err := sourceBody(request.GetSource())
@@ -82,7 +82,7 @@ func TestSessionAddressedCreationRetainsAnExistingSubscriptionAndInbox(t *testin
 		t.Fatal(err)
 	}
 	identity := model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}
-	previous, err := s.store.Subscribe(t.Context(), inboxstore.Owner{Identity: identity}, sourceadapter.Subscribe{
+	previous, err := s.store.Subscribe(t.Context(), subscriptionstore.Owner{Identity: identity}, sourceadapter.Subscribe{
 		SessionID: testSession, IdempotencyKey: request.GetIdempotencyKey(), Source: source, LifetimeDays: 7,
 	}, sourceadapter.ActionsAuthorization{})
 	if err != nil {
@@ -150,7 +150,7 @@ func TestCreateSubscriptionAnswersAFaultOfACollaboratorWithoutItsText(t *testing
 		want  codes.Code
 	}{
 		{"Dispatcher unreachable", func(s testServer, err error) { s.openings.err = err }, errors.New("dial dispatcher-secret-host"), codes.Unavailable},
-		{"Action request of another account", func(s testServer, err error) { s.actions.failWith(err) }, inboxstore.ErrNotFound, codes.NotFound},
+		{"Action request of another account", func(s testServer, err error) { s.actions.failWith(err) }, subscriptionstore.ErrNotFound, codes.NotFound},
 		{"Action Service unreachable", func(s testServer, err error) { s.actions.failWith(err) }, errors.New("dial actions-secret-host"), codes.Unavailable},
 	}
 	for _, c := range cases {
@@ -194,7 +194,7 @@ func TestSubscriptionCreationAuthorizesTheRecordedSessionIdentity(t *testing.T) 
 			s.openings.sessions[testSession] = test.session(s)
 			_, err := s.client.CreateSubscription(bearing(t, identityCaller), createRequest("fenced-opening"))
 			requireCode(t, err, codes.NotFound)
-			s.requireNoInbox(t)
+			s.requireNoSubscribedSession(t)
 			if len(s.actions.asked()) != 0 {
 				t.Fatal("rejected Session reached source authorization")
 			}
@@ -448,8 +448,8 @@ func TestSameIdentityInRecreatedSandboxStillOwnsItsSessionSubscriptions(t *testi
 	}
 }
 
-// A subscription's inbox is owned by the exact Identity incarnation recorded by the Session authority.
-func TestASubscriptionEstablishesItsSessionsExecutionIdentityForTheInbox(t *testing.T) {
+// A subscription is owned by the exact Identity incarnation recorded by the Session authority.
+func TestASubscriptionEstablishesItsSessionsExecutionIdentity(t *testing.T) {
 	server := newServer(t)
 	identity := server.identity
 	server.openings.sessions[testSession].Identity = identity
@@ -461,11 +461,11 @@ func TestASubscriptionEstablishesItsSessionsExecutionIdentityForTheInbox(t *test
 		t.Helper()
 		return server.subscribedSessionIDs(t, model.Identity{Name: identity.Name, UID: uid})
 	}
-	if inboxes := owned(identity.Uid); len(inboxes) != 1 || inboxes[0] != response.GetSubscription().GetSessionId() {
-		t.Fatalf("the Session's Identity owns %v, want the subscription's inbox", inboxes)
+	if sessions := owned(identity.Uid); len(sessions) != 1 || sessions[0] != response.GetSubscription().GetSessionId() {
+		t.Fatalf("the Session's Identity owns %v, want the subscription's Session", sessions)
 	}
-	if inboxes := owned("test-successor-uid"); len(inboxes) != 0 {
-		t.Fatalf("a same-named successor Identity owns %v", inboxes)
+	if sessions := owned("test-successor-uid"); len(sessions) != 0 {
+		t.Fatalf("a same-named successor Identity owns %v", sessions)
 	}
 }
 
@@ -483,6 +483,6 @@ func TestChangedSessionIdentityCannotCreateASubscription(t *testing.T) {
 		t.Fatal("Action source was read after the Session's recorded Identity changed")
 	}
 	if retained := server.subscribedSessionIDs(t, owner); len(retained) != 1 || retained[0] != subscription.GetSessionId() {
-		t.Fatalf("retained former Identity inbox = %v", retained)
+		t.Fatalf("retained former Identity Sessions = %v", retained)
 	}
 }

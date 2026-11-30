@@ -112,5 +112,5 @@ func lifetimeDays(requested *int32) int64 {
 	return int64(*requested)
 }
 
-// errNoSession is a Session the Session Dispatcher does not hold, which is as unknown as a missing inbox.
+// errNoSession is a Session the Session Dispatcher does not hold, which is as unknown as a missing subscription.
 var errNoSession = errors.New("the Session Dispatcher holds no such Session")

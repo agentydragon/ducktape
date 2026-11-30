@@ -1,5 +1,5 @@
 // Package actions is the Notification service's Actions source: an Action request's events, read from the Action
-// Service into the inboxes of the Sessions that follow them.
+// Service into the mailboxes of the Sessions that follow them.
 package actions
 
 import (
@@ -17,9 +17,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -36,7 +36,7 @@ const (
 // Source is the worker's Provider for Actions subscriptions.
 type Source struct {
 	Service action_servicepb.ActionServiceClient
-	Store   *inboxstore.Store
+	Store   *subscriptionstore.Store
 	// Mailbox records the events in the Session's mailbox, which the Session Dispatcher owns.
 	Mailbox mailbox.Appender
 }
@@ -54,7 +54,7 @@ var _ sources.Provider = (*Source)(nil)
 // PERMISSION_DENIED: authorization precedes persistence even when replay starts after the last event.
 //
 // An Owner follows only the requests its exact Identity incarnation submitted.
-func (s *Source) Events(ctx context.Context, owner inboxstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error) {
+func (s *Source) Events(ctx context.Context, owner subscriptionstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error) {
 	if owner.Identity.Name == "" || owner.Identity.UID == "" {
 		return nil, &sources.ProviderError{Kind: model.FailureAccessDenied, Message: "SourceNotOwnedError"}
 	}
@@ -94,7 +94,7 @@ func (s *Source) Events(ctx context.Context, owner inboxstore.Owner, requestID u
 // Process reads the next page of events of the subscription's Action request, appends the ones it has not
 // recorded yet to the Session's mailbox, and then moves the subscription past them, so a long log takes several
 // reads. Appending comes first and is idempotent: a crash between the two repeats the append.
-func (s *Source) Process(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error {
+func (s *Source) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error {
 	request, sourceOK := due.Source.(sourceadapter.ActionsSource)
 	state, stateOK := due.SourceState.(sourceadapter.ActionsDueState)
 	if !sourceOK || !stateOK || state.AfterSequence == nil {

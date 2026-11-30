@@ -256,7 +256,7 @@ func TestHistoricalCIFactsMatchLatePRAssociationAcrossWorkerRestart(t *testing.T
 	g.reconcileAll(t, sub)
 	g.requireDelivered(t, "failure", "success", "association")
 
-	// Body expiry leaves facts and inbox copies intact; neither matching nor a duplicate retry needs the body.
+	// Body expiry leaves facts and mailbox copies intact; neither matching nor a duplicate retry needs the body.
 	g.exec(t, `UPDATE github_delivery SET received_at = now() - interval '4 days' WHERE delivery_id IN ($1, $2)`,
 		failure.DeliveryID, success.DeliveryID)
 	if err := g.coordinator.CleanupPayloads(t.Context(), time.Now().Add(-3*24*time.Hour)); err != nil {
@@ -294,7 +294,7 @@ func TestCIDeliveriesWithTheirOwnSubjectReferencesAssociateCommits(t *testing.T)
 
 			g.reconcileAll(t, byDefault, explicit)
 
-			// Both subscriptions share their inbox, so an entry is told apart by who matched it.
+			// Both subscriptions share their mailbox, so an entry is told apart by who matched it.
 			matchedBy := map[string][]string{}
 			for _, entry := range g.mailboxEntries(t) {
 				for _, id := range entry.SubscriptionIDs {

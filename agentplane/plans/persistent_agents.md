@@ -39,7 +39,7 @@ it; agent can slow down", and B, "Agent may unsubscribe until reconciled".
 - **Both need** a reconciler mutation path. Every subscription and inbox mutation resolves the
   caller's workload and acts only on inboxes owned by its exact Identity (`serveOwned` in
   [`rpc/notifications.go`](../notification_service/internal/rpc/notifications.go), `ownerPredicate`
-  in [`inbox/store.go`](../notification_service/internal/inbox/store.go)), so a reconciler running as
+  in [`subscriptionstore/store.go`](../notification_service/internal/subscriptionstore/store.go)), so a reconciler running as
   its own service SVID can neither create nor renew a managed Session's subscriptions today.
 - **A also needs** a manager recorded on each managed subscription and inbox, and
   `CancelSubscription`, `RenewSubscription` and `RetireInbox` refusing the owning Identity on those

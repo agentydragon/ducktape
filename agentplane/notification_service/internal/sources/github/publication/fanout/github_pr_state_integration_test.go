@@ -107,7 +107,7 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 			g.reconcileSubscription(t, second)
 			entries := prStateObservationEntries(t, g.entries(t, g.sessionID))
 			if len(entries) != 1 {
-				t.Fatalf("shared inbox review observations = %d, want one", len(entries))
+				t.Fatalf("shared mailbox review observations = %d, want one", len(entries))
 			}
 			if !slices.Contains(entries[0].SubscriptionIDs, first.ID) || !slices.Contains(entries[0].SubscriptionIDs, second.ID) {
 				t.Errorf("shared observation subscriptions = %v, want both subscribers", entries[0].SubscriptionIDs)
@@ -313,7 +313,7 @@ func TestGitHubReviewLeaseIsFencedByPRChangeAndInstallationRevocation(t *testing
 	}
 }
 
-func TestGitHubPRStateRetentionKeepsCurrentAndInboxCopies(t *testing.T) {
+func TestGitHubPRStateRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	source := g.source(githubmodel.PullRequestSubject{Number: 7}, githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview})
 	sub := g.follow(t, source, "retained-review")
@@ -325,7 +325,7 @@ func TestGitHubPRStateRetentionKeepsCurrentAndInboxCopies(t *testing.T) {
 	g.reconcileSubscription(t, sub)
 	before := prStateObservationEntries(t, g.entries(t, sub.SessionID))
 	if len(before) != 1 {
-		t.Fatalf("pre-retention inbox observations = %d, want one", len(before))
+		t.Fatalf("pre-retention mailbox observations = %d, want one", len(before))
 	}
 	sequence := before[0].Event.(sourceadapter.GitHubObservationEvent).Sequence
 	if err := g.coordinator.Cleanup(t.Context(), now().Add(24*time.Hour)); err != nil {
@@ -342,7 +342,7 @@ func TestGitHubPRStateRetentionKeepsCurrentAndInboxCopies(t *testing.T) {
 		t.Errorf("retained review current rows = %d, want one", got)
 	}
 	if got := len(prStateObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
-		t.Errorf("retained inbox observation copies = %d, want one", got)
+		t.Errorf("retained mailbox observation copies = %d, want one", got)
 	}
 
 	late := g.followIn(t, "after-review-retention", source, "late-after-retention")

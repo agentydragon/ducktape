@@ -12,19 +12,19 @@ import (
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/google/uuid"
 )
 
 // These helpers stand in for the parts of the GitHub source that call GitHub and subscribe: they write the shared
-// rows a subscription binds to, and take the steps of a reconcile that touch only the inbox.
+// rows a subscription binds to, and take the steps of a reconcile that touch only the subscription.
 
 const (
 	testFreshness      = 10 * time.Minute
@@ -69,8 +69,8 @@ func utc(at time.Time) *time.Time {
 	return &value
 }
 
-func (g *githubFixture) setQuotas(quotas inboxstore.Quotas) {
-	g.Store = inboxstore.New(g.db, g.runner, quotas)
+func (g *githubFixture) setQuotas(quotas subscriptionstore.Quotas) {
+	g.Store = subscriptionstore.New(g.db, g.runner, quotas)
 	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox)
 }
 
@@ -103,7 +103,7 @@ func inRepository(id int64, name string) deliveryOption {
 	return func(i *githubstate.Ingest) { i.Repository = &githubmodel.Repository{ID: id, Name: name} }
 }
 
-// labelled sets a payload that tells the delivery apart in an inbox.
+// labelled sets a payload that tells the delivery apart in an mailbox.
 func labelled(label string) deliveryOption {
 	return func(i *githubstate.Ingest) {
 		value := json.RawMessage(fmt.Sprintf(`{"label": %q}`, label))
@@ -180,14 +180,14 @@ type githubSubscription struct {
 	Subject   githubstate.SubjectKey
 }
 
-// follow subscribes the fixture's inbox to the source, under the fixture's grant.
+// follow subscribes the fixture's Session to the source, under the fixture's grant.
 func (g githubFixture) follow(t *testing.T, source githubmodel.Source, key string) githubSubscription {
 	t.Helper()
 	return g.followIn(t, "", source, key)
 }
 
 // followIn subscribes another Session of the fixture's owner, keyed by label, to the source. An empty label
-// is the fixture's own inbox.
+// is the fixture's own Session mailbox.
 func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.Source, key string) githubSubscription {
 	t.Helper()
 	subject, err := githubstate.NewSubjectKey(g.repository, source.Subject)
@@ -214,7 +214,7 @@ func (g githubFixture) sessionForLabel(label string) string {
 }
 
 // claimSubscription makes the subscription due and claimed by a worker, as a claim of it does.
-func (g *githubFixture) claimSubscription(t *testing.T, subscriptionID uuid.UUID) inboxstore.Claim {
+func (g *githubFixture) claimSubscription(t *testing.T, subscriptionID uuid.UUID) subscriptionstore.Claim {
 	t.Helper()
 	// Oldest of all, so that this is the subscription the claim takes.
 	g.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second', next_attempt = now() - interval '100 years' WHERE id = $1`, subscriptionID)
@@ -367,13 +367,13 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 }
 
 // record is the second half of a reconcile.
-func (g githubFixture) record(t *testing.T, claim inboxstore.Claim, step githubStep) error {
+func (g githubFixture) record(t *testing.T, claim subscriptionstore.Claim, step githubStep) error {
 	t.Helper()
 	return g.coordinator.Record(t.Context(), claim, step.Recording)
 }
 
 // reconcile matches and records a page for the subscription.
-func (g githubFixture) reconcile(t *testing.T, claim inboxstore.Claim, sub githubSubscription) error {
+func (g githubFixture) reconcile(t *testing.T, claim subscriptionstore.Claim, sub githubSubscription) error {
 	t.Helper()
 	return g.record(t, claim, g.prepare(t, sub))
 }

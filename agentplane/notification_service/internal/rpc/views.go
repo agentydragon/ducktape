@@ -10,14 +10,14 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// The views below turn what the inbox reads into the messages the APIs answer with. A row the inbox holds that no
+// The views below turn what the store reads into the messages the APIs answer with. A row the store holds that no
 // message can show is a fault of the service, not of the caller, so each fails with an error that failure
 // reports as unavailable.
 
@@ -237,7 +237,7 @@ func githubStatusView(status *githubstate.Status) (*notificationspb.GitHubStatus
 	return view, nil
 }
 
-func subscriptionView(subscription inboxstore.Subscription) (*notificationspb.Subscription, error) {
+func subscriptionView(subscription subscriptionstore.Subscription) (*notificationspb.Subscription, error) {
 	source, err := sourceView(subscription.Source)
 	if err != nil {
 		return nil, err

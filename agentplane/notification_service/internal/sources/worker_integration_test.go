@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -26,14 +26,14 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
 }
 
-var testOwner = inboxstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
+var testOwner = subscriptionstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
 
 type fakeProvider struct {
 	mu     sync.Mutex
-	handle func(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error
+	handle func(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error
 }
 
-func (p *fakeProvider) Process(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error {
+func (p *fakeProvider) Process(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error {
 	p.mu.Lock()
 	handle := p.handle
 	p.mu.Unlock()
@@ -43,20 +43,20 @@ func (p *fakeProvider) Process(ctx context.Context, claim inboxstore.Claim, due 
 	return &sources.ProviderDeferred{Until: time.Now().Add(time.Hour)}
 }
 
-func (p *fakeProvider) on(handle func(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error) {
+func (p *fakeProvider) on(handle func(ctx context.Context, claim subscriptionstore.Claim, due subscriptionstore.DueSubscription) error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.handle = handle
 }
 
 func (p *fakeProvider) returns(err error) {
-	p.on(func(context.Context, inboxstore.Claim, inboxstore.DueSubscription) error { return err })
+	p.on(func(context.Context, subscriptionstore.Claim, subscriptionstore.DueSubscription) error { return err })
 }
 
 // harness is a source Worker over real PostgreSQL with a fake Provider. Each test starts from no subscriptions.
 type harness struct {
 	db      *sql.DB
-	store   *inboxstore.Store
+	store   *subscriptionstore.Store
 	worker  *sources.Worker
 	actions *fakeProvider
 }
@@ -67,7 +67,7 @@ func newHarness(t *testing.T) *harness {
 	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	store := inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
+	store := subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 	actions := &fakeProvider{}
 	return &harness{
 		db: db, store: store, actions: actions,
@@ -75,7 +75,7 @@ func newHarness(t *testing.T) *harness {
 	}
 }
 
-func (h *harness) subscribe(t *testing.T) inboxstore.Subscription {
+func (h *harness) subscribe(t *testing.T) subscriptionstore.Subscription {
 	t.Helper()
 	subscription, err := h.store.Subscribe(t.Context(), testOwner, sourceadapter.Subscribe{
 		SessionID: "test-session", IdempotencyKey: "first",
@@ -87,7 +87,7 @@ func (h *harness) subscribe(t *testing.T) inboxstore.Subscription {
 	return subscription
 }
 
-func (h *harness) subscription(t *testing.T, id uuid.UUID) inboxstore.Subscription {
+func (h *harness) subscription(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
 	t.Helper()
 	subscription, err := h.store.GetSubscription(t.Context(), testOwner, id)
 	if err != nil {
@@ -96,7 +96,7 @@ func (h *harness) subscription(t *testing.T, id uuid.UUID) inboxstore.Subscripti
 	return subscription
 }
 
-func (h *harness) sourceClaim(t *testing.T) inboxstore.Claim {
+func (h *harness) sourceClaim(t *testing.T) subscriptionstore.Claim {
 	t.Helper()
 	claim, err := h.store.ClaimSource(t.Context())
 	if err != nil {
@@ -195,7 +195,7 @@ func TestADeferredSourceShowsNoFailureAndWaitsForItsTime(t *testing.T) {
 	h.requireNoSourceDue(t)
 }
 
-func TestAProviderBreakingItsContractIsReturnedAfterTheInboxIsReleased(t *testing.T) {
+func TestAProviderBreakingItsContractIsReturnedAfterTheSubscriptionIsReleased(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	bug := errors.New("provider bug")
@@ -215,12 +215,12 @@ func TestAProviderBreakingItsContractIsReturnedAfterTheInboxIsReleased(t *testin
 func TestAProviderWhoseClaimWasLostLeavesTheSubscriptionToItsNewOwner(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
-	h.actions.on(func(_ context.Context, claim inboxstore.Claim, _ inboxstore.DueSubscription) error {
+	h.actions.on(func(_ context.Context, claim subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
 		if _, err := h.db.ExecContext(t.Context(),
 			`UPDATE subscription SET claim = $2, claim_until = now() + interval '1 hour' WHERE id = $1`, claim.SubscriptionID, uuid.New()); err != nil {
 			t.Error(err)
 		}
-		return inboxstore.ErrClaimLost
+		return subscriptionstore.ErrClaimLost
 	})
 
 	worked, err := h.worker.ProcessOne(t.Context())
@@ -233,11 +233,11 @@ func TestAProviderWhoseClaimWasLostLeavesTheSubscriptionToItsNewOwner(t *testing
 	h.requireNoSourceDue(t)
 }
 
-func TestShuttingDownWhileReadingASourceGivesTheInboxBackWithoutShowingTheInterruption(t *testing.T) {
+func TestShuttingDownWhileReadingASourceGivesTheSubscriptionBackWithoutShowingTheInterruption(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	started := make(chan struct{})
-	h.actions.on(func(ctx context.Context, _ inboxstore.Claim, _ inboxstore.DueSubscription) error {
+	h.actions.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
 		close(started)
 		<-ctx.Done()
 		return ctx.Err()

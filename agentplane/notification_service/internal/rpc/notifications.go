@@ -7,7 +7,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 )
@@ -16,7 +16,7 @@ import (
 // and the watch of their status.
 type Notifications struct {
 	notificationspb.UnimplementedNotificationsServer
-	store            *inboxstore.Store
+	store            *subscriptionstore.Store
 	actions          Actions
 	github           GitHub
 	sessions         Sessions
@@ -48,7 +48,7 @@ type identityActor struct {
 	identity model.Identity
 }
 
-// admittedActor is the workload Identity Methods admitted. Its inbox authority comes from the Session Dispatcher.
+// admittedActor is the workload Identity Methods admitted. Its Session authority comes from the Session Dispatcher.
 func (s *Notifications) admittedActor(ctx context.Context) (identityActor, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -81,10 +81,10 @@ func serve[Request, Response any](
 // serveOwned runs handle under the request timeout for resources owned by the authenticated Identity.
 func serveOwned[Request, Response any](
 	ctx context.Context, s *Notifications, request *Request,
-	handle func(context.Context, inboxstore.Owner, *Request) (*Response, error),
+	handle func(context.Context, subscriptionstore.Owner, *Request) (*Response, error),
 ) (*Response, error) {
 	return serve(ctx, s, request, func(ctx context.Context, caller identityActor, request *Request) (*Response, error) {
-		return handle(ctx, inboxstore.Owner{Identity: caller.identity}, request)
+		return handle(ctx, subscriptionstore.Owner{Identity: caller.identity}, request)
 	})
 }
 
@@ -112,7 +112,7 @@ func (s *Notifications) ListSubscriptions(ctx context.Context, request *notifica
 	return serveOwned(ctx, s, request, s.listSubscriptions)
 }
 
-func (s *Notifications) listSubscriptions(ctx context.Context, owner inboxstore.Owner, request *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
+func (s *Notifications) listSubscriptions(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
 	after, err := parseOptionalID("after_id", request.AfterId)
 	if err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func (s *Notifications) GetSubscription(ctx context.Context, request *notificati
 	return serveOwned(ctx, s, request, s.getSubscription)
 }
 
-func (s *Notifications) getSubscription(ctx context.Context, owner inboxstore.Owner, request *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
+func (s *Notifications) getSubscription(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
 	id, err := parseID("subscription_id", request.GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -153,7 +153,7 @@ func (s *Notifications) RenewSubscription(ctx context.Context, request *notifica
 	return serveOwned(ctx, s, request, s.renewSubscription)
 }
 
-func (s *Notifications) renewSubscription(ctx context.Context, owner inboxstore.Owner, request *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
+func (s *Notifications) renewSubscription(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
 	id, err := parseID("subscription_id", request.GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -170,7 +170,7 @@ func (s *Notifications) CancelSubscription(ctx context.Context, request *notific
 	return serveOwned(ctx, s, request, s.cancelSubscription)
 }
 
-func (s *Notifications) cancelSubscription(ctx context.Context, owner inboxstore.Owner, request *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
+func (s *Notifications) cancelSubscription(ctx context.Context, owner subscriptionstore.Owner, request *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
 	id, err := parseID("subscription_id", request.GetSubscriptionId())
 	if err != nil {
 		return nil, err

@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -15,8 +15,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// requireInboxUntouched fails unless nothing was appended to the fixture's Session mailbox.
-func (g githubFixture) requireInboxUntouched(t *testing.T) {
+// requireMailboxUntouched fails unless nothing was appended to the fixture's Session mailbox.
+func (g githubFixture) requireMailboxUntouched(t *testing.T) {
 	t.Helper()
 	page := g.read(t, g.sessionID, 0)
 	if len(page.Entries) != 0 {
@@ -119,7 +119,7 @@ func TestRecordingDoesNothingForASubscriptionThatMovedOn(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			g.requireInboxUntouched(t)
+			g.requireMailboxUntouched(t)
 			after := g.subscriptionState(t, sub.ID)
 			if after.lastSuccess.Valid || !after.nextAttempt.Time.Equal(changed.nextAttempt.Time) {
 				t.Errorf("subscription state = %+v, want it left as %+v", after, changed)
@@ -141,10 +141,10 @@ func TestRecordingNeedsTheClaimOfTheSubscription(t *testing.T) {
 			step := g.prepare(t, sub)
 			g.exec(t, lose, sub.ID)
 
-			if err := g.record(t, claim, step); !errors.Is(err, inboxstore.ErrClaimLost) {
+			if err := g.record(t, claim, step); !errors.Is(err, subscriptionstore.ErrClaimLost) {
 				t.Fatalf("recording = %v, want ErrClaimLost", err)
 			}
-			g.requireInboxUntouched(t)
+			g.requireMailboxUntouched(t)
 			if state := g.subscriptionState(t, sub.ID); state.lastSuccess.Valid {
 				t.Errorf("last success = %v, want none recorded", state.lastSuccess)
 			}
@@ -222,7 +222,7 @@ func TestAPageReadUnderAFenceThatNoLongerHoldsIsNotRecorded(t *testing.T) {
 
 			// Nothing is appended and no notice is made for the page; the subscription is looked at again at once,
 			// and the worker keeps its claim.
-			g.requireInboxUntouched(t)
+			g.requireMailboxUntouched(t)
 			state := g.subscriptionState(t, sub.ID)
 			if state.lastSuccess.Valid || !state.nextAttempt.Valid || state.nextAttempt.Time.After(now()) {
 				t.Errorf("subscription state = %+v, want no success and due at once", state)

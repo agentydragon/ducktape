@@ -393,7 +393,7 @@ func TestGitHubCommitRefreshFencesAndCategoryIndependence(t *testing.T) {
 	}
 }
 
-func TestGitHubCommitObservationRetentionKeepsCurrentAndInboxCopies(t *testing.T) {
+func TestGitHubCommitObservationRetentionKeepsCurrentAndMailboxCopies(t *testing.T) {
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "retained")
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
@@ -402,7 +402,7 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndInboxCopies(t *testing.T
 		t.Fatal(err)
 	}
 	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
-		t.Fatalf("inbox facts before retention = %d", got)
+		t.Fatalf("mailbox facts before retention = %d", got)
 	}
 	g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitB, githubmodel.CheckRunCompleted, "success")))
 	cutoff := time.Now().Add(-24 * time.Hour)
@@ -421,7 +421,7 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndInboxCopies(t *testing.T
 		t.Errorf("obsolete head rows = %d, want none", got)
 	}
 	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
-		t.Errorf("inbox copies after cleanup = %d, want one", got)
+		t.Errorf("mailbox copies after cleanup = %d, want one", got)
 	}
 	late := g.followIn(t, "late", g.source(githubmodel.PullRequestSubject{Number: 7}), "late")
 	g.reconcileSubscription(t, late)

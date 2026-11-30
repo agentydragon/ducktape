@@ -1,7 +1,7 @@
 # Notification Service
 
 Notification Service provides Actions and GitHub App subscriptions and their status. The Session ID keys
-each subscription's inbox and Dispatcher supplies its exact owning Identity name and UID. Agents read, acknowledge
+each subscription and Dispatcher supplies its exact owning Identity name and UID. Agents read, acknowledge
 and message through the Dispatcher's Session mailbox, not through this service.
 
 - [Agent workflows](docs/agents/llms.txt) are embedded in the CLI as `agentplane notifications guide`.
@@ -123,14 +123,14 @@ body and begins expiring existing bodies on the next maintenance pass. Expiring 
 its receipt position, digest, identity, compact fact and subject links. Each pass expires up to 1000
 bodies after backfilling any legacy fact needed by matching. Receipt cleanup at the configured fact
 retention later deletes the whole receipt and its links; `fact_retention_hours: null`
-disables that cleanup while the body setting still applies independently. Inbox payload copies keep
+disables that cleanup while the body setting still applies independently. Mailbox payload copies keep
 their independent 30-day retention.
 
 The fact setting also deletes up to 1000 expired generated pull-request mergeability transitions,
 1000 generated CI transitions and 1000 generated review/lifecycle transitions per pass, including
-transitions not consumed by an inbox. Current pull-request snapshots remain. Old CI heads without
+transitions not consumed by a mailbox. Current pull-request snapshots remain. Old CI heads without
 active PR followers are pruned in bounded batches; current facts for an actively followed head and
-copied inbox payloads retain their independent lifetimes. These settings do not enable the GitHub
+copied mailbox payloads retain their independent lifetimes. These settings do not enable the GitHub
 provider.
 
 For a rollback across the [hourly settings change](https://github.com/agentydragon/ducktape/pull/20054),
@@ -142,7 +142,7 @@ New readers backfill legacy receipts from retained bodies before matching or exp
 expires, images that match from bodies lose access to that receipt's content. The compact-facts
 release can still match it. PostgreSQL makes deleted space available for page reuse.
 
-### GitHub source work and inbox delivery
+### GitHub source work and mailbox delivery
 
 Receipts and subscription creation or renewal trigger GitHub work. Successful subscriptions go
 idle. `github.freshness_seconds` (default 600, range 60–3600) bounds observations and access checks
@@ -168,7 +168,7 @@ Staging is enabled and the operator has installed the App; see the
 For another environment, register a separate App, supply its credentials through encrypted deployment
 configuration and `secretKeyRef`, and expose only `/v1/webhooks/github` through HTTPS ingress with
 matching network policy and TLS. The only public path is the signed webhook; never expose the workload gRPC listener publicly. Verify real App delivery
-through inbox and harness rather than relying solely on configuration or a successful ingress response.
+through the mailbox and harness rather than relying solely on configuration or a successful ingress response.
 
 GitHub issue subscriptions require the App installation to grant Issues read permission; generated
 installation tokens request it alongside Metadata, Contents and Pull requests read. Enable
@@ -202,7 +202,7 @@ a JSON-escaped event header capped at 64 characters, and a stable reason: `inval
 `invalid_signature`, `unsupported_event`, `missing_repository`, `payload_validation`, or the
 fallback `invalid_delivery`. A payload validation log carries `problem`, which names the fields and array positions of the schema
 that failed and quotes nothing of the body. The raw payload, the signature and the secret are never logged. Event headers are untrusted labels,
-not evidence of signature verification. Rejections return generic HTTP responses and do not create durable receipts or inbox entries.
+not evidence of signature verification. Rejections return generic HTTP responses and do not create durable receipts or mailbox entries.
 
 GitHub does not automatically retry failed webhook requests: failures/timeouts require redelivery.
 Durable recovery starts at the committed receipt, not at the start of the HTTP request.
@@ -211,5 +211,5 @@ in GitHub App settings and redeliver that delivery (or use GitHub's App delivery
 with App authority). While its fact receipt is retained, a retry of an already committed delivery
 returns 202 with `duplicate: true`, even after its raw body expires;
 a retry of an uncommitted receipt returns 202 with `duplicate: false` after commit. Then check
-subscription/inbox state separately: HTTP acceptance does not prove runner delivery or agent
+subscription/mailbox state separately: HTTP acceptance does not prove runner delivery or agent
 acknowledgement. Do not replay with a new delivery ID or assume GitHub retries automatically.

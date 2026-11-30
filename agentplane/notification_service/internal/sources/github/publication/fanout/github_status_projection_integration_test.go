@@ -47,7 +47,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 		t.Errorf("%d access rows, want the one both share", got)
 	}
 	if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
-		t.Errorf("page %+v, want an untouched inbox", page)
+		t.Errorf("page %+v, want an untouched mailbox", page)
 	}
 }
 
@@ -68,7 +68,7 @@ func TestRepositoryRenamePreservesSubscriptionSource(t *testing.T) {
 	}
 }
 
-func TestSharedRefreshDoesNotChangeSubscriptionOrInbox(t *testing.T) {
+func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 	for _, success := range []bool{false, true} {
 		t.Run(map[bool]string{false: "failure", true: "success"}[success], func(t *testing.T) {
 			g := newGitHubFixture(t)
@@ -89,7 +89,7 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrInbox(t *testing.T) {
 				t.Errorf("subscription %+v took on the shared grant's state", subscription)
 			}
 			if page := g.read(t, g.sessionID, 0); len(page.Entries) != 0 {
-				t.Errorf("page %+v, want an untouched inbox", page)
+				t.Errorf("page %+v, want an untouched mailbox", page)
 			}
 		})
 	}

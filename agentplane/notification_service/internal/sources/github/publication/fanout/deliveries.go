@@ -16,8 +16,8 @@ import (
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -195,11 +195,11 @@ type recordingCheck struct {
 }
 
 // checkRecording runs under the GitHub lock and the subscription claim.
-func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, claim inboxstore.Claim, recording Recording) (recordingCheck, error) {
+func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, claim subscriptionstore.Claim, recording Recording) (recordingCheck, error) {
 	if err := githubstate.Lock(ctx, tx); err != nil {
 		return recordingCheck{}, err
 	}
-	if err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
+	if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
 		return recordingCheck{}, err
 	}
 	if recording.SubscriptionID != claim.SubscriptionID {
@@ -238,7 +238,7 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 // holds. If a grant expires while the page is written, the transaction is rolled back and the call fails with
 // *githubstate.RefreshDeferredError. It fails with ErrClaimLost if the claim no longer holds, and does nothing for a
 // cancelled, expired or changed subscription.
-func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, recording Recording) error {
+func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim, recording Recording) error {
 	var allowed recordingCheck
 	var pending page
 	if err := c.runner.Run(ctx, func(tx transaction.Tx) error {
@@ -276,7 +276,7 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 		version, generation, subjectGeneration := check.version, check.generation, check.subjectGeneration
 		if !check.current || !allowed.current {
 			due := now()
-			if err := c.inboxes.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due); err != nil {
+			if err := c.subscriptions.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due); err != nil {
 				return err
 			}
 			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
@@ -298,11 +298,11 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 			due := now()
 			next = &due
 		}
-		if err := c.inboxes.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now()); err != nil {
+		if err := c.subscriptions.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now()); err != nil {
 			return err
 		}
 		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the whole page back.
-		if err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
+		if err := subscriptionstore.FenceClaimTx(ctx, tx, claim); err != nil {
 			return err
 		}
 		var finalCancelled bool
