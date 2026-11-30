@@ -15,7 +15,7 @@ GROUP = "agentplane.m.allegedly.works"
 
 
 async def test_generated_crd_requires_a_description_and_does_not_collide_with_the_record_kind() -> None:
-    directory = Runfiles.CreateOrRaise().root() / "ducktape/cluster/providers/identity/apis/v1alpha1/crds"
+    directory = Runfiles.CreateOrRaise().root() / "ducktape/cluster/providers/agentplane/apis/v1alpha1/crds"
     crd_paths = sorted(directory.glob("*.yaml"))
     assert crd_paths
 

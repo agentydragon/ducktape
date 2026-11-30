@@ -1,5 +1,5 @@
-// Package controller reconciles Identity declarations into PolicyService.
-package controller
+// Package identity reconciles Identity declarations into PolicyService.
+package identity
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"time"
 
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/resource"

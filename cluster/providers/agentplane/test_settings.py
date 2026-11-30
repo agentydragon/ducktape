@@ -6,12 +6,12 @@ from pydantic import ValidationError
 
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
-    IDENTITY_PROVIDER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     POLICY_CONTROLLER_URI,
     ClientTLS,
     PolicyServicePeer,
 )
-from cluster.providers.identity.settings import Settings
+from cluster.providers.agentplane.settings import Settings
 
 
 def _peer(client_uri: str) -> PolicyServicePeer:
@@ -28,7 +28,7 @@ def _peer(client_uri: str) -> PolicyServicePeer:
 
 
 def test_settings_accept_the_providers_own_service_identity() -> None:
-    Settings(policy_service=_peer(IDENTITY_PROVIDER_URI))
+    Settings(policy_service=_peer(CROSSPLANE_PROVIDER_AGENTPLANE_URI))
 
 
 def test_settings_reject_another_service_identity() -> None:

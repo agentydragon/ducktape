@@ -1,12 +1,10 @@
-package main
+package policyservice
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
 const validConfig = `policy_service:
@@ -16,7 +14,7 @@ const validConfig = `policy_service:
     server_uri: spiffe://agentplane/policy-controller
     cert_file: /run/tls/tls.crt
     key_file: /run/tls/tls.key
-    client_uri: spiffe://agentplane/identity-provider
+    client_uri: spiffe://agentplane/crossplane-provider-agentplane
 `
 
 func load(t *testing.T, contents string) error {
@@ -25,35 +23,32 @@ func load(t *testing.T, contents string) error {
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(configFileEnv, path)
-	_, err := loadConfig()
+	t.Setenv(ConfigFileEnv, path)
+	_, err := Load()
 	return err
 }
 
-func TestLoadConfigAcceptsTheProviderServiceIdentity(t *testing.T) {
-	if peertls.IdentityProviderURI != "spiffe://agentplane/identity-provider" {
-		t.Fatalf("unexpected provider URI %q", peertls.IdentityProviderURI)
-	}
+func TestLoadAcceptsTheProviderServiceIdentity(t *testing.T) {
 	if err := load(t, validConfig); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestLoadConfigRejectsAnotherServicesIdentity(t *testing.T) {
-	if err := load(t, strings.Replace(validConfig, "identity-provider", "actions", 1)); err == nil {
+func TestLoadRejectsAnotherServicesIdentity(t *testing.T) {
+	if err := load(t, strings.Replace(validConfig, "crossplane-provider-agentplane", "actions", 1)); err == nil {
 		t.Fatal("accepted a client_uri that is not the provider's")
 	}
 }
 
-func TestLoadConfigRejectsUnknownKeys(t *testing.T) {
+func TestLoadRejectsUnknownKeys(t *testing.T) {
 	if err := load(t, validConfig+"extra: true\n"); err == nil {
 		t.Fatal("accepted an unknown key")
 	}
 }
 
-func TestLoadConfigRequiresTheFile(t *testing.T) {
-	t.Setenv(configFileEnv, "")
-	if _, err := loadConfig(); err == nil {
+func TestLoadRequiresTheFile(t *testing.T) {
+	t.Setenv(ConfigFileEnv, "")
+	if _, err := Load(); err == nil {
 		t.Fatal("started without a settings file")
 	}
 }

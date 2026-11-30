@@ -32,7 +32,7 @@ from crossplane_pkg_provider_crds.io.crossplane.pkg import (
     ProviderSpecRuntimeConfigRef,
 )
 
-from agentplane.net.peertls.config import IDENTITY_PROVIDER_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
 from cluster.cdk8s import crossplane
 from cluster.cdk8s.agentplane import policy_controller, workload_tls
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
@@ -43,17 +43,17 @@ from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as FORGE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
-from cluster.providers.identity.settings import Settings
+from cluster.providers.agentplane.settings import Settings
 
-NAME = "crossplane-provider-identity"
+NAME = "crossplane-provider-agentplane"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
-PROVIDER_NAME = "provider-identity"
+PROVIDER_NAME = "crossplane-provider-agentplane"
 # The image tag comes from the Component in PINS_DIR.
-_PACKAGE = "git.allegedly.works/ducktape-ci/crossplane-provider-identity:unset"
-_SERVICE_ACCOUNT = "provider-identity"
-_SETTINGS_PATH = "/etc/identity-provider/settings.yaml"
-_SVID_SECRET = "identity-provider-workload-tls"
+_PACKAGE = "git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset"
+_SERVICE_ACCOUNT = "crossplane-provider-agentplane"
+_SETTINGS_PATH = "/etc/crossplane-provider-agentplane/settings.yaml"
+_SVID_SECRET = "crossplane-provider-agentplane-workload-tls"
 _CONTAINER = "package-runtime"
 
 # Crossplane labels a package's runtime Pods with the Provider's name.
@@ -70,20 +70,20 @@ def chart(app: App) -> Chart:
         chart,
         "workload-certificate",
         namespace=namespace,
-        name="identity-provider-workload",
+        name="crossplane-provider-agentplane-workload",
         secret_name=_SVID_SECRET,
-        uri=IDENTITY_PROVIDER_URI,
+        uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
     settings = Settings(
         policy_service=PolicyServicePeer(
             target=policy_controller.tls_service(STAGING_NAMESPACE).authority,
-            tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=IDENTITY_PROVIDER_URI),
+            tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
         )
     )
     settings_file = SettingsFile(
         chart,
         "settings",
-        metadata=ApiObjectMetadata(name="identity-provider-settings", namespace=namespace),
+        metadata=ApiObjectMetadata(name="crossplane-provider-agentplane-settings", namespace=namespace),
         content=yaml_config(settings),
         path=_SETTINGS_PATH,
     )
@@ -92,7 +92,7 @@ def chart(app: App) -> Chart:
     runtime = DeploymentRuntimeConfig(
         chart,
         "runtime",
-        metadata=ApiObjectMetadata(name="identity"),
+        metadata=ApiObjectMetadata(name=NAME),
         spec=DeploymentRuntimeConfigSpec(
             service_account_template=DeploymentRuntimeConfigSpecServiceAccountTemplate(
                 metadata=DeploymentRuntimeConfigSpecServiceAccountTemplateMetadata(name=_SERVICE_ACCOUNT)

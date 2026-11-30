@@ -63,34 +63,34 @@ use_repo(
 # The Identity provider's Crossplane/Kubernetes graph is isolated the same way; the PolicyService
 # client and its mutual-TLS credentials come from the first-party graph, so it shares gRPC and
 # protobuf with it.
-identity_provider_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", dev_dependency = True, isolate = True)
-identity_provider_deps.from_file(go_mod = "//cluster/providers/identity:go.mod")
+agentplane_provider_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", dev_dependency = True, isolate = True)
+agentplane_provider_deps.from_file(go_mod = "//cluster/providers/agentplane:go.mod")
 
 override_repo(
-    identity_provider_deps,
+    agentplane_provider_deps,
     "org_golang_google_grpc",
     "org_golang_x_net",
     "org_golang_x_sys",
     "org_golang_x_text",
 )
 
-identity_provider_deps.gazelle_override(
+agentplane_provider_deps.gazelle_override(
     build_file_generation = "clean",
     directives = ["gazelle:proto disable_global"],
     path = "github.com/crossplane/crossplane-runtime/v2",
 )
 use_repo(
-    identity_provider_deps,
-    identity_provider_controller_runtime = "io_k8s_sigs_controller_runtime",
-    identity_provider_controller_tools = "io_k8s_sigs_controller_tools",
-    identity_provider_crossplane_apis = "com_github_crossplane_crossplane_apis_v2",
-    identity_provider_crossplane_runtime = "com_github_crossplane_crossplane_runtime_v2",
-    identity_provider_crossplane_tools = "com_github_crossplane_crossplane_tools",
-    identity_provider_go_logr = "com_github_go_logr_logr",
-    identity_provider_grpc = "org_golang_google_grpc",
-    identity_provider_k8s_api = "io_k8s_api",
-    identity_provider_k8s_apimachinery = "io_k8s_apimachinery",
-    identity_provider_k8s_client_go = "io_k8s_client_go",
+    agentplane_provider_deps,
+    agentplane_provider_controller_runtime = "io_k8s_sigs_controller_runtime",
+    agentplane_provider_controller_tools = "io_k8s_sigs_controller_tools",
+    agentplane_provider_crossplane_apis = "com_github_crossplane_crossplane_apis_v2",
+    agentplane_provider_crossplane_runtime = "com_github_crossplane_crossplane_runtime_v2",
+    agentplane_provider_crossplane_tools = "com_github_crossplane_crossplane_tools",
+    agentplane_provider_go_logr = "com_github_go_logr_logr",
+    agentplane_provider_grpc = "org_golang_google_grpc",
+    agentplane_provider_k8s_api = "io_k8s_api",
+    agentplane_provider_k8s_apimachinery = "io_k8s_apimachinery",
+    agentplane_provider_k8s_client_go = "io_k8s_client_go",
 )
 
 # COSI Runtime's generated BUILD files import this transitive module directly.

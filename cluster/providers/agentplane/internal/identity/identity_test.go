@@ -1,4 +1,4 @@
-package controller
+package identity
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/reconciler/managed"
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"

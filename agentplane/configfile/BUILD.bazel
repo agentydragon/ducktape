@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/configfile",
     visibility = [
         "//agentplane:__subpackages__",
-        "//cluster/providers/identity:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
         "@com_github_go_viper_mapstructure_v2//:mapstructure",

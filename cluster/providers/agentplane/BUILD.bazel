@@ -11,10 +11,10 @@ genrule(
     name = "package_manifest",
     srcs = [
         "package/crossplane.yaml",
-        "//cluster/providers/identity/apis/v1alpha1:crds",
+        "//cluster/providers/agentplane/apis/v1alpha1:crds",
     ],
     outs = ["package.yaml"],
-    cmd = 'cat $(location package/crossplane.yaml) > "$@"; for crd in $(location //cluster/providers/identity/apis/v1alpha1:crds)/*.yaml; do printf "\\n---\\n" >> "$@"; cat "$$crd" >> "$@"; done',
+    cmd = 'cat $(location package/crossplane.yaml) > "$@"; for crd in $(location //cluster/providers/agentplane/apis/v1alpha1:crds)/*.yaml; do printf "\\n---\\n" >> "$@"; cat "$$crd" >> "$@"; done',
 )
 
 pkg_tar(
@@ -25,7 +25,7 @@ pkg_tar(
 
 pkg_tar(
     name = "binary_layer",
-    srcs = ["//cluster/providers/identity/cmd/provider"],
+    srcs = ["//cluster/providers/agentplane/cmd/provider"],
     mode = "0755",
     package_dir = "/usr/local/bin",
 )
@@ -33,7 +33,7 @@ pkg_tar(
 pkg_tar(
     name = "license_layer",
     srcs = ["LICENSE-APACHE-2.0"],
-    package_dir = "/usr/share/licenses/provider-identity",
+    package_dir = "/usr/share/licenses/crossplane-provider-agentplane",
 )
 
 # The xpkg and its controller share one image: Crossplane reads package.yaml

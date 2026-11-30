@@ -228,9 +228,9 @@ spec:
       name: crossplane-provider-buildbuddy
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
-      filter: req.package.name == 'crossplane-provider-identity'
+      filter: req.package.name == 'crossplane-provider-agentplane'
       kind: ImageRepository
-      name: crossplane-provider-identity
+      name: crossplane-provider-agentplane
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'environment-tools'

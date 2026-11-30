@@ -73,9 +73,9 @@ const PolicyControllerURI = "spiffe://agentplane/policy-controller"
 // CentralSamplerURI is the Central Sampler's server-authentication identity.
 const CentralSamplerURI = "spiffe://agentplane/central-sampler"
 
-// IdentityProviderURI is the Crossplane Identity provider, a PolicyService client allowed only the
+// CrossplaneProviderAgentplaneURI is the Crossplane Identity provider, a PolicyService client allowed only the
 // declared-Identity RPCs.
-const IdentityProviderURI = "spiffe://agentplane/identity-provider"
+const CrossplaneProviderAgentplaneURI = "spiffe://agentplane/crossplane-provider-agentplane"
 
 // SystemTestRuntimeProxyReaderURI is the isolated Runtime-proxy reader for the k3s system-test fixture.
 const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime-proxy-reader"
@@ -83,7 +83,7 @@ const SystemTestRuntimeProxyReaderURI = "spiffe://agentplane/system-test-runtime
 func isWorkloadServiceURI(uri string) bool {
 	switch uri {
 	case EgressProxyURI, HistoryIngressURI, NotificationsURI, LLMIngressURI, SessionDispatcherURI, ActionsURI,
-		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, SandboxControllerURI, IdentityProviderURI, SystemTestRuntimeProxyReaderURI:
+		PolicyControllerURI, CentralSamplerURI, MCPEdgeURI, SandboxControllerURI, CrossplaneProviderAgentplaneURI, SystemTestRuntimeProxyReaderURI:
 		return true
 	default:
 		return false

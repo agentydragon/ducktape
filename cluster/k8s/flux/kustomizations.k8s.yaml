@@ -4647,7 +4647,7 @@ kind: Kustomization
 metadata:
   annotations:
     description: Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.
-  name: crossplane-provider-identity
+  name: crossplane-provider-agentplane
   namespace: ducktape-flux
 spec:
   dependsOn:
@@ -4661,12 +4661,12 @@ spec:
       failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
       kind: Provider
   interval: 10m
-  path: ./cluster/generated/crossplane-provider-identity
+  path: ./cluster/generated/crossplane-provider-agentplane
   prune: false
   retryInterval: 1m
   sourceRef:
     kind: ExternalArtifact
-    name: crossplane-provider-identity
+    name: crossplane-provider-agentplane
     namespace: ducktape-flux
   timeout: 15m
   wait: true

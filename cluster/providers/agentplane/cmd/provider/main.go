@@ -5,8 +5,9 @@ import (
 	"os"
 
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1"
-	provider "github.com/agentydragon/ducktape/cluster/providers/identity/internal/controller"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/identity"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policyservice"
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -25,11 +26,11 @@ func main() {
 }
 
 func run() error {
-	c, err := loadConfig()
+	settings, err := policyservice.Load()
 	if err != nil {
 		return err
 	}
-	connection, err := c.PolicyService.dial()
+	connection, err := settings.PolicyService.Dial()
 	if err != nil {
 		return err
 	}
@@ -49,7 +50,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := provider.Setup(mgr, policypb.NewPolicyServiceClient(connection)); err != nil {
+	if err := identity.Setup(mgr, policypb.NewPolicyServiceClient(connection)); err != nil {
 		return err
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

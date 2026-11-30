@@ -1,7 +1,7 @@
 apiVersion: meta.pkg.crossplane.io/v1alpha1
 kind: Provider
 metadata:
-  name: provider-identity
+  name: crossplane-provider-agentplane
   annotations:
     meta.crossplane.io/source: github.com/agentydragon/ducktape
     meta.crossplane.io/description: Declares Agentplane Identity records through PolicyService.

@@ -29,7 +29,7 @@ go_proto_library(
     proto = ":policy_types_proto",
     visibility = [
         "//agentplane:__subpackages__",
-        "//cluster/providers/identity:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
         "@org_golang_google_protobuf//types/known/structpb",

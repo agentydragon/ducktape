@@ -1,6 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
-load("//cluster/providers/identity:codegen.bzl", "provider_codegen")
 load("//devinfra/go:controller_gen.bzl", "controller_crds")
+load("//devinfra/go:crossplane_codegen.bzl", "provider_codegen")
 load("//devinfra/python:defs.bzl", "py_test")
 
 go_library(
@@ -10,12 +10,12 @@ go_library(
         "identity_types.go",
         "register.go",
     ],
-    importpath = "github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
     deps = [
-        "@identity_provider_controller_runtime//pkg/scheme",
-        "@identity_provider_crossplane_apis//core/v2:core",
-        "@identity_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
-        "@identity_provider_k8s_apimachinery//pkg/runtime/schema",
+        "@agentplane_provider_controller_runtime//pkg/scheme",
+        "@agentplane_provider_crossplane_apis//core/v2:core",
+        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime/schema",
     ],
 )
 
@@ -27,14 +27,17 @@ go_path(
 
 provider_codegen(
     name = "generated",
+    angryjet = "@agentplane_provider_crossplane_tools//cmd/angryjet",
+    controller_gen = "@agentplane_provider_controller_tools//cmd/controller-gen",
     gopath = ":gopath",
-    importpath = "github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
+    provider_config = False,
 )
 
 controller_crds(
     name = "crds",
     gopath = ":gopath",
-    importpath = "github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
     visibility = ["//cluster:__subpackages__"],
 )
 
@@ -68,9 +71,9 @@ go_library(
         ":generated",
     ],
     embed = [":inputs"],
-    visibility = ["//cluster/providers/identity:__subpackages__"],
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
     deps = [
-        "@identity_provider_crossplane_runtime//pkg/resource",
-        "@identity_provider_k8s_apimachinery//pkg/runtime",
+        "@agentplane_provider_crossplane_runtime//pkg/resource",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
     ],
 )

@@ -73,8 +73,8 @@ py_library(
 )
 
 py_library(
-    name = "identity_provider",
-    srcs = ["identity_provider.py"],
+    name = "crossplane_provider_agentplane",
+    srcs = ["crossplane_provider_agentplane.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         ":config_format",
@@ -91,7 +91,7 @@ py_library(
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
         "//cluster/cdk8s/providers/crossplane:provider",
-        "//cluster/providers/identity:settings",
+        "//cluster/providers/agentplane:settings",
         "@pypi//cdk8s",
     ],
 )
@@ -1696,6 +1696,7 @@ py_library(
         ":cpap_sync",
         ":crossplane",
         ":crossplane_forgejo_agentydragon",
+        ":crossplane_provider_agentplane",
         ":descheduler",
         ":dns_automation",
         ":etcd",
@@ -1716,7 +1717,6 @@ py_library(
         ":ha_mcp",
         ":headlamp",
         ":hubble_ui",
-        ":identity_provider",
         ":keda",
         ":kube_api_proxy",
         ":kube_system",

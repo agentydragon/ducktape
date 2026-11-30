@@ -1,7 +1,7 @@
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: identity-provider-workload
+  name: crossplane-provider-agentplane-workload
   namespace: crossplane-system
 spec:
   duration: 24h
@@ -13,9 +13,9 @@ spec:
     rotationPolicy: Always
     size: 256
   renewBefore: 8h
-  secretName: identity-provider-workload-tls
+  secretName: crossplane-provider-agentplane-workload-tls
   uris:
-    - spiffe://agentplane/identity-provider
+    - spiffe://agentplane/crossplane-provider-agentplane
   usages:
     - digital signature
     - client auth
@@ -24,7 +24,7 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: identity-provider-settings
+  name: crossplane-provider-agentplane-settings
   namespace: crossplane-system
 data:
   settings.yaml: |
@@ -35,13 +35,13 @@ data:
         server_uri: spiffe://agentplane/policy-controller
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/identity-provider
+        client_uri: spiffe://agentplane/crossplane-provider-agentplane
 immutable: false
 ---
 apiVersion: pkg.crossplane.io/v1beta1
 kind: DeploymentRuntimeConfig
 metadata:
-  name: identity
+  name: crossplane-provider-agentplane
 spec:
   deploymentTemplate:
     spec:
@@ -50,8 +50,8 @@ spec:
         spec:
           containers:
             - env:
-                - name: IDENTITY_PROVIDER_CONFIG_FILE
-                  value: /etc/identity-provider/settings.yaml
+                - name: CROSSPLANE_PROVIDER_AGENTPLANE_CONFIG_FILE
+                  value: /etc/crossplane-provider-agentplane/settings.yaml
               name: package-runtime
               volumeMounts:
                 - mountPath: /run/agentplane/workload-tls
@@ -60,31 +60,31 @@ spec:
                 - mountPath: /run/agentplane/workload-trust
                   name: workload-trust
                   readOnly: true
-                - mountPath: /etc/identity-provider
+                - mountPath: /etc/crossplane-provider-agentplane
                   name: settings
                   readOnly: true
           volumes:
             - name: workload-tls
               secret:
-                secretName: identity-provider-workload-tls
+                secretName: crossplane-provider-agentplane-workload-tls
             - configMap:
                 name: agentplane-workload-ca-bundle
               name: workload-trust
             - configMap:
-                name: identity-provider-settings
+                name: crossplane-provider-agentplane-settings
               name: settings
   serviceAccountTemplate:
     metadata:
-      name: provider-identity
+      name: crossplane-provider-agentplane
 ---
 apiVersion: pkg.crossplane.io/v1
 kind: Provider
 metadata:
-  name: provider-identity
+  name: crossplane-provider-agentplane
 spec:
-  package: git.allegedly.works/ducktape-ci/crossplane-provider-identity:unset
+  package: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset
   packagePullSecrets:
     - name: forgejo-images-creds
   revisionActivationPolicy: Automatic
   runtimeConfigRef:
-    name: identity
+    name: crossplane-provider-agentplane

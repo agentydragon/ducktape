@@ -42,7 +42,7 @@ go_proto_library(
     proto = ":policy_service_proto",
     visibility = [
         "//agentplane:__subpackages__",
-        "//cluster/providers/identity:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
         "//agentplane/policy/api/v1alpha1:policy_types_go_proto",

@@ -1040,6 +1040,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         identity_store=IdentityStore.DATABASE,
         identity_provider=None,
+        crossplane_provider_agentplane=None,
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(32),

@@ -19,14 +19,14 @@ MCP_EDGE_URI: Final = "spiffe://agentplane/mcp-edge"
 NOTIFICATIONS_URI: Final = "spiffe://agentplane/notifications"
 SESSION_DISPATCHER_URI: Final = "spiffe://agentplane/session-dispatcher"
 SANDBOX_CONTROLLER_URI: Final = "spiffe://agentplane/sandbox-controller"
-IDENTITY_PROVIDER_URI: Final = "spiffe://agentplane/identity-provider"
+CROSSPLANE_PROVIDER_AGENTPLANE_URI: Final = "spiffe://agentplane/crossplane-provider-agentplane"
 
 
 # Service IDs never use the agent Identity workload grammar.
 type ServiceSPIFFEID = Annotated[
     str,
     Field(
-        pattern=r"^spiffe://agentplane/(app|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|identity-provider|system-test-runtime-proxy-reader)$"
+        pattern=r"^spiffe://agentplane/(app|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"
     ),
 ]
 

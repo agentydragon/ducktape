@@ -50,9 +50,9 @@
       "test": "//cluster/providers/buildbuddy/...",
       "registry": "forgejo"
     },
-    "crossplane-provider-identity": {
-      "target": "//cluster/providers/identity:image",
-      "test": "//cluster/providers/identity/...",
+    "crossplane-provider-agentplane": {
+      "target": "//cluster/providers/agentplane:image",
+      "test": "//cluster/providers/agentplane/...",
       "registry": "forgejo"
     },
     "props-backend": {

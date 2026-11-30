@@ -1,4 +1,4 @@
-module github.com/agentydragon/ducktape/cluster/providers/identity
+module github.com/agentydragon/ducktape/cluster/providers/agentplane
 
 go 1.25.11
 
