@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -282,6 +283,7 @@ type testServer struct {
 	history         *fakeHistory
 	openings        *fakeSessions
 	identity        *identitypb.Identity
+	identities      auth.IdentityUIDReader
 	workload        *workloadauthtesting.IdentityWorkload
 	otherWorkload   *workloadauthtesting.IdentityWorkload
 	ca              *transporttesting.CA
@@ -381,7 +383,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, otherSandboxName, testNamespace)
 	testOtherWorkload = &otherWorkload
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
-	identities := workloadauthtesting.IdentityUIDsFromConfig(t, kube.Config, testNamespace)
+	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()
 	sandboxes, err := sandboxreader.New(testNamespace, kubeClient, identities)
 	if err != nil {
 		t.Fatal(err)
@@ -399,7 +401,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 			testSession: {Namespace: testNamespace, Name: sandboxName, Uid: proto.String(sandboxUID)},
 		}},
 		kube:     kubeClient,
-		identity: testIdentity,
+		identity: testIdentity, identities: identities,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
 		ca: transporttesting.NewCA(t),
 		openings: &fakeSessions{sessions: map[string]*dispatcherpb.Session{
