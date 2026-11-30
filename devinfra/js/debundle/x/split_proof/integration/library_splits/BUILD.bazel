@@ -573,16 +573,30 @@ js_test(
     },
 )
 
+_OPERATIONS_SEMVER_DATA = [
+    "operations_ladder/replay.mjs",
+    "operations_ladder/semver.json",
+    "operations_ladder/semver.mjs",
+    ":node_modules/semver",
+    "//:node_modules/esbuild",
+    "//devinfra/js/debundle/x/split_proof:operations",
+]
+
+_OPERATIONS_LADDER_ENV = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"}
+
 js_binary(
     name = "operations_ladder",
-    data = [
+    data = _OPERATIONS_SEMVER_DATA + [
         "operations_ladder/acorn.json",
-        "operations_ladder/semver.json",
         ":node_modules/acorn",
-        ":node_modules/semver",
-        "//:node_modules/esbuild",
-        "//devinfra/js/debundle/x/split_proof:operations",
     ],
     entry_point = "operations_ladder/run.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+    env = _OPERATIONS_LADDER_ENV,
+)
+
+js_test(
+    name = "operations_semver_test",
+    data = _OPERATIONS_SEMVER_DATA,
+    entry_point = "operations_ladder/semver_test.mjs",
+    env = _OPERATIONS_LADDER_ENV,
 )

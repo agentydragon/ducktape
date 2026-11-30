@@ -108,14 +108,14 @@ consumer.
 
 ### With top-level `var` support
 
-Replaying the same requests at `2fbeb790bd` gets past both packages’ initial
+Replaying the first-file requests at `2fbeb790bd` gets past both packages’ initial
 `var` declarations. Acorn first refuses unit 41, the function declaration
 `getOptions(opts)`. semver first refuses unit 49, `export default require_index();`,
 the final unit. Both full entries still recover zero upstream files.
 
 To isolate what now works, take the original declarations from the start of
-each pinned input, append the named export below, and use the same operations
-file as for the full package. No initializer or declaration kind changes.
+each pinned input, append the named export below, and use the first-file
+move request. No initializer or declaration kind changes.
 
 | Original declarations retained                              | Export added for the consumer       |  Input size | Moves | Emitted files | Median wall time |    Min–max |
 | ----------------------------------------------------------- | ----------------------------------- | ----------: | ----: | ------------: | ---------------: | ---------: |
@@ -126,6 +126,30 @@ Using the same 12-run timing procedure above, all 24 splits succeeded. Node
 compared the full Unicode table with the original and verified that entry and
 worker shared one array. For semver, the emitted wrapper returned the same
 constants as the original and returned the same object on repeated calls.
+
+### Full semver split
+
+With default-export expressions supported, the unchanged full semver entry
+accepts [four moves](operations_ladder/semver.json). Units 0–1 become the shared
+bundler runtime. Units 2–4 recover [`internal/constants.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js),
+[`internal/debug.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/debug.js),
+and [`internal/re.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/re.js).
+The regex module imports the other two. Moving it first would exchange the
+initialization calls at units 3 and 4, which the checker refuses.
+
+The [Node test](operations_ladder/semver_test.mjs) checks the package's public
+keys, range matching, and coercion on either side of the component length
+limit shared by constants and regex. It also checks that the emitted modules
+and public API share the constants and regex objects.
+
+The complete 70,852-byte input accepted both layouts at `d73adf069e`.
+All 24 timed runs passed the Node checks. Measurements use the same host and
+12-run procedure above.
+
+| Moves | Upstream files recovered                                       | Emitted files | Median wall time |      Min–max |
+| ----: | -------------------------------------------------------------- | ------------: | ---------------: | -----------: |
+|     2 | `internal/constants.js`                                        |             3 |           888 ms |   795–998 ms |
+|     4 | `internal/constants.js`, `internal/debug.js`, `internal/re.js` |             5 |           953 ms | 774–1,080 ms |
 
 ## Historical placement results
 
