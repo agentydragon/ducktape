@@ -44,19 +44,8 @@ async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_adm
     tmp_path: Path,
 ) -> None:
     """The browser uses real BFF, Gateway, PostgreSQL and Kubernetes mutation paths."""
-    identity = await sandbox.custom_objects.create_namespaced_custom_object(
-        "agentplane.allegedly.works",
-        "v1alpha1",
-        sandbox.namespace,
-        "identities",
-        {
-            "apiVersion": "agentplane.allegedly.works/v1alpha1",
-            "kind": "Identity",
-            "metadata": {"name": "browser-identity"},
-            "spec": {"description": "Browser identity change"},
-        },
-    )
-    assert identity["metadata"]["uid"]
+    identity = await gateway_access.policy_controller.create_identity("browser-identity", "Browser identity change")
+    assert identity.identity.uid
 
     # Policy watches supply the identity picker and the page's unrelated empty policy tables.
     # The change request continues through the real app, Gateway, database, and API server.
@@ -70,7 +59,7 @@ async def test_environment_identity_change_obeys_real_gateway_and_kubernetes_adm
                     identities=[
                         policy_service_pb2.Identity(
                             identity=policy_service_pb2.PolicyResourceIdentity(
-                                namespace=sandbox.namespace, name="browser-identity", uid=identity["metadata"]["uid"]
+                                namespace=sandbox.namespace, name="browser-identity", uid=identity.identity.uid
                             )
                         )
                     ]

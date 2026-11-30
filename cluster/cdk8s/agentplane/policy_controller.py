@@ -86,6 +86,7 @@ class PolicyController(Construct):
         accounts_namespace: str,
         workload_namespaces: Set[str],
         database_url: EnvValue,
+        identity_store: IdentityStore,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -135,7 +136,7 @@ class PolicyController(Construct):
                 GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
                 MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
             },
-            identity_store=IdentityStore.KUBERNETES,
+            identity_store=identity_store,
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
         )

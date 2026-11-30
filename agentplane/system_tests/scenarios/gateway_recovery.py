@@ -17,7 +17,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing import responses_sse
 from agentplane.native.codex.testing.requests import ResponsesRequest
-from agentplane.proto import event_pb2, identity_pb2, session_pb2
+from agentplane.proto import event_pb2, session_pb2
 from agentplane.sampler.api import sampler_admin_pb2
 from agentplane.system_tests.deployment import mcp_servers
 from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decide_pending_action
@@ -25,6 +25,7 @@ from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack, 
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
 from agentplane.system_tests.driver.executor import Executor
+from agentplane.system_tests.driver.identity import get_identity
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.session import (
     assert_projected_ready_for_input,
@@ -725,8 +726,7 @@ async def delegated_action_wait_keeps_code_mode_live(
         pending = await _pending_action_by_message(operator_bff, message)
         assert pending.state == action_service_pb2.ACTION_STATE_DECISION_PENDING
 
-        identity_data = json.loads(await cluster.kubectl("get", "identity", deployed.sandbox, "-o", "json"))
-        identity = identity_pb2.Identity(name=deployed.sandbox, uid=identity_data["metadata"]["uid"])
+        identity = await get_identity(cluster, deployed.sandbox)
 
         def assert_attribution(receipt: action_service_pb2.ActionRequest) -> None:
             assert receipt.HasField("caller_identity")

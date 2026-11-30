@@ -37,7 +37,7 @@ from agentplane.system_tests.driver.action_requests import (
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS
+from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, get_identity
 from agentplane.system_tests.driver.mcp_connection import connected_session
 from agentplane.system_tests.driver.operator_login import (
     LoginBlockedError,
@@ -493,12 +493,11 @@ async def launcher_drives_only_the_sandbox_it_launched(
         ]
 
         # PolicyService names the launch's grant after its idempotency key; find it by its owner label.
-        launched_identity = json.loads(await cluster.kubectl("get", "identity", name, "-o", "json"))
+        launched_identity = await get_identity(cluster, name)
         identity_binding = one(
             binding
             for binding in json.loads(await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, "-o", "json"))["items"]
-            if binding["metadata"].get("labels", {}).get(f"{GROUP}/identity-uid")
-            == launched_identity["metadata"]["uid"]
+            if binding["metadata"].get("labels", {}).get(f"{GROUP}/identity-uid") == launched_identity.uid
         )
         assert identity_binding["spec"]["subject"] == {"identity": {"name": name}}
         assert identity_binding["spec"]["policySets"] == sorted(LAUNCH_DEFAULT_POLICY_SETS)

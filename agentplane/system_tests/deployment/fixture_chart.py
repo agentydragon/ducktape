@@ -89,6 +89,7 @@ from agentplane.net.peertls.config import (
 )
 
 # gazelle:include_dep @pypi//protobuf
+from agentplane.policy_controller.settings import IdentityStore
 from agentplane.proto import session_pb2
 from agentplane.sampler.settings import ActionsConfig, AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
@@ -552,6 +553,7 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
         "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
         "history-service-workload": f"history-service.{NAMESPACE}.svc.cluster.local",
         "environments-client-workload": environment_service.environments_service(NAMESPACE).fqdn,
+        "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,
     }
     certificates = {
         document["metadata"]["name"]: document["spec"]
@@ -1036,6 +1038,8 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
+        # The fixture declares an Identity custom resource (the MCP edge caller), which only this store reads.
+        identity_store=IdentityStore.KUBERNETES,
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(32),
