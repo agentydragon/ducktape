@@ -127,7 +127,7 @@ func TestArgumentsMatchGoContract(t *testing.T) {
 				t.Fatal(err)
 			}
 			var got string
-			switch err := (ActionDefinition{InputSchema: vector.Schema}).CheckArguments(arguments); {
+			switch err := (ActionDefinition{InputSchema: vector.Schema}).CheckArguments(t.Context(), arguments); {
 			case err == nil:
 				got = "satisfied"
 			case errors.Is(err, ErrInvalidArguments):

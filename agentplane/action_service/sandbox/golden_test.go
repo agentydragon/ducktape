@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"maps"
@@ -106,39 +107,39 @@ func TestArgumentValidation(t *testing.T) {
 	offered := executor.Actions()
 	for _, vector := range readVectors(t).Arguments {
 		t.Run(vector.Action+"/"+vector.Name, func(t *testing.T) {
-			if err := decodeContractInput(executor, vector.Action, vector.Input); (err == nil) != vector.Valid {
+			if err := decodeContractInput(t.Context(), executor, vector.Action, vector.Input); (err == nil) != vector.Valid {
 				t.Errorf("decode(%s) = %v; valid = %t", vector.Input, err, vector.Valid)
 			}
 			var document any
 			if err := json.Unmarshal(vector.Input, &document); err != nil {
 				t.Fatal(err)
 			}
-			if err := offered[vector.Action].CheckArguments(document); (err == nil) != vector.Valid {
+			if err := offered[vector.Action].CheckArguments(t.Context(), document); (err == nil) != vector.Valid {
 				t.Errorf("advertised schema check = %v; valid = %t", err, vector.Valid)
 			}
 		})
 	}
 }
 
-func decodeContractInput(executor *Executor, action string, arguments json.RawMessage) error {
+func decodeContractInput(ctx context.Context, executor *Executor, action string, arguments json.RawMessage) error {
 	switch action {
 	case string(contract.Create):
-		_, err := executor.inputs.Create.Decode(arguments)
+		_, err := executor.inputs.Create.Decode(ctx, arguments)
 		return err
 	case string(contract.GetTemplate):
-		_, err := executor.inputs.GetTemplate.Decode(arguments)
+		_, err := executor.inputs.GetTemplate.Decode(ctx, arguments)
 		return err
 	case string(contract.Exec):
-		_, err := executor.inputs.DecodeExec.Decode(arguments)
+		_, err := executor.inputs.DecodeExec.Decode(ctx, arguments)
 		return err
 	case string(contract.List):
-		_, err := executor.inputs.List.Decode(arguments)
+		_, err := executor.inputs.List.Decode(ctx, arguments)
 		return err
 	case string(contract.Get):
-		_, err := executor.inputs.Get.Decode(arguments)
+		_, err := executor.inputs.Get.Decode(ctx, arguments)
 		return err
 	case string(contract.Dispose):
-		_, err := executor.inputs.Dispose.Decode(arguments)
+		_, err := executor.inputs.Dispose.Decode(ctx, arguments)
 		return err
 	default:
 		return catalog.ErrInvalidArguments
@@ -156,7 +157,7 @@ func TestBoundExecSchemaKeepsAdmissionCapsSeparateFromStoredDecode(t *testing.T)
 	}
 	check := func(t *testing.T, executor *Executor, input string, valid bool) {
 		t.Helper()
-		err := executor.Actions()[string(contract.Exec)].CheckArguments(mustJSON(t, json.RawMessage(input)))
+		err := executor.Actions()[string(contract.Exec)].CheckArguments(t.Context(), mustJSON(t, json.RawMessage(input)))
 		if (err == nil) != valid {
 			t.Errorf("advertised schema check = %v; valid = %t", err, valid)
 		}
@@ -168,10 +169,10 @@ func TestBoundExecSchemaKeepsAdmissionCapsSeparateFromStoredDecode(t *testing.T)
 	check(t, lower, `{"name":"box","script":"true","timeout_seconds":20,"max_output_bytes":40}`, false)
 
 	storedRequest := json.RawMessage(`{"name":"box","script":"true","timeout_seconds":3600,"max_output_bytes":1000000}`)
-	if _, err := lower.inputs.DecodeExec.Decode(storedRequest); err != nil {
+	if _, err := lower.inputs.DecodeExec.Decode(t.Context(), storedRequest); err != nil {
 		t.Fatalf("stable execution input rejected an admitted request after a cap change: %v", err)
 	}
-	if _, err := lower.inputs.DecodeExec.Decode(json.RawMessage(`{"name":"box","script":"true","timeout_seconds":3601,"max_output_bytes":1000000}`)); err == nil {
+	if _, err := lower.inputs.DecodeExec.Decode(t.Context(), json.RawMessage(`{"name":"box","script":"true","timeout_seconds":3601,"max_output_bytes":1000000}`)); err == nil {
 		t.Fatal("stable execution input accepted a request above the group ceiling")
 	}
 }

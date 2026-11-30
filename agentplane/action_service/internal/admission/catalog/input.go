@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -88,10 +89,10 @@ func (input Input[T]) Name() string { return input.name }
 func (input Input[T]) Definition() ActionDefinition { return input.definition }
 
 // Decode validates and decodes arguments into T. Malformed and mismatched arguments return ErrInvalidArguments;
-// pattern evaluation failures return ErrPatternEvaluation.
-func (input Input[T]) Decode(arguments json.RawMessage) (T, error) {
+// pattern evaluation failures return ErrPatternEvaluation; ctx ending while waiting returns ctx's error.
+func (input Input[T]) Decode(ctx context.Context, arguments json.RawMessage) (T, error) {
 	var value T
-	if err := DecodeArguments(input.validator, arguments, &value); err != nil {
+	if err := DecodeArguments(ctx, input.validator, arguments, &value); err != nil {
 		return value, err
 	}
 	return value, nil

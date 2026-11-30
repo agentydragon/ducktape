@@ -133,7 +133,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 func run[Args, Result any](
 	ctx context.Context, request store.ExecutionRequest, input catalog.Input[Args], act func(context.Context, Args) (Result, error),
 ) (store.ExecutionOutcome, error) {
-	args, err := input.Decode(request.Arguments)
+	args, err := input.Decode(ctx, request.Arguments)
 	if err != nil {
 		return store.ExecutionOutcome{}, err
 	}

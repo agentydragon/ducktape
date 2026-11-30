@@ -3,6 +3,7 @@ package mcpexec
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -146,7 +147,7 @@ func optional[T comparable](v T) *T {
 }
 
 // checkArguments requires an object even when there is no compiled schema.
-func (t tool) checkArguments(arguments json.RawMessage) error {
+func (t tool) checkArguments(ctx context.Context, arguments json.RawMessage) error {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(arguments))
 	if err != nil {
 		return catalog.ErrInvalidArguments
@@ -157,10 +158,12 @@ func (t tool) checkArguments(arguments json.RawMessage) error {
 	if t.arguments == nil {
 		return nil
 	}
-	return t.arguments.Validate(value)
+	return t.arguments.Validate(ctx, value)
 }
 
-func (t tool) matches(arguments json.RawMessage) bool { return t.checkArguments(arguments) == nil }
+func (t tool) matches(ctx context.Context, arguments json.RawMessage) bool {
+	return t.checkArguments(ctx, arguments) == nil
+}
 
 // storedResult is the tool's answer as its Execution keeps it: the CallToolResult whole, every content block,
 // structured content, `isError` and `_meta`, so that it can be relayed unchanged. The result's type describes the

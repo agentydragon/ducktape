@@ -54,7 +54,7 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 		`{"place":{"name":"a"},"other":{"name":"b"},"count":60,"cwd":null}`,
 		`{"place":{"name":"a"},"other":{"name":"b"},"count":60,"cwd":"/tmp"}`,
 	} {
-		decoded, err := input.Decode(json.RawMessage(payload))
+		decoded, err := input.Decode(t.Context(), json.RawMessage(payload))
 		if err != nil || decoded.Count != 60 || decoded.Place.Name != "a" || decoded.Other.Name != "b" {
 			t.Errorf("Decode(%s) = %+v, %v", payload, decoded, err)
 		}
@@ -71,7 +71,7 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 		`{"place":{"name":"a"},"other":{"name":"b"},"count":null}`,
 		`{broken`,
 	} {
-		if _, err := input.Decode(json.RawMessage(payload)); !errors.Is(err, ErrInvalidArguments) {
+		if _, err := input.Decode(t.Context(), json.RawMessage(payload)); !errors.Is(err, ErrInvalidArguments) {
 			t.Errorf("Decode(%s) error = %v, want ErrInvalidArguments", payload, err)
 		}
 	}
@@ -82,7 +82,7 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	decoded, err := optional.Decode(json.RawMessage(`{}`))
+	decoded, err := optional.Decode(t.Context(), json.RawMessage(`{}`))
 	if err != nil || decoded.Count != 0 {
 		t.Fatalf("default filled missing data: %+v, %v", decoded, err)
 	}
@@ -114,13 +114,13 @@ func TestInputBindingIsolation(t *testing.T) {
 	low, high := newBounded("10"), newBounded("100")
 	validForBoth := json.RawMessage(`{"count":10}`)
 	validForHigh := json.RawMessage(`{"count":20}`)
-	if _, err := low.Decode(validForBoth); err != nil {
+	if _, err := low.Decode(t.Context(), validForBoth); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := high.Decode(validForHigh); err != nil {
+	if _, err := high.Decode(t.Context(), validForHigh); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := low.Decode(validForHigh); !errors.Is(err, ErrInvalidArguments) {
+	if _, err := low.Decode(t.Context(), validForHigh); !errors.Is(err, ErrInvalidArguments) {
 		t.Fatalf("low binding accepted value above its cap: %v", err)
 	}
 }

@@ -491,7 +491,10 @@ func (e *Executor) call(ctx context.Context, request store.ExecutionRequest, lea
 			e.wake()
 		}
 	}
-	if err := tool.checkArguments(request.Arguments); err != nil {
+	if err := tool.checkArguments(ctx, request.Arguments); err != nil {
+		if ctx.Err() != nil {
+			return store.ExecutionOutcome{}, ctx.Err()
+		}
 		if errors.Is(err, catalog.ErrPatternEvaluation) {
 			slog.WarnContext(ctx, "MCP action schema pattern could not be evaluated", "group", e.key, "tool", name)
 			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL, "action schema could not be evaluated"), nil

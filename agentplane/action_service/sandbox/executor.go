@@ -91,19 +91,19 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 	action := request.Action.Name
 	switch action {
 	case string(contract.Create):
-		args, err := e.inputs.Create.Decode(request.Arguments)
+		args, err := e.inputs.Create.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		return worker.Succeeded(e.inventory.Create(ctx, caller, string(args.Name), args.Template))
 	case string(contract.GetTemplate):
-		args, err := e.inputs.GetTemplate.Decode(request.Arguments)
+		args, err := e.inputs.GetTemplate.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		return worker.Succeeded(e.inventory.Template(ctx, args.Template))
 	case string(contract.Exec):
-		args, err := e.inputs.DecodeExec.Decode(request.Arguments)
+		args, err := e.inputs.DecodeExec.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
@@ -111,19 +111,19 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			Text: args.Script, Cwd: args.Cwd, TimeoutSeconds: args.TimeoutSeconds, MaxOutputBytes: args.MaxOutputBytes,
 		}))
 	case string(contract.List):
-		if _, err := e.inputs.List.Decode(request.Arguments); err != nil {
+		if _, err := e.inputs.List.Decode(ctx, request.Arguments); err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		boxes, err := e.inventory.List(ctx, caller)
 		return worker.Succeeded(SandboxList{Sandboxes: boxes}, err)
 	case string(contract.Get):
-		args, err := e.inputs.Get.Decode(request.Arguments)
+		args, err := e.inputs.Get.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}
 		return worker.Succeeded(e.inventory.Get(ctx, caller, string(args.Name)))
 	case string(contract.Dispose):
-		args, err := e.inputs.Dispose.Decode(request.Arguments)
+		args, err := e.inputs.Dispose.Decode(ctx, request.Arguments)
 		if err != nil {
 			return store.ExecutionOutcome{}, err
 		}

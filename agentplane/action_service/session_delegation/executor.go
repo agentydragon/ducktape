@@ -123,7 +123,7 @@ func (e *Executor) delegatedContext(ctx context.Context, request store.Execution
 func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest) (any, error) {
 	switch request.Action.Name {
 	case contract.ActionListEnvironments:
-		args, err := e.inputs.ListEnvironments.Decode(request.Arguments)
+		args, err := e.inputs.ListEnvironments.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -137,7 +137,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoResult(response)
 	case contract.ActionResumeEnvironment:
-		args, err := e.inputs.ResumeEnvironment.Decode(request.Arguments)
+		args, err := e.inputs.ResumeEnvironment.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -163,7 +163,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 		}
 	case contract.ActionCreateSession:
-		args, err := e.inputs.CreateSession.Decode(request.Arguments)
+		args, err := e.inputs.CreateSession.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -195,7 +195,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("session", response.GetSession())
 	case contract.ActionSubmitInput:
-		args, err := e.inputs.SubmitInput.Decode(request.Arguments)
+		args, err := e.inputs.SubmitInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -207,7 +207,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("dispatch", response.GetDispatch())
 	case contract.ActionObserveInput:
-		args, err := e.inputs.ObserveInput.Decode(request.Arguments)
+		args, err := e.inputs.ObserveInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -227,7 +227,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return result, nil
 	case contract.ActionReadTurns:
-		args, err := e.inputs.ReadTurns.Decode(request.Arguments)
+		args, err := e.inputs.ReadTurns.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -252,7 +252,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return page, nil
 	case contract.ActionCancelInput:
-		args, err := e.inputs.CancelInput.Decode(request.Arguments)
+		args, err := e.inputs.CancelInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -276,7 +276,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("dispatch", cancelled.GetDispatch())
 	case contract.ActionInterruptTurn:
-		args, err := e.inputs.InterruptTurn.Decode(request.Arguments)
+		args, err := e.inputs.InterruptTurn.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -293,7 +293,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 }
 
 func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	args, err := e.inputs.GetEnvironment.Decode(request.Arguments)
+	args, err := e.inputs.GetEnvironment.Decode(ctx, request.Arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +311,7 @@ func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRe
 }
 
 func (e *Executor) getSession(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	args, err := e.inputs.GetSession.Decode(request.Arguments)
+	args, err := e.inputs.GetSession.Decode(ctx, request.Arguments)
 	if err != nil {
 		return nil, err
 	}
