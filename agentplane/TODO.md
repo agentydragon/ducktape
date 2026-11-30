@@ -1,5 +1,7 @@
 # Agentplane TODOs
 
+- [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
+      ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
 - [ ] Consider an auto-approval rule allowing public-coder agents to add `parsimony` to their
       own PRs in `agentydragon/ducktape`. Verify PR authorship against the caller’s GitHub
       identity; allow only adding that label, preserving existing labels and forbidding other

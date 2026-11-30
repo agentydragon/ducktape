@@ -225,9 +225,12 @@ flowchart LR
     DISPATCHER_MAILBOX_FOUNDATION[In review #20834: create Dispatcher-owned Session mailboxes]
     DISPATCHER_INBOX_CUTOVER[Blocked: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
+    DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Blocked: Session admission close and reopen]
     DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_INBOX_CUTOVER
     DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
+    DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_MAILBOX_LIMITS
+    DISPATCHER_MAILBOX_LIMITS -. before unbounded growth matters .-> DISPATCHER_INBOX_CUTOVER
     DISPATCHER_MAILBOX_FOUNDATION --> SESSION_ADMISSION_CLOSE_REOPEN
     DISPATCHER_INBOX_CUTOVER -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
@@ -404,28 +407,54 @@ facade can address it.
 ### `DISPATCHER_INBOX_CUTOVER` — switch inbox storage and API to Dispatcher
 
 **Blocked on `DISPATCHER_MAILBOX_FOUNDATION` and its full rollout; operator direction, 2026-11-30.**
-No backfill: the operator stops every Session that expects an inbox, and one release switches the
+No backfill, and no admission prerequisite: the operator guarantees that no Session that existed
+before the switch is running and that none will run again. One release then switches the
 Notifications API reads, watches and acknowledgements, provider-event writes and direct-message
-writes to Dispatcher mailboxes together. Unacknowledged entries, message history and past message
+writes to Dispatcher mailboxes together. Old entries, message history, notice state and past message
 idempotency keys are discarded, as the archived-inbox cleanup in #20815 already did for 100 legacy
-inboxes. Notification Service keeps provider subscriptions, source authorization, provider cursors
-and source retry state, and addresses each mailbox by Session ID. Initially keep separate event and
-message append paths.
+inboxes. Notification Service keeps provider subscriptions, source cursors and source retry state.
+Initially keep separate event and message append paths.
+
+Decisions, operator, 2026-11-30:
+
+- **The Dispatcher sends inbox notices.** It records which entries a Session has been told about and
+  submits the notice through its own command queue, so the notice worker, claims and notice tables
+  leave Notification Service. This is the largest part of the release; split it out only if the
+  switch can stay atomic.
+- **Mailbox content is opaque bytes.** The Dispatcher stores a provider event's payload without
+  interpreting it, and the CLI and app print the stored text or JSON as is. This replaces today's
+  typed entry columns and the app summary that parses GitHub content.
+- **The Dispatcher owns sender access and enforcement.** It takes over the send grants that
+  Notification Service evaluates from PolicySets and PolicyBindings; see
+  `DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`.
+- **No entry limits or retention at first.** See `DISPATCHER_MAILBOX_LIMITS`.
+
+What the code constrains:
+
+- `subscription.inbox_id` references the inbox with `ON DELETE CASCADE`, so deleting an old inbox
+  deletes its subscriptions. The release re-keys subscriptions by Session ID, without an inbox.
+  **Open:** delete every existing subscription at the switch, since their Sessions never run again.
+  If kept, workers would append to mailboxes nobody reads.
+- A source records an entry and advances its checkpoint in one transaction today. Across databases
+  the append goes first and the checkpoint second. A crash between them repeats the append, which
+  `AppendMailboxEvent` answers with the stored entry, provided every source event has a stable
+  `source_event_key`. Actions events have one (request ID and sequence); **Open:** confirm one for
+  each GitHub event kind.
+- GitHub does not retry failed webhook requests, and a rolling release keeps the old replicas
+  accepting webhooks. Events in that window belong to subscriptions of Sessions that never run
+  again, so the switch loses nothing that is read.
 
 The release's migration gives every existing Session without a mailbox one
 (`INSERT … SELECT session_id FROM session ON CONFLICT DO NOTHING`); that is safe only after the
 foundation release has fully replaced older replicas. It also removes the old inbox write path.
-Decide before landing: how Sessions are stopped (admission close does not exist yet, so Sandbox
-pause with wake-on-send off or cancelled subscriptions), what happens to provider events arriving
-during the switch, whether the old inbox tables drop in the same release, and the operator diagnostic
-view.
+**Open:** drop the old inbox tables in the same release, and the operator diagnostic view.
 
-Preserve authorization, cursor semantics and frozen/read-only behavior. Test the switch with
-subscriptions that exist before it, a Session without a prior inbox, restart, duplicate provider
-events, acknowledgement, wrong Identity and same-name Identity replacement.
+Preserve authorization and cursor semantics. Test the switch with a Session without a prior
+inbox, restart, duplicate provider events, acknowledgement, notice delivery and retry, wrong Identity
+and same-name Identity replacement.
 
-**Exit:** Notification Service has no mailbox storage or write path; clients observe one mailbox
-read, acknowledgement and append authority with one cursor sequence.
+**Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
+observe one mailbox read, acknowledgement and append authority with one cursor sequence.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
@@ -441,6 +470,14 @@ cursor continuity across restart.
 
 **Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
 their distinct provenance or retry semantics.
+
+### `DISPATCHER_MAILBOX_LIMITS` — consider mailbox entry limits and retention
+
+**Unscheduled; operator, 2026-11-30.** The mailbox starts without an entry cap or retention. A
+Session that never acknowledges accumulates entries without bound, only the per-sender
+unacknowledged-message limit applies, and the old per-inbox cap of 10,000 entries is gone after
+`DISPATCHER_INBOX_CUTOVER`. Consider an entry cap, retention of acknowledged entries and what a
+sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
 
