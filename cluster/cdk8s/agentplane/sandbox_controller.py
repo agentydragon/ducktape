@@ -375,9 +375,7 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             # EnvironmentService policy watches current on every replica.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
             RolePolicyRule(
-                resources=[
-                    custom_resource(GROUP, resource) for resource in ("identities", "policysets", "policybindings")
-                ],
+                resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
                 verbs=["get", "list", "watch"],
             ),
             RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),

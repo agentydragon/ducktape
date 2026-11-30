@@ -46,8 +46,8 @@ func Gone(name, uid string) Observation       // that incarnation is absent, del
 - **State is immutable** (copy-on-write on apply; tens of Identities), so `Snapshot()` is O(1) and a
   snapshot can serve several reads consistently.
 - **Stale fails closed in the type.** `Snapshot.Lookup/List` return `ErrStale`; there is no way to read
-  "absent" from a stale snapshot. Slice 2 of the [Sandbox Controller plan](sandbox_controller_identity_read.md)
-  (stale gates only starts) distinguishes unknown from missing from the error alone.
+  "absent" from a stale snapshot. The Sandbox Controller
+  (a stale view gates only starts) distinguishes unknown from missing from the error alone.
 - **Consumer loop** (level-triggered, cannot lose a change, coalesces bursts):
 
   ```go
