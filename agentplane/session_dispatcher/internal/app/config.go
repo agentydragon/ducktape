@@ -50,6 +50,13 @@ type config struct {
 	MailboxNoticeQuietSeconds   float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
 	MailboxNoticeMaxWaitSeconds float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
 	RunnerTimeoutSeconds        int                           `mapstructure:"runner_request_timeout_seconds"`
+	// IdentityClaims is "enabled" or "disabled". Required. Enabled, the Dispatcher claims the Identity of every open
+	// Session at PolicyService; disabled, it makes no claim call.
+	IdentityClaims string `mapstructure:"identity_claims"`
+	// IdentityClaimSyncIntervalSeconds and IdentityClaimTimeoutSeconds are required when claims are enabled and
+	// rejected when disabled. The timeout bounds each release, compensation and sync run.
+	IdentityClaimSyncIntervalSeconds *int `mapstructure:"identity_claim_sync_interval_seconds"`
+	IdentityClaimTimeoutSeconds      *int `mapstructure:"identity_claim_timeout_seconds"`
 
 	CentralSampler *dispatcher.CentralTarget `mapstructure:"central_sampler"`
 }
@@ -135,6 +142,9 @@ func (c *config) validate() error {
 	if err := c.GatewayTLS.ValidateCaller(c.RunnerTokenFile, peertls.SessionsURI); err != nil {
 		return fmt.Errorf("gateway_tls caller authentication: %w", err)
 	}
+	if err := c.validateIdentityClaims(); err != nil {
+		return err
+	}
 	if c.PolicyService == nil {
 		return errors.New("policy_service is required")
 	}
@@ -185,5 +195,39 @@ func (c *config) validate() error {
 		}
 	}
 
+	return nil
+}
+
+const (
+	identityClaimsEnabled  = "enabled"
+	identityClaimsDisabled = "disabled"
+)
+
+func (c *config) validateIdentityClaims() error {
+	switch c.IdentityClaims {
+	case identityClaimsEnabled:
+		for _, setting := range []struct {
+			name  string
+			value *int
+		}{
+			{"identity_claim_sync_interval_seconds", c.IdentityClaimSyncIntervalSeconds},
+			{"identity_claim_timeout_seconds", c.IdentityClaimTimeoutSeconds},
+		} {
+			if setting.value == nil || *setting.value < 1 {
+				return fmt.Errorf("%s is required and positive when identity_claims is enabled", setting.name)
+			}
+		}
+		if *c.IdentityClaimTimeoutSeconds > *c.IdentityClaimSyncIntervalSeconds {
+			return errors.New("identity_claim_timeout_seconds must not exceed identity_claim_sync_interval_seconds")
+		}
+	case identityClaimsDisabled:
+		if c.IdentityClaimSyncIntervalSeconds != nil || c.IdentityClaimTimeoutSeconds != nil {
+			return errors.New("identity_claim_sync_interval_seconds and identity_claim_timeout_seconds require identity_claims enabled")
+		}
+	case "":
+		return errors.New("identity_claims is required (enabled or disabled)")
+	default:
+		return errors.New("identity_claims must be enabled or disabled")
+	}
 	return nil
 }

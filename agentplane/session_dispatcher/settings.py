@@ -6,6 +6,7 @@ The black-box tests serialize this model into the Go binary's strict settings lo
 from __future__ import annotations
 
 from collections.abc import Set
+from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar
 
@@ -22,6 +23,11 @@ from agentplane.net.peertls.config import (
     PolicyServicePeer,
     ServiceSPIFFEID,
 )
+
+
+class IdentityClaims(StrEnum):
+    ENABLED = "enabled"
+    DISABLED = "disabled"
 
 
 class CentralSamplerTarget(BaseModel):
@@ -56,6 +62,19 @@ class Settings(BaseModel):
     sandbox_namespace: str = Field(min_length=1, description="Namespace of Agentplane Sandboxes.")
     policy_namespace: str = Field(
         min_length=1, description="Namespace holding the Identities a workload SVID may name."
+    )
+    identity_claims: IdentityClaims = Field(
+        description="ENABLED: claim the Identity of every open Session at PolicyService (database Identity store "
+        "only). DISABLED: make no claim call."
+    )
+    identity_claim_sync_interval_seconds: int | None = Field(
+        default=None, ge=1, description="Period of the claim sync; required exactly when claims are enabled."
+    )
+    identity_claim_timeout_seconds: int | None = Field(
+        default=None,
+        ge=1,
+        description="Bound on each claim release, compensation and sync run; required exactly when claims are "
+        "enabled and at most the sync interval.",
     )
     policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity read.")
     runner_token_file: Path | None = Field(
@@ -139,6 +158,18 @@ class Settings(BaseModel):
             }
             if not set(self.dispatcher_service_delegation.methods) <= dispatcher_methods:
                 raise ValueError("dispatcher_service_delegation methods must belong to SessionDispatcher")
+        return self
+
+    @model_validator(mode="after")
+    def validate_identity_claims(self) -> Settings:
+        timing = (self.identity_claim_sync_interval_seconds, self.identity_claim_timeout_seconds)
+        if self.identity_claims is IdentityClaims.DISABLED:
+            if any(value is not None for value in timing):
+                raise ValueError("identity_claim_* timings require identity_claims enabled")
+        elif None in timing:
+            raise ValueError("identity_claims enabled requires the sync interval and timeout")
+        elif self.identity_claim_timeout_seconds > self.identity_claim_sync_interval_seconds:  # type: ignore[operator]
+            raise ValueError("identity_claim_timeout_seconds must not exceed identity_claim_sync_interval_seconds")
         return self
 
     @model_validator(mode="after")

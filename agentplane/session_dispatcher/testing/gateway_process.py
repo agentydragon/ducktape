@@ -24,7 +24,7 @@ from agentplane.identity.auth import listener as workload_listener
 from agentplane.net.peertls import config as runtime_transport
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.settings import Settings
+from agentplane.session_dispatcher.settings import IdentityClaims, Settings
 from agentplane.testing.go_process import (
     GoProcess,
     GrpcHealth,
@@ -192,6 +192,7 @@ async def run_gateway(
             effective_settings = Settings(
                 sandbox_namespace=policy_controller.namespace,
                 policy_namespace=policy_controller.namespace,
+                identity_claims=IdentityClaims.DISABLED,
                 policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
                 kubeconfig=kubeconfig,
                 rpc=rpc_settings,
