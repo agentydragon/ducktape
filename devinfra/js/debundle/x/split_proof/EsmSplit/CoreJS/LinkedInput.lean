@@ -289,8 +289,11 @@ private def checkOperationsDeclarationContext (j : Json) (kind : String) : Excep
     throw (.unclassified why)
   -- Concrete lowering reads and assigns `super.x` through the home object that class and
   -- object-literal methods receive at creation. Deferred bodies refuse invocation, and a moved
-  -- definition keeps its exact syntax, so each method keeps its home object.
-  if FromESTree.needsOpaqueContext j (wholeUnit := true) (superMembers := true) then
+  -- definition keeps its exact syntax, so each method keeps its home object. Each function entry
+  -- binds the `new.target` it was invoked with; deferred bodies refuse it.
+  if
+      FromESTree.needsOpaqueContext j (wholeUnit := true) (superMembers := true)
+        (newTarget := true) then
     throw (.unclassified s!"{kind} requires source-module or method context")
 
 private def opaqueConstInitializer (j : Json) : Bool :=

@@ -788,9 +788,21 @@ private def enclosedSuperCall (parents : List (String × Json)) : Bool :=
         ["ClassExpression", "ClassDeclaration"].contains ((field cls "type").toOption.getD "") &&
         (cls.getObjVal? "superClass").toOption.any (· != .null)
 
+/-- `new.target` whose nearest non-arrow function is in the walked syntax. Class fields, static
+blocks and computed keys have no such function and keep their own context. -/
+private def functionOwnsNewTarget (parents : List (String × Json)) : Bool :=
+  match
+    parents.find? fun (_, j) =>
+      ["FunctionExpression", "FunctionDeclaration", "ClassExpression", "ClassDeclaration"].contains
+        ((field j "type").toOption.getD "")
+  with
+  | some (_, fn) =>
+    ["FunctionExpression", "FunctionDeclaration"].contains ((field fn "type").toOption.getD "")
+  | none => false
+
 private partial def opaqueContext?
     (checkPrivateNames wholeUnit moduleLocationChecked retainedSuperMembers : Bool)
-    (parents : List (String × Json)) (j : Json) : Option String :=
+    (parents : List (String × Json)) (j : Json) (loweredNewTarget := false) : Option String :=
   Id.run do
     match j with
     | .obj fields =>
@@ -800,39 +812,46 @@ private partial def opaqueContext?
           (match parents with
           | ("object", parent) :: _ => isSuperMember parent
           | _ => false)
+      let metaName := (j.getObjVal? "meta" >>= identifier).toOption
+      let propertyName := (j.getObjVal? "property" >>= identifier).toOption
       if
           kind == "CoreJSDerivedReceiver" || kind == "CoreJSNewTarget" ||
             (kind == "Super" && !retainedMember && !(wholeUnit && enclosedSuperCall parents)) ||
             (kind == "ImportExpression" && !moduleLocationChecked) ||
             (kind == "MetaProperty" &&
-              !(moduleLocationChecked &&
-                  (j.getObjVal? "meta" >>= identifier).toOption == some "import" &&
-                  (j.getObjVal? "property" >>= identifier).toOption == some "meta")) ||
+              !(moduleLocationChecked && metaName == some "import" && propertyName == some "meta") &&
+              !(loweredNewTarget && metaName == some "new" && propertyName == some "target" &&
+                  functionOwnsNewTarget parents)) ||
             (checkPrivateNames && kind == "PrivateIdentifier") then
         return some kind
       if
           kind == "CallExpression" &&
             (j.getObjVal? "callee" >>= identifier).toOption == some "eval" then
         return some "direct eval"
+      let track := wholeUnit || retainedSuperMembers || loweredNewTarget
       return fields.toList.findSome? fun (key, child) =>
           opaqueContext? checkPrivateNames wholeUnit moduleLocationChecked retainedSuperMembers
-            (if wholeUnit || retainedSuperMembers then (key, j) :: parents else []) child
+            (if track then (key, j) :: parents else []) child loweredNewTarget
     | .arr items =>
-      return items.findSome?
-          (opaqueContext? checkPrivateNames wholeUnit moduleLocationChecked retainedSuperMembers
-            parents)
+      return items.findSome? fun item =>
+          opaqueContext? checkPrivateNames wholeUnit moduleLocationChecked retainedSuperMembers
+            parents item loweredNewTarget
     | _ =>
       return none
 
 /-- Detached bodies require their source module and method context. When the entire statement is
 retained, a direct super call within the body of its own derived constructor retains its class.
 `superMembers` admits `super.x` and `super[k]` for a caller whose lowering gives each method
-its home object. Direct eval can refer to cells absent from the static capture list in either case. -/
+its home object. `newTarget` admits `new.target` for a caller that lowers every function owning one
+concretely; the world protocol does not carry newTarget into deferred bodies. Direct eval can
+refer to cells absent from the static capture list in either case. -/
 def needsOpaqueContext (j : Json)
-    (checkPrivateNames wholeUnit moduleLocationChecked superMembers : Bool := false) : Bool :=
-  (opaqueContext? checkPrivateNames false false superMembers [] j).isSome &&
+    (checkPrivateNames wholeUnit moduleLocationChecked superMembers newTarget : Bool := false) :
+    Bool :=
+  (opaqueContext? checkPrivateNames false false superMembers [] j newTarget).isSome &&
     (!wholeUnit ||
-      (opaqueContext? checkPrivateNames true moduleLocationChecked superMembers [] j).isSome)
+      (opaqueContext? checkPrivateNames true moduleLocationChecked superMembers [] j
+          newTarget).isSome)
 
 /-- LinkedInput numbers each callable by its original unit and lexical site and checks emitted syntax.
 The scope resolver supplies references to cells outside the retained callable. -/
