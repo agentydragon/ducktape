@@ -117,6 +117,13 @@ output check also compares the reparsed registration syntax to that source
 ordinal. The [registration fixture](fixtures/factory_registration/) moves two
 such statements. Its unchanged consumer checks the registered callback's identity,
 the receiver when called with another object, and the cache in the entry.
+Moving a registration across a change of receiver, or moving a callback
+away from a binding it writes, fails before publication.
+
+Individual methods of one object literal share the table's source unit.
+Giving an inline function its own worker export would add an ESM cell and
+change the closure's allocation region. The operations guarantee compares
+the full CoreJS heap and binding state.
 
 ## Existing ESM graphs
 
