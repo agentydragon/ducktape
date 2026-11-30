@@ -214,17 +214,11 @@ Four properties it needs, and one of them is not obvious:
   this document argued before. The disclosure is one agent volunteering the operator's data, so
   stopping that agent stops the source; other agents in the room continuing is a feature, not a
   gap. Widen only if a failure is ever found that is not attributable to one sender.
-- **The queue is the room outbox, and it is not new.**
-  `session_outbox` turned the Matrix pacer's deque into rows for delivery reliability, and
-  <../console/plans/conversation_layers.md> § 5 wants the same rows for channel reconciliation. This makes a third consumer, and the one that changes the priority: an outbox is
-  a prerequisite for the classifier rather than a tidy-up, because a classifier needs somewhere
+- **The queue is a durable outbox.** The retired runtime had one (`session_outbox`). A new
+  runtime needs one: it is a prerequisite for the classifier rather than a tidy-up, because a classifier needs somewhere
   durable to **hold** a message while it decides.
 
-**So v0 builds the queue and no classifier — and the queue is already built.** `session_outbox`
-and `channels/matrix/outbox.py`'s `RoomOutboxDrain` landed as stage 5 (#4104), with nothing
-consuming them but delivery, which is exactly the reliability improvement that stage wanted. The
-classifier lands later as a stage in front of the drain. That is a clean seam, it means the v0/v1
-boundary costs no rework, and this half of v0 costs nothing at all now.
+The classifier lands as a stage in front of the outbox drain, so the v0/v1 boundary costs no rework.
 
 ### Where it runs: local is a preference, not a requirement
 
@@ -320,8 +314,7 @@ document proposed first, and it is worth being explicit about why so it does not
 the operator can invite from Element by hand. The console is the enforcement point: it holds every
 agent's credential and no agent has a join tool, so no agent can put itself in a room. The
 operator's own mistaken invite needs **membership reconciliation**: the console compares each
-room's members against its tier and removes one that should not be there, the same reconcile loop
-<../console/plans/conversation_layers.md> § 2 describes, over membership instead of messages.
+room's members against its tier and removes one that should not be there.
 
 **Operator presence is detection, not prevention.** By the time the operator reads a leak, the
 event has federated to every member's homeserver and its provider has already seen it. That is
@@ -331,8 +324,7 @@ only calibration signal the classifier will ever get.
 
 - **A withheld message has to be visible as withheld.** Silently dropping one leaves the operator
   unable to tell whether the agent answered, and leaves the other agents waiting on a reply that
-  is never coming. It wants its own `RoomEventKind` in the tag vocabulary
-  (<../console/channels/matrix/client.py>) so the room shows that something was said and held.
+  is never coming. It wants its own event kind so the room shows that something was said and held.
 - **Loop protection stops being optional.** Several bots in a room need the per-room turn and
   budget cap above: the operator being a **member** does not mean the operator is **watching**.
 
