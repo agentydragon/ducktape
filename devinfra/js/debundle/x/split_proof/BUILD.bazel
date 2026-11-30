@@ -731,6 +731,7 @@ lean_library(
         ":corejs_from_estree",
         ":corejs_linked_input",
         ":corejs_opaque_input",
+        ":corejs_stable_intrinsic_descriptor",
         ":estree_units",
     ],
 )
@@ -1798,6 +1799,26 @@ lean_binary(
 )
 
 lean_library(
+    name = "ordered_plan_move_census_modules",
+    srcs = ["EsmSplit/Approaches/OrderedPlan/MoveCensusMain.lean"],
+    visibility = ["//visibility:private"],
+    deps = [
+        ":corejs_decode",
+        ":corejs_fragment",
+        ":corejs_linked_input_census",
+    ],
+)
+
+lean_binary(
+    name = "ordered_plan_move_census",
+    visibility = [
+        "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
+        "//devinfra/js/debundle/x/split_proof/translation:__pkg__",
+    ],
+    deps = [":ordered_plan_move_census_modules"],
+)
+
+lean_library(
     name = "lowersplit_core_modules",
     srcs = ["EsmSplit/Approaches/OrderedPlan/Main.lean"],
     visibility = ["//visibility:private"],
@@ -2250,7 +2271,6 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_linked_input_census",
         ":corejs_run",
-        ":corejs_stable_intrinsic_descriptor",
     ],
 )
 

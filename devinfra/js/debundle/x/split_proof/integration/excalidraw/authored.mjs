@@ -143,7 +143,7 @@ for (const [chunk, spec] of [
   };
   const ast = write("ast", dump);
   const census = JSON.parse(
-    execFileSync(process.env.COREJS, ["--moves-ast", ast], {
+    execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", ast], {
       encoding: "utf8",
       maxBuffer: 32 * 1024 * 1024,
     })

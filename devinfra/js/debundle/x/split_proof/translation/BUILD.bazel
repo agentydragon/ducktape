@@ -440,6 +440,7 @@ js_test(
         ":scope_metadata",
         ":split_dump",
         "//devinfra/js/debundle/x/split_proof:corejs",
+        "//devinfra/js/debundle/x/split_proof:ordered_plan_move_census",
         "//devinfra/js/debundle/x/split_proof:split_diagnostic",
         "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/testing:deployment_manifest",
         "//devinfra/js/debundle/x/split_proof/model:to_core",
@@ -448,6 +449,7 @@ js_test(
     env = {
         "COREJS": "$(rootpath //devinfra/js/debundle/x/split_proof:corejs)",
         "DUMP_AST": "$(rootpath :dump_ast)",
+        "MOVE_CENSUS": "$(rootpath //devinfra/js/debundle/x/split_proof:ordered_plan_move_census)",
         "SPLIT_DIAGNOSTIC": "$(rootpath //devinfra/js/debundle/x/split_proof:split_diagnostic)",
     },
 )
