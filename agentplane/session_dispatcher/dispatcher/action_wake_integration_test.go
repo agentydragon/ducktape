@@ -3,8 +3,9 @@ package dispatcher
 import (
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -72,8 +73,13 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			}
 
 			queueStore := testStore(t, 3)
-			identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
+			peer := policyservicetesting.Serve(t, api.Config, namespace, peertls.SessionDispatcherURI)
+			identities, stop, err := identitycache.Start(t.Context(), peer, 0)
 			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(stop)
+			if err := identities.WaitCurrent(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			managerOptions := wake.Options{Namespace: namespace, Objects: objects, Identities: identities, WakeBudget: queueStore}
