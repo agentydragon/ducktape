@@ -3786,6 +3786,13 @@ flowchart LR
     IDENTITY_CLAIM_OWNERS --> IDENTITY_DB_CUTOVER
     IDENTITY_DB_TEST_FIXTURES --> IDENTITY_DB_CUTOVER
     IDENTITY_DB_CUTOVER --> IDENTITY_DB_CLEANUP
+    GRANT_OBJECTS_DB_DESIGN[Decision: which Identity-naming objects move into the database, and in what order]
+    POLICYBINDING_DB[PolicyBinding moves into the database, with a provider kind]
+    POLICYSET_DB[PolicySet moves into the database, with a provider kind]
+    IDENTITY_DB_CUTOVER --> GRANT_OBJECTS_DB_DESIGN
+    GRANT_OBJECTS_DB_DESIGN --> POLICYBINDING_DB
+    GRANT_OBJECTS_DB_DESIGN --> POLICYSET_DB
+    POLICY_SUBJECTS_IDENTITY_ONLY -. binding subject shape .-> POLICYBINDING_DB
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
     SESSION_IDENTITY_AUTHZ --> SESSION_CROSS_IDENTITY_AUTHORITY[Deferred: acting on another Identity's Sessions]
@@ -3887,6 +3894,61 @@ the rebound `claude-ai` Connection and a fresh Sandbox credential under the new 
 
 Slice 4.10. **Exit:** no Identity CR type, informer, CRD, RBAC rule, fixture mode or stale doc remains;
 tombstones removed.
+
+### `GRANT_OBJECTS_DB_DESIGN` — which Identity-naming objects move into Agentplane's database
+
+**Unscheduled, raised by the operator 2026-11-30; follows the Identity move.** Once the Identity record is
+in Agentplane's database ([Identity ownership](identity_ownership.md#2-where-the-identity-record-lives)),
+the next objects to pull in are the ones that name it, starting with the grant objects. Operator direction:
+the same pattern as Identity: the record lives in Agentplane's database behind PolicyService, a Kubernetes
+declaration of it is an optional Crossplane-style managed resource in the `agentplane.m.allegedly.works`
+group, reconciled by `crossplane-provider-agentplane` (one provider, one package per kind, as that
+provider was structured to grow). Where an object moves, its claim on an Identity becomes an ordinary
+reference in one transaction and the claims table shrinks.
+
+Agentplane CRDs that name an Identity today (read from the CRD schemas on staging, 2026-11-30):
+`PolicyBinding` (`spec.subject.identity`), `PolicySet` (`spec.rules[].environments[].boundIdentity`),
+`WorkloadCredential` (`spec.subject.identity`) and `Sandbox` (`spec.identity`). `Sandbox.spec.identity`
+stays in Kubernetes for now (operator, 2026-11-30). `EgressCredential`, `KubernetesRoleSet`,
+`ManagedServiceAccount`, `SandboxTemplate` and `ServiceAccountGrant` name no Identity and are not in
+this node's scope; they could follow the same pattern later.
+
+Questions for the operator, with a recommendation:
+
+- **Order.** Recommend `PolicyBinding` first (it is the grant itself, it carries the expiry job, and it
+  replaces the Identity-ownership label and cascade with a reference) and `PolicySet` second (bindings
+  name PolicySets by name, so a moved binding can keep naming a Kubernetes PolicySet in between).
+  `WorkloadCredential` is issued per Sandbox incarnation by the Sandbox Controller and follows the
+  Sandbox; leave it with the Sandbox decision.
+- **What stays in Kubernetes.** The Policy Controller expires `PolicyBinding`s and keeps the
+  `RoleBinding`s they grant (README). Recommend RoleBindings stay Kubernetes objects, derived from the
+  database record by the same controller.
+- **Declaration.** Recommend the same managed-resource shape as `Identity` (name is the external name,
+  record UID in status, Crossplane's `Delete` honored). The cdk8s charts declare bindings and sets
+  today; the cutover for each kind needs an inventory of the declared objects first (not counted here).
+- **Cutover.** Identity's cutover starts anew; whether bindings and sets may start anew too depends on
+  how many are created through the app or `orchestration_v1` and not declared. UNVERIFIED.
+
+**Exit:** a decided order and per-kind shape, and the PRs it implies. Drafting the inventory can start
+now; implementation waits for `IDENTITY_DB_CUTOVER`, because the new kinds need the Identity database
+and the provider already serving.
+
+### `POLICYBINDING_DB` — PolicyBinding moves into the database, with a provider kind
+
+**Blocked on `GRANT_OBJECTS_DB_DESIGN`.** PolicyService stores and serves `PolicyBinding` (and its
+watch) from its database; the Identity-ownership label and the sweeper from slice 4.3 become a foreign
+key; `crossplane-provider-agentplane` gains a `PolicyBinding` kind; the Policy Controller derives
+RoleBindings and expires bindings from the database record. **Exit:** bindings created through the app,
+`orchestration_v1` and declarations are database records; deleting an Identity with bindings is one
+transaction; the Kubernetes `PolicyBinding` backend is removed or reduced to the provider's declaration
+kind.
+
+### `POLICYSET_DB` — PolicySet moves into the database, with a provider kind
+
+**Blocked on `GRANT_OBJECTS_DB_DESIGN`.** Same pattern for `PolicySet`, including the
+`boundIdentity` references in its environment rules. **Exit:** policy sets are database records with a
+provider kind; the readers behind PolicyService (the Action Service, egress proxy, Environments and the
+app) read them through PolicyService only.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 
