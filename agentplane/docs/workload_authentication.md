@@ -153,18 +153,24 @@ including one inherited through a tunnel:
    with a controller owner or a binding also needs `spec.binding` to equal `status.acceptedBinding`,
    so clearing or replacing the binding revokes before the ID rotates. A stale certificate is
    refused after a name is reused, because the new record has a new ID.
-5. `spec.subject.identity` names an Identity in the verifier's policy namespace. When the record
-   names a UID, the live UID must match, so deleting an Identity revokes every pinned credential and
-   a same-named successor inherits none. Naming the UID is the requester's choice (the Sandbox
-   Controller and the Action Service name it); a record naming none follows the live Identity of its
-   name, as a standing record from git does, since git cannot know a UID. Each verifier receives its
-   policy namespace explicitly: the egress proxy and Action Service
-   ([caller admission](../action_service/SPEC.md#caller-admission-and-connection-authority)) pass
-   their own, and LLM ingress, History, Sessions and Environments receive theirs from
-   `policy_namespace` (Notification from `namespace`), which staging sets for each. A legacy record without an Identity is retained
-   but refused; it is not resolved through a ServiceAccount of the same name.
+5. `spec.subject.identity` names an Identity. The verifier looks up the live Identity of that name in
+   its PolicyService Identity view (`policy/identitycache`, fed by `WatchIdentities`), never in the
+   Kubernetes API. When the record names a UID, the live UID must match, so deleting an Identity
+   revokes every pinned credential and a same-named successor inherits none. Naming the UID is the
+   requester's choice (the Sandbox Controller and the Action Service name it); a record naming none
+   follows the live Identity of its name, as a standing record from git does, since git cannot know a
+   UID. A legacy record without an Identity is retained but refused; it is not resolved through a
+   ServiceAccount of the same name.
 
-An API server error fails closed. Headers, metadata and request bodies never select the subject.
+Identity revocation follows watch propagation, not a read per request: a deleted or replaced Identity
+stops resolving once its removal reaches the verifier's view. A view with no complete snapshot, or
+whose stream has been broken longer than the grace, vouches for no Identity and refuses every
+request until it resyncs. A name the current view lacks is read through `PolicyService.GetIdentity`,
+so an Identity created moments ago resolves before its watch event arrives. Step 3's
+WorkloadCredential read stays uncached.
+
+An API server error on that read, or a stale Identity view, fails closed. Headers, metadata and
+request bodies never select the subject.
 Services see every workload SVID as an `IdentityPrincipal` naming the Identity and its UID, with
 `spec.pod` as provenance when the record binds one. It also carries the record (`auth.Workload`:
 namespace, name and its controller owner, or `NoController` for an ownerless record), so a service
