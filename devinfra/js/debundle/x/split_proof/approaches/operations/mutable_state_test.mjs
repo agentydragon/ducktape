@@ -9,7 +9,7 @@ import { dump } from "../../translation/parser.mjs";
 const fixture = path.join(import.meta.dirname, "fixtures", "mutable_state");
 const entry = path.join(fixture, "entry.mjs");
 
-test("the public live binding and the retained reader follow the moved writer", () => {
+test("the public live binding and the retained reader follow both moved writers", () => {
   const out = path.join(process.env.TEST_TMPDIR, "counter");
   const result = execFileSync(process.env.OPERATIONS, [entry, path.join(fixture, "operations.json"), out]);
   assert.deepEqual(JSON.parse(result).modules.toSorted(), ["counter.mjs", "entry.mjs"]);
@@ -17,7 +17,7 @@ test("the public live binding and the retained reader follow the moved writer", 
   const imports = body
     .filter((node) => node.type === "ImportDeclaration")
     .map((node) => [node.source.value, node.specifiers.map((spec) => spec.local.name).toSorted()]);
-  assert.deepEqual(imports, [["./counter.mjs", ["count", "increment"]]]);
+  assert.deepEqual(imports, [["./counter.mjs", ["count", "increment", "subtract"]]]);
 
   const consumer = path.join(fixture, "consumer.mjs");
   const splitConsumer = path.join(out, "consumer.mjs");
@@ -30,17 +30,21 @@ test("the public live binding and the retained reader follow the moved writer", 
         [0, 0],
         [1, 1, 1],
         [2, 2, 2],
+        [-1, -1, -1],
+        [0, 0, 0],
       ],
     },
   });
   assert.deepEqual(observeModule(splitConsumer), original);
 });
 
-test("refuse a move that separates the writer and its binding, including on a later step", () => {
+test("refuse a move that separates either writer from its binding, including on a later step", () => {
   const together = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
   for (const request of [
     { ...together, units: [0] },
     { ...together, units: [1] },
+    { ...together, units: [0, 1] },
+    { ...together, units: [0, 2] },
     [together, { source: "counter.mjs", target: "writer.mjs", units: [1] }],
   ]) {
     const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "split-writer-"));

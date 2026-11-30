@@ -83,9 +83,9 @@ Direct `eval`, top-level `await`, and code that requires the original module
 location also prevent this construction.
 
 The [mutable-state fixture](fixtures/mutable_state/) moves `let count = 0` and
-its increment function together. An unchanged consumer reads both the public
-ESM binding and an entry-local reader after each increment. Both observe 0,
-1 and 2. Every operation checks that each writer still owns its binding,
+two writers together. An unchanged consumer increments twice, subtracts three,
+and increments again. Its imported live binding and entry-local reader both
+observe 0, 1, 2, −1 and 0. Every operation checks that each writer still owns its binding,
 including moves that split an already-created worker.
 
 A synchronous arrow can move as a `const` initializer. Its captures can come
