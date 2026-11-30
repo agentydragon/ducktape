@@ -66,7 +66,7 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 			return source.Create(ctx, object, options...)
 		},
 	})
-	peer, _ := serve(t, assigning, namespace, records, clientURI, "")
+	peer, _ := serve(t, assigning, namespace, records, nil, clientURI, "")
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
