@@ -11,9 +11,10 @@ import pytest
 import pytest_bazel
 
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
+from devinfra.pr_visuals.collected import CollectedVisualTest
 from devinfra.pr_visuals.comment_publishing import CommentUpdate
 from devinfra.pr_visuals.github_comment import CommentState
-from devinfra.pr_visuals.publisher import CollectedVisualTest, main as cli_main, wait_for_test_invocations
+from devinfra.pr_visuals.publisher import main as cli_main, wait_for_test_invocations
 from devinfra.pr_visuals.pull_request import PullRequestRef
 
 if TYPE_CHECKING:

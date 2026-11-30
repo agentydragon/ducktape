@@ -10,18 +10,11 @@ import pytest
 import pytest_bazel
 
 from devinfra.pr_visuals.artifacts import BESTestSummary, BuildBuddyArtifact
+from devinfra.pr_visuals.bundle import build_bundle, collect_visual_tests, materialize_visual_tests, target_slug
+from devinfra.pr_visuals.collected import CollectedAsset, CollectedVariant, CollectedVisualTest
 from devinfra.pr_visuals.collection import CollectedOutputs, CollectionIssue, OutputKey, ResultCoverage, ResultKey
 from devinfra.pr_visuals.github_comment import success_comment_body
 from devinfra.pr_visuals.metadata import ReviewBundleMetadata, ReviewIssue, ReviewIssueSource, ReviewResult
-from devinfra.pr_visuals.publisher import (
-    CollectedAsset,
-    CollectedVariant,
-    CollectedVisualTest,
-    build_bundle,
-    collect_visual_tests,
-    materialize_visual_tests,
-    target_slug,
-)
 from devinfra.pr_visuals.targets import list_ci_failures
 from devinfra.pr_visuals.testing.outputs import Blob, FakeArtifactRunner, output_observation, result_artifact
 from devinfra.testing.output_writer import BoundTestOutputs
@@ -43,7 +36,7 @@ def test_collection_preserves_case_and_checkpoint_identity(monkeypatch: pytest.M
     )
     coverage = ResultCoverage(observations[0].result, "PASSED", "PASSED", 2, True, ())
     monkeypatch.setattr(
-        "devinfra.pr_visuals.publisher.collect_outputs",
+        "devinfra.pr_visuals.bundle.collect_outputs",
         lambda *_a, **_k: CollectedOutputs(observations, observations, (coverage,), (), True),
     )
     tests = collect_visual_tests(["invocation"], tmp_path / "tests", repository="owner/repo")
@@ -90,7 +83,7 @@ def test_collection_marks_variant_and_target_status_issues(monkeypatch: pytest.M
         ),
     )
     monkeypatch.setattr(
-        "devinfra.pr_visuals.publisher.collect_outputs",
+        "devinfra.pr_visuals.bundle.collect_outputs",
         lambda *_a, **_k: CollectedOutputs(
             observations,
             observations,
@@ -135,7 +128,7 @@ def test_failed_shards_are_grouped_and_linked_in_comment_and_gallery(
     )
     results_tuple = tuple(results)
     monkeypatch.setattr(
-        "devinfra.pr_visuals.publisher.collect_outputs",
+        "devinfra.pr_visuals.bundle.collect_outputs",
         lambda *_a, **_k: CollectedOutputs((), (), results_tuple, (), False),
     )
     tests = collect_visual_tests([invocation], tmp_path / "downloads", repository="owner/repo")
@@ -177,8 +170,7 @@ def test_cross_shard_issue_keeps_output_identity_and_source_shards(
     )
     coverage = ResultCoverage(second, "PASSED", "PASSED", 1, False, (issue,))
     monkeypatch.setattr(
-        "devinfra.pr_visuals.publisher.collect_outputs",
-        lambda *_a, **_k: CollectedOutputs((), (), (coverage,), (), False),
+        "devinfra.pr_visuals.bundle.collect_outputs", lambda *_a, **_k: CollectedOutputs((), (), (coverage,), (), False)
     )
 
     test = collect_visual_tests([invocation], tmp_path / "downloads", repository="owner/repo")[0]
@@ -205,8 +197,7 @@ def test_duplicate_output_issue_keeps_record_filename_in_publisher(
     )
     coverage = ResultCoverage(result, "PASSED", "PASSED", 2, False, (issue,))
     monkeypatch.setattr(
-        "devinfra.pr_visuals.publisher.collect_outputs",
-        lambda *_a, **_k: CollectedOutputs((), (), (coverage,), (), False),
+        "devinfra.pr_visuals.bundle.collect_outputs", lambda *_a, **_k: CollectedOutputs((), (), (coverage,), (), False)
     )
 
     test = collect_visual_tests(["invocation"], tmp_path / "downloads", repository="owner/repo")[0]
@@ -385,8 +376,7 @@ def test_retry_notice_does_not_reclassify_an_issue_by_its_text(monkeypatch: pyte
         retried_by=2,
     )
     monkeypatch.setattr(
-        "devinfra.pr_visuals.publisher.collect_outputs",
-        lambda *_a, **_k: CollectedOutputs((), (), (result,), (), False),
+        "devinfra.pr_visuals.bundle.collect_outputs", lambda *_a, **_k: CollectedOutputs((), (), (result,), (), False)
     )
     test = collect_visual_tests(["invocation"], tmp_path / "downloads", repository="owner/repo")[0]
     assert [issue.message for issue in test.issues] == ["superseded by retry"]
@@ -404,7 +394,7 @@ def test_collection_rejects_ambiguous_configurations(monkeypatch: pytest.MonkeyP
     )
     coverage = tuple(ResultCoverage(item.result, "PASSED", "PASSED", 1, True, ()) for item in observations)
     monkeypatch.setattr(
-        "devinfra.pr_visuals.publisher.collect_outputs",
+        "devinfra.pr_visuals.bundle.collect_outputs",
         lambda *_a, **_k: CollectedOutputs(observations, observations, coverage, (), True),
     )
     tests = collect_visual_tests(["invocation"], tmp_path / "tests", repository="owner/repo")

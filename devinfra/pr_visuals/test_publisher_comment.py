@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 import pytest
 import pytest_bazel
 
+from devinfra.pr_visuals.bundle import target_slug
 from devinfra.pr_visuals.comment_publishing import CommentUpdate, publish_pull_request_comment
 from devinfra.pr_visuals.github_comment import (
     COMMENT_BUDGET,
@@ -17,7 +18,6 @@ from devinfra.pr_visuals.github_comment import (
     success_comment_body,
 )
 from devinfra.pr_visuals.metadata import ReviewAsset, ReviewIssue, ReviewTest
-from devinfra.pr_visuals.publisher import target_slug
 
 if TYPE_CHECKING:
     from github import Github
