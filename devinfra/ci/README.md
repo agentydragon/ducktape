@@ -123,3 +123,5 @@ changing CI prerequisites: an older pinned wheel cannot supply a newly added
 entry point. The wheel pin is in
 [`nix/artifact-pins.json`](../../nix/artifact-pins.json); interactive
 [`bbr`](../buildbuddy/bbr.py) delegates repository defaults to the same native `.bbrc`.
+
+<!-- probe nolock; close without merging -->
