@@ -33,15 +33,86 @@ type Cache struct {
 	grace  time.Duration
 	now    func() time.Time
 
-	mu         sync.RWMutex
+	mu sync.Mutex
+	// identities is replaced, never edited, once published, so a Snapshot can share it.
 	identities map[string]auth.Identity
 	synced     bool
 	// brokenAt is when the last stream that had completed a snapshot ended; zero while that stream is live.
 	brokenAt time.Time
-	// graceEnd signals Changed when the grace after brokenAt runs out and the view turns stale.
+	// graceEnd runs refreshLocked when the grace after brokenAt runs out and the view turns stale.
 	graceEnd *time.Timer
-	changed  chan struct{}
+	// version, publishedCurrent and changed describe the last published state; see publishLocked.
+	version          uint64
+	publishedCurrent bool
+	changed          chan struct{}
 }
+
+// Snapshot is an immutable point-in-time state of the view. Version is process-local: it starts at 1 and increases
+// exactly when the pair (current, identities) changes, including the view turning stale and the first snapshot making
+// it current. A reconnect with identical content does not change it. It is never sent on the wire and never
+// comparable across processes. The zero Snapshot is stale.
+type Snapshot struct {
+	Version    uint64
+	identities map[string]auth.Identity
+	current    bool
+}
+
+// Lookup returns the live, not-deleting Identity of a name, or ErrStale if the view could not vouch for Identities
+// when the snapshot was taken.
+func (s Snapshot) Lookup(name string) (auth.Identity, bool, error) {
+	if !s.current {
+		return auth.Identity{}, false, ErrStale
+	}
+	identity, ok := s.identities[name]
+	return identity, ok, nil
+}
+
+// List returns every live, not-deleting Identity, sorted by name, or ErrStale as Lookup does.
+func (s Snapshot) List() ([]auth.Identity, error) {
+	if !s.current {
+		return nil, ErrStale
+	}
+	return slices.SortedFunc(maps.Values(s.identities), func(a, b auth.Identity) int { return cmp.Compare(a.Name, b.Name) }), nil
+}
+
+// Observation is a condition on one Identity incarnation that WaitFor awaits.
+type Observation interface {
+	incarnation() (name string, err error)
+	satisfiedBy(identity auth.Identity, found bool) bool
+}
+
+type created struct{ name, uid string }
+
+func (o created) incarnation() (string, error) {
+	if o.uid == "" {
+		return "", fmt.Errorf("identitycache: Created(%q) needs a live Identity with a UID", o.name)
+	}
+	return o.name, nil
+}
+
+func (o created) satisfiedBy(identity auth.Identity, found bool) bool {
+	return found && identity.UID == o.uid
+}
+
+type gone struct{ name, uid string }
+
+func (o gone) incarnation() (string, error) { return o.name, nil }
+
+func (o gone) satisfiedBy(identity auth.Identity, found bool) bool {
+	return !found || identity.UID != o.uid
+}
+
+// Created holds once the view has a live, not-deleting Identity with this name and UID. An Identity that is deleting
+// or has no UID can never hold, and WaitFor rejects it.
+func Created(identity *policypb.Identity) Observation {
+	live := map[string]auth.Identity{}
+	put(live, identity)
+	name := identity.GetIdentity().GetName()
+	return created{name: name, uid: live[name].UID}
+}
+
+// Gone holds once that incarnation is absent from the view: deleted, deleting or replaced by another UID.
+func Gone(name, uid string) Observation { return gone{name: name, uid: uid} }
 
 // New returns a view that is stale until Run completes its first snapshot. grace is how long the view keeps
 // answering after its stream breaks, covering a PolicyService replica restart and the reconnect.
@@ -49,51 +120,110 @@ func New(policy policypb.PolicyServiceClient, grace time.Duration) (*Cache, erro
 	if policy == nil || grace < 0 {
 		return nil, errors.New("identitycache: PolicyService client and a non-negative grace are required")
 	}
-	return &Cache{policy: policy, grace: grace, now: time.Now, identities: map[string]auth.Identity{}, changed: make(chan struct{})}, nil
+	return &Cache{policy: policy, grace: grace, now: time.Now, identities: map[string]auth.Identity{}, version: 1, changed: make(chan struct{})}, nil
+}
+
+// Snapshot returns the view's current state in O(1).
+func (c *Cache) Snapshot() Snapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.snapshotLocked()
+}
+
+// WaitAfter returns the first Snapshot whose Version exceeds version, or ctx's error if ctx ends first. Bursts
+// coalesce, so act on the Snapshot, never on a count of wakeups; the bump may be a change the caller ignores. Start
+// from version 0 and pass each returned Version back in.
+func (c *Cache) WaitAfter(ctx context.Context, version uint64) (Snapshot, error) {
+	for {
+		c.mu.Lock()
+		snapshot, changed := c.snapshotLocked(), c.changed
+		c.mu.Unlock()
+		if snapshot.Version > version {
+			return snapshot, nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return Snapshot{}, ctx.Err()
+		}
+	}
+}
+
+// WaitFor returns once the view satisfies o, or with ctx's error if ctx ends first. A stale view satisfies nothing,
+// so WaitFor keeps waiting through staleness, including before the first snapshot completes.
+func (c *Cache) WaitFor(ctx context.Context, o Observation) error {
+	name, err := o.incarnation()
+	if err != nil {
+		return err
+	}
+	for snapshot := c.Snapshot(); ; {
+		if identity, found, err := snapshot.Lookup(name); err == nil && o.satisfiedBy(identity, found) {
+			return nil
+		}
+		if snapshot, err = c.WaitAfter(ctx, snapshot.Version); err != nil {
+			return err
+		}
+	}
+}
+
+// snapshotLocked is called with mu held.
+func (c *Cache) snapshotLocked() Snapshot {
+	c.refreshLocked()
+	return Snapshot{Version: c.version, identities: c.identities, current: c.publishedCurrent}
+}
+
+// refreshLocked publishes a grace expiry the timer has not delivered yet, so no read answers from a view that has
+// already gone stale. Call it before changing what currentLocked reads. Called with mu held.
+func (c *Cache) refreshLocked() {
+	if c.currentLocked() != c.publishedCurrent {
+		c.publishLocked(c.identities)
+	}
+}
+
+// publishLocked installs identities and the present currency as the view, bumping the version and waking waiters
+// only if the pair (current, identities) differs from the last published one. Called with mu held, and with a map
+// nobody edits afterwards.
+func (c *Cache) publishLocked(identities map[string]auth.Identity) {
+	current := c.currentLocked()
+	if current == c.publishedCurrent && maps.Equal(identities, c.identities) {
+		return
+	}
+	c.identities, c.publishedCurrent = identities, current
+	c.version++
+	close(c.changed)
+	c.changed = make(chan struct{})
 }
 
 // Changed closes after the next change to what Lookup and List answer, including the view turning stale when a
-// broken stream's grace runs out; it may also close with no visible change. Obtain it before reading to avoid
-// missing a change.
+// broken stream's grace runs out. Obtain it before reading to avoid missing a change; WaitAfter cannot lose one.
+//
+// CLEANUP(added 2026-11-30): delete once identityChangeSource and followView wait on WaitAfter (slice 5 of
+// plans/identity_view_consistency.md). Gate: `rg '\.Changed\(\)' agentplane/policy agentplane/environments` finds no
+// use of this method.
 func (c *Cache) Changed() <-chan struct{} {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.refreshLocked()
 	return c.changed
 }
 
 // WaitCurrent returns once the view can vouch for Identities, that is once its first snapshot has completed, or with
 // ctx's error if ctx ends first.
 func (c *Cache) WaitCurrent(ctx context.Context) error {
-	for {
-		c.mu.RLock()
-		current, changed := c.currentLocked(), c.changed
-		c.mu.RUnlock()
-		if current {
+	for snapshot := c.Snapshot(); ; {
+		if snapshot.current {
 			return nil
 		}
-		select {
-		case <-changed:
-		case <-ctx.Done():
-			return ctx.Err()
+		var err error
+		if snapshot, err = c.WaitAfter(ctx, snapshot.Version); err != nil {
+			return err
 		}
 	}
-}
-
-// notifyChangedLocked is called with mu held.
-func (c *Cache) notifyChangedLocked() {
-	close(c.changed)
-	c.changed = make(chan struct{})
 }
 
 // Lookup returns the live, not-deleting Identity of a name.
 func (c *Cache) Lookup(name string) (auth.Identity, bool, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if !c.currentLocked() {
-		return auth.Identity{}, false, ErrStale
-	}
-	identity, ok := c.identities[name]
-	return identity, ok, nil
+	return c.Snapshot().Lookup(name)
 }
 
 // GetIdentityUID implements auth.IdentityUIDReader; a stale view returns ErrStale. A name the view lacks is read
@@ -124,12 +254,7 @@ func (c *Cache) GetIdentityUID(ctx context.Context, name string) (string, bool, 
 
 // List returns every live, not-deleting Identity, sorted by name.
 func (c *Cache) List() ([]auth.Identity, error) {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if !c.currentLocked() {
-		return nil, ErrStale
-	}
-	return slices.SortedFunc(maps.Values(c.identities), func(a, b auth.Identity) int { return cmp.Compare(a.Name, b.Name) }), nil
+	return c.Snapshot().List()
 }
 
 func (c *Cache) currentLocked() bool {
@@ -173,13 +298,11 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 	defer func() {
 		if synced {
 			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.refreshLocked()
 			c.brokenAt = c.now()
-			c.graceEnd = time.AfterFunc(c.grace, func() {
-				c.mu.Lock()
-				defer c.mu.Unlock()
-				c.notifyChangedLocked()
-			})
-			c.mu.Unlock()
+			c.graceEnd = time.AfterFunc(c.grace, func() { c.Snapshot() })
+			c.refreshLocked()
 		}
 	}()
 	for {
@@ -194,11 +317,12 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 			}
 		case *policypb.WatchIdentitiesResponse_SnapshotComplete:
 			c.mu.Lock()
-			c.identities, c.synced, c.brokenAt = pending, true, time.Time{}
+			c.refreshLocked()
+			c.synced, c.brokenAt = true, time.Time{}
 			if c.graceEnd != nil {
 				c.graceEnd.Stop()
 			}
-			c.notifyChangedLocked()
+			c.publishLocked(pending)
 			c.mu.Unlock()
 			synced = true
 		case *policypb.WatchIdentitiesResponse_Upsert:
@@ -211,7 +335,7 @@ func (c *Cache) follow(ctx context.Context) (bool, error) {
 	}
 }
 
-// apply edits the live view once this stream's snapshot completed, else the snapshot being assembled.
+// apply edits a copy of the live view once this stream's snapshot completed, else the snapshot being assembled.
 func (c *Cache) apply(synced bool, pending map[string]auth.Identity, edit func(map[string]auth.Identity)) {
 	if !synced {
 		edit(pending)
@@ -219,8 +343,10 @@ func (c *Cache) apply(synced bool, pending map[string]auth.Identity, edit func(m
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	defer c.notifyChangedLocked()
-	edit(c.identities)
+	c.refreshLocked()
+	edited := maps.Clone(c.identities)
+	edit(edited)
+	c.publishLocked(edited)
 }
 
 func put(view map[string]auth.Identity, identity *policypb.Identity) {

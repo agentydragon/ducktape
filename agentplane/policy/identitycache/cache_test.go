@@ -86,6 +86,14 @@ func (c *clock) advance(by time.Duration) {
 
 func start(t *testing.T, grace time.Duration) (*Cache, *fakePolicy, *clock) {
 	t.Helper()
+	fakeClock := &clock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	cache, fake := startOn(t, grace, fakeClock.read)
+	return cache, fake, fakeClock
+}
+
+// startOn starts a view on the given clock; tests that need the grace timer to fire use time.Now.
+func startOn(t *testing.T, grace time.Duration, now func() time.Time) (*Cache, *fakePolicy) {
+	t.Helper()
 	fake := &fakePolicy{sessions: make(chan chan *policypb.WatchIdentitiesResponse), stored: map[string]*policypb.Identity{}}
 	server := grpc.NewServer()
 	policypb.RegisterPolicyServiceServer(server, fake)
@@ -94,13 +102,12 @@ func start(t *testing.T, grace time.Duration) (*Cache, *fakePolicy, *clock) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fakeClock := &clock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
-	cache.now = fakeClock.read
+	cache.now = now
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = cache.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
-	return cache, fake, fakeClock
+	return cache, fake
 }
 
 func identity(name, uid string) *policypb.Identity {
