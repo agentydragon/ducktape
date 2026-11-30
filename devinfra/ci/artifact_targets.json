@@ -198,7 +198,7 @@
       "nixPackage": false
     },
     "aw-importer": {
-      "tests": "@ducktape_activitywatch//importer:aw_importer_test",
+      "tests": "@ducktape_activitywatch//importer/...",
       "nixPackage": false
     },
     "gazelle": {
