@@ -173,6 +173,11 @@ emitted wrapper with the bundle's wrapper for that path, as well as the helpers
 and entry call. It also exercises the Range–Comparator cycle and checks that
 the public API exposes the class objects from the reconstructed files.
 
+At planner commit `9046f1de2c`, the full 48-move CLI run took **2,117 ms median**
+(1,323–2,964 ms across 12 runs after one warm-up). Each run read the
+unchanged 70,852-byte bundle and published 49 modules to a fresh directory.
+All 12 outputs passed the separate Node ownership and behavior checks.
+
 ## Historical placement results
 
 This table records historical outcomes at `5185a1aa9879e260b986de8e89a3973c943355c9`.
