@@ -13,7 +13,7 @@ from props.backend.auth import AdminRole, AuthenticatedIdentity, require_critic_
 from props.backend.deps import get_admin_db
 from props.backend.routes import run_triggers
 from props.db.database import Database
-from props.orchestration.agent_registry import BudgetExceededError, ImageResolutionError, ResolvedImage
+from props.orchestration.agent_run import BudgetExceededError, ImageResolutionError, ResolvedImage
 from props.testing.fixtures.runs import FAKE_CRITIC_DIGEST
 from props.testing.models import BUDGET_TEST_MODEL
 

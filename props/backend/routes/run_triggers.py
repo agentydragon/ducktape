@@ -32,7 +32,8 @@ from props.db.database import Database
 from props.db.examples import Example
 from props.db.models import AgentRun, AgentRunStatus, GradingEdge, RecallByDefinitionSplitKind, Snapshot
 from props.db.query_builders import query_recall_by_example
-from props.orchestration.agent_registry import AgentRegistry, BudgetExceededError, ImageResolutionError
+from props.orchestration.agent_registry import AgentRegistry
+from props.orchestration.agent_run import BudgetExceededError, ImageResolutionError
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

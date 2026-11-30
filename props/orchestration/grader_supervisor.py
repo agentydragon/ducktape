@@ -54,7 +54,7 @@ from props.db.notifications import (
     GraderDefinitionChangedNotification,
     SnapshotCreatedNotification,
 )
-from props.orchestration.agent_registry import AgentRunHandle, GraderPodInfo, ImageResolutionError, ResolvedImage
+from props.orchestration.agent_run import AgentRunHandle, GraderPodInfo, ImageResolutionError, ResolvedImage
 from props.orchestration.executor import PodPhase
 
 if TYPE_CHECKING:
