@@ -13,14 +13,12 @@ from finance.plaid.spend.allowance import (
     AllowanceView,
     AnalysisCategory,
     Disposition,
-    Kind,
     Period,
     PeriodId,
-    PlaidCounterparty,
-    ReversalPair,
-    Rule,
     TransactionPeriodId,
 )
+from finance.plaid.spend.counterparty import PlaidCounterparty
+from finance.plaid.spend.rules import Kind, ReversalPair, Rule
 
 
 class _SpendResponseModel(BaseModel):

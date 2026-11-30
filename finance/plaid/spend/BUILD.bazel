@@ -37,7 +37,9 @@ py_library(
     srcs = ["allowance.py"],
     visibility = ["//finance/plaid/spend:__subpackages__"],
     deps = [
+        ":counterparty",
         ":reconciliation",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -48,6 +50,8 @@ py_library(
     visibility = ["//finance/plaid/spend:__subpackages__"],
     deps = [
         ":allowance",
+        ":counterparty",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -60,6 +64,7 @@ py_library(
         ":account_history",
         ":allowance",
         ":pace_history_models",
+        ":rules",
     ],
 )
 
@@ -88,6 +93,7 @@ py_library(
         ":portfolio",
         ":portfolio_models",
         ":reconciliation_views",
+        ":rules",
         ":statement_queries",
         ":sustainability",
         ":transaction_views",
@@ -170,6 +176,7 @@ py_test(
         ":allowance",
         ":conftest",
         ":pace_history",
+        ":rules",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
         "@pypi//pytest_bazel",
@@ -184,7 +191,9 @@ py_test(
         ":allowance",
         ":configuration",
         ":conftest",
+        ":counterparty",
         ":reconciliation_views",
+        ":rules",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
         "@pypi//pydantic",
@@ -234,6 +243,7 @@ py_test(
         ":models",
         ":plaid_valuation",
         ":portfolio_models",
+        ":rules",
         ":service",
         ":sustainability",
         ":transaction_views",
@@ -368,6 +378,7 @@ py_library(
         ":consumption",
         ":portfolio_models",
         ":reconciliation",
+        ":rules",
         "@pypi//pydantic",
     ],
 )
@@ -381,6 +392,7 @@ py_test(
         ":portfolio_models",
         ":reconciliation",
         ":reconciliation_views",
+        ":rules",
         ":sustainability",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
@@ -400,6 +412,7 @@ py_test(
         ":conftest",
         ":portfolio_models",
         ":reconciliation_views",
+        ":rules",
         ":sustainability",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
@@ -442,6 +455,7 @@ py_library(
     deps = [
         ":allowance",
         ":reconciliation",
+        ":rules",
     ],
 )
 
@@ -453,6 +467,7 @@ py_test(
         ":conftest",
         ":consumption",
         ":reconciliation",
+        ":rules",
         "//:conftest",
         "//finance/plaid/spend/testing:transaction",
         "@pypi//pytest",
@@ -509,6 +524,7 @@ py_library(
         ":allowance",
         ":configuration",
         ":models",
+        ":rules",
         "@pypi//babel",
     ],
 )
@@ -540,5 +556,22 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "counterparty",
+    srcs = ["counterparty.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
+    name = "rules",
+    srcs = ["rules.py"],
+    visibility = ["//finance/plaid/spend:__subpackages__"],
+    deps = [
+        ":counterparty",
+        "@pypi//pydantic",
     ],
 )

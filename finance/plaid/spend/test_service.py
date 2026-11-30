@@ -22,19 +22,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from finance.plaid.spend import service
 from finance.plaid.spend.account_history import AccountHistory, AccountOpening, DocumentedHistory
 from finance.plaid.spend.allowance import (
-    AllOf,
     AllowancePolicy,
-    AmountExact,
     AnalysisCategory,
-    CategoryExact,
-    DateRange,
     Disposition,
-    Kind,
-    NameContains,
     PeriodId,
-    ReversalPair,
-    Rule,
-    RuleScope,
     Status,
     prepare_accounting,
 )
@@ -57,6 +48,17 @@ from finance.plaid.spend.portfolio_models import (
     PortfolioSources,
     PortfolioView,
     SourceValuation,
+)
+from finance.plaid.spend.rules import (
+    AllOf,
+    AmountExact,
+    CategoryExact,
+    DateRange,
+    Kind,
+    NameContains,
+    ReversalPair,
+    Rule,
+    RuleScope,
 )
 from finance.plaid.spend.service import SpendService
 from finance.plaid.spend.sustainability import SustainabilityDisplay, SustainabilityPolicy

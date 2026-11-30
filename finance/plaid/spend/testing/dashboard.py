@@ -8,22 +8,10 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from finance.plaid.spend.allowance import (
-    AllOf,
     AllowancePolicy,
-    AmountExact,
-    AmountSign,
     AnalysisCategory,
-    AnyOf,
-    DateRange,
     EstimatePeriodId,
-    FieldExact,
-    Kind,
-    NameContains,
-    NamePrefix,
     PeriodId,
-    ReversalPair,
-    Rule,
-    RuleScope,
     Transaction,
     TransactionDecision,
     calculate,
@@ -39,6 +27,20 @@ from finance.plaid.spend.models import (
     StatementReason,
 )
 from finance.plaid.spend.reconciliation_views import allowance_view
+from finance.plaid.spend.rules import (
+    AllOf,
+    AmountExact,
+    AmountSign,
+    AnyOf,
+    DateRange,
+    FieldExact,
+    Kind,
+    NameContains,
+    NamePrefix,
+    ReversalPair,
+    Rule,
+    RuleScope,
+)
 from finance.plaid.spend.testing import ledger
 
 RULES = [

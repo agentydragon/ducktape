@@ -9,7 +9,6 @@ from babel.numbers import get_currency_precision
 
 from finance.plaid.spend.allowance import (
     Disposition,
-    Kind,
     Period,
     PeriodId,
     Transaction,
@@ -32,6 +31,7 @@ from finance.plaid.spend.models import (
     StatementReason,
     TransactionPeriodSummary,
 )
+from finance.plaid.spend.rules import Kind
 
 
 def project_transactions(

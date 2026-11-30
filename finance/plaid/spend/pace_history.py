@@ -10,7 +10,6 @@ from finance.plaid.spend.allowance import (
     AllowancePolicy,
     CreditTreatment,
     Disposition,
-    Kind,
     PeriodId,
     PreparedAccounting,
     Status,
@@ -21,6 +20,7 @@ from finance.plaid.spend.allowance import (
     round_minor_units,
 )
 from finance.plaid.spend.pace_history_models import PaceHistory, PaceHistoryDay, PaceHistoryPoint, PaceHistoryWindow
+from finance.plaid.spend.rules import Kind
 
 
 def pace_history(

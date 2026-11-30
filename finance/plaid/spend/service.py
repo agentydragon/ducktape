@@ -28,7 +28,6 @@ from finance.plaid.spend.allowance import (
     Disposition,
     EstimatePeriodId,
     ForecastView,
-    Kind,
     PaceAlert,
     Period,
     PeriodId,
@@ -63,6 +62,7 @@ from finance.plaid.spend.policy_queries import select_policy_accounts, select_po
 from finance.plaid.spend.portfolio import CoinbaseClient, read_portfolio
 from finance.plaid.spend.portfolio_models import PortfolioView
 from finance.plaid.spend.reconciliation_views import allowance_view, sustainability_view
+from finance.plaid.spend.rules import Kind
 from finance.plaid.spend.statement_queries import (
     select_card_accounts,
     select_card_transactions,
