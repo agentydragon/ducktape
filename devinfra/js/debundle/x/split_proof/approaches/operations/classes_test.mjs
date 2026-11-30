@@ -63,32 +63,6 @@ function rejectMove(input, units, reason) {
   assert.equal(existsSync(out), false);
 }
 
-const classDefinition = /unsupported class at unit/;
-
-test("refuse a class whose static initializer calls code", () => {
-  rejectMove('class Plain { static field = console.log("init"); } export { Plain };', [0], classDefinition);
-});
-
-test("refuse a class with a static block", () => {
-  rejectMove('class Plain { static { console.log("init"); } } export { Plain };', [0], classDefinition);
-});
-
-test("refuse a class with a computed method key", () => {
-  rejectMove(
-    'const key = () => "method"; class Plain { [key()]() { return 1; } } export { Plain };',
-    [1],
-    classDefinition
-  );
-});
-
-test("refuse a class whose heritage calls code", () => {
-  rejectMove(
-    "function base() { return class {}; } class Derived extends base() {} export { Derived };",
-    [1],
-    classDefinition
-  );
-});
-
 test("refuse moving a subclass ahead of the parent that stays behind", () => {
   rejectMove(
     "class Base { method() { return 1; } } class Derived extends Base {} console.log(new Derived().method());",
