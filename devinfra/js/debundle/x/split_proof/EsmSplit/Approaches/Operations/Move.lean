@@ -85,6 +85,7 @@ def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) 
     Except String EsmSplit.Stmt := do
   let retained := match stmt with
     | .opaque _ [] [] _ .world => true
+    | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isSome
     | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
   unless movableDeclaration stmt || retained do
     throw s!"unsupported source unit {id}: expected a supported declaration or retained statement"

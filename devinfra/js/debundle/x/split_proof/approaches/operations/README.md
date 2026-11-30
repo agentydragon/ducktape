@@ -110,12 +110,19 @@ including moves that split an already-created worker.
 
 A synchronous arrow can move as a `const` initializer. Its captures can come
 from another worker and must resolve to the same cells. An ordinary function
-declaration can also cross other units in the source because the linker
-installs it before evaluation. The checker compares linked states, captured
-scopes, and public live binding cells. Both the [arrow fixture](fixtures/arrow_closure/)
+declaration with a concrete CoreJS body can also cross other units in the
+source because the linker installs it before evaluation. The checker compares
+linked states, captured scopes, and public live binding cells. Both the [arrow fixture](fixtures/arrow_closure/)
 and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
 function after initialization. The hoisted fixture also calls the function
 before its declaration in the original source.
+
+An ordinary function declaration with a deferred body can remain in its
+original module while other units move. Lean checks the hoisted function and
+its captured cells, and the output verifier checks its full reparsed syntax.
+A binding written by the function must stay with it. In the
+[retained function fixture](fixtures/retained_function/), a retained
+`for…in` body reads a moved constant and updates an entry-local counter.
 
 A `const` object literal whose properties are synchronous methods with literal
 string keys can move as one unit. Each method must lower to a concrete CoreJS
