@@ -35,7 +35,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
@@ -47,7 +49,9 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var ingressServerRlocation string
@@ -166,12 +170,26 @@ func newIngressFixture(t *testing.T) (*fakeLiteLLM, *ingressTestServer, *http.Cl
 	return backend, ingress, ingress.client(t, caller.URI)
 }
 
+// identityViewOf is an Identity view of the PolicyService over a new client of config.
+func identityViewOf(t *testing.T, config *rest.Config, policyNamespace string) *identitycache.Cache {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policyservice.New(t, objects, policyNamespace, peertls.SessionsURI).View()
+}
+
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	t.Helper()
 	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
 		c.Attribution = defaultAttribution()
 	}
-	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, workloadauthtesting.IdentityUIDsFromConfig(t, api.Config, testPolicyNamespace))
+	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identityViewOf(t, api.Config, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1200,7 +1218,7 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	unreachable := &rest.Config{Host: "http://127.0.0.1:1"}
-	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, workloadauthtesting.IdentityUIDsFromConfig(t, api.Config, testPolicyNamespace))
+	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, identityViewOf(t, api.Config, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}

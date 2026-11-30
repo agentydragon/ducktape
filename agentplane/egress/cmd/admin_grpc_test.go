@@ -22,13 +22,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -46,6 +46,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -157,7 +158,15 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	kubeConfig.Wrap(func(transport http.RoundTripper) http.RoundTripper {
 		return reviewTransport{next: transport, reviews: &reviews}
 	})
-	records, err := resolver.NewKubernetes(kubeConfig, []string{"test-ns"}, workloadauthtesting.IdentityUIDsFromConfig(t, kubeConfig, testPolicyNS))
+	policyScheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(policyScheme); err != nil {
+		t.Fatal(err)
+	}
+	identityObjects, err := client.NewWithWatch(kubeConfig, client.Options{Scheme: policyScheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := resolver.NewKubernetes(kubeConfig, []string{"test-ns"}, policyservice.New(t, identityObjects, testPolicyNS, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,7 +539,7 @@ func testResolver(t *testing.T) *resolver.Resolver {
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: agentCredentialID, URI: agentURI},
 	}
 	objects := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(record, account, standing, testAgent.DeepCopy()).Build()
-	records, err := resolver.New(objects, []string{"test-ns"}, workloadauthtesting.IdentityUIDs(t, objects, testPolicyNS))
+	records, err := resolver.New(objects, []string{"test-ns"}, policyservice.New(t, objects, testPolicyNS, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

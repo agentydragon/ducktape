@@ -15,6 +15,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 )
 
 func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
@@ -111,7 +112,7 @@ func newWorkloadIngressTestServer(
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 
 	svidResolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace},
-		workloadauthtesting.IdentityUIDs(t, workload.Objects, testPolicyNamespace))
+		policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
