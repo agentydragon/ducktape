@@ -169,3 +169,36 @@ Handling ideas below are untested sketches, not decisions.
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
+- [ ] **First real peel of the entry chunk.** After dynamic-import step 1,
+      peel the entry front to back as was done on the leaf, stubbing each
+      refusal, and let the result set the next feature batch.
+
+## Write and maintain operation logs at scale
+
+Nobody hand-writes moves for ~47k units, and a log keyed by unit ordinals
+breaks on the next upstream build. The Rust debundler solved the second
+problem with a forward-compatible selector language
+([selectors](../../../../docs/selectors.md),
+[resolution](../../../../docs/selector_resolution.md)); this approach needs
+something of that kind, not necessarily that code or syntax.
+
+- [ ] **Forward-compatible selectors in operation logs.** An operation names
+      its units by structural selectors (shape, contained strings and
+      properties, relations to other selected units), not by ordinals or
+      minified names, so the same log applies to the next snapshot. Learn
+      from which Rust anchors proved robust. Open: resolve in the operations
+      CLI or in a separate front end. Either way resolution stays outside
+      what soundness depends on: a wrong match yields a refused or unwanted
+      move, never an unsound one. Require exactly one match per selector and
+      report which selectors stop matching on a new snapshot; every operation
+      is rechecked against the new input.
+- [ ] **Unit identity across parsers.** If a front end resolves selectors
+      with a different parser, address units by source span and have the CLI
+      check that each span is exactly one of its units.
+- [ ] **More operation kinds.** Readable output needs more than moves:
+      rename a binding (alpha-equivalence plus public export names), rename
+      or merge modules. The existing Rust spec for the probed app carries
+      thousands of renames.
+- [ ] **Whole placements.** A complete module assignment may check faster as
+      one transition than as thousands of moves; decide after the scale
+      measurement.
