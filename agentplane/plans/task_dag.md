@@ -415,13 +415,10 @@ Sessions and deleted their 100 legacy inboxes. Sessions archived after that snap
 normal Dispatcher path. A deleted legacy Session later becomes a new mailbox only through explicit
 reconciliation and does not recover the deleted data.
 
-The one-off Job also creates the mailbox for every Session that has none, including Sessions with
-no Notification Service inbox. Run it only after the foundation has fully rolled out, so no replica
-still creates Sessions without a mailbox. Use a retry-safe handoff for duplicate or missed rows, and test active migration, restart, duplicate
+Use a retry-safe handoff for duplicate or missed rows, and test active migration, restart, duplicate
 ingestion, acknowledgement, retention, wrong Identity and same-name Identity replacement.
 
-**Exit:** every Dispatcher Session has a mailbox, and every active preexisting inbox's mailbox has
-equivalent retained state.
+**Exit:** every active preexisting inbox has a Dispatcher mailbox with equivalent retained state.
 
 ### `DISPATCHER_INBOX_READ_ACK_CUTOVER` — route inbox reads and acknowledgements through Dispatcher
 
