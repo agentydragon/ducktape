@@ -639,6 +639,10 @@ async def app_process(
                         environment_runtime_ca=gateway.environment_runtime_ca,
                     )
                 )
+                policy_service = gateway.policy_controller.peer(APP_URI)
+                settings["policy_service_target"] = policy_service.target
+                settings["policy_service_token_file"] = ""
+                settings["policy_service_tls"] = policy_service.tls.model_dump(mode="json")
                 settings["environment_service"] = EnvironmentServicePeer(
                     target=environments.target, request_timeout_s=20, tls=environments.tls
                 ).model_dump(mode="json")

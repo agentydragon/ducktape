@@ -56,7 +56,12 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
     exact_spec = _exact_session_spec(spec, SANDBOX, sandbox.uid)
     response = await http.post(
         f"/sandboxes/{SANDBOX}/sessions",
-        json={"session_id": str(uuid4()), "sandbox_uid": sandbox.uid, "spec": MessageToDict(exact_spec)},
+        json={
+            "session_id": str(uuid4()),
+            "sandbox_uid": sandbox.uid,
+            "identity_name": sandbox.execution_identity_name,
+            "spec": MessageToDict(exact_spec),
+        },
     )
     assert response.status_code == 201, response.text
     session = ParseDict(response.json(), session_dispatcher_pb2.Session())

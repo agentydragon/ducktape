@@ -80,7 +80,13 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     exact_spec.placement.environment_hosted.environment.uid = sandbox_uid
 
     opened = await http.post(
-        SESSIONS, json={"session_id": str(session_id), "sandbox_uid": sandbox_uid, "spec": MessageToDict(exact_spec)}
+        SESSIONS,
+        json={
+            "session_id": str(session_id),
+            "sandbox_uid": sandbox_uid,
+            "identity_name": sandbox.execution_identity_name,
+            "spec": MessageToDict(exact_spec),
+        },
     )
     assert opened.status_code == 201, opened.text
     assert opened.json()["sessionId"] == str(session_id)
