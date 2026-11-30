@@ -2,8 +2,10 @@ package reader
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -15,6 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // fakeIdentities serves each WatchIdentities call from the next session a test opens; closing a
@@ -44,14 +47,14 @@ func (f *fakeIdentities) open() chan *policypb.WatchIdentitiesResponse {
 	return session
 }
 
-// startView runs an Identity view over a fake PolicyService until the test ends. With no grace the
-// view turns stale as soon as its stream breaks.
-func startView(t *testing.T) (*identitycache.Cache, *fakeIdentities) {
+// startView runs an Identity view over a fake PolicyService until the test ends. The view turns stale
+// grace after its stream breaks.
+func startView(t *testing.T, grace time.Duration) (*identitycache.Cache, *fakeIdentities) {
 	t.Helper()
 	fake := &fakeIdentities{sessions: make(chan chan *policypb.WatchIdentitiesResponse)}
 	server := grpc.NewServer()
 	policypb.RegisterPolicyServiceServer(server, fake)
-	view, err := identitycache.New(policypb.NewPolicyServiceClient(grpcserver.ConnectInMemory(t, server)), 0)
+	view, err := identitycache.New(policypb.NewPolicyServiceClient(grpcserver.ConnectInMemory(t, server)), grace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +90,7 @@ func (f *fixture) identityGranted(agent string) {
 func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
 	f := newFixture(t)
 	f.identityGranted("test-agent")
-	view, fake := startView(t)
+	view, fake := startView(t, 0)
 	f.startWith(view)
 	session := fake.open()
 	f.eventually("the informers to list", func() bool { return f.index.Resolve([]string{"test-set"}).Rules() == 1 })
@@ -120,7 +123,7 @@ func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
 func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.identityGranted("test-agent")
-	view, fake := startView(t)
+	view, fake := startView(t, 0)
 	f.startWith(view)
 	agent := Identity{Name: "test-agent", UID: "test-uid"}
 	session := fake.open()
@@ -131,6 +134,53 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 	f.eventually("the view to turn unavailable", func() bool { return !f.health.Available() })
 	failure, failing := f.health.Status().Failing[Identities]
 	if !failing || failure.Error != identitycache.ErrStale.Error() {
+		t.Errorf("failing = %+v, want identities failing with ErrStale", f.health.Status().Failing)
+	}
+	if got := f.index.Grants(agent); len(got) != 0 {
+		t.Errorf("a stale view granted %v", grantedBindings(got))
+	}
+
+	sendFrames(fake.open(), snapshotOf(viewed(agent.Name, string(agent.UID)))...)
+	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
+}
+
+// Many updates between the feed's reads must not be lost: the index ends at the view's final state.
+func TestRapidIdentityUpdatesLeaveTheIndexAtTheFinalView(t *testing.T) {
+	f := newFixture(t)
+	f.identityGranted("test-agent")
+	view, fake := startView(t, time.Minute)
+	f.startWith(view)
+	session := fake.open()
+	sendFrames(session, snapshotOf(viewed("test-agent", "test-uid-0"))...)
+	f.eventually("the first grant", func() bool { return f.health.Available() })
+
+	const successors = 200
+	for n := 1; n <= successors; n++ {
+		sendFrames(session, &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: viewed("test-agent", fmt.Sprintf("test-uid-%d", n))}})
+	}
+	final := Identity{Name: "test-agent", UID: types.UID(fmt.Sprintf("test-uid-%d", successors))}
+	f.eventually("the index to hold the final incarnation", func() bool {
+		return slices.Equal(grantedBindings(f.index.Grants(final)), []string{"test-identity-grant"})
+	})
+	if got := f.index.Grants(Identity{Name: "test-agent", UID: "test-uid-199"}); len(got) != 0 {
+		t.Errorf("a superseded incarnation still holds %v", grantedBindings(got))
+	}
+}
+
+// A view that expires its grace turns stale with no frame at all; the reader must still notice.
+func TestAViewTurningStaleByGraceExpiryMakesTheRulesUnavailableWithoutAFrame(t *testing.T) {
+	f := newFixture(t)
+	f.identityGranted("test-agent")
+	view, fake := startView(t, 100*time.Millisecond)
+	f.startWith(view)
+	agent := Identity{Name: "test-agent", UID: "test-uid"}
+	session := fake.open()
+	sendFrames(session, snapshotOf(viewed(agent.Name, string(agent.UID)))...)
+	f.eventually("the first sync", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
+
+	close(session) // No frame follows and no replacement session opens until the view is stale.
+	f.eventually("the expired view to turn unavailable", func() bool { return !f.health.Available() })
+	if failure, failing := f.health.Status().Failing[Identities]; !failing || failure.Error != identitycache.ErrStale.Error() {
 		t.Errorf("failing = %+v, want identities failing with ErrStale", f.health.Status().Failing)
 	}
 	if got := f.index.Grants(agent); len(got) != 0 {
