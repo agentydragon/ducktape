@@ -17,7 +17,7 @@ so image-pins/ covers them too.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +36,7 @@ from agentplane.env import config as configuration
 from agentplane.env.config import (
     CONFIG_FILE,
     LAUNCH_FILE,
+    CodexConfigValue,
     CodexReadiness,
     CompanionExecutorOwner,
     Configuration,
@@ -165,6 +166,7 @@ class EnvironmentSandboxTemplate(Construct):
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: CodexReadiness | None = None,
+        codex_config_values: Mapping[str, CodexConfigValue] | None = None,
     ) -> None:
         super().__init__(scope, id)
         self.env = env
@@ -180,6 +182,7 @@ class EnvironmentSandboxTemplate(Construct):
         self.trust_mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
         self.session_reconcile_concurrency = session_reconcile_concurrency
         self.codex_readiness = codex_readiness
+        self.codex_config_values = codex_config_values
         self.agent_cli_env = agent_cli_environment(service_urls(env))
         if not env.isolated_codex_executor and executor_resources is not None:
             raise ValueError("executor_resources cannot be set when isolated Codex execution is disabled")
@@ -284,7 +287,7 @@ class EnvironmentSandboxTemplate(Construct):
                 values={"HOME": _HOME_DIR},
             ),
             claude=Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
-            codex=codex_config(binary="/bin/codex", llm_url=llm_url),
+            codex=codex_config(binary="/bin/codex", llm_url=llm_url, config=self.codex_config_values),
             environment=PID1Environment(
                 supervision="pid1",
                 executor=Executor(

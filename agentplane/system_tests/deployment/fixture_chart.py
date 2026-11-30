@@ -891,6 +891,11 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.
         sidecar_resources=sandbox_sidecar_resources,
         image_pull_secret_name=None,
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
+        # The scripted model fails a turn with one HTTP error; Codex must not retry it.
+        codex_config_values={
+            "model_providers.agentplane.request_max_retries": 0,
+            "model_providers.agentplane.stream_max_retries": 2,
+        },
     )
 
 
