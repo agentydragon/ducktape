@@ -27,7 +27,6 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     PolicyServicePeer,
 )
@@ -152,7 +151,7 @@ class HistoryService(Construct):
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
         settings = Settings(
-            reader_service_callers=frozenset((ACTIONS_URI, APP_URI, NOTIFICATIONS_URI)),
+            reader_service_callers=frozenset((ACTIONS_URI, APP_URI)),
             service_delegation=service_delegation,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
