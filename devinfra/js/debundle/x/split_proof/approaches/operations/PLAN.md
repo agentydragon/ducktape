@@ -54,17 +54,15 @@ Handling ideas below are untested sketches, not decisions.
       closure lowering refuses
       (`closure unit requires source-module or method context`). Three units,
       but the first refusal for 62 chunks.
-- [ ] **Ordinary declarations that are neither movable nor retained.** The
-      dominant blocker: `summarizeUnit` refuses every move from a module
-      containing one
-      (`expected a supported declaration or retained statement`). ~1,060 units in 19 chunks, 386 in the entry. By
-      initializer: `new C()` 398, objects/arrays that are not allocation-only
-      186, `function` expressions 109, async arrows 91, destructuring 52,
-      `let` with a non-primitive initializer ~61, template literals with
-      expressions 24, sync arrows whose body lowers opaquely ~28. This is the
-      whole-module refusal item below in practice: retain such a declaration
-      as an opaque unit with its captures (as opaque `const` initializers
-      already are), and widen what moves.
+- [ ] **Widen what moves among retained declarations.** A variable
+      declaration that lowers but is not a movable shape now stays in its
+      module ([retained declaration test](retained_declaration_test.mjs)), and
+      the linked schedule check orders other moves around it. Moving one is
+      still refused (`unsupported unit N`). ~1,060 such units in 19 chunks,
+      386 in the entry. By initializer: `new C()` 398, objects/arrays that are
+      not allocation-only 186, `function` expressions 109, async arrows 91,
+      destructuring 52, `let` with a non-primitive initializer ~61, template
+      literals with expressions 24, sync arrows whose body lowers opaquely ~28.
 - [ ] **Tagged templates refuse the whole module.** Graph inputs refuse in
       `LinkedInput.decodeOperationsModule`, standalone inputs in
       [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean)
@@ -76,11 +74,10 @@ Handling ideas below are untested sketches, not decisions.
       statement wrappers, a class pinned for its `import()` (see dynamic-import
       step 2), and 3 worker scripts (see classic scripts). #21055 admitted
       `super` on the concrete path only.
-- [ ] **Object literals with `__proto__:` or accessors.** A `const` whose
-      initializer is an object literal with a `__proto__:` entry (even
-      `{ __proto__: null }`) or a getter/setter is refused as a unit
-      (`expected a supported declaration or retained statement`), though
-      CoreJS represents both.
+- [ ] **Object literals with `__proto__:` or accessors cannot move.** A
+      `const` whose initializer is an object literal with a `__proto__:` entry
+      (even `{ __proto__: null }`) or a getter/setter stays in its module
+      (`unsupported unit N` when moved), though CoreJS represents both.
 - [ ] **Classes outside the allocation-only definition.** Allocation-only
       class declarations move; with the other blockers stubbed, all 21 in
       the leaf move and the leaf peels completely. Still refused: static
@@ -172,9 +169,11 @@ Handling ideas below are untested sketches, not decisions.
 - [ ] **One unsupported unit anywhere in the source module refuses every move
       from it.** `summarizeUnit` in
       [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean) classifies
-      all units, not just moved ones. Seen on an import-free chunk where moving
-      unit 0 failed on unrelated unit 1004. Front-to-back peeling eventually
-      moves every unit, so this matters less than it first looked. Sketch: an unsupported unmoved unit
+      all units, not just moved ones. Variable declarations, classes,
+      expression statements and opaque `var`-declaring statements are
+      retained; a top-level `switch` or labeled block still refuses
+      (`expected a supported declaration or retained statement`), as does any
+      unit that fails to lower. Sketch: an unsupported unmoved unit
       becomes a retained opaque unit with a conservative footprint (all cells,
       effects) that orders but doesn't block.
 - [ ] **Allocation-only declarations that read other bindings cannot cross
