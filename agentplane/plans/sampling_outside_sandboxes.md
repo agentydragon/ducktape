@@ -14,9 +14,10 @@ the 2.1.252 test pin and this session's installed 2.1.296, plus existing scripte
 pinned nixpkgs harnesses. No new inference or execution-placement probe was run for this research.
 
 The operator chose an Agentplane-owned loop, now the opt-in [central sampler](../sampler/README.md),
-whose README records the placement and coexistence rulings. What stays open here: central placement of
-upstream Codex (input to the [Session runtime model](session_runtime_model.md) attachment questions) and
-the Claude alternatives [below](#claude).
+whose README records the placement and coexistence rulings. Central placement of upstream Codex's
+app-server was [rejected](../docs/design.md#central-upstream-codex-app-server-rejected); its
+exec-server evidence below still feeds the [Session runtime model](session_runtime_model.md)
+attachment questions. What stays open here: the Claude alternatives [below](#claude).
 
 The operator, 2026-11-16 06:58 UTC: Codex in containers "is not super important", since OpenAI lets
 our own code call Codex's backend API and the central sampler can do that; Claude officially expects
@@ -72,13 +73,6 @@ What stays on the harness host:
   ([turn_metadata.rs][git-meta]) and finds nothing for a remote one;
 - the network credential broker, which unified exec turns off for remote environments
   ([unified_exec.rs][ue-remote]).
-
-### First runnable slice
-
-A temporary subprocess/relay fixture passed on RBE, 2026-10-27
-([preserved evidence and open gates](../debug/central_codex_sampling.md)); its source is retired. The
-Pod/VM failure domain, real fence, authenticated Gateway path, spend attribution and nested-call latency
-remain unmeasured for upstream Codex.
 
 ### Reaching a Sandbox's exec-server
 
@@ -221,8 +215,8 @@ shared app-server would have to turn them off, or each owner gets an app-server 
   move to the control plane (wanted); per-turn git metadata is lost (cosmetic); Codex memories as
   above.
 - **Modes coexist.** Sandbox-hosted Codex with local tools, Sandbox-hosted Codex with the isolated
-  executor, and central Codex with the Sandbox's exec-server can run side by side; a new mode applies
-  to new Sandboxes, and none retires the others.
+  executor, and the central sampler run side by side; a new mode applies to new Sandboxes, and none
+  retires the others.
 
 ## A Postgres-backed Codex fork or custom harness
 
@@ -287,8 +281,6 @@ backend. A shell proxy alone leaves filesystem tools, instruction loading and re
 
 Alternatives to compare:
 
-- **Codex-only central mode.** Use its upstream execution-environment API; Claude remains local.
-  Claude investigation does not block that mode.
 - **Claude native remote tools.** Characterize the newer binary's gate, transport and built-in
   semantics with a scripted peer before committing to integration.
 - **Central Claude CLI plus custom tools.** Disable built-ins with `--tools ""`, supply remote tools

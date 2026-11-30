@@ -1069,7 +1069,7 @@ Codex already runs one app-server and store per Runner, and Claude one process p
 ([harness process design](../docs/runner_delivery_and_harness_design.md#harness-process-store-and-session-identity));
 the recommendation covers what remains open around them.
 
-Central Codex hosting through Sandbox exec servers is the opt-in
+Central sampling through Sandbox executors is the opt-in
 [central sampler](../sampler/README.md), which coexists with local modes. It does not gate
 the current placement decision or separate tool memory containment.
 
