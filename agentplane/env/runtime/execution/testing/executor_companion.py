@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import grpc
 import pytest
@@ -42,6 +43,8 @@ class ExecutorCompanion:
 class ExecutorCompanionStatus:
     generation: str
     owned: bool
+    listen_url: str
+    health_address: str
 
 
 def inspect_executor_companion(path: Path) -> ExecutorCompanionStatus:
@@ -49,21 +52,48 @@ def inspect_executor_companion(path: Path) -> ExecutorCompanionStatus:
         f"unix://{path}", options=(("grpc.enable_retries", 0), ("grpc.use_local_subchannel_pool", 1))
     ) as channel:
         status = control_pb2_grpc.CompanionControlStub(channel).Inspect(control_pb2.InspectRequest(), timeout=2)
-        return ExecutorCompanionStatus(generation=status.generation, owned=status.owned)
+        return ExecutorCompanionStatus(
+            generation=status.generation,
+            owned=status.owned,
+            listen_url=status.listen_url,
+            health_address=status.health_address,
+        )
 
 
 @pytest.fixture
-def executor_companion(tmp_path: Path) -> Iterator[ExecutorCompanion]:
+def executor_implementation() -> Literal["native", "codex"]:
+    """The backend the Runtime asks the companion to start."""
+    return "native"
+
+
+def _reserve_ports() -> tuple[str, int]:
+    """Free loopback ports for the executor URL and health endpoint, released before the companion binds them.
+
+    Another process can take one in between, so this serves only the Codex backend, which takes a URL and cannot
+    inherit a listener.
+    """
+    with socket.socket() as executor_listener, socket.socket() as health_listener:
+        executor_listener.bind(("127.0.0.1", 0))
+        health_listener.bind(("127.0.0.1", 0))
+        return f"ws://127.0.0.1:{executor_listener.getsockname()[1]}", int(health_listener.getsockname()[1])
+
+
+@pytest.fixture
+def executor_companion(
+    tmp_path: Path, executor_implementation: Literal["native", "codex"]
+) -> Iterator[ExecutorCompanion]:
     debian_image = load_oci_image(debian_slim.LAYOUT_RLOCATION)
     runfiles_root = Runfiles.CreateOrRaise().root()
     execution_binary = (runfiles_root / launches.EXECUTION_BINARY).resolve()
     codex_binary = Path(str(runfiles_root / launches.CODEX_BINARY)).resolve()
     socket_path = tmp_path / "executor.sock"
-    with socket.socket() as executor_listener, socket.socket() as health_listener:
-        executor_listener.bind(("127.0.0.1", 0))
-        health_listener.bind(("127.0.0.1", 0))
-        url = f"ws://127.0.0.1:{executor_listener.getsockname()[1]}"
-        health_port = int(health_listener.getsockname()[1])
+    # Port 0 makes the companion open and keep both listeners itself, and the native backend inherits the
+    # executor's: no other process can take either between choosing and binding.
+    if executor_implementation == "native":
+        listen, health_listen = "ws://127.0.0.1:0", "127.0.0.1:0"
+    else:
+        listen, health_port = _reserve_ports()
+        health_listen = f"127.0.0.1:{health_port}"
     container = (
         LoggedContainer(debian_image, test_name="runner-executor-companion")
         .with_kwargs(network_mode="host", mem_limit="512m", pids_limit=64, user=f"{os.getuid()}:{os.getgid()}")
@@ -78,22 +108,27 @@ def executor_companion(tmp_path: Path) -> Iterator[ExecutorCompanion]:
                     "--socket",
                     str(socket_path),
                     "--listen",
-                    url,
+                    listen,
                     "--binary",
                     "/execution-service",
                     "--codex-binary",
                     "/opt/codex/bin/codex",
                     "--health-listen",
-                    f"127.0.0.1:{health_port}",
+                    health_listen,
                 ]
             )
         )
     )
     with container:
         # Until the companion starts its ownership service, inspection is unavailable.
-        Retrying(
+        status = Retrying(
             stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(grpc.RpcError), reraise=True
         )(inspect_executor_companion, socket_path)
-        companion = ExecutorCompanion(url=url, socket=socket_path, container=container, health_port=health_port)
+        companion = ExecutorCompanion(
+            url=status.listen_url,
+            socket=socket_path,
+            container=container,
+            health_port=int(status.health_address.rsplit(":", 1)[1]),
+        )
         companion.check_health()
         yield companion

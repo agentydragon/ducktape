@@ -261,3 +261,25 @@ func TestConfigurationRejectsPartialOrOverlappingLaunchers(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyACompanionMayAskForAnEphemeralPort(t *testing.T) {
+	for _, tc := range []struct {
+		url                    string
+		validURL, validCompany bool
+	}{
+		{"ws://127.0.0.1:4501", true, true},
+		{"ws://127.0.0.1:0", false, true},
+		{"ws://127.0.0.1", false, false},
+		{"ws://127.0.0.1:65536", false, false},
+		{"ws://0.0.0.0:4501", false, false},
+		{"wss://127.0.0.1:4501", false, false},
+		{"ws://127.0.0.1:4501/path", false, false},
+	} {
+		if got := ValidateURL(tc.url) == nil; got != tc.validURL {
+			t.Errorf("ValidateURL(%q) accepted = %v, want %v", tc.url, got, tc.validURL)
+		}
+		if got := ValidateCompanionURL(tc.url) == nil; got != tc.validCompany {
+			t.Errorf("ValidateCompanionURL(%q) accepted = %v, want %v", tc.url, got, tc.validCompany)
+		}
+	}
+}

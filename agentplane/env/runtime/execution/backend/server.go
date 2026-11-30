@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	executorcontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control"
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -349,15 +351,49 @@ func Monitor(ctx context.Context, label string, check Probe) error {
 }
 
 func ValidateURL(value string) error {
+	return validateURL(value, false)
+}
+
+// ValidateCompanionURL is ValidateURL that also accepts port 0, which asks the companion to choose a port
+// and report it.
+func ValidateCompanionURL(value string) error {
+	return validateURL(value, true)
+}
+
+func validateURL(value string, allowEphemeral bool) error {
 	u, err := url.Parse(value)
 	if err != nil {
 		return err
 	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil || port < 1 || port > 65535 || u.Scheme != "ws" || u.Hostname() != "127.0.0.1" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	minimum := 1
+	if allowEphemeral {
+		minimum = 0
+	}
+	if err != nil || port < minimum || port > 65535 || u.Scheme != "ws" || u.Hostname() != "127.0.0.1" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		if allowEphemeral {
+			return errors.New("executor URL must be ws://127.0.0.1:<port>, with port 0 choosing one")
+		}
 		return errors.New("executor URL must be ws://127.0.0.1:<nonzero port>")
 	}
 	return nil
+}
+
+// InheritedListener is the listen address a backend receives for a listener its supervisor opened: the first
+// descriptor after standard input, output and error.
+const InheritedListener = "fd:3"
+
+// OpenListener opens the TCP listener a backend serves on: an inherited descriptor ("fd:N"), or the loopback
+// address of a ws:// URL.
+func OpenListener(listen string) (net.Listener, error) {
+	if strings.HasPrefix(listen, "fd:") {
+		return listener.Open(listen)
+	}
+	if err := ValidateURL(listen); err != nil {
+		return nil, err
+	}
+	endpoint, _ := url.Parse(listen)
+	return listener.Open(endpoint.Host)
 }
 
 type Refusal struct{ Reason string }

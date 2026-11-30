@@ -47,7 +47,7 @@ func runCompanion(args []string) int {
 		fmt.Fprintln(os.Stderr, invalidCompanionUsage)
 		return 64
 	}
-	if err := backend.ValidateURL(*listen); err != nil {
+	if err := backend.ValidateCompanionURL(*listen); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 64
 	}
