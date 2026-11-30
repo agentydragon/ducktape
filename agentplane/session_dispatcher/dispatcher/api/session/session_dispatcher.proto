@@ -95,6 +95,12 @@ service SessionDispatcher {
   // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
   // its lease expires.
   rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {}
+  // The mailbox's current status, as `WatchMailboxStatus` sends it. Session owner scope.
+  rpc GetMailboxStatus(GetMailboxStatusRequest) returns (GetMailboxStatusResponse) {}
+  // A message as its sender sees it: where it went and how far the recipient has moved past it, never
+  // the mailbox's other entries. Only the sending Identity, or a Dispatcher service caller, may read it;
+  // another caller sees `NOT_FOUND`.
+  rpc GetMailboxMessage(GetMailboxMessageRequest) returns (GetMailboxMessageResponse) {}
   // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
   // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
   // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
@@ -604,4 +610,31 @@ message WatchMailboxStatusResponse {
     MailboxStatus status = 1;
     google.protobuf.Empty reconnect_required = 2;
   }
+}
+
+message GetMailboxStatusRequest {
+  string session_id = 1;
+}
+
+message GetMailboxStatusResponse {
+  MailboxStatus status = 1;
+}
+
+message GetMailboxMessageRequest {
+  string message_id = 1;
+}
+
+message GetMailboxMessageResponse {
+  MailboxSentMessage message = 1;
+}
+
+message MailboxSentMessage {
+  string message_id = 1;
+  string session_id = 2;
+  string idempotency_key = 3;
+  google.protobuf.Timestamp accepted_at = 4;
+  // An inbox notice has named the message to the Session.
+  bool covered = 5;
+  // The Session acknowledged its mailbox through the message.
+  bool acknowledged = 6;
 }
