@@ -492,10 +492,9 @@ Pending:
 
 Cleanups and followups:
 
-- The notification service's egress rule to History (`self.history.egress()` in
-  `cluster/cdk8s/agentplane/notifications.py`, with the `history` constructor parameter) is dead: the
-  service stopped calling History when the notice worker went. Remove the rule and parameter, and check
-  the network policy test still holds.
+- History's `reader_service_callers` still admits `NOTIFICATIONS_URI` (`cluster/cdk8s/agentplane/history_service.py`)
+  although the notification service no longer calls History. Drop the grant and the matching History config test
+  entry once confirmed unused.
 - Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
 - Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
   before its rebase; read its log if it fails in CI.

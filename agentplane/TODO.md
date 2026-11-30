@@ -1,9 +1,5 @@
 # Agentplane TODOs
 
-- [ ] Remove the Notification Service's dead egress rule to History: `self.history.egress()` and the
-      `history` parameter in [`notifications.py`](../cluster/cdk8s/agentplane/notifications.py). The
-      service stopped calling History when its notice worker was removed (see the cutover cleanups in
-      [`task_dag.md`](plans/task_dag.md)). Regenerate the manifests and check the network policy.
 - [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
       ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
 - [ ] Consider an auto-approval rule allowing public-coder agents to add `parsimony` to their

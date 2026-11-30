@@ -14,7 +14,7 @@ and message through the Dispatcher's Session mailbox, not through this service.
 `:service_image` contains `notification-service`, which applies
 [Goose migrations](../postgres/migrate/README.md) before opening listeners or starting workers.
 The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_NOTIFICATIONS_DATABASE_URL`.
-Serving needs a PostgreSQL database, Actions, History, Dispatcher and PolicyService endpoints with client TLS
+Serving needs a PostgreSQL database, Actions, Dispatcher and PolicyService endpoints with client TLS
 (live Identities come from PolicyService, not the API server),
 and Kubernetes reads for WorkloadCredentials. Verify an Action subscription through a newly opened harness
 after rollout.
