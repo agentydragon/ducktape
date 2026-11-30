@@ -77,6 +77,7 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | .decl .const _ value@(.arr _) | .decl .const _ value@(.regexp _) => value.allocOnly
   | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isNone
   | .opaque _ [(_, .const)] [] _ .world => true
+  | .opaque _ decls@(_ :: _) [] _ .world => decls.all (·.2 == .var)
   | stmt => primitiveConst stmt
 
 private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
@@ -85,7 +86,7 @@ private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
 def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) (stmt : CoreJS.Stmt) :
     Except String EsmSplit.Stmt := do
   let retained := match stmt with
-    | .opaque _ [] [] _ .world => true
+    | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
     | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isSome
     | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
   unless movableDeclaration stmt || retained || Lower.isDefaultExpression node do

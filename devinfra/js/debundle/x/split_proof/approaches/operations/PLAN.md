@@ -45,9 +45,6 @@ Handling ideas below are untested sketches, not decisions.
       leaf; expect many in app code (async, generator, destructuring
       parameters). Sketch: reuse the retained-function capture check, as moved
       arrows already do.
-- [ ] **Retained top-level `for (var …)` statements.** 6 in the leaf. A
-      module-scoped `var` inside a retained statement is outside the
-      construction.
 - [ ] **Isolated UTF-16 surrogates in string literals.** 2 in the leaf (regex
       source like `"[\uD800-\uDBFF]"`), refusing the whole module. Needs
       UTF-16 code-unit strings or an escape-preserving opaque literal.

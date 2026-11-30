@@ -334,7 +334,8 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         if let .ok stmt := FromESTree.linkedUnit imports ast profile then
           return (stmt, [], [])
       return retained
-    if (!exported && ["IfStatement", "BlockStatement", "TryStatement"].contains (Lower.typ j)) ||
+    if (!exported && ["IfStatement", "BlockStatement", "TryStatement", "ForStatement", "ForInStatement",
+          "ForOfStatement", "WhileStatement", "DoWhileStatement"].contains (Lower.typ j)) ||
         opaqueConstInitializer j then
       return ← retain none
     if let some kind := checkedDeclarationSyntax j then
