@@ -192,6 +192,7 @@ py_library(
     name = "mcp",
     srcs = ["mcp.py"],
     deps = [
+        "//agentplane:crd_group",
         "//agentplane:policy_sets",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",

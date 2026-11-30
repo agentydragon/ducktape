@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "rpc",
     srcs = [
+        "binding_sweeper.go",
         "identities.go",
         "identity_uids.go",
         "informers.go",
@@ -49,6 +50,7 @@ go_library(
 go_test(
     name = "rpc_test",
     srcs = [
+        "binding_ownership_test.go",
         "claim_methods_test.go",
         "service_test.go",
         "watches_test.go",

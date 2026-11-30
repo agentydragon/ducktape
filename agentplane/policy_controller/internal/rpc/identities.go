@@ -69,7 +69,7 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	var referencing []string
 	for _, binding := range bindings.Items {
 		bound := binding.Spec.Subject.Identity
-		if bound == nil || bound.Name != identity.Name || ownedBy(binding.OwnerReferences, identity.UID) {
+		if bound == nil || bound.Name != identity.Name || binding.OwnedByIdentity(identity.UID) {
 			continue
 		}
 		referencing = append(referencing, binding.Name)
@@ -129,6 +129,11 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 		}
 		slog.ErrorContext(ctx, "PolicyService Identity deletion failed", "error", err)
 		return nil, status.Error(codes.Unavailable, "Identity could not be deleted")
+	}
+	// The Identity is gone for good; a failure here leaves bindings that no live Identity owns, which are inert
+	// and which the sweeper removes.
+	if err := s.deleteIdentityBindings(ctx, identity.UID); err != nil {
+		slog.ErrorContext(ctx, "PolicyService could not delete the PolicyBindings of a deleted Identity; the sweeper retries", "error", err)
 	}
 	return &policypb.DeleteIdentityResponse{}, nil
 }
@@ -228,18 +233,13 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	controller, blockOwnerDeletion := false, false
 	binding := &policyapi.PolicyBinding{
 		TypeMeta: metav1.TypeMeta{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "PolicyBinding"},
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: s.namespace, GenerateName: identity.Name + "-", Annotations: record,
-			// Owned by the Identity incarnation: deleting it deletes this grant (DeleteIdentity does
-			// not count owned bindings), and a same-named successor inherits nothing.
-			OwnerReferences: []metav1.OwnerReference{{
-				APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity",
-				Name: identity.Name, UID: identity.UID,
-				Controller: &controller, BlockOwnerDeletion: &blockOwnerDeletion,
-			}},
+			// Owned by the Identity incarnation: DeleteIdentity does not count owned bindings and deletes them
+			// itself, and the sweeper removes any it missed; a same-named successor inherits nothing.
+			Labels: map[string]string{policyapi.IdentityUIDLabel: string(identity.UID)},
 		},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}},
@@ -289,7 +289,7 @@ func (s *Service) retriedIdentityBinding(ctx context.Context, name string, owner
 		slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
 		return nil, status.Error(codes.Unavailable, "PolicyBinding is unavailable")
 	}
-	if !ownedBy(binding.OwnerReferences, owner) || !recorded(binding.Annotations, record) {
+	if !binding.OwnedByIdentity(owner) || !recorded(binding.Annotations, record) {
 		return nil, status.Error(codes.AlreadyExists, "this idempotency_key granted the Identity another request")
 	}
 	if !binding.DeletionTimestamp.IsZero() {
@@ -330,8 +330,4 @@ func idempotencyRecord(key string, unkeyed proto.Message) (map[string]string, er
 func recorded(annotations, record map[string]string) bool {
 	return annotations[idempotencyKeyAnnotation] == record[idempotencyKeyAnnotation] &&
 		annotations[requestDigestAnnotation] == record[requestDigestAnnotation]
-}
-
-func ownedBy(owners []metav1.OwnerReference, uid types.UID) bool {
-	return slices.ContainsFunc(owners, func(owner metav1.OwnerReference) bool { return owner.UID == uid })
 }

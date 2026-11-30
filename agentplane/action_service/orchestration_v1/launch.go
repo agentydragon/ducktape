@@ -243,8 +243,8 @@ func launchError(err error) error {
 }
 
 // grant writes the launcher grants on sandbox for caller, when there are any: a PolicySet of their rules and a
-// PolicyBinding of it to caller. The Sandbox owns both; an Identity caller also owns its binding,
-// which pins that incarnation while either owner remains.
+// PolicyBinding of it to caller. The Sandbox owns both; an Identity caller also owns its binding by
+// label, which pins that incarnation and has PolicyService delete the binding with the Identity.
 func (e *Executor) grant(ctx context.Context, caller store.Caller, sandbox *sandboxapi.Sandbox, grants []string) error {
 	if len(grants) == 0 {
 		return nil
@@ -269,9 +269,7 @@ func (e *Executor) grant(ctx context.Context, caller store.Caller, sandbox *sand
 		subject = policyapi.Subject{Namespace: caller.Account.Namespace, Name: caller.Account.Name}
 	case store.IdentityCaller:
 		subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Identity.Name}}
-		bindingMeta.OwnerReferences = append(bindingMeta.OwnerReferences, metav1.OwnerReference{
-			APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity", Name: caller.Identity.Name, UID: types.UID(caller.Identity.UID),
-		})
+		bindingMeta.Labels = map[string]string{policyapi.IdentityUIDLabel: caller.Identity.UID}
 	default:
 		return refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_ENVIRONMENT_REFUSED, "launch caller is unknown")
 	}

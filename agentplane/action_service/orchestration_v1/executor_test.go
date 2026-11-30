@@ -89,8 +89,8 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	grant := f.identityGrant(t, &identity)
 	if grant.Spec.Subject.Identity == nil || grant.Spec.Subject.Identity.Name != "test-worker" ||
 		!slices.Equal(grant.Spec.PolicySets, []string{testExtraPolicy}) ||
-		len(grant.OwnerReferences) != 1 || grant.OwnerReferences[0].UID != identity.UID {
-		t.Errorf("the Identity grant is %+v owned by %v", grant.Spec, grant.OwnerReferences)
+		len(grant.OwnerReferences) != 0 || grant.Labels[policyapi.IdentityUIDLabel] != string(identity.UID) {
+		t.Errorf("the Identity grant is %+v owned by %v, labels %v", grant.Spec, grant.OwnerReferences, grant.Labels)
 	}
 
 	var binding policyapi.PolicyBinding
@@ -177,9 +177,9 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != launcher.Name || binding.Spec.Subject.Namespace != "" || binding.Spec.Subject.Name != "" {
 		t.Fatalf("launcher grant subject = %+v", binding.Spec.Subject)
 	}
-	if len(binding.OwnerReferences) != 2 || binding.OwnerReferences[0].Kind != sandboxapi.SandboxKind || binding.OwnerReferences[0].UID != first.Sandbox.UID ||
-		binding.OwnerReferences[1].Kind != "Identity" || binding.OwnerReferences[1].Name != launcher.Name || binding.OwnerReferences[1].UID != launcher.UID {
-		t.Fatalf("launcher grant owners = %+v", binding.OwnerReferences)
+	if len(binding.OwnerReferences) != 1 || binding.OwnerReferences[0].Kind != sandboxapi.SandboxKind || binding.OwnerReferences[0].UID != first.Sandbox.UID ||
+		binding.Labels[policyapi.IdentityUIDLabel] != string(launcher.UID) {
+		t.Fatalf("launcher grant owners = %+v, labels %v", binding.OwnerReferences, binding.Labels)
 	}
 	var sandbox sandboxapi.Sandbox
 	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "test-worker"}, &sandbox); err != nil {
@@ -219,13 +219,13 @@ func TestIdentityLauncherRetriesAndGrantsRemainBoundToItsIncarnation(t *testing.
 	if kind := launch(successor).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_SANDBOX_EXISTS {
 		t.Fatalf("replacement Identity adopted old launch: %v", kind)
 	}
-	// No garbage collector runs in this fixture: the old grant must retain its original UID pin.
+	// The sweeper does not run in this fixture: the old grant must retain its original UID pin.
 	var retained policyapi.PolicyBinding
 	if err := kube.Get(t.Context(), client.ObjectKeyFromObject(&binding), &retained); err != nil {
 		t.Fatal(err)
 	}
-	if retained.OwnerReferences[1].UID != launcher.UID {
-		t.Fatalf("replacement caller changed old grant: %+v", retained.OwnerReferences)
+	if retained.Labels[policyapi.IdentityUIDLabel] != string(launcher.UID) {
+		t.Fatalf("replacement caller changed old grant: %+v", retained.Labels)
 	}
 }
 
@@ -265,8 +265,8 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	if err := kube.Get(t.Context(), key, &identity); err != nil || identity.UID != uid {
 		t.Fatalf("refused changed launch removed or replaced the adopted Identity: %v", err)
 	}
-	if binding := f.identityGrant(t, &identity); len(binding.OwnerReferences) != 1 || binding.OwnerReferences[0].UID != uid {
-		t.Fatalf("Identity binding owners = %v, want the original Identity", binding.OwnerReferences)
+	if binding := f.identityGrant(t, &identity); binding.Labels[policyapi.IdentityUIDLabel] != string(uid) {
+		t.Fatalf("Identity binding labels = %v, want the original Identity", binding.Labels)
 	}
 	var sandbox sandboxapi.Sandbox
 	if err := kube.Get(t.Context(), key, &sandbox); err != nil || sandbox.UID != first.Sandbox.UID || sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != identity.Name {

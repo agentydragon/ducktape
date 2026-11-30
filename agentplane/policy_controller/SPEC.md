@@ -81,11 +81,15 @@ creates the environment naming it, as three operations (operator, 2026-11-11).
 
 `PolicyService.GrantIdentityPolicyBinding`, behind the same allowlist, binds known PolicySets to one
 exact Identity incarnation (name and UID, `NOT_FOUND` for another or a deleting one). The binding's
-subject is the Identity and it carries a non-controller owner reference to the Identity's UID, so
-`DeleteIdentity` does not count it and garbage collection removes it with the Identity; a later
-Identity of the same name inherits none of its grants. The shared policy reader checks the
-Identity owner UID as well as the caller UID, so this remains true before garbage collection
-and when another owner retains the binding. A declarative binding without an Identity owner
+subject is the Identity and it carries the label `agentplane.allegedly.works/identity-uid: <Identity UID>`
+(no ownerReference), so `DeleteIdentity` does not count it and deletes it after removing the Identity;
+a later Identity of the same name inherits none of its grants. A sweeper on the elected leader deletes
+labeled bindings whose UID names no live Identity, which repairs a crash between the delete and the
+cascade and a grant that raced the delete. `PolicyBinding.owner_references` on the wire still carries an
+Identity reference, synthesized from the label. The shared policy reader checks the Identity owner UID
+as well as the caller UID, so this remains true until the sweeper runs and when another owner retains
+the binding. Bindings created before the label carry an Identity ownerReference instead and are treated
+alike; Kubernetes garbage collection removes them. A declarative binding without an Identity owner
 continues to follow its subject name.
 
 Both creates take an optional `idempotency_key` of 1 to 200 characters of UTF-8 (AIP-155). Without
@@ -115,10 +119,8 @@ methods. The proto comments define the claim contract: fenced by Identity UID, i
 and `WatchIdentitiesResponse.revision` are optional and unset while Kubernetes holds the record.
 
 `PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
-observed UID with UID and resourceVersion preconditions; garbage collection then removes what the
-Identity owns. It refuses an Identity carrying Flux's `kustomize.toolkit.fluxcd.io/name` label,
-which Flux would recreate, and an Identity named by a PolicyBinding with no owner reference to that
-Identity's UID: such a binding names a subject by name only, so it would grant a later Identity of
+observed UID with UID and resourceVersion preconditions, then deletes the PolicyBindings it owns. It refuses an Identity carrying Flux's `kustomize.toolkit.fluxcd.io/name` label,
+which Flux would recreate, and an Identity named by a PolicyBinding that the Identity's UID does not own (label or owner reference): such a binding names a subject by name only, so it would grant a later Identity of
 the same name. It also refuses while a `WorkloadCredential` in a namespace the workload-identity
 issuer serves has an Identity subject with the same name and either no UID or the current UID,
 since that workload acts as it. A credential pinned to a different UID does not block deletion.

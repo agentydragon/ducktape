@@ -133,6 +133,10 @@ func run(c config) error {
 	if err := mgr.Add(api); err != nil {
 		return err
 	}
+	// Repairs what DeleteIdentity's cascade missed; one replica at a time.
+	if err := mgr.Add(policyrpc.BindingSweeper{Service: api}); err != nil {
+		return err
+	}
 	methods, err := api.Methods()
 	if err != nil {
 		return err

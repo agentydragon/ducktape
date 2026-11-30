@@ -73,6 +73,7 @@ SANDBOX_GROUP = "sandbox"
 _LAUNCHER_SUFFIX = ".launcher"
 # Must equal the suffix orchestration_v1 launchIdentity names its Identity grant with.
 _IDENTITY_GRANT_SUFFIX = ".identity"
+_IDENTITY_UID_LABEL = f"{GROUP}/identity-uid"
 _LAUNCHER_ACTIONS = (
     "create_session",
     "submit_input",
@@ -192,7 +193,15 @@ def add_launcher_admission(scope: Construct, namespace: str) -> None:
                     expression=f"request.userInfo.username == 'system:serviceaccount:{namespace}:{NAME}'",
                 )
             ],
-            variables=[k8s.Variable(name="owners", expression="object.metadata.?ownerReferences.orValue([])")],
+            variables=[
+                k8s.Variable(name="owners", expression="object.metadata.?ownerReferences.orValue([])"),
+                k8s.Variable(name="labels", expression="object.metadata.?labels.orValue({})"),
+                # The label that names the Identity incarnation owning a binding (PolicyService's identity-uid).
+                k8s.Variable(
+                    name="identityOwned",
+                    expression=f"'{_IDENTITY_UID_LABEL}' in variables.labels && variables.labels['{_IDENTITY_UID_LABEL}'] != ''",
+                ),
+            ],
             validations=[
                 k8s.Validation(
                     expression=(
@@ -200,7 +209,10 @@ def add_launcher_admission(scope: Construct, namespace: str) -> None:
                         f" && {owner}.apiVersion.startsWith('{GROUP}/') && {owner}.kind == 'Sandbox'"
                         f" && object.metadata.name == {owner}.name + '{_LAUNCHER_SUFFIX}'"
                         " && (request.resource.resource != 'policybindings' || !has(object.spec.subject.identity)))"
-                        # An Identity caller's launcher binding pins that caller as a second owner.
+                        # An Identity caller's launcher binding pins that caller: as a second owner (bindings
+                        # written before the identity-uid label) or by that label.
+                        # CLEANUP(added 2026-11-30): Drop the ownerReference forms with slice 4.10 of
+                        # agentplane/plans/identity_ownership.md, once no such binding remains.
                         " || (request.resource.resource == 'policybindings' && size(variables.owners) == 2"
                         f" && {owner}.apiVersion.startsWith('{GROUP}/') && {owner}.kind == 'Sandbox'"
                         f" && object.metadata.name == {owner}.name + '{_LAUNCHER_SUFFIX}'"
@@ -208,23 +220,32 @@ def add_launcher_admission(scope: Construct, namespace: str) -> None:
                         " && variables.owners[1].kind == 'Identity' && variables.owners[1].uid != ''"
                         " && has(object.spec.subject.identity)"
                         " && object.spec.subject.identity.name == variables.owners[1].name)"
-                        # A launch's grant to the Identity it created: owned by that Identity, named
-                        # for it, and binding only it (orchestration_v1 launchIdentity).
+                        " || (request.resource.resource == 'policybindings' && size(variables.owners) == 1"
+                        f" && {owner}.apiVersion.startsWith('{GROUP}/') && {owner}.kind == 'Sandbox'"
+                        f" && object.metadata.name == {owner}.name + '{_LAUNCHER_SUFFIX}'"
+                        " && variables.identityOwned && has(object.spec.subject.identity))"
+                        # A launch's grant to the Identity it created: owned by that Identity (by owner
+                        # reference or by label), named for it and binding only it (orchestration_v1
+                        # launchIdentity).
                         " || (request.resource.resource == 'policybindings' && size(variables.owners) == 1"
                         f" && {owner}.apiVersion.startsWith('{GROUP}/') && {owner}.kind == 'Identity'"
                         f" && object.metadata.name == {owner}.name + '{_IDENTITY_GRANT_SUFFIX}'"
                         " && has(object.spec.subject.identity)"
                         f" && object.spec.subject.identity.name == {owner}.name)"
+                        " || (request.resource.resource == 'policybindings' && size(variables.owners) == 0"
+                        " && variables.identityOwned && has(object.spec.subject.identity)"
+                        f" && object.metadata.name == object.spec.subject.identity.name + '{_IDENTITY_GRANT_SUFFIX}')"
                     ),
                     message=(
                         "A launcher grant is owned by its Sandbox, with an Identity caller pinned as a second "
-                        "owner for an Identity subject; a launch's Identity "
+                        "owner or by the identity-uid label for an Identity subject; a launch's Identity "
                         "grant is owned by that Identity, named for it and binds only it."
                     ),
                 ),
                 k8s.Validation(
                     expression=(
                         "request.resource.resource != 'policybindings'"
+                        " || size(variables.owners) == 0"
                         f" || {owner}.kind == 'Identity'"
                         " || object.spec.policySets == [object.metadata.name]"
                     ),

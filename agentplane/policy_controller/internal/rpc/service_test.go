@@ -124,6 +124,13 @@ func newTestServiceWithRoles(t *testing.T, readers, writers, declarers []string,
 
 func fixtureWithWriters(t *testing.T, writers []string, objects ...client.Object) (policyClients, *serviceTestClient) {
 	t.Helper()
+	clients, _, kube := serveFixture(t, writers, objects...)
+	return clients, kube
+}
+
+// serveFixture is fixtureWithWriters that also returns the Service, for what no RPC reaches (the sweeper).
+func serveFixture(t *testing.T, writers []string, objects ...client.Object) (policyClients, *Service, *serviceTestClient) {
+	t.Helper()
 	service, methods, kube := newTestService(t, []string{peertls.AppURI}, writers, objects...)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
@@ -132,7 +139,7 @@ func fixtureWithWriters(t *testing.T, writers []string, objects ...client.Object
 	for name, uri := range map[string]string{"app": peertls.AppURI, "unlisted": peertls.NotificationsURI} {
 		clients[name] = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, uri))
 	}
-	return clients, kube
+	return clients, service, kube
 }
 
 func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
@@ -1003,8 +1010,8 @@ func TestGrantIdentityPolicyBindingIsOwnedByTheExactIdentity(t *testing.T) {
 	if stored.Spec.Subject.Identity == nil || stored.Spec.Subject.Identity.Name != "launch-a" || stored.Spec.Subject.Namespace != "" {
 		t.Fatalf("subject = %+v", stored.Spec.Subject)
 	}
-	if !ownedBy(stored.OwnerReferences, identity.UID) {
-		t.Fatalf("owners = %+v, want the Identity", stored.OwnerReferences)
+	if stored.Labels[policyapi.IdentityUIDLabel] != string(identity.UID) || len(stored.OwnerReferences) != 0 {
+		t.Fatalf("labels = %v, owners = %+v, want the Identity's UID label and no ownerReference", stored.Labels, stored.OwnerReferences)
 	}
 	// Owned, so it does not hold the Identity against deletion.
 	if _, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{Namespace: "policies", Name: "launch-a", Uid: "uid-launch-a"}); err != nil {
@@ -1140,7 +1147,7 @@ func identityGrants(t *testing.T, kube client.Client, identity *policyapi.Identi
 	}
 	var names []string
 	for _, binding := range bindings.Items {
-		if ownedBy(binding.OwnerReferences, identity.UID) {
+		if binding.OwnedByIdentity(identity.UID) {
 			names = append(names, binding.Name)
 		}
 	}

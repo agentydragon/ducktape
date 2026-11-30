@@ -134,6 +134,16 @@ async def test_the_action_service_writes_only_launcher_shaped_grants(scratch_cha
                 [caller_owner],
             )
             assert await admitted(action_service, identity_grant)
+            label = f"{GROUP}/identity-uid"
+            labeled = _with(policy_binding, ("spec", "subject"), {"identity": {"name": "test-caller"}})
+            labeled = _with(labeled, ("metadata", "labels"), {label: caller_owner["uid"]})
+            assert await admitted(action_service, labeled)
+            labeled_grant = _with(
+                _without(identity_grant, ("metadata", "ownerReferences")),
+                ("metadata", "labels"),
+                {label: caller_owner["uid"]},
+            )
+            assert await admitted(action_service, labeled_grant)
 
             other = {"name": "test-other", "uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}
             owners = ("metadata", "ownerReferences")
@@ -151,6 +161,14 @@ async def test_the_action_service_writes_only_launcher_shaped_grants(scratch_cha
                 "an Identity launcher grant with an extra owner": _with(
                     identity_binding, owners, [_owner(launched), caller_owner, {**_owner(launched), **other}]
                 ),
+                "a labeled Identity launcher grant with an empty label": _with(
+                    labeled, ("metadata", "labels", label), ""
+                ),
+                "an Identity launcher grant without its Identity label": _without(labeled, ("metadata", "labels")),
+                "a labeled Identity grant named for another Identity": _with(
+                    labeled_grant, ("metadata", "name"), "test-another-caller.identity"
+                ),
+                "a labeled Identity grant without a label": _without(labeled_grant, ("metadata", "labels")),
                 "a grant owned by two Sandboxes": _with(
                     policy_set, owners, [_owner(launched), {**_owner(launched), **other}]
                 ),

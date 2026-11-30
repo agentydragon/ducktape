@@ -264,3 +264,24 @@ func TestIdentityOwnedBindingDoesNotGrantToASameNamedSuccessorBeforeGC(t *testin
 		t.Fatal("an explicit grant to the replacement was not applied")
 	}
 }
+
+func TestLabelOwnedBindingDoesNotGrantToASameNamedSuccessor(t *testing.T) {
+	index := NewIndex(testRuleType, parseHosts)
+	index.PutPolicySet(testSet("test-own", 1))
+	original := Identity{Name: "test-agent", UID: "first-identity"}
+	index.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: original.Name, UID: original.UID}})
+	index.PutBinding(&policyapi.PolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-grant", Labels: map[string]string{policyapi.IdentityUIDLabel: string(original.UID)}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: original.Name}}, PolicySets: []string{"test-own"},
+		},
+	})
+	if len(index.Grants(original)) != 1 {
+		t.Fatal("original Identity did not receive its grant")
+	}
+	replacement := Identity{Name: original.Name, UID: "replacement-identity"}
+	index.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: replacement.Name, UID: replacement.UID}})
+	if len(index.Grants(replacement)) != 0 || len(index.Bindings(replacement)) != 0 {
+		t.Fatal("a retained binding granted after its owning Identity was replaced")
+	}
+}

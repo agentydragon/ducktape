@@ -20,6 +20,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.action_service.policies.resources import ACTION_RULE_TYPE
 from agentplane.app.testing.client import Client
+from agentplane.crd_group import GROUP
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.net.peertls.config import MCP_EDGE_URI
 from agentplane.policy_sets import POLICY_BINDINGS_PLURAL, POLICY_SETS_PLURAL
@@ -491,15 +492,13 @@ async def launcher_drives_only_the_sandbox_it_launched(
             }
         ]
 
-        # PolicyService names the launch's grant after its idempotency key; find it by its owner.
+        # PolicyService names the launch's grant after its idempotency key; find it by its owner label.
         launched_identity = json.loads(await cluster.kubectl("get", "identity", name, "-o", "json"))
         identity_binding = one(
             binding
             for binding in json.loads(await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, "-o", "json"))["items"]
-            if any(
-                owner["kind"] == "Identity" and owner["uid"] == launched_identity["metadata"]["uid"]
-                for owner in binding["metadata"].get("ownerReferences", [])
-            )
+            if binding["metadata"].get("labels", {}).get(f"{GROUP}/identity-uid")
+            == launched_identity["metadata"]["uid"]
         )
         assert identity_binding["spec"]["subject"] == {"identity": {"name": name}}
         assert identity_binding["spec"]["policySets"] == sorted(LAUNCH_DEFAULT_POLICY_SETS)
