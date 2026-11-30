@@ -16,6 +16,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/google/uuid"
@@ -212,16 +214,17 @@ const testPolicyNamespace = "test-policies"
 // It is current from the start.
 func testIdentities(t *testing.T) identityView {
 	t.Helper()
-	identities, err := auth.NewKubernetesIdentityUIDs(kube.Config, testPolicyNamespace)
+	peer := policyservicetesting.Serve(t, kube.Config, testPolicyNamespace, peertls.HistoryIngressURI)
+	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return currentIdentities{identities}
+	t.Cleanup(stop)
+	if err := identities.WaitCurrent(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return identities
 }
-
-type currentIdentities struct{ auth.IdentityUIDReader }
-
-func (currentIdentities) WaitCurrent(context.Context) error { return nil }
 
 // gatedIdentities becomes current when current closes.
 type gatedIdentities struct {

@@ -111,9 +111,18 @@ func run(c config) error {
 	if err := mgr.Add(states); err != nil {
 		return err
 	}
+	var identities *identitycache.Cache
+	var stopIdentities func()
+	if c.PolicyService != nil {
+		identities, stopIdentities, err = identitycache.Start(ctx, *c.PolicyService, identitycache.StandardGrace)
+		if err != nil {
+			return fmt.Errorf("PolicyService Identity view: %w", err)
+		}
+		defer stopIdentities()
+	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: kubeVirt,
-		Quiescer: quiescer, States: states, Credentials: credentials, Now: time.Now,
+		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
 	}
@@ -125,11 +134,6 @@ func run(c config) error {
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		identities, stop, err := identitycache.Start(ctx, *c.PolicyService, identitycache.StandardGrace)
-		if err != nil {
-			return fmt.Errorf("PolicyService Identity view: %w", err)
-		}
-		defer stop()
 		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, identities)
 		if err != nil {
 			return err

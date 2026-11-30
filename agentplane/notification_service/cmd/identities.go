@@ -22,5 +22,9 @@ func startIdentities(ctx context.Context, c config) (identitySources, func(), er
 	if err != nil {
 		return identitySources{}, nil, err
 	}
+	if err := cache.WaitCurrent(ctx); err != nil {
+		stop()
+		return identitySources{}, nil, err
+	}
 	return identitySources{uids: cache, rules: reader.CachedIdentities{View: cache}}, stop, nil
 }
