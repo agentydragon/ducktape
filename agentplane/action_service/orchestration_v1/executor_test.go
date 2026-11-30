@@ -393,7 +393,7 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 	}
 	want := []proto.Message{
 		&dispatcherpb.CreateSessionRequest{
-			SessionId: session, SetupScript: new("true"),
+			SessionId: session, SetupScript: new("true"), Identity: f.sandboxIdentity(t, launched),
 			Spec: &sessionpb.SessionSpec{
 				Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}, Harness: sessionpb.Harness_HARNESS_CODEX}}}, Model: "test-model", Cwd: "/test/" + session, Instructions: "test",
 			},
@@ -428,7 +428,7 @@ func TestCentralSamplerHarnessReachesDispatcher(t *testing.T) {
 		"spec": {"harness": "HARNESS_CENTRAL_SAMPLER", "model": "test-model", "cwd": "/test/{session_id}"}
 	}`, launched.Name, launched.UID, session)))
 	want := &dispatcherpb.CreateSessionRequest{
-		SessionId: session,
+		SessionId: session, Identity: f.sandboxIdentity(t, launched),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}}}}, Model: "test-model", Cwd: "/test/" + session,
 		},
