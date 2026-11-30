@@ -22,6 +22,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
@@ -407,9 +408,11 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 			if err := objects.Delete(t.Context(), identity); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := rpc.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) != codes.Unauthenticated {
-				t.Fatalf("deleted Identity admission = %v", err)
-			}
+			var admission error
+			eventually.Eventually(t, "deleted Identity to be refused", func() bool {
+				_, admission = rpc.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
+				return status.Code(admission) == codes.Unauthenticated
+			}, func() string { return fmt.Sprintf("deleted Identity admission = %v", admission) })
 		})
 	}
 }
