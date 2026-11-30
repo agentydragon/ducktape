@@ -225,6 +225,19 @@ js_test(
 )
 
 js_test(
+    name = "opaque_function_test",
+    data = [
+        "fixtures/opaque_function/consumer.mjs",
+        "fixtures/opaque_function/entry.mjs",
+        "fixtures/opaque_function/operations.json",
+        "//devinfra/js/debundle/x/split_proof:observe_module",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "opaque_function_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "var_binding_test",
     data = [
         "fixtures/var_binding/consumer.mjs",

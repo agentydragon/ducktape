@@ -36,12 +36,6 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
-- [ ] **Movable functions with opaque bodies.** A function declaration whose
-      body does not lower to concrete CoreJS stays put (`closure_test`:
-      "continue to refuse moving a function with a deferred body"). 1 in the
-      leaf; expect many in app code (async, generator, destructuring
-      parameters). Sketch: reuse the retained-function capture check, as moved
-      arrows already do.
 - [ ] **Isolated UTF-16 surrogates in string literals.** 2 in the leaf (regex
       source like `"[\uD800-\uDBFF]"`), refusing the whole module. Needs
       UTF-16 code-unit strings or an escape-preserving opaque literal.

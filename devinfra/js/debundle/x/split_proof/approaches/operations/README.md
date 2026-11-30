@@ -63,8 +63,8 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
-A move extracts single-name `const` declarations, synchronous function
-declarations, class declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
+A move extracts single-name `const` declarations, function declarations
+(including async and generator functions), class declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
 a primitive initializer and its writers.
 
 Top-level `var` declarations use the module's mutable binding, initialized to
@@ -135,12 +135,28 @@ and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
 function after initialization. The hoisted fixture also calls the function
 before its declaration in the original source.
 
-An ordinary function declaration with a deferred body can remain in its
-original module while other units move. Lean checks the hoisted function and
-its captured cells, and the output verifier checks its full reparsed syntax.
-A binding written by the function must stay with it. In the
+A function declaration whose body Lean keeps opaque (async, generator,
+destructuring parameters, or syntax outside concrete lowering) uses the same
+check, whether it moves or stays. Linking installs it without running the
+body, so a move never reorders effects. Lean compares the linked closure: the
+body's code identity (original unit and callable site) and the cells it
+captures. The output verifier compares the reparsed function syntax with the
+original. A binding written by the function must stay with it, and a capture
+must reach the same cell through an import; a move that would make the entry
+export a binding for the worker is refused. In the
 [retained function fixture](fixtures/retained_function/), a retained
-`for…in` body reads a moved constant and updates an entry-local counter.
+`for…in` body reads a moved constant and updates an entry-local counter. The
+[opaque function fixture](fixtures/opaque_function/) calls a `for…in`
+function before its declaration, then moves it with an async function and a
+generator. They read a constant moved with them and one from another worker.
+A function with a destructuring parameter stays with the counter it writes.
+The consumer checks results, `AsyncFunction`/`GeneratorFunction` prototypes,
+`name` and `length`.
+
+Lean does not interpret an opaque body. If module evaluation calls a
+deferred body, both modeled runs stop with the same unknown result, which
+the normal-completion guarantee does not cover; the Node tests check that
+call.
 
 A `const` object literal whose properties are synchronous methods with literal
 string keys can move as one unit. Each method must lower to a concrete CoreJS
