@@ -272,7 +272,7 @@ class RetainedThreads {
 }
 
 /** A thread sync with a cache of left threads' windows of its own, so instances (a test's, say) share none. */
-export function createElectricThreadSync(): ThreadSync {
+export function createThreadSync(): ThreadSync {
   const retained = new RetainedThreads();
 
   function Thread({ threadId, children }: { threadId: string; children: ReactNode }): JSX.Element {
@@ -330,4 +330,4 @@ function usePayload(reference: ThreadPayloadReference): Payload {
   return { body: shape.body(reference), error: shape.failure(reference), retry: shape.retry };
 }
 
-export const electricThreadSync: ThreadSync = createElectricThreadSync();
+export const threadSync: ThreadSync = createThreadSync();

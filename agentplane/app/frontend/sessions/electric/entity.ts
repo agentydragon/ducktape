@@ -72,7 +72,7 @@ export class InvalidThreadEntityError extends Error {
 }
 
 /** Converts Electric's flattened storage row into History's generated canonical entity oneof. */
-function decodeElectricThreadEntity(value: unknown): ThreadEntity {
+function decodeThreadEntity(value: unknown): ThreadEntity {
   const row = entityRowSchema.parse(value);
   const base = {
     sessionId: row.threadId,
@@ -210,9 +210,9 @@ function decodeElectricThreadEntity(value: unknown): ThreadEntity {
   }
 }
 
-export function electricThreadEntity(value: unknown): ThreadEntity {
+export function parseThreadEntity(value: unknown): ThreadEntity {
   try {
-    return decodeElectricThreadEntity(value);
+    return decodeThreadEntity(value);
   } catch (error) {
     if (error instanceof InvalidThreadEntityError) throw error;
     throw new InvalidThreadEntityError(error);

@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
-import { createElectricThreadSync, electricThreadSync } from "./sync";
+import { createThreadSync, threadSync } from "./sync";
 import { ELECTRIC_SCHEMAS, electricEntityVariant } from "../testing/electric_entity";
 import { Operation } from "../../../../proto/command_pb";
 import { ItemKind } from "../../../../proto/event_pb";
@@ -451,7 +451,7 @@ afterEach(async () => {
 
 function renderThread(
   children: ReactNode,
-  threads: ThreadSync = createElectricThreadSync(),
+  threads: ThreadSync = createThreadSync(),
   threadId = "thread"
 ): Promise<HTMLDivElement> {
   return render(
@@ -474,7 +474,7 @@ async function switchThread(threads: ThreadSync, threadId: string, children: Rea
 
 /** What a view shows of the thread: nothing until its window opens, and no rows until that has caught up. */
 function Shown({ children }: { children: (rows: ThreadEntity[], history: ThreadWindow) => JSX.Element }): JSX.Element {
-  const { window: shown } = electricThreadSync.useThread();
+  const { window: shown } = threadSync.useThread();
   return shown === null ? <></> : children(shown.rows, shown);
 }
 
@@ -493,7 +493,7 @@ function Rows({ rows, history }: { rows: ThreadEntity[]; history: ThreadWindow }
 }
 
 function Body({ id, reference }: { id: string; reference: ThreadPayloadReference }): JSX.Element {
-  const { body, error, retry } = electricThreadSync.usePayload(reference);
+  const { body, error, retry } = threadSync.usePayload(reference);
   return (
     <>
       <p data-body={id} data-stopped={error ?? undefined}>
@@ -509,7 +509,7 @@ function textReference(entity: ThreadEntity): ThreadPayloadReference | undefined
 }
 
 function Commands({ ids }: { ids: readonly string[] }): JSX.Element {
-  const rows = electricThreadSync.useCommandRows(ids);
+  const rows = threadSync.useCommandRows(ids);
   return <p data-testid="commands">{rows.map((row) => row.entityId).join(",")}</p>;
 }
 
@@ -1078,7 +1078,7 @@ async function pagedThread(
 
 it("reads only what changed when the reader comes back to a thread, keeping the pages it had loaded", async () => {
   const sync = stubSync();
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   const { container, reading } = await pagedThread(sync, threads);
   const retainedItems = itemsShown(container);
   await switchThread(threads, "other", itemsView);
@@ -1108,7 +1108,7 @@ it("reads only what changed when the reader comes back to a thread, keeping the 
 
 it("shows the rows it held at once on coming back to a thread that has not moved", async () => {
   const sync = stubSync();
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   const { container } = await pagedThread(sync, threads);
   await switchThread(threads, "other", itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
@@ -1124,7 +1124,7 @@ it("shows the rows it held at once on coming back to a thread that has not moved
 
 it("opens a new window on coming back to a thread whose epoch changed while the reader was away", async () => {
   const sync = stubSync();
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   const { container } = await pagedThread(sync, threads);
   await switchThread(threads, "other", itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
@@ -1142,7 +1142,7 @@ it("opens a new window on coming back to a thread whose epoch changed while the 
 
 it("reads as many rows as it held when the log it was to follow on from has been retired meanwhile", async () => {
   const sync = stubSync();
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   const { container } = await pagedThread(sync, threads);
   await switchThread(threads, "other", itemsView);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(90));
@@ -1174,7 +1174,7 @@ function threadWithBody(sync: FakeSync): void {
 it("keeps the bodies it held when the reader leaves a thread, and follows their appends on coming back", async () => {
   const sync = stubSync();
   threadWithBody(sync);
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   const container = await renderThread(bodiesView, threads);
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.liveOffset("chunks/text");
@@ -1197,7 +1197,7 @@ it("keeps the bodies it held when the reader leaves a thread, and follows their 
 it("reads the bodies it held again on coming back when their log was retired meanwhile", async () => {
   const sync = stubSync();
   threadWithBody(sync);
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   const container = await renderThread(bodiesView, threads);
   await vi.waitFor(() => expect(bodyText(container)).toBe("Hello"));
   await sync.liveOffset("chunks/text");
@@ -1302,7 +1302,7 @@ it("reads a stopped body again by itself", async () => {
 it("retains the windows of the last few threads the reader left, not every one", async () => {
   const sync = stubSync();
   thread(sync, 3);
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   const container = await renderThread(itemsView, threads);
   await vi.waitFor(() => expect(itemsShown(container)).toHaveLength(3));
   const visit = async (threadId: string) => {
@@ -1348,7 +1348,7 @@ function threadWithBodies(sync: FakeSync, owners: readonly string[]): void {
 it("reads the bodies of every row it holds, not only the ones in view, and has them when a reader shows one", async () => {
   const sync = stubSync();
   threadWithBodies(sync, ["a", "b", "c"]);
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   // Nothing in this view shows a body.
   await renderThread(itemsView, threads);
   await vi.waitFor(() => expect([...ownersRead(sync)].sort()).toEqual(["item-1", "item-2", "item-3"]));
@@ -1383,7 +1383,7 @@ it("reads a body a reader shows ahead of the ones waiting to be read ahead, whic
   sync.beforeBodyRead = async (read) => {
     if (read === 2) await held;
   };
-  const threads = createElectricThreadSync();
+  const threads = createThreadSync();
   await renderThread(itemsView, threads);
   await vi.waitFor(() => expect(sync.posted("chunks/text")).toHaveLength(2));
 
