@@ -486,9 +486,9 @@ Followups:
 - Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
 - Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
   before its rebase; read its log if it fails in CI.
-- Close and reopen (`SESSION_ADMISSION_CLOSE_REOPEN`, #21046 while open) carry their own followups: the
-  queue-bypassing close interrupt, stopping the host on close, and untested Sandbox pause/resume and host
-  restart.
+- Close and reopen landed (#21046); the followups are on `SESSION_ADMISSION_CLOSE_REOPEN`: stopping the host
+  on close and the queue-bypassing close interrupt. Sandbox pause/resume and host restart with a closed
+  Session are untested.
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.
