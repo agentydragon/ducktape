@@ -2,12 +2,13 @@
 
 import asyncio
 import json
+import logging
 import os
 import socket
 import ssl
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -555,6 +556,27 @@ async def _whole_body(response: httpx.Response) -> AsyncIterator[bytes]:
     yield b"".join([chunk async for chunk in response.aiter_raw()])
 
 
+@contextmanager
+def _asyncio_debug_log(loop: asyncio.AbstractEventLoop, output: Path) -> Iterator[None]:
+    """Run the loop in asyncio debug mode and keep its warnings, slow callbacks included, in `output`.
+
+    The mock OIDC provider and browser proxy serve on this loop: a callback holding it for seconds surfaces
+    as an app timeout, and debug mode names that callback and the task's creation site."""
+    previous_debug, previous_slow = loop.get_debug(), loop.slow_callback_duration
+    handler = logging.FileHandler(output, delay=True)
+    handler.setLevel(logging.WARNING)
+    asyncio_logger = logging.getLogger("asyncio")
+    with ExitStack() as restore:
+        loop.set_debug(True)
+        loop.slow_callback_duration = 0.5
+        restore.callback(setattr, loop, "slow_callback_duration", previous_slow)
+        restore.callback(loop.set_debug, previous_debug)
+        asyncio_logger.addHandler(handler)
+        restore.callback(asyncio_logger.removeHandler, handler)
+        restore.callback(handler.close)
+        yield
+
+
 @asynccontextmanager
 async def app_process(
     database_url: str,
@@ -570,7 +592,11 @@ async def app_process(
     oidc_provider_options: OIDCProviderOptions | None = None,
     config_for_oidc_issuer: Callable[[str], dict[str, object]] | None = None,
 ) -> AsyncIterator[AppProcess]:
-    with TemporaryDirectory(prefix="app-oidc-") as directory, listen_tcp() as listener:
+    with (
+        _asyncio_debug_log(asyncio.get_running_loop(), undeclared_outputs_dir() / f"asyncio-debug-{uuid4().hex}.log"),
+        TemporaryDirectory(prefix="app-oidc-") as directory,
+        listen_tcp() as listener,
+    ):
         port = listener.port
         token = Path(directory) / "unused-token"
         token.write_text("test-unused-token")

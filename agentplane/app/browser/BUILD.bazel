@@ -44,6 +44,11 @@ py_test(
     name = "test_thread_browser",
     size = "medium",
     srcs = ["test_thread_browser.py"],
+    # A shard once hung after its cases passed until Bazel's 300 s kill; dump every stack first.
+    args = [
+        "-o",
+        "faulthandler_timeout=200",
+    ],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
     shard_count = 16,
