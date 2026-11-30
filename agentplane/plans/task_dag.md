@@ -471,9 +471,11 @@ leased and fenced on the subscription instead of the Session's inbox row (migrat
 
 Pending:
 
-1. **The cutover release.** Operator approval needed: deploy with every Session that existed before it
-   stopped, no backfill, and old inbox content dropped. Existing Sessions already have mailboxes
-   (#20993) and every existing subscription is deleted by migration `00028`.
+1. **The cutover release: shipped.** Flux image automation deployed it to `agentplane-staging` as image
+   `3693d1a` on 2026-11-30 (operator approved the cutover). Checked read-only afterwards: the
+   `notifications`, `sessions` and `app` Deployments run it, the notification database has 0
+   subscriptions (`00028`), and the Dispatcher has a mailbox for each of its 155 Sessions (#20993). The
+   old inbox rows and entries remain unread until `NOTIFICATION_INBOX_TABLES_DROP`.
 2. **Settings cleanup.** The Python settings and the generated ConfigMap no longer carry `notice_debounce`,
    `unavailable_destination_retry_s`, `history_service` or `quotas.entries_per_inbox`; the other two
    retired settings were already gone from them. Remove the `CLEANUP(added 2026-11-30)` tombstones from
@@ -486,6 +488,10 @@ Pending:
 Cleanups:
 
 - Drop the old inbox tables in a later release: `NOTIFICATION_INBOX_TABLES_DROP`.
+- The notification service's egress rule to History (`self.history.egress()` in
+  `cluster/cdk8s/agentplane/notifications.py`, with the `history` constructor parameter) is dead: the
+  service stopped calling History when the notice worker went. Remove the rule and parameter, and check
+  the network policy test still holds.
 - Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
 - Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
   before its rebase; read its log if it fails in CI.
