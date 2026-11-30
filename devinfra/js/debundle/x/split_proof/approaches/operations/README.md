@@ -44,7 +44,7 @@ The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
 A request file contains one move object or a nonempty JSON array of moves in
-execution order. The first move names the original entry. Every move selects
+execution order. With a single input file, the first move names the original entry. Every move selects
 units from their current owner and creates a fresh module. Unit numbers always
 refer to the original source, starting at zero. The shared parser assigns a
 separate ordinal to each declarator in a top-level declaration list.
@@ -103,6 +103,31 @@ body. The [lazy factory fixture](fixtures/lazy_factory/) moves a factory table
 and imports it into the entry, where registration, invocation and the cache
 remain. Calling a method through the table preserves its receiver. A factory
 passed inline to a registration call has no separate unit to select.
+
+## Existing ESM graphs
+
+Run `operations --graph graph.json operations.json OUT` to extract from an
+import-free provider in an existing graph. The manifest names the entry and
+all input modules relative to its own directory. For example:
+
+```json
+{ "entry": "consumer.mjs", "modules": ["lib/provider.mjs", "before.mjs", "consumer.mjs"] }
+```
+
+Imports in the files determine evaluation order. The first move names the
+provider; every unit ordinal in the log is relative to that provider. Later
+moves can act on its generated workers. Each step links the complete graph,
+checks that every original module still exposes the same public names and live
+cells, and compares the schedule of executable units and their captures.
+Publication copies unchanged input modules verbatim and reparses the full tree.
+
+This route currently requires reachable, acyclic local `.mjs` modules with
+supported bodies and relative static imports. The [graph fixture](fixtures/static_graph/)
+extracts a private step size from a counter provider into a sibling directory.
+Its unchanged consumer observes the public counter at 0, 3 and 6 and records
+startup order across three original modules.
+
+## Sequential placement
 
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion

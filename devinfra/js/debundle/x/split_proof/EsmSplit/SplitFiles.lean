@@ -102,12 +102,15 @@ structure OutputPart where
   source : String
   input : System.FilePath
   work : System.FilePath
+  /-- An unchanged input module is staged and compared byte for byte. -/
+  verbatim : Bool := false
 
 /-- Reparse the output tree and check its syntax and scope annotations. -/
 private def compareDirectory (parts : List OutputPart) (dir work : System.FilePath) : IO Json := do
   let manifest := work / "deployment-programs.json"
   let descriptors :=
-    parts.map fun part => Json.mkObj [("programs", part.programs), ("source", toJson part.source)]
+    parts.map fun part => Json.mkObj [("programs", part.programs), ("source", toJson part.source),
+      ("verbatim", toJson part.verbatim)]
   IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
   javascript #["--check-output"] #[manifest, dir, checked]
@@ -164,8 +167,15 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   try
     timePhase timings "output_staging" fun _ => do
         for part in parts do
-          let manifest ← writeProgramManifest part.programs part.work
-          javascript #["--print"] #[manifest, stage, part.input]
+          if part.verbatim then
+            let [(name, _)] := (← IO.ofExcept part.programs.getObj?).toList |
+              throw (IO.userError "expected one module for a verbatim source")
+            let file := stage / name
+            IO.FS.createDirAll (file.parent.getD stage)
+            IO.FS.writeFile file part.source
+          else
+            let manifest ← writeProgramManifest part.programs part.work
+            javascript #["--print"] #[manifest, stage, part.input]
     let result ← verify stage
     if result.isOk then
       timePhase timings "output_publication" fun _ => do

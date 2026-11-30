@@ -1,5 +1,3 @@
 # Next operations CLI milestones
 
 Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The first real-package checkpoint is moving the three leading retry limits from the pinned [Retrier input](../../integration/library_splits/retrier/README.md) into `retry-limits.mjs`. With all four initial CLI extensions applied, that move refuses at unit 7, `class RetryTask`, which stays in the entry. Before extending reordering, check whether retaining this class in place would allow the extraction. Exercise the existing consumer against the emitted tree once the CLI accepts it.
-
-- [ ] **7. Extract from an existing acyclic ESM graph.** Start with a consumer that imports a provider. Extract a private provider helper and run the original consumer against both trees. Check the public live binding and initialization trace. The [static provider fixture](../ordered_plan/linked/fixtures/static_provider_boundary/) and [pinned Zod graph](../../integration/library_splits/ZOD_V3_STATIC_GRAPH.md) provide inputs.

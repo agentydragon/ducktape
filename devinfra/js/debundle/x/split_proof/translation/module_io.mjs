@@ -142,11 +142,15 @@ function checkOutput(manifestPath, dir, checkedPath) {
 
   const grouped = [];
   const files = Object.create(null);
-  for (const { programs, source } of parts) {
+  for (const { programs, source, verbatim } of parts) {
     for (const [name, ast] of Object.entries(programs)) {
       const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);
       if (parsed.sourceText.startsWith("#!")) parsed.hashbang = parsed.sourceText.split(/[\r\n\u2028\u2029]/, 1)[0];
       files[name] = { ...parsed, writtenImports };
+      if (verbatim) {
+        if (parsed.sourceText !== source) throw new Error(`unchanged module ${name} differs from its input`);
+        continue;
+      }
       const planned = comparableAst(ast, source, `manifest module ${name}`);
       const observed = comparableAst(parsed, parsed.sourceText, `output module ${name}`);
       if (isDeepStrictEqual(planned, observed)) continue;
