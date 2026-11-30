@@ -36,7 +36,7 @@ The operator listed these directions without ranking them. There is also a curre
   an optional Thread attachment chosen at Session startup. Its messenger shows deliberate posts and
   edits. History remains available for diagnosis.
 
-The Oct 30 sprint ended Nov 13. Concrete failures in ordinary Session use still warrant repair;
+Concrete failures in ordinary Session use still warrant repair;
 the operator waived broad disruption exercises and assigned low priority to VM startup latency.
 Scheduled wake, the daily CI agent and local Bazel in a VM have no current dispatch priority.
 The longer-term goal remains reliable long-running agents, including independently addressable
@@ -149,9 +149,6 @@ The table records the remaining decisions and their implementation dependencies.
 [Central code-mode Actions](../sampler/SPEC.md#action-tools) already run as the recorded Session
 Identity without using the executor. History's general contract allows Sessions with no Sandbox UID,
 including retained rows. Sampler ingress still checks the exact V1 executor in the announcement.
-[#16336](https://github.com/agentydragon/ducktape/pull/16336) and
-[#16356](https://github.com/agentydragon/ducktape/pull/16356), which would have removed such rows
-and refused such writers, were closed unmerged.
 
 ```mermaid
 flowchart LR
@@ -1835,7 +1832,6 @@ Whatever delivers Codex must keep the version the model-catalog generator pins a
 
 The [image-split comparison](https://github.com/agentydragon/ducktape/blob/7fd9f16f7d/agentplane/x/k3s_env/README.md#harness-specific-runner-comparison-2026-10-16)
 measures removal of unused harness payload; it does not measure runtime delivery of a needed harness.
-Its profiles and inventories are in [#10813](https://github.com/agentydragon/ducktape/pull/10813); the image split itself landed in #10812.
 
 Exit: a measured recommendation and explicit operator choice. Compare equivalent scenarios and
 pins, separating image build/upload, action-input transfer, containerd import/unpack, harness
