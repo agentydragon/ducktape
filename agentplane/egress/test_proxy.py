@@ -44,10 +44,11 @@ from agentplane.egress.resources import CREDENTIALS_PLURAL, placeholder_of
 from agentplane.egress.settings import Settings
 from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
-from agentplane.egress.testing.policy_service import policy_service
+from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process
 from agentplane.identity.auth import listener
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.policy_sets import POLICY_BINDINGS_PLURAL, POLICY_SETS_PLURAL
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes import CustomObjectsClient
@@ -62,6 +63,7 @@ from agentplane.testing.tls import (
     workload_uri,
     write_ca,
 )
+from testing.postgres import DatabaseNames
 from util.net import Listener
 
 # Three namespaces, all different, so that a proxy reading one from the wrong one fails.
@@ -164,11 +166,12 @@ BINDING = f"{SANDBOX_A}-{_CONTRACT_CREDENTIAL}"
 _API_VERSION = f"{GROUP}/{VERSION}"
 
 
-async def seed(server: KubernetesApiServer) -> SeededSandbox:
+async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededSandbox:
     """Workload A's bound Sandbox and destination tokens. A is bound to a policy that
-    substitutes the contract credential on the contract paths and admits `/public/**` as is."""
+    substitutes the contract credential on the contract paths and admits `/public/**` as is. Both
+    Identities are created through `policy`, whose start created `NAMESPACE`."""
     core = k8s_client.CoreV1Api(server.api)
-    for namespace in (NAMESPACE, SANDBOX_NAMESPACE, CREDENTIALS_NAMESPACE):
+    for namespace in (SANDBOX_NAMESPACE, CREDENTIALS_NAMESPACE):
         await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
     await core.create_namespaced_service_account(
         SANDBOX_NAMESPACE, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name=SANDBOX_A))
@@ -193,20 +196,10 @@ async def seed(server: KubernetesApiServer) -> SeededSandbox:
         ),
     )
     custom = cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api))
-    identities = {}
-    for name in (SUBJECT_A, SUBJECT_B):
-        identities[name] = await custom.create_namespaced_custom_object(
-            GROUP,
-            VERSION,
-            NAMESPACE,
-            "identities",
-            {
-                "apiVersion": _API_VERSION,
-                "kind": "Identity",
-                "metadata": {"name": name},
-                "spec": {"description": f"Sandbox {name} test Identity"},
-            },
-        )
+    identities = {
+        name: await policy.create_identity(name=name, description=f"Sandbox {name} test Identity")
+        for name in (SUBJECT_A, SUBJECT_B)
+    }
     bodies: dict[str, dict[str, Any]] = {
         CREDENTIALS_PLURAL: {
             "apiVersion": _API_VERSION,
@@ -303,7 +296,7 @@ async def seed(server: KubernetesApiServer) -> SeededSandbox:
         {"status": {"incarnation": {"name": SANDBOX_A, "uid": pod.metadata.uid}}},
         _content_type="application/merge-patch+json",
     )
-    identity_uid = identities[SUBJECT_A]["metadata"]["uid"]
+    identity_uid = identities[SUBJECT_A].identity.uid
     await issue_record(
         custom, sandbox["metadata"]["uid"], pod.metadata.name, pod.metadata.uid, identity_uid, RUNNER_CREDENTIAL_ID
     )
@@ -412,16 +405,24 @@ class Egress:
 
 
 @pytest.fixture
-async def egress(tmp_path: Path, history_db_url: str) -> AsyncIterator[Egress]:
+async def egress(
+    tmp_path: Path, history_db_url: str, postgres_admin_url: str, database_names: DatabaseNames
+) -> AsyncIterator[Egress]:
     interception_ca = make_ca("agentplane-egress-test-interception")
     upstream_ca = make_ca("agentplane-egress-test-upstream")
     runtime_ca = make_ca("agentplane-egress-test-runtime")
     async with (
         kubernetes_apiserver() as api,
-        policy_service(api.kubeconfig, NAMESPACE, tmp_path / "policy-service") as policy,
+        egress_policy_controller(
+            api,
+            NAMESPACE,
+            tmp_path / "policy-controller",
+            postgres_admin_url=postgres_admin_url,
+            database_names=database_names,
+        ) as policy,
         recording_upstream(*issue_leaf(upstream_ca, UPSTREAM_HOST, tmp_path)) as upstream,
     ):
-        seeded = await seed(api)
+        seeded = await seed(api, policy)
         svid_server_directory = tmp_path / "svid-server"
         svid_server_directory.mkdir()
         svid_server = issue_workload_leaf(runtime_ca, EGRESS_PROXY_URI, svid_server_directory, dns_name="localhost")
@@ -434,7 +435,7 @@ async def egress(tmp_path: Path, history_db_url: str) -> AsyncIterator[Egress]:
         client_tls.load_cert_chain(*(str(path) for path in client_certificate))
         settings = replica_settings(
             api_config=api.kubeconfig,
-            policy=policy,
+            policy=policy.peer(EGRESS_PROXY_URI),
             ca=write_ca(interception_ca, tmp_path, "interception"),
             upstream_ca_file=write_ca(upstream_ca, tmp_path, "upstream")[0],
             svid_cert=svid_server,
@@ -910,10 +911,9 @@ SELECT source_pod_uid FROM egress_decision
 WHERE subject_identity = :name
 """)
 
-_UNAUTHENTICATED_UNAVAILABLE_DECISIONS = text("""
+_UNAVAILABLE_DECISIONS = text("""
 SELECT count(*) FROM egress_decision
-WHERE subject_namespace IS NULL AND subject_name IS NULL AND subject_identity IS NULL
-  AND reason = 'unavailable' AND host = :host AND method = :method
+WHERE reason = 'unavailable' AND host = :host AND method = :method
 """)
 
 
@@ -938,15 +938,13 @@ def _decisions_of(database_url: str, subject: str) -> list[tuple[UUID, str, str 
             ]
 
 
-def _unauthenticated_unavailable_decisions(database_url: str, *, host: str, method: str) -> int:
-    """Unavailable refusals before SVID authentication, which therefore have no subject."""
+def _unavailable_decisions(database_url: str, *, host: str, method: str) -> int:
+    """Unavailable refusals of the host and method, whether or not they name a subject."""
     with ExitStack() as stack:
         engine = create_engine(database_url)
         stack.callback(engine.dispose)
         with engine.connect() as connection:
-            result = connection.execute(
-                _UNAUTHENTICATED_UNAVAILABLE_DECISIONS, {"host": host, "method": method}
-            ).scalar_one()
+            result = connection.execute(_UNAVAILABLE_DECISIONS, {"host": host, "method": method}).scalar_one()
             return int(result)
 
 
@@ -1031,7 +1029,6 @@ async def revocable_kubeconfig(server: KubernetesApiServer, path: Path, via: Sev
                         CREDENTIALS_PLURAL,
                         POLICY_SETS_PLURAL,
                         POLICY_BINDINGS_PLURAL,
-                        "identities",
                         WORKLOAD_CREDENTIALS_PLURAL,
                     ],
                     verbs=["get", "list", "watch"],
@@ -1060,7 +1057,7 @@ async def revocable_kubeconfig(server: KubernetesApiServer, path: Path, via: Sev
 
 
 async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
-    tmp_path: Path, history_db_url: str
+    tmp_path: Path, history_db_url: str, postgres_admin_url: str, database_names: DatabaseNames
 ) -> None:
     ca = make_ca("test-replica-ca")
     cert, key = write_ca(ca, tmp_path, "replica")
@@ -1069,14 +1066,24 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
         kubernetes_apiserver() as first_api,
         kubernetes_apiserver() as second_api,
         severable_proxy(second_api.kubeconfig) as second_path,
-        policy_service(first_api.kubeconfig, NAMESPACE, tmp_path / "first-policy-service") as first_policy,
-        policy_service(
-            second_config_path, NAMESPACE, tmp_path / "second-policy-service", impersonate=_REPLICA_USER
+        egress_policy_controller(
+            first_api,
+            NAMESPACE,
+            tmp_path / "first-policy-controller",
+            postgres_admin_url=postgres_admin_url,
+            database_names=database_names,
+        ) as first_policy,
+        egress_policy_controller(
+            second_api,
+            NAMESPACE,
+            tmp_path / "second-policy-controller",
+            postgres_admin_url=postgres_admin_url,
+            database_names=database_names,
         ) as second_policy,
         recording_upstream(*issue_leaf(ca, UPSTREAM_HOST, tmp_path)) as upstream,
     ):
         # The replicas have independent live Sandbox objects and client SVIDs, under the same test root.
-        seeded = [await seed(first_api), await seed(second_api)]
+        seeded = [await seed(first_api, first_policy), await seed(second_api, second_policy)]
         server_directory = tmp_path / "replica-proxy-server"
         server_directory.mkdir()
         server_certificate = issue_workload_leaf(ca, EGRESS_PROXY_URI, server_directory, dns_name="localhost")
@@ -1096,8 +1103,11 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                 api_config=api_config, policy=policy, ca=(cert, key), svid_cert=server_certificate, svid_ca_file=cert
             )
             for api_config, policy in (
-                (first_api.kubeconfig, first_policy),
-                (await revocable_kubeconfig(second_api, second_config_path, via=second_path), second_policy),
+                (first_api.kubeconfig, first_policy.peer(EGRESS_PROXY_URI)),
+                (
+                    await revocable_kubeconfig(second_api, second_config_path, via=second_path),
+                    second_policy.peer(EGRESS_PROXY_URI),
+                ),
             )
         ]
         async with (
@@ -1143,17 +1153,16 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
             await second.process.health(serving=False)
             before = len(upstream.requests)
             unavailable_before = await asyncio.to_thread(
-                _unauthenticated_unavailable_decisions, history_db_url, host=UPSTREAM_HOST, method="GET"
+                _unavailable_decisions, history_db_url, host=UPSTREAM_HOST, method="GET"
             )
-            # Its PolicyService reads that API server too (as `_REPLICA_USER`), so its Identity view goes stale
-            # once the grace (30s, identitycache.StandardGrace) ends. Then the refusal is deliberately
-            # unattributed rather than claiming a subject whose incarnation could not be verified.
+            # Its policy views go stale once their grace ends. Its Identity view stays current (the database does
+            # not depend on the cut API server), so the refusal may name the subject.
             async for attempt in AsyncRetrying(stop=stop_after_delay(60), wait=wait_fixed(0.5), reraise=True):
                 with attempt:
                     await get(second, second_tls, "stale-existing-connection", 502, denied_reason="unavailable")
                     assert (
                         await asyncio.to_thread(
-                            _unauthenticated_unavailable_decisions, history_db_url, host=UPSTREAM_HOST, method="GET"
+                            _unavailable_decisions, history_db_url, host=UPSTREAM_HOST, method="GET"
                         )
                     ) > unavailable_before
             assert len(upstream.requests) == before
