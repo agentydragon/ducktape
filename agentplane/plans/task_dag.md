@@ -517,11 +517,6 @@ Names that stay on purpose: the migrations and their tests, which describe the t
 Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
 Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`).
 
-Suspected dead code, not examined: the typed entry and append machinery (`model/append.go`,
-`internal/sourceadapter/{append,summary,entry_content}.go`, `internal/storagecodec/entry_*.go`,
-`internal/sources/github/storagecodec/{append,entry_content}.go`) has no caller outside itself and its
-tests since the sources append through the Dispatcher.
-
 **Exit:** no table, query, test, package, settings key or doc in Notification Service names an inbox
 except in a tombstone.
 
