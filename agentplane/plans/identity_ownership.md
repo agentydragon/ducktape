@@ -267,10 +267,18 @@ and recreated owner.
 for the time being; it may move later.** The Sandbox Controller registers and releases the claim when
 a Sandbox binds or unbinds.
 
+**Decided, operator 2026-11-30: the Kubernetes declaration keeps the kind `Identity`, in Agentplane's
+API group, as a Crossplane-style managed resource.** The object is the declared intent; Agentplane
+owns the record it reconciles into. A `declared` marker on the database record names the declaration
+that owns it, so the app shows it read-only. Following Crossplane's convention, the object's name is the
+external name by default, and the record's own UID is reported in the object's status: it is not the
+object's `metadata.uid`, which a re-applied manifest changes.
+
 Open:
 
-- **Name of the intent kind** and its reconciler's home. Proposed default: keep `Identity` as the
-  declared kind, with a `declared` marker on the record naming the Kubernetes declaration that owns it.
+- **The reconciler's home** (a Crossplane provider or an Agentplane controller), and what deleting a
+  declaration does: Crossplane's deletion policy would delete the record, which the claims table can
+  refuse, leaving the object held by its finalizer until the claims release.
 - **Migration and cutover:** existing Sessions and grants keep their UIDs
   ([staging data rule](../AGENTS.md#preserve-staging-data-during-service-extractions)).
 
