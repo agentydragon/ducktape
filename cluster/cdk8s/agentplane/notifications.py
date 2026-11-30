@@ -1,5 +1,4 @@
-"""Notification-owned persistence and workload API; Environments proxies Runtime calls, and
-receipts are read from the History Service."""
+"""Notification-owned persistence and workload API; Environments proxies Runtime calls."""
 
 from collections.abc import Mapping
 
@@ -79,7 +78,6 @@ class Notifications(Construct):
         *,
         database_url: EnvValue,
         actions: ServiceRef,
-        history: ServiceRef,
         dispatcher: ServiceRef,
         callers: list[Pods],
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
@@ -93,7 +91,6 @@ class Notifications(Construct):
         self.env = env
         self.callers = callers
         self.actions = actions
-        self.history = history
         self.dispatcher = dispatcher
         endpoint = service(env.namespace)
         http = webhook_service(env.namespace)
@@ -192,7 +189,6 @@ class Notifications(Construct):
                 EgressRule.to_fqdns("api.github.com"),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 self.actions.egress(),
-                self.history.egress(),
                 self.dispatcher.egress(),
                 policy_controller.tls_service(env.namespace).egress(),
                 database.egress(env.namespace),
