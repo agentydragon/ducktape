@@ -2,21 +2,19 @@ package server
 
 import (
 	"net/http"
-	"regexp"
 	"sync"
 	"sync/atomic"
 
+	"github.com/google/uuid"
+
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpresponse"
-	"github.com/danielgtaylor/huma/v2"
-	"github.com/danielgtaylor/huma/v2/adapters/humago"
 )
 
-// httpServer owns the standard-library router, the Huma API behind the OpenAPI document and the
-// readiness drain gate. A single mux keeps auth and health routes on one listener.
+// httpServer owns the standard-library router and the readiness drain gate. A single mux keeps
+// auth and health routes on one listener.
 type httpServer struct {
 	mux            *uuidMux
-	api            huma.API
 	authentication *auth.Auth
 	drain          atomic.Bool
 	drainDone      chan struct{}
@@ -25,11 +23,7 @@ type httpServer struct {
 
 func newHTTPServer(authentication *auth.Auth) *httpServer {
 	mux := &uuidMux{ServeMux: http.NewServeMux()}
-	apiConfig := huma.DefaultConfig("Agentplane", "0")
-	// The OpenAPI document stays at /openapi.json; the app serves no documentation page.
-	apiConfig.DocsPath = ""
-	api := humago.New(mux, apiConfig)
-	server := &httpServer{mux: mux, api: api, authentication: authentication, drainDone: make(chan struct{})}
+	server := &httpServer{mux: mux, authentication: authentication, drainDone: make(chan struct{})}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -50,12 +44,17 @@ func newHTTPServer(authentication *auth.Auth) *httpServer {
 // non-UUID thread or session ID matches no route.
 type uuidMux struct{ *http.ServeMux }
 
-var uuidPathSegment = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+// isUUIDPathSegment accepts only the hyphenated 36-character form, in either case; uuid.Parse
+// alone also accepts the braced, `urn:uuid:` and unhyphenated forms.
+func isUUIDPathSegment(value string) bool {
+	_, err := uuid.Parse(value)
+	return err == nil && len(value) == 36
+}
 
 func (m *uuidMux) Handle(pattern string, handler http.Handler) {
 	m.ServeMux.Handle(pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, name := range []string{"thread_id", "session_id"} {
-			if value := r.PathValue(name); value != "" && !uuidPathSegment.MatchString(value) {
+			if value := r.PathValue(name); value != "" && !isUUIDPathSegment(value) {
 				http.NotFound(w, r)
 				return
 			}

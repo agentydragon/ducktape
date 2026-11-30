@@ -2,10 +2,8 @@ package rpc
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"slices"
-	"sort"
 	"strings"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -18,13 +16,11 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func (s *Service) GrantSandboxPolicyBinding(ctx context.Context, request *policypb.GrantSandboxPolicyBindingRequest) (*policypb.GrantSandboxPolicyBindingResponse, error) {
-	if request == nil {
-		return nil, status.Error(codes.InvalidArgument, "Sandbox namespace, name, and UID are required")
-	}
 	target, err := s.requestTarget(request.GetSandboxNamespace(), request.GetSandboxName(), request.GetSandboxUid())
 	if err != nil {
 		return nil, err
@@ -80,6 +76,10 @@ func (s *Service) GrantSandboxPolicyBinding(ctx context.Context, request *policy
 	return &policypb.GrantSandboxPolicyBindingResponse{Binding: message}, nil
 }
 
+// errBindingNameTaken is a PolicyBinding create that met an object of its name: a generated name's collision, which
+// a retry resolves, or for a keyed grant, the binding an earlier call may have created.
+var errBindingNameTaken = status.Error(codes.Aborted, "PolicyBinding creation conflicted; try again")
+
 func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp) error {
 	if expiresAt != nil {
 		if err := expiresAt.CheckValid(); err != nil {
@@ -89,10 +89,10 @@ func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.Po
 		binding.Spec.ExpiresAt = &converted
 	}
 	if err := s.objects.Create(ctx, binding); err != nil {
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding creation failed", "error", err)
 		if apierrors.IsAlreadyExists(err) {
-			return status.Error(codes.Aborted, "PolicyBinding creation conflicted; try again")
+			return errBindingNameTaken
 		}
+		slog.ErrorContext(ctx, "PolicyService PolicyBinding creation failed", "error", err)
 		return status.Error(codes.Unavailable, "PolicyBinding could not be created")
 	}
 	return nil
@@ -112,9 +112,6 @@ func (s *Service) cleanupCreatedBinding(ctx context.Context, binding *policyapi.
 }
 
 func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *policypb.RevokeSandboxPolicyBindingRequest) (*policypb.RevokeSandboxPolicyBindingResponse, error) {
-	if request == nil {
-		return nil, status.Error(codes.InvalidArgument, "Sandbox namespace, name, and UID are required")
-	}
 	target, err := s.requestTarget(request.GetSandboxNamespace(), request.GetSandboxName(), request.GetSandboxUid())
 	if err != nil {
 		return nil, err
@@ -143,6 +140,8 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if _, fromFlux := binding.Labels[policyapi.FluxKustomizationNameLabel]; fromFlux {
 		return nil, status.Error(codes.Aborted, "PolicyBinding is managed by Flux")
 	}
+	// Only the grant Grant wrote for this Sandbox incarnation: its one non-controller Sandbox owner reference.
+	ownedBySandbox := false
 	for _, owner := range binding.OwnerReferences {
 		if owner.Kind != sandboxapi.SandboxKind {
 			continue
@@ -153,6 +152,10 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 		if owner.APIVersion != sandboxapi.GroupVersion.String() || owner.Name != target.Name || string(owner.UID) != target.Uid {
 			return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Sandbox incarnation")
 		}
+		ownedBySandbox = true
+	}
+	if !ownedBySandbox {
+		return nil, status.Error(codes.Aborted, "PolicyBinding is not this Sandbox's grant")
 	}
 	if binding.Spec.Subject.Identity == nil || binding.Spec.Subject.Identity.Name != identity.Name {
 		return nil, status.Error(codes.Aborted, "PolicyBinding belongs to another Identity")
@@ -208,13 +211,9 @@ func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.Enviro
 	if view.Resource.Spec.Identity == nil {
 		return nil, status.Error(codes.FailedPrecondition, "Sandbox acts as no Identity")
 	}
-	identity := &policyapi.Identity{}
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: view.Resource.Spec.Identity.Name}, identity); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist")
-		}
-		slog.ErrorContext(ctx, "PolicyService Identity read failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "Identity is unavailable")
+	identity, err := s.getIdentity(ctx, view.Resource.Spec.Identity.Name, status.Error(codes.FailedPrecondition, "the Sandbox's Identity does not exist"))
+	if err != nil {
+		return nil, err
 	}
 	if !identity.DeletionTimestamp.IsZero() {
 		return nil, status.Error(codes.FailedPrecondition, "the Sandbox's Identity is being deleted")
@@ -228,31 +227,25 @@ func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) er
 		slog.ErrorContext(ctx, "PolicyService PolicySet read failed", "error", err)
 		return status.Error(codes.Unavailable, "PolicySet inventory is unavailable")
 	}
-	known := make(map[string]struct{}, len(list.Items))
+	known := sets.New[string]()
 	for _, set := range list.Items {
-		known[set.Name] = struct{}{}
+		known.Insert(set.Name)
 	}
-	missing := make(map[string]struct{})
-	seen := make(map[string]struct{}, len(names))
+	missing, seen := sets.New[string](), sets.New[string]()
 	for _, name := range names {
 		if name == "" {
 			return status.Error(codes.InvalidArgument, "PolicySet names must not be empty")
 		}
-		if _, duplicate := seen[name]; duplicate {
+		if seen.Has(name) {
 			return status.Error(codes.InvalidArgument, "PolicySet names must be unique")
 		}
-		seen[name] = struct{}{}
-		if _, ok := known[name]; !ok {
-			missing[name] = struct{}{}
+		seen.Insert(name)
+		if !known.Has(name) {
+			missing.Insert(name)
 		}
 	}
 	if len(missing) == 0 {
 		return nil
 	}
-	unknown := make([]string, 0, len(missing))
-	for name := range missing {
-		unknown = append(unknown, name)
-	}
-	sort.Strings(unknown)
-	return status.Error(codes.InvalidArgument, fmt.Sprintf("unknown PolicySets: %s", strings.Join(unknown, ", ")))
+	return status.Error(codes.InvalidArgument, "unknown PolicySets: "+strings.Join(sets.List(missing), ", "))
 }

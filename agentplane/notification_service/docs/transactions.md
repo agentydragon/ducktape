@@ -25,7 +25,7 @@ only the query/exec capability they need.
 adapter and subscription initialization participants. It does not import `internal/inbox`.
 GitHub state calls the wake adapter explicitly in its transaction.
 
-`internal/sources/github/publication/fanout.Coordinator` owns delivery matching,
+`internal/sources/github/publication/fanout.Coordinator` owns fact-based delivery matching,
 recording, ingestion, observation projection and retention. It holds the database,
 shared runner and `internal/inbox.Store`. Source-owned projectors build neutral append inputs in the
 same callback. `internal/inbox` provides generic claim fencing, scheduling and append
@@ -90,3 +90,9 @@ including facts, entries, schedule changes and transactional notifications.
 A successful refresh settles `next_attempt` to SQL NULL. Changed facts publish
 wakeups before commit. Quiet workers wait on committed notifications or a real due
 deadline; retry timers cover storage failures only.
+
+Webhook ingress verifies and digests the complete signed request before its transaction.
+The receipt identity, digest, compact fact and subject/revision links commit together; with
+zero body retention the transaction stores no request body. Body cleanup backfills legacy facts
+first and nulls only bodies whose facts exist. It leaves receipt positions, digests, links and
+inbox copies intact. Receipt cleanup at fact retention remains a separate operation.

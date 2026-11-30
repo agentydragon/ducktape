@@ -274,7 +274,7 @@ let
     pname = "ducktape-network-monitor";
     description = "Shared NetworkManager D-Bus monitor";
     importsCheck = [ "util.network_monitor" ];
-    propagatedBuildInputs = with python314Packages; [ dbus-next ];
+    propagatedBuildInputs = with python314Packages; [ dbus-fast ];
   };
 
   ducktape-git-hooks = mkWheel {
@@ -332,6 +332,7 @@ let
       pname,
       src,
       description,
+      extraBinaries ? { },
     }:
     pkgs.stdenvNoCC.mkDerivation {
       inherit pname src;
@@ -341,6 +342,9 @@ let
       dontUnpack = true;
       installPhase = ''
         install -Dm755 $src $out/bin/${pname}
+        ${lib.concatStringsSep "\n" (
+          lib.mapAttrsToList (name: bin: "install -Dm755 ${bin} $out/bin/${name}") extraBinaries
+        )}
       '';
       meta = {
         inherit description;
@@ -354,6 +358,7 @@ let
   debundle = mkBinaryArtifact {
     pname = "debundle";
     src = artifacts.debundle;
+    extraBinaries = lib.optionalAttrs (artifacts ? debundle-run) { inherit (artifacts) debundle-run; };
     description = "JavaScript debundling CLI";
   };
 

@@ -20,7 +20,7 @@ from agentplane_policyset_crds.works.allegedly.agentplane import (
     PolicySetSpecRulesCredentialRef,
     PolicySetSpecRulesMethods,
 )
-from cdk8s import ApiObject, ApiObjectMetadata, Duration, JsonPatch, Size
+from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
     ConfigMap,
     ContainerResources,
@@ -57,15 +57,15 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 from agentplane.crd_group import GROUP
 from agentplane.egress.settings import APIServer, Settings
-from agentplane.identity.auth.listener import TLS, Listener, SPIFFEAuth
-from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI
-from cluster.cdk8s import cilium, node_scheduling
+from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
     database,
     environment_service,
     llm_ingress,
     notifications,
+    policy_controller,
     runner_gateway,
     workload_tls,
 )
@@ -79,10 +79,10 @@ from cluster.cdk8s.cert_manager.interception_ca import interception_root_ca
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.forgejo import app as forgejo  # a bare `app.HTTP` would not say whose
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
-from cluster.cdk8s.litellm import proxy as litellm_proxy
+from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.ollama import app as ollama
-from cluster.cdk8s.probes import tls_grpc_probe
+from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import Source
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
@@ -94,6 +94,11 @@ NAME = "egress"
 _PROXY_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-proxy"
 _LABELS = {"app.kubernetes.io/name": NAME}
 PROXY_PORT = 8888
+# The server idle timeout outlasts the sidecar's upstream connection pool (60 seconds).
+IDLE_TIMEOUT_SECONDS = 120
+READ_HEADER_TIMEOUT_SECONDS = 30
+CONNECT_HANDSHAKE_TIMEOUT_SECONDS = 10
+MAX_CONNECT_REFUSAL_BODY_BYTES = 64 * 1024
 PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # The health service whose verdict is "the process answers", whatever the index says; keep equal to
 # `LivenessService` in agentplane/egress/internal/admin/grpc_health.go.
@@ -119,6 +124,11 @@ HOME_ASSISTANT_HOST = home_assistant.SERVICE.fqdn
 CA_BUNDLE_KEY = "ca-certificates.crt"
 # The workload CA, which verifies the forward listener's client SVIDs and the proxy's own SVID.
 _SVID_CA_FILE = f"/etc/agentplane-egress/svid-ca/{cluster_ca.BUNDLE_KEY}"
+_SVID_DIR = "/etc/agentplane-egress/svid"
+# The proxy's own SVID: its forward listener's serving leaf and its client certificate to PolicyService.
+_SVID = workload_tls.MountedCertificate(
+    cert_file=f"{_SVID_DIR}/tls.crt", key_file=f"{_SVID_DIR}/tls.key", ca_file=_SVID_CA_FILE
+)
 # The sandbox bundle's roots again, as the PKCS12 trust store a JVM reads.
 JAVA_TRUST_STORE_KEY = "ca-certificates.p12"
 _UPSTREAM_CA_DIR = "/etc/agentplane-egress/upstream-ca"
@@ -234,14 +244,14 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         (
             "ollama",
             ollama.DIRECT_TOKEN,
-            f"Direct Ollama inference and model metadata at http://{ollama.AUTH_PROXY.fqdn}:{ollama.AUTH_PROXY.port.number}. "
+            f"Direct Ollama inference and model metadata at http://{ollama.AUTH_PROXY.authority}. "
             "Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. "
             "Shared local GPUs; avoid unbounded or concurrent load experiments.",
         ),
         (
             "litellm-cheap-experiments",
             CHEAP_EXPERIMENTS_KEY,
-            "The shared LiteLLM cheap-experiments virtual key at http://litellm.litellm.svc.cluster.local:4000. "
+            f"The shared LiteLLM cheap-experiments virtual key at {litellm.API_BASE}. "
             "LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.",
         ),
     ):
@@ -568,6 +578,8 @@ class Egress(Construct):
         )
 
         settings = Settings(
+            idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
+            read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
             rules_namespace=env.namespace,
             credentials_namespace=env.egress.credentials_namespace,
             allowed_service_account_namespaces=frozenset((env.namespace, *env.egress.external_workload_namespaces)),
@@ -578,16 +590,11 @@ class Egress(Construct):
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
             # it may impersonate there is kubernetes_accounts.py's Role, not this.
             local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=Path(_API_SERVER_TOKEN_FILE)),
-            tls_passthrough_targets=[
-                f"{service.fqdn}:{service.port.number}" for service in (self.admin, *tls_passthrough_services)
-            ],
-            forward=Listener(
-                listen_address=f"0.0.0.0:{self.proxy.pod_port}",
-                tls=TLS(
-                    cert_file=Path("/etc/agentplane-egress/svid/tls.crt"),
-                    key_file=Path("/etc/agentplane-egress/svid/tls.key"),
-                ),
-                auth=[SPIFFEAuth(ca_file=Path(_SVID_CA_FILE))],
+            tls_passthrough_targets=[service.authority for service in (self.admin, *tls_passthrough_services)],
+            forward=_SVID.spiffe_listener(self.proxy.pod_port),
+            policy_service=PolicyServicePeer(
+                target=policy_controller.tls_service(env.namespace).authority,
+                tls=_SVID.client_tls(POLICY_CONTROLLER_URI, client_uri=EGRESS_PROXY_URI),
             ),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             log_levels={},
@@ -608,14 +615,13 @@ class Egress(Construct):
             "service-admin",
             metadata=ApiObjectMetadata(name=self.admin.name, namespace=env.namespace),
             selector=workload.deployment,
-            ports=[self.admin.port.service_port()],
+            ports=[self.admin.service_port()],
         )
         _egress_credentials(self, namespace=env.namespace)
-        (litellm_spec,) = litellm_proxy.proxy_specs()
         _egress_policies(
             self,
             namespace=env.namespace,
-            litellm_host=litellm_host or litellm_proxy.service(litellm_spec).fqdn,
+            litellm_host=litellm_host or litellm.SERVICE.fqdn,
             litellm_cluster_internal=litellm_cluster_internal,
         )
 
@@ -634,7 +640,7 @@ class Egress(Construct):
             RolePolicyRule(
                 resources=[
                     custom_resource(GROUP, resource)
-                    for resource in ["egresscredentials", "policysets", "policybindings", "identities"]
+                    for resource in ["egresscredentials", "policysets", "policybindings"]
                 ],
                 verbs=["get", "list", "watch"],
             ),
@@ -649,12 +655,9 @@ class Egress(Construct):
                 RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
             ]
         )
-        Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
+        role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
-            self,
-            "rolebinding",
-            metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace),
-            role=Role.from_role_name(self, "role-ref", NAME),
+            self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role
         ).add_subjects(service_account)
         # A standing workload's record lives in its own namespace; its Identity subject in the policy
         # namespace, read above.
@@ -756,6 +759,12 @@ class Egress(Construct):
 
         zones = self.env.egress.zones
         extra_ports = [self.admin.container_port()]
+        health = TlsGrpcHealth(
+            port=self.admin.pod_port,
+            ca_file=_SVID_CA_FILE,
+            server_uri=EGRESS_PROXY_URI,
+            liveness_service=_LIVENESS_HEALTH_SERVICE,
+        )
         workload = add_service_workload(
             self,
             self.env,
@@ -764,43 +773,19 @@ class Egress(Construct):
             image=f"{_PROXY_IMAGE}:{_PLACEHOLDER_TAG}",
             env_variables={
                 Settings.database_url_env: self.database_url,
-                "SSL_CERT_FILE": EnvValue.from_value("/var/run/public-web-pki/ca-certificates.crt"),
+                "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
                 **self.container_env,
             },
             extra_ports=extra_ports,
-            readiness=tls_grpc_probe(
-                port=self.admin.pod_port,
-                ca_file=_SVID_CA_FILE,
-                server_uri=EGRESS_PROXY_URI,
-                initial_delay_seconds=3,
-                period_seconds=10,
-            ),
-            liveness=tls_grpc_probe(
-                port=self.admin.pod_port,
-                ca_file=_SVID_CA_FILE,
-                server_uri=EGRESS_PROXY_URI,
-                service=_LIVENESS_HEALTH_SERVICE,
-                initial_delay_seconds=30,
-                period_seconds=30,
-            ),
+            readiness=health.readiness(),
+            liveness=health.liveness(initial_delay_seconds=30),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(50)),
                 memory=MemoryResources(request=self.memory_request, limit=self.memory_limit),
             ),
             termination_grace=Duration.seconds(60),
-            startup=tls_grpc_probe(
-                port=self.admin.pod_port,
-                ca_file=_SVID_CA_FILE,
-                server_uri=EGRESS_PROXY_URI,
-                service=_LIVENESS_HEALTH_SERVICE,
-                initial_delay_seconds=0,
-                period_seconds=5,
-                failure_threshold=60,
-            ),
+            startup=health.startup(),
             tolerate_control_plane=True,
-            annotations={
-                "configmap.reloader.stakater.com/reload": f"{self.env.namespace}-egress-upstream-ca,public-web-pki"
-            },
             placement=self.placement if zones is None else None,
             replica_profile=self.env.egress.replicas,
             traffic_distribution=self.env.egress.traffic_distribution,
@@ -816,28 +801,17 @@ class Egress(Construct):
                     NodeTaintQuery.exists(node_scheduling.CONTROL_PLANE_TAINT_KEY, effect=TaintEffect.NO_SCHEDULE)
                 )
             )
-            # The fluent scheduling API has no topologySpreadConstraints equivalent.
-            ApiObject.of(workload.deployment).add_json_patch(
-                JsonPatch.add(
-                    "/spec/template/spec/topologySpreadConstraints", [node_scheduling.zone_spread(zones, _LABELS)]
-                )
-            )
+            node_scheduling.set_topology_spread(workload.deployment, node_scheduling.zone_spread(zones, _LABELS))
         workload.container.mount("/etc/agentplane-egress/ca", ca_volume, read_only=True)
         workload.container.mount(_UPSTREAM_CA_DIR, upstream_ca_volume, read_only=True)
-        public_roots = ConfigMap.from_config_map_name(self, "public-web-pki-ref", "public-web-pki")
-        workload.container.mount(
-            "/var/run/public-web-pki",
-            Volume.from_config_map(self, "public-web-pki-volume", public_roots),
-            read_only=True,
-        )
-        workload.container.mount("/etc/agentplane-egress/svid", svid_volume, read_only=True)
+        public_web_pki.mount(self, workload.container)
+        workload.container.mount(_SVID_DIR, svid_volume, read_only=True)
         workload.container.mount("/etc/agentplane-egress/svid-ca", svid_ca_volume, read_only=True)
         settings.mount_into(workload.container, env=Settings.config_file_env)
         return workload
 
     def _add_network_policy(self, runners: Pods) -> None:
         namespace = self.env.namespace
-        (litellm_spec,) = litellm_proxy.proxy_specs()
         NetworkPolicy(
             self,
             "networkpolicy",
@@ -861,9 +835,10 @@ class Egress(Construct):
                 runner_gateway.sessions_service(namespace).egress(),
                 environment_service.environments_service(namespace).egress(),
                 notifications.service(namespace).egress(),
+                policy_controller.tls_service(namespace).egress(),
                 forgejo.HTTP.egress(),
                 ollama.AUTH_PROXY.egress(),
-                litellm_proxy.service(litellm_spec).egress(),
+                litellm.SERVICE.egress(),
                 # hostNetwork: Cilium sees the node, not an endpoint.
                 EgressRule.to_entities(Entity.REMOTE_NODE, Entity.HOST, ports=[home_assistant.SERVICE.port.number]),
                 # Local Gateway requests also need backend identity/target-port grants: keep those

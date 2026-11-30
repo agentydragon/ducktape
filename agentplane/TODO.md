@@ -1,5 +1,12 @@
 # Agentplane TODOs
 
+- [ ] Consider an entry cap and retention for Session mailboxes; they start unbounded
+      ([`DISPATCHER_MAILBOX_LIMITS`](plans/task_dag.md)).
+- [ ] Consider an auto-approval rule allowing public-coder agents to add `parsimony` to their
+      own PRs in `agentydragon/ducktape`. Verify PR authorship against the caller’s GitHub
+      identity; allow only adding that label, preserving existing labels and forbidding other
+      issue edits. The bot currently needs operator approval for this step (PR #18714).
+
 - [ ] Extend the Agentplane platform agent instructions once the interfaces are ready: explain
       subagent operation and safe lookup of past conversations without putting task-specific procedures
       in the shared prompt.
@@ -15,3 +22,23 @@
       without altering the provider's opaque payload. Verify that the instruction reaches the continued
       model and that it can retrieve earlier items and calls/results after compaction, including for a
       central sampler Session.
+- [ ] Decide what to do with the two disposable `sampler-storage-smoke-20261112` Sessions in staging
+      History, if they still exist (`f247d7fd-1ffd-483f-af22-e9d6108d83ef` and
+      `91397b91-a732-41e3-bfa8-ae79a8977efa`). Their saved attachment projection still carries the
+      retired `executionPrincipal`, so the fold treats them as permanent failures, and
+      `GetSessionSummary` fails for them and `BatchGetSessionSummaries` for any batch naming either.
+      Options: keep them failed, rebuild their projection from validated binary History (verify first
+      that every input decodes and the projection is reconstructible), or retire them. A rebuild or
+      retirement needs separate operator authorization.
+- [ ] Run the Claude harness in the exec server's container. The Codex app-server keeps its own
+      container and executes commands through the exec server it is pointed at
+      (`CODEX_EXEC_SERVER_URL`), in the executor container. A Claude harness in a Pod runs in its own
+      runner container with its direct Bash children, sharing that container's memory budget
+      ([execution isolation](env/runtime/execution/ISOLATION.md)). Claude assumes in many places that
+      it shares a filesystem with the commands it launches, so its commands cannot simply be routed
+      through the exec server. Investigate moving the harness into the executor container instead, so
+      every harness's commands run in one environment, with a resource boundary inside the container
+      (for example per-harness and per-command cgroups) keeping the harness and the executor outside
+      their commands' memory budget. On 2026-11-25 an eight-Session staging sandbox's executor (2 GiB
+      limit) was OOM-killed, which fenced the backend and dropped every Session's in-flight commands
+      (PR #19996 raised the limit).

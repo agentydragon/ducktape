@@ -28,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -45,6 +46,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -126,7 +128,7 @@ func testRulesAuthWithCA(t *testing.T, ca *environmentruntimetransporttesting.CA
 	forward := listener.Config{
 		ListenAddress: "127.0.0.1:0",
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
 	authentication, err := identity.NewAuthenticator(forward, testResolver(t))
 	if err != nil {
@@ -141,7 +143,7 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	forward := listener.Config{
 		ListenAddress: "127.0.0.1:0",
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
 	valid, err := api.TokenReviews().Create(t.Context(), &authenticationv1.TokenReview{
 		Spec: authenticationv1.TokenReviewSpec{Token: testToken, Audiences: []string{testAudience}},
@@ -156,7 +158,15 @@ func TestAdminServicePeerTLSIsMethodScopedAndRejectsBearerAccess(t *testing.T) {
 	kubeConfig.Wrap(func(transport http.RoundTripper) http.RoundTripper {
 		return reviewTransport{next: transport, reviews: &reviews}
 	})
-	records, err := resolver.NewKubernetes(kubeConfig, []string{"test-ns"}, &resolver.Identities{PolicyNamespace: testPolicyNS})
+	policyScheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(policyScheme); err != nil {
+		t.Fatal(err)
+	}
+	identityObjects, err := client.NewWithWatch(kubeConfig, client.Options{Scheme: policyScheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := resolver.NewKubernetes(kubeConfig, []string{"test-ns"}, policyservice.New(t, identityObjects, testPolicyNS, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +270,7 @@ func TestAdminListenerServesGRPCAndShutsDownWithAnOpenWatch(t *testing.T) {
 		Forward: listener.Config{
 			ListenAddress: "127.0.0.1:0",
 			TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-			Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}},
+			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 		},
 	}
 	authentication, index := testRulesAuthWithCA(t, ca)
@@ -342,7 +352,7 @@ func TestAdminListenerServesRulesAndBackendAdministrationOverTLS(t *testing.T) {
 	forward := listener.Config{
 		ListenAddress: "127.0.0.1:0",
 		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: ca.RootFile}},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 	}
 	workloadAuth, err := identity.NewAuthenticator(forward, testResolver(t))
 	if err != nil {
@@ -528,10 +538,8 @@ func testResolver(t *testing.T) *resolver.Resolver {
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: agentCredentialID, URI: agentURI},
 	}
-	records, err := resolver.New(
-		clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(record, account, standing, testAgent.DeepCopy()).Build(),
-		[]string{"test-ns"}, &resolver.Identities{PolicyNamespace: testPolicyNS},
-	)
+	objects := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(record, account, standing, testAgent.DeepCopy()).Build()
+	records, err := resolver.New(objects, []string{"test-ns"}, policyservice.New(t, objects, testPolicyNS, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

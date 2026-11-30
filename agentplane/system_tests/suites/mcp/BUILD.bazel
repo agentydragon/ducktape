@@ -140,8 +140,7 @@ py_test(
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:central_sampler",
-        "//agentplane/system_tests/suites/mcp:operator_fixtures",
+        "//agentplane/system_tests/scenarios:gateway_recovery",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -184,7 +183,7 @@ py_test(
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/scenarios:central_sampler",
+        "//agentplane/system_tests/scenarios:gateway_recovery",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -192,7 +191,7 @@ py_test(
 
 mcp_recovery_test(
     name = "test_gateway_budget",
-    fixture_manifest = "//agentplane/system_tests/suites:recovery_manifests.json",
+    fixture_manifest = "//agentplane/system_tests/suites:gateway_budget_manifests.json",
     image_manifest = ":central_native_image_manifest",
 )
 
@@ -252,7 +251,6 @@ py_test(
         "//agentplane/system_tests/driver:mcp_connection",
         "//agentplane/system_tests/driver:operator_login",
         "//agentplane/system_tests/driver:sandbox",
-        "//agentplane/system_tests/suites/mcp:operator_fixtures",
         "@pypi//grpcio",
         "@pypi//httpx",
         "@pypi//more_itertools",
@@ -316,31 +314,10 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     deps = [
+        ":operator_fixtures",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:policy_objects",
         "@pypi//pytest",
-    ],
-)
-
-py_library(
-    name = "history_deployment",
-    srcs = ["history_deployment.py"],
-    deps = [
-        "//agentplane/system_tests/deployment:fixture_chart",
-        "//agentplane/system_tests/deployment:fixture_database",
-        "//agentplane/system_tests/deployment:fixture_finalization",
-        "//agentplane/system_tests/deployment:rendered_fixture",
-    ],
-)
-
-py_library(
-    name = "recovery_deployment",
-    srcs = ["recovery_deployment.py"],
-    deps = [
-        "//agentplane/system_tests/deployment:fixture_chart",
-        "//agentplane/system_tests/deployment:fixture_database",
-        "//agentplane/system_tests/deployment:fixture_finalization",
-        "//agentplane/system_tests/deployment:rendered_fixture",
     ],
 )
 
@@ -353,6 +330,7 @@ py_library(
         "//agentplane/system_tests/deployment:fixture_finalization",
         "//agentplane/system_tests/deployment:mcp_fixture_chart",
         "//agentplane/system_tests/deployment:rendered_fixture",
+        "//cluster/cdk8s/agentplane:service_database",
     ],
 )
 
@@ -413,7 +391,6 @@ py_test(
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:dcr",
         "//agentplane/system_tests/scenarios:mcp",
-        "//agentplane/system_tests/suites/mcp:operator_fixtures",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -455,6 +432,7 @@ py_test(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:central_sampler",
+        "//agentplane/system_tests/scenarios:gateway_recovery",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

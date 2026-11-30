@@ -7,17 +7,13 @@ import (
 	"slices"
 	"strings"
 
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -40,33 +36,6 @@ var ErrInvalidDelegation = errors.New("invalid delegation envelope")
 // Identity cannot be admitted.
 type IdentityUIDReader interface {
 	GetIdentityUID(ctx context.Context, name string) (uid string, found bool, err error)
-}
-
-// KubernetesIdentityUIDs reads Identities in policyNamespace through objects, which must read the
-// API server directly so a deleted or replaced Identity is never admitted from a cache.
-func KubernetesIdentityUIDs(objects client.Reader, policyNamespace string) (IdentityUIDReader, error) {
-	if objects == nil || len(validation.IsDNS1123Label(policyNamespace)) != 0 {
-		return nil, errors.New("an Identity reader and a valid policy namespace are required")
-	}
-	return kubernetesIdentityUIDs{objects: objects, namespace: policyNamespace}, nil
-}
-
-type kubernetesIdentityUIDs struct {
-	objects   client.Reader
-	namespace string
-}
-
-func (r kubernetesIdentityUIDs) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
-	var identity policyapi.Identity
-	if err := r.objects.Get(ctx, types.NamespacedName{Namespace: r.namespace, Name: name}, &identity); apierrors.IsNotFound(err) {
-		return "", false, nil
-	} else if err != nil {
-		return "", false, err
-	}
-	if !identity.DeletionTimestamp.IsZero() {
-		return "", false, nil
-	}
-	return string(identity.UID), true, nil
 }
 
 // admitsIdentityCallers is whether the Rule's direct mode admits a workload credential naming an

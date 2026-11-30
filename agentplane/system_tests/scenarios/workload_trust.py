@@ -320,7 +320,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
             },
         )
         cleanup.push_async_callback(cluster.kubectl, "delete", f"sandboxtemplates.{GROUP}", name, "--wait=false")
-        await create_sandbox_object(cluster, name, template=name, identity=identity, running=True)
+        await create_sandbox_object(cluster, name, template=name, identity=identity["name"], running=True)
         cleanup.push_async_callback(cluster.kubectl, "delete", "secret", name, "--wait=false")
         cleanup.push_async_callback(cluster.kubectl, "delete", f"sandboxes.{GROUP}", name, "--timeout=300s")
         # The Sandbox's WorkloadCredential, once issued, names the Runtime's URI and its own key pair's Secret.

@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	codexMaxRetries = 2
 	codexClientName = "agentplane"
 	// The LLM ingress route serving Codex's model catalog. It is not under the provider's `/v1`.
 	codexCatalogPath = "/agentplane/codex/models"
@@ -96,7 +95,6 @@ func (a *codexAdapter) BlocksCommandDispatch() bool {
 func (a *codexAdapter) Handshake(ctx context.Context) (nativeID string, resultErr error) {
 	ctx, span := observability.Start(ctx, "agentplane.codex.thread.handshake")
 	defer func() { observability.End(span, resultErr) }()
-	var response jsonrpc.Message
 	snapshot := a.host.Session()
 	a.mu.Lock()
 	threadID := a.threadID
@@ -105,15 +103,12 @@ func (a *codexAdapter) Handshake(ctx context.Context) (nativeID string, resultEr
 	var result json.RawMessage
 	if threadID != "" {
 		method = "thread/resume"
-		requestID, err := a.nextID()
-		if err != nil {
-			return "", err
-		}
+		requestID := a.nextID()
 		excludeTurns := true
 		// Codex replays the old developer message on resume but rebuilds it from
 		// this configuration at the next compaction.
 		instructions := snapshot.Instructions
-		response, err = a.request(ctx, jsonrpc.Request[any]{
+		response, err := a.request(ctx, jsonrpc.Request[any]{
 			ID: requestID, Method: method,
 			Params: protocol.ThreadResumeParams{
 				ThreadID: threadID, ExcludeTurns: &excludeTurns, Config: threadEnvironment(snapshot.Environment),
@@ -128,10 +123,7 @@ func (a *codexAdapter) Handshake(ctx context.Context) (nativeID string, resultEr
 		}
 		result = response.Result
 	} else {
-		requestID, err := a.nextID()
-		if err != nil {
-			return "", err
-		}
+		requestID := a.nextID()
 		never := protocol.Never
 		sandbox := protocol.SandboxMode("danger-full-access")
 		ephemeral := false
@@ -146,7 +138,7 @@ func (a *codexAdapter) Handshake(ctx context.Context) (nativeID string, resultEr
 		if snapshot.Instructions != "" {
 			params.DeveloperInstructions = &snapshot.Instructions
 		}
-		response, err = a.request(ctx, jsonrpc.Request[any]{ID: requestID, Method: method, Params: params})
+		response, err := a.request(ctx, jsonrpc.Request[any]{ID: requestID, Method: method, Params: params})
 		if err != nil {
 			return "", fmt.Errorf("Codex thread/start: %w", err)
 		}
@@ -198,7 +190,7 @@ func (a *codexAdapter) Recover(ctx context.Context) error {
 	requestIDs := map[string]bool{}
 	inputIDs := map[string]string{}
 	inFlightChanges := map[string]bool{}
-	var replayFrom uint64
+	var firstAdmission uint64
 	a.mu.Lock()
 	for _, request := range requests {
 		if request.Kind != harness.CodexTurnStart {
@@ -213,12 +205,8 @@ func (a *codexAdapter) Recover(ctx context.Context) error {
 				if record.TerminalCursor == nil {
 					inputIDs[request.ID] = command.GetCommandId()
 				}
-				before := uint64(0)
-				if record.AdmittedCursor > 0 {
-					before = record.AdmittedCursor - 1
-				}
-				if len(requestIDs) == 0 || before < replayFrom {
-					replayFrom = before
+				if len(requestIDs) == 0 || record.AdmittedCursor < firstAdmission {
+					firstAdmission = record.AdmittedCursor
 				}
 			}
 			inFlightChanges[command.GetCommandId()] = true
@@ -256,53 +244,41 @@ func (a *codexAdapter) Recover(ctx context.Context) error {
 		return nil
 	}
 
-	cursor := replayFrom
-	for cursor < a.host.Journal().LastCursor() {
-		entries, err := a.host.Journal().Since(ctx, cursor, 128)
-		if err != nil {
+	err = harness.ReplayNativeFrames(ctx, a.host.Journal(), firstAdmission, func(native *eventpb.Native, sequence uint64) error {
+		if native.GetDirection() == eventpb.Direction_DIRECTION_TO_HARNESS {
+			var sent struct {
+				ID     string `json:"id"`
+				Method string `json:"method"`
+				Params struct {
+					ClientID string `json:"clientUserMessageId"`
+				} `json:"params"`
+			}
+			if json.Unmarshal([]byte(native.GetLine()), &sent) == nil && sent.Method == "turn/start" && sent.Params.ClientID != "" && sent.Params.ClientID == inputIDs[sent.ID] {
+				a.mu.Lock()
+				a.awaitingInputs[sent.Params.ClientID] = true
+				a.mu.Unlock()
+			}
+			return nil
+		}
+		if native.GetDirection() != eventpb.Direction_DIRECTION_FROM_HARNESS {
+			return nil
+		}
+		frame, err := jsonrpc.Parse([]byte(native.GetLine()))
+		if err != nil || !frame.IsResponse() {
+			return nil
+		}
+		requestID, ok := frame.StringID()
+		if !ok || !requestIDs[requestID] {
+			return nil
+		}
+		if err := a.onResponse(ctx, frame, requestID, []uint64{sequence}); err != nil {
 			return err
 		}
-		if len(entries) == 0 {
-			break
-		}
-		for _, entry := range entries {
-			cursor = entry.GetCursor()
-			native := entry.GetEvent().GetNative()
-			if native == nil {
-				continue
-			}
-			if native.GetDirection() == eventpb.Direction_DIRECTION_TO_HARNESS {
-				var sent struct {
-					ID     string `json:"id"`
-					Method string `json:"method"`
-					Params struct {
-						ClientID string `json:"clientUserMessageId"`
-					} `json:"params"`
-				}
-				if json.Unmarshal([]byte(native.GetLine()), &sent) == nil && sent.Method == "turn/start" && sent.Params.ClientID != "" && sent.Params.ClientID == inputIDs[sent.ID] {
-					a.mu.Lock()
-					a.awaitingInputs[sent.Params.ClientID] = true
-					a.mu.Unlock()
-				}
-				continue
-			}
-			if native.GetDirection() != eventpb.Direction_DIRECTION_FROM_HARNESS {
-				continue
-			}
-			frame, err := jsonrpc.Parse([]byte(native.GetLine()))
-			if err != nil || !frame.IsResponse() {
-				continue
-			}
-			requestID, ok := frame.StringID()
-			if !ok || !requestIDs[requestID] {
-				continue
-			}
-			sequence := entry.GetOrigin().GetSequence()
-			if err := a.onResponse(ctx, frame, requestID, []uint64{sequence}); err != nil {
-				return err
-			}
-			delete(requestIDs, requestID)
-		}
+		delete(requestIDs, requestID)
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	// Recovery uses journaled replies to settle old requests. Unanswered commands stay
 	// uncertain; only requests sent by this adapter can block dispatch awaiting a live reply.
@@ -340,10 +316,7 @@ func (a *codexAdapter) Submit(ctx context.Context, commandID, text string) error
 	if threadID == "" {
 		return errors.New("Codex thread is not initialized")
 	}
-	requestID, err := a.nextID()
-	if err != nil {
-		return err
-	}
+	requestID := a.nextID()
 	start := codexTurnStart{commandID: commandID, text: text, modelChange: modelChange, effortChange: effortChange}
 	commandIDs := []string{commandID}
 	if modelChange != nil {
@@ -362,7 +335,7 @@ func (a *codexAdapter) Submit(ctx context.Context, commandID, text string) error
 	if err := a.send(ctx, jsonrpc.Request[any]{
 		ID: requestID, Method: "turn/start",
 		Params: protocol.TurnStartParams{
-			ThreadID: threadID, Input: []protocol.UserInput{{Type: "text", Text: &text}},
+			ThreadID: threadID, Input: []protocol.UserInputElement{{Type: "text", Text: &text}},
 			ClientUserMessageID: &commandID, Model: &model, Effort: effort,
 		},
 	}); err != nil {
@@ -382,10 +355,7 @@ func (a *codexAdapter) Interrupt(ctx context.Context, turnID string) error {
 	a.mu.Lock()
 	threadID := a.threadID
 	a.mu.Unlock()
-	requestID, err := a.nextID()
-	if err != nil {
-		return err
-	}
+	requestID := a.nextID()
 	return a.send(ctx, jsonrpc.Request[any]{
 		ID: requestID, Method: "turn/interrupt",
 		Params: protocol.TurnInterruptParams{ThreadID: threadID, TurnID: turnID},
@@ -408,18 +378,8 @@ func (a *codexAdapter) ChangeReasoningEffort(_ context.Context, commandID, effor
 
 func (a *codexAdapter) takePendingChange(ctx context.Context, changes *[]codexPendingChange, label string) (*codexPendingChange, error) {
 	a.mu.Lock()
-	var pending []codexPendingChange
-	switch changes {
-	case &a.pendingModelChanges:
-		pending = a.pendingModelChanges
-		a.pendingModelChanges = nil
-	case &a.pendingEffortChanges:
-		pending = a.pendingEffortChanges
-		a.pendingEffortChanges = nil
-	default:
-		a.mu.Unlock()
-		return nil, errors.New("unexpected Codex pending-change queue")
-	}
+	pending := *changes
+	*changes = nil
 	a.mu.Unlock()
 	if len(pending) == 0 {
 		return nil, nil
@@ -861,8 +821,8 @@ func (a *codexAdapter) requestEvidence(ctx context.Context, request jsonrpc.Requ
 }
 
 // nextID names a request uniquely on the shared app-server, which carries every Codex Session's requests.
-func (a *codexAdapter) nextID() (string, error) {
-	return "agentplane-" + uuid.NewString(), nil
+func (a *codexAdapter) nextID() string {
+	return "agentplane-" + uuid.NewString()
 }
 
 func (a *codexAdapter) send(ctx context.Context, value any) error {

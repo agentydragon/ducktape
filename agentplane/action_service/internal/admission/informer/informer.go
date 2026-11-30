@@ -6,12 +6,15 @@ package informer
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/rest"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
@@ -30,9 +33,10 @@ type Index struct {
 }
 
 // NewIndex returns an empty Index. It is unavailable until an Informer has listed every kind, and while any kind fails
-// to list or watch.
-func NewIndex() *Index {
-	return &Index{Rules: reader.NewIndex(policies.RuleType, policies.ParseRule), Health: watchhealth.New()}
+// to list or watch. patternBudget bounds argument_schema policies' regex matches.
+func NewIndex(patternBudget time.Duration) *Index {
+	parse := func(rule policyapi.Rule) (policies.Policy, error) { return policies.ParseRule(rule, patternBudget) }
+	return &Index{Rules: reader.NewIndex(policies.RuleType, parse), Health: watchhealth.New()}
 }
 
 // AdmitsIdentity reports whether an Identity incarnation may call the service: a live PolicyBinding of the policy
@@ -84,10 +88,11 @@ func (i *Index) ResolveBindings(caller reader.Subject) []policies.Binding {
 // Informer fills an Index from the API server and keeps ActionsReady on the policy namespace's bindings.
 type Informer struct{ watches *reader.Watches }
 
-// New returns an Informer of the Index that is idle until Run. policyNamespace holds the PolicySets and PolicyBindings.
-func New(base *rest.Config, index *Index, policyNamespace string) (*Informer, error) {
+// New returns an Informer of the Index that is idle until Run. policyNamespace holds the PolicySets and PolicyBindings;
+// identities is where the Index follows their subjects' Identities.
+func New(base *rest.Config, index *Index, policyNamespace string, identities *identitycache.Cache) (*Informer, error) {
 	watches := reader.NewWatches(base, index.Health)
-	if err := reader.WatchRules(watches, index.Rules, policyNamespace, ActionsReady); err != nil {
+	if err := reader.WatchRules(watches, index.Rules, policyNamespace, ActionsReady, identities); err != nil {
 		return nil, err
 	}
 	return &Informer{watches: watches}, nil

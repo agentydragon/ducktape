@@ -57,7 +57,9 @@ type Executor struct {
 	server   server
 	linkages Linkages
 	timing   Timing
-	client   *mcp.Client
+	// patternBudget bounds each mirrored tool schema's regex matches, as catalog.CompileSchema takes it.
+	patternBudget time.Duration
+	client        *mcp.Client
 	// wakeups asks the supervisor to try again now: the tools or the linkage changed, or a session failed under an
 	// Execution.
 	wakeups chan struct{}
@@ -99,7 +101,9 @@ type session struct {
 // server its config authorizes through an operator's OAuth linkage.
 //
 // An invalid config is refused, and its error names fields, never a value.
-func New(groups *catalog.Catalog, key string, binding catalog.MCPBinding, linkages Linkages, timing Timing) (*Executor, error) {
+func New(
+	groups *catalog.Catalog, key string, binding catalog.MCPBinding, linkages Linkages, timing Timing, patternBudget time.Duration,
+) (*Executor, error) {
 	server, err := parseServer(binding.Config)
 	if err != nil {
 		return nil, fmt.Errorf("ActionGroup %s has an invalid MCP binding: %w", key, err)
@@ -110,8 +114,11 @@ func New(groups *catalog.Catalog, key string, binding catalog.MCPBinding, linkag
 	if timing.Refresh <= 0 || timing.Lifecycle <= 0 || timing.Execution <= 0 || timing.Stable < 0 {
 		return nil, fmt.Errorf("MCP executor intervals must be positive: %+v", timing)
 	}
+	if patternBudget <= 0 {
+		return nil, fmt.Errorf("MCP executor pattern budget %v must be positive", patternBudget)
+	}
 	e := &Executor{
-		key: key, groups: groups, server: server, linkages: linkages, timing: timing,
+		key: key, groups: groups, server: server, linkages: linkages, timing: timing, patternBudget: patternBudget,
 		wakeups: make(chan struct{}, 1), backoff: backoff(), state: action_servicepb.McpLifecycle_MCP_LIFECYCLE_DISCONNECTED,
 	}
 	e.client = mcp.NewClient(&mcp.Implementation{Name: "agentplane-action-service"}, &mcp.ClientOptions{
@@ -261,7 +268,7 @@ func (e *Executor) list(ctx context.Context, s *session) (map[string]tool, skipp
 		}
 		listed = append(listed, tool)
 	}
-	return mirror(listed)
+	return mirror(listed, e.patternBudget)
 }
 
 // schedule is how long the supervisor waits before its next attempt: the refresh interval while the group is offered,
@@ -491,7 +498,14 @@ func (e *Executor) call(ctx context.Context, request store.ExecutionRequest, lea
 			e.wake()
 		}
 	}
-	if !tool.matches(request.Arguments) {
+	if err := tool.checkArguments(ctx, request.Arguments); err != nil {
+		if ctx.Err() != nil {
+			return store.ExecutionOutcome{}, ctx.Err()
+		}
+		if errors.Is(err, catalog.ErrPatternEvaluation) {
+			slog.WarnContext(ctx, "MCP action schema pattern could not be evaluated", "group", e.key, "tool", name)
+			return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INTERNAL, "action schema could not be evaluated"), nil
+		}
 		return worker.Failed(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INCOMPATIBLE_ACTION_SCHEMA, "arguments no longer match the current tool schema"), nil
 	}
 	if err := lease.Renew(ctx); err != nil {

@@ -3,6 +3,7 @@ package rpc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -11,17 +12,19 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	workloadresolver "github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -283,6 +286,7 @@ type testServer struct {
 	history         *fakeHistory
 	openings        *fakeSessions
 	identity        *identitypb.Identity
+	identities      auth.IdentityUIDReader
 	workload        *workloadauthtesting.IdentityWorkload
 	otherWorkload   *workloadauthtesting.IdentityWorkload
 	ca              *transporttesting.CA
@@ -382,7 +386,8 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, otherSandboxName, testNamespace)
 	testOtherWorkload = &otherWorkload
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
-	sandboxes, err := sandboxreader.New(testNamespace, kubeClient)
+	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()
+	sandboxes, err := sandboxreader.New(testNamespace, kubeClient, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +404,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 			testSession: {Namespace: testNamespace, Name: sandboxName, Uid: proto.String(sandboxUID)},
 		}},
 		kube:     kubeClient,
-		identity: testIdentity,
+		identity: testIdentity, identities: identities,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
 		ca: transporttesting.NewCA(t),
 		openings: &fakeSessions{sessions: map[string]*dispatcherpb.Session{
@@ -418,7 +423,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		options.GitHub = server.github
 	}
 	server.notifications = NewNotifications(options)
-	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, &workloadresolver.Identities{PolicyNamespace: testNamespace})
+	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,10 +599,40 @@ func (s testServer) record(t *testing.T, subscription *notificationspb.Subscript
 			Sequence: sequence, State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING, At: time.Date(2026, 10, 20, 3, 56, 3, 0, time.UTC),
 		})
 	}
-	if err := s.store.RecordActionEvents(t.Context(), *claim, *due, events); err != nil {
-		t.Fatal(err)
-	}
+	s.appendActionEvents(t, claim.ID, due.Subscription, events)
 	if err := s.store.Release(t.Context(), *claim, nil, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// appendActionEvents seeds the inbox with entries for Action events. The source no longer writes them there, but
+// the inbox read API still serves what is seeded this way until it is removed.
+func (s testServer) appendActionEvents(t *testing.T, inboxID uuid.UUID, subscription inboxstore.Subscription, events []storagecodec.ActionEvent) {
+	t.Helper()
+	if len(events) == 0 {
+		return
+	}
+	requestID := subscription.Source.(sourceadapter.ActionsSource).RequestID
+	err := transaction.New(s.db).Run(t.Context(), func(tx transaction.Tx) error {
+		for _, event := range events {
+			payload, err := json.Marshal(event)
+			if err != nil {
+				return err
+			}
+			input, err := sourceadapter.AppendInputFor(
+				sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: requestID, Sequence: event.Sequence}), payload,
+			)
+			if err != nil {
+				return err
+			}
+			if err := s.store.AppendTx(t.Context(), tx, inboxID, subscription.ID, input); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.ID, events[len(events)-1].Sequence)
 }

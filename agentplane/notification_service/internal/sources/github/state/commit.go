@@ -50,21 +50,6 @@ func (k CommitRefreshKey) validate() error {
 	return nil
 }
 
-// CommitState returns the durable refresh state.
-func (g *State) CommitState(ctx context.Context, key CommitRefreshKey) (RefreshStatus, error) {
-	if err := key.validate(); err != nil {
-		return RefreshStatus{}, err
-	}
-	row, err := loadRefresh(ctx, g.db, key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return RefreshStatus{}, nil
-	}
-	if err != nil {
-		return RefreshStatus{}, err
-	}
-	return row.status()
-}
-
 // CommitTargets returns only repositories that hold the current PR head SHA. Historical head revisions are
 // retained for delayed webhook matching, but are not polled as part of current commit observation recovery.
 func (g *State) CommitTargets(ctx context.Context, subject SubjectKey) ([]githubmodel.HeadRevision, error) {
@@ -226,13 +211,6 @@ func githubCommitParent(ctx context.Context, q Querier, key CommitRefreshKey) (i
 		return 0, "", err
 	}
 	return generation, headSHA.String, nil
-}
-
-func invalidateGitHubCommitForInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE github_commit_refresh SET generation = generation + 1, last_success_at = NULL,
-		next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-		WHERE app_id = $1 AND installation_id = $2`, appID, installationID)
-	return err
 }
 
 func invalidateGitHubCommitForPullRequest(ctx context.Context, tx transaction.Tx, repositoryID int64, subjectKey string, appID *int64) error {

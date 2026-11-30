@@ -13,8 +13,10 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -127,9 +129,19 @@ func leafFor(t *testing.T, ca *transporttesting.CA, uri string, usages ...x509.E
 	return leaf
 }
 
+func newPolicy(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	return policyservice.New(t, objects, policyNamespace, peertls.SessionsURI)
+}
+
 func newResolver(t *testing.T, reader client.Reader) *resolver.Resolver {
 	t.Helper()
-	resolves, err := resolver.New(reader, []string{servedNamespace}, &resolver.Identities{PolicyNamespace: policyNamespace})
+	return newResolverWithIdentities(t, reader, newPolicy(t).View())
+}
+
+func newResolverWithIdentities(t *testing.T, reader client.Reader, identities auth.IdentityUIDReader) *resolver.Resolver {
+	t.Helper()
+	resolves, err := resolver.New(reader, []string{servedNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +210,7 @@ func TestLegacyCredentialWithoutIdentityIsRefusedAndPreserved(t *testing.T) {
 		}
 	}
 	reader := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(legacy).Build()
-	resolves, err := resolver.New(reader, []string{servedNamespace}, &resolver.Identities{PolicyNamespace: policyNamespace})
+	resolves, err := resolver.New(reader, []string{servedNamespace}, policyservice.New(t, reader, policyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,24 +246,20 @@ func TestADeletedIdentityRevokesItsCredentials(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-deleted-identity"},
 		Spec:       policyapi.IdentitySpec{Description: "test agent"},
 	}
-	if err := objects.Create(ctx, identity); err != nil {
+	policy := newPolicy(t)
+	if err := policy.Client().Create(ctx, identity); err != nil {
 		t.Fatal(err)
 	}
 	spec := identityPodSpec(pod, identity.UID)
 	spec.Subject.Identity.Name = identity.Name
 	record := issue(t, ca, servedNamespace, "test-deleted-identity", nil, spec, &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
-	resolves := newResolver(t, objects)
+	resolves := newResolverWithIdentities(t, objects, policy.View())
 	if _, err := resolves.Resolve(ctx, record.leaf); err != nil {
 		t.Fatal(err)
 	}
-	if err := objects.Delete(ctx, identity); err != nil {
-		t.Fatal(err)
-	}
+	policy.DeleteIdentityAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
 	requireRefused(t, resolves, record.leaf)
-	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: identity.Name}, Spec: identity.Spec}
-	if err := objects.Create(ctx, successor); err != nil {
-		t.Fatal(err)
-	}
+	policy.CreateIdentityAndWait(t, identity.Name)
 	requireRefused(t, resolves, record.leaf)
 }
 
@@ -265,26 +273,22 @@ func TestARecordNamingNoUIDFollowsTheLiveIdentity(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-standing-identity"},
 		Spec:       policyapi.IdentitySpec{Description: "test standing agent"},
 	}
-	if err := objects.Create(ctx, identity); err != nil {
+	policy := newPolicy(t)
+	if err := policy.Client().Create(ctx, identity); err != nil {
 		t.Fatal(err)
 	}
 	spec := workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name}}}
 	standing := issue(t, ca, servedNamespace, "test-standing-identity", nil, spec, nil, credentialIDs[0])
-	resolves := newResolver(t, objects)
+	resolves := newResolverWithIdentities(t, objects, policy.View())
 	peer, err := resolves.Resolve(ctx, standing.leaf)
 	if err != nil || peer.Subject != (resolver.Identity{Name: identity.Name, UID: identity.UID}) || peer.Binding != nil || peer.Owner != nil {
 		t.Fatalf("resolved %+v, %v", peer, err)
 	}
-	if err := objects.Delete(ctx, identity); err != nil {
-		t.Fatal(err)
-	}
+	policy.DeleteIdentityAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
 	requireRefused(t, resolves, standing.leaf)
-	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: identity.Name}, Spec: identity.Spec}
-	if err := objects.Create(ctx, successor); err != nil {
-		t.Fatal(err)
-	}
-	if peer, err := resolves.Resolve(ctx, standing.leaf); err != nil || peer.Subject != (resolver.Identity{Name: successor.Name, UID: successor.UID}) {
-		t.Fatalf("resolved %+v, %v", peer, err)
+	successor := policy.CreateIdentityAndWait(t, identity.Name)
+	if peer, err = resolves.Resolve(ctx, standing.leaf); err != nil || peer.Subject != (resolver.Identity{Name: successor.Name, UID: types.UID(successor.UID)}) {
+		t.Fatalf("resolved %+v, %v; want the successor", peer, err)
 	}
 	pod := types.UID("14141414-1414-4141-8141-141414141414")
 	bound := issue(t, ca, servedNamespace, "test-bound-unpinned-identity", nil, identityPodSpec(pod, ""), &workloadapi.Binding{PodUID: pod}, credentialIDs[1])
@@ -448,28 +452,21 @@ func TestAnAPIErrorIsUnavailableNotRefused(t *testing.T) {
 	}
 
 	identityRecord := issue(t, ca, servedNamespace, "test-identity-unavailable", sandboxOwner("test-identity-unavailable"), identityPodSpec(pod, identityUID(t, policyNamespace)), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
-	identitiesFailing := interceptor.NewClient(objects, interceptor.Funcs{
-		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
-			if _, ok := object.(*policyapi.Identity); ok {
-				return errors.New("test API server outage")
-			}
-			return c.Get(ctx, key, object, options...)
-		},
-	})
-	if _, err := newResolver(t, identitiesFailing).Resolve(t.Context(), identityRecord.leaf); !errors.Is(err, resolver.ErrUnavailable) {
+	identitiesFailing := failingIdentities{IdentityUIDReader: newPolicy(t).View()}
+	if _, err := newResolverWithIdentities(t, objects, identitiesFailing).Resolve(t.Context(), identityRecord.leaf); !errors.Is(err, resolver.ErrUnavailable) {
 		t.Fatalf("an API error reading the Identity resolved as %v", err)
 	}
 }
 
-func TestNewRequiresIdentityConfiguration(t *testing.T) {
-	for name, identities := range map[string]*resolver.Identities{
-		"nil":   nil,
-		"empty": {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := resolver.New(objects, []string{servedNamespace}, identities); err == nil {
-				t.Fatal("resolver accepted missing Identity configuration")
-			}
-		})
+// failingIdentities is an Identity source whose lookups fail.
+type failingIdentities struct{ auth.IdentityUIDReader }
+
+func (failingIdentities) GetIdentityUID(context.Context, string) (string, bool, error) {
+	return "", false, errors.New("test PolicyService outage")
+}
+
+func TestNewRequiresAnIdentityReader(t *testing.T) {
+	if _, err := resolver.New(objects, []string{servedNamespace}, nil); err == nil {
+		t.Fatal("resolver accepted a missing Identity reader")
 	}
 }

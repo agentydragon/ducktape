@@ -6,16 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexexecserver"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexshim"
 	pb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/native"
@@ -65,9 +63,11 @@ func runServer(args []string) int {
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 {
 		return 64
 	}
-	if err := codexexecserver.ValidateURL(*ws); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 64
+	if !strings.HasPrefix(*ws, "fd:") {
+		if err := backend.ValidateURL(*ws); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 64
+		}
 	}
 	limits, err := settings.Parse(*limitsJSON)
 	if err != nil {
@@ -84,8 +84,7 @@ func runServer(args []string) int {
 		return 64
 	}
 	defer core.Close()
-	endpoint, _ := url.Parse(*ws)
-	listener, err := net.Listen("tcp", endpoint.Host)
+	listener, err := backend.OpenListener(*ws)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

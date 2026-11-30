@@ -2,9 +2,11 @@ import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 import pytest_bazel
 
-from aiquota.cache import QuotaCache, _assemble
+from aiquota.cache import QuotaCache, _assemble, _instantiate_accounts
+from aiquota.config import Config
 from aiquota.models import (
     AllQuotas,
     ExtraSpend,
@@ -16,6 +18,9 @@ from aiquota.models import (
     SuccessfulProviderFetch,
 )
 from aiquota.providers.base import Provider
+from aiquota.providers.cli_proxy_api import CLIProxyAPIManagementClient
+from aiquota.providers.client import provider_client
+from aiquota.providers.codex import CodexProvider
 from aiquota.render.view_model import AllQuotasView, DisplaySelection, to_view
 
 if __name__ == "__main__":
@@ -117,6 +122,41 @@ class _CountingProvider(Provider):
     async def fetch(self) -> ProviderFetch:
         self.fetch_count += 1
         return _success(datetime.now(UTC))
+
+
+class _UnavailableInventoryProvider(Provider):
+    name = "claude"
+    account_id = None
+
+    async def fetch(self) -> ProviderFetch:
+        return _error(datetime.now(UTC), "CLIProxyAPI inventory unavailable")
+
+
+async def test_inventory_failure_keeps_each_cached_account_visible(tmp_path: Path) -> None:
+    cache = QuotaCache(path=tmp_path / "cache.json", ttl=timedelta(0))
+    observed = datetime.now(UTC) - timedelta(hours=1)
+    prior_fetch = _success(
+        observed, short_window=QuotaWindow(used_percent=42, reset_seconds=3600, window_seconds=18000)
+    )
+    assert isinstance(prior_fetch.result, FetchSuccess)
+    previous = ProviderQuota(
+        provider="claude",
+        account_id="account-a",
+        account_label="A",
+        last_output=prior_fetch,
+        last_success=SuccessfulProviderFetch(fetched_at=observed, result=prior_fetch.result),
+    )
+    cache.write(AllQuotas(providers=[previous], fetched_at=observed))
+
+    result = await cache.fetch_all([_UnavailableInventoryProvider()])
+
+    assert [(item.provider, item.account_id, item.account_label) for item in result.providers] == [
+        ("claude", None, None),
+        ("claude", "account-a", "A"),
+    ]
+    retained = result.providers[1]
+    assert retained.last_success is not None
+    assert retained.last_success.result.windows[0].used_percent == 42
 
 
 async def test_force_refresh_bypasses_fresh_cache(tmp_path: Path) -> None:
@@ -283,3 +323,38 @@ async def test_cached_view_recomputes_deadlines_without_rewriting_observations(t
     assert refreshed.providers[0].display_windows[0].reset_pending
     assert refreshed.providers[0].display.result == view.providers[0].display.result
     assert cache.path.read_text() == original
+
+
+async def test_discovers_separate_provider_accounts_and_tier_annotations(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def inventory(_self: CLIProxyAPIManagementClient) -> list[dict[str, object]]:
+        return [
+            {
+                "provider": "codex",
+                "auth_index": "selector-a",
+                "email": "a@example.test",
+                "id_token": {"chatgpt_account_id": "a", "plan_type": "promax"},
+            },
+            {
+                "provider": "codex",
+                "auth_index": "selector-b",
+                "email": "b@example.test",
+                "id_token": {"chatgpt_account_id": "b", "plan_type": "plus"},
+            },
+        ]
+
+    monkeypatch.setattr(CLIProxyAPIManagementClient, "list_auth_files", inventory)
+    config = Config.model_validate(
+        {
+            "cli_proxy_api": {"url": "http://proxy"},
+            "claude": {"enabled": False},
+            "accounts": {"codex:a": {"label": "main", "tier": "Pro"}},
+        }
+    )
+    accounts = [
+        p for p in await _instantiate_accounts(config, provider_client(False), "key") if isinstance(p, CodexProvider)
+    ]
+    assert [(p.account_id, p.account_label, p.account_tier, p.plan_type) for p in accounts] == [
+        ("a", "main", "Pro", "promax"),
+        ("b", "b@example.test", None, "plus"),
+    ]
+    assert [p.management_client.auth_index for p in accounts if p.management_client] == ["selector-a", "selector-b"]

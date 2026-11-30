@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -29,7 +31,6 @@ const DeliveryPageSize = githubmodel.DeliveryPageSize
 // Match is what decides which stored deliveries a GitHub subscription is owed.
 type Match struct {
 	SubscriptionID uuid.UUID
-	InboxID        uuid.UUID
 	AppID          int64
 	// Subject is the subject followed, in the repository the subscription is bound to.
 	Subject githubstate.SubjectKey
@@ -45,8 +46,10 @@ type Match struct {
 
 // Delivery is a stored delivery that matched, with the identity of its entry.
 type Delivery struct {
-	Event   sourceadapter.GitHubEvent
-	Payload json.RawMessage
+	// Position is the delivery's place in the log, which the subscription's checkpoint moves past.
+	Position int64
+	Event    sourceadapter.GitHubEvent
+	Fact     json.RawMessage
 }
 
 // argList collects query arguments and names each by its placeholder.
@@ -64,6 +67,9 @@ func (a *argList) add(value any) string {
 func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, error) {
 	if len(match.Filters) == 0 || len(match.Fences) == 0 {
 		return nil, errors.New("a GitHub match needs filters and fences")
+	}
+	if err := c.BackfillFacts(ctx); err != nil {
+		return nil, err
 	}
 	var args argList
 	accessible := make([]string, len(match.Fences))
@@ -110,7 +116,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 			WHERE ds.delivery_position = d.position AND ds.repository_id = ` + repository + ` AND ds.kind = ` + kind + `
 				AND ds.subject_key = ` + key + `) OR ` + about
 	}
-	subscription, inbox := args.add(match.SubscriptionID), args.add(match.InboxID)
+	subscription := args.add(match.SubscriptionID)
 	excludeNormalizedCommit := ""
 	if match.Subject.Kind == "pull_request" {
 		var excluded []string
@@ -124,9 +130,8 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 			excludeNormalizedCommit = "AND NOT (" + strings.Join(excluded, " OR ") + ")"
 		}
 	}
-	// The relational natural key matches this delivery; payload expiry does not affect identity.
 	rows, err := c.db.QueryContext(ctx, `
-		SELECT d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.payload
+		SELECT d.position, d.app_id, d.delivery_id, d.repository_id, d.event, d.action, d.fact
 		FROM github_delivery d
 		WHERE d.app_id = `+args.add(match.AppID)+`
 			AND (`+strings.Join(accessible, " OR ")+`)
@@ -134,13 +139,8 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 			AND (`+about+`)
 			`+excludeNormalizedCommit+`
 			AND d.position > (SELECT github_start_position FROM subscription WHERE id = `+subscription+`)
-			AND NOT EXISTS (
-				SELECT 1 FROM subscription_match m
-				JOIN entry e ON e.inbox_id = `+inbox+` AND e.cursor = m.cursor
-				WHERE m.subscription_id = `+subscription+` AND e.identity_provider = 'github'
-					AND e.github_app_id = d.app_id AND e.github_delivery_id = d.delivery_id
-					AND e.github_repository_id = d.repository_id AND e.github_event = d.event
-					AND e.github_action IS NOT DISTINCT FROM d.action)
+			AND NOT EXISTS (SELECT 1 FROM github_subscription_delivery given
+				WHERE given.subscription_id = `+subscription+` AND given.delivery_position = d.position)
 		ORDER BY d.position LIMIT `+strconv.Itoa(DeliveryPageSize), args...)
 	if err != nil {
 		return nil, err
@@ -152,7 +152,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		var event string
 		var action sql.NullString
 		var payload []byte
-		if err := rows.Scan(&delivery.Event.AppID, &delivery.Event.DeliveryID,
+		if err := rows.Scan(&delivery.Position, &delivery.Event.AppID, &delivery.Event.DeliveryID,
 			&delivery.Event.RepositoryID, &event, &action, &payload); err != nil {
 			return nil, err
 		}
@@ -160,7 +160,7 @@ func (c *Coordinator) Deliveries(ctx context.Context, match Match) ([]Delivery, 
 		if action.Valid {
 			delivery.Event.Action = &action.String
 		}
-		delivery.Payload = payload
+		delivery.Fact = payload
 		deliveries = append(deliveries, delivery)
 	}
 	return deliveries, rows.Err()
@@ -186,44 +186,83 @@ type Recording struct {
 	RetryAt *time.Time
 }
 
-// Record appends the matched deliveries to the claimed inbox and schedules the subscription's next
-// attempt, in one transaction.
+// recordingCheck is what a Recording is checked against: the subscription and the grants it was read under.
+type recordingCheck struct {
+	// skip says the subscription was cancelled, expired or changed, so there is nothing to do for it. Otherwise
+	// current says the fences and the subject refresh still hold, so the recording may be written.
+	current, skip                          bool
+	version, generation, subjectGeneration int64
+}
+
+// checkRecording runs under the GitHub lock and the inbox claim.
+func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, claim inboxstore.Claim, recording Recording) (recordingCheck, error) {
+	if err := githubstate.Lock(ctx, tx); err != nil {
+		return recordingCheck{}, err
+	}
+	if _, err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
+		return recordingCheck{}, err
+	}
+	var cancelled bool
+	var check recordingCheck
+	var expiresAt time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at FROM subscription WHERE id = $1 FOR UPDATE`,
+		recording.SubscriptionID).Scan(&cancelled, &check.version, &check.generation, &expiresAt); err != nil {
+		return recordingCheck{}, fmt.Errorf("subscription %s: %w", recording.SubscriptionID, err)
+	}
+	if cancelled || check.version != recording.Version || !expiresAt.After(now()) {
+		check.skip = true
+		return check, nil
+	}
+	var err error
+	if check.subjectGeneration, err = githubstate.SubjectGenerationTx(ctx, tx, recording.Subject); err != nil {
+		return recordingCheck{}, err
+	}
+	check.current = len(recording.Fences) > 0 && recording.RepairAt.After(now()) &&
+		check.subjectGeneration == recording.SubjectGeneration
+	if check.current {
+		if check.current, err = githubstate.FencesValidTx(ctx, tx, recording.Fences); err != nil {
+			return recordingCheck{}, err
+		}
+	}
+	return check, nil
+}
+
+// Record appends the matched deliveries to the Session's mailbox, then moves the subscription past them and
+// schedules its next attempt, in one transaction. Appending comes first and is idempotent, so a crash between
+// the two repeats the append.
 //
 // Nothing is appended, and the subscription is made due at once, if a fence or the subject refresh no longer
 // holds. If a grant expires while the page is written, the transaction is rolled back and the call fails with
 // *githubstate.RefreshDeferredError. It fails with ErrClaimLost if the claim no longer holds, and does nothing for a
 // cancelled, expired or changed subscription.
 func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, recording Recording) error {
-	return c.runner.Run(ctx, func(tx transaction.Tx) error {
-		if err := githubstate.Lock(ctx, tx); err != nil {
-			return err
-		}
-		if _, err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
-			return err
-		}
-		var cancelled bool
-		var version, generation int64
-		var expiresAt time.Time
-		if err := tx.QueryRowContext(ctx, `SELECT cancelled, version, generation, expires_at FROM subscription WHERE id = $1 FOR UPDATE`,
-			recording.SubscriptionID).Scan(&cancelled, &version, &generation, &expiresAt); err != nil {
-			return fmt.Errorf("subscription %s: %w", recording.SubscriptionID, err)
-		}
-		if cancelled || version != recording.Version || !expiresAt.After(now()) {
-			return nil
-		}
-		subjectGeneration, err := githubstate.SubjectGenerationTx(ctx, tx, recording.Subject)
-		if err != nil {
-			return err
-		}
-		current := len(recording.Fences) > 0 && recording.RepairAt.After(now()) &&
-			subjectGeneration == recording.SubjectGeneration
-		if current {
-			var err error
-			if current, err = githubstate.FencesValidTx(ctx, tx, recording.Fences); err != nil {
-				return err
+	var allowed recordingCheck
+	if err := c.runner.Run(ctx, func(tx transaction.Tx) error {
+		var err error
+		allowed, err = c.checkRecording(ctx, tx, claim, recording)
+		return err
+	}); err != nil {
+		return err
+	}
+	if allowed.current {
+		for _, delivery := range recording.Matched {
+			if err := mailbox.Append(ctx, c.mailbox, claim.SessionID, mailbox.Event{
+				Provider:       "github",
+				SourceEventKey: delivery.Event.WebhookEvent.SourceEventKey(),
+				SubscriptionID: recording.SubscriptionID,
+				Payload:        delivery.Fact,
+			}); err != nil {
+				return sources.MailboxFailure(ctx, err)
 			}
 		}
-		if !current {
+	}
+	return c.runner.Run(ctx, func(tx transaction.Tx) error {
+		check, err := c.checkRecording(ctx, tx, claim, recording)
+		if err != nil || check.skip {
+			return err
+		}
+		version, generation, subjectGeneration := check.version, check.generation, check.subjectGeneration
+		if !check.current {
 			due := now()
 			if err := c.inboxes.ScheduleSourceTx(ctx, tx, recording.SubscriptionID, &due); err != nil {
 				return err
@@ -231,7 +270,8 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 			return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
 		}
 		for _, delivery := range recording.Matched {
-			if err := c.append(ctx, tx, claim.ID, recording.SubscriptionID, delivery.Event, delivery.Payload); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO github_subscription_delivery (subscription_id, delivery_position)
+				VALUES ($1, $2) ON CONFLICT DO NOTHING`, recording.SubscriptionID, delivery.Position); err != nil {
 				return err
 			}
 		}
@@ -248,10 +288,7 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 			return err
 		}
 		// Ingress that committed since the subscription was read must not be overwritten by an idle schedule.
-		var next *time.Time
-		if recording.RetryAt != nil {
-			next = recording.RetryAt
-		}
+		next := recording.RetryAt
 		if recording.More || mergeabilityMore || commitMore || prStateMore || generation != recording.Generation {
 			due := now()
 			next = &due
@@ -259,7 +296,7 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 		if err := c.inboxes.SourceSucceededTx(ctx, tx, recording.SubscriptionID, next, now()); err != nil {
 			return err
 		}
-		if len(recording.Matched) > 0 || mergeabilityCount > 0 || commitCount > 0 || prStateCount > 0 {
+		if mergeabilityCount > 0 || commitCount > 0 || prStateCount > 0 {
 			if err := c.inboxes.TouchInboxTx(ctx, tx, claim.ID, now()); err != nil {
 				return err
 			}

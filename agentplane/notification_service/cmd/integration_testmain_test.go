@@ -11,7 +11,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	_ "github.com/lib/pq"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -36,13 +35,9 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(
-		migrations.Up,
-		func(database *postgres.Database) int {
-			integrationDatabase = database
-			return kubeapiserver.Run(m, useAPIServer)
-		},
-	))
+	os.Exit(postgres.RunIntegrationTests(func() int {
+		return kubeapiserver.Run(m, useAPIServer)
+	}, migrations.Up, &integrationDatabase))
 }
 
 func useAPIServer(server *kubeapiserver.Server) (err error) {

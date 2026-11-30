@@ -1,6 +1,7 @@
 import { create, fromJson, fromJsonString, toJson } from "@bufbuild/protobuf";
 
 import { fetchText, fetchWithLogin, type Fetcher } from "../transport/client";
+import { required } from "../transport/response_fields";
 import type { StreamConnection } from "../transport/stream_reader";
 import { followWatch } from "../transport/watch_stream";
 import {
@@ -23,6 +24,10 @@ import {
 import {
   DecideActionRequestRequestSchema,
   DecideActionRequestResponseSchema,
+  GetGitHubLabelSummariesResponseSchema,
+  type GetGitHubLabelSummariesResponse,
+  GetGitHubPushFilesPreviewResponseSchema,
+  type GetGitHubPushFilesPreviewResponse,
   GetGmailResourceSummariesResponseSchema,
   type GetGmailResourceSummariesResponse,
   GetGmailThreadSummariesResponseSchema,
@@ -34,11 +39,6 @@ import {
 } from "../../../action_service/api/contracts/operator_action_service_pb";
 
 const ACTIONS_PATH = "/upstream/actions";
-
-function required<T>(value: T | undefined, field: string): T {
-  if (value === undefined) throw new Error(`The Action Service omitted ${field}.`);
-  return value;
-}
 
 function validateDecision(value: Decision): void {
   switch (value.verdict) {
@@ -167,6 +167,28 @@ export async function getGoogleCalendarPreview(
       { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" },
       fetch
     )
+  );
+}
+
+export async function getGitHubLabelSummaries(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGitHubLabelSummariesResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-label-summaries`;
+  return fromJsonString(
+    GetGitHubLabelSummariesResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
+  );
+}
+
+export async function getGitHubPushFilesPreview(
+  requestId: string,
+  signal: AbortSignal
+): Promise<GetGitHubPushFilesPreviewResponse> {
+  const path = `${ACTIONS_PATH}/v1/operator/action-requests/${encodeURIComponent(requestId)}/github-push-files-preview`;
+  return fromJsonString(
+    GetGitHubPushFilesPreviewResponseSchema,
+    await fetchText(path, { signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]), cache: "no-store" }, fetch)
   );
 }
 

@@ -4,12 +4,18 @@ go_library(
     name = "rpc",
     srcs = [
         "identities.go",
+        "identity_uids.go",
+        "informers.go",
         "sandbox_bindings.go",
         "service.go",
         "watches.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc",
-    visibility = ["//agentplane/policy_controller/cmd:__pkg__"],
+    visibility = [
+        "//agentplane/policy_controller/cmd:__pkg__",
+        "//agentplane/policy_controller/testing/policyfixture:__pkg__",
+        "//agentplane/policy_controller/testing/policyservice:__pkg__",
+    ],
     deps = [
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
@@ -23,9 +29,12 @@ go_library(
         "//agentplane/sandboxes/sandboxreader",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_apimachinery//pkg/util/sets",
         "@io_k8s_apimachinery//pkg/util/validation",
         "@io_k8s_apimachinery//pkg/watch",
+        "@io_k8s_client_go//tools/cache",
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@org_golang_google_genproto_googleapis_rpc//errdetails",
         "@org_golang_google_grpc//:grpc",
@@ -40,7 +49,10 @@ go_library(
 
 go_test(
     name = "rpc_test",
-    srcs = ["service_test.go"],
+    srcs = [
+        "service_test.go",
+        "watches_test.go",
+    ],
     embed = [":rpc"],
     deps = [
         "//agentplane/identity/auth",

@@ -3,25 +3,20 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import ClassVar, Literal, Self
+from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.identity.auth.listener import Listener
-from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI, ClientTLS, Security, ServiceSPIFFEID
+from agentplane.net.peertls.config import (
+    SANDBOX_CONTROLLER_URI,
+    ClientTLS,
+    PolicyServicePeer,
+    Security,
+    ServiceSPIFFEID,
+)
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
-
-
-class ServiceDelegator(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    spiffe_id: ServiceSPIFFEID
-    connection_provenance: Literal[False] = False
-
-
-class ServiceDelegation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    actors: tuple[ServiceDelegator, ...] = Field(min_length=1)
-    methods: tuple[str, ...] = Field(min_length=1)
 
 
 class RuntimeProxy(BaseModel):
@@ -81,6 +76,9 @@ class Settings(BaseModel):
     runner_gateway_tls: ClientTLS | None = None
     runner_security: Security
     environment_service: EnvironmentService | None = Field(default=None, exclude_if=lambda value: value is None)
+    policy_service: PolicyServicePeer = Field(
+        description="Where the reconciler and EnvironmentService follow Identities through PolicyService."
+    )
 
     namespace: str = Field(
         min_length=1, description="Namespace where the Sandboxes, their templates, Pods and state PVCs live."
@@ -104,4 +102,5 @@ class Settings(BaseModel):
             self.runner_gateway_tls.validate_caller(self.runner_gateway_token_file, SANDBOX_CONTROLLER_URI)
         elif self.runner_gateway_token_file is None:
             raise ValueError("a bearer token file or service SVID is required")
+        self.policy_service.tls.validate_caller(None, SANDBOX_CONTROLLER_URI)
         return self

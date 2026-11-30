@@ -6,8 +6,8 @@ use debundle_e2e_graph_support::FixtureGraphExt;
 use std::fs;
 use std::path::Path;
 
-use analysis::BindingReport;
 use debundle_e2e_support::*;
+use graph::report::BindingReport;
 
 #[test]
 fn disposal_symbol_method_keys_do_not_block_class_split() {
@@ -667,5 +667,3 @@ export { a1, a2, b1 };
 
 // Acyclic cross-module at-init read correctness (Lemma 3's named
 // pin) lives in `cases/initialization/computed_key_read`.
-
-// --- Top-level await is rejected (docs/design.md A2) --------------------------

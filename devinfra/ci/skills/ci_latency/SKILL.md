@@ -65,6 +65,8 @@ test or an idle cluster does not establish a fast CI path. Show which queue bloc
 required feedback, why work cannot start, and which concrete routing, capacity,
 resource or workload change could remove that wait. Keep unknown routing and
 unobserved provider limits explicit rather than pooling them into an average.
+For recycled runners, measure the warm-hit rate per test from run receipts and pool-wide from
+executor metrics ([runner reuse](references/executor_queues.md#measure-runner-reuse)).
 
 ## Compare execution architectures before narrowing the search
 
@@ -190,6 +192,11 @@ worktree with the Nix devshell loaded. Dependencies: Bash, GNU coreutils, jq, gh
 `inspect.sh` additionally uses bbapi with `BUILDBUDDY_API_KEY`. Follow the repository's
 network/sandbox rules. These scripts read APIs; they do not rerun/cancel jobs or
 change scanning settings.
+
+Start a PR-feedback census from the cluster's stored GitHub webhooks
+([CDviz recipes](references/cdviz.md)): per-head arrival clocks from
+`opened`/`synchronize`, job attempts and receipt times for a week in one query.
+Use the Actions API for what it lacks (check runs on fork heads, logs, pre-2026-11-06 history).
 
 For a specific slowdown choose an explicit UTC window, initially 60–90 minutes.
 For the general question of what _recent PRs_ experience, also sample a longer
@@ -370,7 +377,7 @@ easy workflow tweaks substitute for investigating the dominant test work.
 When a selected workload emits spans, use them as the primary phase evidence before
 adding instrumentation. Consult the component's tracing documentation or producer
 code for artifact formats, clocks and fixture/scenario lifetimes. Use the execution
-system's artifact tooling (`buildbuddy_api` for BuildBuddy) to list the exact
+system's artifact tooling (`buildbuddy` for BuildBuddy) to list the exact
 invocation's outputs before downloading the relevant target and shard/run/attempt.
 Tie the trace to the tested source and a physical execution; do not infer a trace
 from a cached target summary.
@@ -429,7 +436,8 @@ Measure clocks for **one PR head SHA at a time**, including superseded heads as
 separate/censored observations:
 
 - **Start:** new commit pushed to the PR head, or earliest observed head-change
-  webhook if push timestamp is unavailable (label the proxy). For an existing PR,
+  webhook if push timestamp is unavailable (label the proxy). CDviz stores that webhook's
+  clock and its receipt time (`imported_at`). For an existing PR,
   PR creation time is not a substitute for that head's commit time.
 - **Ready to auto-merge:** earliest _observed_ time that all actual policy gates
   for this SHA are satisfied, including required checks, applicable review and
@@ -491,7 +499,7 @@ unknown and overlapping intervals explicitly:
 3. **Bazel:** inner test/build invocation(s), startup, loading/analysis, execution,
    downloads/uploads, finalization. Inspect `command.profile.gz`, critical-path
    tool log, cache scorecard, target and execution records as needed (see the
-   `buildbuddy_api` skill). Distinguish analysis time from executed actions;
+   `buildbuddy` skill). Distinguish analysis time from executed actions;
    configured-target count or cache hit rate alone cannot diagnose analysis-cache
    reuse. Identify expensive actions/tests by label, frequency and _critical-path_
    contribution; include failures/retries and cache misses when relevant. Separate

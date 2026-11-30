@@ -7,13 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
-	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -26,12 +27,45 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wirefixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestCommandAdmissionWakesOnlyItsConversation(t *testing.T) {
+	store, dsn := newTestStoreWithDSN(t)
+	target := openSessionForStore(t, store, "")
+	other := openSessionForStore(t, store, "")
+	hub, err := wakeups.Listen(t.Context(), dsn, TurnChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hub.Close()
+	input, unsubscribe, err := hub.SubscribeKey(TurnChannel, target.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	unrelated, unsubscribeOther, err := hub.SubscribeKey(TurnChannel, other.ConversationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribeOther()
+	admitInput(t, store, target.ID, "steering", "next input")
+	select {
+	case <-input:
+	case <-time.After(5 * time.Second):
+		t.Fatal("command admission did not wake its conversation")
+	}
+	select {
+	case <-unrelated:
+		t.Fatal("command admission woke an unrelated conversation")
+	default:
+	}
+}
 
 func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *testing.T) {
 	for _, scenario := range []struct {
@@ -71,7 +105,7 @@ func TestStoreOperationsExpireBeforeTheirCallerWhenBlockedOnDatabaseLocks(t *tes
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			err = scenario.call(ctx, New(store.DB(), 100*time.Millisecond), session)
+			err = scenario.call(ctx, New(store.DB(), 100*time.Millisecond, nil), session)
 			var cancelled *pq.Error
 			if !errors.Is(err, context.DeadlineExceeded) && !(errors.As(err, &cancelled) && cancelled.Code == "57014") {
 				t.Fatalf("database operation error=%v, want deadline cancellation", err)
@@ -154,10 +188,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	if !proto.Equal(&storedRequest, request) {
 		t.Fatalf("stored opening rewrote the raw request: %v", &storedRequest)
 	}
-	owner, err := store.Claim(t.Context(), opened.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	owner := claim(t, store, opened)
 	if err := store.AppendInput(t.Context(), owner, "Fixture existing conversation input."); err != nil {
 		t.Fatal(err)
 	}
@@ -208,10 +239,7 @@ func TestStoreSessionFreezesPlatformGuidanceAndRetainsRawBriefing(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	freshOwner, err := store.Claim(t.Context(), fresh.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	freshOwner := claim(t, store, fresh)
 	freshConversation, err := store.Read(t.Context(), freshOwner)
 	if err != nil {
 		t.Fatal(err)
@@ -240,10 +268,7 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := store.Claim(t.Context(), opened.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	owner := claim(t, store, opened)
 	guide := "Fixture enabled platform guide."
 	reopened, err := store.CreateSession(t.Context(), request, "fixture-caller-uid", protocol.APIStyleResponses, &guide)
 	if err != nil {
@@ -259,31 +284,30 @@ func TestStoreSessionWithoutPlatformGuidanceKeepsCallerPromptAcrossActivation(t 
 }
 
 func TestStoreFencesEveryWriteToTheLiveLeaseGeneration(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	intentID, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-		t.Fatal(err)
+	expireLease(t, store, session)
+	if _, err := store.HasSteeringInput(t.Context(), owner, session.ID); !errors.As(err, new(*LostOwnershipError)) {
+		t.Fatalf("expired owner checked steering input: %v", err)
 	}
 	if err := store.Renew(t.Context(), owner, time.Minute); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("expired owner renewed lease: %v", err)
 	}
-	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	newOwner := claim(t, store, session)
 	if newOwner.Generation != owner.Generation+1 {
 		t.Fatalf("generation=%d old=%d", newOwner.Generation, owner.Generation)
 	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late bytes")}); !errors.As(err, new(*LostOwnershipError)) {
+	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}
+	frame := protocol.WireBytes{Bytes: []byte("late bytes")}
+	if err := evidence.Record(t.Context(), frame, true); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("stale generation recorded provider evidence: %v", err)
+	}
+	evidence.Owner = newOwner
+	if err := evidence.Record(t.Context(), frame, true); !errors.Is(err, protocol.ErrPrecondition) {
+		t.Fatalf("new generation recorded progress for original generation's attempt: %v", err)
 	}
 	if err := store.AppendInput(t.Context(), owner, "stale input"); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("stale generation mutated conversation: %v", err)
@@ -297,12 +321,7 @@ func TestStoreFencesEveryWriteToTheLiveLeaseGeneration(t *testing.T) {
 }
 
 func TestResponseEvidenceAcceptsOpenCompactionIntent(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	conversation, err := store.Read(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)
@@ -311,42 +330,29 @@ func TestResponseEvidenceAcceptsOpenCompactionIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cursor uint64
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(MAX(sequence),0) FROM sampler_event WHERE session_id=$1`, session.ID).Scan(&cursor); err != nil {
-		t.Fatal(err)
-	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.HTTPResponseHead{
-		ContentType: "text/event-stream", HTTPStatus: 200, ProviderRequestID: "compaction-response",
-	}, &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "compaction-output", Text: "summary"}}}); err != nil {
-		t.Fatalf("open compaction evidence was rejected: %v", err)
-	}
-
-	rows, err := store.DB().QueryContext(t.Context(), `SELECT sequence,entry FROM sampler_event WHERE session_id=$1 AND sequence>$2 ORDER BY sequence`, session.ID, cursor)
+	current, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(), protocol.HTTPResponseHead{
+		ContentType: "text/event-stream", HTTPStatus: 200, ProviderRequestID: "compaction-response",
+	}, true, &eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "compaction-output", Text: "summary"}}}); err != nil {
+		t.Fatalf("open compaction evidence was rejected: %v", err)
+	}
+
+	entries, err := store.Events(t.Context(), session.ID, current.Cursor, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var boundarySequence, observationSource uint64
-	for rows.Next() {
-		var sequence uint64
-		var wire []byte
-		if err := rows.Scan(&sequence, &wire); err != nil {
-			t.Fatal(err)
-		}
-		entry := &eventlogpb.EventEntry{}
-		if err := proto.Unmarshal(wire, entry); err != nil {
-			t.Fatal(err)
-		}
+	for _, entry := range entries {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			boundarySequence = sequence
+			boundarySequence = entry.GetCursor()
 		}
 		if event.GetTextDelta().GetItemId() == "compaction-output" && len(event.GetSourceSequences()) == 1 {
 			observationSource = event.GetSourceSequences()[0]
 		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
 	}
 	if boundarySequence == 0 || observationSource != boundarySequence {
 		t.Fatalf("compaction observation source=%d, boundary sequence=%d", observationSource, boundarySequence)
@@ -356,12 +362,7 @@ func TestResponseEvidenceAcceptsOpenCompactionIntent(t *testing.T) {
 func TestResponseEvidenceRejectsLateRecordsForClosedIntent(t *testing.T) {
 	for _, scenario := range []string{"finished", "abandoned-with-successor"} {
 		t.Run(scenario, func(t *testing.T) {
-			store := newTestStore(t)
-			session := openSessionForStore(t, store, "")
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
+			store, session, owner := claimedSession(t)
 			if scenario == "abandoned-with-successor" {
 				if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
 					t.Fatal(err)
@@ -386,33 +387,28 @@ func TestResponseEvidenceRejectsLateRecordsForClosedIntent(t *testing.T) {
 				}
 			}
 
-			var before uint64
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(MAX(sequence),0) FROM sampler_event WHERE session_id=$1`, session.ID).Scan(&before); err != nil {
+			before, err := store.GetSession(t.Context(), session.ID, "")
+			if err != nil {
 				t.Fatal(err)
 			}
-			err = (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late provider bytes")},
+			err = (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late provider bytes")}, true,
 				&eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "late-output", Text: "must not be committed"}}})
 			if !errors.Is(err, protocol.ErrPrecondition) {
 				t.Fatalf("late evidence for %s intent error=%v, want ErrPrecondition", scenario, err)
 			}
-			var after uint64
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(MAX(sequence),0) FROM sampler_event WHERE session_id=$1`, session.ID).Scan(&after); err != nil {
+			after, err := store.GetSession(t.Context(), session.ID, "")
+			if err != nil {
 				t.Fatal(err)
 			}
-			if after != before {
-				t.Fatalf("late evidence changed event cursor from %d to %d", before, after)
+			if after.Cursor != before.Cursor {
+				t.Fatalf("late evidence changed event cursor from %d to %d", before.Cursor, after.Cursor)
 			}
 		})
 	}
 }
 
 func TestStoreIntentJournalBlocksReplayAndPersistsKnownRejection(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _, owner := claimedSession(t)
 	first, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
@@ -469,10 +465,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	owner := claim(t, store, session)
 	shell := "bash"
 	if err := store.SetExecutorSession(t.Context(), owner, "fixture-old-executor-session", &shell); err != nil {
 		t.Fatal(err)
@@ -520,7 +513,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	conversation.ActiveContext = conversation.Context()
-	if err := store.transaction(t.Context(), func(ctx context.Context, tx *sql.Tx) error { return updateConversation(ctx, tx, conversation) }); err != nil {
+	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error { return store.updateConversation(ctx, tx, conversation) }); err != nil {
 		t.Fatal(err)
 	}
 
@@ -534,9 +527,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", cursor, "reviewed evidence", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("active owner lease was ignored: %v", err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-		t.Fatal(err)
-	}
+	expireLease(t, store, session)
 
 	recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", cursor, "reviewed evidence", replacementIncarnationUID)
 	if err != nil {
@@ -629,10 +620,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 		t.Fatal("recovery emitted no incarnation evidence")
 	}
 
-	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	newOwner := claim(t, store, session)
 	retained, err := store.Read(t.Context(), newOwner)
 	if err != nil {
 		t.Fatal(err)
@@ -648,12 +636,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 }
 
 func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	sampling, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
@@ -700,10 +683,7 @@ func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 	if result["status"] != "rejected" || result["dispatched"] != false || result["reason"] != reason {
 		t.Fatalf("known result changed: %v", result)
 	}
-	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	newOwner := claim(t, store, session)
 	conversation, err := store.Read(t.Context(), newOwner)
 	if err != nil {
 		t.Fatal(err)
@@ -731,12 +711,7 @@ func TestStoreRecoverSessionPreservesKnownRejectedCellResult(t *testing.T) {
 func TestStoreRecoverSessionSupportsLostRuntimeWithoutPendingIntent(t *testing.T) {
 	for _, kind := range []string{"cell", "process"} {
 		t.Run(kind, func(t *testing.T) {
-			store := newTestStore(t)
-			session := openSessionForStore(t, store, "")
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
+			store, session, owner := claimedSession(t)
 			switch kind {
 			case "cell":
 				if err := store.CellResult(t.Context(), owner, "code-session:yielded-cell", "live"); err != nil {
@@ -754,9 +729,7 @@ func TestStoreRecoverSessionSupportsLostRuntimeWithoutPendingIntent(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-				t.Fatal(err)
-			}
+			expireLease(t, store, session)
 			if recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "runtime was lost", ""); err != nil {
 				t.Fatal(err)
 			} else if recovered.Blocked {
@@ -776,24 +749,24 @@ func TestStoreRecoverSessionSupportsLostRuntimeWithoutPendingIntent(t *testing.T
 }
 
 func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	const commandID = "sample-then-recover"
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
-		CommandId: commandID,
-		Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Start"}},
-	}, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
+	admitInput(t, store, session.ID, commandID, "Start")
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
 	intentID, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
+		t.Fatal(err)
+	}
+	const partialItemID = "interrupted-sampling-item"
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
+		protocol.WireBytes{Bytes: []byte("provider response prefix")}, true,
+		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialItemID}}}); err != nil {
+		t.Fatal(err)
+	}
+	var dispatchSequence int64
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT dispatch_sequence FROM sampler_intent WHERE id=$1`, intentID).Scan(&dispatchSequence); err != nil {
 		t.Fatal(err)
 	}
 	activeCommand := commandID
@@ -807,16 +780,11 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("recovery ignored active owner: %v", err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-		t.Fatal(err)
-	}
+	expireLease(t, store, session)
 	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor-1, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("stale cursor recovered sampling: %v", err)
 	}
-	competingOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	competingOwner := claim(t, store, session)
 	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed provider request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("recovery raced through competing owner: %v", err)
 	}
@@ -838,6 +806,30 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 		result["provider_completion_unknown"] != true || result["output_committed"] != false {
 		t.Fatalf("sampling abandonment result=%v", result)
 	}
+	events, err := store.Events(t.Context(), session.ID, 0, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reconciliation *eventpb.ConversationReconciled
+	var reconciliationSources []uint64
+	for _, entry := range events {
+		if candidate := entry.GetEvent().GetConversationReconciled(); candidate != nil {
+			reconciliation = candidate
+			reconciliationSources = entry.GetEvent().GetSourceSequences()
+		}
+	}
+	if reconciliation == nil || reconciliation.GetTurnId() != commandID || len(reconciliation.GetItems()) != 1 ||
+		reconciliation.GetItems()[0].GetItemId() != partialItemID ||
+		reconciliation.GetItems()[0].GetDisposition() != eventpb.RecoveryDisposition_RECOVERY_DISPOSITION_ABSENT ||
+		!slices.Contains(reconciliationSources, uint64(dispatchSequence)) {
+		t.Fatalf("interrupted sampling reconciliation=%+v, dispatch sequence=%d", reconciliation, dispatchSequence)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent_source WHERE intent_id=$1`, intentID); got != 0 {
+		t.Fatalf("interrupted sampling recovery retained source projection rows: %d", got)
+	}
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent_started_item WHERE intent_id=$1`, intentID); got != 0 {
+		t.Fatalf("interrupted sampling recovery retained item projection rows: %d", got)
+	}
 	command, err := store.GetCommand(t.Context(), session.ID, commandID)
 	if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
 		t.Fatalf("original command outcome=%v err=%v", command.GetOutcome(), err)
@@ -845,10 +837,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"late": true}, nil, nil); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("late provider completion wrote after recovery: %v", err)
 	}
-	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	newOwner := claim(t, store, session)
 	conversation, err := store.Read(t.Context(), newOwner)
 	if err != nil {
 		t.Fatal(err)
@@ -875,12 +864,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 }
 
 func TestStoreRecoverSessionRejectsSamplingWithOtherUnresolvedEffect(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	if _, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer()); err != nil {
 		t.Fatal(err)
 	}
@@ -894,21 +878,14 @@ func TestStoreRecoverSessionRejectsSamplingWithOtherUnresolvedEffect(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-		t.Fatal(err)
-	}
+	expireLease(t, store, session)
 	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "provider and executor uncertain", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("mixed sampling and executor uncertainty recovered: %v", err)
 	}
 }
 
 func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	intentID, _, err := store.Begin(t.Context(), owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
 	if err != nil {
 		t.Fatal(err)
@@ -925,9 +902,7 @@ func TestStoreRecoverSessionRejectsSamplingPendingWithWrongIntentKind(t *testing
 	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET request=jsonb_set(request,'{kind}','"compaction"') WHERE id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-		t.Fatal(err)
-	}
+	expireLease(t, store, session)
 	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "reviewed mismatched request", ""); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("wrong sampling intent kind recovered: %v", err)
 	}
@@ -942,10 +917,7 @@ func TestStoreRecoverSessionRejectsCompactionAndSetupBoundaries(t *testing.T) {
 			}
 			store := newTestStore(t)
 			session := openSessionForStore(t, store, setup)
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
+			owner := claim(t, store, session)
 			if kind == "setup" {
 				exitCode := 1
 				if err := store.FinishSetup(t.Context(), owner, session.ID, &exitCode); err != nil {
@@ -967,9 +939,7 @@ func TestStoreRecoverSessionRejectsCompactionAndSetupBoundaries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-				t.Fatal(err)
-			}
+			expireLease(t, store, session)
 			if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "not recoverable", ""); !errors.Is(err, protocol.ErrPrecondition) {
 				t.Fatalf("unsupported %s boundary recovered: %v", kind, err)
 			}
@@ -989,10 +959,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
+			owner := claim(t, store, session)
 			previous, successor := uuid.NewString(), uuid.NewString()
 			encoding := protocol.ExecEncodingFreeform
 			if api == protocol.APIStyleAnthropicMessages {
@@ -1024,10 +991,7 @@ func TestStoreCodeHostLossNoticesOnceAndFencesPendingCalls(t *testing.T) {
 			if err := store.Release(t.Context(), owner); err != nil {
 				t.Fatal(err)
 			}
-			newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
+			newOwner := claim(t, store, session)
 			if err := store.StampCodeHostInstance(t.Context(), newOwner, successor); !errors.Is(err, codemode.ErrHostInstanceChanged) {
 				t.Fatalf("new host overwrote unacknowledged state loss: %v", err)
 			}
@@ -1070,10 +1034,7 @@ func TestStoreCodeHostLossSettlesUnresolvedExecutorIntentAndUnblocks(t *testing.
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	logged := testsupport.CaptureLogs(t)
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	owner := claim(t, store, session)
 	previous := uuid.NewString()
 	if err := store.StampCodeHostInstance(t.Context(), owner, previous); err != nil {
 		t.Fatal(err)
@@ -1100,10 +1061,7 @@ func TestStoreCodeHostLossSettlesUnresolvedExecutorIntentAndUnblocks(t *testing.
 	if err != nil || len(recoverable) != 1 || recoverable[0] != session.ID {
 		t.Fatalf("blocked Session with a lost host was not selected: %v err=%v", recoverable, err)
 	}
-	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	newOwner := claim(t, store, session)
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), newOwner, successor, protocol.ExecEncodingFreeform); err != nil || !changed {
 		t.Fatalf("host loss with an unresolved intent did not settle: changed=%v err=%v", changed, err)
 	}
@@ -1143,12 +1101,7 @@ func TestStoreCodeHostLossSettlesUnresolvedExecutorIntentAndUnblocks(t *testing.
 }
 
 func TestStoreCodeHostLossAbandonsLiveProcessHandleWithRetainedEvidence(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
@@ -1164,10 +1117,7 @@ func TestStoreCodeHostLossAbandonsLiveProcessHandleWithRetainedEvidence(t *testi
 	if err := store.Release(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
-	successor, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	successor := claim(t, store, session)
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingFreeform); err != nil || !changed {
 		t.Fatalf("host loss with a live handle did not settle: changed=%v err=%v", changed, err)
 	}
@@ -1189,17 +1139,8 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 	// blocked the Session; the host marker is NULL because no cell ever ran.
 	for _, blocked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("blocked=%v", blocked), func(t *testing.T) {
-			store := newTestStore(t)
-			session := openSessionForStore(t, store, "")
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
-				CommandId: "cut", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Start"}},
-			}, "fixture-account", nil); err != nil {
-				t.Fatal(err)
-			}
+			store, session, owner := claimedSession(t)
+			admitInput(t, store, session.ID, "cut", "Start")
 			if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -1221,10 +1162,7 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 			if err != nil || blocked != (len(recoverable) == 0) {
 				t.Fatalf("work scan selection: blocked=%v recoverable=%v err=%v", blocked, recoverable, err)
 			}
-			successor, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
+			successor := claim(t, store, session)
 			changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform)
 			if err != nil || changed == blocked {
 				t.Fatalf("stale pending sampling settlement: blocked=%v changed=%v err=%v", blocked, changed, err)
@@ -1265,12 +1203,7 @@ func TestStoreStaleGenerationSamplingIntentIsAbandonedForResampling(t *testing.T
 }
 
 func TestStoreCodeHostLossAfterSettledCellWithoutLiveHandles(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
@@ -1280,10 +1213,7 @@ func TestStoreCodeHostLossAfterSettledCellWithoutLiveHandles(t *testing.T) {
 	if err := store.Release(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
-	successor, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	successor := claim(t, store, session)
 	changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, uuid.NewString(), protocol.ExecEncodingFreeform)
 	if err != nil || !changed {
 		t.Fatalf("settled-cell host loss lacked notice: changed=%v err=%v", changed, err)
@@ -1302,12 +1232,7 @@ func TestStoreCodeHostLossAfterSettledCellWithoutLiveHandles(t *testing.T) {
 }
 
 func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
@@ -1322,10 +1247,7 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 	if err := store.Release(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
-	successor, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	successor := claim(t, store, session)
 	instance := uuid.NewString()
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform); err != nil || changed {
 		t.Fatalf("unrelated pending call was auto-settled: changed=%v err=%v", changed, err)
@@ -1354,12 +1276,7 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 }
 
 func TestStoreLargeEvidenceIsFragmentedAndReconstructed(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	before, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
 		t.Fatal(err)
@@ -1404,12 +1321,7 @@ func TestStoreLargeEvidenceIsFragmentedAndReconstructed(t *testing.T) {
 }
 
 func TestStoreUnreadProcessOutputKeepsHeadAndTail(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _, owner := claimedSession(t)
 	if err := store.RegisterProcess(t.Context(), owner, "process-output", false); err != nil {
 		t.Fatal(err)
 	}
@@ -1431,16 +1343,11 @@ func TestStoreUnreadProcessOutputKeepsHeadAndTail(t *testing.T) {
 }
 
 func TestStoreAbandonedProcessPreservesEvidenceAndLeavesScheduler(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _, owner := claimedSession(t)
 	if err := store.RegisterModelProcess(t.Context(), owner, "1234-unknown", 1234, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RetainProcessOutput(t.Context(), owner, "1234-unknown", 9, []byte("observed output"), true, ptrInt(17)); err != nil {
+	if err := store.RetainProcessOutput(t.Context(), owner, "1234-unknown", 9, []byte("observed output"), true, new(17)); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProcess(t.Context(), owner, "1234-unknown", nil, nil, NestedUnknown, "retained-executor"); err != nil {
@@ -1464,12 +1371,7 @@ func TestStoreAbandonedProcessPreservesEvidenceAndLeavesScheduler(t *testing.T) 
 }
 
 func TestStoreReleasesModelSessionNumberOnExit(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _, owner := claimedSession(t)
 	if err := store.RegisterModelProcess(t.Context(), owner, "1234-first", 1234, false); err != nil {
 		t.Fatal(err)
 	}
@@ -1480,7 +1382,7 @@ func TestStoreReleasesModelSessionNumberOnExit(t *testing.T) {
 	if err != nil || process.ID != "1234-first" {
 		t.Fatalf("session 1234 resolved to %+v err=%v", process, err)
 	}
-	if err := store.ProcessResult(t.Context(), owner, "1234-first", nil, "exited", ptrInt(0), true); err != nil {
+	if err := store.ProcessResult(t.Context(), owner, "1234-first", nil, "exited", new(0), true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.ProcessByModelSession(t.Context(), owner, 1234); !errors.Is(err, protocol.ErrMissing) {
@@ -1492,12 +1394,7 @@ func TestStoreReleasesModelSessionNumberOnExit(t *testing.T) {
 }
 
 func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "compact", Operation: &commandpb.Command_Compact{Compact: &commandpb.Compact{}}}, "fixture-account", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1513,20 +1410,15 @@ func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	replacement := responseContextForTest(t, []responses.Item{{Type: responses.ItemCompaction, EncryptedContent: "test-opaque"}})
-	if err := store.FinishCompaction(t.Context(), owner, intent, map[string]any{"response": "completed"}, conversation.Context(), replacement); err != nil {
+	if err := store.FinishCompaction(t.Context(), owner, intent, map[string]any{"response": "completed"}, conversation.Context(), replacement, nil); err != nil {
 		t.Fatal(err)
 	}
 	// No FinishCommand call: the context and command outcome must commit together.
 	if err := store.Release(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
-	owner, err = store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "after", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Continue"}}}, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
+	owner = claim(t, store, session)
+	admitInput(t, store, session.ID, "after", "Continue")
 	command, err := store.NextCommand(t.Context(), owner, session.ID)
 	if err != nil || command == nil || command.ID != "after" {
 		t.Fatalf("next command=%+v err=%v", command, err)
@@ -1534,15 +1426,8 @@ func TestCompletedCompactionReleasesCommandBeforeNextInput(t *testing.T) {
 }
 
 func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "turn-1", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "hello"}}}, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
+	admitInput(t, store, session.ID, "turn-1", "hello")
 	command, err := store.NextCommand(t.Context(), owner, session.ID)
 	if err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
@@ -1587,12 +1472,7 @@ func TestStoreInterruptIsFencedToItsTurnAndSettledAtomically(t *testing.T) {
 }
 
 func TestAcknowledgeCompletedInterruptDoesNotLeaveStalePendingIntent(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _, owner := claimedSession(t)
 	requestID, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
 	if err != nil {
 		t.Fatal(err)
@@ -1616,12 +1496,7 @@ func TestAcknowledgeCompletedInterruptDoesNotLeaveStalePendingIntent(t *testing.
 }
 
 func TestAcknowledgeIncompleteInterruptPersistsBlockingIntent(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, _, owner := claimedSession(t)
 	requestID, err := store.RequestInterrupt(t.Context(), owner.ConversationID, owner.Generation)
 	if err != nil {
 		t.Fatal(err)
@@ -1648,20 +1523,9 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 	for _, takeover := range []bool{false, true} {
 		for _, failure := range []bool{false, true} {
 			t.Run(fmt.Sprintf("takeover_%t/failure_%t", takeover, failure), func(t *testing.T) {
-				store := newTestStore(t)
-				session := openSessionForStore(t, store, "")
-				owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-				if err != nil {
-					t.Fatal(err)
-				}
+				store, session, owner := claimedSession(t)
 				for _, commandID := range []string{"first", "second"} {
-					_, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
-						CommandId: commandID,
-						Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: commandID}},
-					}, "fixture-account", nil)
-					if err != nil {
-						t.Fatal(err)
-					}
+					admitInput(t, store, session.ID, commandID, commandID)
 				}
 				command, err := store.NextCommand(t.Context(), owner, session.ID)
 				if err != nil || command == nil || command.ID != "first" {
@@ -1680,10 +1544,7 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 					if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '5 minutes' WHERE id=$1`, session.ConversationID); err != nil {
 						t.Fatal(err)
 					}
-					owner, err = store.Claim(t.Context(), session.ConversationID, time.Minute)
-					if err != nil {
-						t.Fatal(err)
-					}
+					owner = claim(t, store, session)
 					command, err = store.NextCommand(t.Context(), owner, session.ID)
 					if err != nil || command == nil || command.ID != "first" {
 						t.Fatalf("recovered command=%v err=%v", command, err)
@@ -1734,19 +1595,8 @@ func TestLateInterruptIsSettledWithItsTurn(t *testing.T) {
 func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 	for _, uncertainty := range []string{"nested", "cell", "process"} {
 		t.Run(uncertainty, func(t *testing.T) {
-			store := newTestStore(t)
-			session := openSessionForStore(t, store, "")
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = store.Admit(t.Context(), session.ID, &commandpb.Command{
-				CommandId: "first",
-				Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "Start"}},
-			}, "fixture-account", nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			store, session, owner := claimedSession(t)
+			admitInput(t, store, session.ID, "first", "Start")
 			if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -1793,22 +1643,8 @@ func TestKnownRejectionPreservesOtherEffectUncertainty(t *testing.T) {
 func TestWorkScansRetainAcceptedInputAfterKnownRejection(t *testing.T) {
 	for _, ownership := range []string{"owned", "released", "expired"} {
 		t.Run(ownership, func(t *testing.T) {
-			store := newTestStore(t)
-			session := openSessionForStore(t, store, "")
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
-			admit := func(id string) {
-				t.Helper()
-				if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
-					CommandId: id,
-					Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: id}},
-				}, "fixture-account", nil); err != nil {
-					t.Fatal(err)
-				}
-			}
-			admit("first")
+			store, session, owner := claimedSession(t)
+			admitInput(t, store, session.ID, "first", "first")
 			if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 				t.Fatal(err)
 			}
@@ -1822,7 +1658,7 @@ func TestWorkScansRetainAcceptedInputAfterKnownRejection(t *testing.T) {
 			if ids, err := store.OwnedWork(t.Context(), []string{owner.Token}); err != nil || len(ids) != 0 {
 				t.Fatalf("settled rejection has pending work: %v err=%v", ids, err)
 			}
-			admit("second")
+			admitInput(t, store, session.ID, "second", "second")
 			conversation, err := store.Read(t.Context(), owner)
 			if err != nil || !conversation.Stopped {
 				t.Fatalf("admission changed previous turn's stopped state: %+v err=%v", conversation, err)
@@ -1833,9 +1669,7 @@ func TestWorkScansRetainAcceptedInputAfterKnownRejection(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "expired":
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, session.ConversationID); err != nil {
-					t.Fatal(err)
-				}
+				expireLease(t, store, session)
 			}
 			owned, err := store.OwnedWork(t.Context(), []string{owner.Token})
 			if err != nil {
@@ -1881,14 +1715,9 @@ func TestRecoverableSessionsUsesBoundedRotatingPages(t *testing.T) {
 func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
-	if _, err := store.Admit(t.Context(), session.ID, &commandpb.Command{CommandId: "stored-command", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "stored input"}}}, "fixture-account", nil); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.transaction(t.Context(), func(ctx context.Context, tx *sql.Tx) error {
+	admitInput(t, store, session.ID, "stored-command", "stored input")
+	owner := claim(t, store, session)
+	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -1896,7 +1725,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 		if err := conversation.Transcript.AppendRecords([]json.RawMessage{json.RawMessage(`{"type":"reasoning","provider_id":9007199254740993}`)}); err != nil {
 			return err
 		}
-		return updateConversation(ctx, tx, conversation)
+		return store.updateConversation(ctx, tx, conversation)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1907,7 +1736,7 @@ func TestGooseInitializationPreservesRetainedState(t *testing.T) {
 	if err := store.RegisterProcess(t.Context(), owner, "stored-process", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RetainProcessOutput(t.Context(), owner, "stored-process", 4, []byte("unread"), true, ptrInt(2)); err != nil {
+	if err := store.RetainProcessOutput(t.Context(), owner, "stored-process", 4, []byte("unread"), true, new(2)); err != nil {
 		t.Fatal(err)
 	}
 	beforeEvents, err := store.Events(t.Context(), session.ID, 0, 16)
@@ -1995,8 +1824,6 @@ func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, 
 	}
 	return request, nil
 }
-
-func ptrInt(value int) *int { return &value }
 
 func TestDescribePreservesSessionConfigurationAndUpdatesModel(t *testing.T) {
 	store := newTestStore(t)
@@ -2094,20 +1921,9 @@ func TestFailedActiveInputFoldsAsConfirmedInputAndFailedTurn(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			store := newTestStore(t)
-			session := openSessionForStore(t, store, "")
-			owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
+			store, session, owner := claimedSession(t)
 			for _, commandID := range []string{"active-input", "queued-input"} {
-				_, err := store.Admit(t.Context(), session.ID, &commandpb.Command{
-					CommandId: commandID,
-					Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: commandID}},
-				}, "fixture-account", nil)
-				if err != nil {
-					t.Fatal(err)
-				}
+				admitInput(t, store, session.ID, commandID, commandID)
 			}
 			active, err := store.NextCommand(t.Context(), owner, session.ID)
 			if err != nil || active == nil || active.ID != "active-input" {
@@ -2157,12 +1973,7 @@ func admitInput(t *testing.T, store *Store, sessionID, commandID, text string) {
 }
 
 func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn-1", "start")
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command.ID != "turn-1" {
 		t.Fatalf("turn command=%v err=%v", command, err)
@@ -2191,6 +2002,9 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 		t.Fatalf("first drain=%v err=%v", drained, err)
 	}
 	// Input admitted behind a model change waits for a later turn, and nothing drains twice.
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
+		t.Fatalf("input behind a model change found=%v err=%v", found, err)
+	}
 	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("second drain=%v err=%v", drained, err)
 	}
@@ -2205,7 +2019,7 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	// Stored and freshly built items serialize their keys in different orders.
 	normalized := func(item responses.Item) string {
 		var fields map[string]any
-		if err := json.Unmarshal([]byte(string(wirefixture.MustMarshalJSON(t, item))), &fields); err != nil {
+		if err := json.Unmarshal([]byte(string(wiretest.MustMarshalJSON(t, item))), &fields); err != nil {
 			t.Fatal(err)
 		}
 		encoded, err := json.Marshal(fields)
@@ -2217,6 +2031,11 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 	items := testsupport.ResponsesItems(t, conversation.Transcript)
 	if got, want := normalized(items[len(items)-1]), normalized(expected); got != want {
 		t.Fatalf("last conversation item=%s, want %s", got, want)
+	}
+	if origin := conversation.Transcript.OriginAt(len(items) - 1); origin != (protocol.RecordOrigin{
+		Kind: protocol.RecordOriginUserInput, SourceID: "steer-a",
+	}) {
+		t.Fatalf("steering input did not reference its durable command: %+v", origin)
 	}
 	for id, want := range map[string]samplerpb.CommandOutcome{
 		"steer-a":     samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED,
@@ -2255,12 +2074,7 @@ func TestSteeringInputJoinsTheActiveTurnOnceInAdmissionOrder(t *testing.T) {
 }
 
 func TestPendingInterruptTakesPrecedenceOverSteering(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := claimedSession(t)
 	admitInput(t, store, session.ID, "turn-1", "start")
 	if _, err := store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
@@ -2269,6 +2083,9 @@ func TestPendingInterruptTakesPrecedenceOverSteering(t *testing.T) {
 		t.Fatal(err)
 	}
 	admitInput(t, store, session.ID, "steer", "too late")
+	if found, err := store.HasSteeringInput(t.Context(), owner, session.ID); err != nil || found {
+		t.Fatalf("steering input during pending interrupt found=%v err=%v", found, err)
+	}
 	if drained, err := store.DrainSteeringInput(t.Context(), owner, session.ID); err != nil || drained {
 		t.Fatalf("drain during pending interrupt=%v err=%v", drained, err)
 	}
@@ -2421,10 +2238,7 @@ func TestInitialExecutorBindingRetainsHistoryAndCreationIdempotency(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	owner := claim(t, store, session)
 	defer func() { _ = store.Release(t.Context(), owner) }()
 	sandboxUID := request.GetExecutor().GetTarget().GetUid()
 	if err := store.BindInitialExecutorSession(t.Context(), owner, "other-sandbox", "verified-incarnation", "native-session", nil); !errors.Is(err, protocol.ErrPrecondition) {
@@ -2487,5 +2301,21 @@ func TestDescribeLegacyCreateSessionConfiguration(t *testing.T) {
 	}
 	if !proto.Equal(described.GetExecutor(), destination) || described.GetExpectedIncarnationUid() != "legacy-incarnation" || described.GetAttached().GetIncarnationUid() != "legacy-incarnation" || !proto.Equal(described.GetAttached().GetExecutionIdentity(), launch.ExecutionIdentity) {
 		t.Fatalf("legacy binding lost: %v", described)
+	}
+}
+
+func TestRecoverBlockedSessionWithoutRemainingHandles(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("legacy unclassified failure")); err != nil {
+		t.Fatal(err)
+	}
+	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	if err != nil || !blocked.Blocked {
+		t.Fatalf("blocked=%+v err=%v", blocked, err)
+	}
+	expireLease(t, store, session)
+	recovered, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "Reviewed retained boundary evidence", "")
+	if err != nil || recovered.Blocked {
+		t.Fatalf("recovered=%+v err=%v", recovered, err)
 	}
 }

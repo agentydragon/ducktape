@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"golang.org/x/sync/errgroup"
@@ -25,7 +26,7 @@ type runtimeProxy struct {
 	health *watchhealth.Health
 }
 
-func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme) (*runtimeProxy, error) {
+func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader) (*runtimeProxy, error) {
 	if err := c.ValidateCredentials(); err != nil {
 		return nil, err
 	}
@@ -53,7 +54,7 @@ func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Con
 		Namespace: namespace, RunnerSecurity: c.RunnerSecurity,
 		RuntimeReaders: c.Readers, SessionServices: c.SessionCallers,
 		ControllerServices: c.ControllerCallers, ExecutorServices: c.ExecutorCallers,
-	}, inventory, health)
+	}, inventory, health, identities)
 	if err != nil {
 		return nil, err
 	}

@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
-import { MantineProvider } from "@mantine/core";
 import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { cleanupMounted, renderWithMantine } from "../../util/frontend/testing/react";
 import { App } from "./app";
 
 class Stream extends EventTarget {
+  static OPEN = 1;
   static CLOSED = 2;
   static instances: Stream[] = [];
   readyState = 1;
@@ -25,30 +25,18 @@ class Stream extends EventTarget {
   }
 }
 
-let root: Root;
 let container: HTMLDivElement;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers();
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("EventSource", Stream);
   vi.stubGlobal("fetch", vi.fn());
   Stream.instances = [];
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  act(() =>
-    root.render(
-      <MantineProvider env="test">
-        <App />
-      </MantineProvider>
-    )
-  );
+  container = await renderWithMantine(<App />);
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
+afterEach(async () => {
+  await cleanupMounted();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -58,8 +46,7 @@ describe("quota subscription", () => {
     const stream = Stream.instances[0]!;
     expect(stream.url).toBe("/v1/events");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Connecting to live updates…");
-    expect(container.querySelector<HTMLButtonElement>("button")?.textContent).toContain("Reconnect");
-    expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
+    expect(container.querySelector("button")).toBeNull();
 
     act(() => stream.view("2026-01-15T12:00:00Z"));
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
@@ -80,23 +67,40 @@ describe("quota subscription", () => {
     act(() => stream.onerror?.());
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates unavailable");
     expect(container.querySelector(".aiquota-notice")?.textContent).toContain("browser is retrying");
-    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("use Reconnect");
+    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("retrying");
     expect(container.querySelector(".aiquota-board")?.textContent).toBe(initialBoard);
-    expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
-
-    act(() => container.querySelector<HTMLButtonElement>("button")?.click());
-    expect(stream.close).toHaveBeenCalledOnce();
-    expect(Stream.instances).toHaveLength(2);
+    act(() => stream.view("2026-01-15T12:01:00Z"));
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
   });
 
-  it("keeps the closed-stream reload recovery path distinct from an interrupted retry", () => {
+  it("automatically replaces a closed stream", () => {
     const stream = Stream.instances[0]!;
     stream.readyState = Stream.CLOSED;
     act(() => stream.onerror?.());
 
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates unavailable");
-    expect(container.querySelector(".aiquota-notice")?.textContent).toContain("Reload to start a fresh stream");
-    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("will reload the page");
-    expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
+    expect(container.querySelector(".aiquota-notice")?.textContent).toContain("retrying the live stream");
+    expect(container.querySelector(".aiquota-connection-help")?.textContent).toContain("automatically");
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(Stream.instances).toHaveLength(2);
+    act(() => Stream.instances[1]!.view("2026-01-15T12:01:00Z"));
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live updates connected");
+  });
+
+  it("reconnects immediately when connectivity returns", () => {
+    const stream = Stream.instances[0]!;
+    stream.readyState = Stream.CLOSED;
+    act(() => stream.onerror?.());
+    act(() => {
+      globalThis.dispatchEvent(new Event("online"));
+    });
+    expect(Stream.instances).toHaveLength(2);
+    act(() => {
+      vi.advanceTimersByTime(5_000);
+    });
+    expect(Stream.instances).toHaveLength(2);
   });
 });

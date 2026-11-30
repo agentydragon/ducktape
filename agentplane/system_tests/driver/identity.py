@@ -11,7 +11,11 @@ from kubernetes_asyncio import client as k8s
 from kubernetes_asyncio.client.exceptions import ApiException
 
 from agentplane.crd_group import GROUP
+from agentplane.environments.v1 import environment_service_pb2
+from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
+
+# gazelle:include_dep @pypi//protobuf
 
 API_VERSION = f"{GROUP}/v1alpha1"
 
@@ -25,6 +29,21 @@ class ScenarioIdentity(TypedDict):
     namespace: str
     name: str
     uid: str
+
+
+def identity_ref(identity: ScenarioIdentity) -> identity_pb2.Identity:
+    """The exact Identity incarnation a Session names when it is created."""
+    return identity_pb2.Identity(name=identity["name"], uid=identity["uid"])
+
+
+async def sandbox_identity(
+    cluster: Cluster, sandbox: environment_service_pb2.EnvironmentDescriptor
+) -> identity_pb2.Identity:
+    """The live incarnation of the Identity a launched Sandbox's spec.identity names."""
+    if not sandbox.identity_name:
+        raise ValueError(f"Sandbox {sandbox.target.name} names no Identity")
+    current = json.loads(await cluster.kubectl("get", "identity", sandbox.identity_name, "-o", "json"))
+    return identity_pb2.Identity(name=sandbox.identity_name, uid=current["metadata"]["uid"])
 
 
 class ScenarioIdentityReferencedError(RuntimeError):
@@ -109,12 +128,13 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
 
 
 @asynccontextmanager
-async def scenario_identity(cluster: Cluster, name: str, policy_sets: list[str]) -> AsyncIterator[str]:
+async def scenario_identity(cluster: Cluster, name: str, policy_sets: list[str]) -> AsyncIterator[ScenarioIdentity]:
     """Create the Identity of this name and one binding of policy_sets that it owns, as a launch
-    does (PolicyService GrantIdentityPolicyBinding); yield its name for a Sandbox's spec.identity;
-    delete it, and by garbage collection its binding, once the scenario is done with it."""
+    does (PolicyService GrantIdentityPolicyBinding); yield it (name for a Sandbox's spec.identity,
+    name and UID for a Session); delete it, and by garbage collection its binding, once the scenario
+    is done with it."""
     identity = await create_scenario_identity(cluster, name, policy_sets)
     try:
-        yield name
+        yield identity
     finally:
         await delete_scenario_identity(cluster, identity)

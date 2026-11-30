@@ -10,13 +10,21 @@ import (
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
 type inboxWatch = grpc.ServerStreamingClient[pb.WatchInboxResponse]
 
+var everyInboxField = &fieldmaskpb.FieldMask{Paths: []string{"last_cursor", "acknowledged", "covered", "expired_through", "retired", "delivery_error", "latest_notice", "delivery"}}
+
 func (s testServer) watchInbox(t *testing.T, session string) inboxWatch {
 	t.Helper()
-	stream, err := s.client.WatchInbox(bearing(t, operatorCaller), &pb.WatchInboxRequest{SessionId: session})
+	return s.watchInboxFields(t, session, everyInboxField.GetPaths()...)
+}
+
+func (s testServer) watchInboxFields(t *testing.T, session string, fields ...string) inboxWatch {
+	t.Helper()
+	stream, err := s.client.WatchInbox(bearing(t, operatorCaller), &pb.WatchInboxRequest{SessionId: session, FieldMask: &fieldmaskpb.FieldMask{Paths: fields}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,6 +41,20 @@ func untilInbox(t *testing.T, stream inboxWatch, want func(*pb.Inbox) bool) *pb.
 		if inbox := response.GetInbox(); inbox != nil && want(inbox) {
 			return inbox
 		}
+	}
+}
+
+func TestInboxWatchSendsOnlyTheRequestedFields(t *testing.T) {
+	s := newServer(t)
+	stream := s.watchInboxFields(t, testSession, "delivery.pending_acknowledgement_count")
+	sub := s.subscribe(t, "fields")
+	s.record(t, sub, 1)
+	inbox := untilInbox(t, stream, func(i *pb.Inbox) bool { return i.GetDelivery().GetPendingAcknowledgementCount() == 1 })
+	if inbox.GetId() != sub.GetInboxId() || inbox.GetSessionId() != testSession {
+		t.Fatalf("the frame does not identify its inbox: %v", inbox)
+	}
+	if inbox.GetLastCursor() != 0 || inbox.GetDelivery().GetNextWorkAt() != nil {
+		t.Fatalf("the frame carries fields that were not requested: %v", inbox)
 	}
 }
 
@@ -148,7 +170,7 @@ func TestEntryWatchSendsChangesAndRemovesAcknowledgedEntries(t *testing.T) {
 func TestSessionWatchContinuesWhenItsSessionHasNoPlacement(t *testing.T) {
 	s := newServer(t)
 	sub := s.subscribe(t, "watch-fence")
-	stream, err := s.client.WatchInbox(bearing(t, identityCaller), &pb.WatchInboxRequest{SessionId: testSession})
+	stream, err := s.client.WatchInbox(bearing(t, identityCaller), &pb.WatchInboxRequest{SessionId: testSession, FieldMask: everyInboxField})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +205,7 @@ func TestWorkloadWatchBoundsDispatcherIdentityLookups(t *testing.T) {
 			// The client deadline bounds a broken service; a backend timeout must end the watch first.
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
-			stream, err := s.client.WatchInbox(context.WithValue(ctx, callerContextKey{}, identityCaller), &pb.WatchInboxRequest{SessionId: testSession})
+			stream, err := s.client.WatchInbox(context.WithValue(ctx, callerContextKey{}, identityCaller), &pb.WatchInboxRequest{SessionId: testSession, FieldMask: everyInboxField})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -206,7 +228,7 @@ func TestWorkloadWatchBoundsDispatcherIdentityLookups(t *testing.T) {
 func TestInboxWatchRevalidatesRevokedWorkloadBeforeSendingChanges(t *testing.T) {
 	s := newServer(t)
 	sub := s.subscribe(t, "revoked-watch")
-	stream, err := s.client.WatchInbox(bearing(t, identityCaller), &pb.WatchInboxRequest{SessionId: testSession})
+	stream, err := s.client.WatchInbox(bearing(t, identityCaller), &pb.WatchInboxRequest{SessionId: testSession, FieldMask: everyInboxField})
 	if err != nil {
 		t.Fatal(err)
 	}

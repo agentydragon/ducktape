@@ -73,7 +73,7 @@ the family when every leaf has completed; the contract is in
 
 - **Other fork producers**: optional calls and member access, `if` regions.
   They reuse `LocalSuspension::Fork` and the same join.
-- **The receiver-flow join** in `execution_index.rs` stays a separate
+- **The receiver-flow join** in `execution_index/mod.rs` stays a separate
   lattice.
 
 `World` owners that have no devel reader yet land with their first reader:
@@ -103,7 +103,7 @@ approved in principle. Starting points:
   interval from the recognizer's premise (`dependencies_for_constructor`,
   `native_iterable_operand`). A kernel row needs
   `PrototypeProperty(Set, "add")` and the Array iterator slots, in the row
-  (`facts/abstract_domain/builtins.rs`, after <../docs/purity_soundness.md>) or
+  (`analysis_domain/builtins.rs`, after <../docs/purity_soundness.md>) or
   checked by the adapter.
 - **Open callee read.** The application adapter's `read_binding` gives the
   global `Set` open coverage and `construct()` admits only local classes, so
@@ -114,9 +114,10 @@ approved in principle. Starting points:
 ## Kernel rules waiting for their construct
 
 - **Regions**: the kernel allocates and restores cells. The only refusal is
-  `has_unscoped_lexical_bindings`. This waits for `if`/`try` region lowering.
-- **Catch bindings**: `instantiate_catch_binding` and `leave_catch_binding` are
-  kernel rules. This waits for `catch` lowering.
+  the reference head's `has_unscoped_lexical_bindings`. This waits for
+  `if`/`try` region lowering.
+- **Catch bindings**: the reference head's `instantiate_catch_binding` and
+  `leave_catch_binding` are kernel rules. This waits for `catch` lowering.
 
 ## Provider execution
 
@@ -138,7 +139,8 @@ invokes an argument):
   `World.scope` already decides closure addresses and literal writability; the
   heap-cell sink and the settled/writable answers in `OwnDataContext` are the
   adapter's hardcoded isolation today and become decisions on `scope`. The
-  pooled-region refusal in `operation_support_receipt` lands with regions.
+  pooled-region refusal in the reference head's `operation_support_receipt`
+  lands with regions.
 - Summary substitution stays the fast path tried before the adapter runs.
 
 Left of the callback family:
@@ -156,7 +158,7 @@ Left of the callback family:
   keep the flattened lane's callback-factory arms.
 
 The flat lane `invoke_with_cells` still takes bodies with an ordered plan
-behind four gates; its `CLEANUP` in `interpreter.rs` names the kernel rule each
+behind four gates; its `CLEANUP` in `interpreter/invocation.rs` names the kernel rule each
 one waits for.
 
 ## Root phases over `World` owners

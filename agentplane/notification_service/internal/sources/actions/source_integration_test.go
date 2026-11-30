@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -137,9 +138,39 @@ func wireActionEvent(sequence int32) *actionpb.ActionEvent {
 	}
 }
 
+// fakeMailbox records what the source appends to a Session's mailbox, and refuses when told to.
+type fakeMailbox struct {
+	mu       sync.Mutex
+	appended []*dispatcherpb.AppendMailboxEventRequest
+	err      error
+}
+
+func (m *fakeMailbox) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMailboxEventRequest, _ ...grpc.CallOption) (*dispatcherpb.AppendMailboxEventResponse, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.err != nil {
+		return nil, m.err
+	}
+	m.appended = append(m.appended, in)
+	return &dispatcherpb.AppendMailboxEventResponse{}, nil
+}
+
+func (m *fakeMailbox) requests() []*dispatcherpb.AppendMailboxEventRequest {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]*dispatcherpb.AppendMailboxEventRequest(nil), m.appended...)
+}
+
+func (m *fakeMailbox) fail(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = err
+}
+
 type fixture struct {
 	db         *sql.DB
 	store      *inboxstore.Store
+	mailbox    *fakeMailbox
 	service    *fakeActionService
 	server     *grpc.Server
 	connection *grpc.ClientConn
@@ -174,7 +205,8 @@ func newFixture(t *testing.T) fixture {
 		db: db, service: service, server: server, listener: listener, tokenFile: tokenFile,
 		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000}),
 	}
-	f.source = &Source{Service: f.client(t, 5), Store: f.store}
+	f.mailbox = &fakeMailbox{}
+	f.source = &Source{Service: f.client(t, 5), Store: f.store, Mailbox: f.mailbox}
 	return f
 }
 
@@ -229,23 +261,41 @@ func (f fixture) reconcileWith(t *testing.T, source *Source, claim inboxstore.Cl
 	return source.Process(t.Context(), claim, *due)
 }
 
-func (f fixture) entries(t *testing.T, inboxID uuid.UUID) []inboxstore.Entry {
+// appendedSequences are the sequences of the events appended to the mailbox, in order, each checked to be an
+// event of the subscription's request in the Session.
+func (f fixture) appendedSequences(t *testing.T, subscription inboxstore.Subscription) []int64 {
 	t.Helper()
-	page, err := f.store.Read(t.Context(), testIncarnation, inboxID, 0, 128)
-	if err != nil {
-		t.Fatal(err)
+	request := subscription.Source.(sourceadapter.ActionsSource).RequestID
+	var sequences []int64
+	for _, appended := range f.mailbox.requests() {
+		event := appended.GetEvent()
+		if appended.GetSessionId() != "test-session" || event.GetProvider() != "actions" ||
+			!reflect.DeepEqual(event.GetSubscriptionIds(), []string{subscription.ID.String()}) {
+			t.Fatalf("appended %v, want an Actions event of %s in test-session", appended, subscription.ID)
+		}
+		var sequence int64
+		if _, err := fmt.Sscanf(event.GetSourceEventKey(), request.String()+":%d", &sequence); err != nil {
+			t.Fatalf("source event key %q is not request:sequence: %v", event.GetSourceEventKey(), err)
+		}
+		sequences = append(sequences, sequence)
 	}
-	return page.Entries
+	return sequences
 }
 
-// lastCursor is the cursor of the inbox's newest entry, which is how many entries it holds.
-func (f fixture) lastCursor(t *testing.T, inboxID uuid.UUID) int64 {
+func (f fixture) actionsAfterSequence(t *testing.T, id uuid.UUID) int64 {
 	t.Helper()
-	page, err := f.store.Read(t.Context(), testIncarnation, inboxID, 0, 1)
-	if err != nil {
+	var sequence int64
+	if err := f.db.QueryRowContext(t.Context(), `SELECT actions_after_sequence FROM subscription WHERE id = $1`, id).Scan(&sequence); err != nil {
 		t.Fatal(err)
 	}
-	return page.Inbox.LastCursor
+	return sequence
+}
+
+func requireEqual[T any](t *testing.T, got, want T) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
 }
 
 func requireFailure(t *testing.T, err error, kind model.SourceFailureKind, message string) {
@@ -270,19 +320,15 @@ func TestReconcileRecordsTheEventsOfTheCallersRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	entries := f.entries(t, subscription.InboxID)
-	if len(entries) != 3 {
-		t.Fatalf("entries = %+v, want 3", entries)
+	if got := f.appendedSequences(t, subscription); !reflect.DeepEqual(got, []int64{1, 2, 3}) {
+		t.Fatalf("appended sequences = %v, want 1, 2, 3", got)
 	}
-	for i, entry := range entries {
-		sequence := int64(i + 1)
-		if !reflect.DeepEqual(entry.Event, sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: requestID, Sequence: sequence})) {
-			t.Errorf("entry %d is %+v", sequence, entry.Event)
-		}
-		if got, want := string(entry.Payload), wireEvent(sequence); !sameJSON(t, got, want) {
+	for i, appended := range f.mailbox.requests() {
+		if got, want := string(appended.GetEvent().GetPayload()), wireEvent(int64(i+1)); !sameJSON(t, got, want) {
 			t.Errorf("payload %s, want %s", got, want)
 		}
 	}
+	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(3))
 	calls := f.service.log()
 	if len(calls) != 2 || calls[0].Method != "GetActionRequest" || calls[1].Method != "ListActionRequestEvents" {
 		t.Fatalf("calls = %+v, want request and event reads", calls)
@@ -313,8 +359,8 @@ func TestReconcileRecordsTheEventsOfTheCallersRequest(t *testing.T) {
 			t.Errorf("Authorization after rotation = %q", call.Authorization)
 		}
 	}
-	if got := len(f.entries(t, subscription.InboxID)); got != 5 {
-		t.Errorf("entries = %d, want 5", got)
+	if got := f.appendedSequences(t, subscription); !reflect.DeepEqual(got, []int64{1, 2, 3, 4, 5}) {
+		t.Errorf("appended sequences = %v, want 1 through 5", got)
 	}
 }
 
@@ -327,14 +373,14 @@ func TestReconcileReadsALongLogAPageAtATime(t *testing.T) {
 	if err := f.reconcile(t, claim); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.lastCursor(t, subscription.InboxID); got != 128 {
-		t.Fatalf("entries after the first read = %d, want 128", got)
+	if got := len(f.appendedSequences(t, subscription)); got != 128 {
+		t.Fatalf("events appended after the first read = %d, want 128", got)
 	}
 	if err := f.reconcile(t, claim); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.lastCursor(t, subscription.InboxID); got != 130 {
-		t.Errorf("entries after the second read = %d, want 130", got)
+	if got := len(f.appendedSequences(t, subscription)); got != 130 {
+		t.Errorf("events appended after the second read = %d, want 130", got)
 	}
 }
 
@@ -346,7 +392,7 @@ func TestReconcileDoesNotFollowRequestsWithoutItsExactIdentity(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
-			subscription := f.subscribe(t)
+			f.subscribe(t)
 			f.service.set(func(s *fakeActionService) {
 				s.request.CallerIdentity = caller
 				s.request.Caller = &identitypb.ServiceAccount{Namespace: testNamespace, Name: testSandbox}
@@ -362,8 +408,8 @@ func TestReconcileDoesNotFollowRequestsWithoutItsExactIdentity(t *testing.T) {
 					t.Errorf("events were requested: %+v", call)
 				}
 			}
-			if got := len(f.entries(t, subscription.InboxID)); got != 0 {
-				t.Errorf("entries = %d", got)
+			if got := len(f.mailbox.requests()); got != 0 {
+				t.Errorf("events appended = %d", got)
 			}
 		})
 	}
@@ -516,7 +562,7 @@ func TestReconcileClassifiesActionServiceResponses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
-			subscription := f.subscribe(t)
+			f.subscribe(t)
 			f.service.set(tc.setup)
 			err := f.reconcile(t, f.claim(t))
 
@@ -527,8 +573,8 @@ func TestReconcileClassifiesActionServiceResponses(t *testing.T) {
 					t.Error("events were read after the request failed validation")
 				}
 			}
-			if got := len(f.entries(t, subscription.InboxID)); got != 0 {
-				t.Errorf("entries = %d", got)
+			if got := len(f.mailbox.requests()); got != 0 {
+				t.Errorf("events appended = %d", got)
 			}
 		})
 	}
@@ -548,7 +594,7 @@ func TestReconcileShowsAnActionServiceCallThatExceedsItsTimeoutAsUnavailable(t *
 	f.subscribe(t)
 	claim := f.claim(t)
 	f.service.set(func(s *fakeActionService) { s.blockGet = true })
-	impatient := &Source{Service: f.client(t, 0.05), Store: f.store}
+	impatient := &Source{Service: f.client(t, 0.05), Store: f.store, Mailbox: f.mailbox}
 
 	requireFailure(t, f.reconcileWith(t, impatient, claim), model.FailureUnavailable, "TransportError")
 }
@@ -587,9 +633,10 @@ func TestReconcileRefusesAGapInTheLogAndRecordsNothing(t *testing.T) {
 	err := f.reconcile(t, f.claim(t))
 
 	requireFailure(t, err, model.FailureProcessingError, "ConflictError")
-	if got := len(f.entries(t, subscription.InboxID)); got != 0 {
-		t.Errorf("entries = %d", got)
+	if got := len(f.mailbox.requests()); got != 0 {
+		t.Errorf("events appended = %d", got)
 	}
+	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(0))
 }
 
 // Python stops the worker when its projected token cannot be read; the failure is not shown and retried.
@@ -628,7 +675,7 @@ func TestActionsRequireTheExactRecordedIdentityUID(t *testing.T) {
 	for _, uid := range []string{"", "replacement-identity-uid"} {
 		t.Run(uid, func(t *testing.T) {
 			f := newFixture(t)
-			subscription := f.subscribe(t)
+			f.subscribe(t)
 			f.service.set(func(s *fakeActionService) { s.request.CallerIdentity.Uid = uid; s.eventCount = 3 })
 			err := f.reconcile(t, f.claim(t))
 			requireFailure(t, err, model.FailureAccessDenied, "SourceNotOwnedError")
@@ -637,16 +684,16 @@ func TestActionsRequireTheExactRecordedIdentityUID(t *testing.T) {
 					t.Fatal("read events without a matching caller UID")
 				}
 			}
-			if entries := f.entries(t, subscription.InboxID); len(entries) != 0 {
-				t.Fatalf("entries = %v", entries)
+			if appended := f.mailbox.requests(); len(appended) != 0 {
+				t.Fatalf("events appended = %v", appended)
 			}
 		})
 	}
 }
 
-func TestIdentityCancellationActorSurvivesSourceAndInboxStorage(t *testing.T) {
+func TestIdentityCancellationActorSurvivesTheSourceAndTheMailboxPayload(t *testing.T) {
 	f := newFixture(t)
-	subscription := f.subscribe(t)
+	f.subscribe(t)
 	actor := &actionpb.Principal{Principal: &actionpb.Principal_CallerIdentity{CallerIdentity: &identitypb.Identity{Name: "cancelling-identity", Uid: "original-canceller-uid"}}}
 	f.service.set(func(s *fakeActionService) {
 		event := wireActionEvent(1)
@@ -654,19 +701,47 @@ func TestIdentityCancellationActorSurvivesSourceAndInboxStorage(t *testing.T) {
 		event.Actor = actor
 		s.useEventOverride, s.events = true, []*actionpb.ActionEvent{event}
 	})
-	claim := f.claim(t)
-	if err := f.reconcile(t, claim); err != nil {
+	if err := f.reconcile(t, f.claim(t)); err != nil {
 		t.Fatal(err)
 	}
-	page, err := f.store.Read(t.Context(), claim.Holder(), subscription.InboxID, 0, 128)
-	if err != nil || len(page.Entries) != 1 {
-		t.Fatalf("inbox = %+v, %v", page, err)
+	appended := f.mailbox.requests()
+	if len(appended) != 1 {
+		t.Fatalf("appended = %v", appended)
 	}
 	var event storagecodec.ActionEvent
-	if err := json.Unmarshal(page.Entries[0].Payload, &event); err != nil {
+	if err := json.Unmarshal(appended[0].GetEvent().GetPayload(), &event); err != nil {
 		t.Fatal(err)
 	}
 	if !proto.Equal(event.Actor, actor) || event.State != actionpb.ActionState_ACTION_STATE_CANCELLED {
-		t.Fatalf("stored cancellation = %+v", event)
+		t.Fatalf("appended cancellation = %+v", event)
 	}
+}
+
+func TestAnEventIsAppendedBeforeTheSubscriptionMovesPast(t *testing.T) {
+	f := newFixture(t)
+	subscription := f.subscribe(t)
+	f.service.set(func(s *fakeActionService) { s.eventCount = 3 })
+	claim := f.claim(t)
+	f.mailbox.fail(status.Error(codes.Unavailable, "test outage"))
+
+	requireFailure(t, f.reconcile(t, claim), model.FailureUnavailable, "TransportError")
+	// Nothing was recorded: the subscription still starts at the same sequence, so the next read repeats the append.
+	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(0))
+
+	f.mailbox.fail(nil)
+	if err := f.reconcile(t, claim); err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, f.appendedSequences(t, subscription), []int64{1, 2, 3})
+	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(3))
+}
+
+func TestAMailboxRefusalIsAProcessingErrorOfTheSubscription(t *testing.T) {
+	f := newFixture(t)
+	subscription := f.subscribe(t)
+	f.service.set(func(s *fakeActionService) { s.eventCount = 1 })
+	f.mailbox.fail(status.Error(codes.FailedPrecondition, "session has no mailbox"))
+
+	requireFailure(t, f.reconcile(t, f.claim(t)), model.FailureProcessingError, "MailboxError")
+	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(0))
 }

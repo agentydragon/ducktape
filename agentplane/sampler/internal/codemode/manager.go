@@ -19,6 +19,9 @@ import (
 	"github.com/google/uuid"
 )
 
+// ErrHostStopping means no new host session was opened because shutdown has begun.
+var ErrHostStopping = errors.New("code-mode host is shutting down")
+
 // Manager owns one shared code-mode child process and the protocol state for
 // its logical sessions. Session IDs live until this connection fails or the
 // Runtime shuts down; active Session bindings (and their lease owners and
@@ -35,7 +38,6 @@ type Manager struct {
 	mu         sync.Mutex
 	closed     bool
 	stopping   bool
-	starting   chan struct{}
 	retiring   chan struct{}
 	host       *Process
 	instanceID string
@@ -102,7 +104,7 @@ func (m *Manager) OpenSession(ctx context.Context, conversationID string, journa
 	m.mu.Lock()
 	if m.closed || m.stopping {
 		m.mu.Unlock()
-		return nil, errors.New("code-mode host is shutting down")
+		return nil, ErrHostStopping
 	}
 	sessionID := m.sessionIDs[conversationKey]
 	if sessionID == "" {
@@ -156,12 +158,13 @@ func (m *Manager) OpenSession(ctx context.Context, conversationID string, journa
 	return runtime, nil
 }
 
+// ensureHost requires connectMu, which serializes host starts.
 func (m *Manager) ensureHost() (*Process, error) {
 	for {
 		m.mu.Lock()
 		if m.closed || m.stopping {
 			m.mu.Unlock()
-			return nil, errors.New("code-mode host is shutting down")
+			return nil, ErrHostStopping
 		}
 		if m.host != nil {
 			host := m.host
@@ -177,17 +180,6 @@ func (m *Manager) ensureHost() (*Process, error) {
 				return nil, errors.New("code-mode host lifetime ended")
 			}
 		}
-		if started := m.starting; started != nil {
-			m.mu.Unlock()
-			select {
-			case <-started:
-				continue
-			case <-m.hostLifetime.Done():
-				return nil, errors.New("code-mode host lifetime ended")
-			}
-		}
-		started := make(chan struct{})
-		m.starting = started
 		m.mu.Unlock()
 
 		host, err := m.startHost()
@@ -196,8 +188,6 @@ func (m *Manager) ensureHost() (*Process, error) {
 			m.host = host
 			m.failed = nil
 			m.writePID(host.PID())
-			m.starting = nil
-			close(started)
 			m.mu.Unlock()
 			slog.Info("central sampler code-mode host started", "pid", host.PID())
 			go m.readLoop(host)
@@ -205,10 +195,8 @@ func (m *Manager) ensureHost() (*Process, error) {
 			return host, nil
 		}
 		if err == nil {
-			err = errors.New("code-mode host is shutting down")
+			err = ErrHostStopping
 		}
-		m.starting = nil
-		close(started)
 		m.mu.Unlock()
 		if host != nil {
 			_ = host.Close()
@@ -562,34 +550,6 @@ func (m *Manager) write(host *Process, ctx context.Context, payload []byte) erro
 		return err
 	}
 	return nil
-}
-
-func (m *Manager) detach(runtime *Session) {
-	m.mu.Lock()
-	if m.active[runtime.sessionID] == runtime {
-		delete(m.active, runtime.sessionID)
-	}
-	for id, pending := range m.pending {
-		if pending.session == runtime {
-			delete(m.pending, id)
-			select {
-			case pending.response <- codeReply{Err: errors.New("code-mode session detached")}:
-			default:
-			}
-			if pending.initial != nil {
-				select {
-				case pending.initial <- codeReply{Err: errors.New("code-mode session detached")}:
-				default:
-				}
-			}
-		}
-	}
-	for id, delegate := range m.delegates {
-		if delegate == runtime {
-			delete(m.delegates, id)
-		}
-	}
-	m.mu.Unlock()
 }
 
 func (m *Manager) endDelegate(runtime *Session, id int64) {

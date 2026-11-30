@@ -39,7 +39,8 @@ from plaid.model.webhook_verification_key_get_response import WebhookVerificatio
 
 from finance.plaid.db.client import PlaidClient
 from finance.plaid.db.config import PlaidWebSettings
-from finance.plaid.db.link_store import PlaidLinkStorage, StoredLink, SyncAlreadyRunningError
+from finance.plaid.db.errors import SyncAlreadyRunningError
+from finance.plaid.db.link_store import PlaidLinkStorage, StoredLink
 from finance.plaid.link.app import _storage, create_app
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.

@@ -11,7 +11,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -40,7 +41,7 @@ func TestSVIDResolvesTheRecordsSubjectAndPod(t *testing.T) {
 				leaf.URIs[0] = mustURL(t, workload.Issue(t, "cccccccccccccccccccccccccccccccc"))
 				want.PodName, want.PodUID = record.Spec.Pod.Name, string(record.Spec.Pod.UID)
 			}
-			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -65,7 +66,7 @@ func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaf.URIs[0] = mustURL(t, workload.Issue(t, "dddddddddddddddddddddddddddddddd"))
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,8 @@ func TestSVIDResolvesAStandingWorkloadWithoutAPod(t *testing.T) {
 func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	workload := workloadauthtesting.NewIdentityWorkload(t, api, "svid-"+uuid.NewString(), "sandbox-"+uuid.NewString(), testPolicyNamespace)
 	leaf := &x509.Certificate{URIs: []*url.URL{mustURL(t, workload.URI)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	policy := policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI)
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,9 +114,7 @@ func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	if got, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); err != nil || got != standing {
 		t.Fatalf("standing subject = %#v, %v; want %#v", got, err, standing)
 	}
-	if err := workload.Objects.Delete(t.Context(), workload.Identity); err != nil {
-		t.Fatal(err)
-	}
+	policy.DeleteOutOfBandAndWait(t, workload.Subject.Identity)
 	if _, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); !errors.Is(err, auth.ErrInvalidBearer) {
 		t.Fatalf("a deleted Identity's credential resolved: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			workload, leaf := svidWorkload(t)
 			test.change(t, workload, leaf)
-			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -207,7 +207,7 @@ func svidFixture(t *testing.T) (workloadauthtesting.Workload, *x509.Certificate)
 // Direct SVID users must retain the same ambiguity rejection as configured listeners.
 func TestDirectSVIDRejectsCredentialMetadataAndRevalidates(t *testing.T) {
 	workload, leaf := svidWorkload(t)
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

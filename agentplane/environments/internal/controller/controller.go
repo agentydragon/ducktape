@@ -11,7 +11,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,11 +24,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 const (
@@ -35,7 +36,7 @@ const (
 	StateVolumeFinalizer = "agentplane.allegedly.works/state-volume"
 	// On the Pod or VirtualMachine: the JSON of the spec rendered from the template when it was
 	// created or last started, so it can be diffed against what the template renders now. The
-	// The integration app reads this annotation to show the rendered workload differences.
+	// integration app reads this annotation to show the rendered workload differences.
 	RenderedSpecAnnotation = "agentplane.allegedly.works/rendered-spec"
 
 	templateIndex = "spec.template"
@@ -67,6 +68,8 @@ type Reconciler struct {
 	States   *RuntimeStates
 	// Requests each incarnation's WorkloadCredential, which the Policy Controller issues.
 	Credentials requester.Requester
+	// Identities supplies whole Identity observations through PolicyService; required.
+	Identities *identitycache.Cache
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
 	// FirecrackerStatus reads the launcher supervisor through the Kubernetes Pod proxy.
@@ -384,6 +387,20 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, sandbox *sandboxapi.
 	if runtimeUID == "" || runtimeUID != string(pod.UID) {
 		return nil, nil
 	}
+	if pod == w.launcher && pod.Spec.NodeName == "" {
+		// Older controllers could publish an unassigned launcher. Delete that exact
+		// version before halting: if the scheduler bound it first, the delete
+		// conflicts and the next reconcile must seal it. Kubernetes will not bind
+		// a Pod once deletion has begun.
+		uid, version := pod.UID, pod.ResourceVersion
+		if err := client.IgnoreNotFound(r.Delete(ctx, pod, client.Preconditions{UID: &uid, ResourceVersion: &version})); err != nil {
+			return nil, err
+		}
+		if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
+			sandbox.Status.QuiesceAttempt = nil
+		}
+		return nil, nil
+	}
 	if !sandboxQuiescing(sandbox) {
 		if held := r.holdSuspend(sandbox, runtimeUID); held != nil {
 			return held, nil
@@ -419,8 +436,7 @@ func (r *Reconciler) holdSuspend(sandbox *sandboxapi.Sandbox, runtimeUID string)
 func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, runtimeUID string) (*unready, error) {
 	snapshot := r.States.Snapshot(sandbox, runtimeUID)
 	facts := snapshot.Facts
-	switch {
-	case snapshot.fresh(r.Now()) && facts.Stage == QuiesceQuiesced:
+	if snapshot.fresh(r.Now()) && facts.Stage == QuiesceQuiesced {
 		sandbox.Status.QuiescedIncarnation = &runtimeUID
 		sandbox.Status.QuiesceAttempt = nil
 		return &unready{reason: "Quiescing", stage: sandboxapi.StopStageQuiescing, message: "the Environment Runtime has quiesced every Session"}, nil
@@ -564,7 +580,6 @@ func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 			if err := r.deleteIfLive(ctx, w.pod); err != nil {
 				return w, nil, err
 			}
-			return w, nil, nil
 		}
 		return w, nil, nil
 	}
@@ -959,7 +974,7 @@ func podHasSchedulingFailure(pod *corev1.Pod) bool {
 	return failed
 }
 
-// SetupWithManager wires the watches: each Sandbox, its ConfigMap, Service and WorkloadCredential,
+// SetupWithManager wires the watches: each Sandbox, its ConfigMap and WorkloadCredential,
 // the Pods, VMIs and state PVC carrying its label, the Events about those Pods, and the templates
 // and Identity it names.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
@@ -1008,19 +1023,64 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.KubeVirt {
 		setup = setup.Owns(&kubevirtv1.VirtualMachine{}).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
 	}
-	{
-		if err := mgr.GetFieldIndexer().IndexField(context.Background(), &sandboxapi.Sandbox{}, identityIndex, func(obj client.Object) []string {
-			if identity := obj.(*sandboxapi.Sandbox).Spec.Identity; identity != nil {
-				return []string{identity.Name}
-			}
-			return nil
-		}); err != nil {
-			return err
+	if err := mgr.GetFieldIndexer().IndexField(context.Background(), &sandboxapi.Sandbox{}, identityIndex, func(obj client.Object) []string {
+		if identity := obj.(*sandboxapi.Sandbox).Spec.Identity; identity != nil {
+			return []string{identity.Name}
 		}
-		// An Identity appearing or going retries the Sandboxes that name it.
-		setup = setup.Watches(&policyapi.Identity{}, r.sandboxesNaming(identityIndex))
+		return nil
+	}); err != nil {
+		return err
 	}
+	// An Identity appearing or going retries the Sandboxes that name it, through the PolicyService view.
+	changes := make(chan event.GenericEvent)
+	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
+		return err
+	}
+	setup = setup.WatchesRawSource(source.Channel(changes, r.sandboxesNaming(identityIndex)))
 	return setup.Complete(r)
+}
+
+// identityChangeSource translates one PolicyService cache change into events for every Sandbox
+// naming an Identity. The manager owns the source lifetime and cancels it on shutdown.
+type identityChangeSource struct {
+	view    *identitycache.Cache
+	objects client.Reader
+	changes chan<- event.GenericEvent
+}
+
+// Start enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
+// change landing before the first wait is not lost; WaitAfter coalesces bursts, and the view moving for a
+// change no Sandbox cares about only costs a requeue. A stale transition and the resync after it are both
+// versions, so a start held as IdentityUnknown is retried on recovery.
+func (s identityChangeSource) Start(ctx context.Context) error {
+	for version := uint64(0); ; {
+		snapshot, err := s.view.WaitAfter(ctx, version)
+		if err != nil {
+			return nil // WaitAfter fails only when ctx ends: the manager is stopping.
+		}
+		version = snapshot.Version
+		var sandboxes sandboxapi.SandboxList
+		if err := retry.Do(ctx, identityChangeRetry(), func(ctx context.Context) error {
+			err := s.objects.List(ctx, &sandboxes)
+			if err != nil {
+				ctrl.LoggerFrom(ctx).Error(err, "listing Sandboxes after an Identity change failed; retrying")
+			}
+			return retry.RetryableError(err)
+		}); err != nil {
+			return nil // Every failure is retried, so only ctx ending stops it: the manager is stopping.
+		}
+		for i := range sandboxes.Items {
+			select {
+			case s.changes <- event.GenericEvent{Object: &sandboxes.Items[i]}:
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}
+}
+
+func identityChangeRetry() retry.Backoff {
+	return retry.WithCappedDuration(30*time.Second, retry.NewExponential(time.Second))
 }
 
 // sandboxesNaming enqueues the Sandboxes whose index field names the object.

@@ -17,6 +17,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -27,9 +28,10 @@ import (
 
 const environmentGrantPolicyNamespace = "test-dispatcher-environment-grants"
 
-func nativeCreateRequest(sessionID, sandboxName, sandboxUID string) *dispatcherpb.CreateSessionRequest {
+func nativeCreateRequest(sessionID, sandboxName, sandboxUID string, identity *identitypb.Identity) *dispatcherpb.CreateSessionRequest {
 	return &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID,
+		Identity:  identity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				Environment: &sessionpb.ExactEnvironment{Name: sandboxName, Uid: sandboxUID},
@@ -82,10 +84,7 @@ func acquireSandboxAdvisoryLock(t *testing.T, queueStore *store.Store, sandboxUI
 
 func waitForCreateSessionBlockedBySandboxLock(t *testing.T, queueStore *store.Store, gate *sql.Conn) {
 	t.Helper()
-	var gatePID int
-	if err := gate.QueryRowContext(t.Context(), "SELECT pg_backend_pid()").Scan(&gatePID); err != nil {
-		t.Fatal(err)
-	}
+	gatePID := postgres.BackendPID(t, t.Context(), gate)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		var blocked bool
@@ -116,7 +115,7 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 		func() error { return policyError })
 	client := dial(owner.URI)
 	request := func() *dispatcherpb.CreateSessionRequest {
-		return nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID)
+		return nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, ownerIdentity)
 	}
 
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
@@ -156,7 +155,7 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	policyError = nil
 
 	createdID := uuid.NewString()
-	created, err := client.CreateSession(t.Context(), nativeCreateRequest(createdID, sandbox.Name, sandbox.UID))
+	created, err := client.CreateSession(t.Context(), nativeCreateRequest(createdID, sandbox.Name, sandbox.UID, ownerIdentity))
 	if err != nil || created.GetSession().GetIdentity().GetName() != ownerIdentity.GetName() || created.GetSession().GetIdentity().GetUid() != ownerIdentity.GetUid() {
 		t.Fatalf("self bind_session native CreateSession = %v, %v", created, err)
 	}
@@ -171,6 +170,7 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 
 	central := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
+		Identity:  ownerIdentity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{
 			CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: sandbox.Name, Uid: sandbox.UID}},
 		}}},
@@ -217,7 +217,7 @@ func TestIdentityNativeCreateRechecksTargetAfterSandboxLock(t *testing.T) {
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, environmentGrantPolicyNamespace, inventory, rules, func() error { return nil })
 	client := dial(owner.URI)
-	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID)
+	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, ownerIdentity)
 
 	gate := acquireSandboxAdvisoryLock(t, queueStore, sandbox.UID)
 	createDone := make(chan error, 1)
@@ -255,7 +255,7 @@ func TestIdentityNativeCreateHidesSandboxDeletedWhileWaitingForLock(t *testing.T
 	}, nil)
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, environmentGrantPolicyNamespace, inventory, rules, func() error { return nil })
 	client := dial(owner.URI)
-	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID)
+	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, identity)
 
 	gate := acquireSandboxAdvisoryLock(t, queueStore, sandbox.UID)
 	createDone := make(chan error, 1)

@@ -1,17 +1,16 @@
 import dataclasses
 import errno
+import fcntl
 import os
 import shutil
-import subprocess
-import sys
 from enum import StrEnum
 from pathlib import Path
 
 import pytest
 import pytest_bazel
 
-from devinfra.gc import output_base_gc as gc
-from devinfra.gc.conftest import make_base
+from devinfra.gc import output_base_gc as gc, output_base_removal, output_base_report
+from devinfra.gc.conftest import hold_posix_lock, make_base
 from devinfra.gc.removal import Failed, Removed, Skipped
 
 
@@ -66,7 +65,7 @@ def test_quarantine_disappearing_during_scan_does_not_abort_other_bases(
     result = by_path[quarantine]
     assert isinstance(result, gc.ReviewBase)
     assert result.reason is gc.ReviewBaseReason.CANNOT_STAT
-    assert "concurrent removal" in gc.describe_reason(result)
+    assert "concurrent removal" in output_base_report.describe_reason(result)
     assert isinstance(by_path[prunable_base], gc.PrunableBase)
 
 
@@ -79,7 +78,7 @@ def _reason(inspection: gc.Inspection) -> StrEnum:
 def _described(inspection: gc.Inspection) -> str:
     """The report text of a kept or review base; raises if the inspection lacks the detail its reason cites."""
     assert isinstance(inspection, gc.RetainedBase | gc.ReviewBase)
-    return gc.describe_reason(inspection)
+    return output_base_report.describe_reason(inspection)
 
 
 def test_missing_workspace_is_immediately_prunable(prunable_base: Path) -> None:
@@ -239,7 +238,7 @@ def test_scan_covers_session_env_bases_and_names_them_by_path(
 
     assert [item.path for item in inspections] == [prunable_base, session_base]
     assert all(isinstance(item, gc.PrunableBase) for item in inspections)
-    report = gc.render_report(inspections, include_kept=False, include_sizes=False)
+    report = output_base_report.render_report(inspections, include_kept=False, include_sizes=False)
     assert session_base.parent.name in report  # the session id, not just the shared directory name
 
 
@@ -248,7 +247,7 @@ def test_delete_removes_a_prunable_session_env_base(tmp_path: Path, proc: Path, 
     candidate = _inspect(base, layout=gc.BaseLayout.SESSION_ENV)
     assert isinstance(candidate, gc.PrunableBase)
 
-    results = gc.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
+    results = output_base_removal.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
 
     assert results == [Removed(base)]
     assert list(base.parent.iterdir()) == []
@@ -330,9 +329,9 @@ def test_mount_points_unescapes_kernel_path_encoding(tmp_path: Path) -> None:
 def test_report_tolerates_size_failure(prunable_base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     inspection = _inspect(prunable_base)
     assert isinstance(inspection, gc.PrunableBase)
-    monkeypatch.setattr(gc, "allocated_bytes", lambda _path: None)
+    monkeypatch.setattr(output_base_report, "allocated_bytes", lambda _path: None)
 
-    report = gc.render_report([inspection], include_kept=False, include_sizes=True)
+    report = output_base_report.render_report([inspection], include_kept=False, include_sizes=True)
 
     assert "?" in report
     assert "prunable size unavailable" in report
@@ -347,7 +346,7 @@ def test_delete_handles_read_only_directories(prunable_base: Path, proc: Path, m
     candidate = _inspect(prunable_base)
     assert isinstance(candidate, gc.PrunableBase)
 
-    results = gc.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
+    results = output_base_removal.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
 
     assert results == [Removed(prunable_base)]
     assert not prunable_base.exists()
@@ -360,7 +359,7 @@ def test_delete_rechecks_workspace_absence(tmp_path: Path, proc: Path, mountinfo
     assert isinstance(candidate, gc.PrunableBase)
     workspace.mkdir()
 
-    results = gc.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
+    results = output_base_removal.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
 
     assert isinstance(results[0], Skipped)
     assert base.exists()
@@ -375,7 +374,7 @@ def test_delete_rechecks_mounts_under_lock(tmp_path: Path) -> None:
     mountinfo = tmp_path / "mountinfo"
     mountinfo.write_text(f"36 25 0:32 / {base}/nested rw - ext4 /dev/root rw\n")
 
-    results = gc.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
+    results = output_base_removal.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
 
     assert isinstance(results[0], Skipped)
     assert base.exists()
@@ -395,7 +394,7 @@ def test_rmtree_permission_error_fails_with_the_quarantine_kept(
     assert isinstance(candidate, gc.PrunableBase)
     monkeypatch.setattr(shutil, "rmtree", _rmtree_unreadable_subtree)
 
-    [result] = gc.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
+    [result] = output_base_removal.delete_prunable_bases([candidate], proc_root=proc, mountinfo_path=mountinfo)
 
     assert isinstance(result, Failed)
     assert result.leftover is not None
@@ -415,26 +414,12 @@ def test_rmtree_callback_does_not_retry_open_with_the_wrong_signature(tmp_path: 
 def test_bazel_lock_conflicts_with_another_process(tmp_path: Path) -> None:
     workspace = tmp_path / "gone"
     base = make_base(tmp_path / "output", workspace)
-    holder = subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR); "
-            "fcntl.lockf(fd, fcntl.LOCK_EX, 1, 0, os.SEEK_SET); print('locked', flush=True); sys.stdin.read(1)",
-            str(base / "lock"),
-        ],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert holder.stdout is not None
-        assert holder.stdout.readline() == "locked\n"
-        with pytest.raises(gc.MetadataError), gc._bazel_lock(base, uid=os.getuid()):
-            pass
-    finally:
-        assert holder.stdin is not None
-        holder.communicate("x", timeout=5)
+    with (
+        hold_posix_lock(base / "lock", fcntl.LOCK_EX, length=1),
+        pytest.raises(gc.MetadataError),
+        output_base_removal._bazel_lock(base, uid=os.getuid()),
+    ):
+        pass
 
 
 def test_scan_and_render_report_flag_a_prunable_base(
@@ -444,7 +429,7 @@ def test_scan_and_render_report_flag_a_prunable_base(
 
     assert prunable_base.exists()
     assert [type(item) for item in inspections] == [gc.PrunableBase]
-    assert "PRUNE" in gc.render_report(inspections, include_kept=False, include_sizes=False)
+    assert "PRUNE" in output_base_report.render_report(inspections, include_kept=False, include_sizes=False)
 
 
 def _populated(reason: StrEnum) -> gc.RetainedBase | gc.ReviewBase:
@@ -460,7 +445,7 @@ def _populated(reason: StrEnum) -> gc.RetainedBase | gc.ReviewBase:
 
 @pytest.mark.parametrize("reason", [*gc.RetainedBaseReason, *gc.ReviewBaseReason], ids=str)
 def test_every_reason_is_described(reason: StrEnum) -> None:
-    assert gc.describe_reason(_populated(reason))
+    assert output_base_report.describe_reason(_populated(reason))
 
 
 _STATIC_REVIEW_REASONS = {gc.ReviewBaseReason.NOT_A_DIRECTORY, gc.ReviewBaseReason.INCOMPLETE_QUARANTINE}
@@ -470,7 +455,7 @@ _STATIC_REVIEW_REASONS = {gc.ReviewBaseReason.NOT_A_DIRECTORY, gc.ReviewBaseReas
     "reason", [reason for reason in gc.ReviewBaseReason if reason not in _STATIC_REVIEW_REASONS], ids=str
 )
 def test_a_review_reason_with_detail_renders_it(reason: gc.ReviewBaseReason) -> None:
-    assert "test-detail" in gc.describe_reason(_populated(reason))
+    assert "test-detail" in output_base_report.describe_reason(_populated(reason))
 
 
 def test_a_base_whose_workspace_would_be_orphaned_says_so_after_why_it_is_kept(tmp_path: Path) -> None:
@@ -479,7 +464,9 @@ def test_a_base_whose_workspace_would_be_orphaned_says_so_after_why_it_is_kept(t
 
     assert _described(orphaning).startswith(_described(plain))
     assert _described(orphaning) != _described(plain)
-    assert _described(orphaning) in gc.render_report([orphaning], include_kept=True, include_sizes=False)
+    assert _described(orphaning) in output_base_report.render_report(
+        [orphaning], include_kept=True, include_sizes=False
+    )
 
 
 if __name__ == "__main__":

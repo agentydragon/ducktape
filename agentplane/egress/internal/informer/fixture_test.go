@@ -12,8 +12,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
@@ -82,9 +84,13 @@ func (f *fixture) start() {
 func (f *fixture) startThrough(base *rest.Config) {
 	f.t.Helper()
 	f.index = policy.NewIndex()
-	var err error
+	objects, err := client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
+	if err != nil {
+		f.t.Fatal(err)
+	}
 	f.informer, err = New(base, Config{
 		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
+		Identities: policyservice.New(f.t, objects, f.rules, peertls.EgressProxyURI).View(),
 	})
 	if err != nil {
 		f.t.Fatal(err)

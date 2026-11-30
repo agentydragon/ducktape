@@ -78,7 +78,7 @@ func New(host harness.AdapterHost, launch harness.LaunchConfig) harness.ProcessA
 	}
 }
 
-func (a *claudeAdapter) Command() ([]string, error) {
+func (a *claudeAdapter) Command() []string {
 	session := a.host.Session()
 	args := []string{
 		a.launch.Binary,
@@ -106,7 +106,7 @@ func (a *claudeAdapter) Command() ([]string, error) {
 	if session.ReasoningEffort != "" {
 		args = append(args, "--effort", session.ReasoningEffort)
 	}
-	return args, nil
+	return args
 }
 
 func (a *claudeAdapter) Environment() (map[string]string, error) {
@@ -170,7 +170,7 @@ func (a *claudeAdapter) Recover(ctx context.Context) error {
 		return err
 	}
 	correlations := map[string]bool{}
-	var replayFrom uint64
+	var firstAdmission uint64
 	a.mu.Lock()
 	for _, request := range requests {
 		if len(request.Commands) != 1 {
@@ -209,12 +209,8 @@ func (a *claudeAdapter) Recover(ctx context.Context) error {
 			return fmt.Errorf("unexpected Claude request kind %q", request.Kind)
 		}
 		correlations[request.ID] = true
-		before := uint64(0)
-		if command.AdmittedCursor > 0 {
-			before = command.AdmittedCursor - 1
-		}
-		if len(correlations) == 1 || before < replayFrom {
-			replayFrom = before
+		if len(correlations) == 1 || command.AdmittedCursor < firstAdmission {
+			firstAdmission = command.AdmittedCursor
 		}
 	}
 	a.mu.Unlock()
@@ -222,40 +218,26 @@ func (a *claudeAdapter) Recover(ctx context.Context) error {
 		return nil
 	}
 
-	cursor := replayFrom
-	for cursor < a.host.Journal().LastCursor() {
-		entries, err := a.host.Journal().Since(ctx, cursor, 128)
-		if err != nil {
-			return err
+	return harness.ReplayNativeFrames(ctx, a.host.Journal(), firstAdmission, func(native *eventpb.Native, sequence uint64) error {
+		if native.GetDirection() != eventpb.Direction_DIRECTION_FROM_HARNESS {
+			return nil
 		}
-		if len(entries) == 0 {
-			break
+		var frame claudeWireFrame
+		if json.Unmarshal([]byte(native.GetLine()), &frame) != nil {
+			return nil
 		}
-		for _, entry := range entries {
-			cursor = entry.GetCursor()
-			native := entry.GetEvent().GetNative()
-			if native == nil || native.GetDirection() != eventpb.Direction_DIRECTION_FROM_HARNESS {
-				continue
-			}
-			var frame claudeWireFrame
-			if json.Unmarshal([]byte(native.GetLine()), &frame) != nil {
-				continue
-			}
-			matching := correlations[frame.UUID] || correlations[frame.UserMessageUUID] || correlations[frame.CommandUUID]
-			if frame.Type == "control_response" {
-				response, err := decodeClaudeControlResponse(json.RawMessage(native.GetLine()))
-				if err == nil && correlations[response.RequestID] {
-					matching = true
-				}
-			}
-			if matching {
-				if err := a.OnFrame(ctx, json.RawMessage(native.GetLine()), entry.GetOrigin().GetSequence()); err != nil {
-					return err
-				}
+		matching := correlations[frame.UUID] || correlations[frame.UserMessageUUID] || correlations[frame.CommandUUID]
+		if frame.Type == "control_response" {
+			response, err := decodeClaudeControlResponse(json.RawMessage(native.GetLine()))
+			if err == nil && correlations[response.RequestID] {
+				matching = true
 			}
 		}
-	}
-	return nil
+		if matching {
+			return a.OnFrame(ctx, json.RawMessage(native.GetLine()), sequence)
+		}
+		return nil
+	})
 }
 
 func (a *claudeAdapter) Reconcile(ctx context.Context, turnID string, resumed bool) (*eventpb.ConversationReconciled, error) {
@@ -348,11 +330,8 @@ func (a *claudeAdapter) answeredMessages(ctx context.Context, turnID string) (ma
 }
 
 func (a *claudeAdapter) Submit(ctx context.Context, commandID, text string) error {
-	if a.host.Session().ActiveTurnID == "" {
-		turnID := newTurnID()
-		if err := a.host.Emit(ctx, harness.Observation(&eventpb.TurnStarted{TurnId: turnID, Model: a.host.Session().Model}), nil); err != nil {
-			return err
-		}
+	if _, err := a.turnID(ctx, nil); err != nil {
+		return err
 	}
 	messageUUID := uuid.NewString()
 	if err := a.host.RecordNativeRequest(ctx, messageUUID, harness.ClaudeSubmit, []string{commandID}); err != nil {
@@ -380,55 +359,41 @@ func (a *claudeAdapter) Submit(ctx context.Context, commandID, text string) erro
 
 func (a *claudeAdapter) Interrupt(ctx context.Context, turnID string) error {
 	_ = turnID // Claude interrupts its current native turn; its protocol has no turn id on this request.
-	requestID := nativeRequestID()
-	frame, err := marshalClaudeControlRequest(requestID, claudeInterruptRequest{
+	return a.sendControlRequest(ctx, nativeRequestID(), claudeInterruptRequest{
 		SDKControlInterruptRequest: types.SDKControlInterruptRequest{Subtype: "interrupt"},
 		Reason:                     "agentplane", CancelQueued: false,
 	})
-	if err != nil {
-		return err
-	}
-	return a.host.SendNative(ctx, frame)
 }
 
 func (a *claudeAdapter) ChangeModel(ctx context.Context, commandID, model string) error {
-	requestID := nativeRequestID()
-	a.mu.Lock()
-	a.modelChanges[requestID] = claudeChange{commandID: commandID, value: model}
-	a.mu.Unlock()
-	if err := a.host.RecordNativeRequest(ctx, requestID, harness.ClaudeModelChange, []string{commandID}); err != nil {
-		a.mu.Lock()
-		delete(a.modelChanges, requestID)
-		a.mu.Unlock()
-		return err
-	}
-	err := a.sendControlRequest(ctx, requestID, claudeSetModelRequest{Subtype: "set_model", Model: model})
-	if err != nil && !errors.Is(err, harness.ErrNativeResponsePending) {
-		a.mu.Lock()
-		delete(a.modelChanges, requestID)
-		a.mu.Unlock()
-	}
-	return err
+	return a.trackedControlRequest(ctx, a.modelChanges, harness.ClaudeModelChange, commandID, model, claudeSetModelRequest{Subtype: "set_model", Model: model})
 }
 
 func (a *claudeAdapter) ChangeReasoningEffort(ctx context.Context, commandID, effort string) error {
-	requestID := nativeRequestID()
-	a.mu.Lock()
-	a.effortChanges[requestID] = claudeChange{commandID: commandID, value: effort}
-	a.mu.Unlock()
-	if err := a.host.RecordNativeRequest(ctx, requestID, harness.ClaudeEffortChange, []string{commandID}); err != nil {
-		a.mu.Lock()
-		delete(a.effortChanges, requestID)
-		a.mu.Unlock()
-		return err
-	}
 	request := claudeApplyFlagSettingsRequest{Subtype: "apply_flag_settings"}
 	request.Settings.EffortLevel = effort
+	return a.trackedControlRequest(ctx, a.effortChanges, harness.ClaudeEffortChange, commandID, effort, request)
+}
+
+// trackedControlRequest records a control request in changes until its response settles it. The entry
+// stays when delivery is uncertain (ErrNativeResponsePending), so a late response can still settle it.
+func (a *claudeAdapter) trackedControlRequest(ctx context.Context, changes map[string]claudeChange, kind harness.NativeRequestKind, commandID, value string, request any) error {
+	requestID := nativeRequestID()
+	a.mu.Lock()
+	changes[requestID] = claudeChange{commandID: commandID, value: value}
+	a.mu.Unlock()
+	forget := func() {
+		a.mu.Lock()
+		delete(changes, requestID)
+		a.mu.Unlock()
+	}
+	if err := a.host.RecordNativeRequest(ctx, requestID, kind, []string{commandID}); err != nil {
+		forget()
+		return err
+	}
 	err := a.sendControlRequest(ctx, requestID, request)
 	if err != nil && !errors.Is(err, harness.ErrNativeResponsePending) {
-		a.mu.Lock()
-		delete(a.effortChanges, requestID)
-		a.mu.Unlock()
+		forget()
 	}
 	return err
 }
@@ -464,7 +429,8 @@ func (a *claudeAdapter) OnFrame(ctx context.Context, raw json.RawMessage, source
 	a.mu.Lock()
 	toolResult := a.toolResult != nil
 	isStarted := frame.Type == "command_lifecycle" && frame.State == "started"
-	isReplayPending := frame.Type == "user" && frame.IsReplay && hasString(a.pending, frame.UUID)
+	_, pending := a.pending[frame.UUID]
+	isReplayPending := frame.Type == "user" && frame.IsReplay && pending
 	a.mu.Unlock()
 	if toolResult && !isStarted && !isReplayPending {
 		if err := a.confirmToolResultInputs(ctx, sources); err != nil {
@@ -968,11 +934,6 @@ func startedSequences(inputs []claudeStartedInput, final uint64) []uint64 {
 
 func containsStarted(inputs []claudeStartedInput, uuid string) bool {
 	return slices.ContainsFunc(inputs, func(input claudeStartedInput) bool { return input.messageUUID == uuid })
-}
-
-func hasString(inputs map[string]claudePendingInput, key string) bool {
-	_, ok := inputs[key]
-	return ok
 }
 
 var _ harness.ProcessAdapter = (*claudeAdapter)(nil)

@@ -2,19 +2,18 @@ package store
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -26,36 +25,36 @@ import (
 func TestAdmissionIsDurableAndIdempotent(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t, 3)
-	first, err := enqueueWithSession(t, store, ctx, "session-a", "sandbox-a", sandboxUID, input("a", "hello"), &auth.Account{"agentplane", "app"})
+	first, err := enqueueWithSession(t, store, ctx, "session-a", "sandbox-a", sandboxUID, input("a", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.State != QueueState || !first.WakeEligible || first.WakeCaller == nil {
+	if first.State != QueueState || first.Attribution == nil {
 		t.Fatalf("unexpected accepted row: %+v", first)
 	}
 	// A different store instance models a retry after a lost reply/restart.
 	restarted := NewStore(store.DB, 3)
-	again, err := enqueueWithSession(t, restarted, ctx, "session-a", "sandbox-a", sandboxUID, input("a", "hello"), nil)
+	again, err := enqueueWithSession(t, restarted, ctx, "session-a", "sandbox-a", sandboxUID, input("a", "hello"))
 	if err != nil || again.Position != first.Position {
 		t.Fatalf("retry: row=%+v err=%v", again, err)
 	}
-	if _, err := enqueueWithSession(t, restarted, ctx, "session-a", "sandbox-a", sandboxUID, input("a", "other"), nil); !errors.Is(err, ErrCommandConflict) {
+	if _, err := enqueueWithSession(t, restarted, ctx, "session-a", "sandbox-a", sandboxUID, input("a", "other")); !errors.Is(err, ErrCommandConflict) {
 		t.Fatalf("payload conflict: %v", err)
 	}
 	for i := 1; i < 3; i++ {
-		if _, err := enqueueWithSession(t, store, ctx, "session-a", "sandbox-a", sandboxUID, input(fmt.Sprintf("input-%d", i), "x"), nil); err != nil {
+		if _, err := enqueueWithSession(t, store, ctx, "session-a", "sandbox-a", sandboxUID, input(fmt.Sprintf("input-%d", i), "x")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := enqueueWithSession(t, store, ctx, "session-a", "sandbox-a", sandboxUID, input("overflow", "x"), nil); !errors.Is(err, ErrQueueFull) {
+	if _, err := enqueueWithSession(t, store, ctx, "session-a", "sandbox-a", sandboxUID, input("overflow", "x")); !errors.Is(err, ErrQueueFull) {
 		t.Fatalf("cap: %v", err)
 	}
-	rows, err := store.ListDispatchesForCaller(ctx, "session-a", "", nil, ServiceAccountCaller{Privileged: true})
+	rows, err := store.ListDispatchesForCaller(ctx, storeDispatchFilter("session-a"), testStoreCaller())
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("list: %v, %v", rows, err)
 	}
 	for _, row := range rows {
-		if row.State != QueueState {
+		if row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 			t.Fatalf("accepted command was unexpectedly cancelled: %+v", row)
 		}
 	}
@@ -66,7 +65,7 @@ func TestExpiredWakeFailureStoresTypedAssessmentWithTerminalDelivery(t *testing.
 	store := testStore(t, 3)
 	uid := uuid.NewString()
 	dispatch, err := enqueueWithSession(t, store, ctx, "wake-deadline-session", "sandbox-wake-deadline", uid,
-		input("wake-deadline-command", "hello"), nil)
+		input("wake-deadline-command", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,22 +94,54 @@ func TestExpiredWakeFailureStoresTypedAssessmentWithTerminalDelivery(t *testing.
 	}
 }
 
+func TestCreateSessionCreatesOneMailboxAndRetryKeepsIt(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	mailbox := func(sessionID string) (mailboxID string, count int) {
+		t.Helper()
+		if err := store.DB.QueryRowContext(ctx, "SELECT count(*), coalesce(max(mailbox_id::text), '') FROM session_mailbox WHERE session_id=$1", sessionID).Scan(&count, &mailboxID); err != nil {
+			t.Fatal(err)
+		}
+		return mailboxID, count
+	}
+	spec := &sessionpb.SessionSpec{}
+	if _, err := createSession(store, ctx, "session-mailbox", "sandbox-b", sandboxUID, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, count := mailbox("session-mailbox")
+	if count != 1 {
+		t.Fatalf("new Session has %d mailboxes", count)
+	}
+	if _, err := createSession(NewStore(store.DB, 3), ctx, "session-mailbox", "sandbox-b", sandboxUID, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, count := mailbox("session-mailbox"); count != 1 || again != first {
+		t.Fatalf("retry changed mailbox: %q -> %q (%d rows)", first, again, count)
+	}
+	if _, err := createSession(store, ctx, "session-mailbox-other", "sandbox-b", sandboxUID, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if other, _ := mailbox("session-mailbox-other"); other == first {
+		t.Fatal("Sessions share a mailbox")
+	}
+}
+
 func TestSessionOpeningRetryPreservesBinding(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)
 	spec := &sessionpb.SessionSpec{}
-	opened, err := createSession(store, ctx, "session-b", "sandbox-b", sandboxUID, spec, nil, nil)
+	opened, err := createSession(store, ctx, "session-b", "sandbox-b", sandboxUID, spec, nil)
 	if err != nil || opened.State != SessionWaitingState {
 		t.Fatalf("open: %+v %v", opened, err)
 	}
-	again, err := createSession(store, ctx, "session-b", "sandbox-b", sandboxUID, spec, nil, nil)
+	again, err := createSession(store, ctx, "session-b", "sandbox-b", sandboxUID, spec, nil)
 	if err != nil || again.CreatedAt != opened.CreatedAt {
 		t.Fatalf("opening retry: %+v %v", again, err)
 	}
 	otherUID := "00000000-0000-4000-8000-000000000002"
 	otherSpec := proto.Clone(spec).(*sessionpb.SessionSpec)
 	otherSpec.GetPlacement().GetEnvironmentHosted().GetEnvironment().Uid = otherUID
-	if _, err := createSession(store, ctx, "session-b", "sandbox-b", otherUID, otherSpec, nil, nil); !errors.Is(err, ErrSessionConflict) {
+	if _, err := createSession(store, ctx, "session-b", "sandbox-b", otherUID, otherSpec, nil); !errors.Is(err, ErrSessionConflict) {
 		t.Fatalf("opening UID conflict: %v", err)
 	}
 }
@@ -124,7 +155,7 @@ func TestConcurrentSessionCapAndWakeBudget(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, err := enqueueWithSession(t, store, ctx, "session-c", "sandbox-c", sandboxUID, input(fmt.Sprintf("c-%d", i), "x"), nil)
+			_, err := enqueueWithSession(t, store, ctx, "session-c", "sandbox-c", sandboxUID, input(fmt.Sprintf("c-%d", i), "x"))
 			errs <- err
 		}(i)
 	}
@@ -144,7 +175,7 @@ func TestConcurrentSessionCapAndWakeBudget(t *testing.T) {
 	if accepted != 2 || full != 1 {
 		t.Fatalf("cap race: accepted=%d full=%d", accepted, full)
 	}
-	caller := wakeBudgetCaller("agentplane", "app", "wake-budget-app-uid")
+	caller := identityWakeKey("agentplane", "app", "wake-budget-app-uid")
 	var wakeWG sync.WaitGroup
 	wakeErrs := make(chan error, WakeLimit+1)
 	wakeDurations := make(chan bool, WakeLimit+1)
@@ -153,7 +184,7 @@ func TestConcurrentSessionCapAndWakeBudget(t *testing.T) {
 		wakeWG.Add(1)
 		go func(i int) {
 			defer wakeWG.Done()
-			wait, err := store.ReserveWakeAttempt(ctx, wakeKey(caller), sandboxUID, int64(i+1))
+			wait, err := store.ReserveWakeAttempt(ctx, caller, sandboxUID, int64(i+1))
 			wakeErrs <- err
 			wakeDurations <- wait > 0
 			if err == nil && wait == 0 {
@@ -184,13 +215,12 @@ func TestConcurrentSessionCapAndWakeBudget(t *testing.T) {
 		acceptedGeneration = generation
 		break
 	}
-	if wait, err := store.ReserveWakeAttempt(ctx, wakeKey(caller), sandboxUID, acceptedGeneration); err != nil || wait != 0 {
+	if wait, err := store.ReserveWakeAttempt(ctx, caller, sandboxUID, acceptedGeneration); err != nil || wait != 0 {
 		t.Fatalf("same-generation retry: %v %v", wait, err)
 	}
-	callerAccount := accountOfIdentity(caller)
-	replacement := wakeBudgetCaller(callerAccount.Namespace, callerAccount.Name, "replacement-wake-budget-app-uid")
-	if wait, err := store.ReserveWakeAttempt(ctx, wakeKey(replacement), sandboxUID, acceptedGeneration); err != nil || wait != 0 {
-		t.Fatalf("replacement ServiceAccount inherited old budget: %v %v", wait, err)
+	replacement := identityWakeKey(caller.Namespace, caller.Name, "replacement-wake-budget-app-uid")
+	if wait, err := store.ReserveWakeAttempt(ctx, replacement, sandboxUID, acceptedGeneration); err != nil || wait != 0 {
+		t.Fatalf("replacement Identity inherited old budget: %v %v", wait, err)
 	}
 }
 
@@ -201,10 +231,9 @@ func TestMixedVersionWakeWritersShareBudgetAndFenceReplacementUID(t *testing.T) 
 
 	// Hold the old advisory key so this check proves new writers serialize with
 	// previous replicas before reading or inserting their budget row.
-	lockCaller := wakeBudgetCaller("mixed-writer", "shared-lock", "shared-lock-uid")
+	lockCaller := identityWakeKey("mixed-writer", "shared-lock", "shared-lock-uid")
 	lockSandboxUID := uuid.NewString()
-	lockAccount := accountOfIdentity(lockCaller)
-	lockKey := "dispatcher-wake:" + lockAccount.Namespace + ":" + lockAccount.Name
+	lockKey := "dispatcher-wake:" + lockCaller.Namespace + ":" + lockCaller.Name
 	lockTx, err := store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal("begin old-writer lock fixture:", err)
@@ -213,19 +242,11 @@ func TestMixedVersionWakeWritersShareBudgetAndFenceReplacementUID(t *testing.T) 
 	if _, err := lockTx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", lockKey); err != nil {
 		t.Fatal("take old-writer advisory lock:", err)
 	}
-	var oldWriterPID, newWriterPID int
-	if err := lockTx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&oldWriterPID); err != nil {
-		t.Fatal(err)
-	}
-	newWriterDB := postgres.Open(t, databaseURL)
-	newWriterDB.SetMaxOpenConns(1)
-	if err := newWriterDB.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&newWriterPID); err != nil {
-		t.Fatal(err)
-	}
-	newWriter := NewStore(newWriterDB, 3)
+	oldWriterPID := postgres.BackendPID(t, ctx, lockTx)
+	newWriter, newWriterPID := connectStore(t, ctx, databaseURL)
 	newWriterDone := make(chan error, 1)
 	go func() {
-		_, err := newWriter.ReserveWakeAttempt(ctx, wakeKey(lockCaller), lockSandboxUID, 1)
+		_, err := newWriter.ReserveWakeAttempt(ctx, lockCaller, lockSandboxUID, 1)
 		newWriterDone <- err
 	}()
 	postgres.WaitForBlocker(t, ctx, store.DB, newWriterPID, oldWriterPID)
@@ -238,7 +259,7 @@ func TestMixedVersionWakeWritersShareBudgetAndFenceReplacementUID(t *testing.T) 
 
 	// An interleaved old/new burst consumes one shared ten-wake budget even
 	// though old writes use the empty UID and current writes use the live UID.
-	mixedCaller := wakeBudgetCaller("mixed-writer", "shared-cap", "shared-cap-uid")
+	mixedCaller := identityWakeKey("mixed-writer", "shared-cap", "shared-cap-uid")
 	mixedSandboxUID := uuid.NewString()
 	type reservationResult struct {
 		limited bool
@@ -256,7 +277,7 @@ func TestMixedVersionWakeWritersShareBudgetAndFenceReplacementUID(t *testing.T) 
 			if i%2 == 0 {
 				wait, err = reserveWakeAttemptAsPreviousWriter(ctx, store, mixedCaller, mixedSandboxUID, int64(i+1))
 			} else {
-				wait, err = store.ReserveWakeAttempt(ctx, wakeKey(mixedCaller), mixedSandboxUID, int64(i+1))
+				wait, err = store.ReserveWakeAttempt(ctx, mixedCaller, mixedSandboxUID, int64(i+1))
 			}
 			results <- reservationResult{limited: wait > 0, err: err}
 		}(i)
@@ -281,19 +302,19 @@ func TestMixedVersionWakeWritersShareBudgetAndFenceReplacementUID(t *testing.T) 
 	assertWakeAttemptCount(t, store, mixedCaller, mixedSandboxUID, WakeLimit)
 
 	// Old code sees every UID for the named caller, while the new caller must
-	// not inherit another nonempty UID's reservations after ServiceAccount replacement.
-	replaced := wakeBudgetCaller("mixed-writer", "uid-replacement", "old-uid")
+	// not inherit another nonempty UID's reservations after Identity replacement.
+	replaced := identityWakeKey("mixed-writer", "uid-replacement", "old-uid")
 	replacementSandboxUID := uuid.NewString()
 	for generation := int64(1); generation <= WakeLimit; generation++ {
-		if wait, err := store.ReserveWakeAttempt(ctx, wakeKey(replaced), replacementSandboxUID, generation); err != nil || wait != 0 {
+		if wait, err := store.ReserveWakeAttempt(ctx, replaced, replacementSandboxUID, generation); err != nil || wait != 0 {
 			t.Fatalf("old UID reservation %d: %v %v", generation, wait, err)
 		}
 	}
 	if wait, err := reserveWakeAttemptAsPreviousWriter(ctx, store, replaced, replacementSandboxUID, WakeLimit+1); err != nil || wait == 0 {
 		t.Fatalf("previous writer did not count all nonempty UIDs: %v %v", wait, err)
 	}
-	replaced.Uid = "replacement-uid"
-	if wait, err := store.ReserveWakeAttempt(ctx, wakeKey(replaced), replacementSandboxUID, WakeLimit+1); err != nil || wait != 0 {
+	replaced.UID = "replacement-uid"
+	if wait, err := store.ReserveWakeAttempt(ctx, replaced, replacementSandboxUID, WakeLimit+1); err != nil || wait != 0 {
 		t.Fatalf("replacement UID inherited another nonempty UID's budget: %v %v", wait, err)
 	}
 }
@@ -302,16 +323,16 @@ func TestOnlyRunnerAdmissionRecordsAdmission(t *testing.T) {
 	ctx := context.Background()
 	store := testStore(t, 3)
 	const uid = "00000000-0000-4000-8000-000000000085"
-	if _, err := enqueueWithSession(t, store, ctx, "admission-session", "sandbox-admission", uid, input("admission-input", "hello"), nil); err != nil {
+	if _, err := enqueueWithSession(t, store, ctx, "admission-session", "sandbox-admission", uid, input("admission-input", "hello")); err != nil {
 		t.Fatal(err)
 	}
 	deliveryOwner := claimSessionOwner(t, store, "admission-session")
-	claimed, err := store.Settle(ctx, "admission-input", deliveryOwner, []string{QueueState}, DeliveringState, "", nil)
+	claimed, err := store.Settle(ctx, "admission-input", deliveryOwner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil)
 	if err != nil || claimed == nil || claimed.Admission != nil {
 		t.Fatalf("claimed row carries an admission: %+v %v", claimed, err)
 	}
 	admission := &eventlogpb.EventEntry{Cursor: 7, Origin: &eventlogpb.EventOrigin{SourceId: "runner", Sequence: 7}}
-	if _, err := store.Settle(ctx, "admission-input", deliveryOwner, []string{DeliveringState}, AdmittedState, "", admission); err != nil {
+	if _, err := store.Settle(ctx, "admission-input", deliveryOwner, []dispatcherpb.DeliveryState{DeliveringState}, AdmittedState, "", admission); err != nil {
 		t.Fatal(err)
 	}
 	if row, err := store.GetDispatch(ctx, "admission-input"); err != nil || !proto.Equal(row.Admission, admission) {
@@ -319,41 +340,40 @@ func TestOnlyRunnerAdmissionRecordsAdmission(t *testing.T) {
 	}
 }
 
-func TestDeletedSandboxWakesReplicasAndRetainsTerminalTombstones(t *testing.T) {
+func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 	ctx := context.Background()
 	store, _ := testStoreWithURL(t, 3)
 	uid := "00000000-0000-4000-8000-000000000099"
-	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("deleted-queued", "q"), nil); err != nil {
+	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("deleted-queued", "q")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("deleted-delivering", "d"), nil); err != nil {
+	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("deleted-delivering", "d")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("test-deleted-cancelled", "test-cancelled-input"), nil); err != nil {
+	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, input("test-deleted-cancelled", "test-cancelled-input")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch SET state=$2,reason='test-prior-cancellation' WHERE command_id=$1", "test-deleted-cancelled", CancelledState); err != nil {
+	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch SET state_value=$2,reason='test-prior-cancellation' WHERE command_id=$1", "test-deleted-cancelled", CancelledState); err != nil {
 		t.Fatal(err)
 	}
 	interrupt := &commandpb.Command{
 		CommandId: "deleted-admitted-interrupt",
 		Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "active-turn"}},
 	}
-	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, interrupt, nil); err != nil {
+	if _, err := enqueueWithSession(t, store, ctx, "session-deleted", "sandbox-deleted", uid, interrupt); err != nil {
 		t.Fatal(err)
 	}
 	deliveryOwner := claimSessionOwner(t, store, "session-deleted")
-	if row, err := store.Settle(ctx, interrupt.GetCommandId(), deliveryOwner, []string{QueueState}, AdmittedState, "", &eventlogpb.EventEntry{Cursor: 17}); err != nil || row == nil {
+	if row, err := store.Settle(ctx, interrupt.GetCommandId(), deliveryOwner, []dispatcherpb.DeliveryState{QueueState}, AdmittedState, "", &eventlogpb.EventEntry{Cursor: 17}); err != nil || row == nil {
 		t.Fatalf("admit interrupt: %+v %v", row, err)
 	}
-	if row, err := store.Settle(ctx, "deleted-delivering", deliveryOwner, []string{QueueState}, DeliveringState, "", nil); err != nil || row == nil {
+	if row, err := store.Settle(ctx, "deleted-delivering", deliveryOwner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || row == nil {
 		t.Fatalf("settle: %+v %v", row, err)
 	}
 	if marked, err := store.MarkDeliveryAttempt(ctx, "deleted-delivering", deliveryOwner); err != nil || !marked {
 		t.Fatalf("mark in-flight delivery: %t %v", marked, err)
 	}
-	// Both Dispatcher replicas must wake for the committed cleanup, then read the
-	// durable tombstones because the dispatch rows are deleted in the same transaction.
+	// Both replicas must wake to read the settled outcomes.
 	subscribers := make([]<-chan struct{}, 0, 2)
 	for range 2 {
 		hub := testWatchHub(t, store)
@@ -374,22 +394,28 @@ func TestDeletedSandboxWakesReplicasAndRetainsTerminalTombstones(t *testing.T) {
 			t.Fatalf("replica %d missed Sandbox deletion wakeup", replica)
 		}
 	}
-	if _, err := store.GetDispatch(ctx, "deleted-queued"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("deleted row visible: %v", err)
+	if uids, err := store.ListSandboxUIDs(ctx); err != nil || len(uids) != 0 {
+		t.Fatalf("cleanup still scans deleted Environment: %v, %v", uids, err)
 	}
-	for commandID, want := range map[string]struct{ state, reason string }{
+	if work, err := store.SessionsWithPendingWork(ctx); err != nil || len(work) != 0 {
+		t.Fatalf("retained commands scheduled for delivery: %v, %v", work, err)
+	}
+	row, err := store.GetDispatch(ctx, "deleted-queued")
+	if err != nil || !proto.Equal(row.Command, input("deleted-queued", "q")) {
+		t.Fatalf("retained queued input: %+v, %v", row, err)
+	}
+	for commandID, want := range map[string]struct {
+		state  dispatcherpb.DeliveryState
+		reason string
+	}{
 		"deleted-queued":         {FailedState, "sandbox_deleted"},
 		"deleted-delivering":     {UnknownState, "sandbox_deleted"},
 		"test-deleted-cancelled": {CancelledState, "test-prior-cancellation"},
 		interrupt.GetCommandId(): {AdmittedState, ""},
 	} {
-		var state string
-		var reason sql.NullString
-		if err := store.DB.QueryRowContext(ctx, `SELECT state,reason FROM dispatch_tombstone WHERE command_id=$1`, commandID).Scan(&state, &reason); err != nil {
-			t.Fatal(err)
-		}
-		if state != want.state || reason.String != want.reason {
-			t.Fatalf("retained deletion %s = %s/%s, want %s/%s", commandID, state, reason.String, want.state, want.reason)
+		row, err := store.GetDispatch(ctx, commandID)
+		if err != nil || row.State != want.state || row.Reason != want.reason {
+			t.Fatalf("retained command %s = %+v, %v; want %s/%s", commandID, row, err, want.state, want.reason)
 		}
 	}
 }
@@ -407,24 +433,12 @@ func TestSandboxCleanupWaitsForInFlightSession(t *testing.T) {
 	if err := sessionLock(ctx, gate, sessionID); err != nil {
 		t.Fatal(err)
 	}
-	var gatePID int
-	if err := gate.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&gatePID); err != nil {
-		t.Fatal(err)
-	}
-	connect := func() (*Store, int) {
-		db := postgres.Open(t, databaseURL)
-		db.SetMaxOpenConns(1)
-		var pid int
-		if err := db.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
-			t.Fatal(err)
-		}
-		return NewStore(db, 3), pid
-	}
-	openingStore, openingPID := connect()
-	cleanupStore, cleanupPID := connect()
+	gatePID := postgres.BackendPID(t, ctx, gate)
+	openingStore, openingPID := connectStore(t, ctx, databaseURL)
+	cleanupStore, cleanupPID := connectStore(t, ctx, databaseURL)
 	opened := make(chan error, 1)
 	go func() {
-		_, err := createSession(openingStore, ctx, sessionID, "sandbox-race", uid, &sessionpb.SessionSpec{}, nil, nil)
+		_, err := createSession(openingStore, ctx, sessionID, "sandbox-race", uid, &sessionpb.SessionSpec{}, nil)
 		opened <- err
 	}()
 	postgres.WaitForBlocker(t, ctx, store.DB, openingPID, gatePID)
@@ -460,13 +474,13 @@ func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testin
 			if kind == "central" {
 				spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "test-rejection-race", Uid: uid}}}}
 			}
-			if _, err := createSession(store, ctx, sessionID, "test-rejection-race", uid, spec, nil, nil); err != nil {
+			if _, err := createSession(store, ctx, sessionID, "test-rejection-race", uid, spec, nil); err != nil {
 				t.Fatal(err)
 			}
 			staleDelivery := claimSessionOwner(t, store, sessionID)
 			expireSessionLease(t, store, staleDelivery)
 			deliveryOwner := claimSessionOwner(t, store, sessionID)
-			if row, err := store.RejectSession(ctx, sessionID, staleDelivery, []string{SessionWaitingState}, "stale rejection"); err != nil || row != nil {
+			if row, err := store.RejectSession(ctx, sessionID, staleDelivery, []dispatcherpb.SessionStatus_Materialization{SessionWaitingState}, "stale rejection"); err != nil || row != nil {
 				t.Fatalf("stale Session lease settled opening: %+v %v", row, err)
 			}
 			gate, err := store.DB.BeginTx(ctx, nil)
@@ -477,30 +491,18 @@ func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testin
 			if _, err := gate.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "command:"+commandID); err != nil {
 				t.Fatal(err)
 			}
-			var gatePID int
-			if err := gate.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&gatePID); err != nil {
-				t.Fatal(err)
-			}
-			connect := func() (*Store, int) {
-				db := postgres.Open(t, databaseURL)
-				db.SetMaxOpenConns(1)
-				var pid int
-				if err := db.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
-					t.Fatal(err)
-				}
-				return NewStore(db, 3), pid
-			}
-			admitter, admitterPID := connect()
-			rejecter, rejecterPID := connect()
+			gatePID := postgres.BackendPID(t, ctx, gate)
+			admitter, admitterPID := connectStore(t, ctx, databaseURL)
+			rejecter, rejecterPID := connectStore(t, ctx, databaseURL)
 			admitted := make(chan error, 1)
 			go func() {
-				_, err := enqueueWithSession(t, admitter, ctx, sessionID, "test-rejection-race", uid, input(commandID, "concurrent command"), nil)
+				_, err := enqueueWithSession(t, admitter, ctx, sessionID, "test-rejection-race", uid, input(commandID, "concurrent command"))
 				admitted <- err
 			}()
 			postgres.WaitForBlocker(t, ctx, store.DB, admitterPID, gatePID)
 			rejected := make(chan error, 1)
 			go func() {
-				_, err := rejecter.RejectSession(ctx, sessionID, deliveryOwner, []string{SessionWaitingState}, "proven rejection")
+				_, err := rejecter.RejectSession(ctx, sessionID, deliveryOwner, []dispatcherpb.SessionStatus_Materialization{SessionWaitingState}, "proven rejection")
 				rejected <- err
 			}()
 			// Admission has the Session lock but has not inserted the command yet.
@@ -520,7 +522,7 @@ func TestSessionRejectionSerializesWithAdmissionAndFencesSessionLeases(t *testin
 			if err := store.EndSandbox(ctx, uid); err != nil {
 				t.Fatal(err)
 			}
-			if row, err := store.RejectSession(ctx, sessionID, deliveryOwner, []string{FailedState}, "late rejection"); err != nil || row != nil {
+			if row, err := store.RejectSession(ctx, sessionID, deliveryOwner, []dispatcherpb.SessionStatus_Materialization{SessionFailedState}, "late rejection"); err != nil || row != nil {
 				t.Fatalf("rejection resurrected cleaned state: %+v %v", row, err)
 			}
 		})
@@ -533,25 +535,16 @@ func TestDeliveryAttemptAndDeletionFenceOrderings(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			store, databaseURL := testStoreWithURL(t, 3)
-			head, err := enqueueWithSession(t, store, ctx, "fence-order-session", "sandbox-worker", sandboxUID, input("fence-order-input", "hello"), nil)
+			head, err := enqueueWithSession(t, store, ctx, "fence-order-session", "sandbox-worker", sandboxUID, input("fence-order-input", "hello"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			deliveryOwner := claimSessionOwner(t, store, head.SessionID)
-			if _, err := store.Settle(ctx, head.CommandID, deliveryOwner, []string{QueueState}, DeliveringState, "", nil); err != nil {
+			if _, err := store.Settle(ctx, head.CommandID, deliveryOwner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil {
 				t.Fatal(err)
 			}
-			connect := func() (*Store, int) {
-				db := postgres.Open(t, databaseURL)
-				db.SetMaxOpenConns(1)
-				var pid int
-				if err := db.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
-					t.Fatal(err)
-				}
-				return NewStore(db, 3), pid
-			}
-			marker, markerPID := connect()
-			deleter, deleterPID := connect()
+			marker, markerPID := connectStore(t, ctx, databaseURL)
+			deleter, deleterPID := connectStore(t, ctx, databaseURL)
 			gate, err := store.DB.BeginTx(ctx, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -596,8 +589,8 @@ func TestDeliveryAttemptAndDeletionFenceOrderings(t *testing.T) {
 			if markFirst {
 				want = UnknownState
 			}
-			var state string
-			if err := store.DB.QueryRowContext(ctx, "SELECT state FROM dispatch_tombstone WHERE command_id=$1", head.CommandID).Scan(&state); err != nil {
+			var state dispatcherpb.DeliveryState
+			if err := store.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch WHERE command_id=$1", head.CommandID).Scan(&state); err != nil {
 				t.Fatal(err)
 			}
 			if state != want {
@@ -618,18 +611,16 @@ func TestSessionTransactionChecksRetainedAuthorityBeforeConflict(t *testing.T) {
 	foreignCaller := IdentityCaller{Identity: foreign, Proof: IdentitySVID{}}
 	id, uid := uuid.NewString(), uuid.NewString()
 	spec := &sessionpb.SessionSpec{}
-	testPlacement(spec, "transaction-sandbox", uid)
-	if _, err := store.CreateSessionWithPlacementForCaller(t.Context(), id, "transaction-sandbox", uid,
-		spec, nil, nil, SessionExecution{Identity: owner}, ownerCaller); err != nil {
+	if _, err := createSessionForCaller(store, t.Context(), id, "transaction-sandbox", uid,
+		spec, nil, owner, ownerCaller); err != nil {
 		t.Fatal(err)
 	}
 	// This is the transactional path after another opener wins the Session-ID lock,
 	// including when the API's initial read did not yet see that winning opening.
 	for _, name := range []string{"transaction-sandbox", "conflicting-sandbox"} {
 		conflictingSpec := &sessionpb.SessionSpec{}
-		testPlacement(conflictingSpec, name, uid)
-		if _, err := store.CreateSessionWithPlacementForCaller(t.Context(), id, name, uid,
-			conflictingSpec, nil, nil, SessionExecution{Identity: foreign}, foreignCaller); !errors.Is(err, ErrNotFound) {
+		if _, err := createSessionForCaller(store, t.Context(), id, name, uid,
+			conflictingSpec, nil, foreign, foreignCaller); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("transaction exposed an existing opening to foreign Identity: %v", err)
 		}
 	}
@@ -638,28 +629,20 @@ func TestSessionTransactionChecksRetainedAuthorityBeforeConflict(t *testing.T) {
 func TestDeletedAdmittedInputRetainsKnownAdmissionWithUnknownEffect(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)
-	head, err := enqueueWithSession(t, store, ctx, "admitted-effect-session", "sandbox-worker", sandboxUID, input("admitted-effect-input", "hello"), nil)
+	head, err := enqueueWithSession(t, store, ctx, "admitted-effect-session", "sandbox-worker", sandboxUID, input("admitted-effect-input", "hello"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	deliveryOwner := claimSessionOwner(t, store, head.SessionID)
 	admission := &eventlogpb.EventEntry{Cursor: 17}
-	if _, err := store.Settle(ctx, head.CommandID, deliveryOwner, []string{QueueState}, AdmittedState, "", admission); err != nil {
+	if _, err := store.Settle(ctx, head.CommandID, deliveryOwner, []dispatcherpb.DeliveryState{QueueState}, AdmittedState, "", admission); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
 		t.Fatal(err)
 	}
-	var state string
-	var admissionBytes []byte
-	if err := store.DB.QueryRowContext(ctx, "SELECT state, admission FROM dispatch_tombstone WHERE command_id=$1", head.CommandID).Scan(&state, &admissionBytes); err != nil {
-		t.Fatal(err)
-	}
-	retained := &eventlogpb.EventEntry{}
-	if err := proto.Unmarshal(admissionBytes, retained); err != nil {
-		t.Fatal(err)
-	}
-	if state != UnknownState || !proto.Equal(retained, admission) {
-		t.Fatalf("deleted admitted input = %s with admission %v, want %s with admission %v", state, retained, UnknownState, admission)
+	row, err := store.GetDispatch(ctx, head.CommandID)
+	if err != nil || row.State != UnknownState || !proto.Equal(row.Admission, admission) || !proto.Equal(row.Command, head.Command) {
+		t.Fatalf("retained input = %+v, %v; want original command and admission with unknown effect", row, err)
 	}
 }

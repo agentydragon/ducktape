@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
@@ -17,8 +16,9 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wirefixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 )
 
@@ -34,10 +34,7 @@ func openContentStoreSession(t *testing.T, store *Store, account string) (*Sessi
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	owner := claim(t, store, session)
 	return session, owner
 }
 
@@ -104,21 +101,13 @@ func fixtureResponsesTool(name, description string, parameters string) []respons
 
 func contentRowCount(t *testing.T, store *Store, kind content.ContentKind) int {
 	t.Helper()
-	var count int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM sampler_content WHERE kind=$1`, string(kind)).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	return count
+	return postgres.Count(t, store.DB(), `SELECT COUNT(*) FROM sampler_content WHERE kind=$1`, string(kind))
 }
 
 func tableRowCount(t *testing.T, store *Store, table string) int {
 	t.Helper()
 	// The only callers pass fixed table names in this test file.
-	var count int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*) FROM `+table).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	return count
+	return postgres.Count(t, store.DB(), `SELECT COUNT(*) FROM `+table)
 }
 
 func equivalentJSON(t *testing.T, got, want []byte) {
@@ -143,7 +132,7 @@ func assertDispatchBoundaryUsesContentReferences(t *testing.T, store *Store, ses
 		if err := json.Unmarshal(boundary.GetPayload(), &payload); err != nil {
 			t.Fatalf("decode sampling dispatch boundary: %v", err)
 		}
-		if string(payload["request_id"]) != string(wirefixture.MustMarshalJSON(t, requestID)) {
+		if string(payload["request_id"]) != string(wiretest.MustMarshalJSON(t, requestID)) {
 			t.Fatalf("dispatch omitted request ID: %s", boundary.GetPayload())
 		}
 		for _, key := range []string{"context_id", "profile_id", "source_context_id", "prefix_ids", "suffix_ids", "body", "wire_request"} {
@@ -184,7 +173,7 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 		requestID, wire := dispatchStoredResponsesRequest(t, store, owner, request)
 		if turn == 0 {
 			firstID, firstWire, duplicateRequest = requestID, wire, request
-			equivalentJSON(t, wire, wirefixture.MustMarshalJSON(t, request))
+			equivalentJSON(t, wire, wiretest.MustMarshalJSON(t, request))
 		}
 		if turn == turns-1 {
 			lastID, lastWire = requestID, wire
@@ -224,7 +213,7 @@ func TestProviderRequestStorageHasLinearContextGrowthAndFrozenProfile(t *testing
 	if restored.Instructions != storedRequestInstruction {
 		t.Fatalf("restored last request lost frozen profile: instructions=%q tools=%+v", restored.Instructions, restored.Tools)
 	}
-	equivalentJSON(t, restored.Tools, wirefixture.MustMarshalJSON(t, baseTools))
+	equivalentJSON(t, restored.Tools, wiretest.MustMarshalJSON(t, baseTools))
 
 	if got := tableRowCount(t, store, "sampler_context"); got != turns {
 		t.Fatalf("sampler_context rows=%d after %d append-only inputs, want linear count %d", got, turns, turns)
@@ -297,20 +286,20 @@ func TestProviderRequestContentSharesAcrossAccountsAndReadsAreAuthorized(t *test
 }
 
 func fixtureResponsesPreparation(body responses.Request) requestPreparation {
-	return func(ctx context.Context, tx *sql.Tx, store *contentdb.Store, conversation *Conversation, metadata ProviderRequest) (ProviderRequest, []byte, error) {
+	return func(ctx context.Context, tx *sql.Tx, store *contentdb.Store, conversation *Conversation, metadata ProviderRequest) (ProviderRequest, error) {
 		previous, err := previousRequest(ctx, tx, conversation.ID, "")
 		if err != nil {
-			return ProviderRequest{}, nil, err
+			return ProviderRequest{}, err
 		}
 		if previous.ProfileID != "" {
 			body, err = responses.FreezeRequest(store, previous.ProfileID, body)
 			if err != nil {
-				return ProviderRequest{}, nil, err
+				return ProviderRequest{}, err
 			}
 		}
 		profile, ids, err := responses.StoreRequest(store, body)
 		if err != nil {
-			return ProviderRequest{}, nil, err
+			return ProviderRequest{}, err
 		}
 		return finishStoredRequest(store, metadata, profile, ids)
 	}
@@ -321,7 +310,7 @@ func responseContextForTest(t *testing.T, items []responses.Item) *responses.Con
 	state := &responses.Context{}
 	records := make([]json.RawMessage, 0, len(items))
 	for _, item := range items {
-		records = append(records, wirefixture.MustMarshalJSON(t, item))
+		records = append(records, wiretest.MustMarshalJSON(t, item))
 	}
 	if err := state.AppendRecords(records); err != nil {
 		t.Fatal(err)

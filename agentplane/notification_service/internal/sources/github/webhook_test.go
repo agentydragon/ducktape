@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -56,6 +57,10 @@ func TestDeliveriesPythonAcceptsAreStoredAsPythonStoresThem(t *testing.T) {
 			want := githubstate.Ingest{
 				AppID: vector.Ingest.AppID, DeliveryID: vector.DeliveryID, InstallationID: vector.Ingest.InstallationID,
 				Event: vector.Event, Digest: digest, Action: vector.Ingest.Action, HeadSHA: vector.Ingest.HeadSHA,
+			}
+			want.Fact, err = facts.Project(vector.Event, []byte(vector.Raw))
+			if err != nil {
+				t.Fatal(err)
 			}
 			if vector.Ingest.RepositoryID != nil {
 				want.Repository = &githubmodel.Repository{ID: *vector.Ingest.RepositoryID, Name: *vector.Ingest.RepositoryName}
@@ -125,7 +130,7 @@ func TestWebhookCheckRunObservationPreservesAppIDAndNativeStatus(t *testing.T) {
 }
 
 func TestWebhookCommitStatusObservationKeepsLegacyErrorState(t *testing.T) {
-	raw := []byte(`{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","id":77,"state":"error","context":"continuous-integration/legacy","target_url":"https://ci.test/legacy","updated_at":"2026-10-27T01:06:07Z"}`)
+	raw := []byte(`{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","id":77,"state":"error","context":"continuous-integration/legacy","description":"legacy runner errored","target_url":"https://ci.test/legacy","updated_at":"2026-10-27T01:06:07Z"}`)
 	ingest, err := ParseDelivery(fixture.AppID, string(githubmodel.EventStatus), uuid.New(), raw)
 	if err != nil {
 		t.Fatal(err)
@@ -135,7 +140,8 @@ func TestWebhookCommitStatusObservationKeepsLegacyErrorState(t *testing.T) {
 	}
 	if ingest.CommitStatus.RepositoryID != 100 || ingest.CommitStatus.SHA != fixture.SHA || ingest.CommitStatus.ID != 77 ||
 		ingest.CommitStatus.State != githubmodel.CommitStatusError || ingest.CommitStatus.Context != "continuous-integration/legacy" ||
-		ingest.CommitStatus.TargetURL != "https://ci.test/legacy" || ingest.CommitStatus.UpdatedAt == nil {
+		ingest.CommitStatus.TargetURL != "https://ci.test/legacy" || ingest.CommitStatus.UpdatedAt == nil ||
+		ingest.CommitStatus.Description == nil || *ingest.CommitStatus.Description != "legacy runner errored" {
 		t.Errorf("commit status = %+v, want preserved legacy error state and details", ingest.CommitStatus)
 	}
 }

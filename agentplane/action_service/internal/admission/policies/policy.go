@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"k8s.io/apimachinery/pkg/util/sets"
 
@@ -33,7 +34,7 @@ type Kind interface {
 	evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, visibility *Visibility) Outcome
 }
 
-// Outcome is a policy's answer to one request: Matched or NotMatched.
+// Outcome is a policy's answer to one request: Matched, NotMatched, or Indeterminate.
 type Outcome interface{ isOutcome() }
 
 type Matched struct {
@@ -42,15 +43,20 @@ type Matched struct {
 	Repository *store.MatchedRepository
 }
 
-// NotMatched sends the request to the human path; a policy never denies.
+// NotMatched lets the provider try another auto-approval rule; a policy never denies.
 type NotMatched struct{ Reason string }
 
-func (Matched) isOutcome()    {}
-func (NotMatched) isOutcome() {}
+// Indeterminate stops policy evaluation and leaves the request to a human.
+type Indeterminate struct{ Reason string }
+
+func (Matched) isOutcome()       {}
+func (NotMatched) isOutcome()    {}
+func (Indeterminate) isOutcome() {}
 
 // ParseRule reads an `action_auto_approve` rule. The PolicySet CRD has already pruned unknown fields and held each
-// policy type to its own fields; this checks what the CRD cannot say.
-func ParseRule(rule policyapi.Rule) (Policy, error) {
+// policy type to its own fields; this checks what the CRD cannot say. patternBudget bounds an argument_schema
+// policy's regex matches, as catalog.CompileSchema takes it.
+func ParseRule(rule policyapi.Rule, patternBudget time.Duration) (Policy, error) {
 	spec := rule.Policy
 	if spec == nil {
 		return Policy{}, errors.New("an action_auto_approve rule needs a policy")
@@ -59,7 +65,7 @@ func ParseRule(rule policyapi.Rule) (Policy, error) {
 	if err != nil {
 		return Policy{}, err
 	}
-	kind, err := parseKind(*spec, actions)
+	kind, err := parseKind(*spec, actions, patternBudget)
 	if err != nil {
 		return Policy{}, err
 	}
@@ -85,12 +91,12 @@ func parseActions(listed map[string]policyapi.ActionNames) (map[string]sets.Set[
 	return actions, nil
 }
 
-func parseKind(spec policyapi.ActionPolicy, actions map[string]sets.Set[string]) (Kind, error) {
+func parseKind(spec policyapi.ActionPolicy, actions map[string]sets.Set[string], patternBudget time.Duration) (Kind, error) {
 	switch store.PolicyKind(spec.Type) {
 	case store.PolicyExactActions:
 		return ExactActions{}, nil
 	case store.PolicyArgumentSchema:
-		return parseArgumentSchema(spec)
+		return parseArgumentSchema(spec, patternBudget)
 	case store.PolicyGitHubRepository:
 		return GitHubRepository{Owner: spec.Owner, Repository: spec.Repository}, nil
 	case store.PolicyGitHubPublicRepository:

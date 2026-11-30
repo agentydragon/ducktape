@@ -53,7 +53,7 @@ func (aggregateProbeRuntime) QueueReconcile() {}
 
 func TestAggregateRequiresCurrentSessionPreFenceSettlement(t *testing.T) {
 	workspace := t.TempDir()
-	config := lifecycleConfig(t, modelConfigServer(t).URL, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, nil, "/bin/false")
 	config.expectCloseError = true
 	r := newSessionTestRuntime(t, config)
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, t.Context()), openLifecycleSession("pre-fence", filepath.Join(workspace, "project"))); err != nil {
@@ -240,8 +240,7 @@ func (s *harnessHostAdmissionProbeState) UpdateWithConflicts(ctx context.Context
 func lifecycleTestSession(t *testing.T) (*Runtime, *session.Session) {
 	t.Helper()
 	workspace := t.TempDir()
-	proxy := modelConfigServer(t)
-	r := newSessionTestRuntime(t, lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false"))
+	r := newSessionTestRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
 		t.Fatal(err)
 	}
@@ -267,8 +266,7 @@ func lifecycleTestBlockedSetupWithState(t *testing.T, store state.State) (*Runti
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pipe.Close() })
-	proxy := modelConfigServer(t)
-	r := newSessionTestRuntimeWithState(t, lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false"), store)
+	r := newSessionTestRuntimeWithState(t, lifecycleConfig(t, workspace, nil, "/bin/false"), store)
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
@@ -499,7 +497,7 @@ func TestClosingIntentPreservesSealAndWaitsForSetup(t *testing.T) {
 
 func TestQuiesceWaitsForExactSealedCursorAcknowledgement(t *testing.T) {
 	r, s := lifecycleTestSession(t)
-	if err := s.Emit(context.Background(), &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Text: "kept"}}}, nil); err != nil {
+	if err := s.Emit(context.Background(), &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("kept")}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Quiesce(context.Background(), &sessionpb.QuiesceRequest{}); err != nil {
@@ -745,8 +743,7 @@ func TestClosePublicationFailureKeepsAdmissionClosed(t *testing.T) {
 		desiredPublicationErr: errors.New("injected desired-state publication failure"),
 	}
 	workspace := t.TempDir()
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, nil, "/bin/false")
 	config.expectCloseError = true
 	r := newSessionTestRuntimeWithState(t, config, store)
 	request := openLifecycleSession("session-1", filepath.Join(workspace, "project"))
@@ -782,8 +779,7 @@ func TestClosePublicationFailureKeepsAdmissionClosed(t *testing.T) {
 
 func TestMissingAdmissionStateRejectsDurableWork(t *testing.T) {
 	workspace := t.TempDir()
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, nil, "/bin/false")
 	config.expectCloseError = true
 	store := &harnessHostAdmissionProbeState{State: state.WrapCore(namespaced.NewState(inmem.Build))}
 	r := newSessionTestRuntimeWithState(t, config, store)
@@ -819,7 +815,7 @@ func TestMissingAdmissionStateRejectsDurableWork(t *testing.T) {
 		t.Fatal("command did not reach admission accounting")
 	}
 	r.mu.Lock()
-	failure := r.failureLocked()
+	failure := r.failureErr
 	r.mu.Unlock()
 	if !state.IsNotFoundError(failure) {
 		t.Fatalf("accounting failure = %v, want original NotFound cause", failure)
@@ -844,8 +840,7 @@ func TestMissingAdmissionStateRejectsDurableWork(t *testing.T) {
 
 func TestAdmissionCompletionStateFailureIsReported(t *testing.T) {
 	workspace := t.TempDir()
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false")
+	config := lifecycleConfig(t, workspace, nil, "/bin/false")
 	config.expectCloseError = true
 	r := newSessionTestRuntime(t, config)
 	if _, err := (&harnessHost{runtime: r}).CreateSession(sessionCallContext(r, context.Background()), openLifecycleSession("session-1", filepath.Join(workspace, "project"))); err != nil {
@@ -906,7 +901,7 @@ func TestJournalChangesWakeSessionSummaryObservers(t *testing.T) {
 	r, s := lifecycleTestSession(t)
 	summaryChanges := r.sessions.SummaryChangesSince()
 	inventoryChanges := r.sessions.InventoryChangesSince()
-	if err := s.Emit(r.lifecycleContext, &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Text: "journal update"}}}, nil); err != nil {
+	if err := s.Emit(r.lifecycleContext, &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte("journal update")}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	select {

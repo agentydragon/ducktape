@@ -54,8 +54,10 @@ py_test(
         "//agentplane/egress/api/rules:egress_rules_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2_grpc",
         "//agentplane/egress/testing:go_replica",
+        "//agentplane/egress/testing:policy_service",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/identity/auth:listener",
+        "//agentplane/net/peertls:config",
         "//agentplane/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
@@ -179,6 +181,21 @@ py_test(
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/testing:tls",
         "@pypi//grpcio",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_settings",
+    srcs = ["test_settings.py"],
+    deps = [
+        ":conftest",
+        ":settings",
+        "//:conftest",
+        "//agentplane/identity/auth:listener",
+        "//agentplane/net/peertls:config",
+        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

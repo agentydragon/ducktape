@@ -8,9 +8,15 @@ import (
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/projection"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
 
 type watching struct {
@@ -160,17 +166,167 @@ func TestSessionsBeyondOnePageAreAllNamedInOrder(t *testing.T) {
 	watch.wantChanged()
 }
 
-func TestAWatchEndsWithReconnectRequiredWhenItsLeaseEnds(t *testing.T) {
-	server := newServer(t, 200*time.Millisecond)
-	watch := server.watch(t, &historypb.WatchSessionSummariesRequest{})
-	watch.wantChanged()
-	watch.wantReconnectAndCleanEnd()
+func TestSummaryWatchesReconnectOnLeaseExpiryOrDrain(t *testing.T) {
+	for _, end := range []struct {
+		name  string
+		lease time.Duration
+		drain bool
+	}{
+		{name: "lease", lease: 200 * time.Millisecond},
+		{name: "drain", lease: time.Hour, drain: true},
+	} {
+		t.Run(end.name, func(t *testing.T) {
+			for _, mode := range []string{"notifications", "selected"} {
+				t.Run(mode, func(t *testing.T) {
+					server := newServer(t, end.lease)
+					request := &historypb.WatchSessionSummariesRequest{}
+					if mode == "selected" {
+						request.Selected = &historypb.SelectedSessionSummaries{FieldMask: everySummaryField()}
+					}
+					watch := server.watch(t, request)
+					if mode == "selected" {
+						if response := watch.receive(); response.GetSnapshot() == nil {
+							t.Fatalf("want snapshot, received %v", response)
+						}
+					} else {
+						watch.wantChanged()
+					}
+					if end.drain {
+						server.service.Drain()
+					}
+					watch.wantReconnectAndCleanEnd()
+				})
+			}
+		})
+	}
 }
 
-func TestDrainingEndsOpenWatches(t *testing.T) {
+func TestSelectedSummariesSnapshotAndUpdates(t *testing.T) {
 	server := newServer(t, time.Hour)
-	watch := server.watch(t, &historypb.WatchSessionSummariesRequest{})
-	watch.wantChanged()
-	server.service.Drain()
-	watch.wantReconnectAndCleanEnd()
+	sessionID, _ := server.record(t)
+	missing := uuid.New()
+	stream, err := server.client.WatchSessionSummaries(callContext(t), selectedWatch(everySummaryField(), sessionID.String(), missing.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot := first.GetSnapshot(); snapshot == nil || len(snapshot.GetSummaries()) != 1 || snapshot.GetSummaries()[0].GetSessionId() != sessionID.String() {
+		t.Fatalf("snapshot: %v", first)
+	}
+	if _, err := server.history.BindWriter(t.Context(), missing, testWriter, ""); err != nil {
+		t.Fatal(err)
+	}
+	next, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.GetSummary().GetSessionId() != missing.String() {
+		t.Fatalf("update: %v", next)
+	}
+}
+
+func TestSelectedSummariesRespectDelegatedReadScope(t *testing.T) {
+	owner := storage.Identity{Name: "watch-owner-" + uuid.NewString(), UID: uuid.NewString()}
+	other := storage.Identity{Name: "watch-other-" + uuid.NewString(), UID: uuid.NewString()}
+	server, connect := newServiceAccessServer(t, time.Minute, callDeadline, nil, []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, newLiveIdentities(owner, other))
+	ownID := server.recordAs(t, owner)
+	otherID := server.recordAs(t, other)
+	stream, err := connect(t, peertls.ActionsURI).WatchSessionSummaries(serviceDelegatedIdentity(t, owner), selectedWatch(everySummaryField(), ownID.String(), otherID.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := first.GetSnapshot().GetSummaries(); len(got) != 1 || got[0].GetSessionId() != ownID.String() {
+		t.Fatalf("snapshot exposes wrong scope: %v", first)
+	}
+}
+
+func TestSelectedSummariesRejectRecordedAfter(t *testing.T) {
+	server := newServer(t, time.Hour)
+	stream, err := server.client.WatchSessionSummaries(callContext(t), &historypb.WatchSessionSummariesRequest{
+		RecordedAfter: proto.Uint64(0), Selected: &historypb.SelectedSessionSummaries{SessionIds: []string{uuid.NewString()}, FieldMask: everySummaryField()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = stream.Recv()
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("got %v, want InvalidArgument", err)
+	}
+}
+
+func selectedWatch(fields *fieldmaskpb.FieldMask, sessionIDs ...string) *historypb.WatchSessionSummariesRequest {
+	return &historypb.WatchSessionSummariesRequest{Selected: &historypb.SelectedSessionSummaries{SessionIds: sessionIDs, FieldMask: fields}}
+}
+
+// everySummaryField is a field set naming every SessionSummary field, for a watch that wants whole summaries.
+func everySummaryField() *fieldmaskpb.FieldMask {
+	fields := (&historypb.SessionSummary{}).ProtoReflect().Descriptor().Fields()
+	paths := make([]string, 0, fields.Len())
+	for i := range fields.Len() {
+		paths = append(paths, string(fields.Get(i).Name()))
+	}
+	return &fieldmaskpb.FieldMask{Paths: paths}
+}
+
+func TestSelectedSummariesWithAFieldSetCarryOnlyThoseFields(t *testing.T) {
+	server := newServer(t, time.Hour)
+	sessionID, _ := server.record(t)
+	appendFollowEntries(t, server, sessionID, testEntry(1))
+	full := server.watch(t, selectedWatch(everySummaryField(), sessionID.String())).receive().GetSnapshot().GetSummaries()
+	narrow := server.watch(t, selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"committed_cursor"}}, sessionID.String())).receive().GetSnapshot().GetSummaries()
+	if len(full) != 1 || full[0].GetCommittedCursor() == 0 {
+		t.Fatalf("the unreduced snapshot must have a cursor to reduce to: %v", full)
+	}
+	want := &historypb.SessionSummary{SessionId: sessionID.String(), CommittedCursor: full[0].GetCommittedCursor()}
+	if len(narrow) != 1 || !proto.Equal(narrow[0], want) {
+		t.Fatalf("got %v, want %v", narrow, want)
+	}
+}
+
+func TestSelectedSummariesWithAFieldSetSendNothingForChangesOutsideIt(t *testing.T) {
+	server := newServer(t, time.Hour)
+	changing, _ := server.record(t)
+	later := uuid.New()
+	ids := []string{changing.String(), later.String()}
+	everything := server.watch(t, selectedWatch(everySummaryField(), ids...))
+	// No fold runs in this server, so appending moves the committed cursor but never the folded one.
+	foldOnly := server.watch(t, selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"folded_through"}}, ids...))
+	everything.receive()
+	foldOnly.receive()
+
+	appendFollowEntries(t, server, changing, testEntry(1))
+	server.notifySummaries(t)
+	if got := everything.receive().GetSummary(); got.GetSessionId() != changing.String() || got.GetCommittedCursor() == 0 {
+		t.Fatalf("the unreduced watch must see the append: %v", got)
+	}
+	// The next frame the reduced watch sends is for a Session that appears, not for the append before it.
+	if _, err := server.history.BindWriter(t.Context(), later, testWriter, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := foldOnly.receive().GetSummary(); got.GetSessionId() != later.String() {
+		t.Fatalf("a change outside the field set sent %v", got)
+	}
+}
+
+func TestSelectedSummariesRefuseAFieldSetOfUnknownPaths(t *testing.T) {
+	server := newServer(t, time.Hour)
+	stream := server.watch(t, selectedWatch(&fieldmaskpb.FieldMask{Paths: []string{"no_such_field"}}, uuid.NewString()))
+	if _, err := stream.stream.Recv(); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("got %v, want InvalidArgument", err)
+	}
+}
+
+func TestSelectedSummariesRefuseAnEmptyFieldSet(t *testing.T) {
+	server := newServer(t, time.Hour)
+	stream := server.watch(t, selectedWatch(nil, uuid.NewString()))
+	if _, err := stream.stream.Recv(); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("got %v, want InvalidArgument", err)
+	}
 }

@@ -10,10 +10,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -31,7 +32,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, namespace, "first-writer", testPolicyNamespace).Workload
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, namespace, "other-writer", testPolicyNamespace).Workload
 	ca := transporttesting.NewCA(t)
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, transport.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: auth.AnySubject(svids)}
 	var pushHandlers atomic.Int32
 	server := grpc.NewServer(
-		grpc.ChainStreamInterceptor(methods.StreamInterceptor(time.Second), func(server any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		grpc.ChainStreamInterceptor(methods.StreamInterceptor(admissionTimeout), func(server any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 			if info.FullMethod == session_ingresspb.SessionJournalIngress_Push_FullMethodName {
 				pushHandlers.Add(1)
 			}
@@ -55,7 +56,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	session_ingresspb.RegisterSessionJournalIngressServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
 	idleService := &Service{History: service.History, Timing: Timing{IdleAck: testTiming.IdleAck, SilenceLimit: time.Hour}}
-	idleServer := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	idleServer := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	session_ingresspb.RegisterSessionJournalIngressServer(idleServer, idleService)
 	idleAddr := grpcserver.Serve(t, idleServer)
 	connectAt := func(address string, workload workloadauthtesting.Workload) testIngress {
@@ -180,11 +181,13 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 const testPolicyNamespace = "test-history-policies"
 
 // serveSVIDIngress serves service on a SPIFFE listener admitting Push as History does, resolving
-// Identity subjects in testPolicyNamespace, and returns a client for a workload certificate URI.
-func serveSVIDIngress(t *testing.T, service *Service, namespace string) func(uri string) testIngress {
+// Identity subjects in testPolicyNamespace, and returns a client for a workload certificate URI and the PolicyService
+// fixture whose view it resolves through. Create the workloads' Identities before calling it.
+func serveSVIDIngress(t *testing.T, service *Service, namespace string) (func(uri string) testIngress, *policyservice.Fixture) {
 	t.Helper()
 	ca := transporttesting.NewCA(t)
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	policy := policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
+	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +197,7 @@ func serveSVIDIngress(t *testing.T, service *Service, namespace string) func(uri
 		t.Fatal(err)
 	}
 	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: auth.AnySubject(svids)}
-	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	session_ingresspb.RegisterSessionJournalIngressServer(server, service)
 	address := grpcserver.Serve(t, server)
 	return func(uri string) testIngress {
@@ -208,7 +211,7 @@ func serveSVIDIngress(t *testing.T, service *Service, namespace string) func(uri
 		}
 		t.Cleanup(func() { _ = connection.Close() })
 		return testIngress{history: service.History, client: session_ingresspb.NewSessionJournalIngressClient(connection)}
-	}
+	}, policy
 }
 
 func announceExecuting(sessionID uuid.UUID, identity *policyapi.Identity) *session_ingresspb.PushFrame {
@@ -238,7 +241,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, namespace, "test-other-sandbox", testPolicyNamespace)
 	account := workloadauthtesting.NewWorkload(t, kube, namespace, "test-account-sandbox")
 	service, _ := newService(t, testTiming)
-	connect := serveSVIDIngress(t, service, namespace)
+	connect, policy := serveSVIDIngress(t, service, namespace)
 
 	session := uuid.New()
 	pushed := connect(first.URI).open(t, "")
@@ -274,20 +277,16 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 
 	// A same-named successor Identity in the same Sandbox is another writer.
 	first.Delete(t)
-	if err := first.Objects.Delete(t.Context(), first.Identity); err != nil {
-		t.Fatal(err)
-	}
+	firstIdentity := auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)}
+	policy.DeleteOutOfBandAndWait(t, firstIdentity)
 	if !readsAs(t, service.History, first.Identity, session) {
 		t.Fatal("a retained Session stopped reading once its Sandbox and Identity were deleted")
 	}
-	successor := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: first.Identity.Name},
-		Spec:       policyapi.IdentitySpec{Description: "test successor agent"},
-	}
-	if err := first.Objects.Create(t.Context(), successor); err != nil {
-		t.Fatal(err)
-	}
-	recreated := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, namespace, "test-recreated-sandbox"), successor)
+	successor := policy.CreateIdentityAndWait(t, firstIdentity.Name)
+	recreated := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, namespace, "test-recreated-sandbox"),
+		&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: successor.Name, UID: types.UID(successor.UID)}})
+	// The view has the successor, so the recreated Sandbox's credential is authenticated and is no writer of the
+	// predecessor's Session.
 	refused := connect(recreated.URI).open(t, "")
 	refused.send(announce(session, 1, ""))
 	if code := refused.refused(); code != codes.PermissionDenied {

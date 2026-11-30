@@ -1,0 +1,382 @@
+# Operation-driven debundling approach
+
+This approach starts from requests for individual transformations rather than
+from a complete placement specification and certificate. A first request could
+look like:
+
+```text
+move units [bundle:0:431, bundle:0:432]
+into module "elements.mjs"
+with import order [bundle:0, bundle:1, "runtime"]
+```
+
+The caller supplies intent. The approach resolves the selected units against
+the current bundle, constructs the target module, infers its imports and
+exports, and checks whether the requested boundary preserves the modeled
+behavior.
+
+## Checked state transitions
+
+The fundamental object is a CoreJS state that is already known to preserve the
+baseline program semantics. Conceptually, it has this shape:
+
+```text
+ProvenCoreJS {
+  state: CoreJS,
+  preservesBaseline: SemanticallyEquivalent(baseline, state)
+}
+```
+
+An operation consumes one proven state and can only produce another proven
+state:
+
+```text
+applyChecked : ProvenCoreJS -> Operation -> CheckResult ProvenCoreJS
+```
+
+The checker must establish the preservation result for every accepted
+transition. It must refuse an operation that changes a binding, live cell,
+effect, loader behavior, or evaluation order in a way the model cannot prove
+safe. A later operation cannot repair an earlier accepted state, because an
+invalid intermediate state never enters the operation sequence.
+
+The operation log is a replayable construction script. Each step still needs
+to be checked against the current state; the log alone is not a proof.
+
+A request file is a nonempty JSON array of moves in execution order. This example
+moves source unit 0 into `elements.mjs`.
+
+```json
+[{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
+```
+
+With a single input file, the first move names the original entry. Every move selects
+units from their current owner and creates a fresh module. Unit numbers always
+refer to the original source, starting at zero. The shared parser assigns a
+separate ordinal to each declarator in a top-level declaration list.
+
+The [two-move fixture](fixtures/two_moves/) moves unit 0 (`a`) into `a.mjs`,
+then moves unit 1 (`b`) from the entry into `b.mjs`. The second move requests
+`"importOrder": ["a.mjs"]` because `b` reads `a`. The emitted graph is
+`entry.mjs → b.mjs → a.mjs`, and the entry still exports `result = 7`.
+Replaying unit 0 from the entry on step two fails because it now belongs to
+`a.mjs`. A refusal identifies the failing operation (starting at 1) and
+prevents publication of the output directory.
+
+A move extracts single-name `const` declarations, synchronous function
+declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
+a primitive initializer and its writers.
+
+Top-level `var` declarations use the module's mutable binding, initialized to
+`undefined` at link time. The initializer executes at the declaration's
+original point in the checked schedule. A bare `var x;` leaves any previous
+write to `x` intact. A move can include a supported initializer such as an
+array, a property read, or a call, and must keep writers with their binding.
+For an import-free input, the planner still requires one declaring unit per name.
+A public `var` can move behind an entry-level `export { name }` list.
+The [var fixture](fixtures/var_binding/) exercises early reads, an early
+assignment, and a live array shared with the consumer.
+
+Initializers can combine primitive values and module binding reads with unary,
+binary, logical, and conditional operators. Calls and property reads, including
+optional chains, can be opaque initializers. If every initializer is a literal
+or a binding read and the source consists entirely of those declarations, Lean
+can accept a change in execution order that preserves normal completion.
+See [Uncaught exceptions](#uncaught-exceptions).
+
+When the source contains a computed or opaque initializer, a closure, or
+a retained expression, `if`, block, or `try` statement, each move checks
+the linked evaluation order. Lean brings each requested unit forward across
+its intervening neighbors. It can exchange two `const` initializers when both
+write distinct linked cells and each is a primitive literal or numeric
+arithmetic on proved numbers. Each exchange checks the reads in the prefix
+where they would execute, then passes the same state to the remaining units.
+The [initializer exchange fixture](fixtures/initializer_exchange/) reaches the
+same order in one move and in two successive moves. Its Node consumer observes
+the same startup call and exported result in both layouts.
+
+A supported `export default <expression>` stays in its original module and
+evaluates once, in the checked statement order. The default import sees the
+value produced at that point, including when a referenced variable changes
+later. The [snapshot fixture](fixtures/default_expression/entry.mjs) also
+exports that variable by name so the consumer can observe both values.
+
+This path supports inline exports and standalone named export lists. A move
+must keep assignments with their binding declarations, including assignments
+inside nested functions. Retained statements can declare block-local bindings.
+A module-scoped `var` inside a retained statement is outside this construction.
+Direct `eval`, top-level `await`, and code that requires the original module
+location also prevent this construction.
+
+The [mutable-state fixture](fixtures/mutable_state/) moves `let count = 0` and
+two writers together. An unchanged consumer increments twice, subtracts three,
+and increments again. Its imported live binding and entry-local reader both
+observe 0, 1, 2, −1 and 0. Every operation checks that each writer still owns its binding,
+including moves that split an already-created worker.
+
+A synchronous arrow can move as a `const` initializer. Its captures can come
+from another worker and must resolve to the same cells. An ordinary function
+declaration with a concrete CoreJS body can also cross other units in the
+source because the linker installs it before evaluation. The checker compares
+linked states, captured scopes, and public live binding cells. Both the [arrow fixture](fixtures/arrow_closure/)
+and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
+function after initialization. The hoisted fixture also calls the function
+before its declaration in the original source.
+
+An ordinary function declaration with a deferred body can remain in its
+original module while other units move. Lean checks the hoisted function and
+its captured cells, and the output verifier checks its full reparsed syntax.
+A binding written by the function must stay with it. In the
+[retained function fixture](fixtures/retained_function/), a retained
+`for…in` body reads a moved constant and updates an entry-local counter.
+
+A `const` object literal whose properties are synchronous methods with literal
+string keys can move as one unit. Each method must lower to a concrete CoreJS
+body. The [lazy factory fixture](fixtures/lazy_factory/) moves a factory table
+and imports it into the entry, where registration, invocation and the cache
+remain. Calling a method through the table preserves its receiver. A factory
+passed inline to a registration call can move with the call.
+
+Select a top-level expression statement by its original ordinal in `units`.
+The worker evaluates the whole expression, including its receiver, property
+lookups, arguments and nested functions. The checker compares the linked
+order and captured cells and checks the reparsed statement against its
+original syntax. Expressions outside concrete CoreJS lowering use the same
+opaque unit and checked captures in both programs. The
+[expression fixture](fixtures/expression_statements/) moves an ambient call,
+a setter invocation and a destructuring assignment; its host records the
+getter and setter order in Node.
+
+The [registration fixture](fixtures/factory_registration/) moves
+`table.build = function (...) { ... }` and `table.register(key, function (...) { ... })`.
+Its unchanged consumer checks callback identity, a rebound receiver, and the
+entry's call count and cache identity after two requests. Moving the
+registration across a change of receiver, or moving the callback away from
+a binding it writes, fails before publication.
+
+Individual methods of one object literal share the table's source unit.
+Giving an inline function its own worker export would add an ESM cell and
+change the closure's allocation region. The operations guarantee compares
+the full CoreJS heap and binding state.
+
+## Existing ESM graphs
+
+Pass the original JavaScript entry to the same command for both kinds of input:
+
+```sh
+operations consumer.mjs operations.json OUT
+```
+
+Acorn under Node parses the entry into scope-annotated ESTree. Lean reads
+each `ImportDeclaration` with the linker's module resolver, then asks Node to
+read and parse newly reached files. Side-effect, named and default imports use
+paths relative to each importer. These paths must stay inside the entry
+directory and name regular `.mjs` dependencies. Shared dependencies are read
+once. Namespace imports and re-exports from another module are unsupported.
+For a graph, a move can name any reachable original module or a worker
+created earlier in the log. Its units use ordinals in the owner's original
+source file, including import and export slots. Workers inherit the source
+file of the module they split. A moved declaration can import named or default
+bindings directly from the original providers under their original local names. For a standalone input, the
+first move still supplies the entry's logical output name.
+
+Each graph move links the complete reachable input and candidate, checks every
+original module's public names and live cells, and compares the schedule and
+captures of executable units. Publication copies untouched modules verbatim and
+reparses the full tree. This route currently requires an acyclic local graph
+with supported bodies and ordinary static imports. Dynamic imports and
+`import.meta` anywhere in the graph prevent extraction.
+
+The [graph fixture](fixtures/static_graph/) extracts a private increment
+function from a counter provider, moves two functions from its API importer,
+then splits the API worker. Both original files contribute unit 0. The API
+worker's extracted helper calls the counter through an aliased import. The
+consumer and API both import the same startup dependency. The unchanged consumer observes
+the counter at 0, 3 and 6 and records startup order.
+
+The [initializer graph fixture](fixtures/graph_exchange/) moves one arithmetic
+initializer across two others. The same operation works on the provider alone
+and on its importing entry. Lean checks each crossing in the full linked
+schedule, including the modules that execute before the provider.
+
+## Sequential placement
+
+At each step Lean derives the cumulative placement from the current graph,
+checks it against the original program, and proves normal-completion
+equivalence between the current and next programs. Only the final graph is
+emitted.
+
+The [computed-initializer fixture](fixtures/computed_initializer/) moves
+`const scale = 6` into `base.mjs` and `const answer = scale * 7` into
+`calc.mjs`. The second move requests `"importOrder": ["base.mjs"]`. The
+entry imports `answer` from `calc.mjs`, calls `report(42)` once, and exports
+`result = 42`.
+
+The [initializer-exchange fixture](fixtures/initializer_exchange/) first moves
+`scale` into a worker. It then extracts `const code = 1` so it runs before
+`const answer = scale * 7`. The entry still calls `report(42, 1)` once and
+exports `result = 43`.
+
+The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
+to `registry.make(seed)` and a read of `registry.current`. The host records
+the method lookup, receiver, argument and getter order. A retained block
+observes the two worker exports referencing the object allocated by the factory.
+
+A standalone move that extracts `export const first = …` and `export const second = …`
+together with `first.current = first` can be refused when the generated entry
+cannot resolve both public names to their original cells. Declaring `first`
+and `second` locally and writing `export { first, second }` gives the checker
+an export list to keep in the entry.
+
+The [named-export fixture](fixtures/named_exports/) moves a closure with two
+public aliases. The unchanged consumer calls both and checks their identity. The entry imports the helper and publishes each alias from the
+same binding. Export lists occupy original source ordinals, including empty
+lists and lists before their declarations. Move requests select executable
+units. Every move checks the original public names and their live cells.
+
+The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
+operation that moves its first declaration, `helper`, into `elements.mjs`.
+Run the file-to-file command from the repository root. Give it the original
+JavaScript, the operation file, and a fresh output directory.
+
+```sh
+p=devinfra/js/debundle/x/split_proof
+fixture="$PWD/$p/approaches/operations/fixtures/simple_move"
+bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
+```
+
+Lean constructs the output module graph. Its source-unit assignments and
+import/export bindings drive the shared ESTree printer. The command reparses
+the staged modules and checks that they lower to the constructed CoreJS graph
+before publishing the output directory. The two-argument form checks an
+annotated ESTree file and an operation file and prints the verdict.
+
+The Node tests run the file-to-file command on checked-in JavaScript and moves.
+The [retained-call fixture](fixtures/retained_log/) moves `count` and `peer`
+to a worker while the entry still runs `console.log("count", peer)` and
+exports `result`. The test compares original and split modules in fresh Node
+processes. It checks stdout and exports with Node’s usual console and checks
+lookup order, receiver, arguments, and the exception with a replacement logger.
+
+The checker gives each opaque unit a stable identity from its source
+ordinal and records the module bindings it captures. The output check reparses
+the emitted unit, compares its syntax and scope annotations with the
+original, and checks its captures against the constructed module graph. In
+CoreJS the same world interprets the unit on both sides of the move. It
+receives the declaration's own cell as well as any captures. A world can read
+captured cells, initialize the declaration, return, or throw and stop module
+evaluation. The indexed linking proof covers each outcome for every modeled
+world. JavaScript's internal evaluation of the unit is delegated to that world.
+
+The [computed-call fixture](fixtures/computed_call/) moves `const n = 7`
+and retains `foo[key()](n); export const result = n;`. The Node tests observe
+the receiver lookup, key call, method getter, receiver identity, argument, and
+final export. A throwing `key()` stops both programs before the getter runs.
+The [ambient-call fixture](fixtures/ambient_call/) exercises
+`foo.bar(1234, xyzzy)` with both names supplied, with the receiver missing,
+and with the argument missing.
+
+The [retained control fixture](fixtures/retained_control/) moves a constant
+into a worker while the entry keeps an `if`, a block, and a `try` statement.
+A callback registered in the branch still reads the extracted binding. The
+block and catch clause each write to a shadowing local of the same name.
+
+The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
+`const broken = broken`. Extracting that initializer into the worker would
+throw before the log. The checker reports the changed source order and leaves
+the output path absent.
+
+```sh
+bbr test //devinfra/js/debundle/x/split_proof/approaches/operations:all
+```
+
+Add a fixture pair when a new operation capability has an observable behavior
+worth exercising in Node. Use focused checker tests for variations of the same
+rule.
+
+The state may eventually carry the correspondence facts that later operations
+need, including public exports, live cells, observable effects, loaders, and
+module evaluation facts. These facts are part of the proof state rather than
+an implicit assumption of the operation implementation.
+
+## Uncaught exceptions
+
+The default guarantee is normal-completion equivalence. In each modeled host,
+if either program finishes normally, the other finishes with the same final
+state, including output and host effects. This covers a module that catches an
+exception and recovers. If an exception escapes module evaluation, a move can
+change which exception reaches the importer and the state at the point of failure.
+
+For example, the CLI accepts moving unit 1 (`second`) into `worker.mjs`:
+
+```js
+const first = first;
+const second = second;
+export const result = second;
+```
+
+The original throws a `ReferenceError` while initializing `first`. The split
+entry imports `second`, so the worker runs first and throws a `ReferenceError`
+naming `second`. Both executions satisfy the default guarantee because neither
+finishes normally.
+
+For moves that retain a top-level statement, the linked-schedule check
+preserves that statement's position relative to every other executable unit.
+The checked arithmetic exchange proves the same modeled outcomes, including
+exceptions in the retained prefix and suffix.
+
+## Import order
+
+`importOrder` lists the target's direct dependencies, once each, in static
+import order. An omitted list defaults to empty. The checker derives the
+binding names, checks the list against the constructed imports, and checks
+that the resulting execution schedule preserves normal completion.
+
+## Certificates for expensive transitions
+
+The checker should first handle small operations by deriving their transition
+evidence directly. If planning or proof construction becomes expensive, the
+same operation can carry a certificate that supplies the expensive result.
+
+The certificate belongs to the transition:
+
+```text
+current proven CoreJS
+  + operation
+  + optional certificate
+  -> next proven CoreJS
+```
+
+The certificate is checked against the actual current CoreJS state and the
+requested operation. It does not need to contain a bundle digest. The bundle
+is an explicit checker input, and a certificate is accepted only when its
+witnesses validate against that input. Certificates can therefore avoid
+repeating expensive search or proof construction while preserving the same
+acceptance theorem as the direct path.
+
+The intended composition rule is:
+
+```text
+baseline ≃ current
+current  ≃ next
+----------------
+baseline ≃ next
+```
+
+Because every accepted transition produces a proven state, a sequence of
+accepted operations yields a proven final state by transitivity. Checks that
+span the existing graph, such as cycle formation or an early read exposed by
+combining moves, become preconditions of the transition that would introduce
+them. A final audit may still be useful as a defensive check, but semantic
+acceptance does not depend on postponing all checking until the end.
+
+## Further coverage
+
+A further runtime fixture could exercise two worker dependencies whose
+requested import order changes which initializer runs first.
+
+Later operations may cover reordering, re-exports, dynamic imports, lazy
+boundaries, loaders, and caches. This approach owns its operation syntax,
+state machine, diagnostics, and future operation-log serialization. It should
+share CoreJS semantics and genuinely generic graph or proof rules with other
+approaches without importing the ordered-plan certificate format.

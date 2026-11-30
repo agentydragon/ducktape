@@ -39,6 +39,10 @@ import (
 // Options is everything the proxy needs to run; none of it has a default.
 type Options struct {
 	TLSPassthroughTargets []string
+	// IdleTimeout closes client connections and intercepted tunnels idle between requests.
+	IdleTimeout time.Duration
+	// ReadHeaderTimeout bounds header reads and the wait for the first byte inside CONNECT.
+	ReadHeaderTimeout time.Duration
 	// CA signs the leaf certificates the sandboxes' clients are shown inside a tunnel.
 	CA tls.Certificate
 	// UpstreamRoots verifies the destinations, independently of CA.
@@ -68,6 +72,9 @@ func New(options Options) (*Proxy, error) {
 		options.Authentication == nil || options.Policy == nil || options.Upstream == nil || options.Record == nil {
 		return nil, errors.New("interception CA, upstream roots, identity, policy, upstream resolver and record are required")
 	}
+	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
+		return nil, errors.New("idle and read header timeouts must be positive")
+	}
 	if err := validatePassthroughTargets(options.TLSPassthroughTargets); err != nil {
 		return nil, err
 	}
@@ -80,7 +87,9 @@ func New(options Options) (*Proxy, error) {
 		upstreams: newUpstreams(options.UpstreamRoots),
 	}
 	p.server = &http.Server{
-		Handler: observability.HTTPHandler(http.HandlerFunc(p.serve)), ReadHeaderTimeout: 30 * time.Second, ErrorLog: log.New(io.Discard, "", 0),
+		Handler: observability.HTTPHandler(http.HandlerFunc(p.serve)), ReadHeaderTimeout: options.ReadHeaderTimeout,
+		// The outer server applies its idle timeout between plain proxy requests.
+		IdleTimeout: options.IdleTimeout, ErrorLog: log.New(io.Discard, "", 0),
 		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
 			return context.WithValue(ctx, connectionIDKey{}, uuid.NewString())
 		},
@@ -179,7 +188,7 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 // serveTunnel serves one CONNECT tunnel: TLS (HTTP/1.1 or h2 by ALPN) intercepted with a forged
 // leaf, or cleartext HTTP/1.1 or prior-knowledge h2c.
 func (p *Proxy) serveTunnel(conn net.Conn, buffered *bufio.Reader, authority string, client *connection) {
-	if err := conn.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+	if err := conn.SetReadDeadline(time.Now().Add(p.options.ReadHeaderTimeout)); err != nil {
 		return
 	}
 	first, err := buffered.Peek(1)
@@ -216,7 +225,9 @@ func (p *Proxy) serveTunnel(conn net.Conn, buffered *bufio.Reader, authority str
 	protocols.SetHTTP2(true)
 	protocols.SetUnencryptedHTTP2(true)
 	inner := &http.Server{
-		Protocols: protocols, ErrorLog: log.New(io.Discard, "", 0), ReadHeaderTimeout: 30 * time.Second,
+		Protocols: protocols, ErrorLog: log.New(io.Discard, "", 0), ReadHeaderTimeout: p.options.ReadHeaderTimeout,
+		// The idle period starts once all in-flight responses finish.
+		IdleTimeout: p.options.IdleTimeout,
 		Handler: observability.HTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			if req.Method == http.MethodConnect {
 				http.Error(w, "CONNECT inside a tunnel", http.StatusMethodNotAllowed)

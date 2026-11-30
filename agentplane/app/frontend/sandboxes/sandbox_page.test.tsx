@@ -115,6 +115,7 @@ vi.mock("../sessions/live", () => ({
 
 const readySandbox = makeReadySandbox("startup-test", "00000000-0000-4000-8000-000000000001");
 readySandbox.configuration!.preset = "test-preset";
+readySandbox.identityName = "test-identity";
 const inventory = {
   snapshot: [readySandbox],
   health: { healthy: true, failing: {} },
@@ -285,7 +286,7 @@ async function render(
         found
           ? Response.json({
               metadata: toJson(ThreadMetadataSchema, found.metadata),
-              summary: toJson(SessionSummarySchema, found.summary),
+              summary: toJson(SessionSummarySchema, create(SessionSummarySchema, found.summary)),
             })
           : Response.json({ detail: "not found" }, { status: 404 })
       );
@@ -697,6 +698,7 @@ it("uses the configured preset working directory template and setup script for l
   expect(body.spec.cwd).toBe("/state/custom/{session_id}/work");
   expect(body.session_id).toMatch(/^[0-9a-f-]{36}$/);
   expect(body.sandbox_uid).toBe("00000000-0000-4000-8000-000000000001");
+  expect(body.identity_name).toBe("test-identity");
   expect(body.setup_script).toBe("printf 'ready\\n'");
 });
 

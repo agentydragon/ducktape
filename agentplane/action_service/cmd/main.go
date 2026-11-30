@@ -1,8 +1,8 @@
 // Command actions is the Go Action Service, over the Action Service's PostgreSQL database. It serves Action,
 // operator, linkage, Web Push and health APIs over gRPC. It runs the dispatch worker, which
-// runs the Actions of the sandbox, orchestration_v1 and MCP groups, refreshes linked OAuth tokens, pushes requests
-// awaiting a Decision to operators' browsers when Web Push is configured, and keeps its policy index equal to the API
-// server's.
+// runs the Actions of the sandbox, orchestration_v1, session_delegation and MCP groups, refreshes linked OAuth tokens,
+// pushes requests awaiting a Decision to operators' browsers when Web Push is configured, and keeps its policy index
+// equal to the API server's.
 package main
 
 import (
@@ -45,15 +45,15 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -163,7 +163,9 @@ func (r readiness) Check(ctx context.Context, request *healthpb.HealthCheckReque
 // declared, not discovered, so a direct tool the roster lacks is a typo found now. Each group requests its boxes'
 // WorkloadCredentials. The offered templates are read once, here, so that a missing or unsafe one stops the service
 // rather than failing each create.
-func sandboxExecutors(ctx context.Context, groups *catalog.Catalog, kube *rest.Config) (map[string]worker.Executor, error) {
+func sandboxExecutors(
+	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration,
+) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
@@ -196,7 +198,7 @@ func sandboxExecutors(ctx context.Context, groups *catalog.Catalog, kube *rest.C
 		if err := inventory.CheckTemplates(ctx); err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
-		executor, err := sandbox.NewExecutor(binding, inventory)
+		executor, err := sandbox.NewExecutor(binding, inventory, patternBudget)
 		if err != nil {
 			return nil, err
 		}
@@ -225,10 +227,12 @@ func offer(key string, group *catalog.Group, actions map[string]catalog.ActionDe
 }
 
 // orchestrationExecutors builds the Executor of each orchestration_v1 group, and gives the group the Actions it
-// offers. They reach the API server through kube, and call the Session Dispatcher and the History Service.
+// offers. They reach the API server through kube, Identities through policy, and call the Session Dispatcher and the
+// History Service.
 func orchestrationExecutors(
-	groups *catalog.Catalog, kube *rest.Config, environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait time.Duration,
+	groups *catalog.Catalog, kube *rest.Config, policy policypb.PolicyServiceClient,
+	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
@@ -246,7 +250,7 @@ func orchestrationExecutors(
 		if !isOrchestration {
 			continue
 		}
-		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, environment, dispatcher, history, directWait)
+		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, policy, environment, dispatcher, history, directWait, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -265,14 +269,14 @@ func sessionDelegationExecutors(
 	environment environmentpb.EnvironmentServiceClient,
 	dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient,
+	patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	for key, group := range groups.Groups() {
-		binding, isSessionDelegation := group.Executor.(catalog.SessionDelegationBinding)
-		if !isSessionDelegation {
+		if _, isSessionDelegation := group.Executor.(catalog.SessionDelegationBinding); !isSessionDelegation {
 			continue
 		}
-		executor, err := sessiondelegation.NewExecutor(key, binding, environment, dispatcher, history)
+		executor, err := sessiondelegation.NewExecutor(key, environment, dispatcher, history, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -292,14 +296,16 @@ func dial(p peer) (*grpc.ClientConn, error) {
 // mcpExecutors builds the Executor of each MCP group, which withdraws the group's Actions until its server lists them:
 // a server that is down leaves its group unavailable, not the service stopped. linkages read the tokens of the
 // OAuth-backed groups.
-func mcpExecutors(groups *catalog.Catalog, linkages mcpexec.Linkages) (map[string]*mcpexec.Executor, error) {
+func mcpExecutors(
+	groups *catalog.Catalog, linkages mcpexec.Linkages, patternBudget time.Duration,
+) (map[string]*mcpexec.Executor, error) {
 	byGroup := map[string]*mcpexec.Executor{}
 	for key, group := range groups.Groups() {
 		binding, isMCP := group.Executor.(catalog.MCPBinding)
 		if !isMCP {
 			continue
 		}
-		executor, err := mcpexec.New(groups, key, binding, linkages, mcpexec.DefaultTiming())
+		executor, err := mcpexec.New(groups, key, binding, linkages, mcpexec.DefaultTiming(), patternBudget)
 		if err != nil {
 			return nil, err
 		}
@@ -322,39 +328,33 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 	return identity, notifier, err
 }
 
+// startIdentities follows Identities through PolicyService; stop ends that view.
+func startIdentities(ctx context.Context, c config) (*identitycache.Cache, func(), error) {
+	cache, stop, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	if err != nil {
+		return nil, nil, fmt.Errorf("start the PolicyService Identity view: %w", err)
+	}
+	return cache, stop, nil
+}
+
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
-func gate(c config, d deps, callers grpcgate.Callers) (*grpcgate.Gate, error) {
+func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
 	options := grpcgate.Options{ErrorMapper: rpc.Failure, Callers: callers, ServiceReaders: c.ServiceReaders, OperatorServices: c.OperatorServices}
-	if c.ConnectionDelegationService != "" || c.SessionDelegationService != "" {
-		scheme := runtime.NewScheme()
-		if err := policyapi.AddToScheme(scheme); err != nil {
-			return nil, fmt.Errorf("register Policy API for delegated Identity checks: %w", err)
-		}
-		objects, err := client.New(d.Kube, client.Options{Scheme: scheme})
+	if c.ConnectionDelegationService != "" {
+		options.ConnectionDelegation, err = actionConnectionDelegation(c.ConnectionDelegationService, identities)
 		if err != nil {
-			return nil, fmt.Errorf("configure delegated Identity checks: %w", err)
-		}
-		identities, err := auth.KubernetesIdentityUIDs(objects, c.PolicyNamespace)
-		if err != nil {
-			return nil, fmt.Errorf("configure delegated Identity checks: %w", err)
-		}
-		if c.ConnectionDelegationService != "" {
-			options.ConnectionDelegation, err = actionConnectionDelegation(c.ConnectionDelegationService, identities)
-			if err != nil {
-				return nil, fmt.Errorf("configure MCP Connection delegation: %w", err)
-			}
-		}
-		if c.SessionDelegationService != "" {
-			options.SessionDelegation, err = actionSessionDelegation(identities)
-			if err != nil {
-				return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
-			}
+			return nil, fmt.Errorf("configure MCP Connection delegation: %w", err)
 		}
 	}
-	if c.RPC.Has(listener.SPIFFE) {
-		options.SVID, err = auth.NewKubernetesSVIDResolver(d.Kube, c.CallerServiceAccountNamespaces,
-			&resolver.Identities{PolicyNamespace: c.PolicyNamespace})
+	if c.SessionDelegationService != "" {
+		options.SessionDelegation, err = actionSessionDelegation(identities)
+		if err != nil {
+			return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
+		}
+	}
+	if c.RPC.HasSPIFFE() {
+		options.SVID, err = auth.NewKubernetesSVIDResolver(d.Kube, c.CallerServiceAccountNamespaces, identities)
 		if err != nil {
 			return nil, err
 		}
@@ -425,8 +425,13 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 // the MCP groups, the refreshes and Web Push delivery drain from then on, beside the listener's shutdown, and serve
 // returns once they have and the policy watches have stopped.
 func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
-	policy := informer.NewIndex()
-	admission, err := gate(c, d, policy)
+	identities, stopIdentities, err := startIdentities(ctx, c)
+	if err != nil {
+		return err
+	}
+	defer stopIdentities()
+	policy := informer.NewIndex(c.argumentPatternBudget())
+	admission, err := gate(c, d, policy, identities)
 	if err != nil {
 		return err
 	}
@@ -460,7 +465,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err := linkages.RemoveUnconfigured(ctx); err != nil {
 		return fmt.Errorf("removing the linkages of unconfigured MCP servers: %w", err)
 	}
-	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube)
+	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget())
 	if err != nil {
 		return err
 	}
@@ -484,8 +489,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			}
 			defer environmentConnection.Close()
 		}
-		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube,
-			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)))
+		policyConnection, err := c.PolicyService.Dial()
+		if err != nil {
+			return fmt.Errorf("dial PolicyService: %w", err)
+		}
+		defer policyConnection.Close()
+		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policypb.NewPolicyServiceClient(policyConnection),
+			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)),
+			c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}
@@ -532,6 +543,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			environmentpb.NewEnvironmentServiceClient(environmentConn),
 			dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
 			historypb.NewHistoryServiceClient(historyConn),
+			c.argumentPatternBudget(),
 		)
 		if err != nil {
 			return err
@@ -539,7 +551,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		maps.Copy(byGroup, delegated)
 	}
 	requests := store.New(db)
-	supervisors, err := mcpExecutors(c.ActionGroups, linkages)
+	supervisors, err := mcpExecutors(c.ActionGroups, linkages, c.argumentPatternBudget())
 	if err != nil {
 		return err
 	}
@@ -569,7 +581,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 
-	policyInformer, err := informer.New(d.Kube, policy, c.PolicyNamespace)
+	policyInformer, err := informer.New(d.Kube, policy, c.PolicyNamespace, identities)
 	if err != nil {
 		return err
 	}
@@ -604,7 +616,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	})
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
 	operator_action_servicepb.RegisterOperatorActionServiceServer(grpcServer, rpc.NewOperatorService(requests, hub, admission, linkages, rpc.IntegrationPreviews{
-		Gmail: supervisors["gmail"], Tana: supervisors["tana"], GoogleCalendar: supervisors["google_calendar"], Grocy: supervisors["grocy_sf"],
+		GitHub: supervisors["github"], Gmail: supervisors["gmail"], Tana: supervisors["tana"], GoogleCalendar: supervisors["google_calendar"], Grocy: supervisors["grocy_sf"],
 	}))
 	// The callback is public: its single-use state, not a bearer, authorizes completion.
 	linkage_servicepb.RegisterLinkageServiceServer(grpcServer, linkage.NewService(linkages))

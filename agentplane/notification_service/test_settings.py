@@ -11,6 +11,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
+    POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -34,6 +35,7 @@ def static_values() -> dict[str, object]:
         "actions": {"url": "http://actions", "token_file": "/tokens/actions"},
         "history_service": {"target": "history:8080", "token_file": "/tokens/history"},
         "session_dispatcher": {"target": "dispatcher:8080", "token_file": "/tokens/dispatcher"},
+        "policy_service": policy_service_block(),
     }
 
 
@@ -54,7 +56,7 @@ def test_settings_are_typed_and_include_nested_defaults() -> None:
     assert settings.unavailable_destination_retry_s == 30
     assert settings.request_timeout_s == 15
     assert settings.message_body_limit_bytes == 32 * 1024
-    assert settings.github_delivery_retention_days == 7
+    assert settings.github is None
     assert "operator_reader_services" not in settings.model_dump()
 
 
@@ -165,15 +167,18 @@ def test_generic_environment_does_not_override_static_values(monkeypatch: pytest
     monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_DATABASE_URL", "postgresql://not-a-setting")
     monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_QUOTAS__INBOXES_PER_ACCOUNT", "18")
     monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_ACTIONS__URL", "http://override.invalid")
-    monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_GITHUB_DELIVERY_RETENTION_DAYS", "3")
+    monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_GITHUB__FACT_RETENTION_HOURS", "3")
+    monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_GITHUB__RAW_BODY_RETENTION_HOURS", "0")
     values = static_values()
     values["quotas"] = {"inboxes_per_account": 12}
-    values["github_delivery_retention_days"] = 14
+    values["github"] = {"fact_retention_hours": 85}
 
     settings = Settings.model_validate(values)
     assert settings.quotas.inboxes_per_account == 12
     assert str(settings.actions.url) == "http://actions/"
-    assert settings.github_delivery_retention_days == 14
+    assert settings.github is not None
+    assert settings.github.fact_retention_hours == 85
+    assert settings.github.raw_body_retention_hours == 72
     assert not hasattr(settings, "database_url")
 
 
@@ -205,7 +210,7 @@ def test_github_settings_are_static_and_credentials_are_outside_the_schema() -> 
             },
         }
     )
-    assert settings.github is not None
+    assert isinstance(settings.github, GitHubSettings)
     assert str(settings.github.api_url) == "http://github.test/api/v3"
     assert settings.github.request_timeout_s == 12
     assert settings.github.api_version == date(2026, 1, 1)
@@ -217,13 +222,32 @@ def test_github_settings_are_static_and_credentials_are_outside_the_schema() -> 
 
 
 def test_explicit_null_retention_differs_from_omission() -> None:
-    assert Settings.model_validate(static_values()).github_delivery_retention_days == 7
-    assert (
-        Settings.model_validate(
-            {**static_values(), "github_delivery_retention_days": None}
-        ).github_delivery_retention_days
-        is None
-    )
+    defaults = Settings.model_validate({**static_values(), "github": {}}).github
+    assert defaults is not None
+    assert defaults.fact_retention_hours == 168
+    assert defaults.raw_body_retention_hours == 72
+    configured = Settings.model_validate({**static_values(), "github": {"fact_retention_hours": None}}).github
+    assert configured is not None
+    assert configured.fact_retention_hours is None
+    assert configured.model_dump() == {"fact_retention_hours": None}
+
+
+@pytest.mark.parametrize(
+    ("facts_hours", "payload_hours", "valid"),
+    [(7, 0, True), (7, 3, True), (1, 2, False), (7, None, False), (None, 3, True), (None, None, True)],
+)
+def test_payload_retention_is_independent_but_never_outlives_facts(
+    facts_hours: int | None, payload_hours: int | None, valid: bool
+) -> None:
+    values = {
+        **static_values(),
+        "github": {"fact_retention_hours": facts_hours, "raw_body_retention_hours": payload_hours},
+    }
+    if valid:
+        Settings.model_validate(values)
+    else:
+        with pytest.raises(ValidationError):
+            Settings.model_validate(values)
 
 
 def test_receiver_requires_spiffe_trust() -> None:
@@ -233,6 +257,49 @@ def test_receiver_requires_spiffe_trust() -> None:
         "auth": [{"mode": "kubernetes_bearer", "audiences": ["agentplane-notifications"]}],
     }
     with pytest.raises(ValidationError, match="does not match any of the expected tags"):
+        Settings.model_validate(values)
+
+
+def policy_service_block(**tls: str) -> dict[str, object]:
+    return {
+        "target": "test-policy.invalid:8443",
+        "tls": {
+            "ca_file": "/trust/agentplane.pem",
+            "server_uri": POLICY_CONTROLLER_URI,
+            "cert_file": "/tls/notifications.crt",
+            "key_file": "/tls/notifications.key",
+            "client_uri": NOTIFICATIONS_URI,
+        }
+        | tls,
+    }
+
+
+def test_policy_service_is_required() -> None:
+    values = static_values()
+    del values["policy_service"]
+    with pytest.raises(ValidationError):
+        Settings.model_validate(values)
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        pytest.param({"tls": policy_service_block()["tls"]}, id="no target"),
+        pytest.param(policy_service_block(client_uri=ACTIONS_URI), id="other client URI"),
+        pytest.param(policy_service_block(server_uri=ACTIONS_URI), id="other server URI"),
+        pytest.param(
+            {
+                "target": "test-policy.invalid:8443",
+                "tls": {"ca_file": "/trust/agentplane.pem", "server_uri": POLICY_CONTROLLER_URI},
+            },
+            id="no service SVID",
+        ),
+    ],
+)
+def test_policy_service_requires_mutual_tls_as_notifications(block: dict[str, object]) -> None:
+    values = static_values()
+    values["policy_service"] = block
+    with pytest.raises(ValidationError):
         Settings.model_validate(values)
 
 

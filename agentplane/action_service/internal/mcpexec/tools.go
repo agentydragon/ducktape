@@ -3,11 +3,14 @@ package mcpexec
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -22,8 +25,6 @@ const maxDescription = 20_000
 // tool is one tool the server offers, as an Action of the group.
 type tool struct {
 	definition catalog.ActionDefinition
-	// arguments is definition's input schema, compiled.
-	arguments *jsonschema.Schema
 }
 
 // invalidCatalogError is a tool list the group cannot offer: every tool in it is one the catalog cannot hold.
@@ -31,8 +32,8 @@ type invalidCatalogError struct{ reason string }
 
 func (e *invalidCatalogError) Error() string { return e.reason }
 
-// skipped maps the name of each listed tool the catalog cannot hold to why: an input schema that is not a JSON
-// Schema, a name listed twice, or a definition the catalog cannot hold. Such a tool is left out; the others are
+// skipped maps the name of each listed tool the catalog cannot hold to why: unusable tool metadata, an
+// evaluation failure during schema compilation, or an ambiguous duplicate name. Such a tool is left out; the others are
 // still offered.
 type skipped map[string]string
 
@@ -52,7 +53,7 @@ func (s skipped) String() string {
 // mirror reads the server's tools as the group's Actions. A tool whose name is not a key is left out silently. A tool
 // the catalog cannot hold is left out and reported in skipped, so one bad tool does not take the others with it; the
 // list is invalid only when every tool in it is skipped.
-func mirror(listed []*mcp.Tool) (map[string]tool, skipped, error) {
+func mirror(listed []*mcp.Tool, patternBudget time.Duration) (map[string]tool, skipped, error) {
 	tools := map[string]tool{}
 	skip := skipped{}
 	for _, listed := range listed {
@@ -69,12 +70,12 @@ func mirror(listed []*mcp.Tool) (map[string]tool, skipped, error) {
 		if _, dropped := skip[listed.Name]; dropped {
 			continue
 		}
-		definition, arguments, err := mirrorOne(listed)
+		definition, err := mirrorOne(listed, patternBudget)
 		if err != nil {
 			skip[listed.Name] = err.Error()
 			continue
 		}
-		tools[listed.Name] = tool{definition: definition, arguments: arguments}
+		tools[listed.Name] = tool{definition: definition}
 	}
 	if len(tools) == 0 && len(skip) > 0 {
 		return nil, skip, &invalidCatalogError{skip.String()}
@@ -82,23 +83,30 @@ func mirror(listed []*mcp.Tool) (map[string]tool, skipped, error) {
 	return tools, skip, nil
 }
 
-// mirrorOne is one listed tool as an ActionDefinition and its compiled input schema.
-func mirrorOne(listed *mcp.Tool) (catalog.ActionDefinition, *jsonschema.Schema, error) {
+// mirrorOne is one listed tool as an ActionDefinition, with its input schema compiled when it compiles.
+func mirrorOne(listed *mcp.Tool, patternBudget time.Duration) (catalog.ActionDefinition, error) {
 	schema, err := json.Marshal(listed.InputSchema)
 	if err != nil {
-		return catalog.ActionDefinition{}, nil, fmt.Errorf("input schema: %w", err)
+		return catalog.ActionDefinition{}, fmt.Errorf("input schema: %w", err)
 	}
-	arguments, err := compileSchema(schema)
 	// The catalog's wire representation requires an object even when its schema cannot be compiled.
-	var object map[string]any
-	if json.Unmarshal(schema, &object) != nil || object == nil {
-		return catalog.ActionDefinition{}, nil, fmt.Errorf("input schema must be a JSON object")
+	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema))
+	if err != nil {
+		return catalog.ActionDefinition{}, fmt.Errorf("input schema: %w", err)
+	}
+	if _, isObject := document.(map[string]any); !isObject {
+		return catalog.ActionDefinition{}, fmt.Errorf("input schema must be a JSON object")
 	}
 	description := cmp.Or(listed.Description, "MCP tool "+listed.Name)
 	if utf8.RuneCountInString(description) > maxDescription {
-		return catalog.ActionDefinition{}, nil, fmt.Errorf("description is longer than %d characters", maxDescription)
+		return catalog.ActionDefinition{}, fmt.Errorf("description is longer than %d characters", maxDescription)
 	}
-	definition := catalog.ActionDefinition{Description: description, InputSchema: schema}
+	arguments, err := catalog.CompileSchema(document, patternBudget)
+	if errors.Is(err, catalog.ErrPatternEvaluation) {
+		// An indeterminate evaluation must never enable the unvalidated fallback.
+		return catalog.ActionDefinition{}, err
+	}
+	definition := catalog.ActionDefinition{Description: description, InputSchema: schema, Arguments: arguments}
 	if err != nil {
 		// Do not expose compiler errors: remote $refs can contain backend addresses or credentials.
 		detail := "Agentplane could not compile this tool's input schema."
@@ -124,7 +132,7 @@ func mirrorOne(listed *mcp.Tool) (catalog.ActionDefinition, *jsonschema.Schema, 
 		}
 	}
 	definition.Title = optional(title)
-	return definition, arguments, nil
+	return definition, nil
 }
 
 // optional is v, or nil for its zero value: go-sdk reads an absent title as "" and an absent read-only or idempotent
@@ -137,28 +145,23 @@ func optional[T comparable](v T) *T {
 	return &v
 }
 
-// compileSchema compiles an input schema, which must be a JSON object, as catalog.CompileSchema does.
-func compileSchema(schema json.RawMessage) (*jsonschema.Schema, error) {
-	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema))
-	if err != nil {
-		return nil, err
-	}
-	if _, isObject := document.(map[string]any); !isObject {
-		return nil, fmt.Errorf("must be a JSON object")
-	}
-	return catalog.CompileSchema(document)
-}
-
-// matches is whether arguments, a JSON object, satisfy the tool's input schema.
-func (t tool) matches(arguments json.RawMessage) bool {
+// checkArguments requires an object even when there is no compiled schema.
+func (t tool) checkArguments(ctx context.Context, arguments json.RawMessage) error {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(arguments))
 	if err != nil {
-		return false
+		return catalog.ErrInvalidArguments
 	}
 	if _, ok := value.(map[string]any); !ok {
-		return false
+		return catalog.ErrInvalidArguments
 	}
-	return t.arguments == nil || t.arguments.Validate(value) == nil
+	if t.definition.Arguments == nil {
+		return nil
+	}
+	return t.definition.Arguments.Validate(ctx, value)
+}
+
+func (t tool) matches(ctx context.Context, arguments json.RawMessage) bool {
+	return t.checkArguments(ctx, arguments) == nil
 }
 
 // storedResult is the tool's answer as its Execution keeps it: the CallToolResult whole, every content block,

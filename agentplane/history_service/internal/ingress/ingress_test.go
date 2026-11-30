@@ -29,6 +29,10 @@ const (
 	testNamespace = "test-sandbox-namespace"
 	// callDeadline only bounds a call that stopped making progress, so a hang fails the test.
 	callDeadline = 30 * time.Second
+	// admissionTimeout is History's default request_timeout_s. Every idle acknowledgement re-reads the
+	// caller's WorkloadCredential from the API server uncached; a tighter budget than production's turned
+	// a slow envtest read into a DeadlineExceeded refusal.
+	admissionTimeout = 15 * time.Second
 )
 
 var (
@@ -63,7 +67,7 @@ func serveIngress(t *testing.T, service *Service) testIngress {
 	if defaultRunner.Record == nil {
 		defaultRunner = workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "history-default-runner", testPolicyNamespace)
 	}
-	connect := serveSVIDIngress(t, service, testNamespace)
+	connect, _ := serveSVIDIngress(t, service, testNamespace)
 	return connect(defaultRunner.URI)
 }
 
@@ -186,7 +190,7 @@ func testEntry(cursor uint64, text string) *eventlogpb.EventEntry {
 	return &eventlogpb.EventEntry{
 		Cursor: cursor,
 		Origin: &eventlogpb.EventOrigin{SourceId: "test-runner-journal", Sequence: cursor},
-		Event:  &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Text: text}}},
+		Event:  &eventpb.Event{Observation: &eventpb.Event_HarnessStderr{HarnessStderr: &eventpb.HarnessStderr{Data: []byte(text)}}},
 	}
 }
 
@@ -239,7 +243,7 @@ func committed(t *testing.T, history *storage.Store, sessionID uuid.UUID) []stri
 	}
 	var texts []string
 	for _, entry := range page.GetEntries() {
-		texts = append(texts, entry.GetEvent().GetHarnessStderr().GetText())
+		texts = append(texts, string(entry.GetEvent().GetHarnessStderr().GetData()))
 	}
 	return texts
 }
@@ -412,7 +416,7 @@ func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 
 func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
 	service, _ := newService(t, testTiming)
-	connect := serveSVIDIngress(t, service, testNamespace)
+	connect, _ := serveSVIDIngress(t, service, testNamespace)
 	firstWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "first-writer-"+uuid.NewString()[:8], testPolicyNamespace)
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "other-writer-"+uuid.NewString()[:8], testPolicyNamespace)
 	ingress, sessionID := connect(firstWorkload.URI), uuid.New()

@@ -15,7 +15,7 @@ from kubernetes_asyncio import client as k8s_client
 
 from agentplane import sandbox_resource
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.proto.identity_pb2 import EnvironmentTarget, SandboxDestination, ServiceAccount
+from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
 from agentplane.sandboxes.testing.identity import SandboxIdentity
 from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -47,6 +47,10 @@ class SandboxCluster:
     @property
     def identity(self) -> SandboxIdentity:
         return SandboxIdentity(namespace=self.namespace, name=self.name, uid=self.uid)
+
+    @property
+    def execution_identity(self) -> Identity:
+        return Identity(name=self.execution_identity_name, uid=self.execution_identity_uid)
 
     @property
     def destination(self) -> SandboxDestination:

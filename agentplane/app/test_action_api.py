@@ -1,11 +1,4 @@
-"""The real Go Action facade and its operator federation boundary.
-
-The retired ASGI-only checks moved to Go tests alongside the owning behavior:
-``TestGeneratedActionFacadeUsesNativeRPCAndRequestBoundBearer``,
-``TestExchangePostsAssertionAndVerifiesTargetIdentity``,
-``TestRefusedRefreshEndsSession``, ``TestOIDCCallbackAndTwoOperatorsWorkAcrossReplicas``, and
-``TestConcurrentCrossReplicaCallbacksConsumePendingLoginOnce``.
-"""
+"""The real Go Action facade and its operator federation boundary."""
 
 from __future__ import annotations
 
@@ -29,8 +22,8 @@ from agentplane.app.testing.replication_process import AppProcess, OIDCProviderO
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 ACTION_AUDIENCE = "test-actions"
 ACTION_REQUESTS = "/upstream/actions/v1/action-requests"

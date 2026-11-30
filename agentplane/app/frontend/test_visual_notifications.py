@@ -9,7 +9,6 @@ from agentplane.app.frontend.testing.visual_assertions import _expect_notice_bad
 from agentplane.app.frontend.testing.visual_fixtures import DESKTOP_AND_MOBILE, MOBILE_ONLY
 from testing.frontend_visual.capture import VisualPage
 
-pytest_plugins = ("testing.frontend_visual.fixtures", "agentplane.app.frontend.testing.visual_fixtures")
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
@@ -45,12 +44,14 @@ async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) ->
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("2 awaiting notice", exact=False)).to_be_visible()
     await expect(page.get_by_role("dialog").locator(".mantine-Badge-root")).to_have_count(0)
-    await expect(page.get_by_text("GitHub check_run · completed · success", exact=False)).to_be_visible()
+    await expect(
+        page.get_by_text('{"event":"check_run","action":"completed","conclusion":"success"}', exact=False)
+    ).to_be_visible()
     await expect(page.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
     await expect(page.get_by_text("Notice covered through #7 · 2 awaiting notice below")).to_be_visible()
     await expect(page.get_by_text("Inbox diagnostics")).to_be_visible()
     await expect(page.get_by_text("Cursors: latest", exact=False)).to_be_hidden()
-    await expect(page.get_by_text("runner admitted; awaiting confirmation", exact=False)).to_be_visible()
+    await expect(page.get_by_text("Latest notice through 7: runner admitted", exact=False)).to_be_visible()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_have_count(0)
     await view.capture()
     await page.get_by_text("Inbox diagnostics").click()
@@ -60,32 +61,35 @@ async def test_thread_notifications(view: VisualPage, app: AgentplaneFixture) ->
 
 @DESKTOP_AND_MOBILE
 @pytest.mark.parametrize(
-    ("deleted", "error", "retired", "show_explanation"),
+    ("deleted", "state", "reason", "show_explanation"),
     [
-        (True, "DispatcherNotFoundError", False, True),
-        (False, "DispatcherNotFoundError", False, False),
-        (True, "HistoryNotFoundError", False, False),
-        (True, "DispatcherNotFoundError", True, False),
+        (True, "DELIVERY_STATE_QUEUED_IN_DISPATCHER", None, True),
+        (False, "DELIVERY_STATE_QUEUED_IN_DISPATCHER", None, False),
+        (True, "DELIVERY_STATE_FAILED", "runner unreachable", False),
+        (True, "DELIVERY_STATE_RUNNER_ADMITTED", None, False),
     ],
-    ids=["deleted", "environment-available", "other-error", "retired"],
+    ids=["deleted", "environment-available", "failed", "admitted"],
 )
 async def test_archived_thread_delivery_diagnostic(
-    view: VisualPage, app: AgentplaneFixture, deleted: bool, error: str, retired: bool, show_explanation: bool
+    view: VisualPage, app: AgentplaneFixture, deleted: bool, state: str, reason: str | None, show_explanation: bool
 ) -> None:
     await app.set_thread_archived(DELETED_SANDBOX_THREAD, True)
     await app.set_required_environment(DELETED_SANDBOX_THREAD, deleted)
-    await app.set_inbox_snapshot(
+    notice: dict[str, object] = {"throughCursor": "740", "state": state}
+    if reason is not None:
+        notice["reason"] = reason
+    await app.set_mailbox_status(
         DELETED_SANDBOX_THREAD,
         {
-            "id": "retained-inbox",
-            "sessionId": DELETED_SANDBOX_THREAD,
-            "lastCursor": "741",
-            "acknowledged": "739",
-            "covered": "740",
-            "retired": retired,
-            "deliveryError": error,
-            "latestNotice": {"throughCursor": "740", "attempted": True},
-            "delivery": {"pendingAcknowledgementCount": 2, "waitReason": "NOTICE_WAIT_REASON_DELIVERY_RETRY"},
+            "mailbox": {
+                "sessionId": DELETED_SANDBOX_THREAD,
+                "mailboxId": "retained-inbox",
+                "lastCursor": "741",
+                "acknowledged": "739",
+                "covered": "740",
+            },
+            "unacknowledgedCount": "2",
+            "latestNotice": notice,
         },
     )
     await app.mount_thread(DELETED_SANDBOX_THREAD)
@@ -97,7 +101,9 @@ async def test_archived_thread_delivery_diagnostic(
     else:
         await page.get_by_role("button", name="More", exact=True).click()
         await page.get_by_role("menuitem", name="Notifications").click()
-    await expect(page.get_by_text(f"Delivery: {error}", exact=True)).to_be_visible()
+    await expect(page.get_by_text("Latest notice through 740", exact=False)).to_be_visible()
+    if reason is not None:
+        await expect(page.get_by_text(f"Delivery: {reason}", exact=True)).to_be_visible()
     explanation = page.get_by_text("This Session's required Environment was deleted.", exact=False)
     if show_explanation:
         await expect(explanation).to_be_visible()
@@ -113,7 +119,7 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     await expect(
         page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · no current source error")
     ).to_be_visible()
-    cancelled = page.get_by_text("agentydragon/ducktape · pull request 42 · cancelled")
+    cancelled = page.get_by_text("test-owner/test-repository · pull request 42 · cancelled")
     await expect(cancelled).to_have_count(0)
 
     await page.get_by_role("combobox", name="Show subscriptions").click()
@@ -139,7 +145,7 @@ async def test_notification_drawer_updates_without_reopening(view: VisualPage, a
     await expect(page.get_by_text("Entries after acknowledgement · 5 not acknowledged")).to_be_visible()
     await app.publish(Flag.NOTIFICATION_EXTRA_ENTRY, ":watch")
     await expect(page.get_by_text("Entries after acknowledgement · 6 not acknowledged")).to_be_visible()
-    await expect(page.get_by_text("GitHub workflow_run · completed")).to_be_visible()
+    await expect(page.get_by_text('"event":"workflow_run"', exact=False)).to_be_visible()
 
 
 async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -> None:
@@ -148,10 +154,10 @@ async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000000")).to_be_visible()
     await expect(page.get_by_text("Session 5f1c4a2e-0000-4000-8000-000000000002")).to_be_visible()
-    await expect(page.get_by_text("GitHub pull_request · synchronize", exact=False)).to_be_visible()
+    await expect(page.get_by_text('"event":"pull_request","action":"synchronize"', exact=False)).to_be_visible()
     await expect(page.get_by_text("Notice covered through #1 · 2 awaiting notice below")).to_be_visible()
     await expect(page.get_by_text("runner unavailable", exact=False)).to_be_visible()
-    await expect(page.get_by_text("debouncing", exact=False)).to_be_visible()
+    await expect(page.get_by_text("Notice: debounce · eligible in 1 min", exact=False)).to_be_visible()
     await view.capture()
 
 

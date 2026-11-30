@@ -5,6 +5,12 @@ rust_binary(
     srcs = [
         "docker_exec.rs",
         "game.rs",
+        "game/guesser_tools.rs",
+        "game/prompts.rs",
+        "game/simulator.rs",
+        "game/state.rs",
+        "game/tool_error.rs",
+        "game/variant.rs",
         "main.rs",
     ],
     crate_root = "main.rs",

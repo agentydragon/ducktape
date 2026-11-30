@@ -7,7 +7,7 @@ import { fetchAugurCalibrationInfo, fetchAugurCatalog, fetchAugurDeployment, fet
 
 import { ProductProjectionWorkspace } from "./product";
 import { CalibrationWorkspace } from "./calibration";
-import { BudgetWorkspace } from "./budget";
+import { BudgetWorkspace } from "./budget/workspace";
 import {
   AugurHeader,
   SharedControls,

@@ -21,7 +21,7 @@ import (
 )
 
 type Workload struct {
-	Objects  client.Client
+	Objects  client.WithWatch
 	Sandbox  *sandboxapi.Sandbox
 	Identity *policyapi.Identity
 	// Record is the Sandbox's WorkloadCredential, issued and accepted for the Pod.
@@ -45,7 +45,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, namespace, name, polic
 			t.Fatal(err)
 		}
 	}
-	objects, err := client.New(api.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,6 +38,7 @@ it.each([undefined, null, "", "setup"])(
     vi.stubGlobal("fetch", fetchMock);
     const session = await createSession(
       target,
+      "test-identity",
       id,
       create(SessionSpecSchema, {
         placement: {
@@ -56,6 +57,7 @@ it.each([undefined, null, "", "setup"])(
     expect(JSON.parse(init.body)).toEqual({
       session_id: id,
       sandbox_uid: "uid",
+      identity_name: "test-identity",
       spec: {
         placement: {
           environmentHosted: {
@@ -91,7 +93,9 @@ it("looks up the same Session identity without repeating an uncertain Create", a
       })
     );
   vi.stubGlobal("fetch", fetchMock);
-  await expect(createSession(target, id, create(SessionSpecSchema))).rejects.toMatchObject({ code: 4 });
+  await expect(createSession(target, "test-identity", id, create(SessionSpecSchema))).rejects.toMatchObject({
+    code: 4,
+  });
   const session = await getSession(id);
   expect(session.status?.materialization).toBe(SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
@@ -103,7 +107,9 @@ it("looks up the same Session identity without repeating an uncertain Create", a
 it("keeps a non-JSON intermediary failure uncertain and retains its diagnostics", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response("temporary edge failure", { status: 429 }));
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, id, create(SessionSpecSchema)).catch((reason: unknown) => reason);
+  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+    (reason: unknown) => reason
+  );
 
   expect(error).toBeInstanceOf(HttpError);
   expect(error).toMatchObject({ status: 429, body: "temporary edge failure" });
@@ -122,7 +128,9 @@ it.each([
     })
   );
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, id, create(SessionSpecSchema)).catch((reason: unknown) => reason);
+  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+    (reason: unknown) => reason
+  );
 
   expect(error).toBeInstanceOf(Error);
   expect(error).toMatchObject({ message: expect.stringMatching(message) });
@@ -133,7 +141,9 @@ it.each([
 it("keeps malformed creation acknowledgements uncertain", async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ sessionId: id, placement: [] }));
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, id, create(SessionSpecSchema)).catch((reason: unknown) => reason);
+  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+    (reason: unknown) => reason
+  );
 
   expect(error).toBeInstanceOf(Error);
   expect(sessionCreateRejected(error)).toBe(false);

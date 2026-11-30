@@ -10,8 +10,11 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,13 +32,9 @@ import (
 
 const runtimeCredentialTestSecret = "svid-test-0123456789abcdef0123456789abcdef"
 
-// addCredentialKinds registers WorkloadCredentials and cert-manager's Certificates, which these
-// tests issue with the real issuer.
-func addCredentialKinds(t *testing.T, scheme *runtime.Scheme) {
-	t.Helper()
-	if err := workloadapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
+// addCertificateKind registers cert-manager's Certificates, which these tests issue with the real
+// issuer.
+func addCertificateKind(scheme *runtime.Scheme) {
 	certificate := issuer.NewCertificate().GroupVersionKind()
 	scheme.AddKnownTypeWithName(certificate, &unstructured.Unstructured{})
 	scheme.AddKnownTypeWithName(certificate.GroupVersion().WithKind("CertificateList"), &unstructured.UnstructuredList{})
@@ -111,15 +110,10 @@ func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, bin
 	return requester.Issued{}
 }
 
-func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconciler, client.Client) {
+func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, kubevirtv1.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	addCredentialKinds(t, scheme)
+	scheme := testscheme.New(t)
+	addCertificateKind(scheme)
 	// A tracker without managed fields: the fake client's default one cannot convert KubeVirt's
 	// uint64 fields.
 	tracker := clienttesting.NewObjectTracker(scheme, serializer.NewCodecFactory(scheme).UniversalDecoder())
@@ -127,7 +121,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		WithStatusSubresource(&sandboxapi.Sandbox{}, &workloadapi.WorkloadCredential{}).
 		WithObjects(append(objects, credentialTestIdentity())...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
-	return &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), States: NewRuntimeStates(nil, time.Now), Now: time.Now}, c
+	return &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policyservicetesting.New(t, c, "sandboxes", peertls.SandboxControllerURI).View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}, c
 }
 
 func credentialTestSandbox() *sandboxapi.Sandbox {
@@ -280,7 +274,10 @@ func TestAcceptedVMRunnerCredentialPublishesIncarnation(t *testing.T) {
 	issued := acceptVMI(t, r, sandbox, "vmi-current")
 	vm := credentialTestVM(sandbox, issued.ID, "vmi-current", kubevirtv1.RunStrategyAlways)
 	vmi := credentialTestVMI(sandbox, "vmi-current", issued.ID)
-	launcher := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sandbox.Namespace, Name: "virt-launcher-test", UID: "launcher-current"}}
+	launcher := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: sandbox.Namespace, Name: "virt-launcher-test", UID: "launcher-current"},
+		Spec:       corev1.PodSpec{NodeName: "test-node"},
+	}
 	for _, object := range []client.Object{vm, vmi} {
 		if err := c.Create(ctx, object); err != nil {
 			t.Fatal(err)
@@ -634,7 +631,7 @@ func TestVMChildWriteSurvivesCredentialStatusConflict(t *testing.T) {
 				t.Fatalf("VMI acceptance did not survive: %v", vm.Annotations)
 			}
 			// Fresh API objects and a new Reconciler model a leader restart after the conflict.
-			recovered := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+			recovered := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

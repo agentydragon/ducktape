@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import shlex
-import signal
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
@@ -45,9 +44,9 @@ from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
 # pytest loads this plugin by name from the test target's args.
 # gazelle:include_dep //agentplane/app/testing:pytest_logfile
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
 # gazelle:include_dep //agentplane/app/testing:runtime_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
+pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.app.testing.runtime_fixtures")
 
 SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
 
@@ -88,7 +87,9 @@ async def failed_bridge_state(
     evidence.write_json("bridge-state.json", state)
 
 
-async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, session_id: UUID, sandbox_uid: str) -> str:
+async def _create(
+    http: httpx.AsyncClient, spec: session_pb2.SessionSpec, session_id: UUID, sandbox_uid: str, identity_name: str
+) -> str:
     """Create a Session through the app, then wait for History to project its Thread."""
     exact_spec = session_pb2.SessionSpec()
     exact_spec.CopyFrom(spec)
@@ -97,7 +98,13 @@ async def _create(http: httpx.AsyncClient, spec: session_pb2.SessionSpec, sessio
     exact_spec.placement.environment_hosted.environment.name = SANDBOX
     exact_spec.placement.environment_hosted.environment.uid = sandbox_uid
     opened = await http.post(
-        SESSIONS, json={"session_id": str(session_id), "sandbox_uid": sandbox_uid, "spec": MessageToDict(exact_spec)}
+        SESSIONS,
+        json={
+            "session_id": str(session_id),
+            "sandbox_uid": sandbox_uid,
+            "identity_name": identity_name,
+            "spec": MessageToDict(exact_spec),
+        },
     )
     assert opened.status_code == 201, opened.text
     thread_id = str(opened.json()["sessionId"])
@@ -262,11 +269,12 @@ async def _open_thread_with_seed(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
     sandbox_uid: str,
+    identity_name: str,
     *,
     seed_prompt: str,
     seed_answer: str,
 ) -> str:
-    thread_id = await _create(http, spec, uuid4(), sandbox_uid)
+    thread_id = await _create(http, spec, uuid4(), sandbox_uid, identity_name)
     await _submit_input(http, thread_id, sandbox_uid, command_id="seed-input", text=seed_prompt)
     request = await _next_model_request(model)
     assert request.user_texts[-1] == seed_prompt
@@ -284,7 +292,8 @@ async def _open_thread_with_seed(
 
 @pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
 async def test_stream_recovery_reports_the_content_the_model_receives(
-    app: AppProcess,
+    http: httpx.AsyncClient,
+    sandbox: SandboxCluster,
     sandbox_runner: SandboxRunner,
     model: ScriptedModel,
     runner: RunningRunner,
@@ -296,59 +305,60 @@ async def test_stream_recovery_reports_the_content_the_model_receives(
     seed_prompt, seed_answer = "Remember the seed prompt", "SEED_ANSWER_FOR_STREAM_RECOVERY"
     partial = "PARTIAL_STREAM_MUST_STAY_UNFINISHED"
     sandbox_uid = sandbox_runner.destination.target.uid
-    async with httpx.AsyncClient(
-        base_url=app.url, timeout=60, cookies=app.cookies, headers={"Origin": app.url}
-    ) as http:
-        thread_id = await _open_thread_with_seed(
-            http, model, spec, sandbox_uid, seed_prompt=seed_prompt, seed_answer=seed_answer
-        )
-        await _submit_input(http, thread_id, sandbox_uid, command_id="streaming-input", text="Start a long answer")
-        request = await _next_model_request(model)
-        await model.hold_after_first_delta(request, Text(partial))
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: any(_folded_body(payloads, row.item.text_ref) == partial for row in rows.values()),
-        )
-        item_id = next(row.entity_id for row in items.values() if _folded_body(chunks, row.item.text_ref) == partial)
-        assert items[item_id].item.WhichOneof("completion") is None
-        turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-        await _submit_input(
-            http, thread_id, sandbox_uid, command_id="stream-recovery-input", text="Continue after recovery"
-        )
-        request = await _next_model_request(model)
-        recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: (
-                rows[item_id].revision_cursor >= recovery_cursor
-                and rows[item_id].item.recovery
-                in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
-            ),
-        )
-        assert _folded_body(chunks, items[item_id].item.text_ref) == partial
-        disposition = items[item_id].item.recovery
-        assert seed_prompt in request.user_texts
-        assert seed_answer in request.assistant_texts
-        assert (partial in request.assistant_texts) == (disposition == event_pb2.RECOVERY_DISPOSITION_RETAINED)
-        await model.reply(request, Text("STREAM_RECOVERY_DONE"))
-        await _stored_events(
-            http,
-            thread_id,
-            until="turn_completed",
-            matches=lambda entries: (
-                any(
-                    entry.event.WhichOneof("observation") == "item_completed"
-                    and entry.event.item_completed.WhichOneof("outcome") == "text"
-                    and entry.event.item_completed.text == "STREAM_RECOVERY_DONE"
-                    for entry in entries
-                )
-                and _turn_completed_for_command(
-                    entries, "stream-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
-                )
-            ),
-        )
+    thread_id = await _open_thread_with_seed(
+        http,
+        model,
+        spec,
+        sandbox_uid,
+        sandbox.execution_identity_name,
+        seed_prompt=seed_prompt,
+        seed_answer=seed_answer,
+    )
+    await _submit_input(http, thread_id, sandbox_uid, command_id="streaming-input", text="Start a long answer")
+    request = await _next_model_request(model)
+    await model.hold_after_first_delta(request, Text(partial))
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: any(_folded_body(payloads, row.item.text_ref) == partial for row in rows.values()),
+    )
+    item_id = next(row.entity_id for row in items.values() if _folded_body(chunks, row.item.text_ref) == partial)
+    assert items[item_id].item.WhichOneof("completion") is None
+    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
+    await _submit_input(
+        http, thread_id, sandbox_uid, command_id="stream-recovery-input", text="Continue after recovery"
+    )
+    request = await _next_model_request(model)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: (
+            rows[item_id].revision_cursor >= recovery_cursor
+            and rows[item_id].item.recovery
+            in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
+        ),
+    )
+    assert _folded_body(chunks, items[item_id].item.text_ref) == partial
+    disposition = items[item_id].item.recovery
+    assert seed_prompt in request.user_texts
+    assert seed_answer in request.assistant_texts
+    assert (partial in request.assistant_texts) == (disposition == event_pb2.RECOVERY_DISPOSITION_RETAINED)
+    await model.reply(request, Text("STREAM_RECOVERY_DONE"))
+    await _stored_events(
+        http,
+        thread_id,
+        until="turn_completed",
+        matches=lambda entries: (
+            any(
+                entry.event.WhichOneof("observation") == "item_completed"
+                and entry.event.item_completed.WhichOneof("outcome") == "text"
+                and entry.event.item_completed.text == "STREAM_RECOVERY_DONE"
+                for entry in entries
+            )
+            and _turn_completed_for_command(entries, "stream-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED)
+        ),
+    )
 
 
 async def _interrupt_and_recover(
@@ -439,7 +449,8 @@ async def _wait_for_conversation_reconciliation(
 
 @pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
 async def test_tool_recovery_reports_context_without_repeating_side_effects(
-    app: AppProcess,
+    http: httpx.AsyncClient,
+    sandbox: SandboxCluster,
     sandbox_runner: SandboxRunner,
     model: ScriptedModel,
     runner: RunningRunner,
@@ -470,82 +481,82 @@ async def test_tool_recovery_reports_context_without_repeating_side_effects(
         }
     )
     sandbox_uid = sandbox_runner.destination.target.uid
-    async with httpx.AsyncClient(
-        base_url=app.url, timeout=60, cookies=app.cookies, headers={"Origin": app.url}
-    ) as http:
-        thread_id = await _open_thread_with_seed(
-            http, model, spec, sandbox_uid, seed_prompt=seed_prompt, seed_answer=seed_answer
-        )
-        await _submit_input(
-            http, thread_id, sandbox_uid, command_id="tool-input", text="Run the blocking side effect once"
-        )
-        request = await _next_model_request(model)
-        await model.reply(request, ShellCall("inflight-tool", command))
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
-            with attempt:
-                assert ready.exists(), "the shell tool did not reach its controlled blocking point"
-        assert marker.read_text().splitlines() == [token]
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: any(
-                row.item.WhichOneof("completion") is None and token in _folded_body(payloads, row.item.arguments_ref)
-                for row in rows.values()
-            ),
-        )
-        incomplete_tools = [
-            row
-            for row in items.values()
-            if row.item.WhichOneof("completion") is None and token in _folded_body(chunks, row.item.arguments_ref)
-        ]
-        assert len(incomplete_tools) == 1
-        assert _folded_body(chunks, incomplete_tools[0].item.output_ref) == ""
+    thread_id = await _open_thread_with_seed(
+        http,
+        model,
+        spec,
+        sandbox_uid,
+        sandbox.execution_identity_name,
+        seed_prompt=seed_prompt,
+        seed_answer=seed_answer,
+    )
+    await _submit_input(http, thread_id, sandbox_uid, command_id="tool-input", text="Run the blocking side effect once")
+    request = await _next_model_request(model)
+    await model.reply(request, ShellCall("inflight-tool", command))
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
+    ):
+        with attempt:
+            assert ready.exists(), "the shell tool did not reach its controlled blocking point"
+    assert marker.read_text().splitlines() == [token]
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: any(
+            row.item.WhichOneof("completion") is None and token in _folded_body(payloads, row.item.arguments_ref)
+            for row in rows.values()
+        ),
+    )
+    incomplete_tools = [
+        row
+        for row in items.values()
+        if row.item.WhichOneof("completion") is None and token in _folded_body(chunks, row.item.arguments_ref)
+    ]
+    assert len(incomplete_tools) == 1
+    assert _folded_body(chunks, incomplete_tools[0].item.output_ref) == ""
 
-        item_id = incomplete_tools[0].entity_id
-        turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-        await _submit_input(http, thread_id, sandbox_uid, command_id="tool-recovery-input", text=recovery_prompt)
-        request = await _next_model_request(model)
-        recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
-        items, chunks = await _wait_for_folded_items(
-            history,
-            thread_id,
-            lambda rows, payloads: (
-                rows[item_id].revision_cursor >= recovery_cursor and rows[item_id].item.recovery in expected
-            ),
-        )
-        recovered = items[item_id]
-        assert not (recovered.item.WhichOneof("completion") == "tool" and recovered.item.tool.succeeded)
-        if stop_mode == "kill":
-            assert recovered.item.WhichOneof("completion") is None
-        assert marker.read_text().splitlines() == [token]
-        assert seed_prompt in request.user_texts
-        assert seed_answer in request.assistant_texts
-        assert ("inflight-tool" in request.tool_calls) == (
-            recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT
-        )
-        recovered_output = _folded_body(chunks, recovered.item.output_ref)
-        # Codex's display history cannot establish the synthetic model output of an
-        # interrupted command. Preserve the observed output without presenting it as retained.
-        if not codex and recovered_output and recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT:
-            assert any(output.contains(recovered_output) for output in request.tool_outputs)
-        assert marker.read_text().splitlines() == [token]
-        await model.reply(request, Text("TOOL_RECOVERY_DONE"))
-        await _stored_events(
-            http,
-            thread_id,
-            until="turn_completed",
-            matches=lambda entries: _turn_completed_for_command(
-                entries, "tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
-            ),
-        )
-        assert marker.read_text().splitlines() == [token]
+    item_id = incomplete_tools[0].entity_id
+    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
+    await _submit_input(http, thread_id, sandbox_uid, command_id="tool-recovery-input", text=recovery_prompt)
+    request = await _next_model_request(model)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    items, chunks = await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: (
+            rows[item_id].revision_cursor >= recovery_cursor and rows[item_id].item.recovery in expected
+        ),
+    )
+    recovered = items[item_id]
+    assert not (recovered.item.WhichOneof("completion") == "tool" and recovered.item.tool.succeeded)
+    if stop_mode == "kill":
+        assert recovered.item.WhichOneof("completion") is None
+    assert marker.read_text().splitlines() == [token]
+    assert seed_prompt in request.user_texts
+    assert seed_answer in request.assistant_texts
+    assert ("inflight-tool" in request.tool_calls) == (recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT)
+    recovered_output = _folded_body(chunks, recovered.item.output_ref)
+    # Codex's display history cannot establish the synthetic model output of an
+    # interrupted command. Preserve the observed output without presenting it as retained.
+    if not codex and recovered_output and recovered.item.recovery != event_pb2.RECOVERY_DISPOSITION_ABSENT:
+        assert any(output.contains(recovered_output) for output in request.tool_outputs)
+    assert marker.read_text().splitlines() == [token]
+    await model.reply(request, Text("TOOL_RECOVERY_DONE"))
+    await _stored_events(
+        http,
+        thread_id,
+        until="turn_completed",
+        matches=lambda entries: _turn_completed_for_command(
+            entries, "tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    assert marker.read_text().splitlines() == [token]
 
 
 @pytest.mark.parametrize("stop_mode", ["interrupt", "shutdown", "kill"])
 async def test_resume_after_tool_completion_preserves_the_result_and_does_not_repeat_it(
-    app: AppProcess,
+    http: httpx.AsyncClient,
+    sandbox: SandboxCluster,
     sandbox_runner: SandboxRunner,
     model: ScriptedModel,
     runner: RunningRunner,
@@ -565,91 +576,90 @@ async def test_resume_after_tool_completion_preserves_the_result_and_does_not_re
     )
     partial = "PARTIAL_AFTER_COMPLETED_TOOL"
     sandbox_uid = sandbox_runner.destination.target.uid
-    async with httpx.AsyncClient(
-        base_url=app.url, timeout=60, cookies=app.cookies, headers={"Origin": app.url}
-    ) as http:
-        thread_id = await _open_thread_with_seed(
-            http, model, spec, sandbox_uid, seed_prompt=seed_prompt, seed_answer=seed_answer
-        )
-        await _submit_input(
-            http, thread_id, sandbox_uid, command_id="completed-tool-input", text="Run one completed tool"
-        )
-        request = await _next_model_request(model)
-        await model.reply(request, ShellCall("completed-tool", command))
-        continuation = await _next_model_request(model)
-        assert any(result.contains(tool_output) for result in continuation.tool_outputs)
-        assert marker.read_text().splitlines() == [token]
-        await model.hold_after_first_delta(continuation, Text(partial))
-        await _stored_events(
-            http,
-            thread_id,
-            until="text_delta",
-            matches=lambda entries: any(
-                entry.event.WhichOneof("observation") == "text_delta" and entry.event.text_delta.text == partial
-                for entry in entries
-            ),
-        )
-        await _wait_for_folded_items(
+    thread_id = await _open_thread_with_seed(
+        http,
+        model,
+        spec,
+        sandbox_uid,
+        sandbox.execution_identity_name,
+        seed_prompt=seed_prompt,
+        seed_answer=seed_answer,
+    )
+    await _submit_input(http, thread_id, sandbox_uid, command_id="completed-tool-input", text="Run one completed tool")
+    request = await _next_model_request(model)
+    await model.reply(request, ShellCall("completed-tool", command))
+    continuation = await _next_model_request(model)
+    assert any(result.contains(tool_output) for result in continuation.tool_outputs)
+    assert marker.read_text().splitlines() == [token]
+    await model.hold_after_first_delta(continuation, Text(partial))
+    await _stored_events(
+        http,
+        thread_id,
+        until="text_delta",
+        matches=lambda entries: any(
+            entry.event.WhichOneof("observation") == "text_delta" and entry.event.text_delta.text == partial
+            for entry in entries
+        ),
+    )
+    await _wait_for_folded_items(
+        history,
+        thread_id,
+        lambda rows, payloads: (
+            any(
+                row.item.WhichOneof("completion") == "tool"
+                and row.item.tool.succeeded
+                and tool_output in _folded_body(payloads, row.item.output_ref)
+                for row in rows.values()
+            )
+            and any(
+                row.item.WhichOneof("completion") is None and _folded_body(payloads, row.item.text_ref) == partial
+                for row in rows.values()
+            )
+        ),
+    )
+
+    turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
+    items, chunks = await _folded_items(history, thread_id)
+    completed_tools = [
+        row
+        for row in items.values()
+        if row.item.WhichOneof("completion") == "tool" and tool_output in _folded_body(chunks, row.item.output_ref)
+    ]
+    assert len(completed_tools) == 1
+    assert completed_tools[0].item.tool.succeeded
+    await _submit_input(http, thread_id, sandbox_uid, command_id="completed-tool-recovery-input", text=recovery_prompt)
+    request = await _next_model_request(model)
+    recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
+    async with request._exchange as exchange:
+        assert seed_prompt in request.user_texts
+        assert seed_answer in request.assistant_texts
+        items, chunks = await _wait_for_folded_items(
             history,
             thread_id,
             lambda rows, payloads: (
-                any(
-                    row.item.WhichOneof("completion") == "tool"
-                    and row.item.tool.succeeded
-                    and tool_output in _folded_body(payloads, row.item.output_ref)
-                    for row in rows.values()
-                )
-                and any(
-                    row.item.WhichOneof("completion") is None and _folded_body(payloads, row.item.text_ref) == partial
-                    for row in rows.values()
-                )
+                rows[completed_tools[0].entity_id].revision_cursor >= recovery_cursor
+                and rows[completed_tools[0].entity_id].item.recovery
+                in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
             ),
         )
-
-        turn_id, before = await _interrupt_and_recover(http, runner, sandbox_runner, thread_id, stop_mode)
-        items, chunks = await _folded_items(history, thread_id)
-        completed_tools = [
-            row
-            for row in items.values()
-            if row.item.WhichOneof("completion") == "tool" and tool_output in _folded_body(chunks, row.item.output_ref)
-        ]
-        assert len(completed_tools) == 1
-        assert completed_tools[0].item.tool.succeeded
-        await _submit_input(
-            http, thread_id, sandbox_uid, command_id="completed-tool-recovery-input", text=recovery_prompt
-        )
-        request = await _next_model_request(model)
-        recovery_cursor = await _wait_for_conversation_reconciliation(http, runner, thread_id, turn_id, before)
-        async with request._exchange as exchange:
-            assert seed_prompt in request.user_texts
-            assert seed_answer in request.assistant_texts
-            items, chunks = await _wait_for_folded_items(
-                history,
-                thread_id,
-                lambda rows, payloads: (
-                    rows[completed_tools[0].entity_id].revision_cursor >= recovery_cursor
-                    and rows[completed_tools[0].entity_id].item.recovery
-                    in {event_pb2.RECOVERY_DISPOSITION_RETAINED, event_pb2.RECOVERY_DISPOSITION_ABSENT}
-                ),
-            )
-            recovered_tool = items[completed_tools[0].entity_id]
-            assert recovered_tool.item.WhichOneof("completion") == "tool"
-            assert recovered_tool.item.tool.succeeded
-            assert tool_output in _folded_body(chunks, recovered_tool.item.output_ref)
-            assert any(result.contains(tool_output) for result in request.tool_outputs) == (
-                recovered_tool.item.recovery == event_pb2.RECOVERY_DISPOSITION_RETAINED
-            )
-            assert marker.read_text().splitlines() == [token]
-            await exchange.send(*model.stream(request, [Text("COMPLETED_TOOL_RECOVERY_DONE")]))
-        await _stored_events(
-            http,
-            thread_id,
-            until="turn_completed",
-            matches=lambda entries: _turn_completed_for_command(
-                entries, "completed-tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
-            ),
+        recovered_tool = items[completed_tools[0].entity_id]
+        assert recovered_tool.item.WhichOneof("completion") == "tool"
+        assert recovered_tool.item.tool.succeeded
+        assert tool_output in _folded_body(chunks, recovered_tool.item.output_ref)
+        assert any(result.contains(tool_output) for result in request.tool_outputs) == (
+            recovered_tool.item.recovery == event_pb2.RECOVERY_DISPOSITION_RETAINED
         )
         assert marker.read_text().splitlines() == [token]
+        await exchange.send(*model.stream(request, [Text("COMPLETED_TOOL_RECOVERY_DONE")]))
+    await _stored_events(
+        http,
+        thread_id,
+        until="turn_completed",
+        matches=lambda entries: _turn_completed_for_command(
+            entries, "completed-tool-recovery-input", status=event_pb2.TURN_STATUS_COMPLETED
+        ),
+    )
+    assert marker.read_text().splitlines() == [token]
 
 
 async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
@@ -671,7 +681,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
             base_url=survivor.url, cookies=survivor.cookies, headers={"Origin": survivor.url}, timeout=60
         ) as survivor_http,
     ):
-        thread = UUID(await _create(http, spec, uuid4(), sandbox.uid))
+        thread = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
         await accepted_session(session_dispatcher, thread)
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(10), wait=wait_fixed(0.05), retry=retry_if_exception_type(AssertionError)
@@ -691,8 +701,7 @@ async def test_replica_commands_and_history_reads_survive_owner_replica_exit(
             ),
         )
 
-        await app.kill()
-        assert app.process.returncode == -signal.SIGKILL
+        await app.process.kill()
         await _submit_input(survivor_http, thread, sandbox.uid, command_id="input-2", text="AFTER_OWNER_EXIT")
         request = await model.request()
         await model.reply(request, Text("AFTER_OWNER_EXIT"))
@@ -732,7 +741,7 @@ async def test_open_and_inputs_reach_the_runner_while_history_lags(
 ) -> None:
     """The Dispatcher creates the Session and delivers its inputs, before and after a harness kill, while
     History's ingress is held back."""
-    thread_id = UUID(await _create(http, spec, uuid4(), sandbox.uid))
+    thread_id = UUID(await _create(http, spec, uuid4(), sandbox.uid, sandbox.execution_identity_name))
     await accepted_session(session_dispatcher, thread_id)
     await history.service.settled(thread_id, lambda _summary: True)
     opened_cursor = runner.journal_cursor(str(thread_id))

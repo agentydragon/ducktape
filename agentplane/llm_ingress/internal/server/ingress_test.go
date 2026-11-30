@@ -31,10 +31,14 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/google/uuid"
@@ -43,8 +47,11 @@ import (
 	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var ingressServerRlocation string
@@ -153,12 +160,36 @@ func (s *ingressTestServer) client(t *testing.T, uri string) *http.Client {
 	return &http.Client{Transport: transport, Timeout: 5 * time.Second}
 }
 
+// newIngressFixture serves an ingress in front of a new fake LiteLLM, with a client authenticated as a new
+// Identity workload.
+func newIngressFixture(t *testing.T) (*fakeLiteLLM, *ingressTestServer, *http.Client) {
+	t.Helper()
+	caller := identityWorkload(t)
+	backend := newFakeLiteLLM()
+	ingress := newIngressTestServer(t, newBackendServer(t, backend).URL)
+	return backend, ingress, ingress.client(t, caller.URI)
+}
+
+// identityViewOf is an Identity view of the PolicyService over a new client of config.
+func identityViewOf(t *testing.T, config *rest.Config, policyNamespace string) *identitycache.Cache {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policyservice.New(t, objects, policyNamespace, peertls.SessionsURI).View()
+}
+
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	t.Helper()
 	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
 		c.Attribution = defaultAttribution()
 	}
-	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identityViewOf(t, api.Config, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,12 +412,7 @@ func TestTwoWorkloadsShareBackendKeyAndKeepVerifiedMetadataDistinct(t *testing.T
 }
 
 func TestAnthropicStatusErrorBodyAndRequestShapePassUnchanged(t *testing.T) {
-	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
-	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
+	backend, ingress, client := newIngressFixture(t)
 
 	body := `{"model":"anthropic-api/ant-messages/claude-haiku-4-5-20251001","max_tokens":32,"messages":[]}`
 	response, gotBody := request(t, client, http.MethodPost, ingress.URL+"/v1/messages", body, http.Header{})
@@ -443,12 +469,7 @@ func doRequest(t *testing.T, client *http.Client, url string, headers http.Heade
 }
 
 func TestStreamIsIncrementalAndClientDisconnectCancelsBackend(t *testing.T) {
-	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
-	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
+	backend, ingress, client := newIngressFixture(t)
 
 	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/gated-stream", nil)
 	if err != nil {
@@ -480,12 +501,7 @@ func TestStreamIsIncrementalAndClientDisconnectCancelsBackend(t *testing.T) {
 }
 
 func TestCompressedBytesDuplicateHeadersAndHopHeaderRemoval(t *testing.T) {
-	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
-	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
+	backend, ingress, client := newIngressFixture(t)
 
 	headers := http.Header{}
 	headers.Set("Accept-Encoding", "gzip")
@@ -681,12 +697,7 @@ func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) 
 }
 
 func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing.T) {
-	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
-	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
+	_, ingress, client := newIngressFixture(t)
 
 	req, err := http.NewRequest(http.MethodPost, ingress.URL+"/truncated", nil)
 	if err != nil {
@@ -898,8 +909,18 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := filepath.Join(directory, "settings.yaml")
+	ca := transporttesting.NewCA(t)
+	serverFiles := ca.Issue(t, peertls.LLMIngressURI)
+	policyCredentials, err := ca.Issue(t, peertls.PolicyControllerURI).ServerCredentials(peertls.LLMIngressURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policyServer := grpc.NewServer(grpc.Creds(policyCredentials))
+	policypb.RegisterPolicyServiceServer(policyServer, &fakePolicy{identity: caller.Identity})
+	policyAddress := grpcserver.Serve(t, policyServer)
 	settingsYAML := "allowed_service_account_namespaces: [" + testNamespace + "]\n" +
-		"policy_namespace: " + testPolicyNamespace + "\n" +
+		fmt.Sprintf("policy_service: {target: %q, tls: {ca_file: %q, server_uri: %s, cert_file: %q, key_file: %q, client_uri: %s}}\n",
+			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
 		"litellm_url: " + backendServer.URL + "\n" +
 		"kubeconfig: " + kubeconfig + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
@@ -914,8 +935,6 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	address := listener.Addr().String()
 	_ = listener.Close()
-	ca := transporttesting.NewCA(t)
-	serverFiles := ca.Issue(t, peertls.LLMIngressURI)
 	rpcYAML := fmt.Sprintf("rpc: {listen_address: %q, tls: {cert_file: %q, key_file: %q}, auth: [{mode: spiffe, ca_file: %q}]}\n", address, serverFiles.CertFile, serverFiles.KeyFile, ca.RootFile)
 	if err := os.WriteFile(settings, []byte(settingsYAML+rpcYAML), 0o600); err != nil {
 		t.Fatal(err)
@@ -1159,12 +1178,7 @@ func TestBodylessRequestIsForwardedWithRequestLogging(t *testing.T) {
 }
 
 func TestProtocolUpgradeIsNotForwardedToBackend(t *testing.T) {
-	caller := identityWorkload(t)
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
-	ingress := newIngressTestServer(t, backendServer.URL)
-	client := ingress.client(t, caller.URI)
-	defer client.CloseIdleConnections()
+	backend, ingress, client := newIngressFixture(t)
 
 	headers := http.Header{}
 	headers.Set("Connection", "Upgrade")
@@ -1203,7 +1217,8 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	caller := identityWorkload(t)
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
-	callers, err := auth.NewKubernetesSVIDResolver(&rest.Config{Host: "http://127.0.0.1:1"}, []string{testNamespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	unreachable := &rest.Config{Host: "http://127.0.0.1:1"}
+	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, identityViewOf(t, api.Config, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1217,4 +1232,24 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	if response.StatusCode != http.StatusInternalServerError || len(backend.snapshotRequests()) != 0 || bytes.Contains(body, []byte(testBackendKey)) || bytes.Contains(body, []byte("127.0.0.1")) {
 		t.Fatalf("unsafe credential-read failure: status=%d body=%s backend requests=%d", response.StatusCode, body, len(backend.snapshotRequests()))
 	}
+}
+
+// fakePolicy serves one Identity through PolicyService.WatchIdentities, standing in for the Policy Controller.
+type fakePolicy struct {
+	policypb.UnimplementedPolicyServiceServer
+	identity *policyapi.Identity
+}
+
+func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
+	resource := &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.identity.Namespace, Name: f.identity.Name, Uid: string(f.identity.UID)}}
+	for _, frame := range []*policypb.WatchIdentitiesResponse{
+		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: []*policypb.Identity{resource}}}},
+		{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}},
+	} {
+		if err := stream.Send(frame); err != nil {
+			return err
+		}
+	}
+	<-stream.Context().Done()
+	return stream.Context().Err()
 }

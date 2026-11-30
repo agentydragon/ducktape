@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import time
+import threading
 from pathlib import Path
 
 import httpx
@@ -11,7 +11,8 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
 from ssh_mcp_server import server as ssh_server
-from ssh_mcp_server.server import SshSettings, TargetConfig, build_mcp, create_app, load_settings
+from ssh_mcp_server.server import build_mcp, create_app, load_settings
+from ssh_mcp_server.settings import SshSettings, TargetConfig
 
 
 def _settings(tmp_path: Path, *, identity: bool = True) -> SshSettings:
@@ -28,7 +29,6 @@ def _settings(tmp_path: Path, *, identity: bool = True) -> SshSettings:
     )
 
 
-@pytest.mark.anyio
 async def test_list_targets_keeps_missing_identity_unavailable(tmp_path: Path) -> None:
     settings = _settings(tmp_path, identity=False)
     async with Client(build_mcp(settings)) as client:
@@ -43,7 +43,6 @@ async def test_list_targets_keeps_missing_identity_unavailable(tmp_path: Path) -
     ]
 
 
-@pytest.mark.anyio
 async def test_exec_returns_bounded_result(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     settings = _settings(tmp_path)
     monkeypatch.setattr(
@@ -62,7 +61,6 @@ async def test_exec_returns_bounded_result(tmp_path: Path, monkeypatch: pytest.M
     }
 
 
-@pytest.mark.anyio
 async def test_exec_rejects_unknown_target_and_timeout_above_max(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     async with Client(build_mcp(settings)) as client:
@@ -72,19 +70,25 @@ async def test_exec_rejects_unknown_target_and_timeout_above_max(tmp_path: Path)
             await client.call_tool("exec", {"host": "host", "user": "coder", "command": "true", "timeout_seconds": 4})
 
 
-@pytest.mark.anyio
 async def test_exec_timeout_is_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     settings = _settings(tmp_path)
 
+    # The fake runs in a worker thread that outlives the tool timeout; release it once the timeout has
+    # been reported so the event loop's executor shutdown does not wait on it.
+    release = threading.Event()
+
     def slow_run(*args: object) -> object:
-        time.sleep(10)
+        release.wait()
         return (("", False), ("", False), 0)
 
     monkeypatch.setattr(ssh_server, "_run_ssh", slow_run)
     settings = settings.model_copy(update={"command_timeout_seconds": 1})
     async with Client(build_mcp(settings)) as client:
-        with pytest.raises(ToolError, match="execution_unknown"):
-            await client.call_tool("exec", {"host": "host", "user": "coder", "command": "sleep 10"})
+        try:
+            with pytest.raises(ToolError, match="execution_unknown"):
+                await client.call_tool("exec", {"host": "host", "user": "coder", "command": "sleep 10"})
+        finally:
+            release.set()
 
 
 def test_config_loads_and_rejects_duplicate_target(tmp_path: Path) -> None:
@@ -106,7 +110,6 @@ def test_config_loads_and_rejects_duplicate_target(tmp_path: Path) -> None:
         )
 
 
-@pytest.mark.anyio
 async def test_create_app_has_public_health_and_protected_mcp(tmp_path: Path) -> None:
     app = create_app(_settings(tmp_path), "token")
     async with (

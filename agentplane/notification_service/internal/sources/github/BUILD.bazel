@@ -4,9 +4,7 @@ go_library(
     name = "github",
     srcs = [
         "access.go",
-        "check_runs.go",
         "commit_resources.go",
-        "commit_statuses.go",
         "failures.go",
         "maintenance.go",
         "pr_state_webhook.go",
@@ -22,6 +20,7 @@ go_library(
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources",
         "//agentplane/notification_service/internal/sources/github/client",
+        "//agentplane/notification_service/internal/sources/github/facts",
         "//agentplane/notification_service/internal/sources/github/model",
         "//agentplane/notification_service/internal/sources/github/publication/fanout",
         "//agentplane/notification_service/internal/sources/github/settings",
@@ -46,6 +45,7 @@ go_test(
     deps = [
         "//agentplane/notification_service/internal/sources",
         "//agentplane/notification_service/internal/sources/github/client",
+        "//agentplane/notification_service/internal/sources/github/facts",
         "//agentplane/notification_service/internal/sources/github/model",
         "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/sources/github/state",
@@ -72,6 +72,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/notification_service/internal/inbox",
+        "//agentplane/notification_service/internal/mailbox/testing",
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources",
         "//agentplane/notification_service/internal/sources/github/client",

@@ -1,9 +1,10 @@
 import { create, equals, fromJson, toJson, type JsonValue } from "@bufbuild/protobuf";
 
-import { CommandSchema, type Command } from "../../../proto/command_pb";
+import { CommandSchema, Operation, type Command } from "../../../proto/command_pb";
 import { EventEntrySchema, type EventEntry } from "../../../proto/event_log_pb";
 import {
   DispatchSchema,
+  type BatchGetDispatchesResponse_Result,
   type Dispatch,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { dispatchFromJson, normalizeDeliveryState, savedInterruptResultFromJson } from "./client";
@@ -20,18 +21,22 @@ export type PendingCommand = {
   operation: PlainOperation | Command["operation"];
 };
 
-function sameCommand(left: PendingCommand, right: PendingCommand): boolean {
-  return left.commandId === right.commandId && JSON.stringify(left.operation) === JSON.stringify(right.operation);
-}
+const storedOperation = {
+  submitInput: Operation.SUBMIT_INPUT,
+  changeModel: Operation.CHANGE_MODEL,
+  changeReasoningEffort: Operation.CHANGE_REASONING_EFFORT,
+  interruptTurn: Operation.INTERRUPT_TURN,
+  compact: Operation.COMPACT,
+};
 
-type SandboxDestination = { sandbox: string; sandboxUid: string };
+export function sameCommand(left: PendingCommand, right: PendingCommand): boolean {
+  return equals(CommandSchema, create(CommandSchema, left), create(CommandSchema, right));
+}
 
 export interface LocalCommand {
   command: PendingCommand;
-  /** The original Sandbox destination, when saved, fences legacy receipt reconciliation. */
-  destination: { kind: "session" } | { kind: "reconcile-only"; target: SandboxDestination | null };
   submittedAt: number;
-  /** Persisted before an HTTP attempt; older records are conservatively treated as attempted. */
+  /** Persisted before an HTTP attempt. */
   attempted: boolean;
   /** HTTP admission evidence can be ahead of the consumed Event prefix. It never advances it. */
   admission: EventEntry | null;
@@ -46,6 +51,8 @@ export interface LocalCommandSnapshot {
   /** Inputs whose admission is projected but whose referenced echo body has not arrived yet. */
   inputEchoes: Array<{ commandId: string; text: string }>;
   error: string | null;
+  /** Transient interruption of updates for commands still queued or delivering. */
+  dispatchWatchError: string | null;
   /** Sticky warning that the Dispatcher could no longer prove deletion coverage for this Session. */
   dispatchWatchCoverageLost: boolean;
 }
@@ -64,23 +71,18 @@ function decode(value: Record<string, unknown>): LocalCommand {
   if (typeof value.submittedAt !== "number") {
     throw new Error("Invalid locally retained command submission time");
   }
-  const saved = value.command as Record<string, unknown>;
-  // Preserve locally authored, unconfirmed inputs saved by the previous protobuf-JSON format.
-  const protoJson = saved.operation === undefined;
-  const command: PendingCommand = protoJson ? fromJson(CommandSchema, saved as JsonValue) : (saved as PendingCommand);
-  if (!command.commandId || !command.operation.case) throw new Error("Invalid locally retained Command");
-  const target = value.target ?? null;
-  if (
-    target !== null &&
-    (typeof target !== "object" ||
-      Array.isArray(target) ||
-      typeof (target as Record<string, unknown>).sandbox !== "string" ||
-      typeof (target as Record<string, unknown>).sandboxUid !== "string" ||
-      !(target as SandboxDestination).sandbox ||
-      !(target as SandboxDestination).sandboxUid)
-  ) {
-    throw new Error("Invalid locally retained Sandbox destination");
+  if ("target" in value || "sessionAddressed" in value) {
+    throw new Error("Unsupported locally retained command format");
   }
+  const command = value.command as PendingCommand;
+  if (
+    command === null ||
+    typeof command !== "object" ||
+    typeof command.commandId !== "string" ||
+    !command.commandId ||
+    !command.operation?.case
+  )
+    throw new Error("Invalid locally retained Command");
   const admission = value.admission === null ? null : fromJson(EventEntrySchema, value.admission as JsonValue);
   if (admission) checkAdmission(command, admission);
   let dispatch: Dispatch | null = null;
@@ -113,10 +115,6 @@ function decode(value: Record<string, unknown>): LocalCommand {
     submittedAt: value.submittedAt,
     attempted: value.attempted ?? true,
     command,
-    destination:
-      value.sessionAddressed === true && target === null && !protoJson
-        ? { kind: "session" }
-        : { kind: "reconcile-only", target: target as SandboxDestination | null },
     admission,
     dispatch,
     interruptResult,
@@ -149,8 +147,12 @@ export class LocalCommands {
     commands: [],
     inputEchoes: [],
     error: null,
+    dispatchWatchError: null,
     dispatchWatchCoverageLost: false,
   };
+  // Keep verified originals visible in this tab until History catches up. Nothing in this map
+  // can submit a command, and a fresh browser can retrieve it from paginated Dispatcher history.
+  private readonly serverCopies = new Map<string, string>();
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly threadId: string) {
@@ -178,15 +180,19 @@ export class LocalCommands {
   /** This must succeed before HTTP is attempted or the composer is cleared. */
   remember(command: PendingCommand): LocalCommand {
     if (this.snapshot.error) throw new Error(this.snapshot.error);
-    const stored = localStorage.getItem(this.key(command.commandId));
-    if (stored !== null) {
+    const key = this.key(command.commandId);
+    const stored = localStorage.getItem(key) ?? this.serverCopies.get(key);
+    if (stored != null) {
       const existing = decode(parseRecord(stored));
       if (!sameCommand(existing.command, command)) {
         throw new Error("A local command id cannot be reused with a different payload");
       }
       return existing;
     }
-    if (this.snapshot.commands.length + this.snapshot.inputEchoes.length >= MAX_RETAINED_COMMANDS) {
+    if (
+      this.snapshot.commands.length + this.snapshot.inputEchoes.length - this.serverCopies.size >=
+      MAX_RETAINED_COMMANDS
+    ) {
       throw new Error(
         `Wait for retained commands to finish before submitting another (maximum ${MAX_RETAINED_COMMANDS})`
       );
@@ -199,28 +205,24 @@ export class LocalCommands {
       dispatch: null,
       interruptResult: null,
     };
-    localStorage.setItem(
-      this.key(command.commandId),
-      JSON.stringify({ ...value, sessionAddressed: true, target: null })
-    );
+    localStorage.setItem(this.key(command.commandId), JSON.stringify(value));
     this.reload();
-    return { ...value, destination: { kind: "session" } };
+    return value;
   }
 
   /** Record the attempt *before* sending: a lost response can never become a cancellable draft. */
-  markAttempted(id: string): boolean {
+  markAttempted(id: string, retryCommand?: PendingCommand): boolean {
     const key = this.key(id);
     const raw = localStorage.getItem(key);
     if (raw === null) return false;
     const record = parseRecord(raw);
     const value = decode(record);
-    if (value.destination.kind === "reconcile-only" || value.admission || value.dispatch || value.interruptResult) {
+    if (value.admission || value.dispatch || value.interruptResult) {
       return false;
     }
-    if (!value.attempted) {
-      localStorage.setItem(key, JSON.stringify({ ...record, attempted: true }));
-      this.reload();
-    }
+    if (value.attempted) return retryCommand !== undefined && sameCommand(value.command, retryCommand);
+    localStorage.setItem(key, JSON.stringify({ ...record, attempted: true }));
+    this.reload();
     return true;
   }
 
@@ -230,35 +232,115 @@ export class LocalCommands {
     const raw = localStorage.getItem(key);
     if (raw === null) return false;
     const value = decode(parseRecord(raw));
-    if (value.destination.kind === "reconcile-only" || value.attempted) return false;
+    if (value.attempted) return false;
     localStorage.removeItem(key);
     this.reload();
     return true;
   }
 
+  ownershipCandidates(): Map<string, boolean> {
+    const result = new Map<string, boolean>();
+    if (this.snapshot.error) return result;
+    for (const value of this.snapshot.commands) {
+      const id = value.command.commandId;
+      if (value.attempted && !this.serverCopies.has(this.key(id)))
+        result.set(id, Boolean(value.dispatch || value.admission || value.interruptResult));
+    }
+    for (const echo of this.snapshot.inputEchoes) {
+      const raw = localStorage.getItem(this.echoKey(echo.commandId));
+      if (raw !== null) result.set(echo.commandId, true);
+    }
+    return result;
+  }
+
+  /** Re-read the authored bytes after the asynchronous batch lookup before releasing them. */
+  transferToDispatcher({ commandId: id, result }: BatchGetDispatchesResponse_Result): boolean {
+    // Only a current Dispatch owns the authored original.
+    if (result.case !== "dispatch") return false;
+    const receipt = result.value;
+    const key = this.key(id);
+    const raw = localStorage.getItem(key);
+    if (
+      receipt.commandId !== id ||
+      !receipt.sandbox ||
+      !receipt.sandboxUid ||
+      receipt.sessionId !== this.threadId ||
+      !receipt.command ||
+      receipt.command.commandId !== id ||
+      !receipt.command.operation.case ||
+      storedOperation[receipt.command.operation.case] !== receipt.operation ||
+      (receipt.receiptVersion ?? 0n) <= 0n
+    )
+      return false;
+    if (raw === null) {
+      // History may project admission while the original input body is still loading.
+      const key = this.echoKey(id);
+      const echo = localStorage.getItem(key);
+      if (echo === null) return false;
+      const saved = parseRecord(echo);
+      if (
+        saved.commandId !== id ||
+        receipt.command.commandId !== id ||
+        receipt.command.operation.case !== "submitInput" ||
+        saved.text !== receipt.command.operation.value.text
+      )
+        return false;
+      localStorage.removeItem(key);
+      this.cacheServerCopy(key, echo);
+      this.reload();
+      return true;
+    }
+    const existing = decode(parseRecord(raw));
+    if (
+      !existing.attempted ||
+      !sameCommand(existing.command, receipt.command) ||
+      (existing.dispatch?.sandboxUid &&
+        (existing.dispatch.sandboxUid !== receipt.sandboxUid || existing.dispatch.sandbox !== receipt.sandbox))
+    )
+      return false;
+    if (!this.acknowledgeDispatch(existing.command, receipt)) return false;
+    const saved = localStorage.getItem(key);
+    if (saved === null) return false;
+    localStorage.removeItem(key);
+    this.cacheServerCopy(key, saved);
+    this.reload();
+    return true;
+  }
+
+  private cacheServerCopy(key: string, value: string): void {
+    if (!this.serverCopies.has(key) && this.serverCopies.size >= MAX_RETAINED_COMMANDS) {
+      const oldest = this.serverCopies.keys().next();
+      if (!oldest.done) this.serverCopies.delete(oldest.value);
+    }
+    this.serverCopies.set(key, value);
+  }
+
   acknowledgeDispatch(command: PendingCommand, dispatch: Dispatch): boolean {
     if (dispatch.commandId !== command.commandId) throw new Error("Dispatcher receipt has a different command id");
-    const normalizedDispatch = { ...dispatch, state: normalizeDeliveryState(dispatch.state) };
+    if (dispatch.command && !sameCommand(command, dispatch.command))
+      throw new Error("Dispatcher stored a different command payload");
+    // Older open tabs use a Dispatch schema without the command field. The authored copy is already stored.
+    const normalizedDispatch = {
+      ...dispatch,
+      command: undefined,
+      receiptVersion: undefined,
+      state: normalizeDeliveryState(dispatch.state),
+    };
     if (dispatch.admission) {
       checkAdmission(command, dispatch.admission);
       this.checkKnownAdmission(command, dispatch.admission);
     }
-    const stored = localStorage.getItem(this.key(command.commandId));
+    const key = this.key(command.commandId);
+    const persisted = localStorage.getItem(key);
+    const stored = persisted ?? this.serverCopies.get(key) ?? null;
     // A replayed server row may already own the command while an HTTP status read is in flight.
     if (stored === null) return true;
     const record = parseRecord(stored);
     const existing = decode(record);
     if (!sameCommand(existing.command, command)) throw new Error("Local command payload changed");
-    const target = existing.destination.kind === "reconcile-only" ? existing.destination.target : null;
     const hasSandbox = normalizedDispatch.sandbox !== "";
     const hasSandboxUid = normalizedDispatch.sandboxUid !== "";
-    if (
-      normalizedDispatch.sessionId !== this.threadId ||
-      hasSandbox !== hasSandboxUid ||
-      (target &&
-        hasSandbox &&
-        (normalizedDispatch.sandbox !== target.sandbox || normalizedDispatch.sandboxUid !== target.sandboxUid))
-    ) {
+    if (normalizedDispatch.sessionId !== this.threadId || hasSandbox !== hasSandboxUid) {
       throw new Error("Dispatcher receipt has a different Sandbox destination");
     }
     const previousUpdate = existing.dispatch?.updatedAt;
@@ -273,15 +355,13 @@ export class LocalCommands {
     }
     const admission = normalizedDispatch.admission ?? existing.admission;
     try {
-      localStorage.setItem(
-        this.key(command.commandId),
-        // Other tabs still read the authored command and destination in their original format.
-        JSON.stringify({
-          ...record,
-          admission: admission ? toJson(EventEntrySchema, admission) : null,
-          dispatch: toJson(DispatchSchema, normalizedDispatch),
-        })
-      );
+      const next = JSON.stringify({
+        ...record,
+        admission: admission ? toJson(EventEntrySchema, admission) : null,
+        dispatch: toJson(DispatchSchema, normalizedDispatch),
+      });
+      if (persisted === null) this.cacheServerCopy(key, next);
+      else localStorage.setItem(key, next);
     } catch (error) {
       this.snapshot = {
         ...this.snapshot,
@@ -299,8 +379,9 @@ export class LocalCommands {
   }
 
   updateDispatch(commandId: string, dispatch: Dispatch): boolean {
-    const stored = localStorage.getItem(this.key(commandId));
-    if (stored === null) return true;
+    const key = this.key(commandId);
+    const stored = localStorage.getItem(key) ?? this.serverCopies.get(key);
+    if (stored == null) return true;
     return this.acknowledgeDispatch(decode(parseRecord(stored)).command, dispatch);
   }
 
@@ -341,6 +422,12 @@ export class LocalCommands {
     }
   }
 
+  setDispatchWatchError(error: string | null): void {
+    if (this.snapshot.dispatchWatchError === error) return;
+    this.snapshot = { ...this.snapshot, dispatchWatchError: error };
+    for (const listener of this.listeners) listener();
+  }
+
   /** Deletion coverage cannot be recovered after its retention window; keep the warning across reloads. */
   recordDispatchWatchCoverageLoss(): void {
     this.snapshot = { ...this.snapshot, dispatchWatchCoverageLost: true };
@@ -357,8 +444,9 @@ export class LocalCommands {
     let changed = false;
     for (const id of ids) {
       const key = this.key(id);
-      const stored = localStorage.getItem(key);
-      if (stored === null) continue;
+      const persisted = localStorage.getItem(key);
+      const stored = persisted ?? this.serverCopies.get(key);
+      if (stored == null) continue;
       let value: LocalCommand;
       try {
         value = decode(parseRecord(stored));
@@ -367,8 +455,16 @@ export class LocalCommands {
         for (const listener of this.listeners) listener();
         continue;
       }
-      if (!this.retainInputEcho(value)) continue;
-      localStorage.removeItem(key);
+      if (persisted === null) {
+        this.serverCopies.delete(key);
+        const op = value.command.operation;
+        if (op.case === "submitInput")
+          this.cacheServerCopy(this.echoKey(id), JSON.stringify({ commandId: id, text: op.value.text }));
+      } else {
+        if (!this.retainInputEcho(value)) continue;
+        localStorage.removeItem(key);
+        this.serverCopies.delete(key);
+      }
       changed = true;
     }
     if (changed) this.reload();
@@ -377,6 +473,8 @@ export class LocalCommands {
   /** The service echo has arrived; its body now replaces the locally retained submitted text. */
   acknowledgeEcho(id: string): void {
     localStorage.removeItem(this.echoKey(id));
+    this.serverCopies.delete(this.echoKey(id));
+    this.serverCopies.delete(this.key(id));
     // The projected row itself confirms admission, so the original delivery record is no longer
     // needed either. This also prevents an immediate payload cache hit from copying it afterward.
     localStorage.removeItem(this.key(id));
@@ -441,7 +539,13 @@ export class LocalCommands {
           throw new Error(`Conflicting locally retained input echo for command ${value.command.commandId}`);
         }
       } else {
-        localStorage.setItem(key, JSON.stringify({ commandId: value.command.commandId, text: operation.value.text }));
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            commandId: value.command.commandId,
+            text: operation.value.text,
+          })
+        );
       }
       return true;
     } catch (error) {
@@ -476,10 +580,16 @@ export class LocalCommands {
       const dispatchWatchCoverageLost =
         this.snapshot.dispatchWatchCoverageLost || localStorage.getItem(this.coverageLostKey) !== null;
       const known = new Map(this.snapshot.commands.map((value) => [value.command.commandId, value]));
+      const keys = new Set(this.serverCopies.keys());
       for (let index = 0; index < localStorage.length; index++) {
         const key = localStorage.key(index);
+        if (key !== null) keys.add(key);
+      }
+      for (const key of keys) {
+        const persisted = localStorage.getItem(key);
+        if (persisted !== null) this.serverCopies.delete(key);
+        const text = persisted ?? this.serverCopies.get(key) ?? null;
         if (key?.startsWith(this.echoPrefix)) {
-          const text = localStorage.getItem(key);
           if (text !== null) {
             const echo = JSON.parse(text) as { commandId?: unknown; text?: unknown };
             const commandId = decodeURIComponent(key.slice(this.echoPrefix.length));
@@ -491,7 +601,6 @@ export class LocalCommands {
           continue;
         }
         if (!key?.startsWith(this.prefix)) continue;
-        const text = localStorage.getItem(key);
         if (text !== null) {
           const value = decode(parseRecord(text));
           const receipt = known.get(value.command.commandId)?.admission;
@@ -510,7 +619,7 @@ export class LocalCommands {
           left.submittedAt - right.submittedAt || left.command.commandId.localeCompare(right.command.commandId)
       );
       inputEchoes.sort((left, right) => left.commandId.localeCompare(right.commandId));
-      this.snapshot = { commands, inputEchoes, error: null, dispatchWatchCoverageLost };
+      this.snapshot = { ...this.snapshot, commands, inputEchoes, error: null, dispatchWatchCoverageLost };
     } catch (error) {
       // Leave both the stored bytes and the last readable view intact; do not silently discard
       // input because storage is unavailable or a local record cannot be decoded.

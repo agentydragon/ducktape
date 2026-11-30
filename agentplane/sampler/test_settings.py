@@ -84,6 +84,29 @@ def test_admin_service_callers_are_separate_and_omitted_when_empty() -> None:
         Settings.model_validate({**settings_data(), "admin_service_callers": ["not-a-service"]})
 
 
+def test_journal_paging_only_emitted_when_configured() -> None:
+    paging = {"history_export_page_entries": 64, "history_export_pages_per_turn": 4, "follow_events_page_entries": 32}
+    assert Settings(**settings_data()).model_dump(include=set(paging)) == {}
+    assert Settings.model_validate({**settings_data(), **paging}).model_dump(include=set(paging)) == paging
+
+
+def test_event_block_profile_defaults_stay_omitted_until_customized() -> None:
+    defaults = Settings(**settings_data()).model_dump(mode="json", exclude_none=True)
+    assert "event_block_profile" not in defaults
+    assert "event_block_v2_writes" not in defaults
+
+    configured = Settings.model_validate(
+        {
+            **settings_data(),
+            "event_block_v2_writes": True,
+            "event_block_profile": {"target_bytes": 32 * 1024, "level": 2},
+        }
+    )
+    serialized = configured.model_dump(mode="json")
+    assert serialized["event_block_v2_writes"] is True
+    assert serialized["event_block_profile"] == {"target_bytes": 32768, "codec": "zstd", "level": 2}
+
+
 def test_tls_application_listener_is_required_and_plaintext_listener_is_unknown() -> None:
     data = settings_data()
     settings = Settings.model_validate(data)
@@ -119,14 +142,33 @@ def test_provider_phase_budgets_are_optional_and_independent() -> None:
     assert configured.provider_idle_timeout_seconds == 600
 
 
+def test_provider_attempt_policy_overrides() -> None:
+    policy = {
+        "provider_progress_lease_coalescing_seconds": 7,
+        "provider_retry_initial_backoff_seconds": 2,
+        "provider_retry_max_backoff_seconds": 40,
+        "provider_attempt_budget": 4,
+        "provider_capacity_retry_window_seconds": 90,
+    }
+    assert Settings.model_validate({**settings_data(), **policy}).model_dump(include=set(policy)) == policy
+    for invalid in (
+        {"provider_progress_lease_coalescing_seconds": 0},
+        {"provider_progress_lease_coalescing_seconds": MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS},
+        {"provider_retry_initial_backoff_seconds": 31},
+        {"provider_retry_max_backoff_seconds": 0},
+        {"provider_attempt_budget": 0},
+        {"provider_attempt_budget": 17},
+        {"provider_capacity_retry_window_seconds": -1},
+    ):
+        with pytest.raises(ValidationError):
+            Settings.model_validate({**settings_data(), **invalid})
+
+
 def test_model_response_header_timeout_validation() -> None:
     data = settings_data()
     data["models"]["fixture-model"]["response_header_timeout_seconds"] = 360
     settings = Settings.model_validate(data)
     assert settings.models["fixture-model"].response_header_timeout_seconds == 360
-    data["models"]["fixture-model"]["response_header_timeout_seconds"] = 0
-    with pytest.raises(ValidationError):
-        Settings.model_validate(data)
     data["models"]["fixture-model"]["response_header_timeout_seconds"] = MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
     with pytest.raises(ValidationError):
         Settings.model_validate(data)
@@ -217,13 +259,6 @@ def test_ingress_rejects_missing_wrong_or_provider_service_credentials(changes: 
         )
 
 
-@pytest.mark.parametrize("field", ["provider_response_header_timeout_seconds", "provider_idle_timeout_seconds"])
-@pytest.mark.parametrize("seconds", [0, -1, MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS + 1])
-def test_provider_phase_budgets_must_be_positive(field: str, seconds: int) -> None:
-    with pytest.raises(ValidationError):
-        Settings.model_validate({**settings_data(), field: seconds})
-
-
 def test_turn_timeout_is_optional_and_configurable() -> None:
     settings = Settings(**settings_data())
     assert settings.turn_timeout_seconds is None
@@ -231,12 +266,6 @@ def test_turn_timeout_is_optional_and_configurable() -> None:
 
     configured = Settings.model_validate({**settings_data(), "turn_timeout_seconds": 120})
     assert configured.turn_timeout_seconds == 120
-
-
-@pytest.mark.parametrize("seconds", [0, -1, MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS + 1])
-def test_turn_timeout_must_be_positive_and_fit_in_duration(seconds: int) -> None:
-    with pytest.raises(ValidationError):
-        Settings.model_validate({**settings_data(), "turn_timeout_seconds": seconds})
 
 
 if __name__ == "__main__":

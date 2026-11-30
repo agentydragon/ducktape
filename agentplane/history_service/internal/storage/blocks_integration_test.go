@@ -1,15 +1,16 @@
 package storage
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/testing/spans"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
@@ -25,8 +26,25 @@ func packedRows(t *testing.T, store *Store, sessionID uuid.UUID) (int, int) {
 	return raw, blocks
 }
 
+func executionEvidenceEntry(cursor uint64, boundary bool) *eventlogpb.EventEntry {
+	entry := entry(cursor)
+	if boundary {
+		entry.Event.Observation = &eventpb.Event_BoundaryRecord{BoundaryRecord: &eventpb.BoundaryRecord{
+			Boundary: "provider", Direction: "response", Payload: []byte{0, 0xff, byte(cursor)},
+			MediaType: "application/octet-stream", CorrelationId: "intent", RecordId: "record",
+			FragmentIndex: uint32(cursor % 3), FragmentCount: 3,
+		}}
+		return entry
+	}
+	entry.Event.Observation = &eventpb.Event_ExecutionProgress{ExecutionProgress: &eventpb.ExecutionProgress{
+		OperationId: "operation", Kind: eventpb.ExecutionProgress_KIND_PROVIDER,
+		Phase: eventpb.ExecutionProgress_PHASE_RECEIVED,
+	}}
+	return entry
+}
+
 func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	chunks := make([]string, 320)
 	for index := range chunks {
@@ -112,7 +130,7 @@ func TestCompactionBeforeCompletionPreservesAllReadContracts(t *testing.T) {
 }
 
 func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true, SettleDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t), SettleDeltas: true})
 	sessionID := opened(t, store)
 	chunks := make([]string, 80)
 	for index := range chunks {
@@ -141,7 +159,7 @@ func TestSettlementPrunesPackedPairsWithoutLosingInterleavedFrames(t *testing.T)
 }
 
 func TestLongUnfinishedItemIsCompactedBeyondSettlementScanLimit(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	chunks := make([]string, 10_050)
 	for index := range chunks {
@@ -174,10 +192,10 @@ func TestLongUnfinishedItemIsCompactedBeyondSettlementScanLimit(t *testing.T) {
 }
 
 func TestCompactionLeavesOversizedFramesReadable(t *testing.T) {
-	store := NewStore(testDB(t), Options{CompactDeltas: true})
+	store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 	sessionID := opened(t, store)
 	batch := []*eventlogpb.EventEntry{nativeEntry(1, strings.Repeat("large", FollowBytesLimit))}
-	batch = append(batch, nativeEntry(2, strings.Repeat("a", blockBytes/2+1)), nativeEntry(3, strings.Repeat("b", blockBytes/2+1)))
+	batch = append(batch, nativeEntry(2, strings.Repeat("a", 128<<10+1)), nativeEntry(3, strings.Repeat("b", 128<<10+1)))
 	for cursor := uint64(4); cursor < 104; cursor++ {
 		batch = append(batch, nativeEntry(cursor, "small"))
 	}
@@ -193,33 +211,12 @@ func TestCompactionLeavesOversizedFramesReadable(t *testing.T) {
 	assertEntries(t, followPage(t, store, sessionID, 1).Entries, batch[1:]...)
 }
 
-func TestCompactionOnlyPacksEnabledAppendIntervals(t *testing.T) {
-	store := NewStore(testDB(t), Options{})
-	id := opened(t, store)
-	var all []*eventlogpb.EventEntry
-	for _, enabled := range []bool{false, true, false, true} {
-		store.options.CompactDeltas = enabled
-		var batch []*eventlogpb.EventEntry
-		for range 80 {
-			entry := nativeEntry(uint64(len(all)+len(batch)+1), "frame")
-			batch = append(batch, entry)
-		}
-		appendEntries(t, store, id, batch...)
-		all = append(all, batch...)
-	}
-	ordinary := postgres.Count(t, store.db, "SELECT count(*) FROM session_event WHERE session_id=$1", id)
-	if ordinary != 160 {
-		t.Fatalf("expected the two disabled intervals to retain 160 ordinary entries, got %d", ordinary)
-	}
-	assertEntries(t, readPage(t, store, id, 0, 1000).Entries, all...)
-}
-
 func TestCorruptPackedContentOrIndexFailsBodyRead(t *testing.T) {
 	for _, corrupt := range []string{
 		"UPDATE session_event_block SET payload=$2 WHERE session_id=$1",
 		"UPDATE session_event_block SET sizes[1]=sizes[1]+1 WHERE session_id=$1 AND $2::bytea IS NOT NULL",
 	} {
-		store := NewStore(testDB(t), Options{CompactDeltas: true})
+		store := NewStore(testDB(t), Options{EventPackers: repackTestPackers(t)})
 		id := opened(t, store)
 		var batch []*eventlogpb.EventEntry
 		for cursor := uint64(1); cursor <= 80; cursor++ {
@@ -231,6 +228,104 @@ func TestCorruptPackedContentOrIndexFailsBodyRead(t *testing.T) {
 		}
 		if _, err := store.ReadPage(t.Context(), id, 0, 128); err == nil {
 			t.Fatal("corrupt block was served as valid history")
+		}
+	}
+}
+
+func TestReadVersionedSparseBlockOfPreviouslyUnpackedKind(t *testing.T) {
+	store := testStore(t)
+	id := opened(t, store)
+	originals := []*eventlogpb.EventEntry{entry(1), executionEvidenceEntry(2, true), entry(3)}
+	appendEntries(t, store, id, originals...)
+	p, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 65536, TargetEntries: 32, Level: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := marshal(originals[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := nonCanonicalCursorWire(originals[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := p.Encode([][]byte{a, b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind := observationNumber(originals[0])
+	if _, err := store.db.ExecContext(t.Context(), `INSERT INTO session_event_block(session_id,first_cursor,last_cursor,kind,cursors,sizes,payload)
+    VALUES($1,1,3,$2,'{1,3}',ARRAY[$3::bigint,$4::bigint],$5)`, id, kind, len(a), proto.Size(originals[2]), wire); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `DELETE FROM session_event WHERE session_id=$1 AND cursor IN (1,3)`, id); err != nil {
+		t.Fatal(err)
+	}
+	assertEntries(t, readPage(t, store, id, 0, 3).Entries, originals...)
+	assertEntries(t, followPage(t, store, id, 1, historypb.EventKind(kind)).Entries, originals[2])
+	reads, err := store.ReadSequences(t.Context(), id, []uint64{1, 2, 3}, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range reads.Reads {
+		if !proto.Equal(r.NextEntry, originals[i]) {
+			t.Fatalf("sequence %d lost", i+1)
+		}
+	}
+	tx, err := store.db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	refs, err := eventReferences(t.Context(), tx, id, 0, 2, nil, 2, true)
+	if err != nil || len(refs) != 2 || refs[0].cursor != 2 || refs[1].cursor != 1 {
+		t.Fatalf("reverse: %+v, %v", refs, err)
+	}
+	if err := deleteEventRanges(t.Context(), tx, id, []*historypb.CursorRange{{First: 1, Last: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	surviving, err := ReadEntry(t.Context(), tx, id, 3)
+	if err != nil || !proto.Equal(surviving, originals[2]) {
+		t.Fatalf("after removal: %v, %v", surviving, err)
+	}
+	var stored []byte
+	if err := tx.QueryRowContext(t.Context(), `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=3`, id).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stored, b) {
+		t.Fatal("range deletion rewrote the surviving versioned frame")
+	}
+}
+
+func TestVersionedWriterPacksLargeBoundaryOnCrossing(t *testing.T) {
+	p, err := eventblock.NewPacker(eventblock.Profile{TargetBytes: 2 << 20, TargetEntries: 32, Level: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(testDB(t), Options{EventPackers: map[historypb.EventKind]*eventblock.Packer{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: p}})
+	id := opened(t, store)
+	var original []*eventlogpb.EventEntry
+	for i := uint64(1); i <= 4; i++ {
+		e := executionEvidenceEntry(i, true)
+		e.Event.GetBoundaryRecord().Payload = []byte(strings.Repeat("journal", 100000))
+		appendEntries(t, store, id, e)
+		original = append(original, e)
+		if i == 2 {
+			if raw, blocks := packedRows(t, store, id); raw != 2 || blocks != 0 {
+				t.Fatalf("early seal: %d %d", raw, blocks)
+			}
+		}
+	}
+	if raw, blocks := packedRows(t, store, id); raw != 1 || blocks != 1 {
+		t.Fatalf("after crossing: %d rows, %d blocks", raw, blocks)
+	}
+	got, err := store.ReadSequences(t.Context(), id, []uint64{1, 2, 3, 4}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range got.Reads {
+		if !proto.Equal(r.NextEntry, original[i]) {
+			t.Fatalf("read differs at %d", i+1)
 		}
 	}
 }

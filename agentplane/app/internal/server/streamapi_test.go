@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,18 +18,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-func newStreamTestAuth(t *testing.T) *testauth.Fixture {
-	t.Helper()
-	return testauth.New(t)
-}
-
 func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{})
 	ids := uuid.NewString()
@@ -69,7 +65,7 @@ func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
 }
 
 func TestHistoryFacadeRequiresAnAuthenticatedCaller(t *testing.T) {
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	var gotPath, gotBearer string
 	upstream := &streamTestUpstream{forward: func(w http.ResponseWriter, _ *http.Request, _ context.Context, path, bearer string) error {
@@ -102,7 +98,9 @@ func TestHistoryFacadeRequiresAnAuthenticatedCaller(t *testing.T) {
 
 type typedHistoryServer struct {
 	historypb.UnimplementedHistoryServiceServer
-	requests chan *historypb.ReadThreadEntitiesRequest
+	requests         chan *historypb.ReadThreadEntitiesRequest
+	selectedRequests chan *historypb.WatchSessionSummariesRequest
+	holdSelected     bool
 }
 
 func (s *typedHistoryServer) ReadThreadEntities(_ context.Context, request *historypb.ReadThreadEntitiesRequest) (*historypb.ReadThreadEntitiesResponse, error) {
@@ -120,20 +118,15 @@ func (s *typedHistoryServer) ReadThreadEntities(_ context.Context, request *hist
 }
 
 func TestHistoryEntityGeneratedFacade(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	grpcServer := grpc.NewServer()
 	servicer := &typedHistoryServer{requests: make(chan *historypb.ReadThreadEntitiesRequest, 1)}
 	historypb.RegisterHistoryServiceServer(grpcServer, servicer)
-	go func() { _ = grpcServer.Serve(listener) }()
-	t.Cleanup(grpcServer.Stop)
-	generated, err := facade.NewHandler(t.Context(), listener.Addr().String(), time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
+	target := grpcserver.Serve(t, grpcServer)
+	generated, err := facade.NewHandler(t.Context(), target, time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
 	if err != nil {
 		t.Fatal(err)
 	}
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	app := newHTTPServer(authentication.Auth)
 	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
 	const id = "9b6d568a-2253-43d7-a7d4-190e98359594"
@@ -183,7 +176,7 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 }
 
 func TestDispatcherFacadeRequiresOperatorSessionForCommands(t *testing.T) {
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	forwarded := 0
 	upstream := &streamTestUpstream{forward: func(w http.ResponseWriter, _ *http.Request, _ context.Context, _, _ string) error {
@@ -230,7 +223,7 @@ func (f *streamTestUpstream) ForwardHTTP(w http.ResponseWriter, request *http.Re
 }
 
 func TestEnvironmentFacadeRequiresAppCallerAndForwardsManagementAndWatch(t *testing.T) {
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	var gotPath, gotMethod, gotQuery string
 	upstream := &streamTestUpstream{forward: func(w http.ResponseWriter, request *http.Request, _ context.Context, path, bearer string) error {
@@ -275,7 +268,7 @@ func TestEnvironmentFacadeRequiresAppCallerAndForwardsManagementAndWatch(t *test
 }
 
 func TestEnvironmentGetRequiresAppCallerAndForwardsOnlyTarget(t *testing.T) {
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	var gotMethod, gotPath, gotQuery string
 	var calls int
@@ -310,7 +303,7 @@ func TestEnvironmentGetRequiresAppCallerAndForwardsOnlyTarget(t *testing.T) {
 }
 
 func TestEnvironmentGeneratedFacadeRejectsUnknownAndDispatcherRoutes(t *testing.T) {
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	generated, err := facade.NewHandler(t.Context(), "127.0.0.1:1", time.Second, environmentpb.RegisterEnvironmentServiceHandlerFromEndpoint)
 	if err != nil {
@@ -338,7 +331,7 @@ func TestEnvironmentGeneratedFacadeRejectsUnknownAndDispatcherRoutes(t *testing.
 }
 
 func TestEnvironmentGetCancelsUpstreamWithRequest(t *testing.T) {
-	authentication := newStreamTestAuth(t)
+	authentication := testauth.New(t)
 	server := newHTTPServer(authentication.Auth)
 	started := make(chan context.Context, 1)
 	canceled := make(chan error, 1)
@@ -377,5 +370,59 @@ func TestEnvironmentGetCancelsUpstreamWithRequest(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("EnvironmentService Get did not finish after request cancellation")
+	}
+}
+
+func (s *typedHistoryServer) WatchSessionSummaries(req *historypb.WatchSessionSummariesRequest, stream grpc.ServerStreamingServer[historypb.WatchSessionSummariesResponse]) error {
+	if s.selectedRequests != nil {
+		s.selectedRequests <- req
+	}
+	if err := stream.Send(&historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Snapshot{Snapshot: &historypb.BatchGetSessionSummariesResponse{Summaries: []*historypb.SessionSummary{{SessionId: req.GetSelected().GetSessionIds()[0]}}}}}); err != nil {
+		return err
+	}
+	if s.holdSelected {
+		<-stream.Context().Done()
+	}
+	return nil
+}
+
+func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
+	grpcServer := grpc.NewServer()
+	servicer := &typedHistoryServer{holdSelected: true, selectedRequests: make(chan *historypb.WatchSessionSummariesRequest, 1)}
+	historypb.RegisterHistoryServiceServer(grpcServer, servicer)
+	target := grpcserver.Serve(t, grpcServer)
+	generated, err := facade.NewHandler(t.Context(), target, time.Second, historypb.RegisterHistoryServiceHandlerFromEndpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authentication := testauth.New(t)
+	app := newHTTPServer(authentication.Auth)
+	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	httpServer := httptest.NewServer(app.Handler(authentication.Auth))
+	defer httpServer.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, httpServer.URL+"/upstream/history/v1/session-summaries:watch?selected.session_ids=11111111-1111-1111-1111-111111111111&selected.field_mask=last_event_at,attached.spec.model", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Accept", "application/x-ndjson")
+	authentication.Authorize(request)
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	data := make([]byte, 1024)
+	n, err := response.Body.Read(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.StatusCode != http.StatusOK || !strings.Contains(string(data[:n]), "11111111-1111-1111-1111-111111111111") {
+		t.Fatalf("selected summary facade: %d %s", response.StatusCode, data[:n])
+	}
+	// The browser spells the field set as one comma-separated query value.
+	if got := (<-servicer.selectedRequests).GetSelected().GetFieldMask().GetPaths(); !slices.Equal(got, []string{"last_event_at", "attached.spec.model"}) {
+		t.Fatalf("field set reached History as %q", got)
 	}
 }

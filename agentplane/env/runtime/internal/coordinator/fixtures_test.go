@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -56,11 +54,16 @@ type runtimeTestConfig struct {
 	testBacking      io.Closer
 }
 
-func lifecycleConfig(t *testing.T, endpoint, workspace string, bootstrap *string, binary string) runtimeTestConfig {
+func lifecycleConfig(t *testing.T, workspace string, bootstrap *string, binary string) runtimeTestConfig {
 	t.Helper()
 	root := t.TempDir()
 	launch := configuration.SandboxLaunch{Sandbox: configuration.SandboxIdentity{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}, Bootstrap: bootstrap}
-	config := Config{StateDir: root, Launch: launch, Supervision: "pid1", PodPID1: true, InitializationCwd: workspace, Control: insecureControl(), WorkspaceRoot: workspace, Claude: &harness.LaunchConfig{Binary: binary, BaseURL: endpoint, Token: "test"}, ModelConfigClient: fixtureModelConfig{endpoint: endpoint}}
+	config := Config{
+		StateDir: root, Launch: launch, Supervision: "pid1", Control: insecureControl(),
+		InitializationCwd: workspace, WorkspaceRoot: workspace,
+		Claude:            &harness.LaunchConfig{Binary: binary, BaseURL: "http://unused.invalid", Token: "test"},
+		ModelConfigClient: fixtureModelConfig{},
+	}
 	return runtimeTestConfig{Config: config}
 }
 
@@ -171,15 +174,6 @@ func waitRuntime(t *testing.T, r *Runtime, ready func() bool, want string) {
 	}
 }
 
-func modelConfigServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"model":%q,"total_context_budget_tokens":32768}`, r.URL.Query().Get("model"))
-	}))
-	t.Cleanup(server.Close)
-	return server
-}
-
 func openLifecycleSession(id, cwd string) *harnesshostpb.CreateSessionRequest {
 	return &harnesshostpb.CreateSessionRequest{SessionId: id, Spec: &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
@@ -242,6 +236,27 @@ func newTestRuntime(t *testing.T, config Config, injected state.State, deps runt
 func openTestRuntimeStore(dir string) (interface{ Close() error }, error) {
 	_, backing, err := cosistate.Open(dir, lifecycle.Namespace)
 	return backing, err
+}
+
+// requireOwnerRetained fails with failure when the environment owner in dir can be taken, so Runtime released it.
+func requireOwnerRetained(t *testing.T, dir, failure string) {
+	t.Helper()
+	if owner, err := openTestRuntimeStore(dir); err == nil {
+		_ = owner.Close()
+		t.Fatal(failure)
+	}
+}
+
+// requireOwnerReleased fails with failure when the environment owner in dir cannot be taken, so Runtime still holds it.
+func requireOwnerReleased(t *testing.T, dir, failure string) {
+	t.Helper()
+	owner, err := openTestRuntimeStore(dir)
+	if err != nil {
+		t.Fatalf("%s: %v", failure, err)
+	}
+	if err := owner.Close(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func closeTestRuntimeStore(r *Runtime) error {

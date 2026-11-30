@@ -1,68 +1,39 @@
-# Plan: more of debundle's cases through the Lean checker
+# Splitter correctness
 
-State: of 207 entries in `devinfra/js/debundle/e2e/cases`, 83 agree with debundle (68 accepts, 15 rejects), 8 disagree, 103 are not run.
-Causes: [`experiments/debundle_cases/README.md`](experiments/debundle_cases/README.md); numbers: [`results/summary.md`](experiments/debundle_cases/results/summary.md).
+## Target
 
-Acceptance for every step, after `./run.sh --debundle-cases`:
+The target is to take the chunks of one captured deployment and produce readable JavaScript modules at the paths chosen by the spec author. The spec names the desired owners, bindings, and import priority. The certificate explains how to realize those choices on that capture. A reviewer should be able to start at an output such as `settings/store.js`, find the source units it owns, and inspect the evidence for each changed binding or evaluation boundary.
 
-- `unsound-accept` stays at 0. A step that unlocks entries is also a soundness test: the first run of the corpus found two accepted splits that fail to load.
-- The step's entries leave `unsupported` and `strict-*`, or the PR says why one stays.
-- `./run.sh --controls --fuzz` and the mutation test still pass.
+For a split of the captured graph, acceptance must establish three properties.
 
-Steps are independent PRs. Steps 2–5 touch different Lean files and can run in parallel. Order by entries unlocked per effort:
+- Every executable source unit occurs exactly once at the owner named by the spec.
+- Linking the entry exposes the same names and live bindings.
+- Running the constructed and source CoreJS programs gives equal outcomes in every modeled world at every fuel, including effects before an abrupt ending.
 
-## 1. Take selector resolution from debundle (54 comparable entries; 12 more are refusal tests)
+The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. If a client can request another chunk after startup, the target covers the observable behavior of that request within the declared contract. This needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](docs/import_guarantees.md)
 
-The adapter resolves `binding` selectors and hole-free templates by exact AST shape. debundle resolves holes, alpha-renaming, statement ranges and the dataflow selectors (`passed_to_call`, `member_of_module`, `cross_ref`, `reads_member`, `makes_decorate_call`).
+## What a deployment certificate should describe
 
-- **Do not port the matcher.** 42 entries need holes, alpha-renaming and ranges. 24 need dataflow facts. debundle's resolver is a shape matcher plus a solver ([`docs/selector_resolution.md`](../../docs/selector_resolution.md)). A JS port would have to follow both.
-- **Read debundle's answer instead.** Run `debundle run` per entry and read the owner of every source unit. `modules.json` has `source_unit_ids` per module and `dependency_graph.json.gz` has `unit:N` nodes ([`docs/wire_format.md`](../../docs/wire_format.md)). Check whether the nodes carry input ranges. If not, add one side output to debundle: unit → input range → owner path.
-- The adapter maps units to statements (declarators after step 2) and writes the `lowersplit` spec as today.
-- This makes `Valid` an independent second opinion on debundle's gate for every spec debundle resolved.
-- The 12 refusal entries stay `refusal-test`.
-- Open: how the harness runs the `//devinfra/js/debundle:debundle` binary, and what one call costs.
+- **The input graph.** Identify the captured chunk bytes and their URLs, the public entries, and the resolution inputs that affect them, such as an import map or the bundle loader's module table. A statement ordinal is local to a particular chunk. The verifier must resolve an evidence reference against that exact input.
+- **The realization of the spec.** Account for the source units in each proposed output module, any binding renames, and the ordered import and export glue. An author should be able to cite a contiguous run of unchanged statements once. The verifier still accounts for every statement and checks references that cross into or out of the run.
+- **The evidence for each changed boundary.** For a moved function, identify the bindings it captures. For an exchange of initializers, supply what the checker needs to prove their reads, writes, and abrupt outcomes permit the exchange. The checker derives the actual linked schedule from the proposed modules and verifies all the evidence together. Two individually valid extractions can introduce a cycle that reads an uninitialized binding when combined.
 
-## 2. Declarator granularity and repeated `var` (6 comparable entries: 3 not run, 3 `strict-but-runs`; 2 more are refusal tests)
+The certificate can name the relevant source facts and the reusable rule to apply. The verifier checks the rule’s premises against the graph. This lets many extractions share one Lean proof.
 
-- Split `var`/`let`/`const a = …, b = …` into one statement per declarator before analysis. Both are sequential, so behavior is the same. debundle's units are declarators too. A destructuring declarator stays whole (debundle refuses to split one: `comma_list/destructure_split_across_modules_is_rejected`).
-- `UniqueDefs` becomes "one module per name". Several `var` declarations of a name may sit in one module and keep their order, because they conflict. This changes `Semantics.lean`: the last declarer wins. `split_correct` needs a new proof.
-- Entries: 2 of the 4 `statement claimed by two modules` (the other 2 are refusal tests), `sibling_declarator_ownership`, and the 3 `UniqueDefs` rejections.
+For example, suppose a main chunk registers a factory that calls `makeStore()`, and a lazy settings chunk first requests it when the user opens Settings. Extracting the factory body into a named function in `settings/store.js` could leave the original loader in charge of calling and caching it. The certificate would identify the registration, the captured bindings, and the call and cache used by subsequent requests. The check must establish that initialization still happens on the first request and that later callers still share the result. Moving `makeStore()` to the top level of a statically imported module would run it during startup and needs to be rejected when that timing is observable.
 
-## 3. Purity precision (3 of 5 `strict-but-runs` left)
+## Acceptance contract
 
-[`Effects.lean`](lean/Experiments/Effects.lean) runs pure local calls and applies a table of standard-function summaries ([`experiments/effects/`](experiments/effects/README.md)); `initialization/frozen_callback` and `native_collections/duplicate_primitive_spread` pass now. Left:
+Today the Lean result for a single source chunk carries the placement, live-export, and execution properties as fields of `IndexedInlineConstructor.Construction`. The checker uses the supplied statement lists and import/export glue, derives the linked execution order, and requires the original executable statement order. The spec and certificate remain independent inputs. [Construction](EsmSplit/CoreJS/IndexedInlineConstructor.lean) · [Format, scope, and worked example](README.md#request-a-corejs-guarantee)
 
-- `emission/proxy_constructor/fresh_args`: `new Proxy` is a call into the world. A proxy runs its handler's traps, and an empty handler can gain one later, so a row needs a soundness argument ([`docs/purity_soundness.md`](../../docs/purity_soundness.md)).
-- `callbacks/from_entries_map_does_not_run_stored_callback_during_construction`: the result is exported, and what is read from an exported object is the world's, since a module in a cycle may have changed it. A claim in the spec that no cyclic importer observes it would clear it.
-- `initialization/frozen_record`: the declaration of `later` moves before the unit that gives `peek` to the world. Moving a declaration earlier is harmless when nothing in between can call `peek`; the model orders every reader and binder pair. A hint (step 2) says it.
+The verifier accepts evidence for one source chunk and an authored sequential placement with extracted declarations and a retained entry suffix. It checks every premise at split time using proof-producing code compiled with the tool. A rejected certificate leaves open whether different evidence could establish the placement. Producing a certificate is currently the user's responsibility.
 
-Guard anything added with the corpus' rejections that must stay rejected (`proxy_constructor/effectful_proxy_keys`, `freeze_effectful_argument`, `freeze_proxy_receiver`), the fuzzer and the mutation test.
+The publication boundary links that proof to files. After printing the proposed graph, the CLI enumerates and reparses the complete output tree and checks it against the constructed CoreJS graph. The same certificate is required to check a tree already on disk. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
 
-## 4. Model verbatim `export` names (2 entries, and the `ExportNames` guard goes)
+## Trusted and tested
 
-- `Stmt` gains `exports : List (Name × Name)` (public name, local name).
-- `mkPlan` reuses a verbatim export when the public name is the local name, and aliases the glue otherwise (`export { av as av$1 }`, `import { av$1 as av }`).
-- `Valid` gets an `ExportsUnique` conjunct, and `Linkable` resolves imports through the export map. `Correct` adds: the entry's public surface (name → binding) is unchanged.
-- Delete the `ExportNames` rule in `LowerSplit.lean`. The same step can also fold `Reassign` and `ExportOutsideEntry` into `Valid` (TODO.md).
+The theorem quantifies over CoreJS execution. Applying it to JavaScript relies on the parser, binding annotations, lowering and CoreJS model. Lean's kernel checks the proof at build time. The compiled checker, filesystem operations, and runtime are part of the implementation boundary. Node and browser tests exercise particular observations. [CoreJS tests](model/README.md) · [Import and deployment guarantees](docs/import_guarantees.md)
 
-## 5. Import-only edges for evaluation order (1 entry, likely more after step 1)
+## Extending coverage
 
-`mkPlan` adds a bare `import "./m.mjs"` when a statement reads a name at init time through its `reads` closure, so the declaring module runs first. `early_entry_importer…` needs it. The splitter is untrusted: `Valid` still checks the result.
-
-## 6. Imports and several chunks (18 entries: 12 multi-chunk, 4 `ImportDeclaration`, 2 specifier selectors)
-
-- Model `import { x } from "…"` as a hoisted definition of `x` plus a foreign module that evaluates first.
-- Model several chunks as one bundle each, with import edges between them. `Plan.visit` and `OrderOk` run over the union.
-- Oracle for the evaluation order: `experiments/es_order/check.mjs` (500 random import graphs against Node). Add cross-chunk graphs.
-- Largest step. Do it last.
-
-## 7. Audited premises (5 entries: 3 `annotations`, 2 `chunk_analysis_options`)
-
-- Accept `pure` and `commuting` as explicit assumptions in the `lowersplit` spec: `effect := false`, or drop one conflict pair.
-- The certificate prints them. The Lean theorem becomes conditional on them: `Valid B S P` holds under the assumption set. They are the author's claims, so Lean does not check them.
-
-## Not planned
-
-The 36 `reject: stderr` entries (13 run, 23 not run) test debundle's diagnostics (ambiguous selector, unknown anchor, parse errors, `import_order` contract). They have no counterpart in a validity check.
-
-The 80 other entries that are not run today are covered by steps 1, 2, 6 and 7 (54 + 3 + 18 + 5). After those steps only the 36 are left, plus whatever new causes the unlocked entries show.
+Represent each new premise as local, checkable evidence tied to a source unit, binding, or order constraint in the requested placement. Test combinations, alternative valid evidence, and a near miss where the precondition matters. Keep workload-specific observations in fixtures. See the [roadmap](CONSTRUCTION_ROADMAP.md) and the [earlier design and workload measurements](https://github.com/agentydragon/ducktape/blob/b02269550a/devinfra/js/debundle/x/split_proof/PLAN.md).

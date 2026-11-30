@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -24,13 +25,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/actions"
@@ -45,6 +44,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -78,7 +78,7 @@ const (
 )
 
 // kubeDeps is what the service reads from Kubernetes: live workload credentials, Sandboxes, and
-// the API server its send grants are watched on.
+// the API server its send grants are watched on. Identities come from PolicyService.
 type kubeDeps struct {
 	Sandboxes client.Reader
 	Policies  *rest.Config
@@ -143,12 +143,16 @@ func newRoutes(webhookHandler http.Handler) http.Handler {
 
 // serve answers until ctx ends or a worker or a listener fails: the gRPC servicers and signed webhook.
 func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListener net.Listener) error {
-	// The namespace holds the workload credentials and their live Identity subjects.
-	callers, err := auth.NewKubernetesSVIDResolver(deps.Policies, []string{c.Namespace}, &resolver.Identities{PolicyNamespace: c.Namespace})
+	identities, stopIdentities, err := startIdentities(ctx, c)
 	if err != nil {
 		return err
 	}
-	sandboxes, err := sandboxreader.New(c.Namespace, deps.Sandboxes)
+	defer stopIdentities()
+	callers, err := auth.NewKubernetesSVIDResolver(deps.Policies, []string{c.Namespace}, identities)
+	if err != nil {
+		return err
+	}
+	sandboxes, err := sandboxreader.New(c.Namespace, deps.Sandboxes, identities)
 	if err != nil {
 		return err
 	}
@@ -189,7 +193,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	}
 	defer actionsConnection.Close()
 	sendPolicy := inboxaccess.NewPolicy()
-	policyWatches, err := sendPolicy.Watch(deps.Policies, c.Namespace)
+	policyWatches, err := sendPolicy.Watch(deps.Policies, c.Namespace, identities)
 	if err != nil {
 		return err
 	}
@@ -208,21 +212,24 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 
 	runner := transaction.New(db)
 	inboxes := inboxstore.New(db, runner, c.Quotas)
-	githubFanout := fanout.New(db, runner, inboxes)
-	actionsSource := &actions.Source{Service: actionpb.NewActionServiceClient(actionsConnection), Store: inboxes}
+	githubFanout := fanout.New(db, runner, inboxes, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
+	actionsSource := &actions.Source{
+		Service: actionpb.NewActionServiceClient(actionsConnection), Store: inboxes,
+		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
+	}
 	// Source processing is independent of inbox delivery and the destination being online.
 	var githubAPI rpc.GitHub
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
-		githubClient, err := githubclient.New(c.GitHub)
+		githubClient, err := githubclient.New(c.GitHub.Settings)
 		if err != nil {
 			return err
 		}
 		sharedState := githubstate.New(db, runner, time.Duration(c.GitHub.FreshnessSeconds)*time.Second, publication.Adapter{})
-		provider := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub)
+		provider := github.NewProvider(githubClient, githubFanout, sharedState, c.GitHub.Settings)
 		githubAPI, providers["github"] = provider, provider
-		webhookHandler = webhook.New(c.GitHub, githubFanout)
+		webhookHandler = webhook.New(c.GitHub.Settings, c.GitHub.Retention, githubFanout)
 	}
 
 	options := rpc.Options{
@@ -276,7 +283,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		Settings:   c.Settings,
 	}
 	sourceWorker := &sources.Worker{Store: inboxes, Providers: providers}
-	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHubRetention}
+	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
 	failed := make(chan error, workers*2+4)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
@@ -317,6 +324,13 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "--migrate-archived-inboxes" {
+		if err := migrateArchivedInboxes(ctx, os.Args[2:]); err != nil {
+			slog.Error("archived inbox migration failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	handled, err := migrate.RunOnly(ctx, os.Args[1:], migrationOnlyDatabaseURLEnv, migrations.Up)
 	if err != nil {
 		slog.Error("Notification Service migration failed", "error", err)
@@ -341,4 +355,39 @@ func main() {
 		slog.Error("Notification Service stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func migrateArchivedInboxes(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("migrate-archived-inboxes", flag.ContinueOnError)
+	apply := flags.Bool("apply", false, "delete the snapshotted archived inboxes")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+	appURL := os.Getenv("AGENTPLANE_APP_DATABASE_URL")
+	notificationsURL := os.Getenv(migrationOnlyDatabaseURLEnv)
+	if appURL == "" || notificationsURL == "" {
+		return errors.New("AGENTPLANE_APP_DATABASE_URL and AGENTPLANE_NOTIFICATIONS_DATABASE_URL are required")
+	}
+	appDB, err := postgres.Open(ctx, appURL, 4, 2)
+	if err != nil {
+		return fmt.Errorf("open App database: %w", err)
+	}
+	defer appDB.Close()
+	notificationDB, err := postgres.Open(ctx, notificationsURL, 4, 2)
+	if err != nil {
+		return fmt.Errorf("open Notification Service database: %w", err)
+	}
+	defer notificationDB.Close()
+	if err := migrations.Up(ctx, notificationDB); err != nil {
+		return fmt.Errorf("migrate Notification Service database: %w", err)
+	}
+	report, err := migrations.DeleteArchivedInboxes(ctx, appDB, notificationDB, *apply)
+	if err != nil {
+		return err
+	}
+	slog.Info("archived inbox migration complete", "sessions", report.SessionCount, "inboxes", report.InboxCount, "deleted", report.DeletedCount, "applied", *apply)
+	return nil
 }

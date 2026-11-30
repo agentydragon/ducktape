@@ -8,6 +8,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -44,7 +45,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
-	rpc, err := New(discoveryNamespace, objects, runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{RuntimeDiagnostics: runtime})
+	rpc, err := New(discoveryNamespace, objects, policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{RuntimeDiagnostics: runtime})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +119,7 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 	sandbox.Spec.Running = false
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	objects := readerWithObjects(t, sandbox)
-	rpc, err := New(discoveryNamespace, objects, runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{})
+	rpc, err := New(discoveryNamespace, objects, policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

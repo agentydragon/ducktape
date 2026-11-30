@@ -14,7 +14,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_valid
 
 from agentplane.identity.auth.listener import Listener
 from agentplane.log_levels import LogLevels
-from agentplane.net.peertls.config import ServiceSPIFFEID
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer, ServiceSPIFFEID
+
+# Go time.Duration stores nanoseconds in a signed 64-bit integer.
+_MAX_TIMEOUT_SECONDS = (2**63 - 1) // 10**9
 
 
 class APIServer(BaseModel):
@@ -62,6 +65,20 @@ class Settings(BaseModel):
         description="Exact service authorities carried as opaque TLS; each destination verifies its caller.",
     )
     forward: Listener = Field(description="The one forward listener, transport and accepted hop credentials.")
+    idle_timeout_seconds: int = Field(
+        strict=True,
+        gt=0,
+        le=_MAX_TIMEOUT_SECONDS,
+        description="Time a forward connection or intercepted tunnel may wait between requests. Set above the clients' "
+        "idle connection pool limits to reduce races when a client reuses a connection.",
+    )
+    read_header_timeout_seconds: int = Field(
+        strict=True,
+        gt=0,
+        le=_MAX_TIMEOUT_SECONDS,
+        description="Time to read HTTP request headers on the forward listener or inside an intercepted tunnel, "
+        "and to wait for the first byte after CONNECT.",
+    )
     admin_listen_address: str = Field(
         default="0.0.0.0:8081",
         description="Shared gRPC listener address serving rules, health and, when configured, EgressAdmin.",
@@ -99,6 +116,9 @@ class Settings(BaseModel):
         default_factory=list,
         description="Networks an admitted host may resolve into although they are not globally reachable.",
     )
+    policy_service: PolicyServicePeer = Field(
+        description="PolicyService, which every Identity read goes to: workload authentication and the rules watch."
+    )
 
     @model_validator(mode="after")
     def require_tls(self) -> Settings:
@@ -106,4 +126,5 @@ class Settings(BaseModel):
             raise ValueError("admin_grpc_service_callers requires forward SPIFFE client trust")
         if self.forward.tls is None:
             raise ValueError("forward listener requires TLS")
+        self.policy_service.tls.validate_caller(None, EGRESS_PROXY_URI)
         return self

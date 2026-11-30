@@ -1,4 +1,8 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//agentplane/app/frontend:visual_tests.bzl", "agentplane_visual_bundle")
+load("//agentplane/app/frontend:vitest.bzl", "agentplane_vitest_test")
 load("//devinfra/js:ts_library.bzl", "ts_library")
+load("//devinfra/js:vitest.bzl", "check_vitest_specs")
 load("//devinfra/python:defs.bzl", "py_library")
 
 package(
@@ -67,11 +71,10 @@ py_library(
 
 filegroup(
     name = "typed_lint_srcs",
-    srcs = [
-        "runtime_diagnostics.ts",
-        "sandbox.ts",
-        "watch.ts",
-    ],
+    srcs = glob([
+        "*.ts",
+        "*.tsx",
+    ]),
     visibility = ["//agentplane/app/frontend:__pkg__"],
 )
 
@@ -83,3 +86,237 @@ py_library(
         "@pypi//playwright",
     ],
 )
+
+# Python visual tests mount the app against canned inventory and runner events.
+# Python calls fixture builders and mounts explicitly; JSON files contain recorded event rows only.
+js_library(
+    name = "visual_rollouts",
+    srcs = [
+        "realistic_rollout.json",
+        "reported_rollout.json",
+    ],
+)
+
+ts_library(
+    name = "visual_entry_lib",
+    srcs = [
+        "disclosure_visual.tsx",
+        "visual_entry.tsx",
+    ],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":egress",
+        ":fetch_mock",
+        ":identities",
+        ":mount",
+        ":network",
+        ":policies",
+        ":runtime_diagnostics",
+        ":sandbox",
+        ":sandbox_inventory",
+        ":thread_fixture",
+        ":thread_ids",
+        ":thread_rows",
+        ":threads",
+        ":visual_rollouts",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:operator_action_service_pb",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/actions:action_client",
+        "//agentplane/app/frontend/actions/testing:proto_fixtures",
+        "//agentplane/app/frontend/actions/testing:visual_fixtures",
+        "//agentplane/app/frontend/connections/testing:fixture",
+        "//agentplane/app/frontend/egress:decision_fixture",
+        "//agentplane/app/frontend/sandboxes:client",
+        "//agentplane/app/frontend/sandboxes:live",
+        "//agentplane/app/frontend/sessions:client",
+        "//agentplane/app/frontend/sessions:live",
+        "//agentplane/app/frontend/sessions:local_commands",
+        "//agentplane/app/frontend/sessions/testing:electric_entity",
+        "//agentplane/app/frontend/sessions/testing:model_catalog",
+        "//agentplane/app/frontend/shell:app",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:live",
+        "//agentplane/app/frontend/transport:query",
+        "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/egress/api/admin:egress_admin_pb",
+        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/mcp_edge/api/connection:connection_service_pb",
+        "//agentplane/notification_service/api/notifications:notifications_pb",
+        "//agentplane/policy/api/v1alpha1:policy_types_pb",
+        "//agentplane/policy/v1:policy_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:environment_lifecycle_pb",
+        "//agentplane/proto:event_log_pb",
+        "//agentplane/proto:event_pb",
+        "//agentplane/proto:identity_pb",
+        "//agentplane/proto:kubernetes_pb",
+        "//agentplane/proto:session_pb",
+        "//util/frontend:clamped_block",
+        "//util/frontend:disclosure",
+        "//util/frontend/transcript:history_sizes",
+    ],
+)
+
+agentplane_visual_bundle(
+    name = "visual_bundle",
+    entry_point = "visual_entry.js",
+    output_dir = "visual",
+    deps = [":visual_entry_lib"],
+)
+
+ts_library(
+    name = "network",
+    srcs = ["network.ts"],
+    tsconfig = TSCONFIG,
+    deps = ["//agentplane/app/frontend/sessions/testing:electric_entity"],
+)
+
+agentplane_vitest_test(
+    name = "network_test",
+    srcs = ["network.test.ts"],
+    deps = [
+        ":network",
+        "//:node_modules/vitest",
+    ],
+)
+
+ts_library(
+    name = "fetch_mock",
+    srcs = ["fetch_mock.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "mount",
+    srcs = ["mount.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/react",
+        "//:node_modules/react-dom",
+        "//agentplane/app/frontend/shell:theme",
+    ],
+)
+
+ts_library(
+    name = "clock",
+    srcs = ["clock.ts"],
+    tsconfig = TSCONFIG,
+    deps = [],
+)
+
+ts_library(
+    name = "sandbox_inventory",
+    srcs = ["sandbox_inventory.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        ":sandbox",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "policies",
+    srcs = ["policies.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "identities",
+    srcs = ["identities.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "egress",
+    srcs = ["egress.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/egress:decision_fixture",
+        "//agentplane/egress/api/admin:egress_admin_pb",
+    ],
+)
+
+ts_library(
+    name = "thread_ids",
+    srcs = ["thread_ids.ts"],
+    tsconfig = TSCONFIG,
+    deps = [],
+)
+
+ts_library(
+    name = "thread_fixture",
+    srcs = ["thread_fixture.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        ":sandbox_inventory",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/sessions:client",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "threads",
+    srcs = ["threads.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":clock",
+        ":sandbox_inventory",
+        ":thread_fixture",
+        ":thread_ids",
+        "//agentplane/app/frontend/sessions:client",
+        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "thread_rows",
+    srcs = ["thread_rows.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":thread_fixture",
+        ":thread_ids",
+        ":threads",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/sessions/testing:electric_entity",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_pb",
+    ],
+)
+
+filegroup(
+    name = "visual_index_html",
+    srcs = ["visual/index.html"],
+)
+
+check_vitest_specs()

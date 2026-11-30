@@ -4,7 +4,7 @@ The library's existing public test helpers are re-exported by `mod.rs`:
 
 - `fixture_spec.rs` owns fixture inputs, selectors, annotations, and typed transform-spec construction.
 - `ast_assertions.rs` owns JavaScript parsing and structural assertions independent of printer whitespace.
-- `saved_analysis.rs` (`debundle_e2e_support::saved_analysis`) owns staged-analysis fixtures, `spec project-analysis`/`analyze`/`run --analysis` command builders, and direct-versus-staged output comparison.
+- `saved_analysis.rs` (`debundle_e2e_support::saved_analysis`) owns staged-analysis fixtures, command builders for `debundle spec project-analysis`, `debundle analyze`, and `debundle-run --analysis`, and direct-versus-staged output comparison.
 - `workspace.rs` owns tree input materialization and execution. `write_tree_fixture`
   prepares editable source/spec inputs without running the CLI; `TreeWorkspace::run`
   executes them. Staged tree fixtures analyze once and reuse that artifact for the
@@ -53,7 +53,7 @@ For valid vendor marks, use the production spec types (including `WrapperShape` 
 needs to express malformed wire input; a typed builder must not make those cases
 unrepresentable. AST assertions complement, rather than replace, Node behavior checks.
 
-`graph_support.rs` is a separate crate (`debundle_e2e_graph_support`) for helpers that read typed graph reports; its `effect_validation.rs` module owns effect translation validation fixtures and operation-receipt assertions. Keep `analysis` out of `:support`: tests that read typed graphs depend on `:graph_support`, so an analysis-only edit recompiles and re-lints only tests that depend on `analysis` or `:graph_support`, not every driver.
+`graph_support.rs` is a separate crate (`debundle_e2e_graph_support`) for helpers that read typed graph reports; its `effect_validation.rs` module owns effect translation validation fixtures and operation-receipt assertions. Keep `analysis` out of `:support`: tests that read typed graphs use `debundle_graph_e2e_test` (`defs.bzl`), which adds `:graph_support`, so an analysis-only edit recompiles and re-lints only tests that depend on `analysis` or `:graph_support`, not every driver.
 
 ## Replay a retained case
 

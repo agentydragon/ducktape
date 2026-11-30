@@ -13,8 +13,10 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/go-logr/logr"
@@ -40,7 +42,7 @@ const (
 )
 
 var (
-	objects client.Client
+	objects client.WithWatch
 	sandbox = schema.GroupVersionKind{Group: "agentplane.allegedly.works", Version: "v1alpha1", Kind: "Sandbox"}
 )
 
@@ -91,7 +93,7 @@ func startIssuer(ctx context.Context, server *kubeapiserver.Server) (<-chan erro
 		}
 	}
 	var err error
-	if objects, err = client.New(server.Config, client.Options{Scheme: scheme}); err != nil {
+	if objects, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme}); err != nil {
 		return nil, err
 	}
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}); err != nil {
@@ -439,7 +441,7 @@ func leaf(t *testing.T, ca *transporttesting.CA, name string) *x509.Certificate 
 
 func newResolver(t *testing.T) *resolver.Resolver {
 	t.Helper()
-	resolves, err := resolver.New(objects, []string{testNamespace}, &resolver.Identities{PolicyNamespace: testNamespace})
+	resolves, err := resolver.New(objects, []string{testNamespace}, policyservice.New(t, objects, testNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

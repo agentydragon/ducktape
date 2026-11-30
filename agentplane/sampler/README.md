@@ -1,7 +1,7 @@
 # Sampler
 
 An independent, opt-in runner type backed by its own PostgreSQL database. The sampler owns the
-Responses, Chat Completions, and native Anthropic Messages loops and lazily starts one shared pinned **Codex 0.166.0** JavaScript host for many
+Responses, Chat Completions, and native Anthropic Messages loops and lazily starts one shared pinned **Codex 0.171.0** JavaScript host for many
 logical Sessions. `store()` / `load()` values persist across cells and idle turns in that host's
 memory. Each code-mode cell runs in a fresh V8 isolate with no JavaScript globals shared between
 cells, and provider continuation remains in the sampler. `notify()` outputs are queued durably and
@@ -32,7 +32,7 @@ JavaScript host is the pinned upstream Codex binary. Python is used only by the 
 `internal/sessionstore` owns durable Session state, transactions, request preparation and recovery.
 The runtime supplies a concrete provider-request recipe; the Store prepares and commits it under
 the existing ownership and context fences before the runtime performs network I/O. History's
-integration tests use the sampler-owned `testing/exportfixture` source without importing Store
+integration tests use the sampler-owned `testing/exporttest` source without importing Store
 internals.
 
 `internal/residentruntime` owns replica scheduling, capacity, recovery scans and coordinated drain.
@@ -73,6 +73,25 @@ For an explicit migration-only run, set `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
 `--migrate-only` as the sole argument. Normal service startup performs the same migration before
 it serves.
 
+Migrations 21–24 add journal blocks, record background compaction progress, allow APB blocks
+of up to 256 entries, and index command-admission response metadata. Migration 25 adds an
+attempt-keyed projection for sampling recovery: dispatch
+turn/sequence, source sequences attached to started items, and deduplicated started item IDs. It
+stores no provider payloads or conversation content. Complete projected attempts recover without
+scanning journal blocks; legacy attempts and projections invalidated by an older writer fall back to
+the journal, which remains authoritative. Settlement removes the projection in the same transaction
+that no longer needs it. During a mixed-version roll, an older binary's journal append clears the
+projection's completeness marker so a new owner cannot mistake partial metadata for a complete
+report. Image rollback leaves the journal intact for the older recovery path. See
+[journal packing and verification](#apb-v1-journal-repacking-and-verification) for writer settings,
+rollback and manual maintenance.
+
+`context_source_writes` enables sourced context entries. Deploy the reader to every sampler
+replica before enabling writes. With the setting omitted, the sampler reads both formats and
+writes bare native records. After enabling writes, keep a reader that understands sourced context
+entries as the rollback floor. Disabling writes and rolling that reader preserves existing
+entries and stops adding sources to new records.
+
 Migration 16 adds required durable provider-attempt metadata to every sampling and compaction intent.
 It preserves existing Sessions, conversations, raw evidence, and History export checkpoints, but the
 new constraint prevents an older sampler image from inserting provider intents. Staging uses its
@@ -102,7 +121,7 @@ environment variable. Gateway mode requires `gateway_target` and either a rotati
 local-test targets. It keeps one `OpenSession` gRPC stream to Runner and sends process and file
 operations as typed unary RPCs. Runner owns the connection to Codex's exec-server; the gRPC stream
 is not the Codex session itself. Closing the stream releases that adapter connection without
-sending a process-termination request. Pinned Codex 0.166.0 keeps a detached native session for up
+sending a process-termination request. Pinned Codex 0.171.0 keeps a detached native session for up
 to 30 seconds, then expires it and terminates processes still running in it. The adapter adds no
 durable session storage or new process policy. Unary request IDs correlate with the
 sampler's durable intent journal; they do not deduplicate or cache server results. Configure
@@ -166,6 +185,82 @@ when the shared host exits.
 TODO: Evaluate a stronger kernel-enforced isolation boundary for cells or Sessions if aggregate
 container limits stop meeting the production resource contract.
 
+## APB v1 journal repacking and verification
+
+Sampler stores a journal event as a standalone protobuf row until it can pack it into an APB v1
+block. For rows of at least 4 KiB, it tries gzip and keeps the result only if it saves space.
+The live APB writer unwraps those rows before compressing the framed protobuf bytes with zstd.
+
+With `event_block_v2_writes` enabled, each append checks the bounded journal tail in the same
+transaction. It seals a contiguous run when the byte or entry target is reached, or a gap or
+unpackable frame ends the run. It writes the block only if it is smaller than the source rows.
+An event larger than the byte target can still fit; the hard limit is 8 MiB including framing.
+A partial tail can remain in standalone rows when a Session goes idle.
+
+The `compact-journal` command repacks retained rows and APB blocks with the configured profile.
+For each Session, it captures a fixed opening cursor and processes batches
+of at most 256 entries and 8 MiB. Its cursor exists only in process memory and advances after each
+batch commits. The repacker prepares frames and compresses them outside the Session lock. Under
+the lock, it matches the exact source rows and payloads before replacing them in one transaction.
+By default each transaction installs at most four APB blocks. Set `--max-blocks-per-txn=1`
+to commit one output block at a time. The existing entry and byte limits still apply.
+Set `--lock-wait` (default 5s) for acquisition and `--lock-hold` (default 250ms) for work after acquisition.
+Both accept whole milliseconds from 1ms to 1m. On restart, it scans from the beginning and skips batches whose stored bytes already
+match the profile. After the short `--busy-retries` are exhausted, a single-Session command waits
+5 seconds and retries from its last committed batch. Consecutive waits double up to 5 minutes.
+`--all` finishes its keyset scan before revisiting only the busy Sessions in rounds with the same
+backoff. Both modes release the transaction before waiting and stop on cancellation.
+
+Sampler and History share the nested `event_block_profile` settings. The base profile targets 64 KiB
+with zstd level 3 and 128 entries for Sampler or 32 for History. History can override the byte
+target by event kind.
+
+The Sampler reads its journal in pages. Configure the following settings independently of the
+on-disk block profile; none changes the event format or the cursor used to resume.
+
+| Setting                         | Default | Meaning                                                                                       |
+| ------------------------------- | ------: | --------------------------------------------------------------------------------------------- |
+| `history_export_page_entries`   |      16 | Maximum events read and sent before the exporter waits for the page acknowledgement (1–4096). |
+| `history_export_pages_per_turn` |      16 | Maximum pages before a worker yields the Session to the queue (positive integer).             |
+| `follow_events_page_entries`    |     256 | Maximum events fetched per admin stream read (1–4096). Each event is streamed separately.     |
+
+For example, 64 export entries × 4 pages keeps the existing 256-event ceiling per turn and
+reduces catch-up round trips. A larger page can retain more bytes in memory per active worker;
+the exporter reads available events immediately without waiting to fill a page. See the
+[sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
+
+Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and
+`--event-block-level` to match the live writer’s `target_bytes`, `target_entries` and `level`. The
+`codec` setting accepts zstd.
+
+A maintenance page seals its final partial block. Preview and apply compare the complete output
+(including ordinary rows) with the original stored payloads. If the page would grow,
+the repacker keeps the original layout.
+Compare `output_bytes` with `stored_bytes`; `packed_bytes` counts block payloads only.
+The size comparison covers a completed page: an interrupted multi-transaction page can still have
+temporary standalone suffix rows until replay resumes.
+
+Preview a canary, then apply the same scope:
+
+```text
+compact-journal --session ID --dry-run
+compact-journal --session ID --apply
+compact-journal --all --apply
+```
+
+The command requires an explicit `--dry-run` or `--apply`. Optional delay and pause-file settings
+control pacing. Each invocation processes its full opening watermark. For a manual Kubernetes
+run, set the image in the
+[`compact-journal` Job template](ops/compact-journal-job.yaml) or
+[`verify-journal` Job template](ops/verify-journal-job.yaml) to the deployed Sampler image.
+Verification inventories every owner and Session in one repeatable-read snapshot. It reports
+coverage gaps and rejects unsupported encodings, invalid records, overlaps and out-of-range entries.
+
+Before deploying this APB-only block reader, disable the old gzip block writer on every replica.
+Use the previous mixed-format image to repack and verify all retained journals, confirm zero legacy
+blocks, account for any gaps, and verify replay from a supported backup restore. Use that image for
+restores that still contain legacy blocks. See the [rollout checks](../eventblock/rollout.md).
+
 ## Agentplane opt in
 
 Staging selects the sampler service SVID for Gateway Executor and History export. History retains
@@ -176,14 +271,14 @@ client API until their separate retirement.
 
 - Gateway `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
   The sampler's `gateway_tls` presents its own SVID and verifies the Gateway server for Executor calls.
-  The Gateway's `executor_service_callers` allowlist authorizes access to the same `Executor` API the Runner
-  serves inside the Sandbox. Default empty settings preserve native operation and do not enable the
-  new transport.
+  The Environments Runtime proxy's `environment_service.runtime_proxy.executor_callers` allowlist authorizes
+  access to the same `Executor` API the Runner serves inside the Sandbox. Default empty settings preserve
+  native operation and do not enable the new transport.
 - The sampler exports to History with either its rotating caller token or `history_tls` configured
   with the History server URI, trust bundle, and central sampler client SVID. History explicitly
   grants the sampler service in its ingress policy; it retains the distinct executor
   Sandbox identity. With
-  `ingress.sampler_identity_callers`, History also admits the sampler pushing a Session's journal
+  `ingress.sampler_service_actor`, History also admits the sampler pushing a Session's journal
   as a delegating actor for the Identity the Session executes as ([SPEC.md](SPEC.md#identity-and-admission)).
 - The app's `HARNESS_CENTRAL_SAMPLER` offer maps to the `central_sampler_v1` placement and offers
   **Central sampler** alongside Codex and Claude. App and Actions callers do not supply service names
@@ -275,6 +370,7 @@ nested tools, executor, effect journal and History export.
       "provider_model": "claude-haiku-5-5",
       "api": "anthropic_messages",
       "exec_encoding": "json",
+      "auto_compact_tokens": 160000,
       "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
       "anthropic_messages": {
         "max_tokens": 16384,
@@ -284,7 +380,7 @@ nested tools, executor, effect journal and History export.
         "per_message_effort": true,
         "strict_tool_input": true,
         "eager_input_streaming": true,
-        "compaction": { "max_tokens": 4096, "auto_compact_tokens": 160000, "keep_recent_turns": 1 }
+        "compaction": { "max_tokens": 4096, "keep_recent_turns": 1 }
       }
     }
   }
@@ -310,8 +406,8 @@ compaction blocks. Eager argument deltas are logged as they arrive; no tool is e
 leaves the intent unknown. Unsupported blocks and stop reasons fail without executing partial tools.
 Images use base64 image blocks, and repeated asynchronous outputs become contextual user messages.
 
-The adapter sends a stable system prompt and tool schema. Environment and execution-handle changes
-are appended durably. Effort changes append an empty system control using Anthropic's beta, keeping
+The adapter sends a stable system prompt and tool schema. Environment changes are appended durably.
+Effort changes append an empty system control using Anthropic's beta, keeping
 the launch effort fixed at the top level. Cache diagnostics compare against the last ordinary
 provider response ID, including across sampler restarts. Cache counters and full native diagnostics
 are retained in the DB; an unavailable diagnostic is not a cache miss.
@@ -321,8 +417,10 @@ active context, leaving the append-only conversation and History intact. `keep_r
 summarizes all context; positive values preserve that many completed turns and any subsequent input.
 Boundaries move backward over an effort control to keep signed thinking valid. The signed summary
 goes first, followed directly by the unchanged suffix. Summarized effort is restored after the next
-new user message. Live cells and unanswered tools prevent compaction; failed compaction preserves
-old context. Background compaction and dynamic definitions remain in the [task DAG](../plans/task_dag.md).
+new user message. Compaction waits for model tool calls to be answered. Yielded cells keep running
+on their existing host. The replacement context includes a snapshot of the handles at compaction
+commit and any queued cell notifications. Failed compaction preserves old context. Background compaction and dynamic
+definitions remain in the [task DAG](../plans/task_dag.md).
 Langfuse export is an independent deferred follow-up; native exchanges are already retained in
 the sampler DB.
 
@@ -336,6 +434,9 @@ and encrypted-reasoning includes entirely.
 `json` exposes only a function `exec`: pass `{code, yield_time_ms?, max_output_tokens?}` to execute
 JavaScript, or `{cell_id, yield_time_ms?, max_output_tokens?, terminate?}` to resume or terminate a
 yielded cell. Both use the same JavaScript host, nested tools, output limits and effect journal.
+The paired tool result reports a cell's ID on yield and its outcome on settlement without adding
+a separate inventory. From JavaScript, use the process `session_id` returned by `exec_command` to
+continue with `write_stdin`.
 Standard requests send text-only function results as strings and multimodal results as content
 arrays. Asynchronous `notify()` output becomes a developer message identifying its original call,
 so the public API receives only one tool result per call.
@@ -351,12 +452,15 @@ the central sampler for Qwen; existing sessions keep their harness. Backend mode
 Codex metadata remain available for existing sessions.
 
 Staging combines Agentplane-owned compatibility policy with shared model reasoning metadata.
-A model change within a Session must preserve connection, API, dialect and exec encoding; Anthropic
-also requires the same provider model and request options because signed continuation is bound to
-them. The target must
-allow the current reasoning effort. Treat a route's contract as fixed while its Sessions exist;
-use a new route ID to change it. Standard routes reject manual compaction, and reaching the
-configured automatic compaction threshold fails the turn before any private compaction request.
+A model change always preserves the API. An idle, settled ChatGPT Responses Lite Session can
+switch between models on the same Agentplane ingress connection with the same tool encoding.
+This includes model routes removed from configuration when retained provider requests establish
+the matching contract. The sampler replays the active conversation window, including any opaque
+compaction, and leaves the provider to handle incompatible reasoning.
+If a Chat Completions route is removed, an idle, settled Session can switch to another Chat
+Completions route and replay its retained messages and tool calls. Other switches require the
+original route contract. See [the continuation rules](SPEC.md#model-changes). Standard routes
+reject manual compaction at admission and automatic compaction settings at startup.
 Portable compaction is not implemented. Provider compatibility still needs live validation;
 scripted tests establish the sampler's protocol and execution behavior.
 
@@ -386,16 +490,11 @@ respective RPC services and require `listen_tls.client_ca_file`. Both default em
 no caller. RPCs require a verified client SVID and do not accept bearer tokens or perform
 account/Pod lookup.
 
-Sampler Session ownership distinguishes service SPIFFE IDs from ServiceAccount UIDs. Migration 18
-adds a separate service owner column without rewriting existing rows. A service cannot reopen or
-read Sessions owned by an old account or another service. Before the Sessions caller switches to its
-SVID, existing account-owned Sessions need an explicit ownership cutover; no certificate is implicitly
-mapped to a Kubernetes UID.
-
-The `central-sampler` image carries the ownership cutover as one-off commands, so no second image or
-manual SQL is needed. Run one as a Job from the `central-sampler` Deployment's image, with
-`AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` taken from that Deployment's Secret (staging:
-`postgres-central-sampler`, key `uri`). `--account-uid` is the legacy ServiceAccount's UID, not its name.
+Sessions authenticates to Sampler as `spiffe://agentplane/sessions`. To give it access to Sessions
+still owned by a legacy ServiceAccount UID, use the ownership commands in the `central-sampler`
+Deployment's image. Run the command as a Job with `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` from
+the Deployment's Secret (in staging, key `uri` in `postgres-central-sampler`). Pass the legacy
+ServiceAccount's UID to `--account-uid`.
 
 ```text
 central-sampler ownership inventory --account-uid <account-uid>
@@ -403,21 +502,20 @@ central-sampler ownership forward --account-uid <account-uid> --manifest <sessio
 central-sampler ownership reverse --account-uid <account-uid> --manifest <session-ids.json>
 ```
 
-- `inventory` prints one JSON array of the account's Session IDs, ordered by ID; `[]` means there is
-  nothing to forward. Review the array and retain it as the manifest (the rollback scope), for example
-  in a uniquely named ConfigMap mounted as the `--manifest` file.
-- `forward` assigns exactly the manifest's Sessions to the Sessions service
-  (`spiffe://agentplane/sessions`). Under a `sampler_session` table lock (other writers can wait
-  briefly) it requires the manifest to equal the complete account-owned set and otherwise fails before
-  changing anything. Repeating a committed `forward` is a no-op while the account owns no Sessions and
-  every manifest Session is still service-owned. Afterwards `inventory` for the same UID must print
-  `[]`: a listed ID was created after the lock was released and is outside the manifest.
-- `reverse` is the rollback. It validates every listed owner, restores only the manifest's Sessions to
-  the account, and is safe to repeat. Sessions created under the SVID after the switch are outside the
-  manifest and need their own reviewed manifest before a bearer-only caller is restored.
+- `inventory` prints the account's Session IDs as a sorted JSON array. An empty array means there is
+  nothing to forward. Review and save the array as the rollback manifest, for example in a uniquely
+  named ConfigMap mounted at `--manifest`.
+- `forward` assigns the listed Sessions to the Sessions service. It locks `sampler_session` against
+  concurrent writers and requires the manifest to match the entire account-owned set. A retry succeeds
+  if the account owns no Sessions and the Sessions service owns every listed ID. Check that inventory
+  still prints `[]` after commit. Review any IDs created after the lock was released separately.
+- `reverse` restores the listed Sessions to the account. Each must belong to the Sessions service or
+  already belong to the account. Preserve a separate reviewed manifest for Sessions created under the
+  service identity if a bearer-only caller needs access to them after rollback.
 
-Both rewrites change only `account_uid` and `service_spiffe_id`; they never delete Sessions or
-conversation data.
+Both commands update only `account_uid` and `service_spiffe_id` and preserve conversation data.
+Rolling back [migration 18](migrations/schema/0018_service_session_owners.sql) requires restoring
+every service-owned Session first.
 
 Keep the Job's Pod outside the sampler's selectors: the Service matches the Deployment's
 `cdk8s.io/metadata.addr`, while the PDB and the sampler's `CiliumNetworkPolicy` match

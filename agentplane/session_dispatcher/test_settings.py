@@ -16,6 +16,16 @@ def _settings(*, kubernetes_client_qps: float = 0) -> Settings:
             {
                 "sandbox_namespace": "test-sandboxes",
                 "policy_namespace": "test-policies",
+                "policy_service": {
+                    "target": "policy-controller.test:8443",
+                    "tls": {
+                        "ca_file": "/test/workload-ca",
+                        "server_uri": "spiffe://agentplane/policy-controller",
+                        "cert_file": "/test/sessions-cert",
+                        "key_file": "/test/sessions-key",
+                        "client_uri": "spiffe://agentplane/sessions",
+                    },
+                },
                 "runner_token_file": "/run/test/token",
                 "gateway_tls": {"ca_file": "/test/workload-ca", "server_uri": "spiffe://agentplane/session-dispatcher"},
                 "rpc": {
@@ -138,6 +148,20 @@ def test_central_sampler_sessions_svid_is_an_optional_tokenless_caller_mode() ->
     source["central_sampler"]["tls"].pop("key_file")
     with pytest.raises(ValidationError, match="a bearer token file or service SVID is required"):
         Settings.model_validate(source)
+
+
+def test_policy_service_is_required_and_called_with_the_sessions_svid() -> None:
+    source = _settings().model_dump(mode="json")
+    assert source["policy_service"]["target"] == "policy-controller.test:8443"
+
+    source["policy_service"]["tls"]["client_uri"] = "spiffe://agentplane/session-dispatcher"
+    with pytest.raises(ValidationError, match="client_uri must be 'spiffe://agentplane/sessions'"):
+        Settings.model_validate(source)
+
+    del source["policy_service"]
+    with pytest.raises(ValidationError) as rejected:
+        Settings.model_validate(source)
+    assert [error["loc"] for error in rejected.value.errors()] == [("policy_service",)]
 
 
 def test_rpc_auth_requires_a_spiffe_method() -> None:

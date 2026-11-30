@@ -14,17 +14,37 @@
 //!   warning naming the entry by authored identity, never a failure, and the
 //!   run emits exactly what it emits without the entry.
 
-use analysis::analysis_inputs::CommutingStatementsRef;
-use analysis::graph::UnusedPremiseReason;
-use analysis::{CommutingStatementsDiagnostic, DependencyGraphReport, SequencedCause};
+use analysis::reports::spec_lint::UnusedPremiseReason;
 use analysis_model::DepKind;
+use analysis_vocabulary::inputs::CommutingStatementsRef;
 use debundle_e2e_graph_support::{
     FixtureGraphExt, commuting_statements_diagnostics, source_unit_for_binding,
 };
 use debundle_e2e_support::*;
+use graph::report::DependencyGraphReport;
+use graph::{CommutingStatementsDiagnostic, SequencedCause};
 
 const ENTRY: &str = "commuting_statements[0]";
 const CONTRADICTION: &str = "contradicts a source fact";
+
+/// A commutation entry is an author promise, not a claim the gate can infer.
+/// This source makes the asserted pair observably order-dependent.
+#[test]
+fn false_commuting_premise_can_change_the_emitted_trace() {
+    let source = OPAQUE_TRACE_CYCLE_SOURCE.replace("trace.slice().sort()", "trace");
+    let fixture = |pairs| FixtureOpts {
+        source: &source,
+        ..opaque_trace_cycle_fixture(pairs)
+    };
+    expect_cycle_rejection(fixture(vec![]), &["probes/outer", "probes/inner"]);
+
+    let outcome = run_fixture_to_gate_outcome(fixture(vec![beta_gamma_pair()]));
+    assert!(outcome.accepted, "the false premise was not applied");
+    assert!(outcome.source.status.success());
+    assert!(outcome.emitted.status.success());
+    assert_eq!(outcome.source.stdout, "A B C alpha,beta,gamma\n");
+    assert_eq!(outcome.emitted.stdout, "A B C alpha,gamma,beta\n");
+}
 
 fn beta_gamma_pair() -> CommutingStatementsContract {
     commuting_pair(
@@ -136,7 +156,7 @@ fn expect_unused_is_a_warning(
 fn inerted_edges<'a>(
     graph: &'a DependencyGraphReport,
     premise: &CommutingStatementsRef,
-) -> Vec<&'a analysis::DependencyEdgeReport> {
+) -> Vec<&'a graph::report::DependencyEdgeReport> {
     let entry = graph
         .commuting_statements
         .iter()

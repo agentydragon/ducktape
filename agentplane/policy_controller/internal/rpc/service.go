@@ -4,6 +4,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -28,9 +30,10 @@ type Service struct {
 	// when it is off, since no record is issued then.
 	workloadNamespaces []string
 	objects            client.WithWatch
+	informers          informers
 	sandboxes          *sandboxreader.Reader
 	readerServiceIDs   []string
-	readerServices     map[string]struct{}
+	readerServices     sets.Set[string]
 	writerServices     []string
 }
 
@@ -49,20 +52,59 @@ func New(
 	if err := auth.ValidateServiceCallers(writerServices); err != nil {
 		return nil, errors.New("invalid PolicyService writer service allowlist")
 	}
-	sandboxes, err := sandboxreader.New(namespace, objects)
+	sandboxes, err := sandboxreader.New(namespace, objects, identityUIDs{objects: objects, namespace: namespace})
 	if err != nil {
 		return nil, err
 	}
-	readerServiceSet := make(map[string]struct{}, len(readerServices))
-	for _, caller := range readerServices {
-		readerServiceSet[caller] = struct{}{}
+	shared, err := newInformers(objects, namespace)
+	if err != nil {
+		return nil, err
 	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
-		sandboxes:        sandboxes,
-		readerServiceIDs: slices.Clone(readerServices), readerServices: readerServiceSet, writerServices: slices.Clone(writerServices),
+		informers: shared, sandboxes: sandboxes,
+		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 	}, nil
 }
+
+// Start runs the informers the Watch streams serve from until ctx ends; a stream opened earlier waits for their first
+// sync. Every replica serves watches, so it needs no leader election.
+func (s *Service) Start(ctx context.Context) error {
+	s.informers.run(ctx)
+	return nil
+}
+
+// Ready reports whether the initial snapshots for all watch-backed policy resources are current.
+func (s *Service) Ready() bool {
+	return s.informers.identities.HasSynced() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()
+}
+
+// Readyz is the controller-runtime health check for the policy watch snapshot.
+func (s *Service) Readyz(_ *http.Request) error {
+	if !s.Ready() {
+		return errors.New("policy informers have not completed their initial snapshot")
+	}
+	return nil
+}
+
+// WaitCurrent waits until every informer needed by watch RPCs has completed its initial snapshot.
+// It is used by in-process test servers before exposing their client endpoint.
+func (s *Service) WaitCurrent(ctx context.Context) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if s.Ready() {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+func (*Service) NeedLeaderElection() bool { return false }
 
 var (
 	readerServiceMethods = []string{
@@ -70,6 +112,7 @@ var (
 		policypb.PolicyService_WatchPolicySets_FullMethodName,
 		policypb.PolicyService_ListPolicySetNames_FullMethodName,
 		policypb.PolicyService_WatchIdentities_FullMethodName,
+		policypb.PolicyService_GetIdentity_FullMethodName,
 	}
 	writerServiceMethods = []string{
 		policypb.PolicyService_GrantSandboxPolicyBinding_FullMethodName,
@@ -108,7 +151,7 @@ func (s *Service) requireReader(ctx context.Context) error {
 	if !ok {
 		return status.Error(codes.Unauthenticated, "service caller required")
 	}
-	if _, allowed := s.readerServices[service.Caller.SPIFFEID]; !allowed {
+	if !s.readerServices.Has(service.Caller.SPIFFEID) {
 		return status.Error(codes.PermissionDenied, "service cannot read policy resources")
 	}
 	return nil

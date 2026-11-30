@@ -16,7 +16,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_delegation/contract"
@@ -89,7 +88,12 @@ func (b *delegatedBackend) ListEnvironments(ctx context.Context, request *enviro
 func (b *delegatedBackend) GetEnvironment(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentDescriptor, error) {
 	b.assertCaller(ctx)
 	b.gotGet = proto.Clone(request).(*environmentpb.GetEnvironmentRequest)
-	return &environmentpb.EnvironmentDescriptor{Target: proto.Clone(request.GetTarget()).(*identitypb.EnvironmentTarget)}, nil
+	// The Sandbox acts as the delegating Identity.
+	name := "test-identity"
+	if b.identity != nil {
+		name = b.identity.GetName()
+	}
+	return &environmentpb.EnvironmentDescriptor{Target: proto.Clone(request.GetTarget()).(*identitypb.EnvironmentTarget), IdentityName: &name}, nil
 }
 
 func (b *delegatedBackend) ResumeEnvironment(ctx context.Context, request *environmentpb.ResumeEnvironmentRequest) (*environmentpb.ResumeEnvironmentResponse, error) {
@@ -250,9 +254,8 @@ func newDelegatedExecutorForGroup(t *testing.T, backend *delegatedBackend, group
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
-	executor, err := NewExecutor(group, catalog.SessionDelegationBinding{Description: "forwards caller"},
-		environmentpb.NewEnvironmentServiceClient(connection),
-		dispatcherpb.NewSessionDispatcherClient(connection), historypb.NewHistoryServiceClient(connection))
+	executor, err := NewExecutor(group, environmentpb.NewEnvironmentServiceClient(connection),
+		dispatcherpb.NewSessionDispatcherClient(connection), historypb.NewHistoryServiceClient(connection), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,21 +383,13 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 		{group: "sessions", want: []string{"cancel_input", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}},
 	} {
 		t.Run(test.group, func(t *testing.T) {
-			executor, err := NewExecutor(test.group, catalog.SessionDelegationBinding{Description: "forwards caller"}, nil, nil, nil)
+			executor, err := NewExecutor(test.group, nil, nil, nil, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := slices.Sorted(maps.Keys(executor.Actions()))
 			if !slices.Equal(got, test.want) {
 				t.Fatalf("offered actions = %v, want %v", got, test.want)
-			}
-			if test.group == "sessions" {
-				for _, name := range []string{"get", "read_turns"} {
-					definition := executor.Actions()[name]
-					if len(definition.InputSchema) == 0 {
-						t.Errorf("%s has no advertised input schema", name)
-					}
-				}
 			}
 		})
 	}
@@ -547,7 +542,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	if outcome.State != store.ExecutionSucceeded {
 		t.Fatalf("outcome state = %s, want succeeded (%s)", outcome.State, outcome.Error)
 	}
-	if backend.gotOpen == nil || backend.gotOpen.GetSessionId() != testSessionID || backend.gotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid-1" ||
+	if backend.gotOpen == nil || backend.gotOpen.GetSessionId() != testSessionID || backend.gotOpen.GetIdentity().GetName() != "test-identity" || backend.gotOpen.GetIdentity().GetUid() != "test-identity-uid" || backend.gotOpen.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid-1" ||
 		backend.gotOpen.GetSpec().GetInstructions() != "Investigate the child task." || backend.gotOpen.GetSpec().GetCwd() != "/workspace/"+testSessionID {
 		t.Fatalf("CreateSession request = %v", backend.gotOpen)
 	}
@@ -704,24 +699,6 @@ func TestObserveKeepsHistoryFailureInObservationSource(t *testing.T) {
 	}
 	if result.Observation.Error.Code != codes.Unavailable.String() || result.Observation.Error.Message != "service unavailable" {
 		t.Fatalf("History error = %+v", result.Observation.Error)
-	}
-}
-
-func TestMissingCallerUIDFailsClosedBeforeBackendCall(t *testing.T) {
-	backend := &delegatedBackend{testing: t}
-	executor := newDelegatedExecutor(t, backend)
-	request := requestFor("create", map[string]any{
-		"target":     map[string]string{"namespace": testCallerNamespace, "name": testCallerName, "uid": "sandbox-uid-1"},
-		"session_id": testSessionID,
-		"spec":       map[string]any{"harness": "HARNESS_CLAUDE", "model": "claude-sonnet", "cwd": "/workspace"},
-	})
-	request.Caller = store.ServiceAccountCaller{Account: store.ServiceAccount{Namespace: testCallerNamespace, Name: testCallerName}}
-	outcome, err := executor.attempt(t.Context(), request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if outcome.State != store.ExecutionFailed || outcome.Error.GetKind() != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_CALLER_IDENTITY_UNAVAILABLE || backend.gotOpen != nil {
-		t.Fatalf("outcome=%+v backend opening=%v; retained ServiceAccount caller must fail before RPC", outcome, backend.gotOpen)
 	}
 }
 

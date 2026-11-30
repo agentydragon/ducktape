@@ -13,6 +13,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/facts"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
 	"github.com/google/go-github/v88/github"
@@ -422,9 +423,9 @@ func refEvent(body object) (correlation, error) {
 	}
 }
 
-// ParseDelivery reads a webhook delivery, whose signature the caller has checked, into what is stored for it:
-// the commit it is about, the subjects it concerns and the revisions those are seen at. It fails with
-// ErrUnsupportedEvent, ErrMissingRepository or ErrInvalidPayload.
+// ParseDelivery reads a webhook delivery, whose signature the caller has checked, into the durable receipt,
+// normalized notification fact, subjects and revisions. The signed body is retained separately from the fact.
+// It fails with ErrUnsupportedEvent, ErrMissingRepository or ErrInvalidPayload.
 //
 // A body is a JSON object, and the fields read have exact types and names: an ID or a number must be a JSON
 // integer, and a timestamp RFC 3339.
@@ -451,6 +452,10 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 	if common.repository == nil && event != "installation" && event != "installation_repositories" {
 		return githubstate.Ingest{}, ErrMissingRepository
 	}
+	fact, err := facts.Project(event, raw)
+	if err != nil {
+		return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
+	}
 	ingest := githubstate.Ingest{
 		AppID:          appID,
 		DeliveryID:     deliveryID,
@@ -458,6 +463,7 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 		Repository:     common.repository,
 		Event:          event,
 		Payload:        raw,
+		Fact:           fact,
 		Action:         common.action,
 		HeadSHA:        found.sha,
 	}
@@ -474,31 +480,19 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 		ingest.Subjects = append(ingest.Subjects, key)
 	}
 	if common.repository != nil && found.sha != nil {
-		ingest.Revisions = append(ingest.Revisions, githubmodel.HeadRevision{Repository: *common.repository, SHA: *found.sha})
+		revision := githubmodel.HeadRevision{Repository: *common.repository, SHA: *found.sha}
+		ingest.Revisions = append(ingest.Revisions, revision)
 		if found.head != nil {
 			ingest.Revisions = append(ingest.Revisions, githubmodel.HeadRevision{Repository: *found.head, SHA: *found.sha})
 		}
-	}
-	if common.repository != nil && found.sha != nil {
 		switch event {
 		case string(githubmodel.EventCheckRun):
-			checkRun, err := webhookCheckRun(body, common.action, *found.sha)
-			if err != nil {
-				return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
-			}
-			if checkRun != nil {
-				checkRun.RepositoryID = common.repository.ID
-				ingest.CheckRun = checkRun
-			}
+			ingest.CheckRun, err = webhookCheckRun(body, common.action, revision)
 		case string(githubmodel.EventStatus):
-			commitStatus, err := webhookCommitStatus(body, *found.sha)
-			if err != nil {
-				return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
-			}
-			if commitStatus != nil {
-				commitStatus.RepositoryID = common.repository.ID
-				ingest.CommitStatus = commitStatus
-			}
+			ingest.CommitStatus, err = webhookCommitStatus(body, revision)
+		}
+		if err != nil {
+			return githubstate.Ingest{}, fmt.Errorf("%w: %w", ErrInvalidPayload, err)
 		}
 	}
 	ingest.Review, ingest.Lifecycle, err = webhookPRState(body, event, common.action)
@@ -511,7 +505,7 @@ func ParseDelivery(appID int64, event string, deliveryID uuid.UUID, raw []byte) 
 
 // A check webhook may carry only correlation fields. Preserve those as raw activity; complete state
 // observations share normalization with polling so the same change has one durable identity.
-func webhookCheckRun(body object, action *string, sha string) (*githubmodel.CheckRun, error) {
+func webhookCheckRun(body object, action *string, revision githubmodel.HeadRevision) (*githubmodel.CheckRun, error) {
 	if action == nil || (*action != "created" && *action != "in_progress" && *action != "completed") {
 		return nil, nil
 	}
@@ -527,7 +521,7 @@ func webhookCheckRun(body object, action *string, sha string) (*githubmodel.Chec
 	if err := json.Unmarshal(body["check_run"], &run); err != nil {
 		return nil, err
 	}
-	observation, err := client.CheckRunObservation(&run, sha)
+	observation, err := client.CheckRunObservation(&run, revision)
 	if err != nil {
 		return nil, err
 	}
@@ -536,7 +530,7 @@ func webhookCheckRun(body object, action *string, sha string) (*githubmodel.Chec
 }
 
 // A status webhook may carry only correlation fields. Preserve those as raw activity.
-func webhookCommitStatus(body object, sha string) (*githubmodel.CommitStatus, error) {
+func webhookCommitStatus(body object, revision githubmodel.HeadRevision) (*githubmodel.CommitStatus, error) {
 	if body.present("id") == nil || body.present("context") == nil || body.present("state") == nil {
 		return nil, nil
 	}
@@ -548,7 +542,7 @@ func webhookCommitStatus(body object, sha string) (*githubmodel.CommitStatus, er
 	if err := json.Unmarshal(raw, &status); err != nil {
 		return nil, err
 	}
-	observation, err := client.CommitStatusObservation(&status, sha)
+	observation, err := client.CommitStatusObservation(&status, revision)
 	if err != nil {
 		return nil, err
 	}

@@ -41,8 +41,7 @@ the existing forecast/pace warning also shown in the expanded view. Green means 
 120% or when the allowance is exhausted. The sparkline uses backend-calculated daily history, with a dotted line at
 the current leash and gaps for unknown coverage. Each segment uses the same pace thresholds and colors as the panel text.
 Its displayed time span, vertical baseline, leash line, and leash line color are
-configurable separately from the rolling-average period. The menu rounds larger available balances; when rounding hides a
-fraction, expand **Balance details** for the exact amount.
+configurable separately from the rolling-average period. The menu rounds larger available balances.
 
 ## Wire contract
 
@@ -77,6 +76,12 @@ OIDC endpoints are discovered from the configured Authentik issuer. Login uses a
 requests `openid offline_access` so it can renew the API token after startup. Only the refresh token is persisted, as an
 item in the user's Secret Service keyring; access tokens remain in daemon memory. The client never reads or writes Plaid
 credentials.
+
+The daemon also persists a snapshot envelope at the user's platform cache directory (`plaid-spend/view.json`). The
+envelope contains the latest validated server view plus local `last_attempt_at`, `last_success_at`, and
+`last_error` metadata. It loads the successful view before connecting, serves it while offline, and labels the client
+offline with the snapshot's server `generated_at` time until a fresh event arrives. The cache contains view and refresh
+metadata only; credentials remain in Secret Service.
 
 The D-Bus interface is `works.allegedly.PlaidSpend1` at `/works/allegedly/PlaidSpend` on `works.allegedly.PlaidSpend`.
 `GetView()` returns the latest server JSON view. `ViewChanged(JSON)` announces a new full view. Read-only `Status` and

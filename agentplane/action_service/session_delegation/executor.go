@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -36,7 +37,6 @@ import (
 // Actions' projected audience credentials plus that explicit, per-call delegation envelope.
 type Executor struct {
 	group       string
-	binding     catalog.SessionDelegationBinding
 	environment environmentpb.EnvironmentServiceClient
 	dispatcher  dispatcherpb.SessionDispatcherClient
 	history     historypb.HistoryServiceClient
@@ -45,16 +45,16 @@ type Executor struct {
 
 func NewExecutor(
 	group string,
-	binding catalog.SessionDelegationBinding,
 	environment environmentpb.EnvironmentServiceClient,
 	dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient,
+	patternBudget time.Duration,
 ) (*Executor, error) {
-	inputs, err := contract.NewInputs()
+	inputs, err := contract.NewInputs(patternBudget)
 	if err != nil {
 		return nil, err
 	}
-	return &Executor{group: group, binding: binding, environment: environment, dispatcher: dispatcher, history: history, inputs: inputs}, nil
+	return &Executor{group: group, environment: environment, dispatcher: dispatcher, history: history, inputs: inputs}, nil
 }
 
 // Actions are only the implemented, reviewed operations belonging to this ActionGroup.
@@ -125,7 +125,7 @@ func (e *Executor) delegatedContext(ctx context.Context, request store.Execution
 func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest) (any, error) {
 	switch request.Action.Name {
 	case contract.ActionListEnvironments:
-		args, err := e.inputs.ListEnvironments.Decode(request.Arguments)
+		args, err := e.inputs.ListEnvironments.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -139,7 +139,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoResult(response)
 	case contract.ActionResumeEnvironment:
-		args, err := e.inputs.ResumeEnvironment.Decode(request.Arguments)
+		args, err := e.inputs.ResumeEnvironment.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -165,7 +165,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_UNKNOWN_ACTION, "this executor does not expose %q", request.Action.Name)
 		}
 	case contract.ActionCreateSession:
-		args, err := e.inputs.CreateSession.Decode(request.Arguments)
+		args, err := e.inputs.CreateSession.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -176,9 +176,14 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if !strings.HasPrefix(args.Spec.Cwd, "/") {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "spec.cwd must be an absolute path")
 		}
+		identity, err := e.sandboxIdentity(ctx, request, args.Target)
+		if err != nil {
+			return nil, err
+		}
 		request := &dispatcherpb.CreateSessionRequest{
 			SessionId:   args.SessionID,
 			SetupScript: args.SetupScript,
+			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
 				Model:           args.Spec.Model,
 				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
@@ -197,7 +202,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("session", response.GetSession())
 	case contract.ActionSubmitInput:
-		args, err := e.inputs.SubmitInput.Decode(request.Arguments)
+		args, err := e.inputs.SubmitInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -209,7 +214,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("dispatch", response.GetDispatch())
 	case contract.ActionObserveInput:
-		args, err := e.inputs.ObserveInput.Decode(request.Arguments)
+		args, err := e.inputs.ObserveInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -229,7 +234,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return result, nil
 	case contract.ActionReadTurns:
-		args, err := e.inputs.ReadTurns.Decode(request.Arguments)
+		args, err := e.inputs.ReadTurns.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -254,7 +259,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return page, nil
 	case contract.ActionCancelInput:
-		args, err := e.inputs.CancelInput.Decode(request.Arguments)
+		args, err := e.inputs.CancelInput.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -278,7 +283,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		}
 		return protoEnvelope("dispatch", cancelled.GetDispatch())
 	case contract.ActionInterruptTurn:
-		args, err := e.inputs.InterruptTurn.Decode(request.Arguments)
+		args, err := e.inputs.InterruptTurn.Decode(ctx, request.Arguments)
 		if err != nil {
 			return nil, err
 		}
@@ -295,7 +300,7 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 }
 
 func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	args, err := e.inputs.GetEnvironment.Decode(request.Arguments)
+	args, err := e.inputs.GetEnvironment.Decode(ctx, request.Arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -312,8 +317,32 @@ func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRe
 	return protoResult(response)
 }
 
+// sandboxIdentity is the exact Identity the target Sandbox runs as, which a delegated Session runs as. The Environment
+// Service names it, as the effective caller sees the Sandbox, but not its UID, and this executor has no other
+// reader of another Identity's UID. A Sandbox acting as the effective caller itself is therefore the case it can
+// name, with the UID recorded at admission; any other Identity is refused. The Dispatcher checks the live incarnation.
+func (e *Executor) sandboxIdentity(ctx context.Context, request store.ExecutionRequest, target contract.TargetRef) (*identitypb.Identity, error) {
+	caller, ok := request.Caller.(store.IdentityCaller)
+	if !ok {
+		return nil, errors.New("the Action caller is not an Identity")
+	}
+	descriptor, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
+		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
+	}})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
+		}
+		return nil, readFailure("Environment Service", err)
+	}
+	if descriptor.IdentityName == nil || *descriptor.IdentityName != caller.Identity.Name {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a Session may only be created on a Sandbox that acts as the calling Identity")
+	}
+	return &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}, nil
+}
+
 func (e *Executor) getSession(ctx context.Context, request store.ExecutionRequest) (any, error) {
-	args, err := e.inputs.GetSession.Decode(request.Arguments)
+	args, err := e.inputs.GetSession.Decode(ctx, request.Arguments)
 	if err != nil {
 		return nil, err
 	}

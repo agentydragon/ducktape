@@ -7,7 +7,6 @@ import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
 import { IconDotsVertical, IconHistory } from "../ui/icons";
-import { intlFormatDistance } from "date-fns";
 import { type JSX, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 
@@ -18,22 +17,45 @@ import { listModels } from "../app_config/client";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "../observability/langfuse_search";
 import { traceSearchUrl } from "../observability/trace_search";
 import { useThreadSync, type ThreadWindow } from "./thread_sync";
-import { ThreadFeedStatus, type ThreadEntity } from "../../../history_service/api/history/history_service_pb";
+import {
+  ThreadCommandOutcome,
+  ThreadFeedStatus,
+  type ThreadEntity,
+} from "../../../history_service/api/history/history_service_pb";
 import { historyRows } from "./history_rows";
 import { useRequiredThreadsLive } from "./live";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "../sandboxes/live";
 import { useOptionalStreamStatus } from "../transport/stream_status";
 import { RetainedDisclosureProvider } from "../../../../util/frontend/transcript/retained_disclosures";
 import { pendingSentMessage } from "./thread_cards";
-import { PendingInputMessages, LocalControlCommands } from "./thread_commands";
+import {
+  PendingInputMessages,
+  LocalControlCommands,
+  OutstandingDispatchCommands,
+  executionFailureProgress,
+  inlineDispatches,
+  receiptProgress,
+  selectedHistoryCommands,
+  type LocalNotice,
+} from "./thread_commands";
 import { useThreadCommands } from "./command_delivery";
+import { sameCommand } from "./local_commands";
+import { useDispatchOriginals } from "./delivery_notice";
+import {
+  executionNotice,
+  isDeliveryIssue,
+  matchingLocalIssue,
+  useNoticeAcknowledgements,
+} from "./command_notice_attention";
+import type { ThreadDeliveryState } from "./thread_delivery";
 import { useOpenChronologicalDebug } from "./chronological_debug";
 import { observedSession, sessionActivityFresh, threadStatusFromSnapshot } from "./thread_status";
 import { timestampLabel } from "./thread_presentation";
-import { isoTime } from "../ui/format_time";
-import { TimeAgo } from "../ui/time_ago";
+import { isoTime, timeAgo } from "../ui/format_time";
+import { TimeAgo, useNow } from "../ui/time_ago";
 import { AUTOSUSPEND_BLOCKER_LABELS, autosuspendHint } from "./sandbox_autosuspend";
 import { NotificationStatus } from "../notifications/notification_status";
+import { DeliveryHistoryFallback } from "./command_delivery_history";
 import { TopbarActions } from "../shell/topbar";
 
 import { ThreadComposer } from "./composer";
@@ -45,7 +67,7 @@ function modelActivityAge(at: string | null | undefined, now: number): string {
   const time = Date.parse(at);
   if (!Number.isFinite(time) || time > now + 60_000) return "unknown";
   if (now - time < 60_000) return "just now";
-  return intlFormatDistance(new Date(time), new Date(now), { locale: "en", numeric: "always", style: "narrow" });
+  return timeAgo(time, now);
 }
 
 function canCollapseIdleHint(
@@ -187,15 +209,17 @@ interface ConversationBodyProps {
   threadId: string;
   entities: ThreadEntity[];
   thread: ThreadView;
-  history: Pick<ThreadWindow, "olderAvailable" | "loadingOlder" | "loadOlder" | "connection">;
+  history: Pick<ThreadWindow, "olderAvailable" | "loadingOlder" | "loadOlder" | "connection" | "caughtUp" | "error">;
   available: boolean;
   canQueueCommands: boolean;
   canResumeSandbox: boolean;
   composerPlaceholder: string;
   onResumeSandbox: () => void;
+  onOpenDeliveryHistory: () => void;
   traceSearch: TraceSearchSettings | null;
   langfuseSearch: LangfuseSearchSettings | null;
   sandbox?: EnvironmentDescriptor;
+  delivery: ThreadDeliveryState;
 }
 
 function ConversationBody({
@@ -208,15 +232,13 @@ function ConversationBody({
   canResumeSandbox,
   composerPlaceholder,
   onResumeSandbox,
+  onOpenDeliveryHistory,
   traceSearch,
   langfuseSearch,
   sandbox,
+  delivery,
 }: ConversationBodyProps): JSX.Element {
-  const [clock, setClock] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setClock(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const now = useNow();
   const summary = thread.summary;
   const attachment = summary.attached;
   const spec = attachment?.spec;
@@ -224,10 +246,10 @@ function ConversationBody({
   const sandboxUID = summary.sandbox?.uid;
   const lastModelActivityAt = timestampLabel(summary.lastModelActivityAt);
   const idleSince = timestampLabel(summary.idleSince);
-  const activityAge = modelActivityAge(lastModelActivityAt, Math.max(clock, Date.now()));
+  const activityAge = modelActivityAge(lastModelActivityAt, now);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const sync = useThreadSync().useThread();
-  const commands = useThreadCommands(thread, entities);
+  const commands = useThreadCommands(thread, entities, delivery);
   const onInputEchoLoaded = useCallback(
     (commandId: string) => commands.store.acknowledgeEcho(commandId),
     [commands.store]
@@ -267,7 +289,7 @@ function ConversationBody({
   const confirmedIdle = status.kind === "idle" || status.kind === "turn_error";
   const harness = attachedHarness(attachment);
   const { llmTraceScope } = harnessBehavior(harness);
-  const sandboxAutosuspend = autosuspendHint(currentSandbox, inventoryFresh, Math.max(clock, Date.now()));
+  const sandboxAutosuspend = autosuspendHint(currentSandbox, inventoryFresh, now);
   const [modelOptions, setModelOptions] = useState<ModelOption[]>([]);
   const [modelError, setModelError] = useState<string | null>(null);
   const selectedModel = controls?.appliedModel ?? spec?.model;
@@ -291,6 +313,69 @@ function ConversationBody({
       active = false;
     };
   }, [harness]);
+  const confirmedIds = new Set(
+    entities.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
+  );
+  const localCommands = commands.local.commands;
+  const deliveryAttention = delivery.attention;
+  const inline = inlineDispatches(delivery);
+  // Invite History to surface the older exact IDs before showing a second representation.
+  useThreadSync().useCommandRows(inline.map((item) => item.commandId));
+  const historyIds = selectedHistoryCommands(entities);
+  const localIds = new Set(localCommands.map(({ command }) => command.commandId));
+  // An older browser record may have a receipt without the current attempt flag.
+  const attemptedLocalIds = new Set(
+    localCommands.filter((value) => value.attempted || value.dispatch !== null).map(({ command }) => command.commandId)
+  );
+  const byCommand = new Map([...inline, ...deliveryAttention.issues].map((item) => [item.commandId, item]));
+  const uncertainLocalIds = localCommands.flatMap((command) => {
+    const id = command.command.commandId;
+    const issue = byCommand.get(id);
+    return attemptedLocalIds.has(id) &&
+      issue &&
+      isDeliveryIssue(issue.state) &&
+      !matchingLocalIssue(command, threadId, [issue])
+      ? [id]
+      : [];
+  });
+  const localOriginals = useDispatchOriginals(delivery.readReceipts, uncertainLocalIds);
+  const localNotice: LocalNotice = (command) => {
+    const id = command.command.commandId;
+    const exact = matchingLocalIssue(command, threadId, deliveryAttention.issues);
+    const item = exact ?? (delivery.workset.stale || !attemptedLocalIds.has(id) ? undefined : byCommand.get(id));
+    if (!item) return;
+    const original = localOriginals.commands?.get(id);
+    const verified =
+      exact !== undefined ||
+      (original?.command !== undefined &&
+        original.receiptVersion === item.receiptVersion &&
+        original.operation === item.operation &&
+        sameCommand(command.command, original.command));
+    if (deliveryAttention.acknowledged(item)) {
+      return { acknowledged: verified, hasDispatcherReceipt: true };
+    }
+    return {
+      acknowledged: false,
+      hasDispatcherReceipt: true,
+      failed: isDeliveryIssue(item.state),
+      progress: receiptProgress(delivery, item),
+    };
+  };
+  const localSendRows = useThreadSync().useCommandRows(
+    localCommands
+      .filter(({ command }) => command.operation.case === "submitInput")
+      .map(({ command }) => command.commandId)
+  );
+  const projectedCommands = new Map(
+    [...localSendRows, ...entities].filter((row) => row.entity.case === "command").map((row) => [row.entityId, row])
+  );
+  const executionFailures = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
+  const executionAttention = useNoticeAcknowledgements(threadId, executionFailures);
+  const dismissedExecutionIds = new Set(
+    executionFailures
+      .filter((notice) => executionAttention.state(notice).acknowledged)
+      .map((notice) => notice.commandId)
+  );
   const rows = historyRows(
     entities
       .filter(
@@ -299,11 +384,34 @@ function ConversationBody({
           row.entity.case === "confirmedInput" ||
           row.entity.case === "lifecycle" ||
           (row.entity.case === "command" &&
-            (pendingSentMessage(row) || row.entity.value.operation !== Operation.SUBMIT_INPUT))
+            !dismissedExecutionIds.has(row.entityId) &&
+            ((pendingSentMessage(row) && !confirmedIds.has(row.entityId)) ||
+              row.entity.value.operation !== Operation.SUBMIT_INPUT))
       )
       .sort((left, right) => (left.cursor < right.cursor ? -1 : left.cursor > right.cursor ? 1 : 0))
   );
-  const localCommands = commands.local.commands;
+  const projectedProgress = new Map<string, JSX.Element | null>(
+    inline
+      .filter((item) => {
+        const entity = projectedCommands.get(item.commandId)?.entity;
+        return (
+          entity?.case === "command" &&
+          entity.value.outcome === ThreadCommandOutcome.PENDING &&
+          isDeliveryIssue(item.state)
+        );
+      })
+      .map(
+        (item) =>
+          [item.commandId, deliveryAttention.acknowledged(item) ? null : receiptProgress(delivery, item)] as const
+      )
+  );
+  const executionProgress = new Map(
+    Array.from(projectedCommands.values()).flatMap((row) => {
+      const progress = executionFailureProgress(row, executionAttention);
+      return progress ? [[row.entityId, progress] as const] : [];
+    })
+  );
+  for (const [id, progress] of executionProgress) projectedProgress.set(id, progress);
   const inputEchoes = new Map(commands.local.inputEchoes.map(({ commandId, text }) => [commandId, text]));
   for (const local of localCommands) {
     if (local.command.operation.case === "submitInput") {
@@ -315,11 +423,15 @@ function ConversationBody({
       <PendingInputMessages
         commands={localCommands}
         entities={entities}
+        localSendRows={localSendRows}
         inputEchoes={inputEchoes}
         onInputEchoLoaded={onInputEchoLoaded}
         errors={commands.errors}
         store={commands.store}
         deliver={commands.deliver}
+        localNotice={localNotice}
+        executionProgress={executionProgress}
+        dismissedExecutionIds={dismissedExecutionIds}
       />
       {localCommands.length > 0 && (
         <LocalControlCommands
@@ -328,7 +440,18 @@ function ConversationBody({
           store={commands.store}
           errors={commands.errors}
           deliver={commands.deliver}
+          localNotice={localNotice}
         />
+      )}
+      <OutstandingDispatchCommands
+        delivery={delivery}
+        items={inline.filter((item) => !historyIds.has(item.commandId) && !localIds.has(item.commandId))}
+        onOpenDeliveryHistory={onOpenDeliveryHistory}
+      />
+      {!history.caughtUp && !history.error && (
+        <Text role="status" size="sm" c="dimmed" data-thread-catchup="true">
+          {entities.length > 0 ? "Showing saved messages. Checking for updates…" : "Catching up thread…"}
+        </Text>
       )}
       <Stack className="agentplane-thread-tail-activity" gap={0}>
         <AutosuspendHint threadId={threadId} hint={sandboxAutosuspend} className="agentplane-thread-tail-autosuspend" />
@@ -351,6 +474,7 @@ function ConversationBody({
           inputEchoes={inputEchoes}
           onInputEchoLoaded={onInputEchoLoaded}
           tail={commandTail}
+          projectedProgress={projectedProgress}
           running={running}
           activeTurn={activeTurn}
           history={history}
@@ -360,6 +484,14 @@ function ConversationBody({
             {operational.feedError.cursor === undefined
               ? `Projection failed: ${operational.feedError.message}. Showing verified history through event ${operational.lastVerifiedCursor}.`
               : `Rejected event ${operational.feedError.cursor}: ${operational.feedError.message}. Showing verified history through event ${operational.lastVerifiedCursor}.`}
+          </Text>
+        )}
+        {commands.local.dispatchWatchError && (
+          <Text role="alert" size="sm" c="red" style={{ overflowWrap: "anywhere" }}>
+            Command delivery updates disconnected. Queued or delivering states may be out of date while reconnecting.
+            <Text component="span" inherit display="block">
+              {commands.local.dispatchWatchError}
+            </Text>
           </Text>
         )}
         {commands.local.dispatchWatchCoverageLost && (
@@ -376,6 +508,11 @@ function ConversationBody({
         {commands.submissionError && (
           <Text role="alert" c="red">
             {commands.submissionError}
+          </Text>
+        )}
+        {executionAttention.error && (
+          <Text role="alert" size="sm" c="red">
+            {executionAttention.error}
           </Text>
         )}
         <ThreadComposer
@@ -446,6 +583,7 @@ function ConversationBody({
                 <Menu.Item hiddenFrom="sm" onClick={() => setNotificationsOpen(true)}>
                   Notifications
                 </Menu.Item>
+                <Menu.Item onClick={onOpenDeliveryHistory}>Delivery history</Menu.Item>
                 <Menu.Item leftSection={<IconHistory size={15} />} onClick={() => openDebug()}>
                   Debug history
                 </Menu.Item>
@@ -507,9 +645,11 @@ export interface ThreadConversationProps {
   canResumeSandbox: boolean;
   composerPlaceholder: string;
   onResumeSandbox: () => void;
+  onOpenDeliveryHistory: () => void;
   traceSearch: TraceSearchSettings | null;
   langfuseSearch: LangfuseSearchSettings | null;
   sandbox?: EnvironmentDescriptor;
+  delivery: ThreadDeliveryState;
 }
 
 export function ThreadConversation({
@@ -520,16 +660,27 @@ export function ThreadConversation({
   canResumeSandbox,
   composerPlaceholder,
   onResumeSandbox,
+  onOpenDeliveryHistory,
   traceSearch,
   langfuseSearch,
   sandbox,
+  delivery,
 }: ThreadConversationProps): JSX.Element {
   const { window: shown, error } = useThreadSync().useThread();
   // A stopped window is not following the thread at all, and its alert says so.
   useOptionalStreamStatus("Thread", shown !== null && shown.error === null ? shown.connection : null);
   if (!shown) {
-    if (error) return <p role="alert">Thread sync failed: {error}</p>;
-    return <p role="status">Loading thread…</p>;
+    return (
+      <>
+        <DeliveryHistoryFallback onOpen={onOpenDeliveryHistory} />
+        {error ? <p role="alert">Thread sync failed: {error}</p> : <p role="status">Loading thread…</p>}
+        <OutstandingDispatchCommands
+          delivery={delivery}
+          items={inlineDispatches(delivery)}
+          onOpenDeliveryHistory={onOpenDeliveryHistory}
+        />
+      </>
+    );
   }
   return (
     <>
@@ -540,24 +691,21 @@ export function ThreadConversation({
           <button onClick={shown.retry}>Retry now</button>
         </p>
       )}
-      {!shown.error && !shown.caughtUp && (
-        <p role="status" data-thread-catchup="true">
-          Catching up thread…
-        </p>
-      )}
       <ConversationBody
         threadId={threadId}
-        entities={shown.caughtUp ? shown.rows : []}
+        entities={shown.rows}
         thread={thread}
         history={shown}
         available={available}
         canQueueCommands={canQueueCommands}
         canResumeSandbox={canResumeSandbox}
         composerPlaceholder={composerPlaceholder}
+        onOpenDeliveryHistory={onOpenDeliveryHistory}
         onResumeSandbox={onResumeSandbox}
         traceSearch={traceSearch}
         langfuseSearch={langfuseSearch}
         sandbox={sandbox}
+        delivery={delivery}
       />
     </>
   );

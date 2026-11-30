@@ -38,6 +38,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"github.com/google/uuid"
@@ -147,6 +148,11 @@ func failWatch(l *lab, kind watchhealth.Kind) {
 
 func newLab(t *testing.T) *lab {
 	t.Helper()
+	return newLabWith(t, 120*time.Second, 30*time.Second, nil)
+}
+
+func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
+	t.Helper()
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
@@ -172,7 +178,11 @@ func newLab(t *testing.T) *lab {
 		t.Fatal(err)
 	}
 	proxyClientTLS.NextProtos = []string{"http/1.1"}
-	svids, err := resolver.New(workload.Objects, []string{runner.Namespace}, &resolver.Identities{PolicyNamespace: policyNamespace})
+	var identities auth.IdentityUIDReader = policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionsURI).View()
+	if wrap != nil {
+		identities = wrap(identities)
+	}
+	svids, err := resolver.New(workload.Objects, []string{runner.Namespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,14 +207,14 @@ func newLab(t *testing.T) *lab {
 	authentication, err := identity.NewAuthenticator(listener.Config{
 		ListenAddress: "127.0.0.1:8888",
 		TLS:           &listener.TLS{CertFile: proxyLeaf.CertFile, KeyFile: proxyLeaf.KeyFile},
-		Auth:          []listener.Authentication{&listener.SPIFFEAuth{CAFile: proxyCA.RootFile}},
+		Auth:          []*listener.SPIFFEAuth{{CAFile: proxyCA.RootFile}},
 	}, svids)
 	if err != nil {
 		t.Fatal(err)
 	}
 	l.options = Options{
 		CA: intercept, UpstreamRoots: upstreamRoot, Policy: l.index, Record: l.records.record,
-		Authentication: authentication,
+		Authentication: authentication, IdleTimeout: idleTimeout, ReadHeaderTimeout: readHeaderTimeout,
 		// Loopback addresses stand in for upstream hosts.
 		Upstream: upstream.NewResolver(
 			[]netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
@@ -217,6 +227,33 @@ func newLab(t *testing.T) *lab {
 	}
 	l.start(t, proxyTLS)
 	return l
+}
+
+func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
+	const idleTimeout = 173 * time.Second
+	const readHeaderTimeout = 19 * time.Second
+	l := newLabWith(t, idleTimeout, readHeaderTimeout, nil)
+	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	_, client := l.tunnel(t, portOf(upstream), true)
+	if status := tunnelStatus(t, client, portOf(upstream)); status != http.StatusNoContent {
+		t.Fatalf("tunneled request returned status %d", status)
+	}
+	var inner *http.Server
+	l.proxy.tunnels.mu.Lock()
+	for _, server := range l.proxy.tunnels.open {
+		inner = server
+	}
+	l.proxy.tunnels.mu.Unlock()
+	if inner == nil {
+		t.Fatal("no HTTP server recorded for the intercepted tunnel")
+	}
+	for name, server := range map[string]*http.Server{"forward": l.proxy.server, "intercepted": inner} {
+		if server.IdleTimeout != idleTimeout || server.ReadHeaderTimeout != readHeaderTimeout {
+			t.Errorf("%s server timeouts: idle %v, read header %v", name, server.IdleTimeout, server.ReadHeaderTimeout)
+		}
+	}
 }
 
 // allow grants runner exactly rules, replacing what it was granted.

@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -32,12 +34,12 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			api := kubeapiserver.StartForTest(t)
 
 			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme} {
+			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
 				if err := add(scheme); err != nil {
 					t.Fatal(err)
 				}
 			}
-			objects, err := client.New(api.Config, client.Options{Scheme: scheme})
+			objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,7 +73,8 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			}
 
 			queueStore := testStore(t, 3)
-			managerOptions := wake.Options{Namespace: namespace, Objects: objects, WakeBudget: queueStore}
+			identities := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI).View()
+			managerOptions := wake.Options{Namespace: namespace, Objects: objects, Identities: identities, WakeBudget: queueStore}
 			if tc.broker {
 				managerOptions.WakeServiceCallers = []string{peertls.ActionsURI}
 			}
@@ -90,12 +93,12 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 					Action:        store.ActionCorrelation{RequestID: "fake-action-request", ExecutionID: "fake-action-execution"},
 				},
 			}
-			if _, err := queueStore.CreateSessionWithPlacementForCaller(ctx, sessionID, sandbox.Name, string(sandbox.UID), spec, nil, nil,
-				store.SessionExecution{Identity: identity}, caller); err != nil {
+			if _, err := createSessionForCaller(queueStore, ctx, sessionID, sandbox.Name, string(sandbox.UID), spec, nil,
+				identity, caller); err != nil {
 				t.Fatal("create Action-owned Session:", err)
 			}
-			row, err := queueStore.EnqueueForCaller(ctx, sessionID, sandbox.Name, string(sandbox.UID),
-				input(commandID, "fake action send"), nil, caller)
+			row, err := queueStore.Enqueue(ctx, sessionID, sandbox.Name, string(sandbox.UID),
+				input(commandID, "fake action send"), caller)
 			if err != nil {
 				t.Fatal("enqueue Action-attributed send:", err)
 			}

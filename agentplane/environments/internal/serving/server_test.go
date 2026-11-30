@@ -19,12 +19,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -34,9 +36,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	kubevirtv1 "kubevirt.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -98,22 +97,18 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme, kubevirtv1.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	objects, err := client.New(kube.Config, client.Options{Scheme: scheme})
+	scheme := testscheme.New(t)
+	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}
+	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
 	policyIdentity := &policyapi.Identity{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: identityName},
 		Spec:       policyapi.IdentitySpec{Description: "Environment serving test Identity"},
 	}
-	if err := objects.Create(t.Context(), policyIdentity); err != nil {
+	if err := policyFixture.Client().Create(t.Context(), policyIdentity); err != nil {
 		t.Fatal(err)
 	}
 	policySet := &policyapi.PolicySet{
@@ -165,14 +160,14 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		RPC: listener.Config{
 			ListenAddress: "127.0.0.1:0",
 			TLS:           &listener.TLS{CertFile: serverCertificate.CertFile, KeyFile: serverCertificate.KeyFile},
-			Auth: []listener.Authentication{
-				&listener.SPIFFEAuth{CAFile: ca.RootFile},
+			Auth: []*listener.SPIFFEAuth{
+				{CAFile: ca.RootFile},
 			},
 		},
 		PolicyNamespace:  servingTestNamespace,
 		ServiceReaders:   []string{peertls.CentralSamplerURI},
 		ServiceOperators: []string{peertls.ActionsURI},
-		ServiceDelegation: &ServiceDelegationConfig{
+		ServiceDelegation: &auth.ServiceDelegationConfig{
 			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
 		},
@@ -189,7 +184,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	leaseDuration, renewDeadline, retryPeriod := 6*time.Second, 4*time.Second, time.Second
 	startReplica := func() *replica {
 		t.Helper()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme)
+		identities := policyFixture.View()
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, identities)
 		if err != nil {
 			t.Fatal(err)
 		}

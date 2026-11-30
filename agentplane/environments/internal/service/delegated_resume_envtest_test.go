@@ -11,11 +11,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -24,7 +26,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -48,13 +49,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 		{name: "explicit grant independent of automatic wake opt-in", grant: true, token: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
-				if err := add(scheme); err != nil {
-					t.Fatal(err)
-				}
-			}
-			objects, err := client.NewWithWatch(watchAPI.Config, client.Options{Scheme: scheme})
+			objects, err := client.NewWithWatch(watchAPI.Config, client.Options{Scheme: testscheme.New(t)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,19 +106,16 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 					Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{"test-resume"}},
 				})
 			}
+			identities := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
 			manager, err := resume.NewManager(lifecycle.Options{
-				Namespace: namespace, Objects: objects,
+				Namespace: namespace, Objects: objects, Identities: identities,
 				EnvironmentRules: rules, PolicyReady: func() error { return nil },
 				OperatorServiceCallers: []string{peertls.ActionsURI},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			service, err := New(namespace, objects, runtimeconfig.Catalog{}, manager, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
+			service, err := New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -187,13 +179,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 // Managers create directly; only launchers may attach an Action launch origin. Both roles
 // must reach the handler over mTLS without acquiring one another's authority.
 func TestServiceManagerCreateAdmission(t *testing.T) {
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	objects, err := client.NewWithWatch(watchAPI.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(watchAPI.Config, client.Options{Scheme: testscheme.New(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,11 +190,11 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects})
+	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, objects, runtimeconfig.Catalog{}, manager, Options{
+	service, err := New(namespace, objects, policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, manager, Options{
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {

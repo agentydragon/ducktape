@@ -135,7 +135,7 @@ func (p *Provider) reconcile(ctx context.Context, claim inboxstore.Claim, due in
 	}
 
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
-		SubscriptionID: due.ID, InboxID: claim.ID, AppID: binding.AppID, Subject: subject,
+		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
 		Filters: source.Filters(), Fences: fences,
 		ObserveCheckRuns:      source.CheckRunObservationsSelected(),
 		ObserveCommitStatuses: source.CommitStatusObservationsSelected(),
@@ -148,6 +148,26 @@ func (p *Provider) reconcile(ctx context.Context, claim inboxstore.Claim, due in
 		Matched: deliveries, More: len(deliveries) == fanout.DeliveryPageSize,
 		Fences: fences, Subject: subject, SubjectGeneration: state.Generation, RepairAt: repairAt, RetryAt: retryAt,
 	})
+}
+
+// Each selected PR resource contributes its own retry deadline to reconciliation.
+func (p *Provider) refreshResource(ctx context.Context, key githubstate.ResourceKey, refresh func(githubstate.RefreshLease) error) (*time.Time, error) {
+	lease, err := p.state.Acquire(ctx, key)
+	if err == nil && lease != nil {
+		err = refresh(*lease)
+	}
+	var deferred *githubstate.RefreshDeferredError
+	if errors.As(err, &deferred) {
+		return &deferred.Until, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	status, err := p.state.ResourceStatus(ctx, key)
+	if err != nil || status == nil {
+		return nil, err
+	}
+	return status.RetryAt, nil
 }
 
 func (p *Provider) earliestFenceExpiry(ctx context.Context, fences []githubstate.AccessFence) (time.Time, error) {

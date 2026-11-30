@@ -19,6 +19,12 @@ file-only. The sidecar names its central proxy as `proxy.address` (`host:port`) 
 files. Unknown fields, unsupported or duplicate modes, any other `forward.auth` mode and incomplete
 credentials fail startup.
 
+The proxy and sidecar read `read_header_timeout_seconds` and `idle_timeout_seconds` for their
+HTTP listeners. The central proxy also applies them to HTTP served inside an intercepted CONNECT.
+An active response can outlast the idle timeout. The sidecar bounds the CONNECT exchange with
+`proxy.connect_handshake_timeout_seconds` and buffers at most `proxy.max_connect_refusal_body_bytes`
+of a refusal for forwarding. An established tunnel can outlast its handshake timeout.
+
 The sidecar uses Go's `http.Server` parser and `httputil.ReverseProxy` for ordinary HTTP requests.
 Malformed request lines receive the standard `400` response without the sidecar refusal header;
 headers over the configured limit receive `431` or the connection closes before a request reaches
@@ -216,7 +222,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - The proxy depends on the API server and nothing else. The integration app is a viewer of the
   same resources, never a participant: no part of a decision passes through it, so an app that is
   down or broken changes nothing about what a sandbox may reach.
-- The proxy watches egress policies, bindings, policy sets, policy bindings and credentials in its one configured rules namespace, and
+- The proxy watches policy sets, policy bindings, identities and egress credentials in its one configured rules namespace, and
   Secrets in the credentials namespace; it reads no Pods at all, in any namespace. The rules namespace may be one
   of the workload namespaces, and in both deployments it is the only one; the credentials namespace
   is separate, so a workload is never in a namespace holding the Secrets the proxy substitutes. The proxy's picture is kept equal to the API server's, and a

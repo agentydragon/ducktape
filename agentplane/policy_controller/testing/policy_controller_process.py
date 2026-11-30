@@ -1,0 +1,171 @@
+"""Run the built Policy Controller for consumer tests, serving PolicyService over the test API server's Identities.
+
+The Component tier runs real neighbours (docs/test_tiers.md), so a Go service that resolves Identities through
+PolicyService is tested against the controller that serves it in production. The controller also runs its
+reconcilers, which act on any PolicyBindings, grants or accounts a test creates, so a test runs at most one controller
+per API server and policy namespace: `PolicyControllers` starts it once and every launcher takes the resulting
+`PolicyController` as an explicit parameter.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Mapping, Set
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+import yaml
+from kubernetes_asyncio import client as k8s_client
+from kubernetes_asyncio.config import new_client_from_config
+from python.runfiles import Runfiles
+
+from agentplane.net.peertls.config import (
+    APP_URI,
+    GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    ClientTLS,
+    PolicyServicePeer,
+    ServerTLSListener,
+    ServiceSPIFFEID,
+)
+from agentplane.policy_controller.settings import Settings
+from agentplane.testing.go_process import HttpReadiness, go_process
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
+from util.net import listen_tcp
+
+_BINARY = (
+    Runfiles.CreateOrRaise().root() / "ducktape/agentplane/policy_controller/cmd/policy-controller_/policy-controller"
+)
+_GRACE_SECONDS = 10
+
+# The services the test launchers start that read PolicyService: the App, History, the Dispatcher and the Environments
+# service.
+LAUNCHED_SERVICE_URIS: frozenset[ServiceSPIFFEID] = frozenset(
+    {APP_URI, HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI}
+)
+
+
+@dataclass(frozen=True)
+class PolicyController:
+    """A running Policy Controller and the mutual-TLS peers it admits."""
+
+    namespace: str
+    _peers: Mapping[ServiceSPIFFEID, PolicyServicePeer]
+
+    def peer(self, client_uri: ServiceSPIFFEID) -> PolicyServicePeer:
+        """PolicyService as `client_uri` reaches it."""
+        return self._peers[client_uri]
+
+
+class PolicyControllers:
+    """One test's Policy Controllers: at most one per policy namespace of its API server.
+
+    The owning fixture creates it; launchers receive the `PolicyController` it serves, never the registry.
+    """
+
+    def __init__(self, kubeconfig: Path, directory: Path, stack: AsyncExitStack) -> None:
+        self._kubeconfig = kubeconfig
+        self._directory = directory
+        self._stack = stack
+        self._serving: dict[str, PolicyController] = {}
+
+    async def serving(self, namespace: str) -> PolicyController:
+        """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`."""
+        if namespace not in self._serving:
+            self._serving[namespace] = await self._stack.enter_async_context(
+                policy_controller(
+                    self._kubeconfig,
+                    policy_namespace=namespace,
+                    directory=self._directory / f"policy-controller-{namespace}",
+                    client_uris=LAUNCHED_SERVICE_URIS,
+                )
+            )
+        return self._serving[namespace]
+
+
+@asynccontextmanager
+async def policy_controller(
+    kubeconfig: Path, *, policy_namespace: str, directory: Path, client_uris: Set[ServiceSPIFFEID]
+) -> AsyncIterator[PolicyController]:
+    """The Policy Controller's mutual-TLS PolicyService, for the context's life.
+
+    It reads the Identities and policy objects in `policy_namespace` of the API server `kubeconfig` reaches, and
+    admits exactly `client_uris`, each with a certificate from the controller's own CA. `directory` is created here
+    and holds the certificates and config. Start it through `PolicyControllers`, which keeps it to one per namespace.
+    """
+    await _ensure_namespace(kubeconfig, policy_namespace)
+    ca = make_ca("policy controller test services")
+    await asyncio.to_thread(directory.mkdir, parents=True)
+    server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
+    client_files = await asyncio.to_thread(_issue_clients, ca, client_uris, directory / "client")
+    ca_file, _ = write_ca(ca, directory, "ca")
+    # Both listeners are inherited: a port released before the child binds can be taken by a parallel test.
+    with listen_tcp() as probe, listen_tcp() as grpc_listener:
+        settings = Settings(
+            policy_namespace=policy_namespace,
+            subject_namespaces=frozenset({policy_namespace}),
+            accounts_namespace=f"{policy_namespace}-accounts",
+            metrics_bind_address="0",
+            health_probe_bind_address=f"fd:{probe.socket.fileno()}",
+            grpc_tls=ServerTLSListener(
+                listen=f"fd:{grpc_listener.socket.fileno()}",
+                cert_file=server_cert,
+                key_file=server_key,
+                client_ca_file=ca_file,
+            ),
+            reader_services=frozenset(client_uris),
+        )
+        config = directory / "policy-controller.yaml"
+        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
+        async with go_process(
+            _BINARY,
+            env={Settings.config_file_env: str(config), "KUBECONFIG": str(kubeconfig)},
+            stderr=undeclared_outputs_dir() / f"policy-controller-{uuid4().hex}.log",
+            readiness=HttpReadiness(url=f"http://127.0.0.1:{probe.port}/readyz"),
+            grace_s=_GRACE_SECONDS,
+            pass_fds=(probe.socket.fileno(), grpc_listener.socket.fileno()),
+        ):
+            yield PolicyController(
+                namespace=policy_namespace,
+                _peers={
+                    uri: PolicyServicePeer(
+                        target=f"localhost:{grpc_listener.port}",
+                        tls=ClientTLS(
+                            ca_file=ca_file,
+                            server_uri=POLICY_CONTROLLER_URI,
+                            cert_file=cert_file,
+                            key_file=key_file,
+                            client_uri=uri,
+                        ),
+                    )
+                    for uri, (cert_file, key_file) in client_files.items()
+                },
+            )
+
+
+def _issue_clients(
+    ca: CertificateAuthority, client_uris: Set[ServiceSPIFFEID], directory: Path
+) -> dict[ServiceSPIFFEID, tuple[Path, Path]]:
+    files = {}
+    for uri in sorted(client_uris):
+        client_directory = directory / uri.rsplit("/", 1)[-1]
+        client_directory.mkdir(parents=True)
+        files[uri] = issue_workload_leaf(ca, uri, client_directory)
+    return files
+
+
+async def _ensure_namespace(kubeconfig: Path, namespace: str) -> None:
+    """The controller's leader-election Lease lives here, so it must exist when the controller starts."""
+    async with await new_client_from_config(config_file=str(kubeconfig)) as api:
+        try:
+            await k8s_client.CoreV1Api(api).create_namespace(
+                k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace))
+            )
+        except k8s_client.ApiException as error:
+            if error.status != 409:
+                raise

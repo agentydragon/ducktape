@@ -1,6 +1,6 @@
-// Package streams owns the app's raw streaming and generated backend facades. It consumes narrow
-// upstream, auth, inventory and console dependencies, and returns browser streams or forwarded
-// HTTP responses. It preserves each facade's route allowlist, method and caller policy, operator
+// Package streams owns the app's raw streaming and generated backend facades and the Electric
+// thread-sync relay. It consumes narrow upstream, auth, inventory and console dependencies, and
+// returns browser streams or forwarded HTTP responses. It preserves each facade's route allowlist, method and caller policy, operator
 // logout revocation, request and drain cancellation, and existing SSE and HTTP wire output. The
 // caller registrar supplies authentication; backends keep their own state and authority.
 package streams
@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -56,11 +57,14 @@ type Dependencies struct {
 	ConnectionHTTP   Upstream
 	HistoryHTTP      Upstream
 	NotificationHTTP Upstream
-	Console          sandboxes.ConsoleSource
-	Logger           *slog.Logger
+	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
+	Electric http.Handler
+	Console  sandboxes.ConsoleSource
+	Logger   *slog.Logger
 }
 
-// RegisterRoutes installs raw upstream facades and the console stream through the caller boundary.
+// RegisterRoutes installs raw upstream facades, the console stream and Electric thread sync through
+// the caller boundary.
 func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, dependencies Dependencies) {
 	routes := newStreamingRoutes(drainDone, dependencies)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete} {
@@ -81,6 +85,9 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 	}
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		server.RegisterRawRoute(method+" /upstream/history/{path...}", http.HandlerFunc(routes.historyFacade), false)
+	}
+	if dependencies.Electric != nil {
+		server.RegisterRawRoute("/threads/{thread_id}/sync/{rest...}", http.HandlerFunc(routes.electric), false)
 	}
 }
 
@@ -142,20 +149,35 @@ func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment Service is not configured")
 		return
 	}
-	var ctx context.Context
-	var cancel context.CancelFunc
-	if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
-		var err error
-		ctx, cancel, err = r.operatorLifetime(request)
-		if err != nil {
-			httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
-			return
-		}
-	} else {
-		ctx, cancel = r.requestLifetime(request)
+	ctx, cancel, err := r.callerLifetime(request)
+	if err != nil {
+		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
+		return
 	}
 	defer cancel()
 	r.forwardFacade(w, request, ctx, r.deps.EnvironmentHTTP, path, "")
+}
+
+// callerLifetime ends a browser session's stream at drain or logout, and a bearer caller's
+// stream at drain or request end.
+func (r *streamingRoutes) callerLifetime(request *http.Request) (context.Context, context.CancelFunc, error) {
+	if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
+		return r.operatorLifetime(request)
+	}
+	ctx, cancel := r.requestLifetime(request)
+	return ctx, cancel, nil
+}
+
+// electric relays Electric shape requests, including live long-polls and SSE, under the
+// caller's lifetime.
+func (r *streamingRoutes) electric(w http.ResponseWriter, request *http.Request) {
+	ctx, cancel, err := r.callerLifetime(request)
+	if err != nil {
+		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
+		return
+	}
+	defer cancel()
+	r.deps.Electric.ServeHTTP(w, request.WithContext(ctx))
 }
 
 func (r *streamingRoutes) dispatcher(w http.ResponseWriter, request *http.Request) {
@@ -174,7 +196,7 @@ func (r *streamingRoutes) dispatcher(w http.ResponseWriter, request *http.Reques
 
 func (r *streamingRoutes) forwardDispatcher(w http.ResponseWriter, request *http.Request, ctx context.Context) {
 	if err := r.deps.DispatcherHTTP.ForwardHTTP(w, request, ctx, request.PathValue("path"), ""); err != nil {
-		writeUpstreamOpenError(w, request.Method, request, err)
+		writeUpstreamOpenError(w, request, err)
 	}
 }
 
@@ -224,7 +246,21 @@ func (r *streamingRoutes) historyFacade(w http.ResponseWriter, request *http.Req
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "History facade is not configured")
 		return
 	}
-	r.forwardFacade(w, request, request.Context(), r.deps.HistoryHTTP, path, "")
+	if request.Method == http.MethodPost && strings.HasSuffix(path, "/entities") {
+		if session, ok := auth.SessionFromContext(request.Context()); ok && session.Login != nil {
+			// A stable storage namespace, not a credential. Base64 keeps arbitrary OIDC
+			// identifiers safe in an HTTP header.
+			account, _ := json.Marshal([2]string{session.Login.Issuer, session.Login.Subject})
+			w.Header().Set("Agentplane-Cache-Account", base64.RawURLEncoding.EncodeToString(account))
+		}
+	}
+	ctx, cancel, err := r.callerLifetime(request)
+	if err != nil {
+		httpresponse.WriteDetailError(w, http.StatusForbidden, "operator login required")
+		return
+	}
+	defer cancel()
+	r.forwardFacade(w, request, ctx, r.deps.HistoryHTTP, path, "")
 }
 
 func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Request, upstream Upstream, label string) {
@@ -263,7 +299,7 @@ func (r *streamingRoutes) operatorFacade(w http.ResponseWriter, request *http.Re
 
 func (r *streamingRoutes) forwardFacade(w http.ResponseWriter, request *http.Request, ctx context.Context, upstream Upstream, path, bearer string) {
 	if err := upstream.ForwardHTTP(w, request, ctx, path, bearer); err != nil {
-		writeUpstreamOpenError(w, request.Method, request, err)
+		writeUpstreamOpenError(w, request, err)
 	}
 }
 
@@ -276,13 +312,13 @@ func writeFederationError(w http.ResponseWriter, err error) {
 	httpresponse.WriteJSON(w, http.StatusBadGateway, map[string]any{"detail": map[string]any{"method": http.MethodPost, "url": "", "upstream_status": nil, "error_type": fmt.Sprintf("%T", err)}})
 }
 
-func writeUpstreamOpenError(w http.ResponseWriter, method string, request *http.Request, err error) {
+func writeUpstreamOpenError(w http.ResponseWriter, request *http.Request, err error) {
 	code := http.StatusServiceUnavailable
 	if errors.Is(err, context.DeadlineExceeded) {
 		code = http.StatusGatewayTimeout
 	}
 	path := request.URL.Path
-	detail := map[string]any{"method": method, "url": path, "upstream_status": nil, "error_type": fmt.Sprintf("%T", err)}
+	detail := map[string]any{"method": request.Method, "url": path, "upstream_status": nil, "error_type": fmt.Sprintf("%T", err)}
 	httpresponse.WriteJSON(w, code, map[string]any{"detail": detail})
 }
 
@@ -309,16 +345,14 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 	target := &identitypb.EnvironmentTarget{Namespace: r.deps.SandboxNamespace, Name: request.PathValue("name"), Uid: uid}
 	sandbox, err := r.deps.Sandboxes.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
 	if err != nil {
-		_ = sandboxHTTPErrorToRaw(w, err)
+		sandboxHTTPErrorToRaw(w, err)
 		return
 	}
 	if sandbox == nil || !proto.Equal(sandbox.GetTarget(), target) {
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment identity is incomplete or mismatched")
 		return
 	}
-	if err := startSSE(w); err != nil {
-		return
-	}
+	startSSE(w)
 	console, err := r.deps.Console.Open(ctx, target.GetNamespace(), target.GetName())
 	if err != nil {
 		var unavailable *sandboxes.ConsoleUnavailableError
@@ -369,17 +403,16 @@ func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Contex
 	}
 }
 
-func sandboxHTTPErrorToRaw(w http.ResponseWriter, err error) error {
+func sandboxHTTPErrorToRaw(w http.ResponseWriter, err error) {
 	switch {
 	case status.Code(err) == codes.NotFound:
 		httpresponse.WriteDetailError(w, http.StatusNotFound, err.Error())
 	default:
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox inventory is unavailable")
 	}
-	return err
 }
 
-func startSSE(w http.ResponseWriter) error {
+func startSSE(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -387,7 +420,6 @@ func startSSE(w http.ResponseWriter) error {
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
-	return nil
 }
 
 func writeSSE(w http.ResponseWriter, event string, value any) error {

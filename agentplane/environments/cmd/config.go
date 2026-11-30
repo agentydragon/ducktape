@@ -7,8 +7,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 )
 
 const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
@@ -16,7 +16,9 @@ const configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
 // config is the Sandbox Controller's deployment contract. Keep its YAML keys in sync with settings.py,
 // which renders the Deployment's required settings file.
 type config struct {
-	EnvironmentService     *serving.Config    `mapstructure:"environment_service"`
+	EnvironmentService *serving.Config `mapstructure:"environment_service"`
+	// PolicyService supplies the reconciler's and EnvironmentService's Identities through PolicyService.WatchIdentities.
+	PolicyService          identitycache.Peer `mapstructure:"policy_service"`
 	RunnerGatewayTLS       *peertls.ClientTLS `mapstructure:"runner_gateway_tls"`
 	RunnerSecurity         peertls.Security   `mapstructure:"runner_security"`
 	Namespace              string             `mapstructure:"namespace"`
@@ -37,7 +39,6 @@ func loadConfig() (config, error) {
 	}
 	c := defaultConfig()
 	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
-		DecodeHook:      listener.AuthenticationDecodeHook,
 		ExactFieldNames: true,
 	}); err != nil {
 		return config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)
@@ -56,6 +57,9 @@ func (c config) validate() error {
 		if err := c.EnvironmentService.Validate(); err != nil {
 			return fmt.Errorf("environment_service: %w", err)
 		}
+	}
+	if err := c.PolicyService.Validate(peertls.SandboxControllerURI); err != nil {
+		return err
 	}
 	if err := c.RunnerSecurity.Validate(); err != nil {
 		return fmt.Errorf("runner_security: %w", err)

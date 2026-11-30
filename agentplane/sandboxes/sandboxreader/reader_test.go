@@ -1,4 +1,4 @@
-package sandboxreader
+package sandboxreader_test
 
 import (
 	"context"
@@ -8,8 +8,12 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -25,7 +29,7 @@ import (
 
 var (
 	namespaces atomic.Int32
-	apiClient  client.Client
+	apiClient  client.WithWatch
 )
 
 // TestMain runs one API server for every test; each test works in a namespace of its own.
@@ -37,7 +41,7 @@ func TestMain(m *testing.M) {
 				return err
 			}
 		}
-		apiClient, err = client.New(server.Config, client.Options{Scheme: scheme})
+		apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme})
 		return err
 	}))
 }
@@ -63,13 +67,18 @@ func (f fixture) create(object client.Object) {
 	}
 }
 
-func (f fixture) reader() *Reader {
+func (f fixture) reader() *sandboxreader.Reader {
 	f.t.Helper()
-	reader, err := New(f.namespace, apiClient)
+	reader, err := sandboxreader.New(f.namespace, apiClient, f.identities())
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	return reader
+}
+
+func (f fixture) identities() auth.IdentityUIDReader {
+	f.t.Helper()
+	return policyservicetesting.New(f.t, apiClient, f.namespace, peertls.SandboxControllerURI).View()
 }
 
 func (f fixture) sandbox(name string) *sandboxapi.Sandbox {
@@ -92,8 +101,8 @@ func (f fixture) executionAccount(owner metav1.OwnerReference) *corev1.ServiceAc
 	return account
 }
 
-func (f fixture) target(name string, uid types.UID) *Identity {
-	return &Identity{Namespace: f.namespace, Name: name, Uid: string(uid)}
+func (f fixture) target(name string, uid types.UID) *sandboxreader.Identity {
+	return &sandboxreader.Identity{Namespace: f.namespace, Name: name, Uid: string(uid)}
 }
 
 func sandboxControllerReference(name string, uid types.UID, controller *bool) metav1.OwnerReference {
@@ -110,7 +119,7 @@ func TestExecutionAccountRequiresTheExactLiveControllerOwnedAccount(t *testing.T
 	resource := f.sandbox("sandbox-a")
 	account := f.executionAccount(sandboxControllerReference("sandbox-a", resource.UID, &controlled))
 	identity, found, err := f.reader().ExecutionAccount(context.Background(), f.target("sandbox-a", resource.UID))
-	if err != nil || !found || !proto.Equal(identity, &ServiceAccountIdentity{
+	if err != nil || !found || !proto.Equal(identity, &sandboxreader.ServiceAccountIdentity{
 		Account: &identitypb.ServiceAccount{Namespace: f.namespace, Name: "sandbox-a"}, Uid: string(account.UID),
 	}) {
 		t.Fatalf("ExecutionAccount() = %#v, %v, %v", identity, found, err)
@@ -230,7 +239,7 @@ func TestExecutionAccountPropagatesKubernetesReadErrorsWithoutIdentity(t *testin
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.fail.Reader = apiClient
-			reader, err := New(f.namespace, tc.fail)
+			reader, err := sandboxreader.New(f.namespace, tc.fail, f.identities())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -272,7 +281,7 @@ func (r uidlessReader) Get(ctx context.Context, key types.NamespacedName, object
 func TestGetRefusesWhatHasNoSandboxOrNoUsableIdentity(t *testing.T) {
 	f := newFixture(t)
 	f.sandbox("no-uid")
-	reader, err := New(f.namespace, uidlessReader{apiClient})
+	reader, err := sandboxreader.New(f.namespace, uidlessReader{apiClient}, f.identities())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,12 +326,16 @@ func TestIncarnationHoldsARequestToTheSandboxItNames(t *testing.T) {
 	}
 }
 
-func TestNewRequiresANamespaceAndAClient(t *testing.T) {
-	if _, err := New("", apiClient); err == nil {
+func TestNewRequiresANamespaceAClientAndAnIdentityReader(t *testing.T) {
+	identities := newFixture(t).identities()
+	if _, err := sandboxreader.New("", apiClient, identities); err == nil {
 		t.Error("an empty namespace was accepted")
 	}
-	if _, err := New("test-namespace", nil); err == nil {
+	if _, err := sandboxreader.New("test-namespace", nil, identities); err == nil {
 		t.Error("a missing client was accepted")
+	}
+	if _, err := sandboxreader.New("test-namespace", apiClient, nil); err == nil {
+		t.Error("a missing Identity reader was accepted")
 	}
 }
 
@@ -347,7 +360,7 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 	reader := f.reader()
 	for _, tc := range []struct {
 		name    string
-		sandbox *Identity
+		sandbox *sandboxreader.Identity
 		want    *identitypb.Identity
 		found   bool
 	}{

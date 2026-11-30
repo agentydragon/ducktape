@@ -9,11 +9,40 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use source_identity::SourceUnitOrdinal;
 
+use super::ExportLinkage;
 use super::evaluation_effects::{GlobalAccessKind, GlobalMayAccess};
-use super::sync_effects::noninvoking_initialization::CompletedInitialization;
-use super::{DataflowOpacityCause, EffectCell, ExportLinkage, StatementFacts, StatementKind};
-use crate::analysis_inputs::ProofDependencies;
-use crate::execution_evidence::{AssumedEffectReason, ExecutionPrecisionLoss, SourceLocation};
+use super::statement_facts::{DataflowOpacityCause, EffectCell, StatementFacts};
+use analysis_domain::item_views::StatementKind;
+use analysis_vocabulary::execution_evidence::{
+    AssumedEffectReason, ExecutionPrecisionLoss, SourceLocation,
+};
+use analysis_vocabulary::inputs::ProofDependencies;
+
+/// Terminal evidence that the synchronous interpreter sealed this source
+/// owner's initialization. Never composed through a child ledger, generic
+/// Evaluate result, callee outcome or invocation memo.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompletedInitialization {
+    owner: SourceUnitOrdinal,
+    dependencies: ProofDependencies,
+}
+
+impl CompletedInitialization {
+    pub fn new(owner: SourceUnitOrdinal, dependencies: ProofDependencies) -> Self {
+        Self {
+            owner,
+            dependencies,
+        }
+    }
+
+    pub(crate) fn covers(&self, owner: SourceUnitOrdinal) -> bool {
+        self.owner == owner
+    }
+
+    pub(crate) fn dependencies(&self) -> &ProofDependencies {
+        &self.dependencies
+    }
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct InitializationEffectEvidence {
@@ -163,7 +192,7 @@ pub struct RootAttemptCounts {
 pub struct OwnerInitializationCoverageRefusal {
     pub reason: OwnerInitializationCoverageRefusalReason,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_location: Option<SourceLocation>,
+    pub(crate) source_location: Option<SourceLocation>,
 }
 
 #[derive(Debug, Clone)]
@@ -208,7 +237,7 @@ impl StatementFacts {
     /// One view of this owner's completed-initialization receipt and the own
     /// syntax-opacity bit it can discharge. The receipt is exact to this
     /// source owner; it never changes explicit heap cells or callee effects.
-    pub(crate) fn own_heap_content_summary(&self) -> OwnHeapContentSummary<'_> {
+    pub fn own_heap_content_summary(&self) -> OwnHeapContentSummary<'_> {
         let completed_initialization = self
             .synchronous_calls
             .as_ref()
@@ -223,7 +252,7 @@ impl StatementFacts {
     /// Shared with the binding timeline: module instantiation is not an
     /// evaluation-time write. A variable initialized with a function remains
     /// an evaluation-time initializer.
-    pub(crate) fn initializes_bindings_at_evaluation(&self) -> bool {
+    pub fn initializes_bindings_at_evaluation(&self) -> bool {
         !matches!(self.kind, StatementKind::Import | StatementKind::FnDecl)
             && !(self.kind == StatementKind::Export && self.declares_direct_function)
             && self.export_linkage != Some(ExportLinkage::Local)
@@ -406,8 +435,8 @@ impl StatementFacts {
     }
 }
 
-pub(crate) struct OwnHeapContentSummary<'a> {
-    pub(crate) opaque: bool,
+pub struct OwnHeapContentSummary<'a> {
+    pub opaque: bool,
     pub(crate) completed_initialization: Option<&'a CompletedInitialization>,
 }
 

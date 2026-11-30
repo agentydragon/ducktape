@@ -2,9 +2,11 @@ package catalog
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/invopop/jsonschema"
@@ -21,6 +23,8 @@ type InputOptions struct {
 	Title       *string
 	Annotations *ToolAnnotations
 	Configure   func(*jsonschema.Schema) error
+	// PatternBudget bounds the schema's regex matches, as CompileSchema takes it.
+	PatternBudget time.Duration
 }
 
 // Input binds an Action's advertised schema and argument decoder to the same Go wire type.
@@ -28,7 +32,6 @@ type InputOptions struct {
 type Input[T any] struct {
 	name       string
 	definition ActionDefinition
-	validator  *validator.Schema
 }
 
 // NewInput reflects T as a closed JSON object, applies binding constraints, and compiles the
@@ -65,7 +68,7 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 	if err != nil {
 		return empty, fmt.Errorf("Action %s input schema: %w", options.Name, err)
 	}
-	compiled, err := CompileSchema(parsed)
+	compiled, err := CompileSchema(parsed, options.PatternBudget)
 	if err != nil {
 		return empty, fmt.Errorf("Action %s input schema: %w", options.Name, err)
 	}
@@ -75,10 +78,10 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 			Description:           options.Description,
 			InputSchema:           document,
 			InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
+			Arguments:             compiled,
 			Title:                 options.Title,
 			Annotations:           options.Annotations,
 		},
-		validator: compiled,
 	}, nil
 }
 
@@ -87,11 +90,11 @@ func (input Input[T]) Name() string { return input.name }
 // Definition returns this input's read-only Action definition.
 func (input Input[T]) Definition() ActionDefinition { return input.definition }
 
-// Decode validates and decodes arguments into T. All malformed or rejected arguments have the
-// same ErrInvalidArguments result as the existing Action decoder.
-func (input Input[T]) Decode(arguments json.RawMessage) (T, error) {
+// Decode validates and decodes arguments into T. Malformed and mismatched arguments return ErrInvalidArguments;
+// pattern evaluation failures return ErrPatternEvaluation; ctx ending while waiting returns ctx's error.
+func (input Input[T]) Decode(ctx context.Context, arguments json.RawMessage) (T, error) {
 	var value T
-	if err := DecodeArguments(input.validator, arguments, &value); err != nil {
+	if err := DecodeArguments(ctx, input.definition.Arguments, arguments, &value); err != nil {
 		return value, err
 	}
 	return value, nil

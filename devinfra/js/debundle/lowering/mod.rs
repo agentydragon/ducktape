@@ -8,19 +8,18 @@ use rayon::prelude::*;
 use serde::Serialize;
 use swc_common::GLOBALS;
 
-use analysis::RedundantPurityHint;
 use analysis::reports::author_inputs::AuthorInputLocations;
 use analysis_projection::AnalysisSpec;
+use purity::RedundantPurityHint;
 
-use artifact::paths::normalize_module_path;
 use artifact::reports::{ChunkDecompositionOutput, SelectedModuleLowering};
 use artifact::{
-    ArtifactIndexes, ChunkBundle, export_policies, normalized_chunk_ids,
-    prune_artifact_to_chunk_ids,
+    ArtifactIndexes, ChunkBundle, ensure_commuting_statements_materialize, export_policies,
+    normalized_chunk_ids, prune_artifact_to_chunk_ids,
 };
 use gate::{
     CandidatePreflight, CandidateRelocationAssessmentReport, ChunkGateRejection,
-    StructuralPlacementAssessment, StructuralPlacementStatus, UnmatchedSpecClaim,
+    StructuralPlacementStatus, UnmatchedSpecClaim,
 };
 
 use output_layout::MODULES_REPORT;
@@ -34,6 +33,7 @@ mod body_facts;
 mod candidate_emission;
 mod chunk_renames;
 mod commuting_statements;
+mod declaration_split;
 mod exports;
 mod imports;
 mod io;
@@ -41,16 +41,12 @@ mod lower;
 mod materialize;
 mod module_output;
 mod naturalize;
-pub mod ownership_subset;
 mod placement;
 mod plans;
 mod reentry_report;
-pub mod rename_ledger;
-#[cfg(test)]
-mod rename_ledger_proptest;
 mod rewrite_runtime;
 mod scope_names;
-mod util;
+mod target_paths;
 mod visitors;
 
 pub use candidate_emission::{CandidateEmissionDraft, FinalizedCandidateEmissionDraft};
@@ -60,32 +56,28 @@ use ownership_subset::{OwnershipSubset, SelectedModule};
 use imports::VendorReimportOracle;
 use io::{ProgramGraphOutput, prepare_output_dir, write_chunk_report_json};
 
+use materialize::assignment::{GraphConstructionContext, finalize_claimed_selected_assignment};
 use materialize::{
-    ChunkContext, ChunkSpec, EmissionChunkOutputs, FinishedLogicalChunk, GraphConstructionContext,
+    ChunkContext, ChunkSpec, EmissionChunkOutputs, FinishedLogicalChunk,
     MaterializeLogicalChunkInputs, claim_prepared_chunk, collect_materialized_logical_chunks,
-    finalize_claimed_selected_assignment, finish_logical_chunk, prepare_logical_chunk,
+    finish_logical_chunk, prepare_logical_chunk,
 };
 use staged_analysis::{
     ExportReentryReport, export_reentry_reports, load_analysis, loader_surface, program_summary,
 };
 
-use util::normalize_optional_relative_dir;
+use target_paths::normalize_optional_relative_dir;
 
 pub struct MaterializeLogicalModulesResult {
     /// Lowered and pass-through files whose whole-program rewrites have not
     /// run yet; only the draft's own `finalize` can run them.
     pub output: CandidateEmissionDraft,
     pub decomposition_by_chunk: HashMap<ChunkId, ChunkDecompositionOutput>,
-    pub selected_lowerings: Vec<SelectedModuleLowering>,
-    pub module_count: usize,
     /// Spec claims that named a binding for which no top-level
-    /// declaration exists in the source chunk. Previously dropped
-    /// silently — the binding would fall through to the residual and
-    /// the named module's export list would be one entry short. Now
-    /// collected across every chunk so reconstruction can diagnose
-    /// all claims (the chunk lowers as if the missing claim were absent).
-    /// Final validation rejects the full list before writing the output. See
-    /// [`UnmatchedSpecClaim`].
+    /// declaration exists in the source chunk, collected across every chunk
+    /// so reconstruction can diagnose all claims (the chunk lowers as if the
+    /// missing claim were absent). Final validation rejects the full list
+    /// before writing the output. See [`UnmatchedSpecClaim`].
     pub unmatched_spec_claims: Vec<UnmatchedSpecClaim>,
     /// Chunks the realizability gate rejected but lowered anyway under
     /// [`GateRejectionPolicy::LowerUnrunnable`]; empty under
@@ -110,7 +102,7 @@ pub struct ChunkModulesReport {
     /// Bare imported callable capabilities used by this chunk, with their
     /// defining evidence. Empty when no such import was resolved.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub imported_callables: BTreeMap<String, analysis::CallableSummary>,
+    pub imported_callables: BTreeMap<String, analysis_vocabulary::inputs::CallableSummary>,
     /// `purity: pure` hints the analyzer inferred automatically.
     /// Same content as the stderr warnings the build prints; carried
     /// on the report so JSON consumers can pin behavior across runs.
@@ -198,7 +190,7 @@ pub enum ReportEmission {
     /// (must be empty) up front.
     Full(PathBuf),
     /// Write reports only when the realizability gate rejects. Used by
-    /// `debundle run --dry-run`: the accept path writes nothing (the
+    /// `debundle-run --dry-run`: the accept path writes nothing (the
     /// no-output contract), but a rejection still materializes
     /// rejection evidence. Graph-backed follow-ups require explicit full
     /// graph selection.
@@ -232,7 +224,7 @@ pub enum GateRejectionPolicy {
     /// Lower the rejected assignment anyway, with a banner comment on the
     /// chunk's entry file, and report the rejection in
     /// [`MaterializeLogicalModulesResult::gate_rejections`] for the caller to
-    /// mark and fail the run (`debundle run --emit-on-rejection`).
+    /// mark and fail the run (`debundle-run --emit-on-rejection`).
     LowerUnrunnable,
 }
 
@@ -264,7 +256,7 @@ pub struct MaterializeLogicalModulesOptions {
 #[derive(Debug, Clone)]
 pub enum AnalysisMode {
     Compute,
-    /// Take the analysis from an artifact (`debundle run --analysis`). The
+    /// Take the analysis from an artifact (`debundle-run --analysis`). The
     /// run refuses an artifact computed by another engine, from other
     /// sources, or for a projection other than `base` completed by this
     /// run's selector solve.
@@ -302,10 +294,7 @@ pub struct MaterializeSpecInputs<'a> {
 pub struct SelectedOwnershipPreflight {
     pub source_unit_modules: BTreeMap<String, Option<spec::ModulePath>>,
     pub emitted_owner_paths: BTreeSet<spec::ModulePath>,
-    pub source_unit_binding_exports: BTreeMap<String, Vec<SelectedBindingExport>>,
-    pub gate_accepts: bool,
-    pub structural_placement: StructuralPlacementAssessment,
-    pub structural_accepts: bool,
+    pub source_unit_binding_exports: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// Shared, source-bound inputs for several selected ownership preflights.
@@ -354,7 +343,7 @@ impl<'a> SelectedOwnershipPreflightSession<'a> {
         chunk_id: &str,
         ownership_subset: &OwnershipSubset,
         final_priority: &[spec::ModulePath],
-        graph: analysis::DependencyGraphInput,
+        graph: graph::DependencyGraphInput,
     ) -> Result<SelectedOwnershipPreflight> {
         ensure!(
             self.selected_chunk_id_set.contains(chunk_id),
@@ -435,8 +424,8 @@ impl<'a> SelectedOwnershipPreflightSession<'a> {
         let local_bindings = assignment_analysis
             .inputs()
             .local_bindings(finalized.chunk_id_interned)?;
-        let placement_projection =
-            analysis::project_placement(analysis::PlacementProjectionInput {
+        let placement_projection = graph::placement_projection::project_placement(
+            graph::placement_projection::PlacementProjectionInput {
                 graph: graph_ir,
                 assignment: assignment_analysis.assignment(),
                 local_bindings,
@@ -446,14 +435,20 @@ impl<'a> SelectedOwnershipPreflightSession<'a> {
                 module_count: finalized.module_count,
                 destructuring_groups: &finalized.ast_analysis.destructuring_groups,
                 nested_var_statements: &finalized.ast_analysis.nested_var_statements,
-            });
+            },
+        );
         let candidate = CandidatePreflight::prepare(assignment_analysis, &placement_projection);
-        let gate_accepts = !candidate.is_rejected();
-        let structural_placement = candidate.placement_assessment().clone();
-        let structural_accepts = structural_placement.status
-            == StructuralPlacementStatus::NoKnownBlocker
-            && structural_placement.coverage.is_complete()
-            && structural_placement.emission_mappable;
+        ensure!(
+            !candidate.is_rejected(),
+            "selected ownership assignment was rejected by the realizability gate"
+        );
+        let placement = candidate.placement_assessment();
+        ensure!(
+            placement.status == StructuralPlacementStatus::NoKnownBlocker
+                && placement.coverage.is_complete()
+                && placement.emission_mappable,
+            "selected ownership assignment has unresolved structural placement: {placement:?}"
+        );
 
         let assignment = assignment_analysis.assignment();
         let entry_destination = assignment.entry_destination().module_id();
@@ -480,12 +475,9 @@ impl<'a> SelectedOwnershipPreflightSession<'a> {
                         let export_name = assignment_analysis.inputs().export_name_for(
                             &analysis::BindingId::new(finalized.chunk_id_interned, binding.clone()),
                         )?;
-                        Ok(SelectedBindingExport {
-                            binding: binding.0.to_string(),
-                            export_name: export_name.to_string(),
-                        })
+                        Ok((binding.0.to_string(), export_name.to_string()))
                     })
-                    .collect::<Result<Vec<_>>>()?;
+                    .collect::<Result<BTreeMap<_, _>>>()?;
             source_unit_binding_exports.insert(report_id, exports);
         }
         ensure!(
@@ -500,9 +492,6 @@ impl<'a> SelectedOwnershipPreflightSession<'a> {
             source_unit_modules,
             emitted_owner_paths,
             source_unit_binding_exports,
-            gate_accepts,
-            structural_placement,
-            structural_accepts,
         })
     }
 }
@@ -606,27 +595,6 @@ pub fn with_selected_ownership_preflight<R>(
     action(&mut session)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SelectedBindingExport {
-    pub binding: String,
-    pub export_name: String,
-}
-
-impl SelectedOwnershipPreflight {
-    pub fn ensure_accepted(&self) -> Result<()> {
-        ensure!(
-            self.gate_accepts,
-            "selected ownership assignment was rejected by the realizability gate"
-        );
-        ensure!(
-            self.structural_accepts,
-            "selected ownership assignment has unresolved structural placement: {:?}",
-            self.structural_placement
-        );
-        Ok(())
-    }
-}
-
 pub fn materialize_logical_modules(
     mut artifact: ChunkBundle,
     spec_inputs: MaterializeSpecInputs<'_>,
@@ -660,16 +628,7 @@ pub fn materialize_logical_modules(
     }
     let seen: BTreeSet<&str> = selected_chunk_ids.iter().map(String::as_str).collect();
 
-    // A chunk's `commuting_statements` are resolved only when its dependency
-    // graph is built, so an entry for a chunk this run does not materialize
-    // would never be checked.
-    for (chunk, chunk_options) in chunk_analysis_options {
-        ensure!(
-            chunk_options.commuting_statements.is_empty()
-                || seen.contains(normalize_module_path(chunk)?.as_str()),
-            "chunk_analysis_options.{chunk}.commuting_statements names a chunk this run does not materialize"
-        );
-    }
+    ensure_commuting_statements_materialize(chunk_analysis_options, &seen)?;
 
     if let Some(dir) = options.report_emission.full_dir() {
         prepare_output_dir(dir)?;
@@ -882,23 +841,7 @@ pub fn materialize_logical_modules(
             None,
         ),
     };
-    let claimed = claimed
-        .into_iter()
-        .map(|chunk| {
-            let facts = loaded_chunks
-                .as_mut()
-                .map(|chunks| {
-                    chunks.remove(chunk.chunk_id()).with_context(|| {
-                        format!(
-                            "analysis artifact has no facts for chunk {}",
-                            chunk.chunk_id()
-                        )
-                    })
-                })
-                .transpose()?;
-            Ok((chunk, facts))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let claimed = attach_loaded_facts(claimed, loaded_chunks.as_mut())?;
     let program_graph = ProgramGraphOutput::new(
         options.graph_provenance.as_ref(),
         program_summary.native_integrity.as_ref(),
@@ -930,21 +873,71 @@ pub fn materialize_logical_modules(
         .collect::<Result<Vec<_>>>()?;
 
     if options.assessment_only {
-        let assessments = chunk_results
-            .into_iter()
-            .map(|result| match result {
-                FinishedLogicalChunk::Assessed {
-                    chunk_id,
-                    assessment,
-                } => Ok((chunk_id, *assessment)),
-                FinishedLogicalChunk::Lowered(_) => {
-                    bail!("assessment-only materialization unexpectedly lowered a chunk")
-                }
-            })
-            .collect::<Result<Vec<_>>>()?;
-        return Ok(Materialized::Assessed(assessments));
+        return assessed_chunks(chunk_results);
     }
-    let chunk_results = chunk_results
+    let chunk_results = lowered_chunks(chunk_results)?;
+
+    collect_lowered_outputs(
+        artifact,
+        &target_dir,
+        chunk_results,
+        vendor_plan,
+        &options.chunk_ids,
+        &options.report_emission,
+    )
+}
+
+/// Pairs each claimed chunk with its loaded analysis facts, if analysis was loaded.
+fn attach_loaded_facts<'a>(
+    claimed: Vec<materialize::LogicalChunkPlan<'a>>,
+    mut loaded_chunks: Option<
+        &mut BTreeMap<String, analysis::facts::statement_facts::ChunkFactAnalysis>,
+    >,
+) -> Result<
+    Vec<(
+        materialize::LogicalChunkPlan<'a>,
+        Option<analysis::facts::statement_facts::ChunkFactAnalysis>,
+    )>,
+> {
+    claimed
+        .into_iter()
+        .map(|chunk| {
+            let facts = loaded_chunks
+                .as_mut()
+                .map(|chunks| {
+                    chunks.remove(chunk.chunk_id()).with_context(|| {
+                        format!(
+                            "analysis artifact has no facts for chunk {}",
+                            chunk.chunk_id()
+                        )
+                    })
+                })
+                .transpose()?;
+            Ok((chunk, facts))
+        })
+        .collect()
+}
+
+fn assessed_chunks(chunk_results: Vec<FinishedLogicalChunk>) -> Result<Materialized> {
+    let assessments = chunk_results
+        .into_iter()
+        .map(|result| match result {
+            FinishedLogicalChunk::Assessed {
+                chunk_id,
+                assessment,
+            } => Ok((chunk_id, *assessment)),
+            FinishedLogicalChunk::Lowered(_) => {
+                bail!("assessment-only materialization unexpectedly lowered a chunk")
+            }
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Materialized::Assessed(assessments))
+}
+
+fn lowered_chunks(
+    chunk_results: Vec<FinishedLogicalChunk>,
+) -> Result<Vec<materialize::MaterializedLogicalChunk>> {
+    chunk_results
         .into_iter()
         .map(|result| match result {
             FinishedLogicalChunk::Lowered(chunk) => Ok(*chunk),
@@ -952,15 +945,23 @@ pub fn materialize_logical_modules(
                 bail!("normal materialization unexpectedly returned an assessment")
             }
         })
-        .collect::<Result<Vec<_>>>()?;
+        .collect()
+}
 
-    let mut reports = Vec::with_capacity(chunk_results.len());
+fn collect_lowered_outputs(
+    artifact: ChunkBundle,
+    target_dir: &str,
+    mut chunk_results: Vec<materialize::MaterializedLogicalChunk>,
+    vendor_plan: &Arc<vendor::VendorResolutionPlan>,
+    chunk_ids: &[String],
+    report_emission: &ReportEmission,
+) -> Result<Materialized> {
     let mut applied = Vec::<SelectedModuleLowering>::new();
     let mut unmatched_spec_claims = Vec::<UnmatchedSpecClaim>::new();
     let mut gate_rejections = Vec::<ChunkGateRejection>::new();
     let mut vendor_reference_rewrites = BTreeMap::<(ChunkId, String), usize>::new();
-    for chunk_result in &chunk_results {
-        if let Some(report_out_dir) = options.report_emission.full_dir() {
+    for chunk_result in &mut chunk_results {
+        if let Some(report_out_dir) = report_emission.full_dir() {
             write_chunk_report_json(
                 report_out_dir,
                 artifact.chunk_table.name(chunk_result.chunk_id),
@@ -969,32 +970,28 @@ pub fn materialize_logical_modules(
             )?;
         }
         applied.extend(chunk_result.applied.iter().cloned());
-        reports.push(chunk_result.report.clone());
-        unmatched_spec_claims.extend(chunk_result.unmatched_spec_claims.iter().cloned());
-        gate_rejections.extend(chunk_result.gate_rejection.iter().cloned());
-        for (key, count) in &chunk_result.vendor_reference_rewrites {
-            *vendor_reference_rewrites.entry(key.clone()).or_insert(0) += count;
+        unmatched_spec_claims.append(&mut chunk_result.unmatched_spec_claims);
+        gate_rejections.extend(chunk_result.gate_rejection.take());
+        for (key, count) in std::mem::take(&mut chunk_result.vendor_reference_rewrites) {
+            *vendor_reference_rewrites.entry(key).or_insert(0) += count;
         }
     }
     let EmissionChunkOutputs {
         files,
         decomposition_by_chunk,
-    } = collect_materialized_logical_chunks(artifact, &target_dir, chunk_results)?;
+    } = collect_materialized_logical_chunks(artifact, target_dir, chunk_results)?;
     let output = CandidateEmissionDraft::materialized(
         files,
         Arc::clone(vendor_plan),
-        applied.clone(),
-        options.chunk_ids.iter().cloned().collect(),
+        applied,
+        chunk_ids.iter().cloned().collect(),
         vendor_reference_rewrites,
     );
 
-    let module_count: usize = reports.iter().map(|r| r.final_module_contents.len()).sum();
     Ok(Materialized::Lowered(Box::new(
         MaterializeLogicalModulesResult {
             output,
             decomposition_by_chunk,
-            selected_lowerings: applied,
-            module_count,
             unmatched_spec_claims,
             gate_rejections,
         },

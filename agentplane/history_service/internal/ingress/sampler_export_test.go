@@ -14,15 +14,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/testing/exportfixture"
+	"github.com/agentydragon/ducktape/agentplane/sampler/testing/exporttest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
@@ -149,13 +149,14 @@ func (s *samplerExportStream) Recv() (*session_ingresspb.PushFrame, error) {
 type samplerExportFixture struct {
 	history   *storage.Store
 	historyDB *sql.DB
-	source    *exportfixture.Source
+	source    *exporttest.Source
 	target    string
 	tls       *transport.ClientTLS
 	// identity is a live Identity the sampler may act for; ingress records how each push was admitted.
-	identity  workloadauthtesting.IdentityWorkload
-	ingress   *samplerExportIngressServer
-	samplerDB *sql.DB
+	identity workloadauthtesting.IdentityWorkload
+	// policy serves the Identity view the ingress resolves through.
+	policy  *policyservice.Fixture
+	ingress *samplerExportIngressServer
 }
 
 const samplerExportPolicyNamespace = "test-sampler-export-policies"
@@ -179,7 +180,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	if err := migrations.Up(ctx, samplerDB); err != nil {
 		t.Fatal(err)
 	}
-	samplerSource := exportfixture.New(samplerDB, 30*time.Second)
+	samplerSource := exporttest.New(samplerDB, 30*time.Second)
 
 	ca := transporttesting.NewCA(t)
 	serverCredentials := ca.Issue(t, transport.HistoryIngressURI)
@@ -199,11 +200,9 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	// Push as deployed: runners use live workload SVIDs and the central sampler is an exact service
 	// SVID that may delegate the live Identity a Session executes as.
 	named := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "test-export-identity-"+uuid.NewString()[:8], samplerExportPolicyNamespace)
-	identities, err := auth.KubernetesIdentityUIDs(named.Objects, samplerExportPolicyNamespace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, &resolver.Identities{PolicyNamespace: samplerExportPolicyNamespace})
+	policy := policyservice.NewFromConfig(t, kube.Config, samplerExportPolicyNamespace, transport.SessionsURI)
+	identities := policy.View()
+	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,14 +215,14 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 		t.Fatal(err)
 	}
 	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: pushRule}
-	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	ingressServer := &samplerExportIngressServer{service: service, plans: plans}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, ingressServer)
 	address := grpcserver.Serve(t, server)
 
 	return samplerExportFixture{
-		history: history, historyDB: historyDB, samplerDB: samplerDB, source: samplerSource, target: address, tls: exportTLS,
-		identity: named, ingress: ingressServer,
+		history: history, historyDB: historyDB, source: samplerSource, target: address, tls: exportTLS,
+		identity: named, policy: policy, ingress: ingressServer,
 	}
 }
 
@@ -259,9 +258,13 @@ func (f samplerExportFixture) openSessionWithAPI(t *testing.T, identity *identit
 	return sessionID
 }
 
+var samplerTestPaging = historyexport.Paging{PageEntries: 16, PagesPerTurn: 16}
+
 func startSamplerExport(ctx context.Context, f samplerExportFixture, sessionID string) <-chan error {
 	done := make(chan error, 1)
-	go func() { done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls) }()
+	go func() {
+		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls, samplerTestPaging)
+	}()
 	return done
 }
 
@@ -296,10 +299,10 @@ func exportSamplerHistoryThrough(t *testing.T, f samplerExportFixture, sessionID
 		t.Fatal(err)
 	}
 
-	// ExportSession intentionally sends at most 16 pages of 16 events per call.
+	// Each call sends at most one configured scheduling quantum.
 	// Bound retries from the expected source cursor and require each call to move
 	// History forward so a broken exporter cannot leave this test looping.
-	const eventsPerExportQuantum = 16 * 16
+	eventsPerExportQuantum := uint64(samplerTestPaging.PageEntries * samplerTestPaging.PagesPerTurn)
 	maxQuanta := int((sourceCursor+eventsPerExportQuantum-1)/eventsPerExportQuantum) + 1
 	var retainedCursor uint64
 	for quantum := 0; quantum < maxQuanta; quantum++ {

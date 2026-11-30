@@ -220,7 +220,9 @@ in
     text = lib.concatStringsSep "\n" gtkFileChooserBookmarks + "\n";
   };
 
-  nix.package = lib.mkDefault pkgs.nix;
+  # Same Nix as NixOS hosts (base.nix): >= 2.35 avoids copying local flakes to the store.
+  # CLEANUP(added 2026-11-26): back to `pkgs.nix` once the pinned channel's is >= 2.35.
+  nix.package = lib.mkDefault pkgs.nixVersions.latest;
 
   nix.gc = {
     automatic = true;
@@ -581,6 +583,29 @@ in
 
       "org/gnome/settings-daemon/plugins/power" = lib.mkIf isK8sWorker {
         sleep-inactive-ac-type = "nothing";
+      };
+
+      "org/gnome/shell/extensions/plaid-spend" = lib.mkIf config.ducktape.plaidSpend.enable {
+        panel-order = [
+          "status"
+          "balance"
+          "pace-window"
+          "pace"
+          "sparkline"
+        ];
+        panel-visible = [
+          "status"
+          "pace"
+          "sparkline"
+        ];
+        # CLEANUP(added 2026-11-22): Remove after the Plaid Spend extension artifact
+        # pin includes the removal of its panel-pace-window migration.
+        panel-pace-window-migrated = true;
+        pace-window = "7d";
+        sparkline-anchor-zero = true;
+        sparkline-show-leash = true;
+        sparkline-leash-color = "";
+        sparkline-history-days = "30";
       };
 
       "org/gnome/shell/extensions/panel-date-format" = {

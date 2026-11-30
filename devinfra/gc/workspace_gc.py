@@ -34,25 +34,15 @@ from __future__ import annotations
 import asyncio
 import enum
 import logging
-import os
-import shutil
 import signal
 import sys
-import threading
-from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 from typing import Annotated
 
-import humanize
 import typer
-from rich.console import Console
-from rich.live import Live
-from rich.progress_bar import ProgressBar
-from rich.table import Table
-from rich.text import Text
 from tabulate import tabulate
 
 from devinfra.gc import (
@@ -61,18 +51,29 @@ from devinfra.gc import (
     git_repo,
     github_prs,
     output_base_gc,
+    output_base_report,
     repo_contents_cache_gc,
     workspace_scan,
     worktree_gc,
+)
+from devinfra.gc.apply_removals import (
+    RunContext,
+    active_worktree,
+    apply_base_deletions,
+    apply_branch_deletions,
+    apply_foreign_clone_deletions,
+    apply_repo_cache_deletions,
+    apply_worktree_removals,
+    short,
 )
 from devinfra.gc.branch_gc import BranchClassification, PrunableBranch, RetainedBranch
 from devinfra.gc.foreign_clone_gc import ForeignCloneClassification, PrunableForeignClone, RetainedForeignClone
 from devinfra.gc.git_repo import GitError
 from devinfra.gc.output_base_gc import PrunableBase, default_output_user_root
+from devinfra.gc.progress_reporter import ProgressReporter
 from devinfra.gc.pull_request import PrInfo
-from devinfra.gc.removal import Failed, RemovalResult, Removed, Skipped
 from devinfra.gc.repo_contents_cache_gc import EntryInspection, PrunableEntry
-from devinfra.gc.scan_progress import NULL_PROGRESS, ProgressSink
+from devinfra.gc.scan_progress import ProgressSink
 from devinfra.gc.verdict import verdict_of
 from devinfra.gc.workspace_scan import WorkspaceScan
 from devinfra.gc.worktree_gc import Classification, PrunableWorktree, RetainedWorktree, ReviewWorktree
@@ -80,13 +81,6 @@ from devinfra.gc.worktree_gc import Classification, PrunableWorktree, RetainedWo
 logger = logging.getLogger(__name__)
 
 _DEFAULT_OUTPUT_USER_ROOT = default_output_user_root()
-_SCAN_COLUMNS = {"PRUNE": "prune", "KEEP": "keep", "REVIEW": "review"}
-_REMOVAL_COLUMNS = {"REMOVED": "removed", "SKIPPED": "skipped", "FAILED": "failed"}
-_PROGRESS_BAR_WIDTH = 24
-
-
-def _short(path: Path) -> str:
-    return os.fspath(path).replace(os.fspath(Path.home()), "~")
 
 
 def _activity(item: Classification) -> str:
@@ -101,7 +95,7 @@ def render_worktrees(items: list[Classification], *, include_kept: bool) -> str:
         [
             verdict_of(item),
             _activity(item),
-            _short(item.worktree.path),
+            short(item.worktree.path),
             item.worktree.branch or "(detached)",
             worktree_gc.describe_reason(item),
         ]
@@ -140,7 +134,7 @@ def render_branches(items: list[BranchClassification], *, include_kept: bool) ->
 
 def render_foreign_clones(items: list[ForeignCloneClassification], *, include_kept: bool) -> str:
     visible = items if include_kept else [item for item in items if not isinstance(item, RetainedForeignClone)]
-    rows = [[verdict_of(item), _short(item.clone.root), len(item.clone.members), item.reason] for item in visible]
+    rows = [[verdict_of(item), short(item.clone.root), len(item.clone.members), item.reason] for item in visible]
     counts = {
         "prunable": sum(isinstance(item, PrunableForeignClone) for item in items),
         "kept": sum(isinstance(item, RetainedForeignClone) for item in items),
@@ -155,11 +149,6 @@ def render_foreign_clones(items: list[ForeignCloneClassification], *, include_ke
     return "\n".join(parts)
 
 
-def _active_worktree(repo: Path) -> Path | None:
-    toplevel = git_repo.git(repo, "rev-parse", "--show-toplevel", check=False).stdout.strip()
-    return Path(toplevel) if toplevel else None
-
-
 type _PrSource = Callable[[Path, set[str]], Awaitable[dict[str, PrInfo]]]
 
 
@@ -172,96 +161,8 @@ def _pr_source(*, no_prs: bool) -> _PrSource:
     return _without_prs if no_prs else github_prs.pr_states
 
 
-@dataclass(frozen=True, slots=True)
-class _RunContext:
-    repo: Path
-    workers: int
-    prs: dict[str, PrInfo]
-
-
-@dataclass(slots=True)
-class _PhaseProgress:
-    total: int
-    counts: dict[str, int]
-
-
-class _ProgressReporter:
-    """Live per-phase progress rendered as a borderless table: one row per phase, with its
-    outcome counts in aligned columns and a bar; a no-op off a TTY (`rich.live.Live` detects
-    this itself).
-
-    A scan over hundreds of worktrees and branches, or the removal of large trees, can take
-    minutes with nothing else to show for it in the meantime — this renders in place instead
-    of the wall of `logger.info` lines underneath (still there, for `--verbose`). Updates take
-    a lock, which the classification worker pools rely on. `transient=True` clears the table
-    on completion — the CLI's own report print, right after, is the record of the outcome.
-
-    Used as a context manager around each scan or removal step: `Live` owns the terminal's
-    bottom region while live, so any other output must happen with it stopped, not
-    interleaved. Each entry starts with an empty table.
-    """
-
-    def __init__(self, columns: Mapping[str, str]) -> None:
-        self._columns = columns  # outcome key → column header
-        self._console = Console(stderr=True)
-        self._phases: dict[str, _PhaseProgress] = {}
-        self._live: Live | None = None
-        self._lock = threading.Lock()
-
-    @classmethod
-    def for_scans(cls) -> _ProgressReporter:
-        return cls(_SCAN_COLUMNS)
-
-    @classmethod
-    def for_removals(cls) -> _ProgressReporter:
-        return cls(_REMOVAL_COLUMNS)
-
-    def __enter__(self) -> _ProgressReporter:
-        self._phases.clear()
-        self._live = Live(self.render(), console=self._console, transient=True)
-        self._live.start()
-        return self
-
-    def __exit__(self, *exc_info: object) -> None:
-        assert self._live is not None
-        self._live.stop()
-        self._live = None
-
-    def render(self) -> Table:
-        table = Table.grid(padding=(0, 2))
-        table.add_column()
-        for _ in self._columns:
-            table.add_column(justify="right")
-        table.add_column()
-        table.add_column(justify="right")
-        table.add_row("", *(Text(label, style="dim") for label in self._columns.values()), "", "")
-        for phase, state in self._phases.items():
-            done = sum(state.counts.values())
-            table.add_row(
-                phase,
-                *(str(state.counts[key]) for key in self._columns),
-                ProgressBar(total=state.total, completed=done, width=_PROGRESS_BAR_WIDTH),
-                f"{done}/{state.total}",
-            )
-        return table
-
-    def _refresh(self) -> None:
-        assert self._live is not None
-        self._live.update(self.render())
-
-    def start_phase(self, phase: str, total: int) -> None:
-        with self._lock:
-            self._phases[phase] = _PhaseProgress(total, dict.fromkeys(self._columns, 0))
-            self._refresh()
-
-    def record(self, phase: str, outcome: str) -> None:
-        with self._lock:
-            self._phases[phase].counts[outcome] += 1
-            self._refresh()
-
-
 def _scan(
-    context: _RunContext,
+    context: RunContext,
     *,
     output_user_root: Path | None,
     session_bases: Sequence[Path],
@@ -275,247 +176,11 @@ def _scan(
         default_branch=git_repo.default_branch_name(pg),
         pr_states=context.prs,
         session_bases=session_bases,
-        active_path=_active_worktree(context.repo),
+        active_path=active_worktree(context.repo),
         output_user_root=output_user_root,
         foreign_clone_roots=foreign_clone_roots,
         workers=context.workers,
         progress=progress,
-    )
-
-
-async def _run_bounded[T, R](
-    items: Sequence[T], function: Callable[[T], R], *, workers: int, on_done: Callable[[R], None] | None = None
-) -> list[R]:
-    """Run blocking `function` over `items` on worker threads, `workers` at a time; results are in
-    `items` order. `function` must be independent per item. `on_done` sees each result as it
-    finishes, on the event-loop thread."""
-    semaphore = asyncio.Semaphore(workers)
-
-    async def run_one(item: T) -> R:
-        async with semaphore:
-            result = await asyncio.to_thread(function, item)
-        if on_done is not None:
-            on_done(result)
-        return result
-
-    return list(await asyncio.gather(*(run_one(item) for item in items)))
-
-
-@dataclass(frozen=True, slots=True)
-class _RemovalLabels[S]:
-    """How one domain's removal results read in the report."""
-
-    noun: str  # "worktree": "REMOVED worktree <subject>"
-    plural: str  # "worktrees": the collapsed "SKIPPED 3 worktrees: <reason>"
-    summary: str  # "Worktrees": heads the summary line
-    verb: str  # "removed" or "deleted"
-    subject: Callable[[S], str]
-    leftover: str | None = None  # names `Failed.leftover` in the line, e.g. "quarantine"
-
-
-@dataclass(frozen=True, slots=True)
-class _RemovalOutcome[S]:
-    removed: frozenset[S]
-    ok: bool
-
-
-_WORKTREE_LABELS = _RemovalLabels("worktree", "worktrees", "Worktrees", "removed", _short)
-_BRANCH_LABELS = _RemovalLabels("branch", "branches", "Branches", "deleted", str)
-_BASE_LABELS = _RemovalLabels("base", "bases", "Bases", "deleted", _short, leftover="quarantine")
-_FOREIGN_CLONE_LABELS = _RemovalLabels("foreign clone", "foreign clones", "Foreign clones", "removed", _short)
-
-
-def _removal_outcome[S](result: RemovalResult[S]) -> str:
-    match result:
-        case Removed():
-            return "REMOVED"
-        case Skipped():
-            return "SKIPPED"
-        case Failed():
-            return "FAILED"
-
-
-async def _remove_all[T, S](
-    items: Sequence[T], function: Callable[[T], RemovalResult[S]], labels: _RemovalLabels[S], *, workers: int
-) -> list[RemovalResult[S]]:
-    """Run the removals with a live removed/skipped/failed row; the caller reports once it clears."""
-    with _ProgressReporter.for_removals() as progress:
-        progress.start_phase(labels.plural, len(items))
-        return await _run_bounded(
-            items,
-            function,
-            workers=workers,
-            on_done=lambda result: progress.record(labels.plural, _removal_outcome(result)),
-        )
-
-
-def _nothing_to_remove[S]() -> _RemovalOutcome[S]:
-    return _RemovalOutcome(frozenset(), ok=True)
-
-
-def _report_removals[S](
-    results: Sequence[RemovalResult[S]], labels: _RemovalLabels[S], *, itemize: bool = True, summary_suffix: str = ""
-) -> _RemovalOutcome[S]:
-    """Print one removal step's results and its summary line.
-
-    Failures always print. With `itemize` off, removals are silent and skips collapse to one
-    line per distinct reason.
-    """
-    removed: set[S] = set()
-    skip_reasons: Counter[str] = Counter()
-    failed = 0
-    for result in results:
-        name = labels.subject(result.subject)
-        match result:
-            case Removed():
-                removed.add(result.subject)
-                if itemize:
-                    print(f"{labels.verb.upper()} {labels.noun} {name}")
-            case Skipped():
-                skip_reasons[result.reason] += 1
-                if itemize:
-                    print(f"SKIPPED {labels.noun} {name}: {result.reason}", file=sys.stderr)
-            case Failed():
-                failed += 1
-                leftover = (
-                    f"; {labels.leftover}={result.leftover}"
-                    if labels.leftover is not None and result.leftover is not None
-                    else ""
-                )
-                print(f"FAILED {labels.noun} {name}: {result.error}{leftover}", file=sys.stderr)
-    if not itemize:
-        for reason, count in skip_reasons.items():
-            print(f"SKIPPED {count} {labels.plural}: {reason}", file=sys.stderr)
-    skipped = skip_reasons.total()
-    print(f"{labels.summary}: {len(removed)} {labels.verb}, {skipped} skipped, {failed} failed{summary_suffix}")
-    return _RemovalOutcome(frozenset(removed), ok=failed == 0)
-
-
-async def _apply_worktree_removals(context: _RunContext, worktrees: list[Classification]) -> _RemovalOutcome[Path]:
-    """Remove every prunable worktree from the scan."""
-    candidates = [item for item in worktrees if isinstance(item, PrunableWorktree)]
-    if not candidates:
-        return _nothing_to_remove()
-    logger.info("Removing %d worktrees", len(candidates))
-
-    def remove_one(item: PrunableWorktree) -> RemovalResult[Path]:
-        logger.info("Removing worktree %s", item.worktree.path)
-        return worktree_gc.remove_worktree(context.repo, item.worktree.path)
-
-    return _report_removals(
-        await _remove_all(candidates, remove_one, _WORKTREE_LABELS, workers=context.workers), _WORKTREE_LABELS
-    )
-
-
-def _apply_branch_deletions(repo: Path, branches: list[BranchClassification]) -> _RemovalOutcome[str]:
-    """Delete every prunable branch from the scan."""
-    candidates = [item for item in branches if isinstance(item, PrunableBranch)]
-    if not candidates:
-        return _nothing_to_remove()
-    logger.info("Deleting %d branches", len(candidates))
-    results = []
-    for index, item in enumerate(candidates, start=1):
-        logger.info("Deleting branch %d/%d %s", index, len(candidates), item.branch)
-        results.append(branch_gc.delete_branch(repo, item.branch))
-    return _report_removals(results, _BRANCH_LABELS)
-
-
-async def _apply_base_deletions(
-    candidates: Sequence[PrunableBase], *, output_user_root: Path, workers: int
-) -> _RemovalOutcome[Path]:
-    """Delete the given prunable output bases; `delete_prunable_bases` revalidates each one under
-    its Bazel lock, so the caller's scan needs no refresh beyond what it already knows."""
-    if not candidates:
-        return _nothing_to_remove()
-    free_before = shutil.disk_usage(output_user_root).free
-    results = await _remove_all(candidates, output_base_gc.delete_prunable_base, _BASE_LABELS, workers=workers)
-    free_change = shutil.disk_usage(output_user_root).free - free_before
-    return _report_removals(
-        results, _BASE_LABELS, summary_suffix=f"; free-space change {humanize.naturalsize(free_change, binary=True)}"
-    )
-
-
-async def _apply_repo_cache_deletions(
-    candidates: Sequence[PrunableEntry],
-    *,
-    output_user_root: Path,
-    session_bases: Sequence[Path],
-    verbose: bool,
-    workers: int,
-) -> _RemovalOutcome[Path]:
-    """Delete the given unreferenced repo-cache entries.
-
-    `delete_prunable_entries` revalidates each entry under Bazel's cache lock against a fresh
-    link pass, so the caller's classification needs no refresh.
-    """
-    if not candidates:
-        return _nothing_to_remove()
-    contents = repo_contents_cache_gc.repo_contents_cache(output_user_root)
-    free_before = shutil.disk_usage(contents).free
-    trashed = await asyncio.to_thread(
-        repo_contents_cache_gc.trash_prunable_entries,
-        candidates,
-        contents=contents,
-        output_user_root=output_user_root,
-        session_bases=session_bases,
-    )
-    labels: _RemovalLabels[Path] = _RemovalLabels(
-        "repo-cache entry",
-        "repo-cache entries",
-        "Repo cache",
-        "deleted",
-        lambda path: os.path.relpath(path, contents),
-        leftover="trash",
-    )
-    results = [
-        *trashed.results,
-        *await _remove_all(
-            trashed.trashed, lambda item: repo_contents_cache_gc.empty_trash(*item), labels, workers=workers
-        ),
-    ]
-    free_change = shutil.disk_usage(contents).free - free_before
-    return _report_removals(
-        results,
-        labels,
-        itemize=verbose,
-        summary_suffix=f"; free-space change {humanize.naturalsize(free_change, binary=True)}",
-    )
-
-
-async def _apply_foreign_clone_deletions(
-    context: _RunContext, output_user_root: Path, session_bases: Sequence[Path]
-) -> _RemovalOutcome[Path]:
-    """Remove every prunable foreign clone.
-
-    Fresh discovery + classification right here is the revalidation: nothing computed before
-    this call is reused, so a clone that turned dirty (or gained an open PR) in the meantime is
-    never passed to `prune_foreign_clone`.
-    """
-    roots = workspace_scan.foreign_clone_roots(context.repo, output_user_root, session_bases=session_bases)
-    active_path = _active_worktree(context.repo)
-
-    def classify_one(root: Path) -> foreign_clone_gc.ForeignCloneClassification:
-        return foreign_clone_gc.classify_foreign_clone(root, pr_states=context.prs, active_path=active_path)
-
-    classifications = workspace_scan.parallel_classify(
-        roots,
-        lambda: classify_one,
-        phase="foreign_clones",
-        noun="foreign clone",
-        progress=NULL_PROGRESS,
-        category_of=verdict_of,
-        describe=str,
-        workers=context.workers,
-    )
-    candidates = [item.clone for item in classifications if isinstance(item, PrunableForeignClone)]
-    if not candidates:
-        return _nothing_to_remove()
-    logger.info("Removing %d foreign clones", len(candidates))
-    return _report_removals(
-        await _remove_all(
-            candidates, foreign_clone_gc.prune_foreign_clone, _FOREIGN_CLONE_LABELS, workers=context.workers
-        ),
-        _FOREIGN_CLONE_LABELS,
     )
 
 
@@ -563,7 +228,7 @@ class _Options:
 class _Findings:
     scan: WorkspaceScan
     entries: list[EntryInspection]
-    context: _RunContext | None  # None for the repo-cache view, which never touches git or PRs
+    context: RunContext | None  # None for the repo-cache view, which never touches git or PRs
 
 
 async def _collect(
@@ -573,7 +238,7 @@ async def _collect(
     repo: Path | None,
     pr_source: _PrSource,
     session_bases: Sequence[Path],
-    progress: _ProgressReporter,
+    progress: ProgressReporter,
 ) -> _Findings:
     """Scan what `command` shows. A view of worktrees, branches or foreign clones runs the joint
     scan. The bases views scan the filesystem alone: the only git input a base needs is whether
@@ -583,11 +248,11 @@ async def _collect(
     shows_bases = bool(domains & {_Domain.BASES, _Domain.REPO_CACHE})
     contents = repo_contents_cache_gc.repo_contents_cache(options.output_user_root)
 
-    async def resolve_context(branches: set[str]) -> _RunContext:
+    async def resolve_context(branches: set[str]) -> RunContext:
         assert repo is not None
-        return _RunContext(repo=repo, workers=options.workers, prs=await pr_source(repo, branches))
+        return RunContext(repo=repo, workers=options.workers, prs=await pr_source(repo, branches))
 
-    context: _RunContext | None = None
+    context: RunContext | None = None
     if domains & {_Domain.WORKTREES, _Domain.BRANCHES, _Domain.FOREIGN_CLONES}:
         assert repo is not None
         foreign_roots = (
@@ -630,7 +295,7 @@ async def _collect(
                 bases,
                 main=git_repo.main_ref(git_repo.open_repo(repo)),
                 pr_states=context.prs,
-                active_path=_active_worktree(repo),
+                active_path=active_worktree(repo),
                 workers=options.workers,
                 progress=progress,
             )
@@ -646,7 +311,7 @@ def _print_findings(command: _Command, options: _Options, findings: _Findings) -
         (
             _Domain.BASES,
             "Bazel output bases",
-            lambda: output_base_gc.render_report(
+            lambda: output_base_report.render_report(
                 scan.bases, include_kept=options.show_all, include_sizes=options.sizes
             ),
         ),
@@ -685,14 +350,7 @@ def _any_prunable(command: _Command, findings: _Findings) -> bool:
     )
 
 
-async def _apply(
-    command: _Command,
-    options: _Options,
-    findings: _Findings,
-    *,
-    session_bases: Sequence[Path],
-    progress: _ProgressReporter,
-) -> bool:
+async def _apply(command: _Command, options: _Options, findings: _Findings, *, session_bases: Sequence[Path]) -> bool:
     """Remove what `command` shows, in dependency order; returns whether every step succeeded.
 
     Worktrees go first so branches they hold are freed and their bases orphan, and bases before the
@@ -704,10 +362,10 @@ async def _apply(
     oks: list[bool] = []
     if _Domain.WORKTREES in domains:
         assert context is not None
-        oks.append((await _apply_worktree_removals(context, scan.worktrees)).ok)
+        oks.append((await apply_worktree_removals(context, scan.worktrees)).ok)
     if _Domain.BRANCHES in domains:
         assert context is not None
-        oks.append(_apply_branch_deletions(context.repo, scan.branches).ok)
+        oks.append(apply_branch_deletions(context.repo, scan.branches).ok)
     bases_removed: frozenset[Path] = frozenset()
     if _Domain.BASES in domains:
         # Removing worktrees orphans bases the first scan kept, so only then are bases rescanned.
@@ -716,7 +374,7 @@ async def _apply(
             if _Domain.WORKTREES in domains
             else scan.bases
         )
-        outcome = await _apply_base_deletions(
+        outcome = await apply_base_deletions(
             [item for item in bases if isinstance(item, PrunableBase)],
             output_user_root=options.output_user_root,
             workers=options.workers,
@@ -725,7 +383,7 @@ async def _apply(
         bases_removed = outcome.removed
     if _Domain.REPO_CACHE in domains:
         # An entry is newly unreferenced exactly when every base linking to it was just deleted.
-        cache_outcome = await _apply_repo_cache_deletions(
+        cache_outcome = await apply_repo_cache_deletions(
             repo_contents_cache_gc.unreferenced_after_deleting(findings.entries, bases_removed),
             output_user_root=options.output_user_root,
             session_bases=session_bases,
@@ -736,7 +394,7 @@ async def _apply(
     if _Domain.FOREIGN_CLONES in domains:
         assert context is not None
         if options.delete_foreign_clones:
-            oks.append((await _apply_foreign_clone_deletions(context, options.output_user_root, session_bases)).ok)
+            oks.append((await apply_foreign_clone_deletions(context, options.output_user_root, session_bases)).ok)
         elif any(isinstance(i, PrunableForeignClone) for i in scan.foreign_clones):
             print("Foreign clones were left alone; pass --delete-foreign-clones to remove them too.")
     return all(oks)
@@ -747,7 +405,7 @@ async def run(command: _Command, options: _Options, *, repo: Path | None, pr_sou
 
     `repo` is None only for the repo-cache view, which needs no git.
     """
-    progress = _ProgressReporter.for_scans()
+    progress = ProgressReporter.for_scans()
     domains = command.domains
     session_bases = (
         output_base_gc.session_env_output_bases()
@@ -776,7 +434,7 @@ async def run(command: _Command, options: _Options, *, repo: Path | None, pr_sou
 
     if multiple:
         print()
-    if not await _apply(command, options, findings, session_bases=session_bases, progress=progress):
+    if not await _apply(command, options, findings, session_bases=session_bases):
         raise SystemExit(1)
 
 
@@ -799,7 +457,7 @@ _WorkersOption = Annotated[
 
 
 def _configure_logging(*, verbose: bool) -> None:
-    # The compact live progress indicator (_ProgressReporter) is the default on-TTY signal for
+    # The compact live progress indicator (ProgressReporter) is the default on-TTY signal for
     # a scan in progress; --verbose additionally streams the per-item `logger.info` trace this
     # module already emits, which would otherwise bury that indicator in scroll.
     logging.basicConfig(level=logging.INFO if verbose else logging.WARNING, format="%(message)s")

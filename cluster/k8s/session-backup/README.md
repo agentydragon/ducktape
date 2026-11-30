@@ -32,7 +32,7 @@ append-only repository even after a harness deletes its local files.
 The Claude root's `session-env/`, `.tmp/`, `cache/`, `.cache/`, `plugins/cache/`,
 `debug/`, and `logs/` and the Codex root's `worktrees/`, `.tmp/`, `tmp/`, `packages/`,
 `cache/`, `.cache/`, `plugins/cache/`, `log/`, and `logs/` are excluded from both raw
-backup and SQLite discovery. The [Claude hook](../../../devinfra/claude/claude_hook/main.rs)
+backup and SQLite discovery. The [Claude hook](../../../devinfra/claude/claude_hook/)
 (`home_session_dir`, `write_session_bazelrc`) writes per-session runtime configuration
 and Bazel output under `session-env/`. Codex's diagnostic `logs_2.sqlite` and its
 sidecars are excluded too, along with its `thread_history_1.sqlite` projection and
@@ -165,9 +165,9 @@ continues to hold only `.htpasswd` for the Rest Server.
 The deployment's SSO provider creates and reflects `ai-session-archive-oidc` into this namespace.
 Its Authentik application policy and the API's numeric subject check both restrict access to the
 owner. The CNPG app Secret supplies database credentials. Web and importer pods run the
-versioned migration image as an init container before starting, using a database migration lock
-to serialize concurrent runs. The CNPG database and reflected OIDC Secret must be ready before
-the web process can start.
+importer image with `--migrate-database` as an init container before starting, using a
+database migration lock to serialize concurrent runs. The CNPG database and reflected OIDC
+Secret must be ready before the web process can start.
 
 The import root arguments are `/.claude` and `/.codex`. The source service backs up relative
 `.claude` and `.codex` paths from each workstation home, and these are the roots present in the

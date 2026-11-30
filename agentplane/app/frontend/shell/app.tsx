@@ -1,3 +1,5 @@
+import { appActionRendering } from "../actions/rendering/index";
+import { ActionRenderingContext } from "../actions/rendering/dispatch";
 import { ActionIcon, Stack, Text, Title } from "@mantine/core";
 import { IconMenu2 } from "../ui/icons";
 import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
@@ -20,7 +22,7 @@ import { Settings, type SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { SystemStatus } from "../system/system";
 import { ConnectionIndicator } from "../transport/stream_status";
-import { electricThreadSync } from "../sessions/electric_sync";
+import { electricThreadSync } from "../sessions/electric/sync";
 import { ThreadSyncContext } from "../sessions/thread_sync";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { appDocumentTitle } from "./tab_metadata";
@@ -88,8 +90,8 @@ function ActionsPage(): JSX.Element {
       <Text c="dimmed" size="sm">
         Review requests awaiting a decision, then browse their decision and execution history.
       </Text>
-      <ActionRequests embedded />
-      <ActionHistory embedded />
+      <ActionRequests />
+      <ActionHistory />
     </Stack>
   );
 }
@@ -203,14 +205,16 @@ function AppRoutes(): JSX.Element {
 
 export default function App(): JSX.Element {
   return (
-    <ThreadSyncContext.Provider value={electricThreadSync}>
-      <HashRouter>
-        <RoutedThreadsLiveProvider>
-          <SandboxesLiveProvider>
-            <AppRoutes />
-          </SandboxesLiveProvider>
-        </RoutedThreadsLiveProvider>
-      </HashRouter>
-    </ThreadSyncContext.Provider>
+    <ActionRenderingContext.Provider value={appActionRendering}>
+      <ThreadSyncContext.Provider value={electricThreadSync}>
+        <HashRouter>
+          <RoutedThreadsLiveProvider>
+            <SandboxesLiveProvider>
+              <AppRoutes />
+            </SandboxesLiveProvider>
+          </RoutedThreadsLiveProvider>
+        </HashRouter>
+      </ThreadSyncContext.Provider>
+    </ActionRenderingContext.Provider>
   );
 }

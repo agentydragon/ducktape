@@ -10,10 +10,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// runtimeCredentialRequests loads the live Identity and an uncached credential record. The
+// runtimeCredentialRequests loads the Identity view's answer and an uncached credential record. The
 // decision package receives these objects and has no Kubernetes reader or writer of its own.
 func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *sandboxapi.Sandbox) (runtimecredentials.Requests, error) {
-	identity, err := r.readIdentity(ctx, sandbox)
+	identity, err := r.readIdentity(sandbox)
 	if err != nil {
 		return runtimecredentials.Requests{}, err
 	}
@@ -95,7 +95,11 @@ func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandbo
 		bound := runtimecredentials.Binding(sandbox)
 		bound.Kind, bound.LastVMIUID, bound.PodUID = sandboxapi.RunnerCredentialKindVM, string(w.vmi.UID), ""
 		w.credentialBinding = &bound
-		w.credential, w.runtimeIncarnationPublished = outcome.Issued, true
+		w.credential = outcome.Issued
+		// An unassigned launcher cannot run a guest. Publish a new route only after
+		// node assignment, while running or recovering journals during deletion.
+		w.runtimeIncarnationPublished = previouslyPublishedRuntimeIncarnation(sandbox, w) ||
+			(w.launcher != nil && w.launcher.Spec.NodeName != "" && (sandboxRunning(sandbox) || !sandbox.DeletionTimestamp.IsZero()))
 		return w, nil, nil
 	case runtimecredentials.RotateVMI:
 		if err := r.rotateVMICredential(ctx, w.vm); err != nil {

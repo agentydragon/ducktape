@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -371,7 +372,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	objects, err := client.New(api.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,14 +380,12 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 		t.Fatal(err)
 	}
+	policy := policyservice.New(t, objects, namespace, peertls.SessionsURI)
 	identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-delegated-identity"}, Spec: policyapi.IdentitySpec{Description: "test delegated identity"}}
-	if err := objects.Create(t.Context(), identity); err != nil {
+	if err := policy.Client().Create(t.Context(), identity); err != nil {
 		t.Fatal(err)
 	}
-	identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := policy.View()
 	rule, err := auth.Services(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -429,20 +428,15 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if _, err := methods.AdmitContext(contextFor(peertls.ActionsURI, missing), method, time.Second); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("missing Identity = %v", err)
 	}
-	if err := objects.Delete(t.Context(), identity); err != nil {
-		t.Fatal(err)
-	}
+	policy.DeleteIdentityAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
 	if err := auth.RevalidateStream(admitted); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("deleted Identity revalidation = %v", err)
 	}
-	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: identity.Name}, Spec: identity.Spec}
-	if err := objects.Create(t.Context(), successor); err != nil {
-		t.Fatal(err)
-	}
+	successor := policy.CreateIdentityAndWait(t, identity.Name)
 	if err := auth.RevalidateStream(admitted); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("same-named successor admitted with old UID = %v", err)
 	}
-	envelope.GetIdentity().Uid = string(successor.UID)
+	envelope.GetIdentity().Uid = successor.UID
 	if _, err := methods.AdmitContext(contextFor(peertls.ActionsURI, envelope), method, time.Second); err != nil {
 		t.Fatalf("successor Identity = %v", err)
 	}

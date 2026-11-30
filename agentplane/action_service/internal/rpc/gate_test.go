@@ -50,7 +50,6 @@ func TestEachPrincipalReadsTheRequestsItMayAndEachSeesTheSameReceipt(t *testing.
 	s := serve(t)
 	own := s.decide(t, s.submit(t, s.caller, "test-own"), store.VerdictAllow)
 	others := s.decide(t, s.submit(t, s.otherCaller, "test-others"), store.VerdictDeny)
-	// The service reader carries no caller label: a reader account needs none.
 	for name, tc := range map[string]struct {
 		token string
 		want  []string
@@ -111,17 +110,15 @@ func TestABearerTheServiceDoesNotAcceptIsRefusedWithoutSayingWhy(t *testing.T) {
 	}
 	var refusals []string
 	for name, ctx := range map[string]context.Context{
-		"valid Kubernetes bearer":                  as(t, validKubernetesToken),
-		"no bearer":                                presenting(t),
-		"a token for another audience":             as(t, otherAudience),
-		"two bearers":                              presenting(t, "Bearer "+validKubernetesToken, "Bearer "+validKubernetesToken),
-		"another scheme":                           presenting(t, "Basic "+validKubernetesToken),
-		"an unknown token":                         as(t, "test-token-unknown"),
-		"an unlabeled account":                     as(t, unlabeledToken),
-		"an account outside the caller namespaces": as(t, outsiderToken),
-		"an expired operator token":                as(t, s.issuer.Token(t, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()})),
-		"another issuer's token":                   as(t, s.issuer.Token(t, map[string]any{"iss": "https://test-other-issuer.example/"})),
-		"an operator token for another party":      as(t, s.issuer.Token(t, map[string]any{"azp": "test-other-party"})),
+		"valid Kubernetes bearer":             as(t, validKubernetesToken),
+		"no bearer":                           presenting(t),
+		"a token for another audience":        as(t, otherAudience),
+		"two bearers":                         presenting(t, "Bearer "+validKubernetesToken, "Bearer "+validKubernetesToken),
+		"another scheme":                      presenting(t, "Basic "+validKubernetesToken),
+		"an unknown token":                    as(t, "test-token-unknown"),
+		"an expired operator token":           as(t, s.issuer.Token(t, map[string]any{"exp": time.Now().Add(-time.Hour).Unix()})),
+		"another issuer's token":              as(t, s.issuer.Token(t, map[string]any{"iss": "https://test-other-issuer.example/"})),
+		"an operator token for another party": as(t, s.issuer.Token(t, map[string]any{"azp": "test-other-party"})),
 	} {
 		_, err := s.client.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
 		wantCode(t, name, err, codes.Unauthenticated)
@@ -178,10 +175,8 @@ func connectionContext(t *testing.T, ctx context.Context, certificate string, en
 
 func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *testing.T) {
 	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
-		identityUIDs, err := auth.KubernetesIdentityUIDs(policyObjects, string(namespace))
-		if err != nil {
-			t.Fatal(err)
-		}
+		identityUIDs := namespace.identities.View()
+		var err error
 		methods := []string{
 			action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
 			action_servicepb.ActionService_ListActionRequests_FullMethodName,
@@ -220,14 +215,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 			t.Fatal(err)
 		}
 	})
-	namespace := policyNamespace(s.policy)
-	identity := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "connection-subject"},
-		Spec:       policyapi.IdentitySpec{Description: "external MCP test subject"},
-	}
-	if err := policyObjects.Create(t.Context(), identity); err != nil {
-		t.Fatal(err)
-	}
+	namespace := s.namespace
+	identity := namespace.identities.CreateIdentityAndWait(t, "connection-subject")
 	connectionID, grantID := uuid.NewString(), uuid.NewString()
 	connectionEnvelope := func(subject *identitypb.Identity) *delegationpb.Delegation {
 		return &delegationpb.Delegation{
@@ -237,13 +226,13 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 			}},
 		}
 	}
-	identityRef := &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
+	identityRef := &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
 	delegated := func(subject *identitypb.Identity) context.Context {
 		return connectionContext(t, t.Context(), edgeCertificate, connectionEnvelope(subject))
 	}
 	request := envelope(t, "connection-identity-submit", "test-group", "test-action", map[string]any{"target": "test-target"})
 	if _, err := s.client.SubmitActionRequest(delegated(identityRef), request); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("an Identity with no PolicyBinding was admitted through the labeled actor: %v", err)
+		t.Fatalf("an Identity with no PolicyBinding was admitted through the delegating actor: %v", err)
 	}
 
 	// The method allowlist is exact; the shared auth contract rejects legacy ServiceAccount callers.
@@ -261,13 +250,13 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		t.Fatal(err)
 	}
 	eventually.Eventually(t, "Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(auth.Identity{Name: identity.Name, UID: string(identity.UID)})
+		return s.index.AdmitsIdentity(identity)
 	})
 	submitted, err := s.client.SubmitActionRequest(delegated(identityRef), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if submitted.GetActionRequest().GetCallerIdentity().GetUid() != string(identity.UID) || submitted.GetActionRequest().GetCaller() != nil {
+	if submitted.GetActionRequest().GetCallerIdentity().GetUid() != identity.UID || submitted.GetActionRequest().GetCaller() != nil {
 		t.Fatalf("Action request was attributed to an SA instead of the effective Identity: %v", submitted.GetActionRequest())
 	}
 	receipt := submitted.GetActionRequest()
@@ -299,21 +288,15 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if _, err := stream.Recv(); err != nil {
 		t.Fatalf("initial Identity policy frame: %v", err)
 	}
-	if err := policyObjects.Delete(t.Context(), identity); err != nil {
-		t.Fatal(err)
-	}
-	successor := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: identity.Name},
-		Spec:       policyapi.IdentitySpec{Description: "replacement Identity"},
-	}
-	if err := policyObjects.Create(t.Context(), successor); err != nil {
-		t.Fatal(err)
-	}
-	if string(successor.UID) == string(identity.UID) {
-		t.Fatal("test API server reused an Identity UID")
-	}
+	successor := namespace.identities.ReplaceIdentityAndWait(t, identity)
+	// The stream's periodic recheck races the policy index, which follows the delete and the create as two events.
+	// Both denials are real outcomes of the same revocation: until the index has the successor, the old Identity is
+	// gone (Unauthenticated); once it has, its UID differs from the stream's (PermissionDenied). A stream that kept
+	// authorizing would end only with DeadlineExceeded.
 	_, err = stream.Recv()
-	wantCode(t, "an open Action stream after same-name Identity replacement", err, codes.PermissionDenied)
+	if code := status.Code(err); code != codes.Unauthenticated && code != codes.PermissionDenied {
+		t.Fatalf("an open Action stream after same-name Identity replacement ended with %v, want Unauthenticated or PermissionDenied", err)
+	}
 
 	// A separately admitted sampler watch also rechecks its exact Session-profile Identity.
 	sessionBinding := &policyapi.PolicyBinding{
@@ -326,7 +309,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		t.Fatal(err)
 	}
 	eventually.Eventually(t, "replacement Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(auth.Identity{Name: successor.Name, UID: string(successor.UID)})
+		return s.index.AdmitsIdentity(successor)
 	})
 	samplerCA := transporttesting.NewCA(t)
 	samplerLeaf := samplerCA.Issue(t, peertls.CentralSamplerURI)
@@ -339,7 +322,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		t.Fatal(err)
 	}
 	sessionEnvelope := &delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: successor.Name, Uid: string(successor.UID)}},
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: successor.Name, Uid: successor.UID}},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}},
 	}
 	encoded, err := auth.MarshalDelegation(sessionEnvelope)
@@ -361,17 +344,9 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if err := s.gate.Recheck(admittedSession); err != nil {
 		t.Fatalf("Session watch failed before Identity replacement: %v", err)
 	}
-	if err := policyObjects.Delete(t.Context(), successor); err != nil {
-		t.Fatal(err)
-	}
-	if err := policyObjects.Create(t.Context(), &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: successor.Name},
-		Spec:       policyapi.IdentitySpec{Description: "second replacement Identity"},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	namespace.identities.ReplaceIdentityAndWait(t, successor)
 	if err := s.gate.Recheck(admittedSession); err == nil {
-		t.Fatal("Session watch survived same-name Identity replacement")
+		t.Fatal("Session watch still admitted after same-name Identity replacement")
 	}
 }
 

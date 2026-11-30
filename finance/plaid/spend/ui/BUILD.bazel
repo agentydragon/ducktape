@@ -138,11 +138,23 @@ ts_library(
 )
 
 ts_library(
+    name = "chart_legend",
+    srcs = ["chart_legend.tsx"],
+    tsconfig = ":tsconfig",
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
+ts_library(
     name = "SpendingHistoryChart",
     srcs = ["SpendingHistoryChart.tsx"],
     tsconfig = ":tsconfig",
     deps = [
         ":chart",
+        ":chart_legend",
         ":schema",
         ":spend_display",
         ":types",
@@ -276,6 +288,7 @@ ts_library(
     tsconfig = ":tsconfig",
     deps = [
         ":chart",
+        ":chart_legend",
         ":schema",
         ":spend_display",
         "//:node_modules/@mantine/core",
@@ -327,28 +340,58 @@ py_test(
     tags = ["visual"],
     deps = [
         "//:conftest",
-        "//devinfra/testing:output_writer",
-        "//finance/plaid/spend:account_history",
-        "//finance/plaid/spend:allowance",
         "//finance/plaid/spend:conftest",
-        "//finance/plaid/spend:models",
-        "//finance/plaid/spend:pace_history",
-        "//finance/plaid/spend:pace_history_models",
-        "//finance/plaid/spend:reconciliation",
-        "//finance/plaid/spend:sustainability",
-        "//finance/plaid/spend/testing:dashboard",
-        "//finance/plaid/spend/testing:ledger",
-        "//finance/plaid/spend/ui/testing:sustainability",
-        "//finance/plaid/spend/ui/testing:transactions",
-        "//testing:asgi",
+        "//finance/plaid/spend/ui/testing:spend_page",
         "//testing/frontend_visual:capture",
-        "//testing/frontend_visual:context",
         "//util:playwright",
-        "@pypi//fastapi",
         "@pypi//playwright",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "visual_transactions_test",
+    size = "large",
+    srcs = ["visual_transactions_test.py"],
+    data = [
+        "accordion-readiness-fixture.html",
+        ":bundle",
+    ],
+    tags = ["visual"],
+    deps = [
+        "//:conftest",
+        "//finance/plaid/spend:conftest",
+        "//finance/plaid/spend/ui/testing:spend_page",
+        "//testing/frontend_visual:capture",
+        "//util:playwright",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "visual_sustainability_test",
+    size = "large",
+    srcs = ["visual_sustainability_test.py"],
+    data = [
+        "accordion-readiness-fixture.html",
+        ":bundle",
+    ],
+    tags = ["visual"],
+    deps = [
+        "//:conftest",
+        "//finance/plaid/spend:conftest",
+        "//finance/plaid/spend:reconciliation",
+        "//finance/plaid/spend/ui/testing:spend_page",
+        "//finance/plaid/spend/ui/testing:sustainability",
+        "//testing/frontend_visual:capture",
+        "//util:playwright",
+        "@pypi//playwright",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
 

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 )
@@ -107,6 +110,60 @@ func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testi
 			if err == nil && answer.StatusCode == http.StatusOK {
 				t.Fatal("unauthenticated passthrough admitted")
 			}
+		}
+	}
+}
+
+// failIdentityRead lets the real Identity source answer until a specific lookup fails; a nil err
+// then reports the Identity as gone.
+type failIdentityRead struct {
+	auth.IdentityUIDReader
+	remaining int
+	err       error
+}
+
+func (r *failIdentityRead) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
+	r.remaining--
+	if r.remaining == 0 {
+		return "", false, r.err
+	}
+	return r.IdentityUIDReader.GetIdentityUID(ctx, name)
+}
+
+func TestPassthroughIdentityRefusal(t *testing.T) {
+	for _, phase := range []struct {
+		name string
+		read int
+	}{{"initial", 1}, {"post-dial", 2}} {
+		for _, failure := range []struct {
+			name   string
+			err    error
+			status int
+			reason decision.Reason
+		}{
+			{"unavailable", context.DeadlineExceeded, http.StatusBadGateway, decision.Unavailable},
+			{"deleted", nil, http.StatusForbidden, decision.TokenRejected},
+		} {
+			t.Run(phase.name+"/"+failure.name, func(t *testing.T) {
+				lab := newLabWith(t, 120*time.Second, 30*time.Second, func(identities auth.IdentityUIDReader) auth.IdentityUIDReader {
+					return &failIdentityRead{IdentityUIDReader: identities, remaining: phase.read, err: failure.err}
+				})
+				server, _ := lab.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+					t.Error("rejected tunnel forwarded a request")
+				}))
+				authority := fixtureHost + ":" + portOf(server)
+				lab.proxy.options.TLSPassthroughTargets = []string{authority}
+				_, response := lab.connect(t, authority, "")
+				defer response.Body.Close()
+				if got := response.Header.Get(deniedHeader); response.StatusCode != failure.status || got != "denied; reason="+string(failure.reason) {
+					t.Errorf("CONNECT returned %s, %s", response.Status, got)
+				}
+				records := lab.records.all()
+				if len(records) != 1 || records[0].Outcome != decision.Deny || records[0].Reason == nil ||
+					*records[0].Reason != failure.reason || records[0].Subject != nil {
+					t.Fatalf("refusal audit = %+v", records)
+				}
+			})
 		}
 	}
 }

@@ -28,7 +28,7 @@ func testIdentity(name string, uid types.UID) *policyapi.Identity {
 
 // newIdentityReconciler is a controller over a running Sandbox naming identity, or no identity when
 // it is empty.
-func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.Client) {
+func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	r, c := newReconciler(t, true, append(objects, testTemplate("test-image:v1"))...)
 	sandbox := getSandbox(t, c)
@@ -203,9 +203,7 @@ func TestARunningPodOutlivesItsDeletedIdentityButNoNextStartDoes(t *testing.T) {
 		t.Fatalf("no Pod: %s", runningReason(t, c))
 	}
 
-	if err := c.Delete(context.Background(), identity); err != nil {
-		t.Fatal(err)
-	}
+	deleteIdentity(t, r, c, identity)
 	reconcileOnce(t, r)
 	if current := getPod(t, c); current == nil || current.UID != pod.UID {
 		t.Fatalf("Pod = %v, want the running incarnation kept", current)

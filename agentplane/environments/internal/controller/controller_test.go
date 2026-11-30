@@ -9,19 +9,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	runtimeschema "k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/apimachinery/pkg/types"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	clienttesting "k8s.io/client-go/testing"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -69,22 +71,10 @@ func testTemplate(image string) *sandboxapi.SandboxTemplate {
 	}
 }
 
-func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Reconciler, client.Client) {
+func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	if err := kubevirtv1.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	addCredentialKinds(t, scheme)
+	scheme := testscheme.New(t)
+	addCertificateKind(scheme)
 	// A Sandbox acts as an Identity; the fixture's names a live one unless the test brings its own.
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: sandboxName, UID: "uid-sandbox"},
@@ -124,8 +114,17 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 	return &Reconciler{
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
-		Credentials: testRequester(t, c), Now: func() time.Time { return testNow },
+		Credentials: testRequester(t, c), Identities: policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI).View(), Now: func() time.Time { return testNow },
 	}, c
+}
+
+// deleteIdentity deletes identity as Flux pruning would and returns once r's view no longer holds it. It swaps r's view
+// for one the PolicyService fixture tracks, so the wait covers the view r reads afterwards.
+func deleteIdentity(t *testing.T, r *Reconciler, c client.WithWatch, identity *policyapi.Identity) {
+	t.Helper()
+	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
+	r.Identities = policy.View()
+	policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
 }
 
 func reconcileOnce(t *testing.T, r *Reconciler) {
@@ -1185,7 +1184,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 	restarted := &Reconciler{
 		Client: c, Objects: c, KubeVirt: true, Quiescer: afterRestart,
 		States:      NewRuntimeStates(nil, func() time.Time { return now }),
-		Credentials: r.Credentials, Now: func() time.Time { return now },
+		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
 	}
 	// A resume followed by another suspend continues this same Environment Runtime's quiesce operation; it does not
 	// make a new request intent that reopens the per-incarnation retry budget.
@@ -1442,7 +1441,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	restarted := &Reconciler{
 		Client: c, Objects: c, KubeVirt: true, Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
-		Credentials: r.Credentials, Now: func() time.Time { return testNow },
+		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },
 	}
 	setRunning(t, c, false)
 	reconcileOnce(t, restarted)

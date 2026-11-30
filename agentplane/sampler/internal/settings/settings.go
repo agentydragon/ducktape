@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -15,40 +16,74 @@ type Actions struct {
 }
 
 type Settings struct {
-	EnvironmentNamespace                 string                      `json:"environment_namespace"`
-	Actions                              *Actions                    `json:"actions,omitempty"`
-	ServiceCallers                       []string                    `json:"service_callers,omitempty"`
-	AdminServiceCallers                  []string                    `json:"admin_service_callers,omitempty"`
-	GatewayTLS                           *peertls.ClientTLS          `json:"gateway_tls,omitempty"`
-	HistoryTLS                           *peertls.ClientTLS          `json:"history_tls,omitempty"`
-	ListenTLS                            *peertls.ServerTLSListener  `json:"listen_tls,omitempty"`
-	HealthListen                         *string                     `json:"health_listen,omitempty"`
-	Models                               map[string]ModelConfig      `json:"models"`
-	Connections                          map[string]ConnectionConfig `json:"connections"`
-	DatabaseURL                          string                      `json:"database_url"`
-	PlatformInstructions                 *string                     `json:"platform_instructions,omitempty"`
-	CodeModeHost                         string                      `json:"code_mode_host"`
-	ExecutorCodex                        string                      `json:"executor_codex"`
-	Logs                                 string                      `json:"logs"`
-	HistoryTarget                        string                      `json:"history_target"`
-	HistoryTokenFile                     string                      `json:"history_token_file"`
-	GatewayTarget                        string                      `json:"gateway_target"`
-	GatewayTokenFile                     string                      `json:"gateway_token_file"`
-	DirectExecutorTarget                 string                      `json:"direct_executor_target"`
-	DirectExecutorInsecureLocaltest      bool                        `json:"direct_executor_insecure_localtest"`
-	MaxLiveSessions                      int                         `json:"max_live_sessions"`
-	ProviderResponseHeaderTimeoutSeconds *int                        `json:"provider_response_header_timeout_seconds,omitempty"`
-	ProviderIdleTimeoutSeconds           *int                        `json:"provider_idle_timeout_seconds,omitempty"`
-	TurnTimeoutSeconds                   *int                        `json:"turn_timeout_seconds,omitempty"`
-	RPCTimeoutSeconds                    int                         `json:"rpc_timeout_seconds"`
-	CodeModeObservationTimeoutSeconds    *int                        `json:"code_mode_observation_timeout_seconds,omitempty"`
-	ExecutorInitializeTimeoutSeconds     *int                        `json:"executor_initialize_timeout_seconds,omitempty"`
-	ExecutorReconnectTimeoutSeconds      *int                        `json:"executor_reconnect_timeout_seconds,omitempty"`
-	ShutdownDrainSeconds                 *int                        `json:"shutdown_drain_seconds,omitempty"`
-	ShutdownBudgetSeconds                *int                        `json:"shutdown_budget_seconds,omitempty"`
-	LeaseSeconds                         int                         `json:"lease_seconds"`
-	AutoCompactTokens                    *int                        `json:"auto_compact_tokens"`
-	SetupTimeoutSeconds                  *int                        `json:"setup_timeout_seconds,omitempty"`
+	EnvironmentNamespace                   string                      `json:"environment_namespace"`
+	Actions                                *Actions                    `json:"actions,omitempty"`
+	ServiceCallers                         []string                    `json:"service_callers,omitempty"`
+	AdminServiceCallers                    []string                    `json:"admin_service_callers,omitempty"`
+	GatewayTLS                             *peertls.ClientTLS          `json:"gateway_tls,omitempty"`
+	HistoryTLS                             *peertls.ClientTLS          `json:"history_tls,omitempty"`
+	ListenTLS                              *peertls.ServerTLSListener  `json:"listen_tls,omitempty"`
+	HealthListen                           *string                     `json:"health_listen,omitempty"`
+	Models                                 map[string]ModelConfig      `json:"models"`
+	Connections                            map[string]ConnectionConfig `json:"connections"`
+	DatabaseURL                            string                      `json:"database_url"`
+	PlatformInstructions                   *string                     `json:"platform_instructions,omitempty"`
+	CodeModeHost                           string                      `json:"code_mode_host"`
+	ExecutorCodex                          string                      `json:"executor_codex"`
+	Logs                                   string                      `json:"logs"`
+	HistoryTarget                          string                      `json:"history_target"`
+	HistoryTokenFile                       string                      `json:"history_token_file"`
+	GatewayTarget                          string                      `json:"gateway_target"`
+	GatewayTokenFile                       string                      `json:"gateway_token_file"`
+	DirectExecutorTarget                   string                      `json:"direct_executor_target"`
+	DirectExecutorInsecureLocaltest        bool                        `json:"direct_executor_insecure_localtest"`
+	MaxLiveSessions                        int                         `json:"max_live_sessions"`
+	ContextSourceWrites                    bool                        `json:"context_source_writes,omitempty"`
+	EventBlockV2Writes                     bool                        `json:"event_block_v2_writes,omitempty"`
+	HistoryExportPageEntries               *int                        `json:"history_export_page_entries,omitempty"`
+	HistoryExportPagesPerTurn              *int                        `json:"history_export_pages_per_turn,omitempty"`
+	FollowEventsPageEntries                *int                        `json:"follow_events_page_entries,omitempty"`
+	EventBlockProfile                      eventblock.Profile          `json:"event_block_profile,omitzero"`
+	ProviderResponseHeaderTimeoutSeconds   *int                        `json:"provider_response_header_timeout_seconds,omitempty"`
+	ProviderIdleTimeoutSeconds             *int                        `json:"provider_idle_timeout_seconds,omitempty"`
+	ProviderProgressLeaseCoalescingSeconds *int                        `json:"provider_progress_lease_coalescing_seconds,omitempty"`
+	ProviderRetryInitialBackoffSeconds     *int                        `json:"provider_retry_initial_backoff_seconds,omitempty"`
+	ProviderRetryMaxBackoffSeconds         *int                        `json:"provider_retry_max_backoff_seconds,omitempty"`
+	ProviderCapacityRetryWindowSeconds     *int                        `json:"provider_capacity_retry_window_seconds,omitempty"`
+	ProviderAttemptBudget                  *int                        `json:"provider_attempt_budget,omitempty"`
+	TurnTimeoutSeconds                     *int                        `json:"turn_timeout_seconds,omitempty"`
+	RPCTimeoutSeconds                      int                         `json:"rpc_timeout_seconds"`
+	CodeModeObservationTimeoutSeconds      *int                        `json:"code_mode_observation_timeout_seconds,omitempty"`
+	ExecutorInitializeTimeoutSeconds       *int                        `json:"executor_initialize_timeout_seconds,omitempty"`
+	ExecutorReconnectTimeoutSeconds        *int                        `json:"executor_reconnect_timeout_seconds,omitempty"`
+	ShutdownDrainSeconds                   *int                        `json:"shutdown_drain_seconds,omitempty"`
+	ShutdownBudgetSeconds                  *int                        `json:"shutdown_budget_seconds,omitempty"`
+	LeaseSeconds                           int                         `json:"lease_seconds"`
+	SetupTimeoutSeconds                    *int                        `json:"setup_timeout_seconds,omitempty"`
+}
+
+// MaxJournalPageEntries is the store limit for a single Events call.
+const MaxJournalPageEntries = 4096
+
+func (s Settings) ExportPageEntries() int {
+	if s.HistoryExportPageEntries == nil {
+		return 16
+	}
+	return *s.HistoryExportPageEntries
+}
+
+func (s Settings) ExportPagesPerTurn() int {
+	if s.HistoryExportPagesPerTurn == nil {
+		return 16
+	}
+	return *s.HistoryExportPagesPerTurn
+}
+
+func (s Settings) FollowPageEntries() int {
+	if s.FollowEventsPageEntries == nil {
+		return 256
+	}
+	return *s.FollowEventsPageEntries
 }
 
 const defaultHealthListen = ":8081"

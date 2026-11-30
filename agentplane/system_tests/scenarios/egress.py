@@ -100,7 +100,13 @@ async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
     view = await sandbox(f"systest-probe-{harness}", policies=[GITHUB_CLONE])
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected_value, account, policy_set):
         agent = await Agent.create(
-            client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=model
+            client,
+            dispatcher,
+            sandbox=view.target.name,
+            sandbox_uid=view.target.uid,
+            identity_name=view.identity_name,
+            harness=harness,
+            model=model,
         )
         turn = await agent.run(_probe(configmap, namespace))
         probe = turn.report(Probe)
@@ -156,21 +162,24 @@ async def the_model_call_itself_goes_through_the_proxy(
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     agent = await Agent.create(
-        client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=offered_model
+        client,
+        dispatcher,
+        sandbox=view.target.name,
+        sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
+        harness=harness,
+        model=offered_model,
     )
     async with asyncio.TaskGroup() as turns:
         answered = turns.create_task(agent.run("Reply with the single word: ok."))
         await model.reply(await model.request(), Text("ok"))
     turn = answered.result()
 
-    rules_turn = await agent.run_shell(model, "agentplane --json egress rules")
-    rules_output = rules_turn.tool_outputs[-1]
-    start = rules_output.find("{")
-    assert start >= 0, rules_turn.transcript
-    rules, _ = json.JSONDecoder().raw_decode(rules_output[start:])
-    assert rules["identity"] == {"name": view.identity_name}, rules_turn.transcript
-    notifications_turn = await agent.run_shell(
-        model, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
+    rules_command = "agentplane --json egress rules"
+    rules_turn = await model.run_shell(agent.run, rules_command)
+    assert rules_turn.shell_json(rules_command).get("identity") == {"name": view.identity_name}, rules_turn.transcript
+    notifications_turn = await model.run_shell(
+        agent.run, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
     )
     assert "NOTIFICATIONS_GRPC_OK" in notifications_turn.tool_outputs[-1], notifications_turn.transcript
 
@@ -209,11 +218,17 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     agent = await Agent.create(
-        client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=offered_model
+        client,
+        dispatcher,
+        sandbox=view.target.name,
+        sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
+        harness=harness,
+        model=offered_model,
     )
     command = f"curl -sS -o /dev/null -w '%{{http_code}}\\n' http://{host}:{port}{path}"
 
-    await agent.run_shell(model, command)
+    await model.run_shell(agent.run, command)
     refused = await decision_for(
         cluster, await client.get_environment(view.target), host, reader_svid_secret="app-workload-tls"
     )
@@ -229,7 +244,7 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
         async for attempt in AsyncRetrying(stop=stop_after_delay(BINDING_SECONDS), wait=wait_fixed(1), reraise=True):
             with attempt:
                 after = datetime.now(UTC)
-                turn = await agent.run_shell(model, command)
+                turn = await model.run_shell(agent.run, command)
                 admitted = await decision_for(
                     cluster,
                     await client.get_environment(view.target),

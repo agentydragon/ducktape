@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
@@ -24,7 +25,7 @@ type SVIDResolver struct {
 	records *resolver.Resolver
 }
 
-func NewSVIDResolver(objects client.Reader, namespaces []string, identities *resolver.Identities) (*SVIDResolver, error) {
+func NewSVIDResolver(objects client.Reader, namespaces []string, identities IdentityUIDReader) (*SVIDResolver, error) {
 	records, err := resolver.New(objects, namespaces, identities)
 	if err != nil {
 		return nil, err
@@ -33,7 +34,7 @@ func NewSVIDResolver(objects client.Reader, namespaces []string, identities *res
 }
 
 // NewKubernetesSVIDResolver creates an uncached reader for a service's SVID boundary.
-func NewKubernetesSVIDResolver(config *rest.Config, namespaces []string, identities *resolver.Identities) (*SVIDResolver, error) {
+func NewKubernetesSVIDResolver(config *rest.Config, namespaces []string, identities IdentityUIDReader) (*SVIDResolver, error) {
 	records, err := resolver.NewKubernetes(config, namespaces, identities)
 	if err != nil {
 		return nil, err
@@ -99,6 +100,8 @@ func svidStatus(ctx context.Context, err error) error {
 	case ctx.Err() != nil:
 		return status.FromContextError(ctx.Err()).Err()
 	case errors.Is(err, ErrUnavailable):
+		// The caller sees only UNAVAILABLE; this log keeps which lookup failed and why.
+		slog.WarnContext(ctx, "workload SVID resolution unavailable", "error", err)
 		return status.Error(codes.Unavailable, "workload SVID authentication unavailable")
 	default:
 		return status.Error(codes.Unauthenticated, "invalid workload SVID")

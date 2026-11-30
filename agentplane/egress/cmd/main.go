@@ -30,6 +30,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -183,7 +184,12 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 
-	records, err := resolver.NewKubernetes(base, c.AllowedServiceAccountNamespaces, &resolver.Identities{PolicyNamespace: c.RulesNamespace})
+	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	if err != nil {
+		return fmt.Errorf("start PolicyService Identity view: %w", err)
+	}
+	defer stopIdentities()
+	records, err := resolver.NewKubernetes(base, c.AllowedServiceAccountNamespaces, identities)
 	if err != nil {
 		return fmt.Errorf("create live WorkloadCredential resolver: %w", err)
 	}
@@ -202,6 +208,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	}
 	watcher, err := informer.New(base, informer.Config{
 		Index: index, RulesNamespace: c.RulesNamespace, CredentialsNamespace: c.CredentialsNamespace,
+		Identities: identities,
 	})
 	if err != nil {
 		return err
@@ -236,6 +243,8 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
 		Upstream: upstream.NewResolver(c.ExemptNetworks), Record: decisions.Record,
 		TLSPassthroughTargets: c.TLSPassthroughTargets,
+		IdleTimeout:           time.Duration(c.IdleTimeoutSeconds) * time.Second,
+		ReadHeaderTimeout:     time.Duration(c.ReadHeaderTimeoutSeconds) * time.Second,
 	})
 	if err != nil {
 		return err

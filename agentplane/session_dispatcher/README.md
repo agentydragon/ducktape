@@ -3,7 +3,9 @@
 Sessions serves Dispatcher and gRPC health at `sessions:8080` for durable Session admission,
 watches, automatic wake and delivery. The TLS listener presents
 `spiffe://agentplane/session-dispatcher` and admits live workload Identity SVIDs, exact service
-SVIDs and explicitly scoped typed service delegation.
+SVIDs and explicitly scoped typed service delegation. Its health reports NOT_SERVING until the
+PolicyService Identity view has completed its first snapshot, so a caller authenticated earlier is not
+refused as UNAVAILABLE; a later PolicyService outage does not change it.
 
 Native delivery calls HarnessHost through the [Environments](../environments/README.md) Service
 at `environments:8082`, presenting `spiffe://agentplane/sessions` and verifying the Sandbox
@@ -15,6 +17,8 @@ Dispatcher automatic wake retains each row's attribution and applies `wakeOnSend
 configured service-broker grants, and the shared budget. Action-attributed rows use the Actions
 service's Dispatcher broker grant while keeping the effective Identity in attribution. Its
 Kubernetes Role reads workload and policy state and patches existing Sandboxes for automatic wake.
+Every Identity read goes through the required `policy_service` (a `WatchIdentities`-fed cache with
+read-through `GetIdentity`); the Dispatcher does not read Identity objects from the Kubernetes API.
 Delivery uses per-Session PostgreSQL leases. The Role cannot create or delete Sandboxes or read
 SandboxTemplates. The Controller owns `Sandbox.status`; its leader election and Runtime observation
 are independent of Dispatcher scheduling ownership. See the
@@ -49,7 +53,7 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
-- `internal/sandboxinventory/`: informer-backed Sandbox reads and the uncached Identity reader that supply the Dispatcher contract.
+- `internal/sandboxinventory/`: informer-backed Sandbox reads, with Identity lookups through the PolicyService view, that supply the Dispatcher contract.
 - `dispatcher/`: durable admission, watch, delivery, guarded wake and scheduling ownership.
 - `internal/store/`: Session and dispatch persistence, leases, retention and notification reads.
 - `migrations/`: Goose migrations for the Dispatcher database.
@@ -59,9 +63,9 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
 `rpc.listen_address` accepts a TCP address or an inherited `fd:N` as documented by
 [`agentplane/net/listener`](../net/listener/README.md).
 
-Build `//agentplane/session_dispatcher/cmd:runner-gateway` or `//agentplane/session_dispatcher:image`.
+Build `//agentplane/session_dispatcher/cmd:sessions` or `//agentplane/session_dispatcher:image`.
 The same binary embeds Goose migrations and applies them before request handling or workers start.
-`runner-gateway --migrate-only` initializes a database using the same lifecycle and
+`sessions --migrate-only` initializes a database using the same lifecycle and
 `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL`. PostgreSQL session locks serialize simultaneous
 startup attempts. Integration tests exercise real PostgreSQL and queue-to-Runner delivery over
 the separate Environments mTLS receiver on RBE.
@@ -86,6 +90,20 @@ share one image; schema changes remain compatible with old replicas during rolli
 
 `//agentplane/session_dispatcher/migrations:test_migrations` covers fresh schema creation,
 idempotent application and concurrent migrations.
+
+### Enum storage rollout
+
+The enum storage rollout is complete. Migrations 00031–00033 added and indexed the public protobuf
+enum numbers, with the numeric backfill gated before cutover; the Dispatcher now reads and writes
+those numeric columns.
+Migration 00034 validated and dropped the historical text columns and their compatibility
+functions. Migration 00035 removed the retired ServiceAccount, delegated-Identity and wake
+attribution columns.
+
+The current schema has no text representation to restore through Goose. A rollback to a
+text-dependent binary requires an isolated pre-00034 database backup and the matching older
+binary; restoring that backup over later writes would lose data. Historical migration tests
+retain the mixed-version coverage for the rollout.
 
 ## Optional central sampler
 

@@ -86,10 +86,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "test-worker"}, &identity); err != nil {
 		t.Fatal(err)
 	}
-	var grant policyapi.PolicyBinding
-	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "test-worker.identity"}, &grant); err != nil {
-		t.Fatal(err)
-	}
+	grant := f.identityGrant(t, &identity)
 	if grant.Spec.Subject.Identity == nil || grant.Spec.Subject.Identity.Name != "test-worker" ||
 		!slices.Equal(grant.Spec.PolicySets, []string{testExtraPolicy}) ||
 		len(grant.OwnerReferences) != 1 || grant.OwnerReferences[0].UID != identity.UID {
@@ -133,7 +130,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rule, err := catalog.CompileSchema(document)
+	rule, err := catalog.CompileSchema(document, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +143,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		{contract.SandboxRef{Name: "test-other", UID: sandbox.UID}, false},
 	} {
 		arguments := map[string]any{"sandbox": map[string]any{"name": request.sandbox.Name, "uid": string(request.sandbox.UID)}, "text": "hi"}
-		if matched := rule.Validate(arguments) == nil; matched != request.matches {
+		if matched := rule.Validate(t.Context(), arguments) == nil; matched != request.matches {
 			t.Errorf("the rule matches %v: %t, want %t", request.sandbox, matched, request.matches)
 		}
 	}
@@ -268,11 +265,7 @@ func TestRefusedChangedLaunchPreservesItsAdoptedIdentity(t *testing.T) {
 	if err := kube.Get(t.Context(), key, &identity); err != nil || identity.UID != uid {
 		t.Fatalf("refused changed launch removed or replaced the adopted Identity: %v", err)
 	}
-	var binding policyapi.PolicyBinding
-	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: "test-worker.identity"}, &binding); err != nil {
-		t.Fatal(err)
-	}
-	if len(binding.OwnerReferences) != 1 || binding.OwnerReferences[0].UID != uid {
+	if binding := f.identityGrant(t, &identity); len(binding.OwnerReferences) != 1 || binding.OwnerReferences[0].UID != uid {
 		t.Fatalf("Identity binding owners = %v, want the original Identity", binding.OwnerReferences)
 	}
 	var sandbox sandboxapi.Sandbox
@@ -400,7 +393,7 @@ func TestSessionCommandsReachTheDispatcherForTheLaunchedIncarnationOnly(t *testi
 	}
 	want := []proto.Message{
 		&dispatcherpb.CreateSessionRequest{
-			SessionId: session, SetupScript: new("true"),
+			SessionId: session, SetupScript: new("true"), Identity: f.sandboxIdentity(t, launched),
 			Spec: &sessionpb.SessionSpec{
 				Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}, Harness: sessionpb.Harness_HARNESS_CODEX}}}, Model: "test-model", Cwd: "/test/" + session, Instructions: "test",
 			},
@@ -435,7 +428,7 @@ func TestCentralSamplerHarnessReachesDispatcher(t *testing.T) {
 		"spec": {"harness": "HARNESS_CENTRAL_SAMPLER", "model": "test-model", "cwd": "/test/{session_id}"}
 	}`, launched.Name, launched.UID, session)))
 	want := &dispatcherpb.CreateSessionRequest{
-		SessionId: session,
+		SessionId: session, Identity: f.sandboxIdentity(t, launched),
 		Spec: &sessionpb.SessionSpec{
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: launched.Name, Uid: string(launched.UID)}}}}, Model: "test-model", Cwd: "/test/" + session,
 		},
@@ -505,7 +498,7 @@ func TestAnExecutorRefusesAPresetThatCannotFillItsActions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			binding := catalog.OrchestrationBinding{Description: "d", Namespace: "test", Presets: json.RawMessage(presets)}
-			if _, err := NewExecutor(testGroup, binding, kube, nil, nil, nil, 30*time.Second); err == nil {
+			if _, err := NewExecutor(testGroup, binding, kube, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil {
 				t.Error("NewExecutor() accepted the presets")
 			}
 		})

@@ -14,14 +14,14 @@ package(default_visibility = ["//agentplane:__subpackages__"])
 
 pkg_tar(
     name = "binary_layer",
-    srcs = ["//agentplane/session_dispatcher/cmd:runner-gateway"],
+    srcs = ["//agentplane/session_dispatcher/cmd:sessions"],
     package_dir = "/usr/local/bin",
 )
 
 oci_image(
     name = "image",
     base = "@distroless_static_debian13_linux_amd64",
-    entrypoint = ["/usr/local/bin/runner-gateway"],
+    entrypoint = ["/usr/local/bin/sessions"],
     labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
     tars = [
         ":binary_layer",
@@ -62,14 +62,14 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     deps = [
-        ":client",
         "//agentplane/app/testing:gateway_fixtures",
         "//agentplane/app/testing:runtime_fixtures",
-        "//agentplane/env/e2e/testing:process",
+        "//agentplane/env/e2e/testing:failure_journal",
+        "//agentplane/env/e2e/testing:fixtures",
         "//agentplane/history_service/testing:fixtures",
+        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//testing:postgres_fixtures",
-        "@pypi//pytest",
     ],
 )
 
@@ -174,8 +174,8 @@ py_test(
         "//agentplane/env/e2e/testing:runtime_with_history",
         "//agentplane/env/runtime/execution:executor_pb2",
         "//agentplane/env/runtime/execution:executor_pb2_grpc",
-        "//agentplane/env/runtime/execution/testing:codex_exec_server_container",
-        "//agentplane/environments/testing:process",
+        "//agentplane/env/runtime/execution/testing:executor_companion",
+        "//agentplane/environments/testing:environment_service_process",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
@@ -204,6 +204,7 @@ py_library(
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
     deps = [
+        "//agentplane/identity/auth:delegation",
         "//agentplane/identity/auth:listener",
         "//agentplane/net/peertls:config",
         "@pypi//pydantic",

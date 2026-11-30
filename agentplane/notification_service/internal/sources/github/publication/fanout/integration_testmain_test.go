@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
-	_ "github.com/lib/pq"
 )
 
 var fanoutIntegrationDatabase *postgres.Database
@@ -146,19 +145,6 @@ func (f fixture) read(t *testing.T, inboxID uuid.UUID, after int64) inboxstore.I
 		t.Fatal(err)
 	}
 	return page
-}
-
-func (f fixture) appendEvent(ctx context.Context, inboxID, subscriptionID uuid.UUID, event sourceadapter.EventIdentity, payload []byte) error {
-	return f.transaction(ctx, func(tx transaction.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SELECT 1 FROM inbox WHERE id = $1 FOR UPDATE`, inboxID); err != nil {
-			return err
-		}
-		input, err := sourceadapter.AppendInputFor(event, payload)
-		if err != nil {
-			return err
-		}
-		return f.AppendTx(ctx, tx, inboxID, subscriptionID, input)
-	})
 }
 
 func requireEqual(t *testing.T, got, want any) {

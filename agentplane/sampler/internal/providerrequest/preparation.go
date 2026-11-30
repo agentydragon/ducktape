@@ -14,12 +14,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Content is the transaction-local codec access; it cannot commit or dispatch.
-type Content interface {
-	content.ContentReader
-	content.ContentWriter
-}
-
 // Snapshot contains only values read under the conversation lock. No mutable
 // conversation, native context, projection cache or transaction escapes to the builder.
 type Snapshot struct {
@@ -68,7 +62,29 @@ type Preparation struct {
 	AnthropicCompactionRequest *anthropic.Request
 }
 
-func Prepare(store Content, snapshot Snapshot, preparation Preparation) (Recipe, error) {
+// AnthropicParams selects the same effort and tool surface for sampling and compaction.
+// Per-message effort starts from the launch configuration and tracks later changes in messages.
+func (p Preparation) AnthropicParams(instructions *string) (anthropic.RequestParams, error) {
+	config := p.ModelConfig.AnthropicMessages
+	if config == nil {
+		return anthropic.RequestParams{}, protocol.ErrInvalid
+	}
+	effort := p.SessionEffort
+	if config.PerMessageEffort {
+		launch := &sessionconfig.Configuration{}
+		if err := proto.Unmarshal(p.SessionConfiguration, launch); err != nil {
+			return anthropic.RequestParams{}, err
+		}
+		effort = launch.GetSpec().GetReasoningEffort()
+	}
+	tools, err := toolcontract.ModelSurface(p.ModelConfig.ExecEncoding)
+	if err != nil {
+		return anthropic.RequestParams{}, err
+	}
+	return anthropic.RequestParams{Model: p.ModelConfig.ProviderModel, Effort: effort, Instructions: instructions, Tools: tools}, nil
+}
+
+func Prepare(store content.ReadWriter, snapshot Snapshot, preparation Preparation) (Recipe, error) {
 	if snapshot.API != preparation.ModelConfig.API {
 		return Recipe{}, protocol.ErrInvalid
 	}
@@ -104,7 +120,7 @@ func Prepare(store Content, snapshot Snapshot, preparation Preparation) (Recipe,
 			}
 		} else {
 			var err error
-			profile, err = chatcompletions.PrepareNextProfile(store, profile, preparation.SessionEffort)
+			profile, err = chatcompletions.PrepareNextProfile(store, profile, preparation.ModelConfig.ProviderModel, preparation.SessionEffort)
 			if err != nil {
 				return Recipe{}, err
 			}
@@ -146,27 +162,11 @@ func Prepare(store Content, snapshot Snapshot, preparation Preparation) (Recipe,
 		return prepareResponses(store, snapshot, body, preparation.ModelConfig.Responses, preparation.ModelConfig.ExecEncoding, preparation.Compaction)
 
 	case protocol.APIStyleAnthropicMessages:
-		config := preparation.ModelConfig.AnthropicMessages
-		if config == nil {
-			return Recipe{}, protocol.ErrInvalid
-		}
-		effort := preparation.SessionEffort
-		if config.PerMessageEffort {
-			launch := &sessionconfig.Configuration{}
-			if err := proto.Unmarshal(preparation.SessionConfiguration, launch); err != nil {
-				return Recipe{}, err
-			}
-			effort = launch.GetSpec().GetReasoningEffort()
-		}
-		tools, err := toolcontract.ModelSurface(preparation.ModelConfig.ExecEncoding)
+		params, err := preparation.AnthropicParams(snapshot.Instructions)
 		if err != nil {
 			return Recipe{}, err
 		}
-		params := anthropic.RequestParams{
-			Model: preparation.ModelConfig.ProviderModel, Effort: effort,
-			Instructions: snapshot.Instructions, Tools: tools,
-		}
-		body, err := anthropic.BuildRequest(params, *config, snapshot.PreviousMessageID)
+		body, err := anthropic.BuildRequest(params, *preparation.ModelConfig.AnthropicMessages, snapshot.PreviousMessageID)
 		if err != nil {
 			return Recipe{}, err
 		}
@@ -177,7 +177,7 @@ func Prepare(store Content, snapshot Snapshot, preparation Preparation) (Recipe,
 	}
 }
 
-func prepareResponses(s Content, snapshot Snapshot, body responses.Request, config responses.Config, encoding protocol.ExecEncoding, compact bool) (Recipe, error) {
+func prepareResponses(s content.ReadWriter, snapshot Snapshot, body responses.Request, config responses.Config, encoding protocol.ExecEncoding, compact bool) (Recipe, error) {
 	var metadata Recipe
 	var err error
 	if snapshot.PreviousProfileID != "" {
@@ -227,7 +227,7 @@ func prepareResponses(s Content, snapshot Snapshot, body responses.Request, conf
 	return metadata, nil
 }
 
-func prepareAnthropic(s Content, snapshot Snapshot, body anthropic.Request) (Recipe, error) {
+func prepareAnthropic(s content.ReadWriter, snapshot Snapshot, body anthropic.Request) (Recipe, error) {
 	var metadata Recipe
 	var err error
 	if snapshot.PreviousProfileID != "" {

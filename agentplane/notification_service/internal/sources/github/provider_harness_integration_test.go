@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
@@ -33,13 +34,7 @@ import (
 var database *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(
-		migrations.Up,
-		func(fixtureDatabase *postgres.Database) int {
-			database = fixtureDatabase
-			return m.Run()
-		},
-	))
+	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
 }
 
 const (
@@ -158,6 +153,7 @@ type harness struct {
 	fake     *fixture.FakeGitHub
 	world    *world
 	store    *inboxstore.Store
+	mailbox  *mailboxtesting.Fake
 	provider *Provider
 }
 
@@ -165,7 +161,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
-	h := &harness{t: t, db: db, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
+	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
 	h.exec(`TRUNCATE inbox, github_installation, github_repository, github_delivery CASCADE`)
 	h.restart()
@@ -180,7 +176,7 @@ func (h *harness) restart() {
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID
 	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
-	h.provider = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store), sharedState, settings)
+	h.provider = NewProvider(newTestClient(h.t, h.fake), fanout.New(h.db, runner, h.store, h.mailbox), sharedState, settings)
 }
 
 func (h *harness) exec(query string, args ...any) {
@@ -304,12 +300,24 @@ func (h *harness) reconcileAll(claim inboxstore.Claim) {
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
+// page is what the inbox holds, followed by the events appended to the Session's mailbox, as one list with a
+// cursor for each. Webhook deliveries are in the mailbox and the other kinds of event are still in the inbox.
 func (h *harness) page(inboxID uuid.UUID) inboxstore.InboxPage {
 	h.t.Helper()
 	page, err := h.store.Read(h.t.Context(), testIncarnation, inboxID, 0, 128)
 	if err != nil {
 		h.t.Fatal(err)
 	}
+	for _, entry := range h.mailbox.Entries() {
+		var ids []uuid.UUID
+		for _, id := range entry.SubscriptionIDs {
+			ids = append(ids, uuid.MustParse(id))
+		}
+		page.Entries = append(page.Entries, inboxstore.Entry{
+			Cursor: int64(len(page.Entries)) + 1, Payload: entry.Payload, SubscriptionIDs: sortedIDs(ids...),
+		})
+	}
+	page.Inbox.LastCursor = int64(len(page.Entries))
 	return page
 }
 
@@ -375,6 +383,16 @@ func comment(number int64) map[string]any {
 	}
 }
 
+// commentNotification is the compact issue-comment payload stored in an inbox.
+func commentNotification(number int64) map[string]any {
+	return map[string]any{
+		"action":     "created",
+		"repository": repositoryPayload(baseRepository, baseRepositoryName),
+		"issue":      map[string]any{"number": number, "pull_request": map[string]any{"url": "https://api.github.test/pulls/7"}},
+		"comment":    map[string]any{"body": "kept verbatim"},
+	}
+}
+
 // pullRequestPayload is a push to pull request 7, whose head repository is not named.
 func pullRequestPayload(sha string) map[string]any {
 	return map[string]any{
@@ -399,6 +417,15 @@ func checkInFork(sha string, installation int64) map[string]any {
 	payload["repository"] = repositoryPayload(forkRepository, "fork/repo")
 	payload["installation"] = map[string]any{"id": installation}
 	return payload
+}
+
+// checkNotification is the compact check-run payload stored in an inbox.
+func checkNotification(sha string, repository int64, fullName string) map[string]any {
+	return map[string]any{
+		"action":     "completed",
+		"repository": repositoryPayload(repository, fullName),
+		"check_run":  map[string]any{"head_sha": sha},
+	}
 }
 
 func installationEvent(action string) map[string]any {

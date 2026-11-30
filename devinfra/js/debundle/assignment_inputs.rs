@@ -14,11 +14,12 @@ use std::collections::{BTreeSet, HashMap};
 use swc_atoms::Atom;
 use swc_ecma_ast::Id;
 
-use analysis::reports::source_unit_key;
 use analysis::{
-    BindingCatalogue, BindingId, BindingKind, BindingScopeError, DependencyGraph, LocalBindings,
-    ModuleId, PlannedModule,
+    BindingCatalogue, BindingId, BindingKind, BindingScopeError, LocalBindings, ModuleId,
+    PlannedModule,
 };
+use graph::DependencyGraph;
+use graph::report::source_unit_key;
 
 /// Per-chunk inputs + IR + input-derived caches.
 ///
@@ -193,6 +194,25 @@ impl AssignmentInputs {
             source_unit_ids.extend(self.source_unit_ids_for_binding(id)?.iter().copied());
         }
         Ok(source_unit_ids.into_iter().collect())
+    }
+
+    /// Report-facing form of [`Self::source_unit_report_ids_for_bindings`].
+    /// A module report is emitted from bindings already checked against this
+    /// chunk's catalogue, so a scope error here is not a recoverable input
+    /// problem: the report was built from bindings outside the analysis chunk.
+    pub fn report_source_unit_ids_for_bindings<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a BindingId>,
+    ) -> Vec<String> {
+        self.source_unit_report_ids_for_bindings(ids)
+            .expect("module report bindings belong to the analysis chunk")
+    }
+
+    /// Report-facing form of [`Self::source_unit_ids_for_binding`], under the
+    /// same guarantee.
+    pub fn report_source_unit_ids_for_binding(&self, id: &BindingId) -> &[SourceUnitId] {
+        self.source_unit_ids_for_binding(id)
+            .expect("module report bindings belong to the analysis chunk")
     }
 }
 

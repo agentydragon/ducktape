@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 from python.runfiles import Runfiles
 
-from agentplane.env.config import Endpoint, EnvironmentRuntimeControl, SVIDEndpoint
+from agentplane.env.config import Endpoint, EnvironmentRuntimeControl
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.fixtures import config, endpoint, model, spec, workspace
 from agentplane.env.e2e.testing.gateway import bind_incarnation
-from agentplane.env.e2e.testing.history_tunnel import history_tunnel
+from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.env.e2e.testing.model_config import model_config
 from agentplane.env.e2e.testing.process_fixtures import RunnerProcess, pid1_container
 from agentplane.history_service.testing.fixtures import service_database_template, service_history_db_url
@@ -31,6 +31,7 @@ from agentplane.testing.native_gateway_fixtures import (
     dispatcher_database_url,
     gateway_service,
     kubeconfig,
+    policy_controllers,
     postgres_admin_url,
     postgres_container,
     postgres_image,
@@ -53,6 +54,7 @@ __all__ = [
     "ingress",
     "kubeconfig",
     "model",
+    "policy_controllers",
     "postgres_admin_url",
     "postgres_container",
     "postgres_image",
@@ -84,21 +86,18 @@ async def history_service(
     async with go_history_service(
         service_history_db_url,
         api=api_server,
+        policy_controller=gateway_service.policy_controller,
         directory=tmp_path,
         writer_namespaces=(sandbox.namespace,),
         svid_ca=gateway_service.environment_service.ca,
-        policy_namespace=sandbox.namespace,
     ) as service:
         yield service
 
 
 @pytest.fixture
 async def ingress(history_service: GoHistoryService) -> AsyncIterator[Endpoint]:
-    async with history_tunnel(history_service.ingress_target) as proxy:
-        yield Endpoint(
-            target=history_service.ingress_target,
-            svid=SVIDEndpoint(server_uri="spiffe://agentplane/history-ingress", proxy_address=proxy),
-        )
+    async with history_ingress(history_service.ingress_target) as history:
+        yield history
 
 
 @pytest.fixture

@@ -51,12 +51,13 @@ func (b *pid1Backend) start(ctx context.Context) (processHandle, error) {
 		return nil, err
 	}
 	child, err := b.reaper.Start(pid1.Launch{
-		Command: b.config.Command,
-		Dir:     b.config.Dir,
-		Env:     environment(b.config.Env),
-		Stdin:   stdinReader,
-		Stdout:  stdoutWriter,
-		Stderr:  stderrWriter,
+		Command:    b.config.Command,
+		Dir:        b.config.Dir,
+		Env:        environment(b.config.Env),
+		Stdin:      stdinReader,
+		Stdout:     stdoutWriter,
+		Stderr:     stderrWriter,
+		ExtraFiles: b.config.ExtraFiles,
 	})
 	closeFiles(stdinReader, stdoutWriter, stderrWriter)
 	if err != nil {
@@ -119,9 +120,6 @@ func (h *pid1ProcessHandle) reap() {
 }
 
 func (h *pid1ProcessHandle) Wait(ctx context.Context) (int, error) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	select {
 	case <-h.waitDone:
 		return h.waitCode, h.waitErr
@@ -131,9 +129,6 @@ func (h *pid1ProcessHandle) Wait(ctx context.Context) (int, error) {
 }
 
 func (h *pid1ProcessHandle) Stop(ctx context.Context) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	select {
 	case <-h.waitDone:
 		_, err := h.Wait(ctx)

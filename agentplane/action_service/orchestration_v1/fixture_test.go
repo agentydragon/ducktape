@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,19 +15,20 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
-	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicefixture"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyfixture"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/connectivity"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -69,8 +70,8 @@ func TestMain(m *testing.M) {
 	}))
 }
 
-// fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the Session
-// Dispatcher and History Service it calls.
+// fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the
+// PolicyService, Session Dispatcher and History Service it calls.
 type fixture struct {
 	namespace  string
 	caller     store.ServiceAccount
@@ -103,13 +104,13 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	environment := servicefixture.Launcher(t, namespace, objects)
+	environment := servicetest.Launcher(t, namespace, objects)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
 		Presets: json.RawMessage(testPresets),
-	}, kube, environment,
+	}, kube, policyfixture.PolicyService(t, namespace, objects), environment,
 		dispatcherpb.NewSessionDispatcherClient(serve(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })),
-		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second)
+		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,18 +123,9 @@ func newFixture(t *testing.T) fixture {
 // serve starts the registered in-memory services and returns a ready connection.
 func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.ServerOption) *grpc.ClientConn {
 	t.Helper()
-	listener := bufconn.Listen(1 << 20)
 	grpcServer := grpc.NewServer(serverOptions...)
 	register(grpcServer)
-	go grpcServer.Serve(listener)
-	t.Cleanup(grpcServer.Stop)
-	connection, err := grpc.NewClient("passthrough:///test-peer",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.ConnectInMemory(t, grpcServer)
 	connection.Connect()
 	readyCtx, cancelReady := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelReady()
@@ -173,6 +165,32 @@ func (f fixture) launch(t *testing.T, name string, grants ...string) contract.Sa
 		t.Fatal(err)
 	}
 	return resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
+}
+
+// sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
+func (f fixture) sandboxIdentity(t *testing.T, launched contract.SandboxRef) *identitypb.Identity {
+	t.Helper()
+	var identity policyapi.Identity
+	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: launched.Name}, &identity); err != nil {
+		t.Fatal(err)
+	}
+	return &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
+}
+
+// identityGrant is the one PolicyBinding identity owns: the grant of a launch's PolicySets.
+func (f fixture) identityGrant(t *testing.T, identity *policyapi.Identity) policyapi.PolicyBinding {
+	t.Helper()
+	var bindings policyapi.PolicyBindingList
+	if err := kube.List(t.Context(), &bindings, client.InNamespace(f.namespace)); err != nil {
+		t.Fatal(err)
+	}
+	owned := slices.DeleteFunc(bindings.Items, func(binding policyapi.PolicyBinding) bool {
+		return !slices.ContainsFunc(binding.OwnerReferences, func(owner metav1.OwnerReference) bool { return owner.UID == identity.UID })
+	})
+	if len(owned) != 1 {
+		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))
+	}
+	return owned[0]
 }
 
 // resultOf is the result of an attempt that succeeded.

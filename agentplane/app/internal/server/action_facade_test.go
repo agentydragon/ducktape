@@ -18,6 +18,8 @@ import (
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	operatoractionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	webpushpb "github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
+	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
+	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
@@ -98,20 +100,12 @@ func (s *generatedEnvironmentService) SetEnvironmentIdentity(ctx context.Context
 	return &emptypb.Empty{}, nil
 }
 
-func TestGeneratedEnvironmentFacadeRoutesManagementWithAppServiceToken(t *testing.T) {
+func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	service := &generatedEnvironmentService{}
-	server := grpc.NewServer()
-	environmentpb.RegisterEnvironmentServiceServer(server, service)
-	address := grpcserver.Serve(t, server)
-	handler, err := facade.NewHandler(t.Context(), address, 10*time.Second, environmentpb.RegisterEnvironmentServiceHandlerFromEndpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tokenFile := filepath.Join(t.TempDir(), "environment-token")
-	if err := os.WriteFile(tokenFile, []byte("app-pod-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := upstreamproxy.NewHandlerUpstream(handler, tokenFile)
+	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
 	for _, operation := range []struct{ method, url, body, path string }{
 		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
 		{http.MethodDelete, "/upstream/environments/v1/environments/agentplane/created?target.uid=sandbox-uid", "", "v1/environments/agentplane/created"},
@@ -134,8 +128,8 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppServiceToken(t *testin
 		service.identityChange.GetTarget().GetUid() != "sandbox-uid" || service.identityChange.GetIdentityName() != "test-agent" {
 		t.Fatalf("generated facade requests: create=%+v delete=%+v record=%+v change=%+v", service.created, service.deleted, service.recordTarget, service.identityChange)
 	}
-	if len(service.authorization) != 4 || service.authorization[0] != "Bearer app-pod-token" || service.authorization[1] != "Bearer app-pod-token" || service.authorization[2] != "Bearer app-pod-token" || service.authorization[3] != "Bearer app-pod-token" {
-		t.Fatalf("generated facade authorization = %v", service.authorization)
+	if len(service.authorization) != 0 {
+		t.Fatalf("App SVID facade sent bearer authorization %v", service.authorization)
 	}
 }
 
@@ -149,28 +143,10 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 			Processes:                []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-1"}}},
 		},
 	}}
-	ca := peertlstesting.NewCA(t)
-	controllerSVID := ca.Issue(t, peertls.SandboxControllerURI)
-	serverCredentials, err := controllerSVID.ServerCredentials(peertls.AppURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	grpcServer := grpc.NewServer(grpc.Creds(serverCredentials))
-	environmentpb.RegisterEnvironmentServiceServer(grpcServer, service)
-	address := grpcserver.Serve(t, grpcServer)
-	appSVID := ca.Issue(t, peertls.AppURI)
-	handler, err := facade.NewHandlerWithOptions(
-		t.Context(), address, 10*time.Second,
-		facade.HandlerOptions{TLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.SandboxControllerURI,
-			CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI,
-		}},
-		environmentpb.RegisterEnvironmentServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	upstream := upstreamproxy.NewHandlerUpstream(handler, "")
+	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
 	request := httptest.NewRequest(
 		http.MethodGet,
 		"/upstream/environments/v1/environments/team-a/sandbox-1:runtime-diagnostics?target.uid=sandbox-uid",
@@ -292,20 +268,14 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 	server := grpc.NewServer()
 	notificationpb.RegisterNotificationsServer(server, service)
 	address := grpcserver.Serve(t, server)
-	handler, err := facade.NewHandlerWithOptions(
-		t.Context(), address, 10*time.Second,
-		facade.HandlerOptions{RejectUnknownJSONFields: true}, notificationpb.RegisterNotificationsHandlerFromEndpoint,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
 	tokenFile := filepath.Join(t.TempDir(), "notification-token")
 	if err := os.WriteFile(tokenFile, []byte("service-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	upstream := appFacadesForTest(t, address, settings.Config{NotificationsTokenFile: tokenFile, NotificationsRequestTimeoutSeconds: 10}).NotificationHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/sessions/a/inbox:watch", nil)
 	response := httptest.NewRecorder()
-	if err := upstreamproxy.NewHandlerUpstream(handler, tokenFile).ForwardHTTP(response, request, request.Context(), "v1/sessions/a/inbox:watch", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/sessions/a/inbox:watch", ""); err != nil {
 		t.Fatal(err)
 	}
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"inbox"`) {
@@ -322,7 +292,7 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 	))
 	oldRequest.Header.Set("Content-Type", "application/json")
 	oldResponse := httptest.NewRecorder()
-	if err := upstreamproxy.NewHandlerUpstream(handler, tokenFile).ForwardHTTP(oldResponse, oldRequest, oldRequest.Context(), "v1/messages", ""); err != nil {
+	if err := upstream.ForwardHTTP(oldResponse, oldRequest, oldRequest.Context(), "v1/messages", ""); err != nil {
 		t.Fatal(err)
 	}
 	if oldResponse.Code != http.StatusBadRequest || service.sendCalled {
@@ -387,35 +357,15 @@ func (s *generatedActionService) ListActionGroups(
 	return &actionpb.ListActionGroupsResponse{ActionGroups: []*actionpb.ActionGroup{{Key: "test", Title: "Test group"}}}, nil
 }
 
-func newGeneratedActionFacade(t *testing.T, service *generatedActionService) *upstreamproxy.HandlerUpstream {
+func newGeneratedActionFacade(t *testing.T, service *generatedActionService) streamhttp.Upstream {
 	t.Helper()
-	ca := peertlstesting.NewCA(t)
-	serverConfig := ca.Issue(t, peertls.ActionsURI)
-	serverCredentials, err := serverConfig.ServerCredentials(peertls.AppURI)
-	if err != nil {
-		t.Fatal(err)
+	serve := func(server *grpc.Server) {
+		actionpb.RegisterActionServiceServer(server, service)
+		operatoractionpb.RegisterOperatorActionServiceServer(server, &operatoractionpb.UnimplementedOperatorActionServiceServer{})
+		webpushpb.RegisterWebPushServiceServer(server, &webpushpb.UnimplementedWebPushServiceServer{})
 	}
-	server := grpc.NewServer(grpc.Creds(serverCredentials))
-	actionpb.RegisterActionServiceServer(server, service)
-	operatoractionpb.RegisterOperatorActionServiceServer(server, &operatoractionpb.UnimplementedOperatorActionServiceServer{})
-	webpushpb.RegisterWebPushServiceServer(server, &webpushpb.UnimplementedWebPushServiceServer{})
-	address := grpcserver.Serve(t, server)
-
-	appCertificate := ca.Issue(t, peertls.AppURI)
-	handler, err := facade.NewHandlerWithOptions(
-		t.Context(), address, 10*time.Second,
-		facade.HandlerOptions{TLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
-			CertFile: appCertificate.CertFile, KeyFile: appCertificate.KeyFile, ClientURI: peertls.AppURI,
-		}},
-		actionpb.RegisterActionServiceHandlerFromEndpoint,
-		operatoractionpb.RegisterOperatorActionServiceHandlerFromEndpoint,
-		webpushpb.RegisterWebPushServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return upstreamproxy.NewHandlerUpstream(handler, "")
+	address, tls := appMTLSPeer(t, peertls.ActionsURI, serve)
+	return appFacadesForTest(t, address, settings.Config{ActionsTLS: tls}).ActionHTTP
 }
 
 func TestGeneratedActionFacadeUsesNativeRPCAndRequestBoundBearer(t *testing.T) {
@@ -488,29 +438,11 @@ func TestGeneratedActionFacadeCancelsRPCWithOperatorRequest(t *testing.T) {
 }
 
 func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
-	ca := peertlstesting.NewCA(t)
-	serverConfig := ca.Issue(t, peertls.MCPEdgeURI)
-	serverCredentials, err := serverConfig.ServerCredentials(peertls.AppURI)
-	if err != nil {
-		t.Fatal(err)
-	}
 	service := &generatedConnectionService{}
-	server := grpc.NewServer(grpc.Creds(serverCredentials))
-	connectionpb.RegisterConnectionServiceServer(server, service)
-	address := grpcserver.Serve(t, server)
-	appCertificate := ca.Issue(t, peertls.AppURI)
-	handler, err := facade.NewHandlerWithOptions(
-		t.Context(), address, 10*time.Second,
-		facade.HandlerOptions{TLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.MCPEdgeURI,
-			CertFile: appCertificate.CertFile, KeyFile: appCertificate.KeyFile, ClientURI: peertls.AppURI,
-		}},
-		connectionpb.RegisterConnectionServiceHandlerFromEndpoint,
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	upstream := upstreamproxy.NewHandlerUpstream(handler, "")
+	address, tls := appMTLSPeer(t, peertls.MCPEdgeURI, func(server *grpc.Server) {
+		connectionpb.RegisterConnectionServiceServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, settings.Config{ConnectionServiceTLS: tls}).ConnectionHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/connections/v1/operator/connections", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/operator/connections", "connection-token"); err != nil {
@@ -527,15 +459,11 @@ func TestGeneratedDispatcherFacadeReadsRotatingServiceToken(t *testing.T) {
 	server := grpc.NewServer()
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
 	address := grpcserver.Serve(t, server)
-	handler, err := facade.NewHandler(t.Context(), address, 10*time.Second, dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint)
-	if err != nil {
-		t.Fatal(err)
-	}
 	tokenFile := filepath.Join(t.TempDir(), "dispatcher-token")
 	if err := os.WriteFile(tokenFile, []byte("first-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	upstream := upstreamproxy.NewHandlerUpstream(handler, tokenFile)
+	upstream := appFacadesForTest(t, address, settings.Config{SessionDispatcherTokenFile: tokenFile, SessionDispatcherRequestTimeoutSecs: 10}).DispatcherHTTP
 	for _, token := range []string{"first-token", "rotated-token"} {
 		if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -562,7 +490,9 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 		watchStarted:  make(chan struct{}),
 		watchCanceled: make(chan struct{}),
 	}
-	upstream := newGeneratedDispatcherFacade(t, service, unaryTimeout)
+	server := grpc.NewServer()
+	dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), settings.Config{SessionDispatcherRequestTimeoutSecs: unaryTimeout.Seconds()}).DispatcherHTTP
 
 	unaryRequest := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches/command-a", nil)
 	unaryResponse := httptest.NewRecorder()
@@ -662,11 +592,6 @@ func (w *flushCountingResponseWriter) Flush() {
 	w.ResponseRecorder.Flush()
 }
 
-func newGeneratedDispatcherFacade(t *testing.T, service *generatedDispatcherService, unaryTimeout time.Duration) *upstreamproxy.HandlerUpstream {
-	t.Helper()
-	return upstreamproxy.NewHandlerUpstream(newGeneratedDispatcherHandler(t, service, unaryTimeout), "")
-}
-
 func newGeneratedDispatcherHandler(t *testing.T, service dispatcherpb.SessionDispatcherServer, unaryTimeout time.Duration) http.Handler {
 	t.Helper()
 	server := grpc.NewServer()
@@ -677,4 +602,21 @@ func newGeneratedDispatcherHandler(t *testing.T, service dispatcherpb.SessionDis
 		t.Fatal(err)
 	}
 	return handler
+}
+
+func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (string, *peertls.ClientTLS) {
+	t.Helper()
+	ca := peertlstesting.NewCA(t)
+	serverCredentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.AppURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.Creds(serverCredentials))
+	serve(server)
+	address := grpcserver.Serve(t, server)
+	appSVID := ca.Issue(t, peertls.AppURI)
+	return address, &peertls.ClientTLS{
+		CAFile: ca.RootFile, ServerURI: serverURI,
+		CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI,
+	}
 }

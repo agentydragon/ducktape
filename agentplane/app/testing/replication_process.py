@@ -2,13 +2,13 @@
 
 import asyncio
 import json
+import logging
 import os
-import signal
 import socket
 import ssl
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -28,20 +28,21 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
-from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
 from agentplane.app.settings import EnvironmentServicePeer
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
 from agentplane.app.testing.notifications import FakeNotifications
-from agentplane.environments.testing.process import run_environment_service
+from agentplane.environments.testing.environment_service_process import run_environment_service
 from agentplane.grpc.serving import serving
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, ClientTLS
+from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
 from agentplane.notification_service.api.notifications import notifications_pb2_grpc
-from agentplane.testing.tls import CertificateAuthority, make_ca
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
+from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
+from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
@@ -60,6 +61,7 @@ class SandboxesAccess:
 @dataclass(frozen=True)
 class GatewayAccess:
     target: str
+    policy_controller: PolicyController
     tls: ClientTLS | None = None
     environment_runtime_ca: CertificateAuthority | None = None
 
@@ -100,8 +102,7 @@ class ReplayGate:
 @dataclass
 class AppProcess:
     url: str
-    process: asyncio.subprocess.Process
-    stderr: Path
+    process: GoProcess
     cookies: httpx.Cookies = field(default_factory=httpx.Cookies)
     gate: ReplayGate | None = None
     public_url: str | None = None
@@ -120,10 +121,6 @@ class AppProcess:
     def disconnect_replay(self) -> None:
         assert self.gate is not None
         self.gate.send(ReplayAction.DISCONNECT)
-
-    async def kill(self) -> None:
-        self.process.kill()
-        assert await self.process.wait() == -signal.SIGKILL
 
     async def authenticate(self) -> None:
         assert self.public_url is not None
@@ -153,6 +150,9 @@ class AppProcess:
 
         async with httpx.AsyncClient(
             verify=self.login_ca,
+            # Not httpx's 5 s default: on a starved executor the app's session commit alone took 5.53 s and the
+            # login completed 50 ms after the client gave up (agentplane/app/debug/thread_browser_ci/).
+            timeout=30,
             follow_redirects=True,
             headers={"X-Agentplane-Auth-Trace": trace_id},
             event_hooks={"request": [request_hook], "response": [response_hook]},
@@ -257,6 +257,21 @@ def fixture_config() -> dict[str, object]:
     }
 
 
+def _unused_environment_service(directory: Path) -> dict[str, object]:
+    """An unreachable EnvironmentService peer for app processes whose tests never call it."""
+    ca = make_ca("unused Environment Service test trust")
+    ca_file = directory / "environment-service-ca.pem"
+    ca_file.write_bytes(ca.cert_pem)
+    certificate, key = issue_workload_leaf(ca, APP_URI, directory)
+    return EnvironmentServicePeer(
+        target="127.0.0.1:1",
+        request_timeout_s=10,
+        tls=ClientTLS(
+            ca_file=ca_file, server_uri=SANDBOX_CONTROLLER_URI, cert_file=certificate, key_file=key, client_uri=APP_URI
+        ),
+    ).model_dump(mode="json")
+
+
 @asynccontextmanager
 async def spawn_go_app(
     config: dict[str, object],
@@ -266,15 +281,14 @@ async def spawn_go_app(
     env: dict[str, str] | None = None,
     listener: Listener | None = None,
 ) -> AsyncIterator[AppProcess]:
-    configured = fixture_config() | config
-    database_url = render_postgresql_url(
-        str(configured.pop("database_url")), "postgresql", query={"sslmode": "disable"}
-    )
-    stderr = undeclared_outputs_dir() / f"go-app-{uuid4().hex}.log"
     with (
         nullcontext(listener) if listener is not None else listen_tcp() as endpoint,
         TemporaryDirectory(prefix="go-app-") as directory,
     ):
+        configured = fixture_config() | {"environment_service": _unused_environment_service(Path(directory))} | config
+        database_url = render_postgresql_url(
+            str(configured.pop("database_url")), "postgresql", query={"sslmode": "disable"}
+        )
         url = f"http://{endpoint.host}:{endpoint.port}"
         listener_fd = endpoint.socket.fileno()
         configured["listen_address"] = f"fd:{listener_fd}"
@@ -283,13 +297,7 @@ async def spawn_go_app(
         config_file = Path(directory) / "config.yaml"
         config_file.write_text(yaml.safe_dump(configured, sort_keys=False))
         process_env = {key: value for key, value in os.environ.items() if not key.startswith("AGENTPLANE_")}
-        process_env.update(
-            {
-                "AGENTPLANE_CONFIG_FILE": str(config_file),
-                "AGENTPLANE_DATABASE_URL": database_url,
-                "OTEL_SDK_DISABLED": "true",
-            }
-        )
+        process_env.update({"AGENTPLANE_CONFIG_FILE": str(config_file), "AGENTPLANE_DATABASE_URL": database_url})
         if oidc_secrets is not None:
             process_env.update(
                 {
@@ -299,37 +307,15 @@ async def spawn_go_app(
                 }
             )
         process_env.update(env or {})
-        with stderr.open("wb") as log:
-            process = await asyncio.create_subprocess_exec(
-                (Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/cmd/agentplane-app_/agentplane-app"),
-                pass_fds=(listener_fd,),
-                env=process_env,
-                stdout=log,
-                stderr=log,
-            )
-        try:
-            async with httpx.AsyncClient(timeout=1) as client:
-                async for attempt in AsyncRetrying(
-                    stop=stop_after_delay(20),
-                    wait=wait_fixed(0.05),
-                    retry=retry_if_exception_type(httpx.HTTPError),
-                    reraise=True,
-                ):
-                    with attempt:
-                        assert process.returncode is None, stderr.read_text()
-                        (await client.get(url + "/readyz")).raise_for_status()
-            yield AppProcess(url, process, stderr)
-        finally:
-            if process.returncode is None:
-                process.terminate()
-                try:
-                    async with asyncio.timeout(10):
-                        await process.wait()
-                except TimeoutError:
-                    process.send_signal(signal.SIGQUIT)
-                    await process.wait()
-                    raise AssertionError(stderr.read_text()) from None
-            assert process.returncode in (0, -signal.SIGKILL), stderr.read_text()
+        async with go_process(
+            Runfiles.CreateOrRaise().root() / "ducktape/agentplane/app/cmd/agentplane-app_/agentplane-app",
+            env=process_env,
+            stderr=undeclared_outputs_dir() / f"go-app-{uuid4().hex}.log",
+            readiness=HttpReadiness(url=url + "/readyz"),
+            grace_s=10,
+            pass_fds=(listener_fd,),
+        ) as process:
+            yield AppProcess(url, process)
 
 
 class ReadyServer(uvicorn.Server):
@@ -345,42 +331,24 @@ class ReadyServer(uvicorn.Server):
 
 @asynccontextmanager
 async def oidc_provider(
-    directory: Path,
-    *,
-    client_id: str = "test-agentplane",
-    subject: str = "test-operator",
-    extra_claims: dict[str, object] | None = None,
-    id_failure: str | None = None,
-    reject_token_exchange: bool = False,
-    options: OIDCProviderOptions | None = None,
+    directory: Path, *, client_id: str = "test-agentplane", options: OIDCProviderOptions | None = None
 ) -> AsyncIterator[tuple[str, Path, str]]:
     provider_options = options or OIDCProviderOptions()
-    certificate = browser_certificate(directory)
+    # RSA key generation takes seconds on a loaded executor; other in-loop servers keep serving meanwhile.
+    certificate = await asyncio.to_thread(browser_certificate, directory)
     certificate.port_reservation.close()
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         issuer_path = "/application/o/agentplane/" if provider_options.authentik_compatible else ""
         url = f"https://127.0.0.1:{listener.getsockname()[1]}{issuer_path}"
-        private, public = generate_rsa_keypair()
-        claims = {"preferred_username": "test-operator"} | (extra_claims or {})
-        failures: dict[str, tuple[str, object]] = {
-            "issuer": ("iss", "https://wrong-issuer.invalid"),
-            "audience": ("aud", "wrong-client"),
-            "azp": ("azp", "wrong-client"),
-            "expired": ("exp", 1),
-            "subject": ("sub", ""),
-        }
-        if id_failure == "signature":
-            _, public = generate_rsa_keypair()
-        elif id_failure is not None:
-            key, value = failures[id_failure]
-            claims[key] = value
+        private, public = await asyncio.to_thread(generate_rsa_keypair)
+        subject = "test-operator"
         app = build_mock_oidc_app(
             issuer_url=url,
             private_key=private,
             public_key=public,
             subject=subject,
-            extra_id_token_claims=claims,
+            extra_id_token_claims={"preferred_username": subject},
             authentik_compatible=provider_options.authentik_compatible,
             exchange_token_audience=provider_options.exchange_token_audience,
             expected_exchange_client_id=provider_options.expected_exchange_client_id,
@@ -447,12 +415,6 @@ async def oidc_provider(
 
         app.routes.remove(token_route)
         app.routes.insert(0, Route(token_path, token, methods=["POST"]))
-        if reject_token_exchange:
-
-            async def reject(_request: Request) -> Response:
-                return Response(status_code=403)
-
-            app.routes.insert(0, Route("/token", reject, methods=["POST"]))
         ca = certificate.directory / "certificate.pem"
         now = int(time.time())
         operator_id_token = sign_jwt(
@@ -462,7 +424,7 @@ async def oidc_provider(
                 "aud": client_id,
                 "azp": client_id,
                 "sub": subject,
-                "preferred_username": cast(str, claims["preferred_username"]),
+                "preferred_username": subject,
                 "iat": now,
                 "exp": now + 3600,
             },
@@ -594,6 +556,27 @@ async def _whole_body(response: httpx.Response) -> AsyncIterator[bytes]:
     yield b"".join([chunk async for chunk in response.aiter_raw()])
 
 
+@contextmanager
+def _asyncio_debug_log(loop: asyncio.AbstractEventLoop, output: Path) -> Iterator[None]:
+    """Run the loop in asyncio debug mode and keep its warnings, slow callbacks included, in `output`.
+
+    The mock OIDC provider and browser proxy serve on this loop: a callback holding it for seconds surfaces
+    as an app timeout, and debug mode names that callback and the task's creation site."""
+    previous_debug, previous_slow = loop.get_debug(), loop.slow_callback_duration
+    handler = logging.FileHandler(output, delay=True)
+    handler.setLevel(logging.WARNING)
+    asyncio_logger = logging.getLogger("asyncio")
+    with ExitStack() as restore:
+        loop.set_debug(True)
+        loop.slow_callback_duration = 0.5
+        restore.callback(setattr, loop, "slow_callback_duration", previous_slow)
+        restore.callback(loop.set_debug, previous_debug)
+        asyncio_logger.addHandler(handler)
+        restore.callback(asyncio_logger.removeHandler, handler)
+        restore.callback(handler.close)
+        yield
+
+
 @asynccontextmanager
 async def app_process(
     database_url: str,
@@ -609,7 +592,11 @@ async def app_process(
     oidc_provider_options: OIDCProviderOptions | None = None,
     config_for_oidc_issuer: Callable[[str], dict[str, object]] | None = None,
 ) -> AsyncIterator[AppProcess]:
-    with TemporaryDirectory(prefix="app-oidc-") as directory, listen_tcp() as listener:
+    with (
+        _asyncio_debug_log(asyncio.get_running_loop(), undeclared_outputs_dir() / f"asyncio-debug-{uuid4().hex}.log"),
+        TemporaryDirectory(prefix="app-oidc-") as directory,
+        listen_tcp() as listener,
+    ):
         port = listener.port
         token = Path(directory) / "unused-token"
         token.write_text("test-unused-token")
@@ -647,11 +634,15 @@ async def app_process(
                 environments = await backends.enter_async_context(
                     run_environment_service(
                         sandboxes.kubeconfig,
-                        sandboxes.namespace,
+                        gateway.policy_controller,
                         caller_uri=APP_URI,
                         environment_runtime_ca=gateway.environment_runtime_ca,
                     )
                 )
+                policy_service = gateway.policy_controller.peer(APP_URI)
+                settings["policy_service_target"] = policy_service.target
+                settings["policy_service_token_file"] = ""
+                settings["policy_service_tls"] = policy_service.tls.model_dump(mode="json")
                 settings["environment_service"] = EnvironmentServicePeer(
                     target=environments.target, request_timeout_s=20, tls=environments.tls
                 ).model_dump(mode="json")

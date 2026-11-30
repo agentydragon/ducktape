@@ -11,13 +11,11 @@ from finance.plaid.spend.allowance import (
     AccountingPreparationCache,
     AllowancePolicy,
     AnalysisCategory,
-    CategoryExact,
-    Kind,
     PeriodId,
-    Rule,
     calculate,
 )
 from finance.plaid.spend.pace_history import pace_history
+from finance.plaid.spend.rules import CategoryExact, Kind, Rule
 from finance.plaid.spend.testing.transaction import make_transaction
 
 NOW = datetime(2026, 4, 1, 12, tzinfo=UTC)

@@ -24,6 +24,7 @@ type Config struct {
 	EgressAdminTLS                      *peertls.ClientTLS         `mapstructure:"egress_admin_tls"`
 	ActionsTLS                          *peertls.ClientTLS         `mapstructure:"actions_tls"`
 	NotificationsTLS                    *peertls.ClientTLS         `mapstructure:"notifications_tls"`
+	SamplerStats                        *SamplerStatsPeer          `mapstructure:"sampler_stats"`
 	HistoryServiceTLS                   *peertls.ClientTLS         `mapstructure:"history_service_tls"`
 	SessionDispatcherTLS                *peertls.ClientTLS         `mapstructure:"session_dispatcher_tls"`
 	EnvironmentService                  *EnvironmentServicePeer    `mapstructure:"environment_service"`
@@ -53,6 +54,8 @@ type Config struct {
 	SessionDispatcherTokenFile          string                     `mapstructure:"session_dispatcher_token_file"`
 	SessionDispatcherRequestTimeoutSecs float64                    `mapstructure:"session_dispatcher_request_timeout_s"`
 	HistoryServiceTokenFile             string                     `mapstructure:"history_service_token_file"`
+	SystemStatusTimeoutSeconds          int                        `mapstructure:"system_status_timeout_s"`
+	HTTPReadHeaderTimeoutSeconds        int                        `mapstructure:"http_read_header_timeout_s"`
 	HistoryServiceRequestTimeoutSeconds float64                    `mapstructure:"history_service_request_timeout_s"`
 	LogLevels                           map[string]string          `mapstructure:"log_levels"`
 	ListenAddress                       string                     `mapstructure:"listen_address"`
@@ -62,42 +65,20 @@ type Config struct {
 	EgressAdminTokenFile                string                     `mapstructure:"egress_admin_token_file"`
 	EgressAdminTimeoutSeconds           float64                    `mapstructure:"egress_admin_timeout"`
 	ShutdownTimeoutSeconds              int                        `mapstructure:"shutdown_timeout"`
-	// RunnerGateway timeouts are unused: the app health-probes runner_gateway_target and opens no
-	// Runtime-proxy call, so nothing reads either value. The renderer no longer writes them; they stay
-	// accepted, unset and unvalidated so an already-deployed settings file still loads on rollback.
-	// CLEANUP(added 2026-11-20): delete these two fields once no deployed settings file names them.
-	RunnerGatewayRequestTimeoutSeconds float64 `mapstructure:"runner_gateway_request_timeout_s"`
-	RunnerGatewayLifecycleTimeoutSecs  float64 `mapstructure:"runner_gateway_lifecycle_timeout_s"`
-	sandboxPresetOrder                 []string
+	sandboxPresetOrder                  []string
 }
 
-// EnvironmentServicePeer is an optional dedicated EnvironmentService route. Its SVID is required
-// because this peer targets the receiver introduced by the receiver-before-config rollout.
+// EnvironmentServicePeer is the Sandbox Controller's EnvironmentService route. It authenticates
+// with the App service SVID only.
 type EnvironmentServicePeer struct {
 	Target                string             `mapstructure:"target"`
 	RequestTimeoutSeconds float64            `mapstructure:"request_timeout_s"`
 	TLS                   *peertls.ClientTLS `mapstructure:"tls"`
 }
 
-// ServicePeer is a resolved backend connection. When no dedicated EnvironmentService peer is
-// configured, the legacy Session Dispatcher endpoint and credentials remain in use.
-type ServicePeer struct {
-	Target                string
-	TokenFile             string
-	RequestTimeoutSeconds float64
-	TLS                   *peertls.ClientTLS
-}
-
-func (c Config) EnvironmentServicePeer() ServicePeer {
-	if peer := c.EnvironmentService; peer != nil {
-		return ServicePeer{
-			Target: peer.Target, RequestTimeoutSeconds: peer.RequestTimeoutSeconds, TLS: peer.TLS,
-		}
-	}
-	return ServicePeer{
-		Target: c.SessionDispatcherTarget, TokenFile: c.SessionDispatcherTokenFile,
-		RequestTimeoutSeconds: c.SessionDispatcherRequestTimeoutSecs, TLS: c.SessionDispatcherTLS,
-	}
+type SamplerStatsPeer struct {
+	Target string             `mapstructure:"target"`
+	TLS    *peertls.ClientTLS `mapstructure:"tls"`
 }
 
 type ThreadPreset struct {
@@ -122,7 +103,7 @@ type SandboxPreset struct {
 // NewSandboxDefaults are the operator-configured starting lifecycle policies for the create form.
 type NewSandboxDefaults struct {
 	WakeOnSend              bool   `mapstructure:"wake_on_send" json:"wake_on_send"`
-	IdleSuspendAfterSeconds *int64 `mapstructure:"idle_suspend_after_seconds" json:"idle_suspend_after_seconds" nullable:"true" minimum:"60"`
+	IdleSuspendAfterSeconds *int64 `mapstructure:"idle_suspend_after_seconds" json:"idle_suspend_after_seconds"`
 }
 
 type ActionFederationConfig struct {
@@ -142,28 +123,8 @@ type OperatorOIDCConfig struct {
 	TokenProfile string `mapstructure:"token_profile" json:"token_profile"`
 }
 
-type SessionDefaultsView struct {
-	Harness         string  `json:"harness"`
-	Model           string  `json:"model"`
-	CWD             string  `json:"cwd"`
-	ReasoningEffort *string `json:"reasoning_effort"`
-	Instructions    string  `json:"instructions"`
-	SetupScript     string  `json:"setup_script"`
-}
-
-type SandboxPresetView struct {
-	Name            string              `json:"name"`
-	Title           string              `json:"title"`
-	Template        string              `json:"template"`
-	PolicySets      []string            `json:"policy_sets" nullable:"false"`
-	InboxTags       []string            `json:"inbox_tags" nullable:"false"`
-	SessionDefaults SessionDefaultsView `json:"session_defaults"`
-	Bootstrap       string              `json:"bootstrap"`
-}
-
-// PresetViews returns the browser-visible Sandbox presets with the ThreadPreset resolved into the
-// same complete SessionDefaults object used when a thread is opened.
-func (c Config) PresetViews() []SandboxPresetView {
+// SandboxPresetNames lists the Sandbox presets in settings-file order, then any others by name.
+func (c Config) SandboxPresetNames() []string {
 	names := make([]string, 0, len(c.SandboxPresets))
 	seen := make(map[string]struct{}, len(c.SandboxPresets))
 	for _, name := range c.sandboxPresetOrder {
@@ -183,29 +144,7 @@ func (c Config) PresetViews() []SandboxPresetView {
 		}
 	}
 	sort.Strings(remaining)
-	names = append(names, remaining...)
-	views := make([]SandboxPresetView, 0, len(names))
-	for _, name := range names {
-		preset := c.SandboxPresets[name]
-		thread := c.ThreadPresets[preset.ThreadPreset]
-		views = append(views, SandboxPresetView{
-			Name: name, Title: preset.Title, Template: preset.Template,
-			PolicySets: nonNilStrings(preset.PolicySets), InboxTags: nonNilStrings(preset.InboxTags),
-			SessionDefaults: SessionDefaultsView{
-				Harness: thread.Harness, Model: thread.Model, CWD: thread.CWD,
-				ReasoningEffort: thread.ReasoningEffort, Instructions: thread.Instructions, SetupScript: thread.SetupScript,
-			},
-			Bootstrap: preset.Bootstrap,
-		})
-	}
-	return views
-}
-
-func nonNilStrings(values []string) []string {
-	if values == nil {
-		return []string{}
-	}
-	return values
+	return append(names, remaining...)
 }
 
 func defaultConfig() Config {
@@ -219,6 +158,8 @@ func defaultConfig() Config {
 		NotificationsRequestTimeoutSeconds:  5,
 		SessionDispatcherRequestTimeoutSecs: 20,
 		HistoryServiceRequestTimeoutSeconds: 20,
+		SystemStatusTimeoutSeconds:          5,
+		HTTPReadHeaderTimeoutSeconds:        10,
 		LogLevels:                           map[string]string{},
 		ListenAddress:                       "127.0.0.1:8080",
 		EgressAdminTimeoutSeconds:           5,
@@ -340,19 +281,6 @@ func (c *Config) applyDefaults(raw map[string]any) {
 			langfuse.SessionMetadataKey = "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id"
 		}
 	}
-	if c.Models.Models == nil {
-		c.Models.Models = []runtimeconfig.ModelOption{}
-	}
-	for i := range c.Models.Models {
-		if c.Models.Models[i].ReasoningEfforts == nil {
-			c.Models.Models[i].ReasoningEfforts = []string{}
-		}
-	}
-	for harness, models := range c.Models.Harnesses {
-		if models == nil {
-			c.Models.Harnesses[harness] = []string{}
-		}
-	}
 	threadPresets, _ := rawSection(raw, "thread_presets")
 	for name, preset := range c.ThreadPresets {
 		fields := rawMap(threadPresets)[name]
@@ -366,15 +294,6 @@ func (c *Config) applyDefaults(raw map[string]any) {
 			preset.SetupScript = ""
 		}
 		c.ThreadPresets[name] = preset
-	}
-	for name, preset := range c.SandboxPresets {
-		if preset.PolicySets == nil {
-			preset.PolicySets = []string{}
-		}
-		if preset.InboxTags == nil {
-			preset.InboxTags = []string{}
-		}
-		c.SandboxPresets[name] = preset
 	}
 }
 
@@ -419,16 +338,26 @@ func (c Config) validate() error {
 			return err
 		}
 	}
-	if peer := c.EnvironmentService; peer != nil {
-		if strings.TrimSpace(peer.Target) == "" {
-			return errors.New("environment_service.target is required")
+	environmentPeer := c.EnvironmentService
+	if environmentPeer == nil {
+		return errors.New("environment_service is required")
+	}
+	if strings.TrimSpace(environmentPeer.Target) == "" {
+		return errors.New("environment_service.target is required")
+	}
+	if environmentPeer.RequestTimeoutSeconds <= 0 || math.IsNaN(environmentPeer.RequestTimeoutSeconds) || math.IsInf(environmentPeer.RequestTimeoutSeconds, 0) {
+		return errors.New("environment_service.request_timeout_s must be positive")
+	}
+	if p := c.SamplerStats; p != nil {
+		if p.Target == "" || p.TLS == nil {
+			return fmt.Errorf("sampler_stats requires a target and TLS")
 		}
-		if peer.RequestTimeoutSeconds <= 0 || math.IsNaN(peer.RequestTimeoutSeconds) || math.IsInf(peer.RequestTimeoutSeconds, 0) {
-			return errors.New("environment_service.request_timeout_s must be positive")
-		}
-		if err := validateAppServiceCaller("environment_service", peer.TLS, "", []string{peertls.SandboxControllerURI}); err != nil {
+		if err := validateAppServiceCaller("sampler_stats", p.TLS, "", []string{peertls.CentralSamplerURI}); err != nil {
 			return err
 		}
+	}
+	if err := validateAppServiceCaller("environment_service", environmentPeer.TLS, "", []string{peertls.SandboxControllerURI}); err != nil {
+		return err
 	}
 	for _, peer := range []struct {
 		name, serverURI string
@@ -446,6 +375,14 @@ func (c Config) validate() error {
 	}
 	if seconds := c.NewSandboxDefaults.IdleSuspendAfterSeconds; seconds != nil && *seconds < 60 {
 		return errors.New("new_sandbox_defaults.idle_suspend_after_seconds must be at least 60")
+	}
+	for name, seconds := range map[string]int{
+		"system_status_timeout_s":    c.SystemStatusTimeoutSeconds,
+		"http_read_header_timeout_s": c.HTTPReadHeaderTimeoutSeconds,
+	} {
+		if seconds < 1 || seconds > 60 {
+			return fmt.Errorf("%s must be between 1 and 60 seconds", name)
+		}
 	}
 	for name, value := range map[string]float64{
 		"notifications_request_timeout_s":      c.NotificationsRequestTimeoutSeconds,

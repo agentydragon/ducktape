@@ -10,9 +10,9 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -26,7 +26,7 @@ func TestSVIDListenerRefusesAdversarialLeavesBeforeHandler(t *testing.T) {
 	for _, kind := range []string{"valid", "forged", "expired", "server-only", "mixed bearer", "mixed delegation"} {
 		t.Run(kind, func(t *testing.T) {
 			workload, leaf := svidFixture(t)
-			svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+			svids, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -111,7 +111,7 @@ func (s *svidHealth) Check(ctx context.Context, _ *healthpb.HealthCheckRequest) 
 // turning its workload admission into a service-only method grant.
 func TestSharedListenerKeepsWorkloadAndServiceGrantsSeparate(t *testing.T) {
 	fixture, _ := svidFixture(t)
-	svids, err := auth.NewSVIDResolver(fixture.Objects, []string{fixture.Sandbox.Namespace}, &resolver.Identities{PolicyNamespace: testPolicyNamespace})
+	svids, err := auth.NewSVIDResolver(fixture.Objects, []string{fixture.Sandbox.Namespace}, policyservice.New(t, fixture.Objects, testPolicyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +125,8 @@ func TestSharedListenerKeepsWorkloadAndServiceGrantsSeparate(t *testing.T) {
 	}
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.HistoryIngressURI)
-	config := authlistener.Config{ListenAddress: ":443", TLS: &authlistener.TLS{CertFile: serverFiles.CertFile, KeyFile: serverFiles.KeyFile}, Auth: []authlistener.Authentication{
-		&authlistener.SPIFFEAuth{CAFile: serverFiles.CAFile},
+	config := authlistener.Config{ListenAddress: ":443", TLS: &authlistener.TLS{CertFile: serverFiles.CertFile, KeyFile: serverFiles.KeyFile}, Auth: []*authlistener.SPIFFEAuth{
+		{CAFile: serverFiles.CAFile},
 	}}
 	serverCredentials, err := config.ServerCredentialsWithServices(peertls.HistoryIngressURI)
 	if err != nil {

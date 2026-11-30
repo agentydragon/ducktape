@@ -23,21 +23,6 @@ type ReviewRefreshKey struct {
 	Subject        SubjectKey
 }
 
-// ReviewsState returns the durable review refresh state.
-func (g *State) ReviewsState(ctx context.Context, key ReviewRefreshKey) (RefreshStatus, error) {
-	if err := key.validate(); err != nil {
-		return RefreshStatus{}, err
-	}
-	row, err := loadRefresh(ctx, g.db, key)
-	if errors.Is(err, sql.ErrNoRows) {
-		return RefreshStatus{}, nil
-	}
-	if err != nil {
-		return RefreshStatus{}, err
-	}
-	return row.status()
-}
-
 func (k ReviewRefreshKey) refresh() (lease.Table, []any) {
 	return reviewRefresh, []any{k.AppID, k.InstallationID, k.Subject.RepositoryID, "pull_request", k.Subject.Key}
 }
@@ -84,13 +69,6 @@ func githubReviewParent(ctx context.Context, q Querier, key ReviewRefreshKey) (i
 		WHERE s.repository_id = $1 AND s.kind = 'pull_request' AND s.subject_key = $2`,
 		key.Subject.RepositoryID, key.Subject.Key).Scan(&generation, &exists)
 	return generation, exists, err
-}
-
-func invalidateGitHubReviewForInstallation(ctx context.Context, tx transaction.Tx, appID, installationID int64) error {
-	_, err := tx.ExecContext(ctx, `UPDATE github_review_refresh SET generation = generation + 1, last_success_at = NULL,
-		next_attempt = CASE WHEN error IS NOT NULL THEN next_attempt END, claim = NULL, claim_until = NULL
-		WHERE app_id = $1 AND installation_id = $2`, appID, installationID)
-	return err
 }
 
 func invalidateGitHubReviewForPullRequest(ctx context.Context, tx transaction.Tx, repositoryID int64, number int64) error {

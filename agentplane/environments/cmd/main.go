@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"time"
@@ -27,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -50,6 +52,7 @@ func main() {
 }
 
 func run(c config) error {
+	ctx := ctrl.SetupSignalHandler()
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -108,9 +111,14 @@ func run(c config) error {
 	if err := mgr.Add(states); err != nil {
 		return err
 	}
+	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	if err != nil {
+		return fmt.Errorf("PolicyService Identity view: %w", err)
+	}
+	defer stopIdentities()
 	reconciler := &sandboxcontroller.Reconciler{
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: kubeVirt,
-		Quiescer: quiescer, States: states, Credentials: credentials, Now: time.Now,
+		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
 	}
@@ -122,7 +130,7 @@ func run(c config) error {
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme)
+		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, identities)
 		if err != nil {
 			return err
 		}
@@ -134,7 +142,7 @@ func run(c config) error {
 	if err := mgr.AddReadyzCheck("serving", ready); err != nil {
 		return err
 	}
-	return mgr.Start(ctrl.SetupSignalHandler())
+	return mgr.Start(ctx)
 }
 
 // servesKubeVirt is whether the cluster serves the VirtualMachine API this controller watches.

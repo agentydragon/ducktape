@@ -55,6 +55,7 @@ function ConditionsTable({ conditions }: { conditions: RawCondition[] }): JSX.El
             <Table.Th>Reason</Table.Th>
             <Table.Th>Message</Table.Th>
             <Table.Th>Transition</Table.Th>
+            <Table.Th>Generation</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
@@ -76,8 +77,8 @@ function ConditionsTable({ conditions }: { conditions: RawCondition[] }): JSX.El
                     · probed <TimeAgo value={condition.lastProbeTime} />
                   </>
                 )}
-                {condition.observedGeneration !== null && ` · generation ${condition.observedGeneration}`}
               </Table.Td>
+              <Table.Td>{condition.observedGeneration ?? "—"}</Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>
@@ -432,12 +433,6 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
                 In-flight admissions · {blocker.admissions}
               </Text>
             )}
-            {blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.JOURNAL_SEAL && (
-              <Text size="xs" c="dimmed">
-                Journal seal · {blocker.journalSealPresent ? blocker.journalSealUid || "present" : "not present"}
-                {blocker.expectedJournalSealUid && ` · expected ${blocker.expectedJournalSealUid}`}
-              </Text>
-            )}
             {blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT && (
               <Text size="xs" c="dimmed">
                 {blocker.acknowledgementPresent
@@ -445,14 +440,15 @@ function EnvironmentRuntimeLifecycleCard({ lifecycle }: { lifecycle: Environment
                   : `No acknowledgement · final cursor ${blocker.journalSealCursor}`}
               </Text>
             )}
-            {blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT &&
-              blocker.expectedJournalSealUid &&
-              blocker.journalSealUid !== blocker.expectedJournalSealUid && (
-                <Text size="xs" c="dimmed">
-                  Journal seal · {blocker.journalSealPresent ? blocker.journalSealUid || "present" : "not present"}
-                  {` · expected ${blocker.expectedJournalSealUid}`}
-                </Text>
-              )}
+            {(blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.JOURNAL_SEAL ||
+              (blocker.kind === EnvironmentRuntimeLifecycleBlockerKind.INGRESS_ACKNOWLEDGEMENT &&
+                blocker.expectedJournalSealUid &&
+                blocker.journalSealUid !== blocker.expectedJournalSealUid)) && (
+              <Text size="xs" c="dimmed">
+                Journal seal · {blocker.journalSealPresent ? blocker.journalSealUid || "present" : "not present"}
+                {blocker.expectedJournalSealUid && ` · expected ${blocker.expectedJournalSealUid}`}
+              </Text>
+            )}
             {blocker.finalizersPending && (
               <Text size="xs" c="dimmed">
                 Native process cleanup finalizer is still present.

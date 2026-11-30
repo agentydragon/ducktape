@@ -1,14 +1,15 @@
 //! Shared fact computation and loaded-fact validation, independent of lowering.
-use analysis::AnalysisInputs;
-use analysis::analysis_inputs::CallableSummary;
-use analysis::diagnostics::progress::{Phase, State};
-use analysis::execution_evidence::SourceLocator;
-use analysis::facts::{ChunkFactAnalysis, ExportReentryPolicy, StructuralChunkSourceFacts};
+use analysis::facts::analyze::ExportReentryPolicy;
+use analysis::facts::statement_facts::{ChunkFactAnalysis, StructuralChunkSourceFacts};
 use analysis_projection::AnalysisProjection;
+use analysis_vocabulary::execution_evidence::SourceLocator;
+use analysis_vocabulary::inputs::AnalysisInputs;
+use analysis_vocabulary::inputs::CallableSummary;
 use anyhow::{Context, Result};
 use artifact::{ArtifactIndexes, ChunkBundle, chunk_runtime_entry};
 use chunk_analysis::{DynamicImportTarget, check_chunk_facts, compute_chunk_facts};
 use js_ast::ParsedJsModule;
+use progress::{Phase, State};
 use source_identity::ChunkId;
 use spec::AdmissionCheck;
 use std::collections::BTreeMap;
@@ -38,18 +39,14 @@ pub fn analyze_logical_chunk(
         file,
         export_reentry_policies,
     } = context;
-    let chunk_id_interned = artifact
-        .chunk_table
-        .get(chunk_id)
-        .with_context(|| format!("materialize_logical_modules unknown chunk: {chunk_id}"))?;
-    let (target_file, runtime_file, runtime_ast) =
-        chunk_runtime_entry(artifact, chunk_id, chunk_id_interned, file)?;
-    let source_path = runtime_file.metadata.source_path.clone();
+    let (chunk_id_interned, runtime_file, runtime_ast) =
+        chunk_runtime_entry(artifact, chunk_id, file)?;
+    let source_path = runtime_file.metadata.source_path.as_str();
     let line_index = runtime_ast.line_index();
-    let structural_analysis = analysis::facts::collect_chunk_source_facts(
+    let structural_analysis = analysis::facts::analyze::collect_chunk_source_facts(
         &runtime_ast.module,
         Some(SourceLocator {
-            source_path: &source_path,
+            source_path,
             lines: &line_index,
         }),
     );
@@ -61,9 +58,9 @@ pub fn analyze_logical_chunk(
             chunk_id,
             diagnostics,
             chunk_id_interned,
-            target_file: &target_file,
+            target_file: &runtime_file.path,
             runtime_ast,
-            source_path: &source_path,
+            source_path,
             export_reentry_policy: export_reentry_policies
                 .get(&chunk_id_interned)
                 .unwrap_or(&ExportReentryPolicy::Conservative),
@@ -319,16 +316,20 @@ pub fn compute_logical_chunk_facts(
             (facts, redundant)
         }
         ChunkFacts::Compute(structural_analysis) => {
-            let structural_analysis = program_summary
+            // Finish the source census with the same program flow used by
+            // capability and purity preparation. Missing flow is not a
+            // local-analysis fallback.
+            let flow = program_summary
                 .structural_flows
-                .complete_chunk(
-                    chunk_id,
-                    structural_analysis,
-                    &analysis_inputs.assumptions.argument_inputs,
-                )
+                .get(chunk_id)
                 .with_context(|| {
                     format!("missing prepared program value flow for chunk {chunk_id}")
                 })?;
+            let structural_analysis = analysis::facts::analyze::complete_chunk_structural_with_flow(
+                structural_analysis,
+                &analysis_inputs.assumptions.argument_inputs,
+                flow.clone(),
+            );
             compute_chunk_facts(
                 chunk_id,
                 diagnostics,

@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +32,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -47,6 +50,13 @@ type serviceTestClient struct {
 	deletePreconditions *metav1.Preconditions
 	forceDeleteConflict bool
 	beforeCreate        func() error
+	// lists counts List calls, which the informers make from their own goroutines.
+	lists atomic.Int64
+}
+
+func (c *serviceTestClient) List(ctx context.Context, list client.ObjectList, options ...client.ListOption) error {
+	c.lists.Add(1)
+	return c.WithWatch.List(ctx, list, options...)
 }
 
 func (c *serviceTestClient) Create(ctx context.Context, object client.Object, options ...client.CreateOption) error {
@@ -85,7 +95,8 @@ func fixture(t *testing.T, objects ...client.Object) (policyClients, *serviceTes
 	return fixtureWithWriters(t, []string{peertls.AppURI}, objects...)
 }
 
-func fixtureWithWriters(t *testing.T, writers []string, objects ...client.Object) (policyClients, *serviceTestClient) {
+// newTestService is the PolicyService over a fake cluster holding objects, with its per-method admission rules.
+func newTestService(t *testing.T, readers, writers []string, objects ...client.Object) (*Service, auth.Methods, *serviceTestClient) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme} {
@@ -94,14 +105,21 @@ func fixtureWithWriters(t *testing.T, writers []string, objects ...client.Object
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, []string{peertls.AppURI}, writers)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers)
 	if err != nil {
 		t.Fatal(err)
 	}
+	startInformers(t, service)
 	methods, err := service.Methods()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return service, methods, kube
+}
+
+func fixtureWithWriters(t *testing.T, writers []string, objects ...client.Object) (policyClients, *serviceTestClient) {
+	t.Helper()
+	service, methods, kube := newTestService(t, []string{peertls.AppURI}, writers, objects...)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
 	}, peertls.AppURI, peertls.NotificationsURI)
@@ -113,22 +131,7 @@ func fixtureWithWriters(t *testing.T, writers []string, objects ...client.Object
 }
 
 func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			t.Fatal(err)
-		}
-	}
-	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(policySet("base")).Build()}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube,
-		[]string{peertls.ActionsURI}, []string{peertls.EgressProxyURI})
-	if err != nil {
-		t.Fatal(err)
-	}
-	methods, err := service.Methods()
-	if err != nil {
-		t.Fatal(err)
-	}
+	service, methods, _ := newTestService(t, []string{peertls.ActionsURI}, []string{peertls.EgressProxyURI}, policySet("base"))
 
 	for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", "Bearer test-token"))
@@ -221,9 +224,7 @@ func testContext(t *testing.T) context.Context {
 
 func tokenContext(t *testing.T, token string) context.Context {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	t.Cleanup(cancel)
-	return metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+token))
+	return metadata.NewOutgoingContext(testContext(t), metadata.Pairs("authorization", "Bearer "+token))
 }
 
 func binding(name, subject string, sets ...string) *policyapi.PolicyBinding {
@@ -420,6 +421,16 @@ func TestRevokeRejectsStaleOrOwnedBindingsAndResourceVersionConflicts(t *testing
 			return item
 		}, bindingUID: "uid-operator-grant"},
 		{name: "another Sandbox incarnation", binding: func() *policyapi.PolicyBinding { return operatorBinding("sandbox-old") }, bindingUID: "uid-operator-grant"},
+		{name: "Identity owned, no Sandbox owner", binding: func() *policyapi.PolicyBinding {
+			item := operatorBinding("sandbox-uid")
+			item.OwnerReferences = []metav1.OwnerReference{{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity", Name: "agent-worker", UID: "uid-agent-worker"}}
+			return item
+		}, bindingUID: "uid-operator-grant"},
+		{name: "no owner", binding: func() *policyapi.PolicyBinding {
+			item := operatorBinding("sandbox-uid")
+			item.OwnerReferences = nil
+			return item
+		}, bindingUID: "uid-operator-grant"},
 		{name: "another Identity", binding: func() *policyapi.PolicyBinding {
 			item := operatorBinding("sandbox-uid")
 			item.Spec.Subject.Identity.Name = "other"
@@ -565,6 +576,41 @@ func TestSetWatchFollowsPolicySetRemoval(t *testing.T) {
 	}
 }
 
+// The load property ACTIONS-2 fixed: a change reaches every open stream without an API List per stream.
+func TestBindingChangesReachOpenStreamsWithoutListing(t *testing.T) {
+	api, kube := fixture(t, binding("first", "alice", "base"))
+	request := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Subject{Subject: &identitypb.ServiceAccount{Namespace: "tools", Name: "alice"}}}
+	var streams []grpc.ServerStreamingClient[policypb.WatchPolicyBindingsResponse]
+	for range 3 {
+		stream, err := api["app"].WatchPolicyBindings(testContext(t), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"snapshot", "complete"} {
+			if frame, err := stream.Recv(); err != nil || (want == "snapshot") != (frame.GetSnapshot() != nil) {
+				t.Fatalf("%s frame = %v, %v", want, frame, err)
+			}
+		}
+		streams = append(streams, stream)
+	}
+	listed := kube.lists.Load()
+	for _, name := range []string{"second", "third"} {
+		created := binding(name, "alice", "base")
+		created.ResourceVersion = ""
+		if err := kube.Create(context.Background(), created); err != nil {
+			t.Fatal(err)
+		}
+		for _, stream := range streams {
+			if frame, err := stream.Recv(); err != nil || frame.GetUpsert().GetIdentity().GetName() != name {
+				t.Fatalf("upsert of %s = %v, %v", name, frame, err)
+			}
+		}
+	}
+	if got := kube.lists.Load() - listed; got != 0 {
+		t.Fatalf("Lists after the snapshots = %d, want 0", got)
+	}
+}
+
 func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
 	otherNamespace := policySet("other-namespace")
 	otherNamespace.Namespace = "other-policies"
@@ -657,7 +703,11 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 
 func TestIdentityWatchFollowsIdentitiesForReaderServicesOnly(t *testing.T) {
 	flux := map[string]string{policyapi.FluxKustomizationNameLabel: "fake-kustomization"}
-	api, kube := fixture(t, testIdentity("git-origin-identity", flux))
+	deleting := testIdentity("deleting-identity", nil)
+	deletionRequested := metav1.NewTime(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	deleting.DeletionTimestamp = &deletionRequested
+	deleting.Finalizers = []string{"fake.example/hold"}
+	api, kube := fixture(t, testIdentity("git-origin-identity", flux), deleting)
 	stream, err := api["app"].WatchIdentities(testContext(t), &policypb.WatchIdentitiesRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -667,9 +717,12 @@ func TestIdentityWatchFollowsIdentitiesForReaderServicesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := first.GetSnapshot().GetIdentities()
-	if len(got) != 1 || got[0].GetIdentity().GetName() != "git-origin-identity" || got[0].GetSpec().GetDescription() != "Fake agent git-origin-identity" ||
-		got[0].GetLabels()[policyapi.FluxKustomizationNameLabel] != "fake-kustomization" {
+	if len(got) != 2 || got[1].GetIdentity().GetName() != "git-origin-identity" || got[1].GetSpec().GetDescription() != "Fake agent git-origin-identity" ||
+		got[1].GetLabels()[policyapi.FluxKustomizationNameLabel] != "fake-kustomization" || got[1].GetDeletionTimestamp() != nil {
 		t.Fatalf("snapshot = %v", got)
+	}
+	if got[0].GetIdentity().GetName() != "deleting-identity" || !got[0].GetDeletionTimestamp().AsTime().Equal(deletionRequested.Time) {
+		t.Fatalf("deleting identity = %v", got[0])
 	}
 	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
 		t.Fatalf("snapshot complete %v %v", frame, err)
@@ -694,6 +747,25 @@ func TestIdentityWatchFollowsIdentitiesForReaderServicesOnly(t *testing.T) {
 	}
 	if _, err := denied.Recv(); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("unlisted service watching identities: %v", err)
+	}
+}
+
+func TestGetIdentityReadsOneIdentityForReaderServicesOnly(t *testing.T) {
+	api, kube := fixture(t)
+	created := testIdentity("just-created-identity", nil)
+	created.ResourceVersion = ""
+	if err := kube.Create(context.Background(), created); err != nil {
+		t.Fatal(err)
+	}
+	got, err := api["app"].GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "just-created-identity"})
+	if err != nil || got.GetIdentity().GetIdentity().GetUid() != "uid-just-created-identity" {
+		t.Fatalf("get = %v %v", got, err)
+	}
+	if _, err := api["app"].GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "absent-identity"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("absent: %v, want NotFound", err)
+	}
+	if _, err := api["unlisted"].GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "just-created-identity"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("unlisted service: %v, want PermissionDenied", err)
 	}
 }
 
@@ -850,6 +922,39 @@ func TestDeleteIdentityRefusesWhatItMustNotRemove(t *testing.T) {
 	}
 }
 
+func TestDeleteIdentityValidateOnlyChecksWithoutDeleting(t *testing.T) {
+	unreferenced := testIdentity("unreferenced-identity", nil)
+	credentialed := testIdentity("credentialed-identity", nil)
+	api, kube := fixture(t, unreferenced, credentialed, identityCredential("fake-workloads", "standing-agent", credentialed))
+	for _, tc := range []struct {
+		identity *policyapi.Identity
+		want     []string
+	}{
+		{unreferenced, nil},
+		{credentialed, []string{"WorkloadCredential/fake-workloads/standing-agent"}},
+	} {
+		_, err := api["app"].DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{
+			Namespace: "policies", Name: tc.identity.Name, Uid: string(tc.identity.UID), ValidateOnly: true,
+		})
+		if tc.want == nil && err != nil {
+			t.Errorf("%s: validate-only refused: %v", tc.identity.Name, err)
+		}
+		if tc.want != nil && (status.Code(err) != codes.FailedPrecondition || !reflect.DeepEqual(refusalViolations(err), tc.want)) {
+			t.Errorf("%s: validate-only = %v naming %v, want FailedPrecondition naming %v", tc.identity.Name, err, refusalViolations(err), tc.want)
+		}
+	}
+	if kube.deletePreconditions != nil {
+		t.Fatalf("validate-only deleted with preconditions %+v", kube.deletePreconditions)
+	}
+	var identities policyapi.IdentityList
+	if err := kube.List(context.Background(), &identities, client.InNamespace("policies")); err != nil {
+		t.Fatal(err)
+	}
+	if len(identities.Items) != 2 {
+		t.Fatalf("validate-only removed identities: %v", identities.Items)
+	}
+}
+
 func TestCreateIdentityCreatesAnUnownedIdentityOnce(t *testing.T) {
 	api, kube := fixture(t)
 	created, err := api["app"].CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "launch-a", Description: "Agent of launch a"})
@@ -959,4 +1064,132 @@ func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 	if len(stream.frames) != 1 {
 		t.Fatalf("sent %d frames", len(stream.frames))
 	}
+}
+
+// markDeleting has object's deletion requested while a finalizer holds it.
+func markDeleting(t *testing.T, kube client.Client, object client.Object) {
+	t.Helper()
+	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(object), object); err != nil {
+		t.Fatal(err)
+	}
+	object.SetFinalizers([]string{"test.invalid/hold"})
+	if err := kube.Update(context.Background(), object); err != nil {
+		t.Fatal(err)
+	}
+	if err := kube.Delete(context.Background(), object); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateIdentityIdempotencyKeyAnswersRetriesWithTheFirstIncarnation(t *testing.T) {
+	api, kube := fixture(t, testIdentity("unkeyed", nil))
+	keyed := &policypb.CreateIdentityRequest{Name: "launch-a", Description: "Agent of launch a", IdempotencyKey: "test-key-a"}
+	first, err := api["app"].CreateIdentity(testContext(t), keyed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retried, err := api["app"].CreateIdentity(testContext(t), keyed)
+	if err != nil {
+		t.Fatalf("identical retry: %v", err)
+	}
+	if !proto.Equal(retried.GetIdentity(), first.GetIdentity()) {
+		t.Fatalf("retry = %v, want the first call's %v", retried.GetIdentity(), first.GetIdentity())
+	}
+	for name, request := range map[string]*policypb.CreateIdentityRequest{
+		"the key for another description": {Name: "launch-a", Description: "another agent", IdempotencyKey: "test-key-a"},
+		"another key for the name":        {Name: "launch-a", Description: "Agent of launch a", IdempotencyKey: "test-key-b"},
+		"a key for an unkeyed Identity":   {Name: "unkeyed", Description: "Fake agent unkeyed", IdempotencyKey: "test-key-a"},
+	} {
+		if _, err := api["app"].CreateIdentity(testContext(t), request); status.Code(err) != codes.AlreadyExists {
+			t.Errorf("%s: %v, want AlreadyExists", name, err)
+		}
+	}
+	markDeleting(t, kube, &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "launch-a"}})
+	if _, err := api["app"].CreateIdentity(testContext(t), keyed); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("retry of a deleting Identity: %v, want AlreadyExists", err)
+	}
+}
+
+// Characters, not bytes; proto3 already refuses a string that is not UTF-8.
+func TestIdempotencyKeyMustBeAtMostTwoHundredCharacters(t *testing.T) {
+	api, _ := fixture(t, testIdentity("launch-a", nil), policySet("base"))
+	tooLong := strings.Repeat("é", 201)
+	if _, err := api["app"].CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "launch-b", Description: "x", IdempotencyKey: tooLong}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("create with 201 characters: %v", err)
+	}
+	if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
+		IdentityName: "launch-a", IdentityUid: "uid-launch-a", PolicySets: []string{"base"}, IdempotencyKey: tooLong,
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("grant with 201 characters: %v", err)
+	}
+	if _, err := api["app"].CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "launch-b", Description: "x", IdempotencyKey: strings.Repeat("é", 200)}); err != nil {
+		t.Errorf("create with 200 characters: %v", err)
+	}
+}
+
+func identityGrants(t *testing.T, kube client.Client, identity *policyapi.Identity) []string {
+	t.Helper()
+	var bindings policyapi.PolicyBindingList
+	if err := kube.List(context.Background(), &bindings, client.InNamespace("policies")); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, binding := range bindings.Items {
+		if ownedBy(binding.OwnerReferences, identity.UID) {
+			names = append(names, binding.Name)
+		}
+	}
+	return names
+}
+
+func TestGrantIdentityPolicyBindingIdempotencyKeyAnswersRetriesWithTheFirstBinding(t *testing.T) {
+	identity := testIdentity("launch-a", nil)
+	api, kube := fixture(t, identity, policySet("base"), policySet("extra"))
+	keyed := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "launch-a", IdentityUid: "uid-launch-a", PolicySets: []string{"base"}, IdempotencyKey: "test-grant"}
+	first, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retried, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed)
+	if err != nil {
+		t.Fatalf("identical retry: %v", err)
+	}
+	if !proto.Equal(retried.GetBinding(), first.GetBinding()) {
+		t.Fatalf("retry = %v, want the first call's %v", retried.GetBinding(), first.GetBinding())
+	}
+	if grants := identityGrants(t, kube, identity); !slices.Equal(grants, []string{first.GetBinding().GetIdentity().GetName()}) {
+		t.Fatalf("Identity grants = %v, want only the first call's", grants)
+	}
+	conflicting := proto.CloneOf(keyed)
+	conflicting.PolicySets = []string{"extra"}
+	if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), conflicting); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("the key for other PolicySets: %v, want AlreadyExists", err)
+	}
+	markDeleting(t, kube, &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: first.GetBinding().GetIdentity().GetName()}})
+	if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("retry of a deleting binding: %v, want AlreadyExists", err)
+	}
+}
+
+func TestGrantIdentityPolicyBindingWithoutAKeyCreatesABindingPerCall(t *testing.T) {
+	identity := testIdentity("launch-a", nil)
+	api, kube := fixture(t, identity, policySet("base"))
+	request := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "launch-a", IdentityUid: "uid-launch-a", PolicySets: []string{"base"}}
+	for range 2 {
+		if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if grants := identityGrants(t, kube, identity); len(grants) != 2 {
+		t.Fatalf("Identity grants = %v, want two", grants)
+	}
+}
+
+// startInformers runs service's Watch informers for the rest of the test.
+func startInformers(t *testing.T, service *Service) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() { _ = service.Start(ctx); close(stopped) }()
+	t.Cleanup(func() { cancel(); <-stopped })
 }

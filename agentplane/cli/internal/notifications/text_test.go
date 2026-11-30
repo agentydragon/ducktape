@@ -9,59 +9,13 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-func TestMergeabilityEventFilterHasNoActionsAndInboxSummaryNamesItsPullRequest(t *testing.T) {
+func TestMergeabilityEventFilterHasNoActions(t *testing.T) {
 	filters, err := parseEvents([]string{"mergeability_changed"})
 	if err != nil || len(filters) != 1 || filters[0].GetEvent() != notificationspb.GitHubEventName_GITHUB_EVENT_NAME_MERGEABILITY_CHANGED || len(filters[0].GetActions()) != 0 {
 		t.Fatalf("filters = %v, error = %v", filters, err)
 	}
 	if _, err := parseEvents([]string{"mergeability_changed:completed"}); err == nil {
 		t.Fatal("mergeability_changed accepted an action suffix")
-	}
-	line := inboxEntryLine(&notificationspb.InboxEntry{
-		Cursor: 5,
-		Event: &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubMergeability{
-			GithubMergeability: &notificationspb.GitHubMergeabilityEvent{
-				PullRequestNumber: 7, Observation: &notificationspb.GitHubMergeabilityEvent_Sequence{Sequence: 3},
-			},
-		}},
-	})
-	if want := "entry 5  github PR #7 mergeability sequence 3"; line != want {
-		t.Errorf("summary = %q, want %q", line, want)
-	}
-	snapshot := inboxEntryLine(&notificationspb.InboxEntry{
-		Cursor: 6,
-		Event: &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubMergeability{
-			GithubMergeability: &notificationspb.GitHubMergeabilityEvent{
-				PullRequestNumber: 7, Observation: &notificationspb.GitHubMergeabilityEvent_SnapshotVersion{SnapshotVersion: 4},
-			},
-		}},
-	})
-	if want := "entry 6  github PR #7 mergeability snapshot version 4"; snapshot != want {
-		t.Errorf("snapshot summary = %q, want %q", snapshot, want)
-	}
-}
-
-func TestInboxSummaryNamesGitHubObservations(t *testing.T) {
-	for _, event := range []struct {
-		name notificationspb.GitHubEventName
-		want string
-	}{
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN, "entry 7  github check_run observation sequence 12"},
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS, "entry 7  github status observation sequence 12"},
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST, "entry 7  github pull_request observation sequence 12"},
-		{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW, "entry 7  github pull_request_review observation sequence 12"},
-	} {
-		line := inboxEntryLine(&notificationspb.InboxEntry{
-			Cursor: 7,
-			Event: &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubObservation{
-				GithubObservation: &notificationspb.GitHubObservationEvent{
-					RepositoryId: 22, Event: event.name, Sequence: 12,
-				},
-			}},
-		})
-		if line != event.want {
-			t.Errorf("summary = %q, want %q", line, event.want)
-		}
 	}
 }
 

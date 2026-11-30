@@ -17,6 +17,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/journalstats"
+	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
+
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -27,12 +30,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -40,9 +42,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -62,23 +62,6 @@ func kubernetesConfig(c config) (*rest.Config, error) {
 	// Subject records are read live for each request; don't queue them behind client-go's small default burst.
 	kubeConfig.QPS = -1
 	return kubeConfig, nil
-}
-
-// kubernetesIdentityUIDs reads the policy namespace's Identities uncached, for delegated Identity callers.
-func kubernetesIdentityUIDs(c config) (auth.IdentityUIDReader, error) {
-	kubeConfig, err := kubernetesConfig(c)
-	if err != nil {
-		return nil, err
-	}
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		return nil, err
-	}
-	objects, err := client.New(kubeConfig, client.Options{Scheme: scheme})
-	if err != nil {
-		return nil, err
-	}
-	return auth.KubernetesIdentityUIDs(objects, c.PolicyNamespace)
 }
 
 // readOnly is the database URL with sessions that refuse writes, so the read API cannot write.
@@ -104,6 +87,17 @@ func openDatabase(ctx context.Context, databaseURL string, connections int) (*sq
 	return db, nil
 }
 
+func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, connections int, applicationName string) (*sql.DB, error) {
+	target, err := url.Parse(databaseURL)
+	if err != nil {
+		return nil, errors.New("database_url is not a URL")
+	}
+	query := target.Query()
+	query.Set("application_name", applicationName)
+	target.RawQuery = query.Encode()
+	return openDatabase(ctx, target.String(), connections)
+}
+
 // run serves on the configured addresses, authenticating workload certificates against live Kubernetes records.
 func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up, migrate.WithMigrationTimeout(seconds(c.MigrationTimeoutSeconds))); err != nil {
@@ -114,17 +108,28 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer rpcListener.Close()
-	return serve(ctx, c, rpcListener)
+	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	if err != nil {
+		return err
+	}
+	defer stopIdentities()
+	return serve(ctx, c, rpcListener, identities)
 }
 
-// serve answers the read API and journal ingress on one native gRPC listener until ctx ends.
-func serve(ctx context.Context, c config, rpcListener net.Listener) error {
+// identityView resolves Identity names for SVID resolution and delegation, and says when it first can.
+type identityView interface {
+	auth.IdentityUIDReader
+	WaitCurrent(ctx context.Context) error
+}
+
+// serve answers the read API and journal ingress on one native gRPC listener until ctx ends. It reports SERVING only
+// once identities can answer: a workload that connected earlier would be refused as UNAVAILABLE.
+func serve(ctx context.Context, c config, rpcListener net.Listener, identities identityView) error {
 	base, err := kubernetesConfig(c)
 	if err != nil {
 		return err
 	}
-	svids, err := auth.NewKubernetesSVIDResolver(base, c.Ingress.WriterNamespaces,
-		&resolver.Identities{PolicyNamespace: c.PolicyNamespace})
+	svids, err := auth.NewKubernetesSVIDResolver(base, c.Ingress.WriterNamespaces, identities)
 	if err != nil {
 		return err
 	}
@@ -164,12 +169,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	methods := auth.HealthMethods()
 	// A watch or follow carries no deadline of its own, so the request timeout bounds its admission.
 	historyMethods := rpc.Methods(svids)
-	var identityReader auth.IdentityUIDReader
-	if c.ServiceDelegation != nil || c.Ingress.SamplerServiceActor != "" {
-		if identityReader, err = kubernetesIdentityUIDs(c); err != nil {
-			return err
-		}
-	}
 	if len(c.ReaderServiceCallers) > 0 {
 		historyMethods, err = historyMethods.WithServiceCallers(rpc.ReadMethods(), c.ReaderServiceCallers)
 		if err != nil {
@@ -178,13 +177,18 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	if c.ServiceDelegation != nil {
 		historyMethods, err = historyMethods.WithServiceDelegation(
-			c.ServiceDelegation.Methods, c.ServiceDelegation.Actors, identityReader,
+			c.ServiceDelegation.Methods, c.ServiceDelegation.Actors, identities,
 		)
 		if err != nil {
 			return fmt.Errorf("configure History service delegation: %w", err)
 		}
 	}
 	maps.Copy(methods, historyMethods)
+	statsRule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		return err
+	}
+	methods[statspb.JournalStatsService_Measure_FullMethodName] = statsRule
 	// Runner writes resolve a live workload SVID; central sampler writes use their exact service actor.
 	pushRule := auth.AnySubject(svids)
 	if c.Ingress.SamplerServiceActor != "" {
@@ -192,7 +196,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}
 		if pushRule, err = pushRule.AllowServiceDelegationFrom(
-			[]auth.ServiceDelegator{{SPIFFEID: c.Ingress.SamplerServiceActor}}, identityReader,
+			[]auth.ServiceDelegator{{SPIFFEID: c.Ingress.SamplerServiceActor}}, identities,
 		); err != nil {
 			return fmt.Errorf("configure sampler service delegation: %w", err)
 		}
@@ -206,17 +210,23 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	if security != nil {
-		options = append(options, grpc.Creds(security))
-	}
+	options = append(options, grpc.Creds(security))
 	server := grpc.NewServer(options...)
+	statspb.RegisterJournalStatsServiceServer(server, journalstats.History(readDB))
 	historypb.RegisterHistoryServiceServer(server, service)
 	healthServer := health.NewServer()
+	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
+	defer stopGate()
 	healthpb.RegisterHealthServer(server, healthServer)
+	ingressOptions := storage.Options{SettleDeltas: c.Ingress.SettleDeltas}
+	if c.Ingress.EventBlockWrites {
+		ingressOptions.EventPackers, err = c.Ingress.packers()
+		if err != nil {
+			return fmt.Errorf("configure History event blocks: %w", err)
+		}
+	}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
-		History: storage.NewStore(ingressDB, storage.Options{
-			SettleDeltas: c.Ingress.SettleDeltas, CompactDeltas: c.Ingress.CompactDeltas,
-		}),
+		History:             storage.NewStore(ingressDB, ingressOptions),
 		SamplerServiceActor: c.Ingress.SamplerServiceActor,
 		Timing:              ingress.Timing{IdleAck: ingressIdleAck, SilenceLimit: ingressSilenceLimit},
 	})
@@ -243,6 +253,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	case <-ctx.Done():
 		result = ctx.Err()
 	}
+	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	// Open watches end with reconnect_required rather than holding the shutdown until their leases.
 	service.Drain()
@@ -263,6 +274,13 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "compact-history" {
 		if err := runCompactHistory(ctx, os.Args[2:]); err != nil {
 			slog.Error("History compaction stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "inventory-history" {
+		if err := runInventoryHistory(ctx, os.Args[2:]); err != nil {
+			slog.Error("History event block inventory failed", "error", err)
 			os.Exit(1)
 		}
 		return

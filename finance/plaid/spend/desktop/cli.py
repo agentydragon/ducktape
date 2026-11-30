@@ -12,10 +12,10 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from babel.numbers import format_currency, get_currency_precision
-from dbus_next import Message
-from dbus_next.aio import MessageBus
-from dbus_next.constants import MessageType
-from dbus_next.errors import DBusError
+from dbus_fast import Message
+from dbus_fast.aio import MessageBus
+from dbus_fast.constants import MessageType
+from dbus_fast.errors import DBusError
 from sparklines import sparklines
 
 from finance.plaid.spend.allowance import AllowanceView, Status
@@ -198,6 +198,8 @@ def _format_view(view: SpendView, status: str, last_error: str) -> str:
 
     lines.append(f"Plaid Spend · {len(cards)} card{'s' if len(cards) != 1 else ''}")
     lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
+    if status != "ready":
+        lines.append("Showing cached view; it may be stale.")
 
     for card in cards:
         currency = card.currency
@@ -322,6 +324,8 @@ def _format_summary(view: SpendView, status: str, last_error: str, window: str, 
     if not view.cards:
         lines.append("No card data is available.")
     lines.append(f"View updated: {_format_timestamp(view.generated_at)}")
+    if status != "ready":
+        lines.append("Showing cached view; it may be stale.")
     sync_times = [card.last_synced_at for card in view.cards]
     if view.allowance:
         sync_times.append(view.allowance.last_synced_at)

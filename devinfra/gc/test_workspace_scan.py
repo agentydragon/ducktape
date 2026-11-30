@@ -105,7 +105,7 @@ def test_branch_follows_its_holding_worktree(repo: GitRepo, proc: Path, mountinf
 
 
 def test_scan_workspace_reports_progress(repo: GitRepo, proc: Path, mountinfo: Path) -> None:
-    """The progress sink drives the CLI's live indicator (workspace_gc._ProgressReporter).
+    """The progress sink drives the CLI's live indicator (progress_reporter.ProgressReporter).
 
     Branches classify from a thread pool, so this pins the guarantee that matters for a
     concurrent reporter: every completion still reports a distinct `done` count that reaches

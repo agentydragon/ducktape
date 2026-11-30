@@ -10,7 +10,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -18,12 +20,23 @@ const recordingsPage = 500
 
 type watchStream = grpc.ServerStreamingServer[historypb.WatchSessionSummariesResponse]
 
-// WatchSessionSummaries sends `changed` on recording and after each change, each Session recorded since when the
+// In notification mode, WatchSessionSummaries sends `changed` on recording and after each change, each Session recorded since when the
 // request asks for them, and `reconnect_required` when the lease ends or the server drains while idle. If either
 // ends during a write, the handler returns without another send. A wakeup only prompts the caller to re-read: what
 // it follows is in the tables, so a notification lost on a replica or a dropped LISTEN connection costs at most a
 // spurious `changed`.
 func (s *Service) WatchSessionSummaries(request *historypb.WatchSessionSummariesRequest, stream watchStream) error {
+	selected := request.GetSelected()
+	if selected != nil && request.RecordedAfter != nil {
+		return status.Error(codes.InvalidArgument, "selected summaries cannot be combined with recorded_after")
+	}
+	var fields summaryFields
+	if selected != nil {
+		var err error
+		if fields, err = newSummaryFields(selected.GetFieldMask()); err != nil {
+			return err
+		}
+	}
 	ctx := stream.Context()
 	reader, err := s.scopedReader(ctx)
 	if err != nil {
@@ -40,16 +53,24 @@ func (s *Service) WatchSessionSummaries(request *historypb.WatchSessionSummaries
 	}
 	defer unsubscribe()
 	recordedAfter := request.RecordedAfter
+	var previous map[string]*historypb.SessionSummary
 	for {
-		if err := s.send(leased, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Changed{Changed: &emptypb.Empty{}}}); err != nil {
-			return err
-		}
-		if recordedAfter != nil {
-			position, err := s.announceSessions(leased, stream, reader, *recordedAfter)
+		if selected != nil {
+			previous, err = s.sendSelectedSummaries(leased, stream, reader, selected, fields, previous)
 			if err != nil {
 				return err
 			}
-			recordedAfter = &position
+		} else {
+			if err := s.send(leased, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Changed{Changed: &emptypb.Empty{}}}); err != nil {
+				return err
+			}
+			if recordedAfter != nil {
+				position, err := s.announceSessions(leased, stream, reader, *recordedAfter)
+				if err != nil {
+					return err
+				}
+				recordedAfter = &position
+			}
 		}
 		select {
 		case <-changed:
@@ -104,4 +125,53 @@ func (s *Service) send(ctx context.Context, stream watchStream, response *histor
 
 func sendWithin[Response any](ctx context.Context, stream interface{ Send(*Response) error }, timeout time.Duration, response *Response) error {
 	return streaming.SendWithinStatus(ctx, timeout, stream.Send, response, "history stream write deadline expired")
+}
+
+// sendSelectedSummaries sends a snapshot on the first read and changes on later reads. Any summary wakeup rereads
+// every selected row, which the field set does not reduce (it saves frames, not reads); track dirty Sessions
+// per wakeup only if History database load shows the rereads matter.
+func (s *Service) sendSelectedSummaries(
+	ctx context.Context,
+	stream watchStream,
+	reader *reads.Reader,
+	request *historypb.SelectedSessionSummaries,
+	fields summaryFields,
+	previous map[string]*historypb.SessionSummary,
+) (map[string]*historypb.SessionSummary, error) {
+	if !s.wakeups.Connected() {
+		return nil, status.Error(codes.Unavailable, "summary change listener is disconnected")
+	}
+	readCtx, cancel := context.WithTimeout(ctx, s.requestTimeout)
+	result, err := reader.BatchGetSessionSummaries(readCtx, &historypb.BatchGetSessionSummariesRequest{SessionIds: request.GetSessionIds()})
+	cancel()
+	if err != nil {
+		return nil, failure(stream.Context(), err)
+	}
+	// Rows are compared and sent as reduced to the requested fields, so a change outside them sends nothing.
+	next := make(map[string]*historypb.SessionSummary, len(result.GetSummaries()))
+	snapshot := &historypb.BatchGetSessionSummariesResponse{Summaries: make([]*historypb.SessionSummary, 0, len(result.GetSummaries()))}
+	for _, row := range result.GetSummaries() {
+		reduced := fields.apply(row)
+		next[row.GetSessionId()] = reduced
+		snapshot.Summaries = append(snapshot.Summaries, reduced)
+	}
+	if previous == nil {
+		err := s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Snapshot{Snapshot: snapshot}})
+		return next, err
+	}
+	for id, row := range next {
+		if !proto.Equal(row, previous[id]) {
+			if err := s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_Summary{Summary: row}}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for id := range previous {
+		if next[id] == nil {
+			if err := s.send(ctx, stream, &historypb.WatchSessionSummariesResponse{Observation: &historypb.WatchSessionSummariesResponse_RemovedSessionId{RemovedSessionId: id}}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return next, nil
 }

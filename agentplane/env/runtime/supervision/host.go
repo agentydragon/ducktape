@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 
+	systemdops "github.com/agentydragon/ducktape/agentplane/env/runtime/supervision/internal/systemd"
 	"github.com/cosi-project/runtime/pkg/controller"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/resource/typed"
@@ -90,10 +91,8 @@ type processHostSnapshot struct {
 	exitObserved bool
 	exitErr      error
 
-	stopClaimed bool
-	stopDone    bool
-	stopErr     error
-	fenced      bool
+	stopErr error
+	fenced  bool
 }
 
 // NewHost binds generic supervision to the caller's state, lifetime and worker barrier.
@@ -118,9 +117,6 @@ func (h *Host) Controller() controller.QController { return &Controller{host: h}
 
 // requestNative records the immutable launch callback before publishing intent.
 func (h *Host) requestNative(ctx context.Context, id string, spec DesiredState, launch Launch) error {
-	if h == nil {
-		return errors.New("process host is not configured")
-	}
 	spec.Domain = h.domain
 	if id == "" {
 		return errors.New("process ID is required")
@@ -200,11 +196,9 @@ func (h *Host) snapshot(id string) (processHostSnapshot, bool) {
 		snapshot.exitObserved = exit.observed
 		snapshot.exitErr = exit.err
 	}
-	if stop := entry.stop; stop != nil {
-		snapshot.stopClaimed = true
-		snapshot.stopDone = processSlotDone(stop.done)
+	if stop := entry.stop; stop != nil && processSlotDone(stop.done) {
 		snapshot.stopErr = stop.err
-		if snapshot.stopDone && stop.err == nil {
+		if stop.err == nil {
 			snapshot.fenced = true
 		}
 	}
@@ -299,13 +293,13 @@ func (h *Host) runStart(entry *processHostEntry, start *processStartSlot) {
 	h.notify(publishErr)
 
 	if stopForUnusableStart {
-		_ = h.requestStop(entry.id)
+		h.requestStop(entry.id)
 	}
 }
 
 // observeSystemd records only newer observations for a fresh launch UUID.
 // A callback arriving after retirement finds no entry and cannot recreate it.
-func (h *Host) observeSystemd(id string, observation SystemdObservation) {
+func (h *Host) observeSystemd(id string, observation systemdops.Observation) {
 	h.mu.Lock()
 	entry := h.entries[id]
 	if entry == nil || observation.Revision == 0 {
@@ -361,16 +355,12 @@ func (h *Host) observe(ctx context.Context, entry *processHostEntry, instance *I
 
 // requestStop installs the only stop slot and cancels a launch that is still
 // resolving. The stop worker joins the launch before fencing a late instance.
-func (h *Host) requestStop(id string) error {
+func (h *Host) requestStop(id string) {
 	h.mu.Lock()
 	entry := h.entries[id]
-	if entry == nil {
+	if entry == nil || entry.stop != nil {
 		h.mu.Unlock()
-		return nil
-	}
-	if entry.stop != nil {
-		h.mu.Unlock()
-		return nil
+		return
 	}
 	start := entry.start
 	if start == nil {
@@ -389,7 +379,6 @@ func (h *Host) requestStop(id string) error {
 		startCancel()
 	}
 	go owner.runStop(entry, start, stop)
-	return nil
 }
 
 func (h *Host) runStop(entry *processHostEntry, start *processStartSlot, stop *processStopSlot) {

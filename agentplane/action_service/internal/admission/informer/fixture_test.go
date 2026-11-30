@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
@@ -20,8 +21,10 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 )
 
@@ -29,7 +32,7 @@ var (
 	fixtures atomic.Int32
 
 	server    *kubeapiserver.Server
-	apiClient client.Client
+	apiClient client.WithWatch
 	apiScheme = runtime.NewScheme()
 )
 
@@ -42,7 +45,7 @@ func TestMain(m *testing.M) {
 				return err
 			}
 		}
-		apiClient, err = client.New(server.Config, client.Options{Scheme: apiScheme})
+		apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: apiScheme})
 		return err
 	}))
 }
@@ -74,10 +77,10 @@ func newFixture(t *testing.T) *fixture {
 // start runs an Informer over the fixture's policy namespace until the test ends.
 func (f *fixture) start() {
 	f.t.Helper()
-	f.index = NewIndex()
+	f.index = NewIndex(time.Second)
 	base := rest.CopyConfig(server.Config)
 	base.Wrap(f.faults.wrap)
-	informer, err := New(base, f.index, f.policy)
+	informer, err := New(base, f.index, f.policy, policyservicetesting.New(f.t, apiClient, f.policy, peertls.ActionsURI).View())
 	if err != nil {
 		f.t.Fatal(err)
 	}

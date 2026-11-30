@@ -1,8 +1,28 @@
+#[path = "pipeline/apply_projection.rs"]
+mod apply_projection;
 #[path = "apply_projection_codec.rs"]
 mod apply_projection_codec;
+#[path = "pipeline/preflight.rs"]
+mod preflight;
+#[path = "pipeline/probes.rs"]
+mod probes;
+#[path = "pipeline/provenance.rs"]
+mod provenance;
+#[path = "pipeline/selected_ownership.rs"]
+mod selected_ownership;
+
+pub use apply_projection::project_apply;
+use apply_projection::{
+    APPLY_OUTPUT_ROOT, ApplyPath, ApplyProjection, map_apply_spec_paths, map_tree_output_paths,
+    project_apply_from_spec, projection_source,
+};
+use preflight::{preflight_output_roots, preflight_roots, validate_transform_spec};
+pub use probes::{AnnotationProbe, AnnotationProbeRun, ContractAudit, ContractProbeOutcome};
+use provenance::{canonical_generation_command, provenance_roots};
+pub use selected_ownership::{SelectedOwnershipProgram, SelectedOwnershipProgramKey};
+use transform_inputs::{TransformRequest, TransformSpecSource, load_transform_spec_with_roots};
 
 use artifact::load_js_chunks;
-use serde::{Deserialize, Serialize};
 use source_identity::ChunkId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -12,35 +32,28 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 
 use analysis_projection::AnalysisSpec;
-use artifact::EmissionFiles;
-use artifact::reports::{ArtifactChunkRecord, ChunkDecompositionOutput};
+use artifact::reports::{ArtifactChunkRecord, ArtifactCounts, ChunkDecompositionOutput};
 use emit_harness::emit_browser_harness;
 use final_global_resolution::GlobalResolutionSources;
 use gate::{CandidateRelocationAssessmentReport, UnmatchedSpecClaim};
 use graph_provenance::{
     CurrentRoots, GraphProvenance, InputCapture, ProvenanceRoots, VerifiedGraphSourceContext,
 };
-use lowering::ownership_subset::OwnershipSubset;
 use lowering::{
     AnalysisMode, CandidateEmissionDraft, FullReportKind, GateRejectionPolicy,
     GraphReportSelection, MaterializeLogicalModulesOptions, MaterializeSpecInputs, Materialized,
     ReportEmission, materialize_logical_modules,
 };
 use output_layout::GLOBAL_RESOLUTION_REPORT;
-use prepare_chunks::{SourcePreparation, prepare_js_chunks};
-use reconstruction::{EmittablePlan, ReconstructionPlan, RejectedPlan, VendorManifestOutput};
+use ownership_subset::OwnershipSubset;
+use prepare_chunks::prepare_js_chunks;
+use reconstruction::{EmittablePlan, RejectedPlan, VendorManifestOutput, validate_reconstruction};
 use spec::{ChunkExportPurity, LogicalModule, NodeBuiltinModuleExt, TransformSpec};
-use spec_modules::read_flat_transform_spec;
-use spec_tree::{
-    CompileSpecTreeOptions, compile_spec_tree, compile_spec_tree_with_roots, graph_module_roots,
-};
-use vendor::{
-    VendorPlanOptions, VendorResolutionPlan, VendorSwapsReport, build_partial_swap_resolutions,
-    build_vendor_resolution_plan,
-};
+use spec_tree::graph_module_roots;
+use vendor::{VendorPlanOptions, VendorResolutionPlan, build_vendor_resolution_plan};
 use write_tree::{RejectedArtifacts, WriteTreeInput, write_gate_rejected_marker, write_js_tree};
 
-/// Exit status of `debundle run --emit-on-rejection` when the realizability
+/// Exit status of `debundle-run --emit-on-rejection` when the realizability
 /// gate's rejection is the run's only failure and the marked reading-only tree
 /// is complete. Sync: `_GATE_REJECTED_EXIT_CODE` in `pipeline.bzl`.
 pub const GATE_REJECTED_EXIT_CODE: u8 = 3;
@@ -57,13 +70,6 @@ impl std::fmt::Display for GateRejected {
 }
 
 impl std::error::Error for GateRejected {}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TransformRequest {
-    pub spec_source: TransformSpecSource,
-    pub package_roots: HashMap<String, PathBuf>,
-    pub packages_root: Option<PathBuf>,
-}
 
 /// What a run writes once the pipeline checks have run. The checks themselves
 /// (selectors, realizability gate, final program validation) are the same in
@@ -130,255 +136,33 @@ pub struct TransformRunOptions {
     pub full_report_chunks: BTreeSet<String>,
 }
 
+impl TransformRunOptions {
+    /// A dry run with no reports: nothing is emitted, no per-chunk report is
+    /// written, no ownership subset narrows the run. Contract and annotation
+    /// probes run exactly this shape; other callers override the fields their
+    /// command decides.
+    pub fn dry_run() -> Self {
+        Self {
+            ownership_subset: None,
+            ownership_subset_input: None,
+            output: RunOutput::DryRun,
+            artifacts: RunArtifacts::Program,
+            graph_reports: GraphReportSelection::None,
+            keep_going: false,
+            report_dir_override: None,
+            list_template_identifiers: false,
+            effect_conflicts_jsonl: false,
+            effect_conflicts_chunks: BTreeSet::new(),
+            full_reports: BTreeSet::new(),
+            full_report_chunks: BTreeSet::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnershipSubsetInput {
     pub path: PathBuf,
     pub bytes: Vec<u8>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum TransformSpecSource {
-    Flat { path: PathBuf },
-    Tree(CompileSpecTreeOptions),
-}
-
-/// Canonical input for apply runs that do not export replayable graphs.
-/// Retain authored paths for report locations and every report/validation note.
-/// Only module-level `note` is unused by the transform pipeline.
-#[derive(Debug)]
-struct ApplyProjection {
-    format_version: u32,
-    source: TransformSpecSource,
-    spec: TransformSpec,
-    module_roots_by_chunk: BTreeMap<String, Vec<PathBuf>>,
-    rooted_paths: BTreeSet<ApplyPath>,
-}
-
-const APPLY_PROJECTION_FORMAT_VERSION: u32 = 3;
-const APPLY_OUTPUT_ROOT: &str = "__debundle_apply_output_root__";
-
-/// Tree compilation creates these paths from `out_root`. Keep their suffixes
-/// in the projection and bind them to the consuming target's output root.
-/// Authored source paths remain subject to the ordinary projection-root mapping.
-fn map_tree_output_paths(spec: &mut TransformSpec, from: &Path, to: &Path) -> Result<()> {
-    fn replace_root(path: &Path, from: &Path, to: &Path) -> Result<PathBuf> {
-        let suffix = path.strip_prefix(from).with_context(|| {
-            format!(
-                "tree output {} is outside its output root {}",
-                path.display(),
-                from.display()
-            )
-        })?;
-        Ok(if suffix.as_os_str().is_empty() {
-            to.to_path_buf()
-        } else {
-            to.join(suffix)
-        })
-    }
-    let map = |path: &mut Option<PathBuf>| -> Result<()> {
-        if let Some(path) = path {
-            *path = replace_root(path, from, to)?;
-        }
-        Ok(())
-    };
-    map(&mut spec.swap_vendor_chunks.output_manifest_path)?;
-    map(&mut spec.swap_vendor_chunks.output_wrapper_dir)?;
-    map(&mut spec.materialize_logical_modules.report_out_dir)?;
-    if let Some(write) = &mut spec.write_js_tree {
-        write.out_dir = replace_root(&write.out_dir, from, to)?;
-    }
-    if let Some(browser) = &mut spec.emit_browser_harness {
-        browser.out_dir = replace_root(&browser.out_dir, from, to)?;
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod apply_projection_output_tests {
-    use super::*;
-
-    #[test]
-    fn tree_output_binding_moves_only_generated_paths() {
-        let mut spec: TransformSpec = serde_json::from_value(serde_json::json!({
-            "inputs": {"input_root": "snapshot", "js_list_path": "js-files.txt"},
-            "swap_vendor_chunks": {
-                "output_manifest_path": "first/reports/vendor_swaps.json",
-                "output_wrapper_dir": "first/app/vendors/generated"
-            },
-            "materialize_logical_modules": {"report_out_dir": "first/reports/tree"},
-            "write_js_tree": {"out_dir": "first"},
-            "emit_browser_harness": {
-                "asset_summary_path": "snapshot/assets.json",
-                "out_dir": "first",
-                "snapshot_root": "snapshot"
-            }
-        }))
-        .unwrap();
-
-        map_tree_output_paths(&mut spec, Path::new("first"), Path::new("second")).unwrap();
-        assert_eq!(
-            spec.swap_vendor_chunks.output_manifest_path.as_deref(),
-            Some(Path::new("second/reports/vendor_swaps.json"))
-        );
-        assert_eq!(
-            spec.swap_vendor_chunks.output_wrapper_dir.as_deref(),
-            Some(Path::new("second/app/vendors/generated"))
-        );
-        assert_eq!(
-            spec.materialize_logical_modules.report_out_dir.as_deref(),
-            Some(Path::new("second/reports/tree"))
-        );
-        assert_eq!(spec.write_js_tree.unwrap().out_dir, Path::new("second"));
-        let browser = spec.emit_browser_harness.unwrap();
-        assert_eq!(browser.out_dir, Path::new("second"));
-        assert_eq!(
-            browser.asset_summary_path,
-            Path::new("snapshot/assets.json")
-        );
-        assert_eq!(browser.snapshot_root, Path::new("snapshot"));
-        assert_eq!(spec.inputs.input_root, Path::new("snapshot"));
-    }
-}
-
-/// Which spec paths were absolute beneath the producer root. Relative authored
-/// paths keep their exact spelling for native analysis compatibility.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-enum ApplyPath {
-    InputRoot,
-    JsList,
-    EmbeddedLoaders,
-    VendorBundle(String),
-    VendorManifest,
-    VendorWrappers,
-    Reports,
-    JsOutput,
-    BrowserAssets,
-    BrowserOutput,
-    BrowserSnapshot,
-}
-
-pub fn project_apply(cli: &TransformRequest, root: &Path, out: &Path) -> Result<()> {
-    let spec = load_transform_spec_source(&cli.spec_source)?;
-    project_apply_from_spec(cli, root, out, spec, None)
-}
-
-fn project_apply_from_spec(
-    cli: &TransformRequest,
-    root: &Path,
-    out: &Path,
-    mut spec: TransformSpec,
-    compiled_roots: Option<&BTreeMap<String, Vec<PathBuf>>>,
-) -> Result<()> {
-    validate_transform_spec(&spec)?;
-    if let TransformSpecSource::Tree(tree) = &cli.spec_source {
-        map_tree_output_paths(&mut spec, &tree.out_root, Path::new(APPLY_OUTPUT_ROOT))?;
-    }
-    for modules in spec.logical_modules.values_mut() {
-        for module in modules.values_mut() {
-            module.note = None;
-        }
-    }
-    let module_roots_by_chunk = match (&cli.spec_source, compiled_roots) {
-        (TransformSpecSource::Tree(_), Some(roots)) => roots.clone(),
-        (TransformSpecSource::Tree(tree), None) => graph_module_roots(&tree.config_path)?,
-        (TransformSpecSource::Flat { .. }, _) => BTreeMap::new(),
-    };
-    let root = std::path::absolute(root)?;
-    let relative = |path: &Path| -> Result<PathBuf> {
-        let path = std::path::absolute(path)?;
-        Ok(path.strip_prefix(&root).unwrap_or(&path).to_path_buf())
-    };
-    let mut source = cli.spec_source.clone();
-    map_spec_source_paths(&mut source, &relative)?;
-    if let TransformSpecSource::Tree(tree) = &mut source {
-        tree.out_root = PathBuf::from(APPLY_OUTPUT_ROOT);
-    }
-    let mut rooted_paths = BTreeSet::new();
-    map_apply_spec_paths(&mut spec, &mut |field, path| {
-        if let Ok(relative) = path.strip_prefix(&root) {
-            rooted_paths.insert(field);
-            Ok(relative.to_path_buf())
-        } else {
-            Ok(path.to_path_buf())
-        }
-    })?;
-    fs::write(
-        out,
-        ApplyProjection {
-            format_version: APPLY_PROJECTION_FORMAT_VERSION,
-            source,
-            spec,
-            module_roots_by_chunk,
-            rooted_paths,
-        }
-        .encode(),
-    )
-    .with_context(|| format!("write apply projection {}", out.display()))
-}
-
-fn map_spec_source_paths(
-    source: &mut TransformSpecSource,
-    map: &impl Fn(&Path) -> Result<PathBuf>,
-) -> Result<()> {
-    match source {
-        TransformSpecSource::Flat { path } => *path = map(path)?,
-        TransformSpecSource::Tree(tree) => {
-            tree.config_path = map(&tree.config_path)?;
-            tree.modules_root = map(&tree.modules_root)?;
-            tree.vendor_marks_path = map(&tree.vendor_marks_path)?;
-            tree.out_root = map(&tree.out_root)?;
-            if let Some(root) = &mut tree.source_root {
-                *root = map(root)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Filesystem paths only: module IDs and specifiers are semantic strings.
-fn map_apply_spec_paths(
-    spec: &mut TransformSpec,
-    map: &mut impl FnMut(ApplyPath, &Path) -> Result<PathBuf>,
-) -> Result<()> {
-    spec.inputs.input_root = map(ApplyPath::InputRoot, &spec.inputs.input_root)?;
-    spec.inputs.js_list_path = map(ApplyPath::JsList, &spec.inputs.js_list_path)?;
-    for (field, path) in [
-        (
-            ApplyPath::EmbeddedLoaders,
-            &mut spec.inputs.embedded_loaders_path,
-        ),
-        (
-            ApplyPath::VendorManifest,
-            &mut spec.swap_vendor_chunks.output_manifest_path,
-        ),
-        (
-            ApplyPath::VendorWrappers,
-            &mut spec.swap_vendor_chunks.output_wrapper_dir,
-        ),
-        (
-            ApplyPath::Reports,
-            &mut spec.materialize_logical_modules.report_out_dir,
-        ),
-    ] {
-        if let Some(path) = path {
-            *path = map(field, path)?;
-        }
-    }
-    for (chunk, mark) in &mut spec.vendor {
-        if let spec::VendorLevel::BundledPartialSwap(swap) = &mut mark.level {
-            swap.bundle.path = map(ApplyPath::VendorBundle(chunk.clone()), &swap.bundle.path)?;
-        }
-    }
-    if let Some(write) = &mut spec.write_js_tree {
-        write.out_dir = map(ApplyPath::JsOutput, &write.out_dir)?;
-    }
-    if let Some(browser) = &mut spec.emit_browser_harness {
-        browser.asset_summary_path = map(ApplyPath::BrowserAssets, &browser.asset_summary_path)?;
-        browser.out_dir = map(ApplyPath::BrowserOutput, &browser.out_dir)?;
-        browser.snapshot_root = map(ApplyPath::BrowserSnapshot, &browser.snapshot_root)?;
-    }
-    Ok(())
 }
 
 pub fn run_transform(
@@ -396,8 +180,8 @@ pub struct AnalysisArtifactInput<'a> {
     pub analysis_engine_sha256: &'a str,
 }
 
-/// `debundle run`, taking analysis from the artifact at `analysis` when given
-/// (`debundle run --analysis`).
+/// `debundle-run`, taking analysis from the artifact at `analysis` when given
+/// (`debundle-run --analysis`).
 pub fn run_transform_with_analysis(
     cli: &TransformRequest,
     options: TransformRunOptions,
@@ -433,16 +217,8 @@ pub fn run_transform_with_projection(
             );
             let mut projection = ApplyProjection::decode(&fs::read(path)?)?;
             let root = std::path::absolute(projection_root)?;
-            let mut source = cli.spec_source.clone();
-            map_spec_source_paths(&mut source, &|path| {
-                let path = std::path::absolute(path)?;
-                Ok(path.strip_prefix(&root).unwrap_or(&path).to_path_buf())
-            })?;
-            if let TransformSpecSource::Tree(tree) = &mut source {
-                tree.out_root = PathBuf::from(APPLY_OUTPUT_ROOT);
-            }
             anyhow::ensure!(
-                projection.source == source,
+                projection.source == projection_source(&cli.spec_source, &root)?,
                 "apply projection was compiled for other spec paths"
             );
             map_apply_spec_paths(&mut projection.spec, &mut |field, path| {
@@ -496,7 +272,10 @@ pub fn run_transform_with_projection(
             path,
             analysis_engine_sha256,
         }) => AnalysisMode::Load {
-            base: Box::new(AnalysisSpec::from_transform(&spec, &prepared.source_root)?),
+            base: Box::new(AnalysisSpec::from_transform(
+                &spec,
+                &prepared.provenance.roots.source,
+            )?),
             artifact: fs::read(path)
                 .with_context(|| format!("read analysis artifact {}", path.display()))?,
             analysis_engine_sha256: analysis_engine_sha256.to_string(),
@@ -550,7 +329,7 @@ pub fn assess_candidate_effect_relocation(
         graph_source.chunk_id()
     );
 
-    let options = audit_options();
+    let options = TransformRunOptions::dry_run();
     let (mut spec, prepared) = prepare_transform(cli, &options, None, Some(analysis.path), None)?;
     let chunk_source = prepared
         .provenance
@@ -591,7 +370,10 @@ pub fn assess_candidate_effect_relocation(
     let artifact = fs::read(analysis.path)
         .with_context(|| format!("read analysis artifact {}", analysis.path.display()))?;
     let mode = AnalysisMode::Load {
-        base: Box::new(AnalysisSpec::from_transform(&spec, &prepared.source_root)?),
+        base: Box::new(AnalysisSpec::from_transform(
+            &spec,
+            &prepared.provenance.roots.source,
+        )?),
         artifact,
         analysis_engine_sha256: analysis.analysis_engine_sha256.to_string(),
     };
@@ -652,7 +434,7 @@ pub fn project_analysis_and_apply(
     apply_out: Option<(&Path, &Path)>,
     diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<()> {
-    let options = audit_options();
+    let options = TransformRunOptions::dry_run();
     let (spec, prepared) = prepare_transform(cli, &options, None, None, None)?;
     if let Some((root, out)) = apply_out {
         project_apply_from_spec(
@@ -660,11 +442,11 @@ pub fn project_analysis_and_apply(
             root,
             out,
             spec.clone(),
-            Some(&prepared.module_roots_by_chunk),
+            prepared.provenance.module_roots_by_chunk.clone(),
         )?;
     }
-    let base = AnalysisSpec::from_transform(&spec, &prepared.source_root)?;
-    let artifact = prepared.source.program.into_artifact();
+    let base = AnalysisSpec::from_transform(&spec, &prepared.provenance.roots.source)?;
+    let artifact = prepared.source.into_artifact();
     let projection = frontend_elaboration::project_analysis(
         artifact,
         &spec,
@@ -680,338 +462,11 @@ pub fn project_analysis_and_apply(
 /// Each run gets its own mutable AST; vendor decisions remain read-only.
 #[derive(Clone)]
 struct PreparedTransform {
-    source: SourcePreparation,
+    source: artifact::SourceProgram,
     vendor_plan: Arc<VendorResolutionPlan>,
     provenance: GraphProvenance,
     /// Host loader per embedded input file.
     embedded_loaders: BTreeMap<String, spec::BunLoader>,
-    /// The root the spec's source paths resolve against.
-    source_root: PathBuf,
-    module_roots_by_chunk: BTreeMap<String, Vec<PathBuf>>,
-}
-
-/// Exact capture identity used to group selected corpus rows. Reuse is local
-/// to one command and requires the complete provenance, relocated run context,
-/// root mapping, and verified selected-view bytes to agree.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SelectedOwnershipProgramKey(String);
-
-/// One immutable source/spec preparation shared by selected-view edits from a
-/// compatible capture. Semantic value-flow analysis comes from the saved graph;
-/// source parsing and the full-base frontend are prepared once per group.
-pub struct SelectedOwnershipProgram {
-    spec: TransformSpec,
-    prepared: PreparedTransform,
-    key: SelectedOwnershipProgramKey,
-    sources: BTreeMap<String, (PathBuf, String)>,
-    baseline_placement_chunks: BTreeSet<String>,
-}
-
-impl SelectedOwnershipProgram {
-    pub fn key(
-        graph_source: &VerifiedGraphSourceContext,
-        provenance: &GraphProvenance,
-    ) -> Result<SelectedOwnershipProgramKey> {
-        let roots = graph_source.current_roots();
-        let (path, bytes) = graph_source.ownership_subset_input().context(
-            "selected-view editing requires the graph's captured ownership-subset input",
-        )?;
-        let encoded = serde_json::to_vec(&(
-            provenance,
-            graph_source.regeneration_command(),
-            &roots.spec,
-            &roots.source,
-            &roots.ownership_subset,
-            &roots.packages,
-            path,
-            graph_provenance::sha256(bytes),
-        ))?;
-        Ok(SelectedOwnershipProgramKey(graph_provenance::sha256(
-            &encoded,
-        )))
-    }
-
-    pub fn prepare(
-        request: &TransformRequest,
-        graph_source: &VerifiedGraphSourceContext,
-        provenance: &GraphProvenance,
-    ) -> Result<Self> {
-        let key = Self::key(graph_source, provenance)?;
-        let (path, bytes) = graph_source.ownership_subset_input().context(
-            "selected-view editing requires the graph's captured ownership-subset input",
-        )?;
-        let baseline: OwnershipSubset = serde_json::from_slice(bytes)
-            .context("parsing the graph's verified ownership-subset input")?;
-        let baseline_placement_chunks = baseline
-            .placements
-            .iter()
-            .filter(|(_, modules)| !modules.is_empty())
-            .map(|(chunk, _)| chunk.clone())
-            .collect();
-        let mut options = audit_options();
-        options.ownership_subset = Some(baseline);
-        options.ownership_subset_input = Some(OwnershipSubsetInput {
-            path: path.to_path_buf(),
-            bytes: bytes.to_vec(),
-        });
-        let (spec, prepared) = prepare_transform(request, &options, None, None, None)?;
-        // Compare the bytes actually consumed, not a later reread that could
-        // hide an intervening edit. The shared AST is this verified snapshot.
-        let fingerprints = |provenance: &GraphProvenance, roots: &CurrentRoots| {
-            provenance
-                .files
-                .iter()
-                .map(|file| {
-                    Ok((
-                        graph_provenance::absolute(
-                            &provenance.resolve(&file.root, &file.path, roots)?,
-                        )?,
-                        file.sha256.clone(),
-                    ))
-                })
-                .collect::<Result<BTreeMap<_, _>>>()
-        };
-        anyhow::ensure!(
-            fingerprints(provenance, graph_source.current_roots())?
-                == fingerprints(&prepared.provenance, &CurrentRoots::default())?,
-            "selected-view preparation consumed inputs different from the verified graph; regenerate the graph"
-        );
-        let sources = prepared
-            .provenance
-            .chunk_sources
-            .iter()
-            .map(|source| {
-                (
-                    source.chunk_id.clone(),
-                    (source.source_path.clone(), source.sha256.clone()),
-                )
-            })
-            .collect();
-        let program = Self {
-            spec,
-            prepared,
-            key,
-            sources,
-            baseline_placement_chunks,
-        };
-        program.verify_context(graph_source, provenance)?;
-        Ok(program)
-    }
-
-    /// Each row retains its own verified context. A common chunk name alone
-    /// cannot authorize reuse of another capture's AST, premises or selectors.
-    pub fn verify_context(
-        &self,
-        graph_source: &VerifiedGraphSourceContext,
-        provenance: &GraphProvenance,
-    ) -> Result<()> {
-        anyhow::ensure!(
-            Self::key(graph_source, provenance)? == self.key,
-            "selected-view graph inputs are incompatible with the prepared program"
-        );
-        let (path, sha256) = self
-            .sources
-            .get(graph_source.chunk_id())
-            .context("selected-view transform context lacks the graph's chunk source")?;
-        anyhow::ensure!(
-            path == graph_source.source_path() && sha256 == graph_source.sha256(),
-            "selected-view transform source differs from the verified graph"
-        );
-        Ok(())
-    }
-
-    /// Borrow one shared source/base frontend for a group. The scoped session
-    /// owns resolved chunks and consumes each target once, without a cloned
-    /// whole-program AST or another joint selector solve per candidate.
-    pub fn with_preflight_session<R>(
-        &self,
-        mut placement_chunks: BTreeSet<String>,
-        diagnostics: &analysis::diagnostics::Diagnostics<'_>,
-        operation: impl FnOnce(&mut lowering::SelectedOwnershipPreflightSession<'_>) -> Result<R>,
-    ) -> Result<R> {
-        placement_chunks.extend(self.baseline_placement_chunks.iter().cloned());
-        let chunks: Vec<_> = self.spec.materialize_chunk_ids().into_iter().collect();
-        lowering::with_selected_ownership_preflight(
-            lowering::SelectedOwnershipPreparationInput {
-                artifact: self.prepared.source.program.artifact(),
-                spec_inputs: MaterializeSpecInputs {
-                    host_behavior: &self.spec.host_behavior,
-                    program_premises: &self.spec.program_premises,
-                    embedded_loaders: &self.prepared.embedded_loaders,
-                    logical_modules: &self.spec.logical_modules,
-                    chunk_renames: &self.spec.chunk_renames,
-                    unassigned_mode: &self.spec.unassigned_mode,
-                    import_order: &self.spec.import_order,
-                    chunk_analysis_options: &self.spec.chunk_analysis_options,
-                    chunk_export_purity: &self.spec.chunk_export_purity,
-                },
-                materialize_config: &self.spec.materialize_logical_modules,
-                materialized_chunk_ids: &chunks,
-                placement_chunks,
-                diagnostics,
-                graph_provenance: Some(&self.prepared.provenance),
-            },
-            operation,
-        )
-    }
-}
-
-/// One accepted baseline and its immutable input preparation. Only the contract
-/// map may change between probes: other spec fields affect preparation.
-pub struct ContractAudit {
-    spec: TransformSpec,
-    prepared: PreparedTransform,
-}
-
-#[derive(Debug)]
-pub enum ContractProbeOutcome {
-    Accepted,
-    Rejected(anyhow::Error),
-    Inconclusive(anyhow::Error),
-}
-
-impl ContractAudit {
-    pub fn prepare(
-        cli: &TransformRequest,
-        expected_spec: &TransformSpec,
-        diagnostics: &analysis::diagnostics::Diagnostics,
-    ) -> Result<Self> {
-        let (spec, prepared) =
-            prepare_transform(cli, &audit_options(), Some(expected_spec), None, None)?;
-        run_prepared_transform(
-            &spec,
-            prepared.clone(),
-            audit_options(),
-            true,
-            AnalysisMode::Compute,
-            false,
-            diagnostics,
-        )?;
-        prepared
-            .provenance
-            .verify(&CurrentRoots::default())
-            .context("audit inputs changed during baseline")?;
-        Ok(Self { spec, prepared })
-    }
-
-    pub fn provenance(&self) -> &GraphProvenance {
-        &self.prepared.provenance
-    }
-
-    /// Recompute all contract-dependent analysis and full reconstruction
-    /// acceptance. Input-verification failures abort the audit, including when
-    /// analysis rejects; they must never become a cached contract verdict.
-    /// No graph or output artifacts may escape an edited probe.
-    pub fn probe(
-        &self,
-        contracts: BTreeMap<String, ChunkExportPurity>,
-        diagnostics: &analysis::diagnostics::Diagnostics,
-    ) -> Result<ContractProbeOutcome> {
-        self.provenance()
-            .verify(&CurrentRoots::default())
-            .context("audit inputs changed after baseline")?;
-        let mut spec = self.spec.clone();
-        spec.chunk_export_purity = contracts;
-        if let Err(error) = validate_transform_spec(&spec) {
-            return Ok(ContractProbeOutcome::Inconclusive(error));
-        }
-        let outcome = run_prepared_transform(
-            &spec,
-            self.prepared.clone(),
-            audit_options(),
-            true,
-            AnalysisMode::Compute,
-            false,
-            diagnostics,
-        );
-        self.provenance()
-            .verify(&CurrentRoots::default())
-            .context("audit inputs changed between baseline and probe")?;
-        Ok(match outcome {
-            Ok(_) => ContractProbeOutcome::Accepted,
-            Err(error) if error.chain().any(|cause| cause.is::<std::io::Error>()) => {
-                ContractProbeOutcome::Inconclusive(error)
-            }
-            Err(error) => ContractProbeOutcome::Rejected(error),
-        })
-    }
-}
-
-/// One prepared input for `spec lint --probe-analysis`: each probe withholds
-/// one authored annotation from a copy of the spec and recomputes analysis,
-/// graph, gate and reconstruction on the same prepared input, writing its
-/// reports and full graphs under its own root for comparison.
-pub struct AnnotationProbe {
-    spec: TransformSpec,
-    prepared: PreparedTransform,
-}
-
-/// How one probe run ended.
-#[derive(Debug)]
-pub enum AnnotationProbeRun {
-    /// Final acceptance passed; reports are complete under the run's root.
-    Accepted,
-    /// The run failed (a gate rejection, an analysis or reconstruction error).
-    Rejected(anyhow::Error),
-    /// The probe itself could not run (an invalid edited spec, an I/O error).
-    Inconclusive(anyhow::Error),
-}
-
-impl AnnotationProbe {
-    pub fn prepare(cli: &TransformRequest, expected_spec: &TransformSpec) -> Result<Self> {
-        let (spec, prepared) =
-            prepare_transform(cli, &audit_options(), Some(expected_spec), None, None)?;
-        Ok(Self { spec, prepared })
-    }
-
-    /// The spec the input was prepared for; probes edit copies of it.
-    pub fn spec(&self) -> &TransformSpec {
-        &self.spec
-    }
-
-    /// Run `spec` on the prepared input with reports and full graphs under
-    /// `out_root`. Input changes since preparation abort the probe.
-    pub fn run(
-        &self,
-        spec: &TransformSpec,
-        out_root: &Path,
-        diagnostics: &analysis::diagnostics::Diagnostics,
-    ) -> Result<AnnotationProbeRun> {
-        self.prepared
-            .provenance
-            .verify(&CurrentRoots::default())
-            .context("probe inputs changed after preparation")?;
-        if let Err(error) = validate_transform_spec(spec) {
-            return Ok(AnnotationProbeRun::Inconclusive(error));
-        }
-        let outcome = run_prepared_transform(
-            spec,
-            self.prepared.clone(),
-            TransformRunOptions {
-                output: RunOutput::Accepted,
-                artifacts: RunArtifacts::ReportsOnly {
-                    out_root: out_root.to_path_buf(),
-                },
-                graph_reports: GraphReportSelection::Full,
-                ..audit_options()
-            },
-            false,
-            AnalysisMode::Compute,
-            false,
-            diagnostics,
-        );
-        self.prepared
-            .provenance
-            .verify(&CurrentRoots::default())
-            .context("probe inputs changed during a probe")?;
-        Ok(match outcome {
-            Ok(_) => AnnotationProbeRun::Accepted,
-            Err(error) if error.chain().any(|cause| cause.is::<std::io::Error>()) => {
-                AnnotationProbeRun::Inconclusive(error)
-            }
-            Err(error) => AnnotationProbeRun::Rejected(error),
-        })
-    }
 }
 
 /// Sink selection never changes the analyzed or materialized source scope.
@@ -1038,23 +493,6 @@ fn validate_report_chunk_selection(
         }
     }
     Ok(())
-}
-
-fn audit_options() -> TransformRunOptions {
-    TransformRunOptions {
-        ownership_subset: None,
-        ownership_subset_input: None,
-        output: RunOutput::DryRun,
-        artifacts: RunArtifacts::Program,
-        graph_reports: GraphReportSelection::None,
-        keep_going: false,
-        report_dir_override: None,
-        list_template_identifiers: false,
-        effect_conflicts_jsonl: false,
-        effect_conflicts_chunks: BTreeSet::new(),
-        full_reports: BTreeSet::new(),
-        full_report_chunks: BTreeSet::new(),
-    }
 }
 
 fn prepare_transform(
@@ -1091,26 +529,16 @@ fn prepare_transform(
     {
         // Capture the whole authored tree, including YAMLs outside the chunk
         // selected for this graph. Path membership is part of the analysis input.
-        let members = graph_provenance::collect_yaml(&tree.modules_root)?;
-        let paths = members
-            .iter()
-            .map(|member| tree.modules_root.join(member))
-            .collect::<Vec<_>>();
-        graph_provenance::record_yaml_membership(&tree.modules_root, &paths)?;
-        for path in &paths {
-            graph_provenance::read_bytes(path)?;
+        for path in graph_provenance::yaml_files(&tree.modules_root)? {
+            graph_provenance::read_bytes(&path)?;
         }
     }
-    let (spec, module_roots_by_chunk) = match (projection, &cli.spec_source) {
-        (Some(projection), _) => (
+    let (spec, module_roots_by_chunk) = match projection {
+        Some(projection) => (
             projection.spec.clone(),
             projection.module_roots_by_chunk.clone(),
         ),
-        (None, TransformSpecSource::Tree(tree)) => compile_spec_tree_with_roots(tree)?,
-        (None, TransformSpecSource::Flat { .. }) => (
-            load_transform_spec_source(&cli.spec_source)?,
-            BTreeMap::new(),
-        ),
+        None => load_transform_spec_with_roots(&cli.spec_source)?,
     };
     if let Some(expected) = expected_spec {
         anyhow::ensure!(
@@ -1125,15 +553,8 @@ fn prepare_transform(
             ))?;
     }
     if let TransformSpecSource::Tree(tree) = &cli.spec_source {
-        capture.set_tree_scope(&tree.config_path, module_roots_by_chunk.clone())?;
+        capture.set_tree_scope(&tree.config_path, module_roots_by_chunk)?;
     }
-    let source_root = match &cli.spec_source {
-        TransformSpecSource::Tree(tree) => tree.source_root.clone(),
-        TransformSpecSource::Flat { .. } => None,
-    }
-    .unwrap_or_else(|| std::env::current_dir().expect("current directory"));
-    let source_root = graph_provenance::absolute(&source_root)?;
-    capture.set_source_root(&source_root)?;
     validate_transform_spec(&spec)?;
     if let RunArtifacts::ReportsOnly { out_root } = &options.artifacts {
         preflight_roots(vec![out_root.clone()])?;
@@ -1153,7 +574,6 @@ fn prepare_transform(
         &spec.vendor,
         artifact,
     )?;
-    let source_program = &source.program;
 
     // Single post-prepare vendor resolution pass: validates every mark,
     // resolves boundary mappings, swap targets, and partial-swap symbol
@@ -1163,8 +583,8 @@ fn prepare_transform(
     // spec mid-pipeline.
     let swap_cfg = &spec.swap_vendor_chunks;
     let vendor_plan = build_vendor_resolution_plan(
-        source_program.artifact(),
-        source_program.indexes(),
+        source.artifact(),
+        source.indexes(),
         &spec.vendor,
         &VendorPlanOptions {
             package_roots: &cli.package_roots,
@@ -1181,8 +601,6 @@ fn prepare_transform(
             vendor_plan: Arc::new(vendor_plan),
             provenance: graph_provenance,
             embedded_loaders,
-            source_root,
-            module_roots_by_chunk,
         },
     ))
 }
@@ -1202,17 +620,16 @@ fn run_prepared_transform(
     diagnostics: &analysis::diagnostics::Diagnostics,
 ) -> Result<PreparedTransformResult> {
     let PreparedTransform {
-        source,
+        source: source_program,
         vendor_plan,
         provenance,
         embedded_loaders,
         ..
     } = prepared;
-    let SourcePreparation {
-        program: source_program,
-        counts,
-        chunk_records,
-    } = source;
+    let (counts, emitted_chunk_records) = source_report_records(
+        &source_program.artifact().chunks,
+        &vendor_plan.full_swap_chunk_ids(),
+    );
     let materialise_chunk_ids: Vec<String> = spec.materialize_chunk_ids().into_iter().collect();
     anyhow::ensure!(
         options.ownership_subset.is_none() || !materialise_chunk_ids.is_empty(),
@@ -1256,18 +673,8 @@ fn run_prepared_transform(
         bail!("{requested} requires a configured report output directory");
     }
     let swap_cfg = &spec.swap_vendor_chunks;
-    let mut vendor_report = VendorSwapsReport::default();
     let write_vendor_outputs = swap_cfg.write && write_program;
 
-    // Full swaps are an emission-set exclusion: the swapped chunks stay in
-    // the bundle — nothing removes them, and the dependency graph never
-    // contained vendor chunks — but emission, the rename queue, the
-    // emit-shape check, and the chunk reports skip them. Their
-    // wire-facing resolutions are projections of the plan.
-    vendor_report.full = vendor_plan.full_swap_resolutions();
-
-    let mut module_count: usize = 0;
-    let mut selected_lowerings: Vec<artifact::reports::SelectedModuleLowering> = Vec::new();
     let mut decomposition_by_chunk: HashMap<ChunkId, ChunkDecompositionOutput> = HashMap::new();
     // Spec member claims whose `binding.name` did not resolve to a
     // top-level declaration in the source chunk. Collected across
@@ -1341,8 +748,6 @@ fn run_prepared_transform(
                 bail!("assessment-only materialization unexpectedly lowered chunks");
             }
         };
-        module_count = materialize_result.module_count;
-        selected_lowerings = materialize_result.selected_lowerings;
         unmatched_spec_claims = materialize_result.unmatched_spec_claims;
         gate_rejections = materialize_result.gate_rejections;
         decomposition_by_chunk = materialize_result.decomposition_by_chunk;
@@ -1353,9 +758,8 @@ fn run_prepared_transform(
 
     // The draft runs naturalization, vendor emission rewrites, and both
     // prune passes in their fixed order; its finalized files are immutable.
-    let candidate = candidate_draft.finalize()?;
-    (vendor_report.partial, vendor_report.bundled_partial) =
-        build_partial_swap_resolutions(&vendor_plan, candidate.references_by_symbol())?;
+    let (candidate, selected_lowerings) = candidate_draft.finalize()?;
+    let vendor_report = vendor_plan.swaps_report(candidate.references_by_symbol())?;
 
     // A gate-rejected program never reaches final program validation (as
     // without the flag, where the gate already failed the run): freeze it for
@@ -1377,12 +781,7 @@ fn run_prepared_transform(
                 out_dir,
                 lowerings: &selected_lowerings,
                 counts: &counts,
-                chunk_records: &emitted_chunk_records(
-                    chunk_records,
-                    rejected_plan.files(),
-                    rejected_plan.excluded_chunk_ids(),
-                ),
-                module_count,
+                chunk_records: &emitted_chunk_records,
                 decomposition_by_chunk: &decomposition_by_chunk,
             })?;
         }
@@ -1391,24 +790,19 @@ fn run_prepared_transform(
 
     // Freeze the exact final syntax and replacement decisions before any
     // accepted-program output is written. Diagnostic reports may already exist.
-    let validated_plan = ReconstructionPlan::new(
+    let validated_plan = validate_reconstruction(
         candidate,
-        global_resolution_sources,
-        unmatched_spec_claims,
+        &global_resolution_sources,
+        &unmatched_spec_claims,
         spec.emit_browser_harness.as_ref(),
         VendorManifestOutput::prepare(swap_cfg.output_manifest_path.as_deref(), vendor_report),
-    )?
-    .validate()?;
-    let emission_files = validated_plan.files();
-    let excluded_chunk_ids = validated_plan.excluded_chunk_ids();
+    )?;
 
     if !dry_run
         && !suppress_reports
         && let Some(report_dir) = &report_out_dir
     {
-        fs::create_dir_all(report_dir)
-            .with_context(|| format!("create report directory {}", report_dir.display()))?;
-        artifact::reports::write_json(
+        report_io::write_json(
             report_dir.join(GLOBAL_RESOLUTION_REPORT),
             validated_plan.global_resolution(),
         )?;
@@ -1421,9 +815,6 @@ fn run_prepared_transform(
         validated_plan.write_vendor_outputs()?;
     }
 
-    let emitted_chunk_records =
-        emitted_chunk_records(chunk_records, emission_files, excluded_chunk_ids);
-
     if write_program && let Some(cfg) = &spec.write_js_tree {
         write_js_tree(&WriteTreeInput {
             plan: EmittablePlan::Accepted(&validated_plan),
@@ -1431,7 +822,6 @@ fn run_prepared_transform(
             lowerings: &selected_lowerings,
             counts: &counts,
             chunk_records: &emitted_chunk_records,
-            module_count,
             decomposition_by_chunk: &decomposition_by_chunk,
         })?;
     }
@@ -1447,318 +837,33 @@ fn run_prepared_transform(
     Ok(PreparedTransformResult::Completed)
 }
 
-/// Chunk records of the emission set: records of excluded (fully-swapped)
-/// chunks are dropped from the emitted reports.
-fn emitted_chunk_records(
-    chunk_records: Vec<ArtifactChunkRecord>,
-    emission_files: &EmissionFiles,
+/// Totals describe the source bundle; chunk records describe the emission set.
+fn source_report_records(
+    chunks: &[artifact::ChunkArtifact],
     excluded_chunk_ids: &BTreeSet<ChunkId>,
-) -> Vec<ArtifactChunkRecord> {
-    let excluded_chunk_names: BTreeSet<&str> = excluded_chunk_ids
-        .iter()
-        .map(|chunk_id| emission_files.files().chunk_table.name(*chunk_id))
-        .collect();
-    chunk_records
-        .into_iter()
-        .filter(|record| !excluded_chunk_names.contains(record.chunk_id.as_str()))
-        .collect()
-}
-
-fn provenance_roots(cli: &TransformRequest) -> Result<(ProvenanceRoots, Option<PathBuf>)> {
-    let (spec_root, modules_directory) = match &cli.spec_source {
-        TransformSpecSource::Flat { path } => (
-            graph_provenance::absolute(
-                path.parent()
-                    .filter(|parent| !parent.as_os_str().is_empty())
-                    .unwrap_or_else(|| Path::new(".")),
-            )?,
-            None,
-        ),
-        TransformSpecSource::Tree(tree) => {
-            let config_parent = graph_provenance::absolute(
-                tree.config_path
-                    .parent()
-                    .filter(|parent| !parent.as_os_str().is_empty())
-                    .unwrap_or_else(|| Path::new(".")),
-            )?;
-            let vendor_parent = graph_provenance::absolute(
-                tree.vendor_marks_path
-                    .parent()
-                    .filter(|parent| !parent.as_os_str().is_empty())
-                    .unwrap_or_else(|| Path::new(".")),
-            )?;
-            let modules_root = graph_provenance::absolute(&tree.modules_root)?;
-            let mut common = config_parent;
-            while !vendor_parent.starts_with(&common) || !modules_root.starts_with(&common) {
-                common = common
-                    .parent()
-                    .context("spec inputs have no common root")?
-                    .to_path_buf();
-            }
-            let modules_directory = modules_root.strip_prefix(&common)?.to_path_buf();
-            (common, Some(modules_directory))
-        }
+) -> (ArtifactCounts, Vec<ArtifactChunkRecord>) {
+    let mut counts = ArtifactCounts {
+        kept_top_level_declarations: 0,
+        top_level_side_effects: 0,
+        export_aliases: 0,
+        unresolved_exports: 0,
     };
-    let source = match &cli.spec_source {
-        TransformSpecSource::Tree(tree) => tree
-            .source_root
-            .as_deref()
-            .map(graph_provenance::absolute)
-            .transpose()?,
-        TransformSpecSource::Flat { .. } => None,
-    }
-    .unwrap_or(std::env::current_dir()?);
-    let mut packages = std::collections::BTreeMap::new();
-    anyhow::ensure!(
-        !cli.package_roots.contains_key("__packages_root__"),
-        "package name __packages_root__ is reserved for the shared packages root in graph provenance"
-    );
-    for (name, root) in &cli.package_roots {
-        packages.insert(name.clone(), graph_provenance::absolute(root)?);
-    }
-    if let Some(root) = &cli.packages_root {
-        packages.insert(
-            "__packages_root__".to_string(),
-            graph_provenance::absolute(root)?,
-        );
-    }
-    Ok((
-        ProvenanceRoots {
-            spec: spec_root,
-            source,
-            ownership_subset: None,
-            packages,
-        },
-        modules_directory,
-    ))
-}
-
-/// A runnable argv containing the effective inputs, including values supplied
-/// only through Clap env vars. All input and output roots are absolute so a
-/// caller can replay it from another working directory (or translate roots
-/// for an isolated snapshot).
-fn canonical_generation_command(
-    cli: &TransformRequest,
-    options: &TransformRunOptions,
-    roots: &ProvenanceRoots,
-    loaded_analysis: Option<&Path>,
-) -> Result<Vec<String>> {
-    fn path_arg(path: &Path) -> Result<String> {
-        Ok(graph_provenance::absolute(path)?
-            .to_str()
-            .with_context(|| format!("non-UTF-8 generation path {}", path.display()))?
-            .to_string())
-    }
-    let mut argv = vec![path_arg(&std::env::current_exe()?)?, "run".to_string()];
-    match &cli.spec_source {
-        TransformSpecSource::Flat { path } => {
-            argv.extend(["--spec".to_string(), path_arg(path)?]);
-        }
-        TransformSpecSource::Tree(tree) => {
-            argv.extend(["--tree-config".to_string(), path_arg(&tree.config_path)?]);
-            argv.extend(["--tree-modules".to_string(), path_arg(&tree.modules_root)?]);
-            argv.extend([
-                "--tree-vendor-marks".to_string(),
-                path_arg(&tree.vendor_marks_path)?,
-            ]);
-            // Explicitly preserve the effective compile root when it came
-            // from DEBUNDLE_TREE_SOURCE_ROOT or the original cwd.
-            argv.extend(["--tree-source-root".to_string(), path_arg(&roots.source)?]);
-            argv.extend(["--out-root".to_string(), path_arg(&tree.out_root)?]);
-        }
-    }
-    let mut package_roots = cli.package_roots.iter().collect::<Vec<_>>();
-    package_roots.sort_by_key(|(name, _)| *name);
-    for (name, path) in package_roots {
-        argv.extend([
-            "--package-root".to_string(),
-            format!("{name}={}", path_arg(path)?),
-        ]);
-    }
-    if let Some(input) = &options.ownership_subset_input {
-        argv.extend(["--ownership-subset".to_string(), path_arg(&input.path)?]);
-    }
-    if let Some(root) = &cli.packages_root {
-        argv.extend(["--packages-root".to_string(), path_arg(root)?]);
-    }
-    match options.output {
-        RunOutput::DryRun => argv.push("--dry-run".to_string()),
-        RunOutput::EmitOnRejection => argv.push("--emit-on-rejection".to_string()),
-        RunOutput::Accepted => {}
-    }
-    if options.graph_reports.enabled() {
-        argv.push("--graphs".to_string());
-    }
-    if let RunArtifacts::ReportsOnly { out_root } = &options.artifacts {
-        argv.extend(["--reports-only".to_string(), path_arg(out_root)?]);
-        argv.extend([
-            "--analysis".to_string(),
-            path_arg(loaded_analysis.context("reports-only requires loaded analysis")?)?,
-        ]);
-    }
-    if !options.keep_going {
-        argv.push("--fail-fast".to_string());
-    }
-    if options.effect_conflicts_jsonl {
-        argv.push("--effect-conflicts-jsonl".to_string());
-    }
-    for chunk in &options.effect_conflicts_chunks {
-        argv.extend(["--effect-conflicts-chunk".to_string(), chunk.clone()]);
-    }
-    for report in &options.full_reports {
-        argv.extend(["--full-report".to_string(), report.to_string()]);
-    }
-    for chunk in &options.full_report_chunks {
-        argv.extend(["--full-report-chunk".to_string(), chunk.clone()]);
-    }
-    Ok(argv)
-}
-
-pub fn load_transform_spec_source(source: &TransformSpecSource) -> Result<TransformSpec> {
-    match source {
-        TransformSpecSource::Flat { path } => read_flat_transform_spec(path),
-        TransformSpecSource::Tree(options) => compile_spec_tree(options),
-    }
-}
-
-fn validate_transform_spec(spec: &TransformSpec) -> Result<()> {
-    // A loader behavior is a claim about a loader; without one it is a
-    // contradiction, not a no-op (STYLE.md § Configuration consistency).
-    if spec.host_behavior.synchronous_module_loader == spec::SynchronousModuleLoader::None {
-        let host_behavior = &spec.host_behavior;
-        for (key, given) in [
-            (
-                "loader_result_for_evaluating_module",
-                host_behavior.loader_result_for_evaluating_module.is_some(),
-            ),
-            (
-                "synchronous_load_runs_app_callbacks",
-                host_behavior.synchronous_load_runs_app_callbacks.is_some(),
-            ),
-            (
-                "synchronous_load_drains_microtasks",
-                host_behavior.synchronous_load_drains_microtasks.is_some(),
-            ),
-        ] {
-            anyhow::ensure!(
-                !given,
-                "host_behavior.{key} requires host_behavior.synchronous_module_loader: present"
-            );
-        }
-    }
-    if spec.program_premises.process_prototype_chain_accessors
-        != spec::ProcessPrototypeChainAccessors::None
-    {
-        for builtin in &spec.host_behavior.reentry_free_builtin_modules {
-            anyhow::ensure!(
-                !builtin.reads_process_accessors(),
-                "host_behavior.reentry_free_builtin_modules entry {builtin:?} requires \
-                 program_premises.process_prototype_chain_accessors: none"
-            );
-        }
-    }
-    anyhow::ensure!(
-        !spec
-            .host_behavior
-            .reentry_free_embedded_loaders
-            .contains(&spec::EmbeddedLoader::Napi)
-            || spec.program_premises.non_literal_loader_calls
-                == spec::NonLiteralLoaderCalls::NativeAddonsOnly,
-        "host_behavior.reentry_free_embedded_loaders entry napi requires \
-         program_premises.non_literal_loader_calls: native_addons_only"
-    );
-    if spec.inputs.input_root.as_os_str().is_empty() {
-        bail!("Transform spec inputs.input_root must not be empty");
-    }
-    if spec.inputs.js_list_path.as_os_str().is_empty() {
-        bail!("Transform spec inputs.js_list_path must not be empty");
-    }
-    // Every chunk listed in `logical_modules` (and `chunk_renames`)
-    // must have an explicit `unassigned_mode` entry. There is no
-    // implicit default — the spec author must state how unclaimed
-    // top-level statements get handled per chunk. Chunks that appear
-    // only in `unassigned_mode` (e.g. catch-all-only chunks) are
-    // valid; the asymmetry is intentional.
-    let missing: BTreeSet<&String> = spec
-        .logical_modules
-        .keys()
-        .chain(spec.chunk_renames.keys())
-        .filter(|chunk_id| !spec.unassigned_mode.contains_key(*chunk_id))
-        .collect();
-    if !missing.is_empty() {
-        let names = missing
-            .iter()
-            .map(|s| s.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        bail!(
-            "Transform spec is missing `unassigned_mode` entries for chunk(s): {names}. \
-             Every chunk listed in `logical_modules` or `chunk_renames` must declare its \
-             unassigned_mode explicitly (no implicit default)."
-        );
-    }
-    Ok(())
-}
-
-/// Fold one application site's per-symbol rewrite counts into the
-/// merged map `build_partial_swap_resolutions` projects from.
-fn preflight_output_roots(spec: &TransformSpec) -> Result<()> {
-    let mut roots = Vec::<PathBuf>::new();
-    if let Some(cfg) = &spec.write_js_tree {
-        roots.push(cfg.out_dir.clone());
-    }
-    if let Some(cfg) = &spec.emit_browser_harness {
-        roots.push(cfg.out_dir.clone());
-    }
-    if let Some(dir) = &spec.materialize_logical_modules.report_out_dir {
-        push_if_uncovered(&mut roots, dir.clone());
-    }
-    if spec.swap_vendor_chunks.write {
-        if let Some(path) = &spec.swap_vendor_chunks.output_manifest_path
-            && let Some(parent) = path.parent()
-        {
-            push_if_uncovered(&mut roots, parent.to_path_buf());
-        }
-        if let Some(dir) = &spec.swap_vendor_chunks.output_wrapper_dir {
-            push_if_uncovered(&mut roots, dir.clone());
-        }
-    }
-
-    preflight_roots(roots)
-}
-
-fn preflight_roots(mut roots: Vec<PathBuf>) -> Result<()> {
-    roots.sort();
-    roots.dedup();
-    for root in roots {
-        if !root.exists() {
+    let mut chunk_records = Vec::with_capacity(chunks.len());
+    for chunk in chunks {
+        let analysis = &chunk.analysis;
+        counts.kept_top_level_declarations += analysis.counts.kept_top_level_declarations;
+        counts.top_level_side_effects += analysis.counts.top_level_side_effects;
+        counts.export_aliases += analysis.counts.export_aliases;
+        counts.unresolved_exports += analysis.counts.unresolved_exports;
+        if excluded_chunk_ids.contains(&chunk.chunk_id) {
             continue;
         }
-        if !root.is_dir() {
-            bail!(
-                "Output path exists and is not a directory: {}",
-                root.display()
-            );
-        }
-        if fs::read_dir(&root)?.next().is_some() {
-            bail!(
-                "Output directory is not empty: {}. Remove it before running debundle.",
-                root.display()
-            );
-        }
+        chunk_records.push(ArtifactChunkRecord {
+            chunk_id: analysis.chunk_id.clone(),
+            source_path: analysis.source_path.clone(),
+        });
     }
-    Ok(())
-}
-
-fn push_if_uncovered(roots: &mut Vec<PathBuf>, path: PathBuf) {
-    if roots.iter().any(|root| path_is_within(&path, root)) {
-        return;
-    }
-    roots.push(path);
-}
-
-fn path_is_within(path: &Path, root: &Path) -> bool {
-    path == root || path.starts_with(root)
+    (counts, chunk_records)
 }
 
 /// The input sources the `DEBUNDLE_TV_AUDIT` records' source locations index,
@@ -1787,21 +892,15 @@ mod tests {
     use serde::Serialize;
     use spec::SwapVendorChunksConfig;
     use std::collections::BTreeMap;
+    use transform_inputs::load_transform_spec_source;
 
-    const KEEP_GOING_RUN: TransformRunOptions = TransformRunOptions {
-        ownership_subset: None,
-        ownership_subset_input: None,
-        output: RunOutput::Accepted,
-        artifacts: RunArtifacts::Program,
-        graph_reports: GraphReportSelection::None,
-        keep_going: true,
-        report_dir_override: None,
-        list_template_identifiers: false,
-        effect_conflicts_jsonl: false,
-        effect_conflicts_chunks: BTreeSet::new(),
-        full_reports: BTreeSet::new(),
-        full_report_chunks: BTreeSet::new(),
-    };
+    fn keep_going_run() -> TransformRunOptions {
+        TransformRunOptions {
+            output: RunOutput::Accepted,
+            keep_going: true,
+            ..TransformRunOptions::dry_run()
+        }
+    }
 
     // This real-pipeline boundary test changes files between preparation and
     // probing, which a black-box CLI test cannot synchronize without timing.
@@ -1888,17 +987,6 @@ mod tests {
     }
 
     #[derive(Serialize)]
-    struct AssetSummaryFixture<'a> {
-        #[serde(rename = "entryPoints")]
-        entry_points: AssetSummaryEntryPoints<'a>,
-    }
-
-    #[derive(Serialize)]
-    struct AssetSummaryEntryPoints<'a> {
-        html: &'a str,
-    }
-
-    #[derive(Serialize)]
     struct PipelineSpecFixture<'a> {
         inputs: PipelineSpecInputs<'a>,
         emit_browser_harness: EmitBrowserHarnessFixture<'a>,
@@ -1952,9 +1040,7 @@ mod tests {
         let asset_summary_path = extracted.join("asset-summary.json");
         fs::write(
             &asset_summary_path,
-            serde_json::to_string(&AssetSummaryFixture {
-                entry_points: AssetSummaryEntryPoints { html: "index.html" },
-            })?,
+            r#"{"entryPoints":{"html":"index.html"}}"#,
         )?;
 
         let mut spec = empty_transform_spec();
@@ -2025,9 +1111,7 @@ mod tests {
             let asset_summary_path = extracted.join("asset-summary.json");
             fs::write(
                 &asset_summary_path,
-                serde_json::to_string(&AssetSummaryFixture {
-                    entry_points: AssetSummaryEntryPoints { html: "index.html" },
-                })?,
+                r#"{"entryPoints":{"html":"index.html"}}"#,
             )?;
             let spec_path = root.join("transform-spec.yaml");
             fs::write(
@@ -2051,7 +1135,7 @@ mod tests {
                     package_roots: HashMap::new(),
                     packages_root: None,
                 },
-                KEEP_GOING_RUN,
+                keep_going_run(),
                 &analysis::diagnostics::Diagnostics::default(),
             )?;
 
@@ -2107,7 +1191,7 @@ mod tests {
             let fixture = existing_outputs_fixture()?;
             let err = run_transform(
                 &fixture.request,
-                KEEP_GOING_RUN,
+                keep_going_run(),
                 &analysis::diagnostics::Diagnostics::default(),
             )
             .expect_err("non-empty output directories should be rejected, not replaced");
@@ -2128,20 +1212,7 @@ mod tests {
             let fixture = existing_outputs_fixture()?;
             run_transform(
                 &fixture.request,
-                TransformRunOptions {
-                    ownership_subset: None,
-                    ownership_subset_input: None,
-                    output: RunOutput::DryRun,
-                    artifacts: RunArtifacts::Program,
-                    graph_reports: GraphReportSelection::None,
-                    keep_going: false,
-                    report_dir_override: None,
-                    list_template_identifiers: false,
-                    effect_conflicts_jsonl: false,
-                    effect_conflicts_chunks: BTreeSet::new(),
-                    full_reports: BTreeSet::new(),
-                    full_report_chunks: BTreeSet::new(),
-                },
+                TransformRunOptions::dry_run(),
                 &analysis::diagnostics::Diagnostics::default(),
             )?;
 

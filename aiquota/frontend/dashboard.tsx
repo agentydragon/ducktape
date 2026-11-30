@@ -1,11 +1,10 @@
 /**
- * The standalone dashboard page at aiquota.allegedly.works: a title, the stream status beside
- * the control that reconnects the live subscription, and the board itself.
+ * The standalone dashboard page at aiquota.allegedly.works: a title, the stream status and the board itself.
  *
  * QuotaBoard owns quota rendering; this component supplies the standalone page controls.
  */
 
-import { Button, Title } from "@mantine/core";
+import { Title } from "@mantine/core";
 import { type JSX } from "react";
 
 import type { AllQuotasView } from "./schema";
@@ -17,14 +16,12 @@ export function Dashboard({
   error,
   connecting,
   stopped,
-  onRefresh,
 }: {
   quotas: AllQuotasView | null;
   now: number;
   error: string | null;
   connecting: boolean;
   stopped: boolean;
-  onRefresh: () => void;
 }): JSX.Element {
   return (
     <main id="app">
@@ -34,23 +31,12 @@ export function Dashboard({
           <span className="aiquota-connection" role="status">
             {connecting ? "Connecting to live updates…" : error ? "Live updates unavailable" : "Live updates connected"}
           </span>
-          <Button
-            variant="default"
-            leftSection={<RefreshIcon />}
-            type="button"
-            className="aiquota-refresh"
-            onClick={onRefresh}
-            disabled={connecting}
-            aria-busy={connecting}
-          >
-            Reconnect
-          </Button>
         </div>
       </header>
       {(stopped || error) && (
         <p className="aiquota-connection-help">
           {stopped
-            ? "The stream has closed. Reconnect will reload the page and start a fresh stream; data freshness is shown on each provider."
+            ? "The stream has closed. A new connection will be started automatically; data freshness is shown on each provider."
             : "The last quota view remains visible. The browser is retrying the live stream; use Reconnect to start a new connection. Data freshness is shown on each provider."}
         </p>
       )}
@@ -61,25 +47,5 @@ export function Dashboard({
         <p className="aiquota-empty">{error ? "No snapshot loaded." : "Loading quota data…"}</p>
       )}
     </main>
-  );
-}
-
-/** The circular arrow complements the button's visible reconnect label. */
-function RefreshIcon(): JSX.Element {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      width="18"
-      height="18"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-      <path d="M21 3v6h-6" />
-    </svg>
   );
 }

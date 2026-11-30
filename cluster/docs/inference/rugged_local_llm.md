@@ -88,247 +88,96 @@ model limit or compare the short-prompt mean as a controlled backend benchmark.
 
 ### Daily OpenCode and evaluation harness
 
-`rugged-opencode-offline` launches normal OpenCode with a local model selected.
-It preserves the working directory, HOME, XDG directories, environment, persistent
-history, credentials, Git access, plugins, MCP servers, skills, permissions, and
-normal agent settings. The name means local inference is available offline; it
-neither restricts tools nor isolates networking. The same roster is available
-under the `rugged` provider in ordinary `opencode`. Provider timeouts are disabled
-for long prefill. `RUGGED_OPENCODE_MODEL` chooses the starting model (default
-`qwen3-4b`); `acp` and `models` pass through without a model CLI flag.
-
-`rugged-opencode-eval` is the separate evaluation launcher. It uses a disposable
-HOME and state, cleared environment, writable project bind at its original
-absolute path, and read-only Git metadata mounts. Its `local-build` agent permits
-file/shell tools, disables delegation, configures no plugins or MCP servers, and
-limits execution to 20 steps with temperature 0.2, top-p 0.95, and reasoning off.
-It connects directly to port `11436`, overridable for mock/temporary servers via
-`RUGGED_OPENCODE_BACKEND_PORT`. That override applies only to the evaluation
-command; the daily provider endpoint is owned by Home Manager. The evaluation
-launcher retains host network access; `offline_exec` provides separate network
-isolation for fully offline experiments.
-
-With the default Ollama backend, every offline-profile config exposes six
-models in OpenCode's picker: five base models and the experimental 131,072-context
-Gemma alias. The router-enabled profile also exposes Qwen3.5 0.8B (256k
-experimental) and Qwen3.5 9B Q4_K_M (128k input smoke verified). The router's
-artifact manifest pins the downloads; Qwen3 4B remains the default.
-
-After activating that Home Manager change and caching the model, run it from
-the project directory:
+`rugged-opencode-offline` launches normal OpenCode with a local model selected. It keeps cwd,
+HOME, XDG dirs, environment, history, credentials, Git, plugins, MCP servers, skills, permissions
+and agent settings; "offline" means local inference is available, not that tools or networking are
+restricted. The same roster is under the `rugged` provider in plain `opencode`. Provider timeouts are
+off for long prefill. `RUGGED_OPENCODE_MODEL` picks the starting model (default `qwen3-4b`);
+`acp` and `models` pass through without a model flag. List choices and limits with
+`rugged-opencode-offline models rugged --verbose`.
 
 ```bash
 rugged-opencode-offline run "Fix the failing tests, run them, and summarize the change."
+RUGGED_OPENCODE_MODEL=gemma4-e2b-long-128k-experimental rugged-opencode-offline   # alias gemma4:e2b-it-qat-long-128k-b128, 4096 output tokens
+RUGGED_OPENCODE_MODEL=qwen3.5-0.8b-long-256k-experimental rugged-opencode-offline run "..."
 ```
 
-The experimental 128k selection in
-[PR #10488](https://github.com/agentydragon/ducktape/pull/10488) uses the same launcher:
+`rugged-opencode-eval` is the separate evaluation launcher: disposable HOME and state, cleared
+environment, writable project bind at its original absolute path, read-only Git metadata. Its
+`local-build` agent allows file/shell tools, no delegation, no plugins/MCP, 20 steps, temperature
+0.2, top-p 0.95, reasoning off. It connects to port `11436` (override for mock servers:
+`RUGGED_OPENCODE_BACKEND_PORT`, eval command only; the daily endpoint is owned by Home Manager).
+It keeps host network access; `offline_exec` gives network isolation. Tool discovery needs
+permissions alone (wildcard denial, then explicit grants): combining deprecated `agent.tools` with
+permissions let a trailing wildcard denial suppress all tools.
 
-```bash
-RUGGED_OPENCODE_MODEL=gemma4-e2b-long-128k-experimental rugged-opencode-offline
-```
+Picker labels: `EXP` = experimental context setting, `tools OK` = passed tool smoke; neither is a
+coding-quality claim. With the Ollama backend the picker has six models (five base plus the
+131,072-context Gemma alias). The llama.cpp router profile adds Qwen3.5 0.8B (256k EXP, alias
+`qwen3.5:0.8b-long-256k-b256`, 262,144 allocated, 4,096 output; no long request has passed on this
+backend; the 134,993-token Ollama success used process-wide q4_0 KV and Flash Attention on, which
+does not transfer) and Qwen3.5 9B Q4_K_M (128k input smoke verified; see
+[the 9B picker entry](#qwen35-9b-in-the-local-opencode-picker)).
 
-It selects the persisted alias `gemma4:e2b-it-qat-long-128k-b128` from
-[PR #10491](https://github.com/agentydragon/ducktape/pull/10491). Activate both host
-and Home Manager changes before using the system endpoint. The built launcher
-passed a real read-tool roundtrip against a temporary server, whose actual runner
-used context 131072, batch/microbatch 128, F16 KV, and Flash Attention off. The
-profile reserves 4096 output tokens. This change configures the Gemma route with
-2400-second LiteLLM request and stream timeouts and sets the shared Gateway's request
-and backend-request ceilings to 2400 seconds. Once activated, that Gateway ceiling
-applies to every authenticated LiteLLM route, not just this experiment; clients must
-allow more than 40 minutes for the full request. The earlier 124,005-token smoke took
-496 seconds and emitted 49 tokens at 5.8 tokens per second; at that observed decode
-rate, 4096 output tokens alone would take about 706 seconds, so the previous 600-second
-outer cap could not honor the configured output budget after prefill. This is a
-request budget, not a quality promotion: capacity is demonstrated, but long-context
-retrieval and coding quality remain experimental.
+Gemma 128k route: LiteLLM request/stream timeouts are 2400 s and the shared Gateway request and
+backend-request ceilings are 2400 s, applying to every authenticated LiteLLM route (clients must
+allow over 40 minutes). The 124,005-token smoke took 496 s and emitted 49 tokens at 5.8 tok/s, so
+4096 output tokens would need about 706 s after prefill: a 600 s outer cap could not honor the
+output budget. Budget only; long-context retrieval and coding quality remain experimental. The
+project toolchain must be available locally; the verified task used a frozen Python stdlib suite,
+which does not show ducktape's Bazel workflow works offline.
 
-The project toolchain and dependencies must also be available locally. The
-verified task uses a frozen Python standard-library test suite; this does not
-establish that ducktape's usual remote Bazel workflow works without a network.
+#### Router and model provisioning
 
-The `ducktape.localLlm.llamaRouter.enable` module option defaults off; rugged's
-host configuration opts in and disables its Ollama backend on the shared port.
-An independent background provisioner reads the versioned Nix-store manifest
-and verifies nine pinned artifacts (six model weights and three
-projectors, about 24.25 GB total) under `/var/lib/rugged-llm/models/blobs`.
-Each artifact is pinned by SHA-256 and byte size. A matching blob in the old
-Ollama cache is an optional import source; it is verified and hard-linked when
-possible, or copied, without modifying its contents. Otherwise the pinned
-`llama download` command handles HTTP, retries, and
-resumable temporary downloads in a staging directory. A small adapter verifies
-the full blob against our pinned digest before atomically promoting it to the
-content-addressed cache. Router presets point directly at those
-immutable digest paths. The provisioner and router reuse the static `ollama`
-service identity; the router sees the model store read-only. The standard NixOS
-`services.llama-cpp` module owns the serving unit (`llama-cpp.service`); host
-overrides retain render-group access and permit the Vulkan driver’s JIT. The
-existing per-model presets, aliases, and memory settings are unchanged. We keep
-the digest-addressed source URLs rather than substituting untested Hugging Face
-quantizations; neither weights nor projectors enter the Nix store.
+`ducktape.localLlm.llamaRouter.enable` defaults off; `rugged` opts in and disables Ollama on the
+shared port. `llama-cpp.service` (standard `services.llama-cpp`) serves; host overrides keep render
+group access and Vulkan JIT. A separate `rugged-llama-model-provision` service reads the versioned
+Nix-store manifest and verifies nine pinned artifacts (six weights, three projectors, ~24.25 GB)
+under `/var/lib/rugged-llm/models/blobs`, each pinned by SHA-256 and size. A matching blob in the
+old Ollama cache is verified and hard-linked or copied; otherwise the pinned `llama download`
+fetches it (HTTP, retries, resumable staging), a small adapter verifies the digest, then promotes
+it atomically. Router presets point at the digest paths. Provisioner and router share the static
+`ollama` identity (router sees the store read-only). Source URLs stay digest-addressed rather than
+untested Hugging Face quantizations; neither weights nor projectors enter the Nix store.
 
-A complete cache hit is locally reverified and does not invoke the downloader
-or require network access. A cold or incomplete cache needs network access in
-the background.
-The provisioner uses `Type=exec`, so system activation waits only for process
-startup. It retries failures after five minutes, with an eight-hour runtime
-limit per attempt. The router has no dependency on provisioning and starts even
-with an empty cache. Each verified file is atomically published at its preset
-path; subsequent model-load requests can use it without a router restart.
-Requests for missing models return HTTP 500 promptly and do not download files.
-The journal reports per-artifact checking, download start, and completion:
-`journalctl -fu rugged-llama-model-provision`. This replaces the earlier
-two-activation plan that required
-first populating all six bases through Ollama. No live host activation was
-performed as part of this change.
+- A full cache hit is reverified without network; a cold cache needs network in the background.
+  `Type=exec`: activation waits only for process start; failures retry after 5 min, 8 h limit per
+  attempt. The router does not depend on provisioning and starts with an empty cache; verified
+  files are usable without a restart; a missing model returns HTTP 500 promptly and nothing is
+  downloaded. Progress: `journalctl -fu rugged-llama-model-provision`.
+- Fixture checks passed for cache reuse/import, fresh download, range resumption, checksum
+  rejection, cached models surviving a later HTTP failure, and recovery from an invalid staging
+  file. A missing-file smoke returned 500 in 66 ms; an invalid GGUF retried a fresh load (57 ms),
+  so failures do not stick. These are provisioning checks, not inference measurements.
+- Installed-path validation after the Oct 14 evening activation: `nginx` and `llama-cpp` active,
+  all nine artifacts ready, API lists seven profiles, Qwen3 4B returned `READY`. The router uses
+  `--offline`; a restart with networking down is untested. An OpenCode edit attempt with Qwen3 4B
+  stopped when RAM fell to 6.6 GiB (8 GiB guard): a resource stop, not a quality failure.
+  `gemma4-e2b-long-128k-experimental` completed a `read`+`edit` fix (`a - b` to `a + b`) in
+  46.0 s on AC (min RAM 11.32 GiB, 4,764-token initial prompt, `truncated = 0`): a tiny tool smoke.
+  Nginx returns 401 for missing/wrong bearer tokens; the exact cluster credential from rugged
+  returns 200 and seven models.
+- Temporary standalone router (llama.cpp 0.6.0, b11429) smokes: Qwen3 4B (32,768 ctx, F16 KV, FA
+  off, one slot) did `read_file` and a correct follow-up; llama.cpp logged that object-form
+  `tool_choice` has the wrong type and ignored it, so only voluntary calls are shown. Gemma 128k and
+  E4B 32k completed the same call/follow-up; Qwen3.5 0.8B (262,144) produced the exact call with
+  string-form `tool_choice: required`. Each snapshot showed one loaded model (switching evicts); min
+  host available 9.45 GiB, peak router GTT 6.18 GiB, max full PSI avg10 18.05%. Router checks cover
+  Qwen3 4B, Gemma 128k, E4B 32k, Qwen3.5 256k; other picker profiles and long inputs are
+  unqualified. GPU memory sampling returned zero in one run: not zero usage.
+- The Ollama base-tag prefetch is fallback-cache preparation only; it qualifies no context size.
 
-The downloader migration passed the local HTTP fixture checks for network-free
-cache reuse/import, fresh downloads, interrupted-transfer range resumption,
-checksum rejection, preservation of cached models after a later HTTP failure,
-and recovery from an invalid completed staging file. All nine host configuration
-checks passed. A separate missing-file router smoke returned HTTP 500 in 66 ms;
-a second request after creating a deliberately invalid file attempted a fresh
-load (invalid GGUF header) in 57 ms, confirming failures do not stick. This
-checks retry behavior, not successful loading of newly provisioned weights.
-These are provisioning/configuration checks, not new inference
-measurements or a live validation of the service hardening.
+#### Archived isolated task run
 
-When `ducktape.localLlm.llamaRouter.enable` is true, the offline OpenCode model
-picker includes the six existing entries plus `Qwen3.5 0.8B Q8 | 256k EXP | tools OK`. Labels use `EXP` for experimental context settings and `tools OK` for a passed
-tool smoke, not a coding-quality claim. The 128k E2B `recall 1/3` result was
-measured on Ollama. Select the Qwen3.5 profile explicitly with:
-
-```bash
-RUGGED_OPENCODE_MODEL=qwen3.5-0.8b-long-256k-experimental \
-  rugged-opencode-offline run "..."
-```
-
-List the local choices and context/output limits with
-`rugged-opencode-offline models rugged --verbose`.
-
-Its configured alias is `qwen3.5:0.8b-long-256k-b256`, with 262,144 allocated
-context and a 4,096-token output budget. This is not the model's 163,840-context,
-q4_0-KV/FA-on Ollama qualification: the 262k standalone-router profile has not yet
-passed a long request. A tiny tool-call/result smoke passed as described below. The earlier
-successful 134,993-token Ollama request used a process-wide q4_0 KV cache and
-Flash Attention on; its memory profile does not transfer to this backend.
-
-A temporary standalone llama.cpp 0.6.0 router (upstream revision b11429) was
-started on a separate loopback port with all seven presets listed but unloaded.
-It loaded the default Qwen3 4B alias with 32,768 context, F16 KV, Flash
-Attention off, one parallel slot, reasoning off, and speculative decoding off.
-A small OpenAI chat request called `read_file` for `main.py`; after a simulated
-tool result, the model returned a correct summary. The request succeeded after
-llama.cpp logged that object-form `tool_choice` had the wrong type and was
-ignored, so this demonstrates a voluntary call and follow-up, not forced
-tool-choice compatibility. This run did not exercise Gemma or Qwen3.5 presets,
-sequential model eviction, or long-context processing. Available host memory
-fell below the 8 GiB guard during the Qwen4 smoke; the router was stopped and no
-router process or iGPU allocation remained, but available memory stayed below
-the guard amid concurrent host workloads. At that point I kept the optional
-backend disabled pending runtime and memory checks. Later short sequential
-checks are recorded below; they do not qualify long-context quality.
-
-After memory recovered, a follow-up on the same standalone build completed
-Gemma's 131,072-context tiny request and switched directly to Qwen3.5 0.8B at
-262,144 context. Gemma returned `READY`; Qwen produced the exact
-`read_file(main.py)` call with string-form `tool_choice: required` and correctly
-summarized a simulated result as `main returns 42.` The respective child
-arguments preserved F16 KV/Flash Attention off/batch 128 and q4_0 KV/Flash
-Attention on/batch 256. Both used one slot, reasoning off, and no speculative
-decoding. Each post-request model snapshot showed exactly one loaded model;
-switching to Qwen evicted Gemma. Sampled minimum host available memory was
-9,908,064 KiB (9.45 GiB), peak deduplicated router GPU-resident GTT was
-6,484,528 KiB (6.18 GiB), and maximum full memory PSI avg10 was 18.05%.
-Neither guard fired, and the router exited cleanly. These are short compatibility
-and switching checks, not a completed 262k-input request or a coding benchmark.
-
-A second short run on AC switched from Qwen3 4B to Gemma 128k and then Gemma
-E4B 32k. Both Gemma profiles completed the exact `read_file(main.py)` call and
-correctly reported 42 after the simulated tool result. Each model snapshot
-showed one loaded model, and process samples observed at most one child.
-Minimum available memory was 10.13 GiB and maximum full PSI avg10 was 6.15%;
-neither guard fired. GPU memory measurements were unavailable for this run
-(the sampler returned zero, which must not be interpreted as zero GPU usage).
-The test router and its listener were stopped afterward. Short router checks
-now cover the default Qwen3 4B, Gemma 128k, E4B 32k, and Qwen3.5 256k profiles;
-the other picker profiles and long inputs still need standalone qualification.
-
-At the time of the follow-up checks, the live host still had its older Ollama
-generation, only Qwen3 4B and Gemma E2B cached, and nginx failed. The new
-provisioner removes the requirement to activate Ollama first to populate the
-router's cache. The already-merged nginx secret ownership fix is in the same
-NixOS generation and will apply on its normal activation. NixOS activation also
-installs the inline Home Manager launcher. No live host activation or
-authenticated cluster end-to-end verification was performed in these router
-checks.
-
-Installed-path validation after the October 14 evening activation (before the
-network recovery and cluster verification below):
-
-- `nginx` and `llama-cpp` are active; provisioning finished successfully with all
-  nine artifacts ready, and systemd has no pending activation jobs. Provisioning
-  now runs independently of the router. The installed router uses `--offline`;
-  an actual host restart with networking unavailable has not been tested.
-- The loopback API lists seven profiles. A tiny Qwen3 4B chat returned `READY`.
-  A subsequent installed OpenCode edit attempt was stopped when available RAM
-  fell below the 8 GiB guard (6.6 GiB observed); no file edit completed. This is
-  a resource-limited attempt, not a coding-quality failure.
-- Retrying with the installed launcher's `gemma4-e2b-long-128k-experimental`
-  selector completed in 46.0 seconds on AC. Its `read` and `edit` tools changed
-  `return a - b` to `return a + b` in a temporary two-line Python function.
-  OpenCode exited zero and reported the change; minimum available RAM was
-  11.32 GiB. No commands or tests were requested from the agent. The main initial
-  prompt had 4,764 tokens; all requests reported `truncated = 0`. This is a tiny
-  tool-use smoke, not a long-context or general coding benchmark. The test model
-  was unloaded afterward.
-- Nginx rejects missing/wrong bearer tokens with HTTP 401. A request originating
-  on rugged with the exact cluster credential returns HTTP 200 and seven models.
-  Credentials were used only in memory and were not logged. A request from a
-  LiteLLM pod through the Kubernetes rugged service timed out; successful cluster
-  inference remains unverified. Direct pod-to-rugged TCP also times out. Source
-  Cilium records forwarded SYNs with SNAT to the source node's Nebula IP and no
-  reply; rugged's Nebula journal records repeated handshake timeouts to that
-  node and several other cluster peers. The overlay connection is therefore a
-  demonstrated blocker, while the underlying UDP/handshake failure is not yet
-  diagnosed. LiteLLM's own authenticated model list works and includes the three
-  configured rugged routes.
-
-The retained Ollama base-tag prefetch is only fallback-cache preparation: it
-does not qualify a context size or establish coding quality for Qwen3.5.
-
-The tool-discovery failure came from combining deprecated `agent.tools` settings
-with permissions: the resulting trailing wildcard denial suppressed all tools.
-The dedicated profile uses permissions alone, with a wildcard denial followed by
-explicit local-tool grants. Wire inspection of the built launcher confirmed six
-tools, temperature 0.2, top-p 0.95, and reasoning disabled.
-
-The archived fully isolated task run predates the current launcher networking
-change. In that run, a temporary Ollama server and the built launcher both ran
-inside an outer network namespace. The backend used Vulkan with all
-37 Qwen3 4B layers offloaded; a public TCP connection failed with network
-unreachable. The real JSONL-transform task from the frozen PR #7910 fixture ran
-for about 77 seconds and exercised reads, edits, and shell tests. Its final
-independent verifier passed only **2 of 4 tests**: literal Unicode output and
-rejecting a string-valued `tags` field were wrong. The model claimed success,
-but that claim is not counted as a successful task. The initial failure and any
-verifier-guided repair are recorded separately from HumanEval+ scores.
-
-Two attempted repair continuations selected the original workspace path even
-though that launcher version remapped the writable checkout to `/tmp/offline-workspace`.
-Their file-access failures were harness errors and are excluded from model
-quality claims. A subsequent attempt used the correct directory but was
-interrupted during its edit/test loop; it is censored, not a completed failure.
-
-The next bounded continuation completed in **178.6 seconds**, and the independent
-verifier passed **4/4 original tests**, with their SHA-256 unchanged. Both backend
-and agent were again network-isolated, with all 37 layers on the Vulkan device.
-That archived run establishes a successful isolated coding repair with test
-feedback. It is not a first-attempt success, and summing only the initial 77
-seconds and this continuation would omit the intervening attempts. Full outputs, workspace
-snapshots, hashes, and verifier results are retained in the
-[frozen task run](runs/2026-10-13_rugged_coding/smoke_7910/).
+Temporary Ollama and the launcher ran inside an outer network namespace (Vulkan, all 37 Qwen3 4B
+layers offloaded, public TCP unreachable) on the frozen PR #7910 JSONL-transform task. The first
+77 s attempt passed **2/4** verifier tests (literal Unicode output, string-valued `tags`
+rejection wrong), despite the model claiming success. Two repairs aimed at the original workspace
+path failed as harness errors (the launcher remapped the checkout to `/tmp/offline-workspace`) and
+one correct-directory attempt was interrupted (censored). The next continuation took **178.6 s**
+and passed **4/4** with test SHA-256 unchanged: a successful isolated repair with test feedback,
+not a first-attempt success, and not a sum of 77 s plus 178.6 s. Outputs, snapshots, hashes and
+verifier results: [frozen task run](runs/2026-10-13_rugged_coding/smoke_7910/).
 
 ### Earlier OpenCode readiness check
 
@@ -825,34 +674,13 @@ tokens is too slow for interactive use. This smoke supports SSD-streaming
 feasibility, but does not characterize other cache sizes, GPU behavior,
 throughput, or agent-task quality.
 
-## Cluster serving history
+## Cluster serving
 
-[PR #10452](https://github.com/agentydragon/ducktape/pull/10452) replaces the stale
-NPU-only route with Ollama routes behind a Nebula-bound bearer proxy. It rotates
-the old effectively plaintext token into a SOPS-encrypted secret shared by the
-host and LiteLLM, disables Ollama cloud features, and keeps a single model and
-request active at a time. The proxy allows model discovery and chat completions;
-Ollama administration endpoints remain inaccessible through it.
-
-[PR #10470](https://github.com/agentydragon/ducktape/pull/10470) is merged with
-passing CI. It adds Qwen3 4B and Gemma E4B at a 32k shared context budget, advertises
-tool calling, and forwards disabled reasoning through the tested LiteLLM adapter.
-It supersedes the closed NPU-only draft #7112. Its initially failing manifest
-check was resolved by regenerating the manifests.
-
-Temporary nginx authentication/routing checks and generated LiteLLM adapter
-checks pass, but the live proxy did not start after activation on October 14 at
-08:27 UTC. Its journal reports permission denied opening the rendered bearer
-configuration: the file was root-owned mode 0400, while NixOS runs both nginx's
-pre-start check and master as user `nginx`. No listener was present on port 18080.
-
-The host module now gives the rendered template to the configured nginx user
-and group, retaining mode 0400. The underlying token secret remains root-only.
-Nix evaluation verifies the template owner matches the service user, and a
-non-root nginx configuration check passed with the actual template and a dummy
-token in an owner-readable-only fixture. At that point, applying this ownership change and verifying a real
-cluster-to-rugged request were pending because passwordless sudo was unavailable.
-The later activation and verification below supersede that deployment status.
+Routes sit behind a Nebula-bound nginx bearer proxy (SOPS-encrypted token shared by host and
+LiteLLM; Ollama cloud features off; one model and request at a time; only model discovery and chat
+completions are proxied, no admin endpoints). Gotcha: the rendered bearer template must be owned by
+the `nginx` user (mode 0400), because NixOS runs both the pre-start check and the master as `nginx`;
+a root-owned file made the proxy fail to start (permission denied, no listener on 18080).
 
 ## Cluster verification after network recovery
 

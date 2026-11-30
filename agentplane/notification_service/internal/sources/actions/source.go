@@ -4,6 +4,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -13,9 +14,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
@@ -34,7 +37,12 @@ const (
 type Source struct {
 	Service action_servicepb.ActionServiceClient
 	Store   *inboxstore.Store
+	// Mailbox records the events in the Session's mailbox, which the Session Dispatcher owns.
+	Mailbox mailbox.Appender
 }
+
+// errHistoryGap is a read of an Action request's events that skips a sequence the subscription has not recorded.
+var errHistoryGap = errors.New("action event history has a gap")
 
 var _ sources.Provider = (*Source)(nil)
 
@@ -59,17 +67,14 @@ func (s *Source) Events(ctx context.Context, owner inboxstore.Owner, requestID u
 	}
 	submitted := request.GetActionRequest()
 	caller := submitted.GetCallerIdentity()
-	owned := owner.Identity.Name != "" && owner.Identity.UID != "" &&
-		caller.GetName() == owner.Identity.Name && caller.GetUid() == owner.Identity.UID
-	if !owned {
+	if caller.GetName() != owner.Identity.Name || caller.GetUid() != owner.Identity.UID {
 		return nil, &sources.ProviderError{Kind: model.FailureAccessDenied, Message: "SourceNotOwnedError"}
 	}
 	if afterSequence < 0 || afterSequence > maxEventSequence {
 		return nil, validationFailure()
 	}
-	limit := int32(eventsPageSize)
 	page, err := s.Service.ListActionRequestEvents(ctx, &action_servicepb.ListActionRequestEventsRequest{
-		RequestId: requestID.String(), AfterSequence: int32(afterSequence), Limit: proto.Int32(limit),
+		RequestId: requestID.String(), AfterSequence: int32(afterSequence), Limit: proto.Int32(eventsPageSize),
 	})
 	if err != nil {
 		return nil, rpcFailure(ctx, err)
@@ -86,8 +91,9 @@ func (s *Source) Events(ctx context.Context, owner inboxstore.Owner, requestID u
 	return events, nil
 }
 
-// Process reads the next page of events of the subscription's Action request, and records the ones it has not
-// recorded yet, so a long log takes several reads.
+// Process reads the next page of events of the subscription's Action request, appends the ones it has not
+// recorded yet to the Session's mailbox, and then moves the subscription past them, so a long log takes several
+// reads. Appending comes first and is idempotent: a crash between the two repeats the append.
 func (s *Source) Process(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error {
 	request, sourceOK := due.Source.(sourceadapter.ActionsSource)
 	state, stateOK := due.SourceState.(sourceadapter.ActionsDueState)
@@ -98,11 +104,48 @@ func (s *Source) Process(ctx context.Context, claim inboxstore.Claim, due inboxs
 	if err != nil {
 		return err
 	}
-	err = s.Store.RecordActionEvents(ctx, claim, due, events)
-	if errors.Is(err, inboxstore.ErrActionHistoryGap) {
+	fresh, err := eventsAfter(events, *state.AfterSequence)
+	if errors.Is(err, errHistoryGap) {
 		return &sources.ProviderError{Kind: model.FailureProcessingError, Message: "ConflictError"}
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	through := *state.AfterSequence
+	for _, event := range fresh {
+		payload, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		if err := mailbox.Append(ctx, s.Mailbox, claim.SessionID, mailbox.Event{
+			Provider:       "actions",
+			SourceEventKey: fmt.Sprintf("%s:%d", request.RequestID, event.Sequence),
+			SubscriptionID: due.ID,
+			Payload:        payload,
+		}); err != nil {
+			return sources.MailboxFailure(ctx, err)
+		}
+		through = event.Sequence
+	}
+	return s.Store.RecordActionProgress(ctx, claim, due, through)
+}
+
+// eventsAfter is the events the subscription has not recorded: those past its sequence. The first of them must
+// follow that sequence directly, or none is returned and the read fails with errHistoryGap.
+func eventsAfter(events []storagecodec.ActionEvent, recorded int64) ([]storagecodec.ActionEvent, error) {
+	var fresh []storagecodec.ActionEvent
+	sequence := recorded
+	for _, event := range events {
+		if event.Sequence <= sequence {
+			continue
+		}
+		if event.Sequence != sequence+1 {
+			return nil, errHistoryGap
+		}
+		fresh = append(fresh, event)
+		sequence = event.Sequence
+	}
+	return fresh, nil
 }
 
 func actionEvent(event *action_servicepb.ActionEvent) (storagecodec.ActionEvent, error) {
@@ -110,7 +153,7 @@ func actionEvent(event *action_servicepb.ActionEvent) (storagecodec.ActionEvent,
 		return storagecodec.ActionEvent{}, validationFailure()
 	}
 	state := event.GetState()
-	if !validActionState(state) {
+	if !actionstate.Valid(state) {
 		return storagecodec.ActionEvent{}, validationFailure()
 	}
 	actor := event.GetActor()
@@ -145,9 +188,4 @@ func rpcFailure(ctx context.Context, err error) error {
 
 func validationFailure() error {
 	return &sources.ProviderError{Kind: model.FailureProcessingError, Message: "ValidationError"}
-}
-
-func validActionState(state action_servicepb.ActionState) bool {
-	_, known := action_servicepb.ActionState_name[int32(state)]
-	return known && state != action_servicepb.ActionState_ACTION_STATE_UNSPECIFIED
 }

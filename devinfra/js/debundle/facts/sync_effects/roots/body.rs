@@ -4,20 +4,22 @@
 //! flattened lane, rewound, unless that execution seals the owner; so does
 //! an admitted root expression statement.
 
-use super::super::effect_coverage::RootInitializerIdentity;
-use super::super::execution_index::{Call, CallKind};
 use super::super::interpreter::{Executor, LocalActivation, Outcome};
-use super::super::kernel::frame::SelectedValue;
-use super::super::local_operations::LocalBody;
-use super::super::value_model::{Context, ValueExpr, Values};
 use super::operands::RootOperands;
-use crate::execution_evidence::{AssumedEffectReason, ExecutionOperation};
-use crate::facts::{OwnerInitializationCoverageRefusalReason, RootAttempt, RootAttemptRewind};
+use analysis::facts::binding_effect_coverage::RootInitializerIdentity;
+use analysis::facts::initialization_effects::{
+    OwnerInitializationCoverageRefusalReason, RootAttempt, RootAttemptRewind,
+};
+use analysis_vocabulary::execution_evidence::{AssumedEffectReason, ExecutionOperation};
+use execution_index::{Call, CallKind};
+use kernel::frame::SelectedValue;
 use source_identity::SourceUnitOrdinal;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use swc_common::DUMMY_SP;
 use swc_ecma_ast::Id;
+use value_model::local_operations::LocalBody;
+use value_model::{Context, ValueExpr, Values};
 
 pub(super) struct RootBody {
     pub(super) outcome: Outcome,

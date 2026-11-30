@@ -24,16 +24,16 @@ use anyhow::{Context, Result, anyhow, bail};
 use selector_outcome::SelectorKind;
 use serde::Deserialize;
 
-use crate::candidate_assessment::{EffectAssessmentUnavailable, ResolvedCandidateEffectAssessment};
-use spec::{
-    BindingAnnotation, LogicalModule, Member, MemberSelectorSpec, ModulePath, SourceMatchBinding,
-    SourceMatchBindingDetail, SourceMatchClaim, is_residual_namespace_path,
-};
-use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
+use candidate_assessment::{EffectAssessmentUnavailable, ResolvedCandidateEffectAssessment};
+use spec::annotations::{BindingAnnotation, SourceMatchBinding, SourceMatchClaim};
+use spec::member_selectors::{Member, MemberSelectorSpec};
+use spec::{LogicalModule, ModulePath, SourceMatchBindingDetail, is_residual_namespace_path};
+use spec_modules::{ModuleFile, collect_module_files, module_path_from_file, read_module_file};
 use yaml_edit::write_yaml_atomic;
 
-use crate::edit_gate::{CheckedImportOrder, Gate, post_edit_spec_from_docs};
-use crate::outcome::{GateOutcome, MutationAction, MutationOutcome, MutationVerb};
+use edit_gate::{Gate, ModuleDocs, load_module_docs};
+use graph_edit::{CandidateDocs, EditCheck, EditPlan, GraphEdit, OutcomeRule};
+use outcome::{GateOutcome, MutationAction, MutationOutcome, MutationVerb};
 
 /// The source of a binding's current spec identity.
 ///
@@ -81,21 +81,21 @@ pub struct BindingLabel {
 }
 
 impl BindingLabel {
-    pub(crate) fn new(identity: BindingIdentity, readable_name: Option<String>) -> Self {
+    pub fn new(identity: BindingIdentity, readable_name: Option<String>) -> Self {
         Self {
             identity,
             readable_name,
         }
     }
 
-    pub(crate) fn effective_name(&self) -> &str {
+    pub fn effective_name(&self) -> &str {
         self.readable_name
             .as_deref()
             .or_else(|| self.identity.selector_identifier())
             .expect("a listed binding has an identity or readable name")
     }
 
-    pub(crate) fn is_renamed(&self) -> bool {
+    pub fn is_renamed(&self) -> bool {
         self.readable_name.is_some()
     }
 
@@ -140,20 +140,6 @@ impl BindingLocation {
     }
 }
 
-pub(crate) type ModuleDocs = BTreeMap<String, (PathBuf, LogicalModule)>;
-
-/// Load one planning snapshot for resolution, collision checks, and edits.
-/// Batch persistence compares against this same pre-edit snapshot.
-pub fn load_module_docs(modules_root: &Path) -> Result<ModuleDocs> {
-    let mut docs = BTreeMap::new();
-    for file in collect_module_files(modules_root)? {
-        let module_path = module_path_from_file(&file, modules_root);
-        let doc = read_module_file(&file)?;
-        docs.insert(module_path, (file, doc));
-    }
-    Ok(docs)
-}
-
 /// Compare typed semantics so omitted defaults do not rewrite unrelated files.
 fn apply_module_edit(
     file: &Path,
@@ -171,7 +157,7 @@ fn apply_module_edit(
     Ok(true)
 }
 
-pub(crate) fn binding_matches_in_doc(
+pub fn binding_matches_in_doc(
     file: &Path,
     module_path: &str,
     doc: &LogicalModule,
@@ -234,18 +220,18 @@ pub(crate) fn binding_matches_in_doc(
     out
 }
 
-pub(crate) fn binding_effective_name(label: &BindingLabel) -> &str {
+pub fn binding_effective_name(label: &BindingLabel) -> &str {
     label.effective_name()
 }
 
-pub(crate) fn source_match_readable(binding: &SourceMatchBinding) -> Option<String> {
+pub fn source_match_readable(binding: &SourceMatchBinding) -> Option<String> {
     match binding {
         SourceMatchBinding::Local(_) => None,
         SourceMatchBinding::Detailed(detail) => detail.name.clone().filter(|name| !name.is_empty()),
     }
 }
 
-pub(crate) fn matches_in_docs(docs: &ModuleDocs, sym: &str) -> Vec<BindingMatch> {
+pub fn matches_in_docs(docs: &ModuleDocs, sym: &str) -> Vec<BindingMatch> {
     let mut matches = Vec::new();
     for (module, (file, doc)) in docs {
         matches.extend(binding_matches_in_doc(file, module, doc));
@@ -518,9 +504,7 @@ pub fn rename_bindings(
                 );
             }
         }
-        let (_, doc) = docs
-            .get_mut(&hit.module_path)
-            .expect("resolved module is loaded");
+        let doc = loaded_document(&mut docs, &hit.module_path);
         annotations.insert(identity.clone(), doc.annotations.remove(old));
     }
     let mut renames = Vec::new();
@@ -528,9 +512,7 @@ pub fn rename_bindings(
     for (identity, (request, hit)) in &resolved {
         let old = binding_effective_name(&hit.label);
         if old != request.readable {
-            let (_, doc) = docs
-                .get_mut(&hit.module_path)
-                .expect("resolved module is loaded");
+            let doc = loaded_document(&mut docs, &hit.module_path);
             if doc.annotations.contains_key(&request.readable) {
                 bail!(
                     "annotations.{} already exists in {}",
@@ -564,10 +546,8 @@ pub fn rename_bindings(
                 MutationAction::Noop
             } else if files_written.is_empty() {
                 MutationAction::Unchanged
-            } else if dry_run {
-                MutationAction::DryRun
             } else {
-                MutationAction::Applied
+                MutationAction::for_write(dry_run)
             },
             gate: if resolved.is_empty() {
                 GateOutcome::NotRequired
@@ -751,7 +731,7 @@ pub fn run_bindings_assign(
     // Step 3: extract from the planning snapshot, preserving original indices.
     // A source-match claim may be split by selecting only some bindings; each
     // extracted binding keeps the shape and note of its original claim.
-    let mut extracted_members = take_members(
+    let mut extracted_members = take_indexed(
         &mut docs,
         plan.iter().filter_map(|p| match p.source_location {
             BindingLocation::Member { member_index } => {
@@ -759,6 +739,7 @@ pub fn run_bindings_assign(
             }
             BindingLocation::SourceMatch { .. } => None,
         }),
+        |doc| &mut doc.members,
     );
     let mut extracted_claims = take_source_match_bindings(
         &mut docs,
@@ -789,9 +770,7 @@ pub fn run_bindings_assign(
                     .expect("resolved source-match binding is loaded"),
             ),
         };
-        let (_, doc) = docs
-            .get_mut(&p.source_module)
-            .expect("resolved module is loaded");
+        let doc = loaded_document(&mut docs, &p.source_module);
         let annotation = doc.annotations.remove(&p.source_effective_name);
         if let Some(new_readable) = &p.req.readable {
             entry.set_readable(new_readable);
@@ -900,53 +879,34 @@ pub fn run_bindings_assign(
     // post-batch docs — the same `ModuleFile` claims model `debundle
     // run` loads, so canonical source_matches[] claims gate
     // identically. Runs before any file is written.
-    let effect_relocation_assessment = if let Some(context) = effect_assessment_context {
-        let priority = gate.import_priority_for_spec(
-            modules_root,
-            &post_edit_spec_from_docs(&docs, &to_delete)?,
-        )?;
-        Some(context.assess(stderr, modules_root, &docs, &to_delete, &priority)?)
-    } else {
-        None
-    };
-    if let Some(assessment) = &effect_relocation_assessment {
-        pipeline::ensure_candidate_emittable_for_write(assessment, dry_run)?;
+    let edit = GraphEdit {
+        verb: MutationVerb::Assign,
+        modules_root,
+        dry_run,
+        check: EditCheck::Claims(gate),
+        assessment: effect_assessment_context,
     }
-    let checked_order = if !no_moves {
-        gate.check(stderr, modules_root, || {
-            post_edit_spec_from_docs(&docs, &to_delete)
-        })?
-    } else {
-        CheckedImportOrder::Unchanged
-    };
-
-    let (mut files_written, files_deleted) =
-        apply_doc_changes(&original_docs, &docs, &to_delete, dry_run)?;
-    checked_order.write(dry_run, &mut files_written)?;
+    .run(
+        stderr,
+        SnapshotEdit {
+            original: &original_docs,
+            docs: &docs,
+            deleted: &to_delete,
+        },
+        if no_moves {
+            OutcomeRule::EmptyRequest
+        } else {
+            OutcomeRule::Write
+        },
+    )?;
     Ok(AssignOutcome {
-        outcome: MutationOutcome::ownership_edit(
-            MutationVerb::Assign,
-            if no_moves {
-                MutationAction::Noop
-            } else if dry_run {
-                MutationAction::DryRun
-            } else {
-                MutationAction::Applied
-            },
-            if no_moves {
-                GateOutcome::NotRequired
-            } else {
-                gate.outcome()
-            },
-            effect_relocation_assessment.as_ref(),
-            files_written,
-            files_deleted,
-        ),
+        outcome: edit.outcome,
         moves_applied: plan.len(),
-        effect_assessment_unavailable: effect_relocation_assessment
+        effect_assessment_unavailable: edit
+            .effect_relocation_assessment
             .is_none()
             .then_some(EffectAssessmentUnavailable::AnalysisNotSupplied),
-        effect_relocation_assessment,
+        effect_relocation_assessment: edit.effect_relocation_assessment,
     })
 }
 
@@ -992,7 +952,7 @@ impl PulledBinding {
 /// [`ModulePath::parse`] normalization the spec pipeline applies
 /// (lowercasing, traversal rejection), so `UI/Widgets` and
 /// `ui/widgets` cannot fork into two case-variant files.
-pub(crate) fn canonical_module_path(raw: &str) -> Result<String> {
+pub fn canonical_module_path(raw: &str) -> Result<String> {
     Ok(ModulePath::parse(raw, "")
         .map_err(|err| anyhow!("invalid destination module: {err}"))?
         .as_str()
@@ -1003,7 +963,7 @@ pub(crate) fn canonical_module_path(raw: &str) -> Result<String> {
 /// set, else the direct `selector.binding.name`. `bindings rename` and
 /// `bindings assign` share this predicate so both treat the current spec
 /// identity as a claimed name.
-pub(crate) fn member_effective_name(member: &Member) -> Option<String> {
+pub fn member_effective_name(member: &Member) -> Option<String> {
     member
         .name
         .clone()
@@ -1011,7 +971,7 @@ pub(crate) fn member_effective_name(member: &Member) -> Option<String> {
         .or_else(|| member_selector_binding_name(member))
 }
 
-pub(crate) fn insert_annotation(
+pub fn insert_annotation(
     doc: &mut LogicalModule,
     export_name: &str,
     annotation: Option<BindingAnnotation>,
@@ -1045,7 +1005,7 @@ fn member_selector_binding_name(member: &Member) -> Option<String> {
 /// carries a module-level `comment:` or `note:`, `source_matches:`, `annotations:`,
 /// or `anonymous_statements:` (all of which are spec content the sweep must
 /// not destroy).
-pub(crate) fn drained_source_modules(
+pub fn drained_source_modules(
     docs: &ModuleDocs,
     move_sources: &BTreeSet<String>,
 ) -> BTreeSet<String> {
@@ -1064,11 +1024,31 @@ pub(crate) fn drained_source_modules(
         .collect()
 }
 
+/// An edit planned on one module snapshot, persisted by [`apply_doc_changes`].
+pub struct SnapshotEdit<'a> {
+    pub original: &'a ModuleDocs,
+    pub docs: &'a ModuleDocs,
+    pub deleted: &'a BTreeSet<String>,
+}
+
+impl EditPlan for SnapshotEdit<'_> {
+    fn documents(&self) -> Option<CandidateDocs<'_>> {
+        Some(CandidateDocs {
+            docs: self.docs,
+            deleted: self.deleted,
+        })
+    }
+
+    fn write(self, dry_run: bool) -> Result<(Vec<String>, Vec<String>)> {
+        apply_doc_changes(self.original, self.docs, self.deleted, dry_run)
+    }
+}
+
 /// Persist the post-batch docs: write every surviving changed file
 /// FIRST, then delete the drained sources — so an interrupted batch
 /// can never lose a member that was not yet spliced into its
 /// destination on disk.
-pub(crate) fn apply_doc_changes(
+pub fn apply_doc_changes(
     original_docs: &ModuleDocs,
     docs: &ModuleDocs,
     to_delete: &BTreeSet<String>,
@@ -1096,23 +1076,35 @@ pub(crate) fn apply_doc_changes(
     Ok((files_written, files_deleted))
 }
 
-/// Extract by snapshot identity without null sentinels or repeated Vec removals.
-pub(crate) fn take_members(
+/// The loaded document of one module path in a planning snapshot. Every
+/// caller reaches it through a path that resolution or a batch plan just
+/// produced from the same snapshot, so a miss is a caller bug, not a state a
+/// command can hit.
+fn loaded_document<'a>(docs: &'a mut ModuleDocs, module: &str) -> &'a mut ModuleFile {
+    let (_, doc) = docs.get_mut(module).expect("resolved module is loaded");
+    doc
+}
+
+/// Extract entries of one per-module list (`list` selects it) by snapshot
+/// identity without null sentinels or repeated Vec removals.
+pub fn take_indexed<T>(
     docs: &mut ModuleDocs,
     identities: impl IntoIterator<Item = (String, usize)>,
-) -> BTreeMap<(String, usize), Member> {
+    list: impl Fn(&mut LogicalModule) -> &mut Vec<T>,
+) -> BTreeMap<(String, usize), T> {
     let mut by_module: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for (module, index) in identities {
         by_module.entry(module).or_default().insert(index);
     }
     let mut taken = BTreeMap::new();
     for (module, indices) in by_module {
-        let (_, doc) = docs.get_mut(&module).expect("resolved module is loaded");
-        for (index, member) in std::mem::take(&mut doc.members).into_iter().enumerate() {
+        let doc = loaded_document(docs, &module);
+        let kept = list(doc);
+        for (index, item) in std::mem::take(kept).into_iter().enumerate() {
             if indices.contains(&index) {
-                taken.insert((module.clone(), index), member);
+                taken.insert((module.clone(), index), item);
             } else {
-                doc.members.push(member);
+                kept.push(item);
             }
         }
     }
@@ -1123,7 +1115,7 @@ pub(crate) fn take_members(
 /// indices. The unselected bindings remain in the source claim. A fully moved
 /// claim disappears, while each selected binding carries its original template
 /// and claim-level note for destination grouping.
-pub(crate) fn take_source_match_bindings(
+pub fn take_source_match_bindings(
     docs: &mut ModuleDocs,
     identities: impl IntoIterator<Item = (String, usize, usize)>,
 ) -> BTreeMap<(String, usize, usize), SourceMatchClaim> {
@@ -1138,7 +1130,7 @@ pub(crate) fn take_source_match_bindings(
     }
     let mut taken = BTreeMap::new();
     for (module, claims) in by_module {
-        let (_, doc) = docs.get_mut(&module).expect("resolved module is loaded");
+        let doc = loaded_document(docs, &module);
         for (claim_index, mut claim) in std::mem::take(&mut doc.source_matches)
             .into_iter()
             .enumerate()
@@ -1257,10 +1249,10 @@ pub fn run_bindings_unassign(
         }
     }
     // Step 3: remove members and their annotations from the snapshot.
-    for ((source_module, _), member) in take_members(&mut docs, plan.keys().cloned()) {
-        let (_, doc) = docs
-            .get_mut(&source_module)
-            .expect("resolved module is loaded");
+    for ((source_module, _), member) in
+        take_indexed(&mut docs, plan.keys().cloned(), |doc| &mut doc.members)
+    {
+        let doc = loaded_document(&mut docs, &source_module);
         if let Some(export_name) = member_effective_name(&member) {
             doc.annotations.remove(&export_name);
         }
@@ -1273,55 +1265,34 @@ pub fn run_bindings_unassign(
         .collect();
     let to_delete = drained_source_modules(&docs, &move_sources);
 
-    // Assess the exact typed post-edit documents before the legacy gate or any
-    // writes. The pipeline resolves this candidate through the same canonical
-    // selector and emitter-planning path as `run --analysis`.
-    let effect_relocation_assessment = if let Some(context) = effect_assessment_context {
-        let priority = gate.import_priority_for_spec(
-            modules_root,
-            &post_edit_spec_from_docs(&docs, &to_delete)?,
-        )?;
-        Some(context.assess(stderr, modules_root, &docs, &to_delete, &priority)?)
-    } else {
-        None
-    };
-
-    // Step 5: gate the in-memory post-batch spec (cycles +
+    // Step 5: assess, then gate the in-memory post-batch spec (cycles +
     // atom-split) before any file is written. Built from the mutated
     // docs through the run pipeline's claims model, so source_matches[]
     // claims in surviving modules stay claimed.
-    let checked_order = if !no_symbols {
-        gate.check(stderr, modules_root, || {
-            post_edit_spec_from_docs(&docs, &to_delete)
-        })?
-    } else {
-        CheckedImportOrder::Unchanged
-    };
-
-    let (mut files_written, files_deleted) =
-        apply_doc_changes(&original_docs, &docs, &to_delete, dry_run)?;
-    checked_order.write(dry_run, &mut files_written)?;
+    let edit = GraphEdit {
+        verb: MutationVerb::Unassign,
+        modules_root,
+        dry_run,
+        check: EditCheck::Claims(gate),
+        assessment: effect_assessment_context,
+    }
+    .run(
+        stderr,
+        SnapshotEdit {
+            original: &original_docs,
+            docs: &docs,
+            deleted: &to_delete,
+        },
+        if no_symbols {
+            OutcomeRule::EmptyRequest
+        } else {
+            OutcomeRule::Write
+        },
+    )?;
     Ok(UnassignOutcome {
-        outcome: MutationOutcome::ownership_edit(
-            MutationVerb::Unassign,
-            if no_symbols {
-                MutationAction::Noop
-            } else if dry_run {
-                MutationAction::DryRun
-            } else {
-                MutationAction::Applied
-            },
-            if no_symbols {
-                GateOutcome::NotRequired
-            } else {
-                gate.outcome()
-            },
-            effect_relocation_assessment.as_ref(),
-            files_written,
-            files_deleted,
-        ),
+        outcome: edit.outcome,
         unassigned: plan.len(),
-        effect_relocation_assessment,
+        effect_relocation_assessment: edit.effect_relocation_assessment,
     })
 }
 

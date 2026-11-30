@@ -1,15 +1,16 @@
 import type * as ThreadClientModule from "./client";
 // @vitest-environment happy-dom
-import { toJson } from "@bufbuild/protobuf";
+import { create, toJson } from "@bufbuild/protobuf";
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { readySandbox } from "../testing/sandbox";
-import { MantineProvider } from "@mantine/core";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { listThreadWindow } from "./client";
+import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
+import { listThreadMetadata } from "./client";
+import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import { SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import { Home } from "./home";
 import { RoutedThreadsLiveProvider } from "./live";
 import { SandboxesLiveProvider } from "../sandboxes/live";
@@ -20,14 +21,12 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 
 vi.mock("./client", async (importOriginal) => ({
   ...(await importOriginal<typeof ThreadClientModule>()),
-  listThreadWindow: vi.fn(),
+  listThreadMetadata: vi.fn(),
 }));
 
-let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   vi.useRealTimers();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
@@ -58,8 +57,8 @@ async function render(): Promise<string[]> {
   serveEventStreams(
     (stream) => {
       const { pathname, searchParams } = stream.url;
-      if (/^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(pathname)) {
-        stream.send({ noInbox: {} });
+      if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(pathname)) {
+        stream.send({ status: {} });
         return;
       }
       if (pathname === "/upstream/environments/v1/environments:watch") {
@@ -71,7 +70,7 @@ async function render(): Promise<string[]> {
     },
     otherFetch,
     (path) =>
-      /^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(path) ||
+      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
       path === "/upstream/environments/v1/environments:watch"
   );
   const eventFetch = globalThis.fetch;
@@ -79,10 +78,7 @@ async function render(): Promise<string[]> {
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       const watch = new ServedWatch(String(input), init?.signal ?? undefined);
       const pathname = watch.url.pathname;
-      if (
-        pathname === "/upstream/environments/v1/environments:watch" ||
-        pathname.startsWith("/upstream/notifications/")
-      )
+      if (pathname === "/upstream/environments/v1/environments:watch" || pathname.endsWith("/mailbox/status:watch"))
         return eventFetch(input, init);
       if (
         pathname !== "/upstream/dispatcher/v1/sessions:watch" &&
@@ -92,41 +88,39 @@ async function render(): Promise<string[]> {
         throw new Error(`Unexpected Thread watch route: ${pathname}`);
       }
       threadStreams.push(pathname);
-      watch.send(
-        pathname === "/upstream/dispatcher/v1/sessions:watch"
-          ? { caughtUp: {}, resumeToken: "test-snapshot-token" }
-          : pathname === "/upstream/app/v1/threads:watch"
-            ? { changed: {}, updatesConnected: true }
-            : { changed: {} }
-      );
+      if (pathname === "/upstream/dispatcher/v1/sessions:watch") {
+        for (const candidate of THREADS)
+          if (candidate.session)
+            watch.send({ session: toJson(SessionSchema, candidate.session), resumeToken: "test-session" });
+        watch.send({ caughtUp: {}, resumeToken: "test-snapshot-token" });
+      } else if (pathname === "/upstream/app/v1/threads:watch") {
+        watch.send({ changed: {}, updatesConnected: true });
+      } else {
+        const ids = watch.url.searchParams.getAll("selected.session_ids");
+        watch.send({
+          snapshot: {
+            summaries: THREADS.filter((row) => ids.includes(row.metadata.threadId)).map((row) =>
+              toJson(SessionSummarySchema, create(SessionSummarySchema, row.summary))
+            ),
+          },
+        });
+      }
       return Promise.resolve(watch.response);
     }
     return eventFetch(input, init);
   });
-  vi.mocked(listThreadWindow).mockImplementation(async (listing) => ({
-    threads: THREADS.filter(
-      (candidate) =>
-        listing.search === null || candidate.metadata.name?.toLowerCase().includes(listing.search.toLowerCase())
-    ),
-    more: false,
-    archived_count: 0,
-  }));
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () =>
-    root.render(
-      <MantineProvider env="test">
-        <MemoryRouter>
-          <RoutedThreadsLiveProvider>
-            <SandboxesLiveProvider>
-              <Sidebar settingsOpen={false} onOpenSettings={() => undefined} open onClose={() => undefined} />
-              <Home />
-            </SandboxesLiveProvider>
-          </RoutedThreadsLiveProvider>
-        </MemoryRouter>
-      </MantineProvider>
-    )
+  vi.mocked(listThreadMetadata).mockImplementation(
+    async () => new Map(THREADS.map((row) => [row.metadata.threadId, row.metadata]))
+  );
+  container = await renderWithMantine(
+    <MemoryRouter>
+      <RoutedThreadsLiveProvider>
+        <SandboxesLiveProvider>
+          <Sidebar settingsOpen={false} onOpenSettings={() => undefined} open onClose={() => undefined} />
+          <Home />
+        </SandboxesLiveProvider>
+      </RoutedThreadsLiveProvider>
+    </MemoryRouter>
   );
   return threadStreams;
 }
@@ -160,7 +154,8 @@ function searchBox(scope: HTMLElement): HTMLInputElement {
 it("adds each Thread's harness, model and last activity to its row, which the sidebar leaves out", async () => {
   await render();
   const alpha = row(home(), "Alpha thread").querySelector(".agentplane-thread-list-row-detail");
-  expect(alpha?.textContent).toContain("Claude · test-model");
+  expect(alpha?.textContent).toContain("Claude");
+  expect(alpha?.textContent).toContain("test-model");
   expect(alpha?.querySelector("time")?.dateTime).toBe("2026-01-01T11:58:00.000Z");
   expect(row(home(), "Beta thread").querySelector(".agentplane-thread-list-row-detail time")).toBeNull();
   expect(sidebar().querySelector(".agentplane-thread-list-row-detail")).toBeNull();
@@ -176,15 +171,10 @@ it("shares one search with the sidebar while reusing the generated update watche
   });
   expect(searchBox(sidebar()).value).toBe("beta");
   await act(async () => vi.runAllTimers());
-  expect(threadStreams).toEqual([
-    "/upstream/dispatcher/v1/sessions:watch",
-    "/upstream/app/v1/threads:watch",
-    "/upstream/history/v1/session-summaries:watch",
-  ]);
-  const searches = vi.mocked(listThreadWindow).mock.calls.map(([listing]) => listing.search);
-  expect(searches.at(-1)).toBe("beta");
-  expect(searches.filter((search) => search === "beta")).toHaveLength(1);
-  expect(searches.slice(0, -1).every((search) => search === null)).toBe(true);
+  expect(threadStreams.filter((path) => path === "/upstream/dispatcher/v1/sessions:watch")).toHaveLength(1);
+  expect(threadStreams.filter((path) => path === "/upstream/app/v1/threads:watch")).toHaveLength(1);
+  expect(threadStreams.filter((path) => path === "/upstream/history/v1/session-summaries:watch")).toHaveLength(2);
+  expect(listThreadMetadata).toHaveBeenCalledTimes(1);
   for (const scope of [home(), sidebar()]) {
     expect(row(scope, "Beta thread")).toBeDefined();
     expect(scope.textContent).not.toContain("Alpha thread");

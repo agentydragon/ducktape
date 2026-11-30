@@ -68,8 +68,7 @@ func (s *pausedRecoveryState) List(ctx context.Context, kind resource.Kind, opts
 
 func ingressTestRuntime(t *testing.T, store state.State, deps runtimeDeps) *Runtime {
 	t.Helper()
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.Config.HistoryIngress.Target = "history.test:8081"
 	r, err := newTestRuntime(t, config.Config, store, deps)
 	if err != nil {
@@ -181,7 +180,7 @@ func TestRuntimeRecoveryFailureNeverStartsHistoryDelivery(t *testing.T) {
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.failed
+		return r.failureErr != nil
 	}, "Runtime to observe failed Session recovery")
 	if err := r.waitForInitialSessions(ctx); !errors.Is(err, recoveryErr) {
 		t.Fatalf("initial Host wait after Runtime failure = %v, want recovery failure", err)
@@ -238,7 +237,7 @@ func TestRuntimeHistoryFailureFencesAdmissionAndCloses(t *testing.T) {
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.failed
+		return r.failureErr != nil
 	}, "fatal History failure")
 	r.mu.Lock()
 	admissionOpen := r.admissionOpen
@@ -285,10 +284,7 @@ func TestRuntimeCloseJoinsHistoryBeforeReleasingOwner(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Runtime did not cancel History delivery after Host drain")
 	}
-	if owner, err := openTestRuntimeStore(r.config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released owner before History worker join")
-	}
+	requireOwnerRetained(t, r.config.StateDir, "Runtime released owner before History worker join")
 	select {
 	case err := <-closed:
 		t.Fatalf("Runtime Close completed before History worker joined: %v", err)
@@ -303,11 +299,7 @@ func TestRuntimeCloseJoinsHistoryBeforeReleasingOwner(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Runtime Close did not join History worker")
 	}
-	owner, err := openTestRuntimeStore(r.config.StateDir)
-	if err != nil {
-		t.Fatalf("joined Runtime retained owner: %v", err)
-	}
-	_ = owner.Close()
+	requireOwnerReleased(t, r.config.StateDir, "joined Runtime retained owner")
 }
 
 const sealedHistorySessionID = "session-1"
@@ -324,8 +316,7 @@ func sealedHistoryConfig(t *testing.T) (runtimeTestConfig, heldHistorySeal) {
 	history := &acknowledgingHistory{
 		acks: map[string]*ingresspb.Acknowledgement{}, sealSeen: sealSeen, releaseSeal: releaseSeal,
 	}
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.Config.HistoryIngress.Target = startHistoryService(t, history)
 	return config, heldHistorySeal{received: sealSeen, release: sync.OnceFunc(func() { close(releaseSeal) })}
 }
@@ -397,10 +388,7 @@ func TestRuntimeKeepsHistoryAliveUntilExactSealedAcknowledgement(t *testing.T) {
 		t.Fatalf("Runtime Close accepted an unacknowledged seal: %v", err)
 	default:
 	}
-	if owner, err := openTestRuntimeStore(r.config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released owner before sealed History acknowledgement")
-	}
+	requireOwnerRetained(t, r.config.StateDir, "Runtime released owner before sealed History acknowledgement")
 	seal.release()
 	select {
 	case err := <-closed:
@@ -448,10 +436,7 @@ func TestLateSealedAcknowledgementAfterEngineStopKeepsRuntimeOwner(t *testing.T)
 	})); err != nil {
 		t.Fatalf("wait for late durable sealed acknowledgement: %v", err)
 	}
-	if owner, err := openTestRuntimeStore(r.config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("late acknowledgement released the owner after the lifecycle engine stopped")
-	}
+	requireOwnerRetained(t, r.config.StateDir, "late acknowledgement released the owner after the lifecycle engine stopped")
 }
 
 func TestRuntimeRetainsOwnerWhenHistoryFailsBeforeSealedAcknowledgement(t *testing.T) {
@@ -529,7 +514,7 @@ func TestRuntimeRetainsOwnerWhenHistoryFailsBeforeSealedAcknowledgement(t *testi
 	waitRuntime(t, r, func() bool {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		return r.failed
+		return r.failureErr != nil
 	}, "Runtime to observe History delivery failure")
 	select {
 	case err := <-closed:
@@ -539,10 +524,7 @@ func TestRuntimeRetainsOwnerWhenHistoryFailsBeforeSealedAcknowledgement(t *testi
 	case <-ctx.Done():
 		t.Fatal("Runtime Close did not report the failed sealed History delivery")
 	}
-	if owner, err := openTestRuntimeStore(r.config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released owner without the exact durable sealed History acknowledgement")
-	}
+	requireOwnerRetained(t, r.config.StateDir, "Runtime released owner without the exact durable sealed History acknowledgement")
 }
 
 func TestRuntimeRetainsOwnerWhenSessionDeliveryCannotPersistSealedAcknowledgement(t *testing.T) {
@@ -579,8 +561,5 @@ func TestRuntimeRetainsOwnerWhenSessionDeliveryCannotPersistSealedAcknowledgemen
 	if err != nil || found && ack.Sealed {
 		t.Fatalf("durable sealed History ACK after failed write = %+v, found=%t, err=%v", ack, found, err)
 	}
-	if owner, err := openTestRuntimeStore(r.config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released owner without durable sealed History acknowledgement")
-	}
+	requireOwnerRetained(t, r.config.StateDir, "Runtime released owner without durable sealed History acknowledgement")
 }

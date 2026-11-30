@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
+	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/lib/pq"
@@ -15,6 +16,7 @@ import (
 )
 
 type DispatchChange struct {
+	Deleted  bool
 	Version  int64
 	Dispatch *dispatcherpb.Dispatch
 }
@@ -43,13 +45,14 @@ func (s *Store) dispatchWatchFrontier(ctx context.Context, after int64, resuming
 		if _, err := tx.ExecContext(ctx, "LOCK TABLE dispatch, dispatch_tombstone IN SHARE MODE"); err != nil {
 			return err
 		}
-		if err := validateDispatchCoverage(ctx, tx, after, resuming); err != nil {
-			return err
-		}
+		var pruned int64
 		if err := tx.QueryRowContext(ctx, `SELECT GREATEST(
 			COALESCE((SELECT max(version) FROM dispatch),0),
 			COALESCE((SELECT max(version) FROM dispatch_tombstone),0),
-			(SELECT pruned_through FROM dispatch_watch_retention WHERE singleton))`).Scan(&through); err != nil {
+			pruned_through), pruned_through FROM dispatch_watch_retention WHERE singleton`).Scan(&through, &pruned); err != nil {
+			return err
+		}
+		if err := checkDispatchCoverage(after, pruned, resuming); err != nil {
 			return err
 		}
 		if after > through {
@@ -65,6 +68,10 @@ func validateDispatchCoverage(ctx context.Context, tx *sql.Tx, after int64, resu
 	if err := tx.QueryRowContext(ctx, `SELECT pruned_through FROM dispatch_watch_retention WHERE singleton`).Scan(&pruned); err != nil {
 		return err
 	}
+	return checkDispatchCoverage(after, pruned, resuming)
+}
+
+func checkDispatchCoverage(after, pruned int64, resuming bool) error {
 	if resuming && after < pruned {
 		return status.Error(codes.OutOfRange, "dispatch deletion coverage expired; resync with a fresh snapshot by clearing resume_token")
 	}
@@ -96,16 +103,16 @@ func (s *Store) readDispatchChangesThrough(ctx context.Context, filter *dispatch
 		owner, ownerArgs := OwnerScope(caller, "o.", len(args)+1)
 		args = append(args, ownerArgs...)
 		rows, err := tx.QueryContext(ctx, `WITH changes AS (
-			SELECT version,command_id,session_id,sandbox_name,sandbox_uid::text,operation,state,reason,
+			SELECT version,command_id,session_id,sandbox_name,sandbox_uid::text,operation_value,state_value,reason,
 				admission,delivery_blocker,wake_assessment,created_at,updated_at,false AS deleted
 			FROM dispatch WHERE version>$1 AND version<=$2
 			UNION ALL
-			SELECT version,command_id,session_id,''::varchar,''::text,operation,state,reason,
+			SELECT version,command_id,session_id,''::varchar,''::text,operation_value,state_value,reason,
 				admission,delivery_blocker,wake_assessment,created_at,updated_at,true AS deleted
 			FROM dispatch_tombstone WHERE version>$1 AND version<=$2
 		)
-		SELECT c.version,c.command_id,c.session_id,c.sandbox_name,c.sandbox_uid,c.operation,c.state,c.reason,
-			c.admission,c.delivery_blocker,c.wake_assessment,c.created_at,c.updated_at
+		SELECT c.version,c.command_id,c.session_id,c.sandbox_name,c.sandbox_uid,COALESCE(c.operation_value,0),COALESCE(c.state_value,0),c.reason,
+			c.admission,c.delivery_blocker,c.wake_assessment,c.created_at,c.updated_at,NULL::bytea,c.deleted
 		FROM changes c JOIN session o ON o.session_id=c.session_id
 			AND (c.deleted OR (o.sandbox_name=c.sandbox_name AND o.sandbox_uid::text=c.sandbox_uid))
 		WHERE `+predicate+" AND "+owner+" ORDER BY c.version", args...)
@@ -129,13 +136,19 @@ func scanDispatchChange(row interface{ Scan(...any) error }) (DispatchChange, er
 	var change DispatchChange
 	var dispatch Dispatch
 	var reason sql.NullString
-	var admission, blocker, wake []byte
+	var admission, blocker, wake, command []byte
 	if err := row.Scan(&change.Version, &dispatch.CommandID, &dispatch.SessionID,
 		&dispatch.SandboxName, &dispatch.SandboxUID, &dispatch.Operation, &dispatch.State,
-		&reason, &admission, &blocker, &wake, &dispatch.CreatedAt, &dispatch.UpdatedAt); err != nil {
+		&reason, &admission, &blocker, &wake, &dispatch.CreatedAt, &dispatch.UpdatedAt, &command, &change.Deleted); err != nil {
 		return change, err
 	}
 	dispatch.Reason = reason.String
+	if command != nil {
+		dispatch.Command = &commandpb.Command{}
+		if err := proto.Unmarshal(command, dispatch.Command); err != nil {
+			return change, fmt.Errorf("decode stored command: %w", err)
+		}
+	}
 	if admission != nil {
 		dispatch.Admission = &eventlogpb.EventEntry{}
 		if err := proto.Unmarshal(admission, dispatch.Admission); err != nil {
@@ -151,6 +164,6 @@ func scanDispatchChange(row interface{ Scan(...any) error }) (DispatchChange, er
 	if err != nil {
 		return change, err
 	}
-	change.Dispatch, err = DescribeDispatch(&dispatch)
+	change.Dispatch, err = DescribeDispatch(&dispatch, true)
 	return change, err
 }

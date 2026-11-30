@@ -57,14 +57,18 @@ py_library(
     srcs = ["batch_tools.py"],
     visibility = ["//visibility:public"],
     deps = [
+        ":batch_context",
         ":client",
-        ":grocy_types",
+        ":entity_tools",
+        ":expiry_tools",
         ":mcp_types",
+        ":product_tools",
+        ":reference_tools",
         ":request_scoped_openapi",
+        ":shopping_tools",
+        ":stock_entry_tools",
+        ":stock_tools",
         "@pypi//fastmcp_slim",
-        "@pypi//httpx2",
-        "@pypi//pydantic",
-        "@pypi//tenacity",
     ],
 )
 
@@ -132,8 +136,7 @@ py_library(
     deps = [
         ":grocy_fixtures",
         "//testing:otel_tracing",
-        "@pypi//opentelemetry_api",
-        "@pypi//pytest",
+        "//testing:pytest_otel",
     ],
 )
 
@@ -175,7 +178,6 @@ py_test(
     deps = [
         ":client",
         ":conftest",
-        ":grocy_types",
         ":mcp_types",
         ":request_scoped_openapi",
         ":server",
@@ -188,14 +190,11 @@ py_test(
 py_test(
     name = "test_fix_openapi_spec",
     srcs = ["test_fix_openapi_spec.py"],
-    data = [":grocy_openapi_fixed"],
     deps = [
         ":conftest",
         ":fix_openapi_spec",
-        ":grocy_types",
         "//:conftest",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -268,6 +267,7 @@ py_test(
         "//grocy_mcp/testing:results",
         "@pypi//fastmcp_slim",
         "@pypi//httpx",
+        "@pypi//httpx2",
         "@pypi//opentelemetry_api",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -332,5 +332,124 @@ py_test(
         "@pypi//httpx2",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "batch_context",
+    srcs = ["batch_context.py"],
+    deps = [
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":request_scoped_openapi",
+        "@pypi//httpx2",
+        "@pypi//tenacity",
+    ],
+)
+
+py_library(
+    name = "entity_tools",
+    srcs = ["entity_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":shopping_tools",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "expiry_tools",
+    srcs = ["expiry_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":stock_entries",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "product_tools",
+    srcs = ["product_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "reference_tools",
+    srcs = ["reference_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        "@pypi//fastmcp_slim",
+        "@pypi//httpx2",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "shopping_tools",
+    srcs = ["shopping_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "stock_entries",
+    srcs = ["stock_entries.py"],
+    deps = [
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+    ],
+)
+
+py_library(
+    name = "stock_entry_tools",
+    srcs = ["stock_entry_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":stock_entries",
+        "@pypi//fastmcp_slim",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "stock_tools",
+    srcs = ["stock_tools.py"],
+    deps = [
+        ":batch_context",
+        ":client",
+        ":grocy_types",
+        ":mcp_types",
+        ":stock_entries",
+        "@pypi//fastmcp_slim",
+        "@pypi//httpx2",
+        "@pypi//pydantic",
     ],
 )

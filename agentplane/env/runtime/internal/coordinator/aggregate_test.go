@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/codexexecserver"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
@@ -51,7 +51,7 @@ func (p *nativeStopReadProbe) Get(ctx context.Context, ptr resource.Pointer, opt
 }
 
 func TestCloseNativeStopObservationPreservesStatusAndDeadlineOrdering(t *testing.T) {
-	config := lifecycleConfig(t, modelConfigServer(t).URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	r := newLifecycleRuntime(t, config)
 	ctx := t.Context()
 	waitRuntime(t, r, func() bool {
@@ -75,28 +75,26 @@ func TestCloseNativeStopObservationPreservesStatusAndDeadlineOrdering(t *testing
 	defer cancel()
 	failure := errors.New("aggregate status read failed")
 	for _, tc := range []struct {
-		name            string
-		status          lifecycle.Status
-		readErr         error
-		fenceCtx        context.Context
-		generation      uint64
-		sessionsStarted bool
-		wantSettled     bool
-		wantErr         error
-		wantCode        codes.Code
+		name        string
+		status      lifecycle.Status
+		readErr     error
+		fenceCtx    context.Context
+		generation  uint64
+		wantSettled bool
+		wantErr     error
+		wantCode    codes.Code
 	}{
-		{name: "pending", status: lifecycle.Status{Generation: generation}, fenceCtx: ctx, generation: generation, sessionsStarted: true},
-		{name: "already stopped at deadline", status: lifecycle.Status{Generation: generation, NativeStopped: true}, fenceCtx: expired, generation: generation, sessionsStarted: true, wantSettled: true},
-		{name: "stale status", status: lifecycle.Status{Generation: generation - 1, NativeStopped: true}, fenceCtx: ctx, generation: generation, sessionsStarted: true},
-		{name: "aggregate error before deadline", status: lifecycle.Status{Generation: generation, Error: "native cleanup failed"}, fenceCtx: expired, generation: generation, sessionsStarted: true, wantSettled: true},
-		{name: "status read error before deadline", readErr: failure, fenceCtx: expired, generation: generation, sessionsStarted: true, wantSettled: true, wantErr: failure},
-		{name: "generation superseded before read error", readErr: failure, fenceCtx: expired, generation: generation - 1, sessionsStarted: true, wantSettled: true, wantCode: codes.Aborted},
-		{name: "deadline without status", status: lifecycle.Status{Generation: generation}, fenceCtx: expired, generation: generation, sessionsStarted: true, wantSettled: true, wantErr: context.DeadlineExceeded},
-		{name: "no Session component", readErr: failure, fenceCtx: expired, generation: generation, wantSettled: true},
+		{name: "pending", status: lifecycle.Status{Generation: generation}, fenceCtx: ctx, generation: generation},
+		{name: "already stopped at deadline", status: lifecycle.Status{Generation: generation, NativeStopped: true}, fenceCtx: expired, generation: generation, wantSettled: true},
+		{name: "stale status", status: lifecycle.Status{Generation: generation - 1, NativeStopped: true}, fenceCtx: ctx, generation: generation},
+		{name: "aggregate error before deadline", status: lifecycle.Status{Generation: generation, Error: "native cleanup failed"}, fenceCtx: expired, generation: generation, wantSettled: true},
+		{name: "status read error before deadline", readErr: failure, fenceCtx: expired, generation: generation, wantSettled: true, wantErr: failure},
+		{name: "generation superseded before read error", readErr: failure, fenceCtx: expired, generation: generation - 1, wantSettled: true, wantCode: codes.Aborted},
+		{name: "deadline without status", status: lifecycle.Status{Generation: generation}, fenceCtx: expired, generation: generation, wantSettled: true, wantErr: context.DeadlineExceeded},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			probe := &nativeStopReadProbe{State: r.lifecycleState, value: statusValue(tc.status), err: tc.readErr}
-			settled, err := r.closeNativeStopSettled(ctx, probe, tc.generation, tc.sessionsStarted, tc.fenceCtx)
+			settled, err := r.closeNativeStopSettled(ctx, probe, tc.generation, tc.fenceCtx)
 			if settled != tc.wantSettled {
 				t.Fatalf("settled = %t, want %t; err=%v", settled, tc.wantSettled, err)
 			}
@@ -123,7 +121,7 @@ func TestCloseNativeStopObservationPreservesStatusAndDeadlineOrdering(t *testing
 		err     error
 	}, 1)
 	go func() {
-		settled, err := r.closeNativeStopSettled(ctx, probe, generation, true, expired)
+		settled, err := r.closeNativeStopSettled(ctx, probe, generation, expired)
 		result <- struct {
 			settled bool
 			err     error
@@ -152,11 +150,10 @@ func (e *uncertainCloseExecution) StopAndFence(context.Context) error {
 }
 
 func TestRuntimeCloseUncertainExecutionFenceRetainsOwner(t *testing.T) {
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.expectCloseError = true
 	execution := &uncertainCloseExecution{}
-	config.CodexExecServer = &codexexecserver.Config{URL: "ws://unused"}
+	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
 		return execution, nil
@@ -180,10 +177,7 @@ func TestRuntimeCloseUncertainExecutionFenceRetainsOwner(t *testing.T) {
 	if got := execution.fences.Load(); got != 1 {
 		t.Fatalf("Execution fence attempts = %d, want one", got)
 	}
-	if owner, err := openTestRuntimeStore(config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("uncertain Execution fence released environment owner")
-	}
+	requireOwnerRetained(t, config.StateDir, "uncertain Execution fence released environment owner")
 }
 
 func TestRuntimeCloseRetainsOwnerAfterRejectedLiveExecutionStart(t *testing.T) {
@@ -193,11 +187,10 @@ func TestRuntimeCloseRetainsOwnerAfterRejectedLiveExecutionStart(t *testing.T) {
 			name = "close-started-before-rejection"
 		}
 		t.Run(name, func(t *testing.T) {
-			proxy := modelConfigServer(t)
-			config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+			config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 			config.expectCloseError = true
 			first := newControllerExecutionHandle(nil)
-			config.CodexExecServer = &codexexecserver.Config{URL: "ws://unused"}
+			config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 			config.HarnessEnvironment = map[string]string{}
 			config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
 				return first, nil
@@ -251,10 +244,7 @@ func TestRuntimeCloseRetainsOwnerAfterRejectedLiveExecutionStart(t *testing.T) {
 			if !retained || !owned {
 				t.Fatalf("Close lost native handles: original owner retained=%t, rejected handle retained=%t", owned, retained)
 			}
-			if owner, err := openTestRuntimeStore(config.StateDir); err == nil {
-				_ = owner.Close()
-				t.Fatal("Close released environment owner after rejected live Execution start")
-			}
+			requireOwnerRetained(t, config.StateDir, "Close released environment owner after rejected live Execution start")
 		})
 	}
 }
@@ -282,10 +272,9 @@ func (e *heldCloseExecution) StopAndFence(ctx context.Context) error {
 }
 
 func TestRuntimeCloseJoinsInFlightAutomaticExecutionFence(t *testing.T) {
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	execution := &heldCloseExecution{started: make(chan struct{}), release: make(chan struct{})}
-	config.CodexExecServer = &codexexecserver.Config{URL: "ws://unused"}
+	config.ExecutionBackend = &backend.Config{URL: "ws://unused"}
 	config.HarnessEnvironment = map[string]string{}
 	config.deps.startExecution = func(context.Context, Config, string) (executionHandle, error) {
 		return execution, nil
@@ -334,8 +323,7 @@ func TestRuntimeCloseJoinsInFlightAutomaticExecutionFence(t *testing.T) {
 }
 
 func TestRuntimeCloseFailureRetainsOwnerAndDoesNotRetrySessionStop(t *testing.T) {
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.expectCloseError = true
 	r := newLifecycleRuntime(t, config)
 	var stops atomic.Int32
@@ -355,10 +343,7 @@ func TestRuntimeCloseFailureRetainsOwnerAndDoesNotRetrySessionStop(t *testing.T)
 	if got := stops.Load(); got != 1 {
 		t.Fatalf("Session stop calls = %d, want one", got)
 	}
-	if owner, err := openTestRuntimeStore(config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("failed Session join released environment owner")
-	}
+	requireOwnerRetained(t, config.StateDir, "failed Session join released environment owner")
 }
 
 type failedRuntimeWatchState struct {
@@ -371,7 +356,7 @@ func (s *failedRuntimeWatchState) WatchKindAggregated(context.Context, resource.
 }
 
 func TestRuntimeRetainsOwnerAfterLifecycleEngineFailure(t *testing.T) {
-	config := lifecycleConfig(t, "", t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	failure := errors.New("injected shared lifecycle watch failure")
 	store := &failedRuntimeWatchState{State: state.WrapCore(namespaced.NewState(inmem.Build)), err: failure}
 	r, err := newTestRuntime(t, config.Config, store, runtimeDeps{})
@@ -393,15 +378,11 @@ func TestRuntimeRetainsOwnerAfterLifecycleEngineFailure(t *testing.T) {
 	if err := r.Close(ctx); !errors.Is(err, failure) {
 		t.Fatalf("Runtime Close after engine failure = %v", err)
 	}
-	owner, err := openTestRuntimeStore(config.StateDir)
-	if err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released owner after lifecycle engine failed")
-	}
+	requireOwnerRetained(t, config.StateDir, "Runtime released owner after lifecycle engine failed")
 }
 
 func TestRuntimeCloseBeforeRunStartsAndJoinsLifecycleEngine(t *testing.T) {
-	config := lifecycleConfig(t, "", t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	r, err := newRuntime(config.Config, nil, runtimeDeps{})
 	if err != nil {
 		t.Fatal(err)
@@ -427,16 +408,11 @@ func TestRuntimeCloseBeforeRunStartsAndJoinsLifecycleEngine(t *testing.T) {
 	if runErr != nil {
 		t.Fatalf("graceful Close recorded lifecycle engine failure: %v", runErr)
 	}
-	owner, err := openTestRuntimeStore(config.StateDir)
-	if err != nil {
-		t.Fatalf("closed Runtime retained environment owner: %v", err)
-	}
-	_ = owner.Close()
+	requireOwnerReleased(t, config.StateDir, "closed Runtime retained environment owner")
 }
 
 func TestRuntimeUsesOneEnvironmentDesiredResource(t *testing.T) {
-	proxy := modelConfigServer(t)
-	r := newLifecycleRuntime(t, lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false"))
+	r := newLifecycleRuntime(t, lifecycleConfig(t, t.TempDir(), nil, "/bin/false"))
 	runtimeDesired, runtimeFound, err := lifecycle.ReadEnvironmentDesired(context.Background(), r.lifecycleState)
 	if err != nil || !runtimeFound {
 		t.Fatalf("Runtime desired resource: found=%t err=%v", runtimeFound, err)
@@ -451,8 +427,7 @@ func TestRuntimeUsesOneEnvironmentDesiredResource(t *testing.T) {
 }
 
 func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	r := newLifecycleRuntime(t, config)
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -490,10 +465,7 @@ func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("canceled Close waiter remained blocked")
 	}
-	if owner, err := openTestRuntimeStore(config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released owner during native cleanup")
-	}
+	requireOwnerRetained(t, config.StateDir, "Runtime released owner during native cleanup")
 	second := make(chan error, 1)
 	go func() { second <- r.Close(ctx) }()
 	close(release)
@@ -505,16 +477,11 @@ func TestCanceledRuntimeCloseWaiterDoesNotStopNativeCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Runtime Close did not finish native cleanup")
 	}
-	if owner, err := openTestRuntimeStore(config.StateDir); err != nil {
-		t.Fatalf("Runtime retained owner after joined cleanup: %v", err)
-	} else {
-		_ = owner.Close()
-	}
+	requireOwnerReleased(t, config.StateDir, "Runtime retained owner after joined cleanup")
 }
 
 func TestRuntimeRetainsOwnerWhenSessionCleanupFails(t *testing.T) {
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.expectCloseError = true
 	r := newLifecycleRuntime(t, config)
 	cleanupFailure := errors.New("injected environment owner release failure")
@@ -528,15 +495,11 @@ func TestRuntimeRetainsOwnerWhenSessionCleanupFails(t *testing.T) {
 	if err := r.Close(ctx); !errors.Is(err, cleanupFailure) {
 		t.Fatalf("Runtime Close = %v, want Session cleanup failure", err)
 	}
-	owner, err := openTestRuntimeStore(config.StateDir)
-	if err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released environment owner without Session cleanup proof")
-	}
+	requireOwnerRetained(t, config.StateDir, "Runtime released environment owner without Session cleanup proof")
 }
 
 func TestCloseCannotStartEngineDuringFailedSessionConstruction(t *testing.T) {
-	config := lifecycleConfig(t, "", t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.Config.HarnessEnvironment = map[string]string{"CODEX_EXEC_SERVER_URL": "invalid-host-config"}
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -599,16 +562,11 @@ func TestCloseCannotStartEngineDuringFailedSessionConstruction(t *testing.T) {
 		t.Fatal("Runtime started partially constructed lifecycle engine")
 	default:
 	}
-	owner, err := openTestRuntimeStore(config.StateDir)
-	if err == nil {
-		_ = owner.Close()
-		t.Fatal("Runtime released owner after unsafe Session construction")
-	}
+	requireOwnerRetained(t, config.StateDir, "Runtime released owner after unsafe Session construction")
 }
 
 func TestCloseDuringSuccessfulSessionConstructionJoinsSharedEngine(t *testing.T) {
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.Config.HistoryIngress.Target = startAcknowledgingHistory(t)
 	entered := make(chan struct{})
 	release := make(chan struct{})
@@ -648,11 +606,7 @@ func TestCloseDuringSuccessfulSessionConstructionJoinsSharedEngine(t *testing.T)
 	case <-ctx.Done():
 		t.Fatal("Run did not return after concurrent Close")
 	}
-	owner, err := openTestRuntimeStore(config.StateDir)
-	if err != nil {
-		t.Fatalf("joined Runtime retained owner: %v", err)
-	}
-	_ = owner.Close()
+	requireOwnerReleased(t, config.StateDir, "joined Runtime retained owner")
 }
 
 func TestCloseCancelsBlockedAdoptionWithoutStartingSuccessor(t *testing.T) {
@@ -765,18 +719,14 @@ func TestEngineExitDuringCanceledExecutionStartJoinsTransitionAndRetainsOwner(t 
 			if unsafe == nil {
 				t.Fatal("engine exit did not record the unproved Execution fence")
 			}
-			if owner, err := openTestRuntimeStore(config.StateDir); err == nil {
-				_ = owner.Close()
-				t.Fatal("engine exit released environment owner without proving Execution fence")
-			}
+			requireOwnerRetained(t, config.StateDir, "engine exit released environment owner without proving Execution fence")
 		})
 	}
 }
 
 func TestFreshSessionAdmissionInvalidatesIdleToken(t *testing.T) {
-	proxy := modelConfigServer(t)
 	workspace := t.TempDir()
-	r := newLifecycleRuntime(t, lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false"))
+	r := newLifecycleRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	before, err := r.facts()
 	if err != nil || before.GetIdleSince() == nil {
@@ -830,8 +780,7 @@ func TestSessionComponentFailureStillFencesExecution(t *testing.T) {
 }
 
 func TestRuntimeCloseRetainsOwnerWhenSessionCleanupUnproved(t *testing.T) {
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, t.TempDir(), nil, "/bin/false")
+	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
 	config.expectCloseError = true
 	r := newLifecycleRuntime(t, config)
 	var stops atomic.Int32
@@ -853,16 +802,12 @@ func TestRuntimeCloseRetainsOwnerWhenSessionCleanupUnproved(t *testing.T) {
 	if got := stops.Load(); got != 1 {
 		t.Fatalf("Session stop calls = %d, want one", got)
 	}
-	if owner, err := openTestRuntimeStore(config.StateDir); err == nil {
-		_ = owner.Close()
-		t.Fatal("unproved native cleanup released environment owner")
-	}
+	requireOwnerRetained(t, config.StateDir, "unproved native cleanup released environment owner")
 }
 
 func TestRepeatedQuiesceKeepsCurrentLifecycleGeneration(t *testing.T) {
-	proxy := modelConfigServer(t)
 	workspace := t.TempDir()
-	r := newLifecycleRuntime(t, lifecycleConfig(t, proxy.URL, workspace, nil, "/bin/false"))
+	r := newLifecycleRuntime(t, lifecycleConfig(t, workspace, nil, "/bin/false"))
 	client := startDirectExecutionTestClient(t, r, "test-incarnation")
 	facts, err := r.facts()
 	if err != nil || facts.GetIdleSince() == nil {
@@ -904,8 +849,7 @@ func TestBootstrapAndSetupCompleteOnCloseAndDoNotRerun(t *testing.T) {
 	setupCount := filepath.Join(root, "setup-count")
 	bootstrapScript := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done\nprintf b >> %s", shellQuote(bootstrapStarted), shellQuote(bootstrapRelease), shellQuote(bootstrapCount))
 	setup := fmt.Sprintf(": > %s\nwhile [ ! -f %s ]; do sleep 0.01; done\nprintf s >> %s", shellQuote(setupStarted), shellQuote(setupRelease), shellQuote(setupCount))
-	proxy := modelConfigServer(t)
-	config := lifecycleConfig(t, proxy.URL, workspace, &bootstrapScript, "/bin/false")
+	config := lifecycleConfig(t, workspace, &bootstrapScript, "/bin/false")
 	config.StateDir = root
 	r := newLifecycleRuntime(t, config)
 	t.Cleanup(func() { _ = os.WriteFile(bootstrapRelease, nil, 0600); _ = os.WriteFile(setupRelease, nil, 0600) })
@@ -933,10 +877,7 @@ func TestBootstrapAndSetupCompleteOnCloseAndDoNotRerun(t *testing.T) {
 		t.Fatalf("Close returned during accepted setup: %v", err)
 	default:
 	}
-	if owner, err := openTestRuntimeStore(root); err == nil {
-		_ = owner.Close()
-		t.Fatal("Close released environment ownership while accepted Session setup remained")
-	}
+	requireOwnerRetained(t, root, "Close released environment ownership while accepted Session setup remained")
 	if err := os.WriteFile(setupRelease, nil, 0600); err != nil {
 		t.Fatal(err)
 	}

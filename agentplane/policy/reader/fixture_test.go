@@ -12,7 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -41,7 +44,7 @@ var (
 	bindingSubject = policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}
 
 	apiConfig *rest.Config
-	apiClient client.Client
+	apiClient client.WithWatch
 	apiScheme = runtime.NewScheme()
 )
 
@@ -54,7 +57,7 @@ func TestMain(m *testing.M) {
 				return err
 			}
 		}
-		apiClient, err = client.New(apiConfig, client.Options{Scheme: apiScheme})
+		apiClient, err = client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
 		return err
 	}))
 }
@@ -187,6 +190,8 @@ type fixture struct {
 	index     *Index[[]string]
 	reader    *rules[[]string]
 	namespace string
+	// policy is the PolicyService start reads Identities through; nil before start.
+	policy *policyservicetesting.Fixture
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -196,8 +201,18 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// start runs a reader of the fixture's namespace until the test ends.
+// start runs a reader of the fixture's namespace, its Identities from a real PolicyService over the
+// namespace, until the test ends.
 func (f *fixture) start() {
+	f.t.Helper()
+	f.policy = policyservicetesting.New(f.t, apiClient, f.namespace, peertls.ActionsURI)
+	view := f.policy.View()
+	f.startWith(view)
+}
+
+// startWith runs a reader of the fixture's namespace, its Identities from identities, until the test
+// ends.
+func (f *fixture) startWith(identities *identitycache.Cache) {
 	f.t.Helper()
 	f.health = watchhealth.New()
 	f.index = NewIndex(testRuleType, parseHosts)
@@ -205,7 +220,7 @@ func (f *fixture) start() {
 	base.Wrap(f.faults.wrap)
 	watches := NewWatches(base, f.health)
 	var err error
-	if f.reader, err = watchRules(watches, f.index, f.namespace, testCondition); err != nil {
+	if f.reader, err = watchRules(watches, f.index, f.namespace, testCondition, identities); err != nil {
 		f.t.Fatal(err)
 	}
 	kubeapiserver.RunUntilCleanup(f.t, watches.Run)

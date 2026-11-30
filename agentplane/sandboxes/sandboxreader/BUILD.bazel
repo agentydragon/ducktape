@@ -6,7 +6,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader",
     visibility = ["//agentplane:__subpackages__"],
     deps = [
-        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/identity/auth",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/sandboxes/api",
         "@io_k8s_api//core/v1:core",
@@ -21,9 +21,12 @@ go_library(
 go_test(
     name = "sandboxreader_test",
     srcs = ["reader_test.go"],
-    embed = [":sandboxreader"],
     deps = [
+        ":sandboxreader",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/sandboxes/api",
         "//agentplane/testing/kubeapiserver",
@@ -31,6 +34,7 @@ go_test(
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_apimachinery//pkg/types",
+        "@io_k8s_client_go//rest",
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

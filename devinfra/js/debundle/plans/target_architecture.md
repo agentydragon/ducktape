@@ -34,11 +34,11 @@ variables split, are the units (`prepare_chunks.rs`, `js_ast.rs`).
 ### 2. Analyze
 
 Analysis runs in source order and never reads the assignment. It is cached by
-source, analysis projection and engine (`staged_analysis/analysis_projection.rs`,
+source, analysis projection and engine (`analysis_projection.rs`,
 <../docs/bazel_integration.md>).
 
 - **One effect producer.** One domain and one builtin table
-  (`facts/abstract_domain/`, `facts/sync_effects/`) produce a per-statement
+  (`analysis_vocabulary/`, `analysis_domain/`, `facts/sync_effects/`) produce a per-statement
   effect set. Its algorithm is owned by <analysis_consolidation.md>: bounded
   interprocedural may-analysis with ordered proof refinement.
   The effects include:
@@ -51,7 +51,7 @@ source, analysis projection and engine (`staged_analysis/analysis_projection.rs`
   not separate analyses.
 
 - **Cross-module summaries** for imported callables, including vendor bodies
-  under the swap promise (`cross_module_purity.rs`, `staged_analysis/program_summary.rs`).
+  under the swap promise (`cross_module_purity/`, `staged_analysis/program_summary.rs`).
 - **Premises are axioms**: `host_behavior`, `program_premises`,
   `chunk_export_purity`, the `chunk_analysis_options` premise lists and member
   annotations. The engine generates an audit list for each premise: the sites
@@ -68,13 +68,9 @@ source, analysis projection and engine (`staged_analysis/analysis_projection.rs`
 - **Assignment.** The spec's selectors give the assignment (`spec_resolution.rs`,
   `lowering/materialize/plan_builder.rs`).
 - **Loader model.** An exact ESM model computes the emitted evaluation order
-  from the emitted import lists (`esm_import_order.rs`,
+  from the emitted import lists (`esm_schedule/esm_import_order.rs`,
   `realizability/esm_simulator.rs`). It is a plain component with no verdict
   of its own, and it runs on the real order even when imports are cyclic.
-- **Order search.** The search chooses import orders through phantom side-effect
-  imports. It is seeded by hard facts (binding reads, rebinds, definite
-  conflicts) and prefers orders near the last accepted one. It never runs
-  inside the interpreter.
 
 ### 4. Validate
 
@@ -183,7 +179,7 @@ empty at the end.
   checking.
 - <synchronous_execution_fallback.md>: `Havoc` reach. It decides how many
   swapped opaque pairs commute.
-- <staged_pipeline.md>: when finer-grained S3 or vendor-strip actions justify
+- <staged_pipeline.md>: when finer-grained per-chunk analysis or vendor-strip actions justify
   their added artifact and action costs.
 - <translation_validation_gate.md>: stages 3 and 4, and the migration from
   Pass 1 and Pass 2.
@@ -191,8 +187,8 @@ empty at the end.
   host premises and their effect on export reentry.
 - <analysis_consolidation.md>: stage 2 analysis algorithm, bounds and migration.
 - <analysis_performance.md>: stage 2 cost and the CI budgets.
-- <native_receiver_identity.md>, <purity_analysis.md>,
-  <runtime_validation.md>: analysis precision and probe work within stage 2.
+- <native_receiver_identity.md> and <../TODO.md#purity-classifier>: stage 2
+  analysis precision.
 - <relational_selectors.md>, <automated_spec_workflows.md>,
   <explicit_import_order.md>: the spec surface and stage 6.
 

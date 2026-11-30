@@ -3,7 +3,7 @@
 //! Every command that edits the spec on disk (`modules merge`,
 //! `modules delete --force`, `bindings assign`) must reject edits that
 //! would render the spec unrealizable BEFORE writing any YAML. Two
-//! invariants the gate enforces, mirroring what `debundle run` checks
+//! invariants the gate enforces, mirroring what `debundle-run` checks
 //! against the on-disk spec:
 //!
 //! 1. **No cross-module init-order cycles** — `check_realizability` /
@@ -23,7 +23,7 @@
 //! `render_cycle_summary` / `render_atomic_group_conflict_summary`
 //! text the materializer emits when its own gate rejects, so authors
 //! see one consistent diagnostic regardless of whether the rejection
-//! came from `debundle run` or a CLI edit verb. The error also
+//! came from `debundle-run` or a CLI edit verb. The error also
 //! carries a machine-readable [`GateRejectionReport`] payload (the
 //! same `BlockingSccEntry` / `AtomicGroupConflictReport` projections
 //! the pipeline writes to disk), which the CLI dispatchers serialize
@@ -46,21 +46,39 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ::gate::{BlockingSccEntry, render_atomic_group_conflict_summary, render_cycle_summary};
-use analysis::{AtomicGroupConflictReport, DependencyGraphInput, DependencyGraphReport, ModuleId};
+use analysis::ModuleId;
 use anonymous_resolution::{
     DirectBindingSourceCheck, DirectBindingSourceResolution, ResolvedSourceClaims, SourceClaimSet,
     resolve_source_claims,
 };
 use anyhow::{Context, Result, bail};
+use graph::DependencyGraphInput;
+use graph::report::{AtomicGroupConflictReport, DependencyGraphReport};
 use graph_provenance::{CurrentRoots, VerifiedGraphSourceContext};
 use serde::Serialize;
 use source_identity::SourceUnitId;
-use spec::{BindingSourceKind, MemberSelectorSpec, ModulePath};
+use spec::annotations::AnonymousStatementSelector;
+use spec::member_selectors::MemberSelectorSpec;
+use spec::{BindingSourceKind, ModulePath};
 use spec_modules::{
-    ModuleClaims, ModuleFile, collect_module_files, ensure_unaliased_module_tree, is_module_yaml,
-    module_claims, module_path_from_file, read_module_claims,
+    ModuleClaims, ModuleFile, collect_module_files, ensure_unaliased_module_tree, module_claims,
+    module_path_from_file, read_module_claims, read_module_file,
 };
 use spec_tree::ModuleTreeScope;
+
+pub type ModuleDocs = BTreeMap<String, (PathBuf, ModuleFile)>;
+
+/// Load one planning snapshot for resolution, collision checks, and edits.
+/// Batch persistence compares against this same pre-edit snapshot.
+pub fn load_module_docs(modules_root: &Path) -> Result<ModuleDocs> {
+    let mut docs = BTreeMap::new();
+    for file in collect_module_files(modules_root)? {
+        let module_path = module_path_from_file(&file, modules_root);
+        let doc = read_module_file(&file)?;
+        docs.insert(module_path, (file, doc));
+    }
+    Ok(docs)
+}
 
 /// Shared CLI contract for edits that may need graph validation.
 #[derive(Debug, clap::Args)]
@@ -87,9 +105,35 @@ pub struct GraphEditArgs {
     pub import_order: Option<PathBuf>,
     /// Output format. Default text on tty, JSON on pipe.
     #[arg(long, value_enum)]
-    pub format: Option<peel::OutputFormat>,
+    pub format: Option<peel::output_format::OutputFormat>,
 }
 impl GraphEditArgs {
+    pub fn edits_with_graph(&self) -> bool {
+        self.dependency_graph_path.is_some()
+    }
+
+    pub fn writes_with_graph(&self) -> bool {
+        self.edits_with_graph() && !self.dry_run
+    }
+
+    /// Warn that `--no-verify` leaves `edit` unchecked.
+    pub fn warn_no_verify(
+        &self,
+        stderr: &mut (dyn std::io::Write + Send),
+        edit: &str,
+    ) -> Result<()> {
+        if self.no_verify {
+            command_diagnostics::write_diagnostic(
+                stderr,
+                format_args!(
+                    "warning: --no-verify skips the realizability gate; {edit} will not be \
+                     re-checked for cross-module cycles."
+                ),
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn gate<'a>(
         &'a self,
         source_context: Option<&'a VerifiedGraphSourceContext>,
@@ -112,7 +156,7 @@ impl GraphEditArgs {
         let Some(graph) = &self.dependency_graph_path else {
             return Ok(None);
         };
-        crate::verify_graph_compatibility(
+        graph_compatibility::verify_graph_compatibility(
             graph,
             &self.modules_root,
             self.source_root.as_deref(),
@@ -197,15 +241,6 @@ impl<'a> Gate<'a> {
     /// Whether name-collision validation runs.
     pub fn verify_names(&self) -> bool {
         !matches!(self, Self::Skip)
-    }
-
-    /// The [`GateOutcome`] label a successful edit reports for this
-    /// validation mode.
-    pub fn outcome(&self) -> crate::outcome::GateOutcome {
-        match self {
-            Self::Run { .. } => crate::outcome::GateOutcome::ClaimsChecked,
-            Self::Skip => crate::outcome::GateOutcome::Skipped,
-        }
     }
 
     /// The same concrete priority used by graph checking and optional full
@@ -351,7 +386,7 @@ fn emitted_module_paths(
                 .quotient
                 .nodes
                 .iter()
-                .filter(|module| module.kind == analysis::ModuleDestinationKind::Unassigned)
+                .filter(|module| module.kind == graph::report::ModuleDestinationKind::Unassigned)
                 .map(|module| module.path.clone()),
         );
     }
@@ -374,7 +409,7 @@ fn priority_for_modules(
     if priority.len() != modules.len()
         || priority.iter().collect::<BTreeSet<_>>() != modules.iter().collect()
     {
-        return Err(anyhow::Error::new(::gate::ImportScheduleError::PriorityPaths {
+        return Err(anyhow::Error::new(::esm_schedule::ImportScheduleError::PriorityPaths {
             expected: modules.iter().cloned().collect(),
             actual: priority,
         }))
@@ -436,8 +471,7 @@ fn write_rejection_artifact<T: Serialize>(
     value: &T,
 ) -> Result<()> {
     let path = rejection_artifact_path(dependency_graph_path, filename);
-    fs::write(&path, serde_json::to_string_pretty(value)?)
-        .with_context(|| format!("writing {}", path.display()))
+    report_io::write_json(path, value)
 }
 
 /// Remove the previous gate result when replacing it with a completed
@@ -491,29 +525,6 @@ pub enum LocalBindingResolution {
     Ambiguous(BTreeSet<SourceUnitId>),
 }
 
-/// How a member's binding claim reached the source unit projection.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ProjectedBindingKind {
-    /// A direct local-name pin, retaining its optional source kind.
-    LocalName {
-        source_kind: Option<BindingSourceKind>,
-    },
-    /// A direct import claim. Imports are handled as re-exports and do not
-    /// claim a local declaration source unit.
-    ImportSpecifier,
-    /// A non-name selector resolved by the canonical source resolver.
-    SourceResolved,
-}
-
-/// One member's typed projection. `None` resolution is reserved for imports;
-/// local claims always retain either resolved source units or an explicit mismatch.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectedMemberClaim {
-    pub binding_name: String,
-    pub kind: ProjectedBindingKind,
-    pub resolution: Option<LocalBindingResolution>,
-}
-
 /// A local name claim that could not be assigned to a unique declaration
 /// identity using the dependency graph's declaration and co-declaration evidence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -521,7 +532,6 @@ pub struct UnresolvedLocalBindingClaim {
     pub module_path: PathBuf,
     pub claim_name: String,
     pub binding_name: String,
-    pub source_kind: Option<BindingSourceKind>,
     pub resolution: LocalBindingResolution,
 }
 
@@ -539,15 +549,17 @@ pub struct UnresolvedDirectBindingSourceClaim {
 /// complete source unit-assignment check used by `modules apply`.
 #[derive(Debug, Clone, Default)]
 pub struct ModuleClaimProjection {
-    /// In the same order as `PostEditModule::claims.member_selectors`.
-    pub members: Vec<ProjectedMemberClaim>,
+    /// Local name for each authored member, in selector order. Imports have no
+    /// local declaration to move. Resolution lives in `local_bindings`.
+    pub local_name_by_member: Vec<Option<String>>,
+    /// Canonical selector results used to verify names and locate authored edits.
+    pub resolved_member_bindings: BTreeMap<String, String>,
+    pub anonymous_selector_source_units: BTreeMap<AnonymousStatementSelector, SourceUnitId>,
     /// Local binding names contributed by this module, including source-backed
     /// claims, with declaration-site identity preserved.
     pub local_bindings: BTreeMap<String, LocalBindingResolution>,
     /// Every local source unit contributed by the module's resolved claims.
     pub source_units: BTreeSet<SourceUnitId>,
-    /// Anonymous statement source units resolved by source location.
-    pub anonymous_source_units: BTreeSet<SourceUnitId>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -638,28 +650,47 @@ impl<'a> LocalBindingIndex<'a> {
     }
 }
 
-/// Project the typed in-memory spec used by edit commands into the canonical
-/// resolver's per-module claim sets.
-pub fn source_claim_sets_from_post_spec(post_spec: &PostEditSpec) -> Vec<SourceClaimSet<'_>> {
-    post_spec
+/// Resolve an edit's module claims and project them onto the same graph.
+pub fn resolve_edit_claims(
+    stderr: &mut (dyn std::io::Write + Send),
+    input: &DependencyGraphInput,
+    dependency_graph_path: &Path,
+    modules_root: &Path,
+    source_root: Option<&Path>,
+    source_context: Option<&VerifiedGraphSourceContext>,
+    post_spec: &PostEditSpec,
+) -> Result<SourceUnitClaimProjection> {
+    let claim_sets: Vec<_> = post_spec
         .modules
         .iter()
         .map(|module| SourceClaimSet {
             module_path: &module.path,
-            member_selectors: &module.claims.member_selectors,
-            source_matches: &module.claims.source_matches,
-            anonymous_selectors: &module.claims.anonymous_selectors,
+            module: &module.claims,
         })
-        .collect()
+        .collect();
+    let resolved = command_diagnostics::run(stderr, |diagnostics| {
+        resolve_source_claims(
+            anonymous_resolution::SourceClaimsContext {
+                graph: input.report(),
+                dependency_graph_path,
+                modules_root,
+                source_root,
+                source_context,
+                diagnostics,
+            },
+            &claim_sets,
+        )
+    })?;
+    project_source_unit_claims(input, post_spec, resolved)
 }
 
 /// Resolve typed binding claims to source unit identities. Direct imports remain
 /// distinct from local declarations, and repeated local declarations are
 /// joined only when `dependency_graph.json.gz` carries matching `CoDeclaration` edges.
-pub fn project_source_unit_claims(
+fn project_source_unit_claims(
     input: &DependencyGraphInput,
     post_spec: &PostEditSpec,
-    resolved_claims: &[ResolvedSourceClaims],
+    resolved_claims: Vec<ResolvedSourceClaims>,
 ) -> Result<SourceUnitClaimProjection> {
     anyhow::ensure!(
         post_spec.modules.len() == resolved_claims.len(),
@@ -672,23 +703,7 @@ pub fn project_source_unit_claims(
         for (member_index, (claim_name, selector)) in
             module.claims.member_selectors.iter().enumerate()
         {
-            match selector {
-                MemberSelectorSpec::Binding(binding)
-                    if binding.kind == Some(BindingSourceKind::ImportSpecifier) =>
-                {
-                    record_direct_binding_source_check(
-                        &mut projection,
-                        &module.path,
-                        claim_name,
-                        binding,
-                        resolved.direct_binding_checks.get(member_index),
-                    );
-                    module_projection.members.push(ProjectedMemberClaim {
-                        binding_name: binding.name.clone(),
-                        kind: ProjectedBindingKind::ImportSpecifier,
-                        resolution: None,
-                    });
-                }
+            let binding_name = match selector {
                 MemberSelectorSpec::Binding(binding) => {
                     record_direct_binding_source_check(
                         &mut projection,
@@ -697,49 +712,30 @@ pub fn project_source_unit_claims(
                         binding,
                         resolved.direct_binding_checks.get(member_index),
                     );
-                    let resolution = binding_index.resolve(&binding.name);
-                    record_local_binding_claim(
-                        &mut projection,
-                        &mut module_projection,
-                        &module.path,
-                        claim_name,
-                        &binding.name,
-                        binding.kind,
-                        resolution.clone(),
-                    );
-                    module_projection.members.push(ProjectedMemberClaim {
-                        binding_name: binding.name.clone(),
-                        kind: ProjectedBindingKind::LocalName {
-                            source_kind: binding.kind,
-                        },
-                        resolution: Some(resolution),
-                    });
+                    if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
+                        module_projection.local_name_by_member.push(None);
+                        continue;
+                    }
+                    &binding.name
                 }
-                _ => {
-                    let binding_name =
-                        resolved.member_bindings.get(claim_name).with_context(|| {
-                            format!(
-                                "member {claim_name:?} in {} has no resolved binding",
-                                module.path.display()
-                            )
-                        })?;
-                    let resolution = binding_index.resolve(binding_name);
-                    record_local_binding_claim(
-                        &mut projection,
-                        &mut module_projection,
-                        &module.path,
-                        claim_name,
-                        binding_name,
-                        None,
-                        resolution.clone(),
-                    );
-                    module_projection.members.push(ProjectedMemberClaim {
-                        binding_name: binding_name.clone(),
-                        kind: ProjectedBindingKind::SourceResolved,
-                        resolution: Some(resolution),
-                    });
-                }
-            }
+                _ => resolved.member_bindings.get(claim_name).with_context(|| {
+                    format!(
+                        "member {claim_name:?} in {} has no resolved binding",
+                        module.path.display()
+                    )
+                })?,
+            };
+            record_local_binding_claim(
+                &mut projection,
+                &mut module_projection,
+                &module.path,
+                claim_name,
+                binding_name,
+                binding_index.resolve(binding_name),
+            );
+            module_projection
+                .local_name_by_member
+                .push(Some(binding_name.clone()));
         }
         for binding_name in &resolved.bindings {
             if module_projection.local_bindings.contains_key(binding_name) {
@@ -752,15 +748,17 @@ pub fn project_source_unit_claims(
                 &module.path,
                 "source-backed claim",
                 binding_name,
-                None,
                 resolution,
             );
         }
-        module_projection.anonymous_source_units = resolved.anonymous_source_units.clone();
         module_projection
             .source_units
-            .extend(module_projection.anonymous_source_units.iter().copied());
-        projection.modules.push(module_projection);
+            .extend(&resolved.anonymous_source_units);
+        projection.modules.push(ModuleClaimProjection {
+            resolved_member_bindings: resolved.member_bindings,
+            anonymous_selector_source_units: resolved.anonymous_selector_source_units,
+            ..module_projection
+        });
     }
     Ok(projection)
 }
@@ -769,20 +767,19 @@ fn record_direct_binding_source_check(
     projection: &mut SourceUnitClaimProjection,
     module_path: &Path,
     claim_name: &str,
-    binding: &spec::BindingSelector,
+    binding: &spec::member_selectors::BindingSelector,
     check: Option<&Option<DirectBindingSourceCheck>>,
 ) {
-    if binding.kind.is_none() {
+    let Some(expected_kind) = binding.kind else {
         return;
-    }
-    let check =
-        check
-            .and_then(Option::as_ref)
-            .cloned()
-            .unwrap_or_else(|| DirectBindingSourceCheck {
-                expected_kind: binding.kind.expect("checked above"),
-                resolution: DirectBindingSourceResolution::Missing,
-            });
+    };
+    let check = check
+        .and_then(Option::as_ref)
+        .cloned()
+        .unwrap_or(DirectBindingSourceCheck {
+            expected_kind,
+            resolution: DirectBindingSourceResolution::Missing,
+        });
     if !matches!(
         check.resolution,
         DirectBindingSourceResolution::Matched { .. }
@@ -804,7 +801,6 @@ fn record_local_binding_claim(
     module_path: &Path,
     claim_name: &str,
     binding_name: &str,
-    source_kind: Option<BindingSourceKind>,
     resolution: LocalBindingResolution,
 ) {
     match &resolution {
@@ -820,7 +816,6 @@ fn record_local_binding_claim(
                     module_path: module_path.to_path_buf(),
                     claim_name: claim_name.to_string(),
                     binding_name: binding_name.to_string(),
-                    source_kind,
                     resolution: resolution.clone(),
                 });
         }
@@ -918,8 +913,9 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
             continue;
         }
         modules.push(PostEditModule {
-            path: file.clone(),
-            claims: read_gate_claims(&file)?,
+            claims: read_module_claims(&file)
+                .with_context(|| format!("reading module {}", file.display()))?,
+            path: file,
         });
     }
     Ok(PostEditSpec { modules })
@@ -928,7 +924,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// Build the post-edit spec view from in-memory module docs — the
 /// exact post-batch state `bindings assign` / `bindings unassign`
 /// will write. Each typed doc uses the same `ModuleFile` →
-/// `module_claims` path `debundle run`'s spec loading uses, so plain
+/// `module_claims` path `debundle-run`'s spec loading uses, so plain
 /// binding members, canonical `source_matches:` claims, and
 /// `anonymous_statements:` all contribute the same claims to the gate
 /// that they would contribute to a run over the written spec.
@@ -938,7 +934,7 @@ pub fn post_delete_spec(modules_root: &Path, deleted_abs: &[PathBuf]) -> Result<
 /// of the gate's view so the gate runs against the same module set
 /// the post-write spec will have.
 pub fn post_edit_spec_from_docs(
-    docs: &BTreeMap<String, (PathBuf, ModuleFile)>,
+    docs: &ModuleDocs,
     deleted_module_paths: &BTreeSet<String>,
 ) -> Result<PostEditSpec> {
     let mut modules: Vec<PostEditModule> = Vec::new();
@@ -953,15 +949,6 @@ pub fn post_edit_spec_from_docs(
         });
     }
     Ok(PostEditSpec { modules })
-}
-
-/// Parse a spec module YAML and return the source unit claims its
-/// `members:` and `anonymous_statements:` entries declare.
-pub fn read_gate_claims(path: &Path) -> Result<ModuleClaims> {
-    if !is_module_yaml(path) {
-        return Ok(ModuleClaims::default());
-    }
-    read_module_claims(path).with_context(|| format!("reading module {}", path.display()))
 }
 
 fn gate_post_edit_assignment_with_expected(
@@ -981,21 +968,15 @@ fn gate_post_edit_assignment_with_expected(
     // source units they claim. A claim the gate cannot resolve (missing chunk
     // source, unmatched/ambiguous selector) is a hard error — the claimed
     // source unit must never silently fall to residual.
-    let claim_sets = source_claim_sets_from_post_spec(post_spec);
-    let resolved_claims = command_diagnostics::run(stderr, |diagnostics| {
-        resolve_source_claims(
-            anonymous_resolution::SourceClaimsContext {
-                graph: dependency_graph_report,
-                dependency_graph_path,
-                modules_root,
-                source_root: source_lookup.root,
-                source_context: source_lookup.verified,
-                diagnostics,
-            },
-            &claim_sets,
-        )
-    })?;
-    let claim_projection = project_source_unit_claims(input, post_spec, &resolved_claims)?;
+    let claim_projection = resolve_edit_claims(
+        stderr,
+        input,
+        dependency_graph_path,
+        modules_root,
+        source_lookup.root,
+        source_lookup.verified,
+        post_spec,
+    )?;
     reject_unresolved_projected_claims(&claim_projection)?;
     let scope = match &expected {
         ExpectedPostEditClaims::SourceUnits { scope, .. } => *scope,
@@ -1047,8 +1028,8 @@ fn gate_post_edit_assignment_with_expected(
                     .with_context(|| {
                         format!("expected module {} is absent", target.module_path.display())
                     })?;
-                let actual = resolved_claims[module_idx]
-                    .member_bindings
+                let actual = claim_projection.modules[module_idx]
+                    .resolved_member_bindings
                     .get(&target.export_name);
                 if actual != Some(&target.binding_name) {
                     bail!(
@@ -1074,21 +1055,15 @@ fn gate_post_edit_assignment_with_expected(
                 .is_ok_and(|path| scope.contains(path))
         });
     }
-    let before_claim_sets = source_claim_sets_from_post_spec(&before_spec);
-    let before_resolved = command_diagnostics::run(stderr, |diagnostics| {
-        resolve_source_claims(
-            anonymous_resolution::SourceClaimsContext {
-                graph: dependency_graph_report,
-                dependency_graph_path,
-                modules_root,
-                source_root: source_lookup.root,
-                source_context: source_lookup.verified,
-                diagnostics,
-            },
-            &before_claim_sets,
-        )
-    })?;
-    let before_projection = project_source_unit_claims(input, &before_spec, &before_resolved)?;
+    let before_projection = resolve_edit_claims(
+        stderr,
+        input,
+        dependency_graph_path,
+        modules_root,
+        source_lookup.root,
+        source_lookup.verified,
+        &before_spec,
+    )?;
     // A repair may remove unresolved or duplicate baseline claims. Only their
     // resolved unit coverage is relevant here; the post-edit claims above must
     // still resolve uniquely and completely.
@@ -1130,7 +1105,7 @@ fn gate_post_edit_assignment_with_expected(
                         .source_unit_id(&node.id)
                         .expect("report unit ID is indexed"),
                 ) || (baseline.kind
-                    == analysis::ModuleDestinationKind::Specified
+                    == graph::report::ModuleDestinationKind::Specified
                     && !surviving_modules.contains(&baseline.path));
                 if newly_unclaimed {
                     anyhow::ensure!(
@@ -1143,7 +1118,7 @@ fn gate_post_edit_assignment_with_expected(
                     );
                     None
                 } else {
-                    (baseline.kind != analysis::ModuleDestinationKind::Entry)
+                    (baseline.kind != graph::report::ModuleDestinationKind::Entry)
                         .then(|| baseline.path.clone())
                 }
             }

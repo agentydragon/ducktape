@@ -11,7 +11,6 @@ go_library(
     deps = [
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/requester",
-        "//agentplane/policy/api/v1alpha1",
         "//agentplane/sandboxes/api",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
@@ -26,7 +25,6 @@ go_test(
     deps = [
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/requester",
-        "//agentplane/policy/api/v1alpha1",
         "//agentplane/sandboxes/api",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",

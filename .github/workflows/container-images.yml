@@ -1,11 +1,10 @@
 # Build and push standalone container images in parallel, then pin digests atomically.
-# Most images still target GHCR; RTL-TCP targets the private Forgejo registry.
+# FreeCAD targets GHCR; RTL-TCP targets the private Forgejo registry.
 #
 # Images:
 #   freecad-test  — FreeCAD test runner (skills/freecad/Dockerfile.test)
 #   rtl-tcp       — RTL-SDR Blog V4 rtl_tcp server (x/rtl_tcp/Dockerfile); Flux ImagePolicy,
 #                   no digest pin needed. Uses rtl-sdr-blog fork for V4 R828D support.
-#   loom-gym-sandbox — forecasting-eval agent environment (x/loom/gym/sandbox); GHCR, devel only.
 #
 # (cpap-sync is built via Bazel — see //cpap:image and the
 # push-images.yml matrix. The RBE container image is rbe-container-image.yml, kept
@@ -22,7 +21,6 @@ on:
       # keep-sorted start
       - ".github/workflows/container-images.yml"
       - "skills/freecad/Dockerfile.test"
-      - "x/loom/gym/sandbox/**"
       - "x/rtl_tcp/Dockerfile"
       # keep-sorted end
   workflow_dispatch:
@@ -37,6 +35,7 @@ permissions:
 
 env:
   FREECAD_IMAGE: ghcr.io/${{ github.repository_owner }}/freecad-test
+  RTL_TCP_IMAGE: git.allegedly.works/ducktape-ci/rtl-tcp
 
 jobs:
   freecad-image:
@@ -44,13 +43,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      pin_tag: ${{ steps.build.outputs.pin_tag }}
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
 
-      - uses: ./.github/actions/ghcr-build-push
+      - uses: ./.github/actions/oci-build-push
         id: build
         with:
           image: ${{ env.FREECAD_IMAGE }}
@@ -72,49 +71,14 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
 
-      - name: Login to Forgejo registry
-        env:
-          FORGEJO_IMAGES_USERNAME: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          FORGEJO_IMAGES_PASSWORD: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
-        run: echo "$FORGEJO_IMAGES_PASSWORD" | docker login git.allegedly.works -u "$FORGEJO_IMAGES_USERNAME" --password-stdin
-
-      - name: Build and push
-        env:
-          IMAGE: git.allegedly.works/ducktape-ci/rtl-tcp
-        run: |
-          set -euo pipefail
-          ts="$(date -u +%Y%m%d%H%M%S)"
-          pin_tag="${GITHUB_REF_NAME}-${ts}-${GITHUB_SHA:0:7}"
-          docker buildx build \
-            --push \
-            --tag "$IMAGE:$GITHUB_SHA" \
-            --tag "$IMAGE:$pin_tag" \
-            --tag "$IMAGE:latest" \
-            x/rtl_tcp
-
-  loom-gym-sandbox:
-    name: Loom Gym Sandbox
-    # The forecasting-eval agent environment (interactive python3 + sci toolkit).
-    # A Dockerfile rather than an oci_image because the agent shells into a general
-    # python env, not a single py_binary. The in-cluster eval Job pulls this from
-    # GHCR and tags it loom-gym-sandbox:latest into the docker-ci daemon.
-    if: github.ref_name == 'devel'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
+      - uses: ./.github/actions/oci-build-push
         with:
-          ref: ${{ github.ref_name }}
+          image: ${{ env.RTL_TCP_IMAGE }}
+          registry: git.allegedly.works
+          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
+          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          context: x/rtl_tcp
 
-      - uses: ./.github/actions/ghcr-build-push
-        with:
-          image: ghcr.io/${{ github.repository_owner }}/loom-gym-sandbox
-          context: x/loom/gym/sandbox
-
-  # `pin-digests` pushes via the ducktape-automation GitHub App so the commit
-  # bypasses the main-protection ruleset (github-actions can't bypass on
-  # personal-account repos). The GHCR docker login below stays on github.token
-  # — registry auth is unaffected by branch protection.
   pin-digests:
     name: Pin Digests
     needs: [freecad-image]
@@ -134,51 +98,14 @@ jobs:
         with:
           installables: ".#prettier"
 
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
       - name: Pin freecad_test
-        if: needs.freecad-image.result == 'success'
-        run: |
-          DIGEST=$(docker manifest inspect "$FREECAD_IMAGE:${{ needs.freecad-image.outputs.pin_tag }}" --verbose | \
-            python3 -c "import json,sys; d=json.load(sys.stdin); d=d[0] if isinstance(d,list) else d; print(d['Descriptor']['digest'])")
-          python3 devinfra/update_image_pin.py freecad_test --digest "$DIGEST"
+        run: python3 devinfra/update_image_pin.py freecad_test --digest "${{ needs.freecad-image.outputs.digest }}"
 
-      - name: Commit and push
-        env:
-          APP_TOKEN: ${{ steps.app.outputs.token }}
-          APP_SLUG: ${{ steps.app.outputs.app_slug }}
-          APP_USER_ID: ${{ steps.app.outputs.user_id }}
-        run: |
-          git config user.name "${APP_SLUG}[bot]"
-          git config user.email "${APP_USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
-
-          git add devinfra/image_pins.json
-
-          if git diff --cached --quiet; then
-            echo "Image pins already up to date"
-            exit 0
-          fi
-
-          MSG="chore: pin freecad_test image digest [skip ci]"
-
-          git commit -m "$MSG"
-
-          BRANCH="${GITHUB_REF_NAME}"
-          if ! git pull --rebase origin "$BRANCH"; then
-            echo "::error::Rebase failed"
-            git status
-            exit 1
-          fi
-
-          # Push as the ducktape-automation App via URL-embedded HTTP Basic
-          # auth — see the corresponding comment in sync-pins.yml for why the
-          # extraheader-replacement approach didn't work.
-          set +x
-          for key in $(git config --local --name-only --get-regexp '^includeif\.gitdir:.*\.path$' || true); do
-            git config --local --unset-all "$key"
-          done
-          git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${BRANCH}"
+      - name: Push the pin update as the automation App
+        uses: ./.github/actions/commit-and-push-as-app
+        with:
+          token: ${{ steps.app.outputs.token }}
+          app_slug: ${{ steps.app.outputs.app_slug }}
+          user_id: ${{ steps.app.outputs.user_id }}
+          paths: devinfra/image_pins.json
+          message: "chore: pin freecad_test image digest [skip ci]"

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -21,13 +22,13 @@ import (
 type ArgumentSchema struct {
 	// Schema is the JSON Schema as the rule writes it.
 	Schema   *structpb.Struct
-	compiled *jsonschema.Schema
+	compiled *catalog.CompiledSchema
 }
 
 func (ArgumentSchema) Type() store.PolicyKind { return store.PolicyArgumentSchema }
 
 // parseArgumentSchema compiles the schema as catalog.CompileSchema does.
-func parseArgumentSchema(spec policyapi.ActionPolicy) (ArgumentSchema, error) {
+func parseArgumentSchema(spec policyapi.ActionPolicy, patternBudget time.Duration) (ArgumentSchema, error) {
 	if spec.Schema == nil {
 		return ArgumentSchema{}, errors.New("an argument_schema policy needs a schema")
 	}
@@ -35,7 +36,7 @@ func parseArgumentSchema(spec policyapi.ActionPolicy) (ArgumentSchema, error) {
 	if err != nil {
 		return ArgumentSchema{}, fmt.Errorf("schema is not JSON: %w", err)
 	}
-	compiled, err := catalog.CompileSchema(document)
+	compiled, err := catalog.CompileSchema(document, patternBudget)
 	if err != nil {
 		return ArgumentSchema{}, fmt.Errorf("schema is not a valid JSON Schema: %w", err)
 	}
@@ -46,10 +47,13 @@ func parseArgumentSchema(spec policyapi.ActionPolicy) (ArgumentSchema, error) {
 	return ArgumentSchema{Schema: written, compiled: compiled}, nil
 }
 
-func (k ArgumentSchema) evaluate(_ context.Context, action store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
-	err := k.compiled.Validate(arguments)
+func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
+	err := k.compiled.Validate(ctx, arguments)
 	if err == nil {
 		return Matched{Explanation: fmt.Sprintf("arguments of %s/%s satisfy the schema", action.Group, action.Name)}
+	}
+	if errors.Is(err, catalog.ErrPatternEvaluation) || ctx.Err() != nil {
+		return Indeterminate{Reason: err.Error()}
 	}
 	reason := err.Error()
 	if failed := (*jsonschema.ValidationError)(nil); errors.As(err, &failed) {

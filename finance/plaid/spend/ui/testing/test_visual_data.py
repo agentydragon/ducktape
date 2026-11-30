@@ -7,8 +7,9 @@ from typing import cast
 import pytest
 import pytest_bazel
 
-from finance.plaid.spend.allowance import Disposition, Kind, PeriodId, TransactionPeriodId, matching_rule
+from finance.plaid.spend.allowance import Disposition, PeriodId, TransactionPeriodId, matching_rule
 from finance.plaid.spend.models import StatementReason
+from finance.plaid.spend.rules import Kind
 from finance.plaid.spend.sustainability import SustainabilityView
 from finance.plaid.spend.testing import dashboard
 from finance.plaid.spend.ui.testing import sustainability, transactions

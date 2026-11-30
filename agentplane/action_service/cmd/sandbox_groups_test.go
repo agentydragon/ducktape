@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
@@ -23,7 +24,7 @@ func newCatalog(t *testing.T, document string) *catalog.Catalog {
 	if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings)
+	groups, err := catalog.New(settings, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

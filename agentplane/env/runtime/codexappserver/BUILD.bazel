@@ -4,6 +4,7 @@ load("//agentplane/env/runtime/supervision/testing:defs.bzl", "pid1_go_test")
 go_library(
     name = "codexappserver",
     srcs = [
+        "config.go",
         "controller.go",
         "host.go",
         "operation.go",

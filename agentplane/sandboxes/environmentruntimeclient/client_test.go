@@ -2,7 +2,6 @@ package environmentruntimeclient
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
@@ -31,18 +31,13 @@ func (r *recordingRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatus
 func serve(t *testing.T, token string) (Config, *recordingRuntime) {
 	t.Helper()
 	runtime := &recordingRuntime{received: make(chan metadata.MD, 4)}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := grpc.NewServer()
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, runtime)
-	go func() { _ = server.Serve(listener) }()
-	t.Cleanup(server.Stop)
+	target := grpcserver.Serve(t, server)
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	writeToken(t, tokenFile, token)
 	return Config{
-		Target:           listener.Addr().String(),
+		Target:           target,
 		TokenFile:        tokenFile,
 		Timeout:          10 * time.Second,
 		SandboxName:      "test-sandbox",
@@ -102,24 +97,21 @@ func TestServerSeesTheCurrentTokenAndSandboxIdentity(t *testing.T) {
 	}
 }
 
-func TestReplaceOutgoingMetadataDropsTheCallersMetadata(t *testing.T) {
-	for _, replace := range []bool{false, true} {
-		config, runtime := serve(t, "test-token")
-		config.ReplaceOutgoingMetadata = replace
-		ctx := metadata.AppendToOutgoingContext(t.Context(), "test-caller-key", "test-caller-value")
-		if err := getStatus(ctx, config); err != nil {
-			t.Fatal(err)
-		}
-		received := <-runtime.received
-		if forwarded := len(received.Get("test-caller-key")) > 0; forwarded == replace {
-			t.Errorf("ReplaceOutgoingMetadata=%v forwarded caller metadata=%v", replace, forwarded)
-		}
-		if got := single(t, received, "authorization"); got != "Bearer test-token" {
-			t.Errorf("authorization = %q", got)
-		}
-		if values := received.Get(sandboxapi.RuntimeProxyIncarnationUIDMetadataKey); len(values) != 0 {
-			t.Errorf("optional incarnation UID metadata = %q, want omitted", values)
-		}
+func TestCallerMetadataIsKeptAndIncarnationUIDIsOptional(t *testing.T) {
+	config, runtime := serve(t, "test-token")
+	ctx := metadata.AppendToOutgoingContext(t.Context(), "test-caller-key", "test-caller-value")
+	if err := getStatus(ctx, config); err != nil {
+		t.Fatal(err)
+	}
+	received := <-runtime.received
+	if got := single(t, received, "test-caller-key"); got != "test-caller-value" {
+		t.Errorf("caller metadata = %q, want it forwarded", got)
+	}
+	if got := single(t, received, "authorization"); got != "Bearer test-token" {
+		t.Errorf("authorization = %q", got)
+	}
+	if values := received.Get(sandboxapi.RuntimeProxyIncarnationUIDMetadataKey); len(values) != 0 {
+		t.Errorf("optional incarnation UID metadata = %q, want omitted", values)
 	}
 }
 

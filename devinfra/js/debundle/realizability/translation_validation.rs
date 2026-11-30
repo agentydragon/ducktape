@@ -24,14 +24,14 @@ use rustc_hash::FxHashMap;
 use serde::Serialize;
 use source_identity::SourceUnitOrdinal;
 
-use analysis::DependencyGraph;
-use analysis::graph::DependencyEdgeId;
 use analysis::ids::ModuleId;
-use analysis::module_assignment::ModuleAssignment;
+use graph::DependencyEdgeId;
+use graph::DependencyGraph;
+use graph::module_assignment::ModuleAssignment;
 use source_identity::SourceUnitId;
 use spec::ModulePath;
 
-use crate::esm_schedule::EsmImportSchedule;
+use esm_schedule::EsmImportSchedule;
 
 /// One swapped pair the sweep found conflicting: `runs_first` follows
 /// `runs_later` in the source, and the emit runs it first.
@@ -495,7 +495,7 @@ impl TranslationValidationReport {
             placement_splits: keys(verdict.counts.placement_splits, &verdict.placement_splits),
             example_limit: EXAMPLE_LIMIT,
             full_detail_export_available: true,
-            full_detail_export_command: "debundle run --full-report translation_validation",
+            full_detail_export_command: "debundle-run --full-report translation_validation",
         }
     }
 }

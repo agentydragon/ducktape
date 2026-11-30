@@ -26,7 +26,8 @@ from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.grpc.serving import serving
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.proto import session_pb2
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -34,8 +35,8 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess, run_gateway
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 
-# gazelle:include_dep //agentplane/app:integration_fixtures
-pytest_plugins = ("agentplane.app.integration_fixtures",)
+# gazelle:include_dep //agentplane/app/testing:integration_fixtures
+pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 @pytest.fixture
@@ -97,10 +98,15 @@ async def app_config(
 
 @pytest.fixture
 async def gateway_service(
-    namespace: SandboxNamespace, api_server: KubernetesApiServer, dispatcher_database_url: str
+    namespace: SandboxNamespace,
+    api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    dispatcher_database_url: str,
 ) -> AsyncIterator[GatewayProcess]:
     async with run_gateway(
-        api_server.kubeconfig, database_url=dispatcher_database_url, namespace=namespace.name
+        api_server.kubeconfig,
+        database_url=dispatcher_database_url,
+        policy_controller=await policy_controllers.serving(namespace.name),
     ) as service:
         yield service
 
@@ -224,7 +230,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
             assert initial["changed"] == {}
             assert initial["updatesConnected"] is True
             thread_id = await event_logs.seed("shelved", "test-global-thread")
-            await namespace.custom_objects.create_namespaced_custom_object(
+            identity = await namespace.custom_objects.create_namespaced_custom_object(
                 GROUP,
                 VERSION,
                 namespace.name,
@@ -244,6 +250,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(
                     session_id=str(thread_id),
+                    identity=identity_pb2.Identity(name="test-archive-identity", uid=identity["metadata"]["uid"]),
                     spec=session_pb2.SessionSpec(
                         placement=session_pb2.SessionPlacement(
                             environment_hosted=session_pb2.EnvironmentHostedPlacement(
@@ -348,8 +355,7 @@ async def test_thread_metadata_watch_reports_listener_loss_and_reconnect(
         thread_id = uuid4()
         await ThreadHTTP(http).rename(thread_id, "Metadata during listener gap")
         reconnect.set()
-        recovered = await _wait_updates_connected(stream, connected=True)
-        assert recovered["updatesConnected"] is True
+        await _wait_updates_connected(stream, connected=True)
         page = (await http.get("/upstream/app/v1/threads")).json()
         assert [thread["threadId"] for thread in page["threads"]] == [str(thread_id)]
 

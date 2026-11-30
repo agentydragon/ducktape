@@ -20,6 +20,7 @@ from props.core.agent_types import AgentType
 from props.core.ids import SnapshotSlug
 from props.core.models.examples import ExampleKind, ExampleSpec, SingleFileSetExample, WholeSnapshotExample
 from props.core.splits import Split
+from props.db.column_types import StatsWithCI
 from props.db.examples import Example, count_available_examples_by_scope_all
 from props.db.models import (
     AgentDefinition,
@@ -27,7 +28,6 @@ from props.db.models import (
     FileSetMember,
     RecallByDefinitionExample,
     RecallByDefinitionSplitKind,
-    StatsWithCI,
     TpOccurrenceCredit,
 )
 from props.db.query_builders import query_recall_by_example

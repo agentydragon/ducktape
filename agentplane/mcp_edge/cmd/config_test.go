@@ -6,10 +6,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
-const testSettings = `actions_target: actions:8080
-policy_namespace: test-policy
+const policyServiceSettings = `policy_service:
+  target: policy-controller:8443
+  tls:
+    ca_file: /etc/agentplane/tls/ca.crt
+    server_uri: spiffe://agentplane/policy-controller
+    cert_file: /etc/agentplane/tls/tls.crt
+    key_file: /etc/agentplane/tls/tls.key
+    client_uri: spiffe://agentplane/mcp-edge
+`
+
+const settingsWithoutPolicyService = `actions_target: actions:8080
 actions_token_file: /run/agentplane/action-token/token
 rpc_tls:
   listen: 0.0.0.0:8443
@@ -21,6 +33,8 @@ operator_oidc:
   jwks_uri: https://operator.example/jwks
 `
 
+const testSettings = settingsWithoutPolicyService + policyServiceSettings
+
 func clearSettingsEnv(t *testing.T) {
 	t.Helper()
 	for _, entry := range os.Environ() {
@@ -31,16 +45,31 @@ func clearSettingsEnv(t *testing.T) {
 	}
 }
 
-func settingsFile(t *testing.T, contents string) string {
+func settingsFile(t *testing.T, contents string) {
 	t.Helper()
 	clearSettingsEnv(t)
-	path := filepath.Join(t.TempDir(), "edge.yaml")
-	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path := configtest.WriteSettings(t, contents)
 	t.Setenv(settingPrefix+"CONFIG_FILE", path)
 	t.Setenv(settingPrefix+"DATABASE_URL", "postgres://edge")
-	return path
+}
+
+// testOAuthSettings is a complete provider-owned OAuth settings file. The identity values keep their case.
+const testOAuthSettings = `upstream_client_id: client
+upstream_client_secret_file: /etc/agentplane-mcp/client-secret
+base_url: https://edge.example
+integration_app_url: https://app.example
+upstream_issuer: https://operator.example/issuer
+upstream_subject: SubjectCaseSensitive
+approving_operator:
+  issuer: https://operator.example
+  subject: OperatorCaseSensitive
+`
+
+// oauthFileSetting writes contents as the OAuth settings file and returns the settings line that names it.
+func oauthFileSetting(t *testing.T, contents string) string {
+	t.Helper()
+	path := configtest.WriteSettings(t, contents)
+	return fmt.Sprintf("oauth_file: %q\n", path)
 }
 
 func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
@@ -56,13 +85,12 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 
 func TestOperatorServicesRequireAnAdditionalMutualTLSEndpoint(t *testing.T) {
 	baseSettings := `actions_target: actions:8080
-policy_namespace: test-policy
 actions_token_file: /run/agentplane/action-token/token
 operator_oidc:
   issuer: https://operator.example
   audience: edge
   jwks_uri: https://operator.example/jwks
-`
+` + policyServiceSettings
 	validTLS := `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
@@ -153,10 +181,7 @@ func TestConfigFileRejectsUnknownKeysAndAdditionalDocuments(t *testing.T) {
 	})
 
 	t.Run("second document", func(t *testing.T) {
-		path := settingsFile(t, testSettings)
-		if err := os.WriteFile(path, []byte(testSettings+"---\nport: 9000\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		settingsFile(t, testSettings+"---\nport: 9000\n")
 		if _, err := loadConfig(); err == nil {
 			t.Fatal("accepted a second settings document")
 		}
@@ -181,22 +206,7 @@ func TestStaticEnvironmentDoesNotOverrideFileSettings(t *testing.T) {
 }
 
 func TestOAuthSettingsComeFromFileAndValidateWithProjectedToken(t *testing.T) {
-	oauthPath := filepath.Join(t.TempDir(), "oauth.yaml")
-	oauth := `upstream_client_id: client
-upstream_client_secret_file: /etc/agentplane-mcp/client-secret
-base_url: https://edge.example
-integration_app_url: https://app.example
-upstream_issuer: https://operator.example/issuer
-upstream_subject: SubjectCaseSensitive
-approving_operator:
-  issuer: https://operator.example
-  subject: OperatorCaseSensitive
-`
-	if err := os.WriteFile(oauthPath, []byte(oauth), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	settings := testSettings + fmt.Sprintf("oauth_file: %q\n", oauthPath)
-	settingsFile(t, settings)
+	settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings))
 	t.Setenv(settingPrefix+"OAUTH_FILE", filepath.Join(t.TempDir(), "ignored.yaml"))
 	t.Setenv(settingPrefix+"OAUTH__UPSTREAM_SUBJECT", "overridden")
 	c, err := loadConfig()
@@ -213,36 +223,11 @@ approving_operator:
 
 func TestOAuthSettingsFileRejectsUnknownKeysAndAdditionalDocuments(t *testing.T) {
 	for name, oauth := range map[string]string{
-		"unknown key": `upstream_client_id: client
-upstream_client_secret_file: /etc/agentplane-mcp/client-secret
-base_url: https://edge.example
-integration_app_url: https://app.example
-upstream_issuer: https://operator.example/issuer
-upstream_subject: subject
-approving_operator:
-  issuer: https://operator.example
-  subject: operator
-unknown: true
-`,
-		"second document": `upstream_client_id: client
-upstream_client_secret_file: /etc/agentplane-mcp/client-secret
-base_url: https://edge.example
-integration_app_url: https://app.example
-upstream_issuer: https://operator.example/issuer
-upstream_subject: subject
-approving_operator:
-  issuer: https://operator.example
-  subject: operator
----
-upstream_subject: another
-`,
+		"unknown key":     testOAuthSettings + "unknown: true\n",
+		"second document": testOAuthSettings + "---\nupstream_subject: another\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			oauthPath := filepath.Join(t.TempDir(), "oauth.yaml")
-			if err := os.WriteFile(oauthPath, []byte(oauth), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			settingsFile(t, testSettings+fmt.Sprintf("oauth_file: %q\n", oauthPath))
+			settingsFile(t, testSettings+oauthFileSetting(t, oauth))
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("accepted an invalid provider-owned OAuth settings file")
 			}
@@ -258,44 +243,17 @@ func TestOAuthSettingsFileMustExist(t *testing.T) {
 }
 
 func TestOAuthFileAndInlineSettingsAreMutuallyExclusive(t *testing.T) {
-	oauthPath := filepath.Join(t.TempDir(), "oauth.yaml")
-	if err := os.WriteFile(oauthPath, []byte("upstream_client_id: client\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	settings := testSettings + fmt.Sprintf("oauth_file: %q\n", oauthPath) + `oauth:
-  upstream_client_id: client
-  upstream_client_secret_file: /etc/agentplane-mcp/client-secret
-  base_url: https://edge.example
-  integration_app_url: https://app.example
-  upstream_issuer: https://operator.example/issuer
-  upstream_subject: SubjectCaseSensitive
-  approving_operator:
-    issuer: https://operator.example
-    subject: OperatorCaseSensitive
-`
-	settingsFile(t, settings)
+	// Both forms are complete, so only the exclusion can reject them.
+	inline := "oauth:\n  " + strings.ReplaceAll(strings.TrimSuffix(testOAuthSettings, "\n"), "\n", "\n  ") + "\n"
+	settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings)+inline)
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("accepted inline and provider-owned OAuth settings together")
 	}
 }
 
 func TestOAuthRequiresExactlyOneActionCallerCredential(t *testing.T) {
-	oauthPath := filepath.Join(t.TempDir(), "oauth.yaml")
-	oauth := `upstream_client_id: client
-upstream_client_secret_file: /etc/agentplane-mcp/client-secret
-base_url: https://edge.example
-integration_app_url: https://app.example
-upstream_issuer: https://operator.example/issuer
-upstream_subject: subject
-approving_operator:
-  issuer: https://operator.example
-  subject: operator
-`
-	if err := os.WriteFile(oauthPath, []byte(oauth), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	base := strings.Replace(testSettings, "actions_token_file: /run/agentplane/action-token/token\n", "", 1)
-	oauthFile := fmt.Sprintf("oauth_file: %q\n", oauthPath)
+	oauthFile := oauthFileSetting(t, testOAuthSettings)
 	serverTLS := `actions_tls:
   ca_file: /etc/agentplane/ca/ca.crt
   server_uri: spiffe://agentplane/actions
@@ -335,15 +293,39 @@ approving_operator:
 	}
 }
 
-func TestPolicyNamespaceIsRequiredAndValidated(t *testing.T) {
-	for name, contents := range map[string]string{
-		"missing":           strings.Replace(testSettings, "policy_namespace: test-policy\n", "", 1),
-		"invalid namespace": strings.Replace(testSettings, "test-policy", "Test_Policy", 1),
+func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheEdge(t *testing.T) {
+	block := func(target, clientURI, serverURI string) string {
+		return fmt.Sprintf(`policy_service:
+  target: %q
+  tls:
+    ca_file: /etc/agentplane/tls/ca.crt
+    server_uri: %s
+    cert_file: /etc/agentplane/tls/tls.crt
+    key_file: /etc/agentplane/tls/tls.key
+    client_uri: %s
+`, target, serverURI, clientURI)
+	}
+	edge, policy := peertls.MCPEdgeURI, peertls.PolicyControllerURI
+	for _, tc := range []struct {
+		name     string
+		settings string
+		valid    bool
+	}{
+		{"complete", block("policy-controller:8443", edge, policy), true},
+		{"absent", "", false},
+		{"no target", block("", edge, policy), false},
+		{"another caller identity", block("policy-controller:8443", peertls.AppURI, policy), false},
+		{"another server", block("policy-controller:8443", edge, peertls.ActionsURI), false},
+		{"no client SVID", "policy_service:\n  target: policy-controller:8443\n  tls:\n    ca_file: /etc/agentplane/tls/ca.crt\n    server_uri: " + policy + "\n", false},
 	} {
-		t.Run(name, func(t *testing.T) {
-			settingsFile(t, contents)
-			if c, err := loadConfig(); err == nil {
-				t.Fatalf("accepted policy namespace in %+v", c)
+		t.Run(tc.name, func(t *testing.T) {
+			settingsFile(t, settingsWithoutPolicyService+tc.settings)
+			c, err := loadConfig()
+			if tc.valid && (err != nil || c.PolicyService.Target != "policy-controller:8443") {
+				t.Fatalf("loadConfig = %+v, %v", c.PolicyService, err)
+			}
+			if !tc.valid && err == nil {
+				t.Fatal("loadConfig accepted an incomplete policy_service")
 			}
 		})
 	}

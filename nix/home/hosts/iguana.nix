@@ -10,6 +10,7 @@
     ../home.nix
     ../modules/forgejo-ssh.nix
     ../modules/github-ssh.nix
+    ../modules/karere.nix
     ../modules/kubeconfig.nix
     ../modules/talosconfig.nix
   ];
@@ -38,11 +39,7 @@
   # shared dual-recipient write token the cluster write-proxy checks.
   ducktape.activitywatch.sync = {
     enable = true;
-    dest = {
-      url = "https://activitywatch-write.allegedly.works";
-      device = "iguana";
-      tokenSopsFile = ../../../cluster/k8s/activitywatch/activitywatch-write-token.sops.yaml;
-    };
+    dest.device = "iguana";
   };
 
   home.stateVersion = "24.11";
