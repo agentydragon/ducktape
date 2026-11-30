@@ -97,9 +97,9 @@ quotas:
 
 Each value must be positive and is set in the deployment YAML. Configure the same quotas on all replicas.
 Lowering a quota does not delete retained data; it blocks new allocations
-when capacity is exhausted. The inbox quota (`inboxes_per_account`) counts retained inboxes per execution
-Identity, across Sandbox incarnations, and the entry quota counts distinct source-event identities over an
-inbox's lifetime, including payload-expiry tombstones.
+when capacity is exhausted. `inboxes_per_account` counts the Sessions with subscriptions per execution
+Identity, across Sandbox incarnations, and `active_subscriptions_per_inbox` counts a Session's subscriptions that
+are neither cancelled nor expired. Both keep their settings keys from when they counted inboxes.
 
 ### GitHub event retention
 

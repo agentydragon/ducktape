@@ -33,8 +33,10 @@ binary and migration code. [The baseline](../migrations/notifications/00013_base
 a fresh schema or adopts a completed v12 schema and its migration history, without copying rows. A partial predecessor
 must finish migration under its previous image. See [deployment](../README.md#running-and-deployment).
 
-The inbox row lease serializes source work for a Session until sources fence on the subscription. The
-old `entry` and notice tables are no longer written; `NOTIFICATION_INBOX_TABLES_DROP` removes them.
+A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
+row. Subscriptions carry their owner Identity, and Session-level changes take a per-Session advisory lock.
+The old `inbox`, `entry`, notice and `subscription_match` tables are no longer read or written;
+`NOTIFICATION_INBOX_TABLES_DROP` removes them.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts and backfills
 legacy receipts from the optional JSONB payload when a fact is missing.
 

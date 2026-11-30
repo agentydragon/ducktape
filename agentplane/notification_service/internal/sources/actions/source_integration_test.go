@@ -183,7 +183,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
-	if _, err := db.ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	service := &fakeActionService{

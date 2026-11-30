@@ -347,8 +347,8 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 	first := h.follow(pullRequestSource(7), "follow")
 	second := h.follow(pullRequestSource(7), "other")
 	h.world.update(func(w *world) { w.limited = true })
-	claim := h.claim()
 	for range 2 {
+		claim := h.claim()
 		due := h.next(claim)
 		deferred := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due))
 		if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, deferred.Until); err != nil {

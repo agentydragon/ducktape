@@ -20,11 +20,16 @@ func (Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64) erro
 }
 
 func wakeApp(ctx context.Context, tx transaction.Tx, appID int64) error {
-	// A failure's backoff stands; otherwise the source is due at once.
+	// The rows are locked in ID order, so concurrent deliveries cannot deadlock on one another. A failure's
+	// backoff stands; otherwise the source is due at once.
 	_, err := tx.ExecContext(ctx, `
-		UPDATE subscription SET generation = generation + 1,
-			next_attempt = COALESCE(CASE WHEN error IS NOT NULL THEN next_attempt END, $2::timestamptz)
-		WHERE github_app_id = $1 AND NOT cancelled AND expires_at > now()`, appID, now())
+		WITH woken AS (
+			SELECT id FROM subscription
+			WHERE github_app_id = $1 AND NOT cancelled AND expires_at > now()
+			ORDER BY id FOR UPDATE)
+		UPDATE subscription s SET generation = s.generation + 1,
+			next_attempt = COALESCE(CASE WHEN s.error IS NOT NULL THEN s.next_attempt END, $2::timestamptz)
+		FROM woken WHERE s.id = woken.id`, appID, now())
 	return err
 }
 

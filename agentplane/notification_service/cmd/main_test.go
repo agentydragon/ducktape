@@ -86,7 +86,7 @@ func (testActionService) ListActionRequestEvents(context.Context, *actionpb.List
 	return &actionpb.ListActionRequestEventsResponse{}, nil
 }
 
-// running is a served Notification Service over the shared database, emptied of earlier tests' inboxes.
+// running is a served Notification Service over the shared database, emptied of earlier tests' subscriptions.
 type running struct {
 	notifications notificationspb.NotificationsClient
 	health        healthpb.HealthClient
@@ -176,11 +176,11 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 	return acceptanceWorkloads
 }
 
-// start serves over a database emptied of earlier tests' inboxes, with settings for it and fake peers; tune
+// start serves over a database emptied of earlier tests' subscriptions, with settings for it and fake peers; tune
 // adjusts the rest.
 func start(t *testing.T, tune func(*config)) running {
 	t.Helper()
-	if _, err := testDatabase(t).ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+	if _, err := testDatabase(t).ExecContext(t.Context(), `DELETE FROM subscription`); err != nil {
 		t.Fatal(err)
 	}
 	return restart(t, tune)

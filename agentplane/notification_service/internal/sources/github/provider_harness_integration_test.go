@@ -257,7 +257,7 @@ func (h *harness) claim() inboxstore.Claim {
 	return *claim
 }
 
-// next is the claimed inbox's next due subscription.
+// next is the claimed subscription, if it is due.
 func (h *harness) next(claim inboxstore.Claim) inboxstore.DueSubscription {
 	h.t.Helper()
 	due, err := h.store.Source(h.t.Context(), claim)
@@ -272,9 +272,12 @@ func (h *harness) requireNoneDue(claim inboxstore.Claim) {
 	if due, err := h.store.Source(h.t.Context(), claim); err != nil || due != nil {
 		h.t.Fatalf("Source = %+v, %v; want none due", due, err)
 	}
+	if other, err := h.store.ClaimSource(h.t.Context()); err != nil || other != nil {
+		h.t.Fatalf("ClaimSource = %+v, %v; want none due", other, err)
+	}
 }
 
-// reconcile reads the claimed inbox's next due subscription, and fails the test if that fails.
+// reconcile reads the claimed subscription, and fails the test if that fails.
 func (h *harness) reconcile(claim inboxstore.Claim) {
 	h.t.Helper()
 	if err := h.provider.Process(h.t.Context(), claim, h.next(claim)); err != nil {
@@ -282,20 +285,38 @@ func (h *harness) reconcile(claim inboxstore.Claim) {
 	}
 }
 
-// reconcileAll reads subscriptions until none is due.
+// reconcileAll reads the claimed subscription while it is due, then claims and reads each other subscription
+// that is due, as workers would, until none is.
 func (h *harness) reconcileAll(claim inboxstore.Claim) {
 	h.t.Helper()
+	claimed := false
+	release := func() {
+		if claimed {
+			if err := h.store.ReleaseSource(h.t.Context(), claim); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+	}
 	for range 10 {
 		due, err := h.store.Source(h.t.Context(), claim)
 		if err != nil {
 			h.t.Fatal(err)
 		}
-		if due == nil {
-			return
+		if due != nil {
+			if err := h.provider.Process(h.t.Context(), claim, *due); err != nil {
+				h.t.Fatal(err)
+			}
+			continue
 		}
-		if err := h.provider.Process(h.t.Context(), claim, *due); err != nil {
+		release()
+		next, err := h.store.ClaimSource(h.t.Context())
+		if err != nil {
 			h.t.Fatal(err)
 		}
+		if next == nil {
+			return
+		}
+		claim, claimed = *next, true
 	}
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }

@@ -465,20 +465,16 @@ status page on the Dispatcher's mailbox status and entries watches (#20965, #209
 the Notification Service); the mailbox backfill for existing Sessions (#20993); the Actions, GitHub
 webhook, observation and mergeability sources appending through the Dispatcher (#20978, #20997, #21010);
 the removal of the Notification Service's inbox and message RPCs (#21023); subscriptions keyed by Session
-ID, with every existing one deleted (#21026, migration `00028`); and the removal of its notice worker,
-notice store, delivery claims, debounce and the inbox entry reads and writes.
+ID, with every existing one deleted (#21026, migration `00028`); the removal of its notice worker,
+notice store, delivery claims, debounce and the inbox entry reads and writes (#21033); and source work
+leased and fenced on the subscription instead of the Session's inbox row (migration `00029`).
 
 Pending:
 
-1. **Fence source work on the subscription instead of the inbox lease.** Source claims
-   (`ClaimSource`, `Source`, `SourceFailed` and related) still lease on the inbox row. Then remove the
-   inbox lease, the inbox row (`subscription.session_id` still references `inbox.session_id`),
-   `subscription_match` and the per-inbox quotas (now per Session). Expect a data-shape decision here:
-   where the source lease and next-attempt state live once the inbox row is gone.
-2. **The cutover release.** Operator approval needed: deploy with every Session that existed before it
+1. **The cutover release.** Operator approval needed: deploy with every Session that existed before it
    stopped, no backfill, and old inbox content dropped. Existing Sessions already have mailboxes
    (#20993) and every existing subscription is deleted by migration `00028`.
-3. **Settings cleanup, after step 2 has rolled out.** Remove the retired settings from the Python
+2. **Settings cleanup, after step 1 has rolled out.** Remove the retired settings from the Python
    settings and cdk8s environment, then from the Go config. They are `CLEANUP(added 2026-11-30)`
    tombstoned and still decode so an old ConfigMap does not crash the new image: `notice_debounce`,
    `unavailable_destination_retry_s`, `history_service`, `quotas.entries_per_inbox`,
@@ -487,8 +483,6 @@ Pending:
 Cleanups:
 
 - Drop the old inbox tables in a later release: `NOTIFICATION_INBOX_TABLES_DROP`.
-- `docs/api.md`, `architecture.md` and the README describe the mailbox model; recheck them when step 1
-  removes the inbox row.
 - Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
 - Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
   before its rebase; read its log if it fails in CI.
