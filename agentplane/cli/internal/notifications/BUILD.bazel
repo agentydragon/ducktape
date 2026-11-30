@@ -4,6 +4,7 @@ go_library(
     name = "notifications",
     srcs = [
         "doc.go",
+        "mailbox.go",
         "notifications.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/cli/internal/notifications",
@@ -12,6 +13,7 @@ go_library(
         "//agentplane/cli/internal/invocation",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
         "//agentplane/notification_service/docs",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@com_github_google_uuid//:uuid",
         "@com_github_spf13_cobra//:cobra",
         "@org_golang_google_protobuf//encoding/protojson",

@@ -17,18 +17,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	notificationdocs "github.com/agentydragon/ducktape/agentplane/notification_service/docs"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
-const notificationsHelp = `Calls the Notification Service (AGENTPLANE_NOTIFICATIONS_GRPC_URL; optional AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL bearer).
+const notificationsHelp = `Subscriptions call the Notification Service (AGENTPLANE_NOTIFICATIONS_GRPC_URL; optional AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL bearer). Inbox, send and message commands call
+the Session Dispatcher, which owns every Session's inbox (AGENTPLANE_SESSIONS_URL; optional AGENTPLANE_SESSIONS_CREDENTIAL bearer).
 
 Subscriptions deliver notices to a Session inbox, so a long wait costs no turn; send puts a message in
 another Session's inbox. Inbox reads are non-destructive; acknowledgement advances the handled prefix.
-No command here reports an Action outcome; cancel removes a subscription and never cancels an Action. Inbox retirement
-is irreversible and stops future messages and delivery.`
+No command here reports an Action outcome; cancel removes a subscription and never cancels an Action.`
 
 const (
 	githubEventPrefix = "GITHUB_EVENT_NAME_"
@@ -69,7 +68,7 @@ func (a *commands) notificationsCommand() *cobra.Command {
 		invocation.Group("subscribe", "Subscribe to a source", "Creates a subscription for this Session's inbox.",
 			a.subscribeRequestCommand(),
 			invocation.Group("github", "Subscribe to GitHub activity", "Only pull requests (`pr`) have a dedicated command.", a.subscribePullRequestCommand())),
-		a.inboxCommand(), a.inboxesCommand(), a.subscriptionsCommand(), a.subscriptionCommand(), a.renewCommand(), a.cancelSubscriptionCommand(),
+		a.inboxCommand(), a.subscriptionsCommand(), a.subscriptionCommand(), a.renewCommand(), a.cancelSubscriptionCommand(),
 		a.sendCommand(), a.messageCommand())
 }
 
@@ -108,218 +107,6 @@ func (a *commands) subscribeRequestCommand() *cobra.Command {
 	command.Flags().StringVar(&filename, "request-file", "", "protobuf JSON request file; - reads stdin")
 	_ = command.MarkFlagRequired("request-file")
 	return command
-}
-
-func (a *commands) inboxCommand() *cobra.Command {
-	return invocation.Group("inbox", "Inspect, read and manage a Session inbox", "Reading is non-destructive; acknowledgement advances the handled prefix.",
-		a.getInboxCommand(), a.readInboxCommand(), a.ackInboxCommand(), a.retireInboxCommand())
-}
-
-func (a *commands) inboxesCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "inboxes",
-		Short: "List this account's Session inboxes",
-		Long:  "Notifications.ListInboxes. Lists inboxes opened for this account, including retired inboxes that have not been purged.",
-		Args:  cobra.NoArgs,
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, _ []string) error {
-			response, err := svc.ListInboxes(ctx, &notificationspb.ListInboxesRequest{})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return invocation.ShowProto(a.Invocation, response.GetInboxes(), inboxLine, notificationJSONOptions)
-		}),
-	}
-}
-
-func (a *commands) getInboxCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "get SESSION_ID",
-		Short: "Show one Session inbox",
-		Long:  "Notifications.GetInbox. Reports the current state of the inbox addressed by Session ID.",
-		Args:  cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
-			response, err := svc.GetInbox(ctx, &notificationspb.GetInboxRequest{SessionId: args[0]})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			if response.GetInbox() == nil {
-				return a.ShowValue(nil, "no inbox for session "+args[0]+"\n")
-			}
-			return invocation.ShowProto(a.Invocation, []*notificationspb.Inbox{response.GetInbox()}, inboxLine, notificationJSONOptions)
-		}),
-	}
-}
-
-func (a *commands) retireInboxCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "retire SESSION_ID",
-		Short: "Retire a Session inbox",
-		Long: `Notifications.RetireInbox. Irreversibly stops future matching, messages and delivery to the inbox and cancels its
-subscriptions. It does not cancel Actions or withdraw commands already submitted to the runner. Use only when the
-Session no longer needs this inbox.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
-			response, err := svc.RetireInbox(ctx, &notificationspb.RetireInboxRequest{SessionId: args[0]})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return invocation.ShowProto(a.Invocation, []*notificationspb.RetireInboxResponse{response}, func(*notificationspb.RetireInboxResponse) (string, error) {
-				return "retired inbox for session " + args[0], nil
-			}, notificationJSONOptions)
-		}),
-	}
-}
-
-func (a *commands) readInboxCommand() *cobra.Command {
-	var after int64
-	var limit int
-	command := &cobra.Command{
-		Use:   "read SESSION_ID [--after CURSOR] [--limit N]",
-		Short: "Read one page of inbox entries",
-		Long: `Notifications.ReadInbox. Reads are non-destructive and return one contiguous page.
-Continue after the last returned entry's cursor. Text output summarizes the entries; --json prints the
-full response, including provider payloads and the latest notice state. The service returns at most 128
-entries per page, and expired payloads are reported in inbox.expiredThrough.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
-			if after < 0 {
-				return invocation.UsageFailure("--after must not be negative")
-			}
-			if limit < 1 || limit > invocation.MaxPage {
-				return invocation.UsageFailure("--limit must be between 1 and %d", invocation.MaxPage)
-			}
-			response, err := svc.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: args[0], AfterCursor: after, Limit: proto.Int32(int32(limit))})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return invocation.ShowProto(a.Invocation, []*notificationspb.ReadInboxResponse{response}, inboxPageLine, notificationJSONOptions)
-		}),
-	}
-	command.Flags().Int64Var(&after, "after", 0, "read entries with cursors greater than CURSOR")
-	command.Flags().IntVar(&limit, "limit", invocation.MaxPage, "maximum entries in this page (1-128)")
-	return command
-}
-
-func (a *commands) ackInboxCommand() *cobra.Command {
-	var through int64
-	command := &cobra.Command{
-		Use:   "ack SESSION_ID --through CURSOR",
-		Short: "Acknowledge a handled inbox prefix",
-		Long: `Notifications.AcknowledgeInbox. Acknowledgement covers every entry through the cursor,
-across all subscriptions in this inbox. Read and handle the whole contiguous prefix first. The service
-never moves the cursor backwards and refuses a cursor beyond the inbox's last entry.`,
-		Args: cobra.ExactArgs(1),
-		PreRunE: func(cmd *cobra.Command, _ []string) error {
-			if !cmd.Flags().Changed("through") {
-				return invocation.UsageFailure("--through is required")
-			}
-			if through < 0 {
-				return invocation.UsageFailure("--through must not be negative")
-			}
-			return nil
-		},
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
-			response, err := svc.AcknowledgeInbox(ctx, &notificationspb.AcknowledgeInboxRequest{SessionId: args[0], ThroughCursor: through})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return invocation.ShowProto(a.Invocation, []*notificationspb.Inbox{response.GetInbox()}, inboxLine, notificationJSONOptions)
-		}),
-	}
-	command.Flags().Int64Var(&through, "through", 0, "last cursor you have handled; required")
-	return command
-}
-
-func inboxPageLine(page *notificationspb.ReadInboxResponse) (string, error) {
-	if page == nil || page.GetInbox().GetId() == "" {
-		return "", invocation.InvalidResponse("no inbox in the response")
-	}
-	lines := []string{inboxSummary(page.GetInbox())}
-	if page.GetNotice() != nil {
-		lines = append(lines, noticeLine(page.GetNotice()))
-	}
-	if len(page.GetEntries()) == 0 {
-		lines = append(lines, "no entries in this page")
-	}
-	for _, entry := range page.GetEntries() {
-		lines = append(lines, inboxEntryLine(entry))
-	}
-	return strings.Join(lines, "\n"), nil
-}
-
-func inboxLine(inbox *notificationspb.Inbox) (string, error) {
-	if inbox == nil || inbox.GetId() == "" {
-		return "", invocation.InvalidResponse("no inbox ID in the response")
-	}
-	return inboxSummary(inbox), nil
-}
-
-func inboxSummary(inbox *notificationspb.Inbox) string {
-	line := invocation.Fields(
-		"inbox", inbox.GetId(),
-		"acknowledged", strconv.FormatInt(inbox.GetAcknowledged(), 10),
-		"covered", strconv.FormatInt(inbox.GetCovered(), 10),
-		"last", strconv.FormatInt(inbox.GetLastCursor(), 10),
-		"expired through", strconv.FormatInt(inbox.GetExpiredThrough(), 10),
-	)
-	if inbox.GetRetired() {
-		line += "  retired"
-	}
-	if inbox.GetDeliveryError() != "" {
-		line += invocation.Fields("delivery error", strconv.Quote(inbox.GetDeliveryError()))
-	}
-	return line
-}
-
-func noticeLine(notice *notificationspb.Notice) string {
-	line := invocation.Fields(
-		"notice through", strconv.FormatInt(notice.GetThroughCursor(), 10),
-		"attempted", strconv.FormatBool(notice.GetAttempted()),
-		"admitted", strconv.FormatBool(notice.GetAdmitted()),
-		"confirmed", strconv.FormatBool(notice.GetConfirmed()),
-	)
-	if notice.GetError() != "" {
-		line += invocation.Fields("error", strconv.Quote(notice.GetError()))
-	}
-	return line
-}
-
-func inboxEntryLine(entry *notificationspb.InboxEntry) string {
-	var identity string
-	switch provider := entry.GetEvent().GetProvider().(type) {
-	case *notificationspb.EventIdentity_Actions:
-		identity = fmt.Sprintf("actions %s sequence %d", provider.Actions.GetRequestId(), provider.Actions.GetSequence())
-	case *notificationspb.EventIdentity_Github:
-		identity = "github " + invocation.EnumSuffix(provider.Github.GetEvent().String(), githubEventPrefix)
-		if action := provider.Github.GetAction(); action != "" {
-			identity += " " + strconv.Quote(action)
-		}
-	case *notificationspb.EventIdentity_GithubObservation:
-		identity = fmt.Sprintf("github %s observation sequence %d",
-			invocation.EnumSuffix(provider.GithubObservation.GetEvent().String(), githubEventPrefix),
-			provider.GithubObservation.GetSequence())
-	case *notificationspb.EventIdentity_GithubMergeability:
-		switch observation := provider.GithubMergeability.GetObservation().(type) {
-		case *notificationspb.GitHubMergeabilityEvent_Sequence:
-			identity = fmt.Sprintf("github PR #%d mergeability sequence %d",
-				provider.GithubMergeability.GetPullRequestNumber(), observation.Sequence)
-		case *notificationspb.GitHubMergeabilityEvent_SnapshotVersion:
-			identity = fmt.Sprintf("github PR #%d mergeability snapshot version %d",
-				provider.GithubMergeability.GetPullRequestNumber(), observation.SnapshotVersion)
-		default:
-			identity = "unknown event"
-		}
-	case *notificationspb.EventIdentity_Message:
-		sender := provider.Message.GetSender()
-		identity = fmt.Sprintf("message %s from %s/%s", provider.Message.GetMessageId(), sender.GetNamespace(), sender.GetName())
-	default:
-		identity = "unknown event"
-	}
-	line := invocation.Fields("entry "+strconv.FormatInt(entry.GetCursor(), 10), identity)
-	if len(entry.GetSubscriptionIds()) > 0 {
-		line += invocation.Fields("subscriptions", strings.Join(entry.GetSubscriptionIds(), ","))
-	}
-	return line
 }
 
 // optionalInt is an int32 flag that records whether it was given.
@@ -555,65 +342,6 @@ the inbox.`,
 	}
 }
 
-func (a *commands) sendCommand() *cobra.Command {
-	var body, bodyFile, fromSession, key string
-	command := &cobra.Command{
-		Use:   "send SESSION_ID {--body TEXT | --body-file FILE} [--from-session ID] [--key KEY]",
-		Short: "Message another Session",
-		Long: `Notifications.SendMessage: puts the text in the inbox of that Session, which notices it like any
-entry. A session_inbox_access rule bound to your ServiceAccount must allow send_message to the Sandbox,
-else exit 1 (PERMISSION_DENIED). The service resolves the Session's current Sandbox and exact UID.
-The text is sent as given, from --body or
---body-file (- reads stdin). --from-session is the label of the Session you write from, so the recipient
-can answer you; it defaults to AGENTPLANE_SESSION_ID, and nothing verifies it.
-
-Without --key a random idempotency key is generated and written to stderr before the POST. Retry a
-failed or uncertain send with --key KEY and the same message: the service answers with the message it
-already accepted. The key with another message exits 4. Exit 5 when there is no such Sandbox or
-incarnation, or no record of the Session in it. Exit 3 is UNAVAILABLE (retry with the key) or
-RESOURCE_EXHAUSTED (too many of your messages there await acknowledgement: wait, do not send more).`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
-			message := &notificationspb.SendMessageRequest{
-				SessionId: args[0], IdempotencyKey: key, Body: body,
-			}
-			if bodyFile != "" {
-				text, err := a.readBody(bodyFile)
-				if err != nil {
-					return err
-				}
-				message.Body = text
-			}
-			if fromSession == "" && a.Getenv("AGENTPLANE_SESSION_ID") != "" {
-				own, err := a.notificationSessionID("")
-				if err != nil {
-					return err
-				}
-				fromSession = own
-			}
-			if fromSession != "" {
-				message.FromSession = &fromSession
-			}
-			if message.IdempotencyKey == "" {
-				message.IdempotencyKey = uuid.NewString()
-				a.AnnounceKey(message.IdempotencyKey)
-			}
-			response, err := svc.SendMessage(ctx, message)
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return a.showMessage(response.GetMessage())
-		}),
-	}
-	command.Flags().StringVar(&body, "body", "", "the message text")
-	command.Flags().StringVar(&bodyFile, "body-file", "", "read the message text from FILE; - reads stdin")
-	command.MarkFlagsOneRequired("body", "body-file")
-	command.MarkFlagsMutuallyExclusive("body", "body-file")
-	command.Flags().StringVar(&fromSession, "from-session", "", "your Session's label; defaults to AGENTPLANE_SESSION_ID")
-	command.Flags().StringVar(&key, "key", "", "idempotency key; generated and printed on stderr if absent")
-	return command
-}
-
 // readBody reads --body-file: a file, or stdin for -.
 func (a *commands) readBody(path string) (string, error) {
 	var data []byte
@@ -627,56 +355,6 @@ func (a *commands) readBody(path string) (string, error) {
 		return "", invocation.UsageFailure("--body-file: %v", err)
 	}
 	return string(data), nil
-}
-
-func (a *commands) messageCommand() *cobra.Command {
-	return &cobra.Command{
-		Use:   "message ID",
-		Short: "Follow a message you sent",
-		Long: `Notifications.GetMessage: whether a notice named it to the recipient (covered), whether the recipient
-acknowledged its inbox through it (acknowledged) and whether that inbox was retired. The facts are
-independent, and none says the recipient did what you asked. Exit 5 for an unknown ID, a message another
-account sent or a purged inbox; it never means the message was not delivered.`,
-		Args: cobra.ExactArgs(1),
-		RunE: a.notificationCall(func(ctx context.Context, svc notificationspb.NotificationsClient, args []string) error {
-			response, err := svc.GetMessage(ctx, &notificationspb.GetMessageRequest{MessageId: args[0]})
-			if err != nil {
-				return invocation.GRPCFailure(ctx, err)
-			}
-			return a.showMessage(response.GetMessage())
-		}),
-	}
-}
-
-func (a *commands) showMessage(message *notificationspb.Message) error {
-	if message == nil && a.JSON() {
-		return a.ShowValue(nil, "")
-	}
-	return invocation.ShowProto(a.Invocation, []*notificationspb.Message{message}, messageLine, notificationJSONOptions)
-}
-
-func messageLine(message *notificationspb.Message) (string, error) {
-	if message == nil {
-		return "", invocation.InvalidResponse("no message in the response")
-	}
-	acceptedAt := message.GetAcceptedAt()
-	if acceptedAt != nil {
-		if err := acceptedAt.CheckValid(); err != nil {
-			return "", invocation.InvalidResponse("accepted_at: %v", err)
-		}
-	}
-	line := invocation.Fields(message.GetId(), fmt.Sprintf("to session %s", message.GetSessionId()),
-		"accepted "+acceptedAt.AsTime().UTC().Format(time.RFC3339))
-	if message.GetCovered() {
-		line += "  covered"
-	}
-	if message.GetAcknowledged() {
-		line += "  acknowledged"
-	}
-	if message.GetInboxRetired() {
-		line += "  inbox retired"
-	}
-	return line, nil
 }
 
 func subscriptionLine(subscription *notificationspb.Subscription) (string, error) {

@@ -59,17 +59,15 @@ group, so another service joins as one more group under them.
 | `notifications subscribe github pr OWNER/REPO#NUMBER [--event NAME[:ACTION[,ACTION]]]... [--lifetime-days N] [--key KEY] [--session ID]`                       | `Notifications.CreateSubscription`                           |
 | `notifications subscribe create --request-file FILE\|-`                                                                                                        | `Notifications.CreateSubscription` from protobuf JSON        |
 | `notifications guide [subscriptions\|inbox\|github\|messages]`                                                                                                 | bundled workflow guide                                       |
-| `notifications inboxes`                                                                                                                                        | `Notifications.ListInboxes`                                  |
-| `notifications inbox get SESSION_ID`                                                                                                                           | `Notifications.GetInbox`                                     |
-| `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                             | `Notifications.ReadInbox`, one page                          |
-| `notifications inbox ack SESSION_ID --through CURSOR`                                                                                                          | `Notifications.AcknowledgeInbox`                             |
-| `notifications inbox retire SESSION_ID`                                                                                                                        | `Notifications.RetireInbox`                                  |
+| `notifications inbox get SESSION_ID`                                                                                                                           | `SessionDispatcher.GetMailboxStatus`                         |
+| `notifications inbox read SESSION_ID [--after CURSOR] [--limit N]`                                                                                             | `SessionDispatcher.ReadMailbox`, one page                    |
+| `notifications inbox ack SESSION_ID --through CURSOR`                                                                                                          | `SessionDispatcher.AcknowledgeMailbox`                       |
 | `notifications subscriptions`                                                                                                                                  | `Notifications.ListSubscriptions`, paged                     |
 | `notifications subscription ID`                                                                                                                                | `Notifications.GetSubscription`                              |
 | `notifications renew ID [--lifetime-days N]`                                                                                                                   | `GetSubscription`, then `RenewSubscription` with its version |
 | `notifications cancel ID`                                                                                                                                      | `Notifications.CancelSubscription`                           |
-| `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                           | `Notifications.SendMessage`                                  |
-| `notifications message ID`                                                                                                                                     | `Notifications.GetMessage`                                   |
+| `notifications send SESSION_ID {--body TEXT \| --body-file FILE\|-} [--from-session ID] [--key KEY]`                                                           | `SessionDispatcher.AppendMailboxMessage`                     |
+| `notifications message ID`                                                                                                                                     | `SessionDispatcher.GetMailboxMessage`                        |
 | `egress rules`                                                                                                                                                 | `EgressRules.GetRules`                                       |
 
 Every command takes `--json` and `--timeout`; paged lists take `--limit` and `--after`, as does the one-page inbox read.
@@ -157,13 +155,12 @@ Left out on purpose:
   generally print that field's value. `notifications inbox read --json` prints the full response with its
   `inbox`, `entries` and optional `notice`; `notifications inbox ack --json` prints the updated inbox.
   Their gateway field names are camelCase, with `int64` values such as cursors and `version` as strings.
-- `notifications inbox read` prints one bounded page and its inbox/notice status in text mode; use `--json`
-  to inspect the complete provider payloads. Reads do not acknowledge. `--after` is exclusive, starts at 0,
-  and can be set to the last cursor you handled. Acknowledgement advances the handled prefix across every
-  subscription in the inbox, so pass `--through` only after processing every entry up to that cursor.
-- `notifications inbox retire` is an explicit, irreversible cleanup operation. It stops future matching,
-  messages and delivery to that Session inbox and cancels its subscriptions; it does not cancel Actions or
-  withdraw commands already submitted to the runner.
+- `notifications inbox read` prints one bounded page of at most 100 entries, each with its stored content as
+  given (an event's payload or a message's body, quoted in text mode; base64 bytes under `--json`). Reads do not
+  acknowledge. `--after` is exclusive, starts at 0, and can be set to the last cursor you handled.
+  Acknowledgement advances the handled prefix across every subscription in the inbox, so pass `--through` only
+  after processing every entry up to that cursor. The inbox, send and message commands call the Session Dispatcher
+  (`AGENTPLANE_SESSIONS_URL`), not the Notification Service.
 - **`actions groups --json` is large:** the service returns every Action's full description and input
   schema inline. `actions list` prints the same Actions one per line.
 - **Without `--json`** prints concise text, one line per item. Text is not a stable interface; a script
