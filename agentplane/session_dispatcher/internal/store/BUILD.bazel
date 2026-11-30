@@ -4,6 +4,7 @@ go_library(
     name = "store",
     srcs = [
         "activity.go",
+        "admission.go",
         "claims.go",
         "dispatch_page.go",
         "dispatch_workset.go",
@@ -55,6 +56,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
+        "admission_integration_test.go",
         "fixtures_test.go",
         "identity_change_test.go",
         "mailbox_integration_test.go",

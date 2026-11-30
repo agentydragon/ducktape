@@ -65,14 +65,32 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ### Session admission state
 
-The Dispatcher owns a durable `SessionAdmissionState` independently of materialization and Sandbox
-availability. `OPEN` permits commands to enter the durable queue. It does not imply an active turn,
-an attached harness, or a running Sandbox. `CLOSED` rejects new commands, suppresses automatic wake,
-and closes queued-work admission while the host stop operation converges.
+The Dispatcher owns a durable admission state per Session (`session.closed_at`; absent means open),
+independent of materialization and Sandbox availability. `OPEN` permits commands to enter the durable
+queue. It does not imply an active turn, an attached harness, or a running Sandbox.
 
-Closing a Session requests host termination for both environment-hosted and central-sampler
-placements. Host observation may remain in a stopping state after Dispatcher admission is closed.
-Reopening is explicit and does not happen through App unarchive or Sandbox resume.
+`CloseSession` and `ReopenSession` are served to the app's service identity alone (an explicit rule at
+the server, not the shared Dispatcher caller list); every other caller, including other services, is
+refused `PERMISSION_DENIED`. Both are idempotent.
+
+`CLOSED`:
+
+- refuses new commands, mailbox appends and mailbox acknowledgements with `FAILED_PRECONDITION`. A retry
+  of a command accepted before the close still answers with its original receipt. Mailbox reads and
+  watches keep working;
+- holds queued commands: delivery skips the Session, each queued dispatch carries the `SESSION_CLOSED`
+  delivery blocker, and no wake is requested, whatever the wake policy. Cancellation still works.
+  A command already being delivered resolves as it does today;
+- stops inbox notices: entries wait unannounced, and the Session is told about them after reopening;
+- interrupts the turn the Session's live activity shows, when its Sandbox is Ready. The interrupt goes
+  through delivery without a queue slot, under the command ID `close-abort:<session>:<turn>`, and is
+  retried with backoff if delivery fails. A turn the activity does not show (activity unknown, Sandbox
+  not Ready) is not interrupted, and a turn that starts after the close is not either: closing does not
+  stop the host.
+
+`ReopenSession` clears the close and the `SESSION_CLOSED` blockers. Held commands resume in their
+original order and notices resume. Reopening is explicit and does not happen through App unarchive or
+Sandbox resume.
 
 Pausing a Sandbox does not change Session admission. An open Session can retain queued work while
 the Sandbox is paused. `wakeOnSend` controls whether delivery may request a guarded Sandbox wake.
@@ -93,11 +111,8 @@ identity, sender idempotency key, and message body, then applies sender access p
 per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
 the same cursor sequence.
 
-The existing Notification Service inbox API can remain as a compatibility facade while these
-operations move underneath it. Closing a Session freezes the mailbox and rejects both append paths.
-Reads, acknowledgements, subscription cancellation, and retirement remain available as administrative
-operations. Reopening reactivates the mailbox, after which Notification Service reconciles saved
-subscription intents and reports source gaps or failures.
+Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
+the Notification Service's sources retry their appends. Reads stay available.
 
 - The committed Session is Dispatcher's live Session reservation and placement authority. Its
   immutable `SessionSpec.placement` is a shared `SessionPlacement` message whose oneof is the

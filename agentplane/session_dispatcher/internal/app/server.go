@@ -260,9 +260,15 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return err
 	}
+	// Only the app may close or reopen a Session's admission.
+	admissionRule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		return err
+	}
 	dispatcherMethods := dispatcher.Methods(dispatcherRule)
 	methods := auth.HealthMethods()
 	maps.Copy(methods, dispatcherMethods)
+	maps.Copy(methods, dispatcher.AdmissionMethods(admissionRule))
 
 	if c.DispatcherServiceDelegation != nil {
 		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)

@@ -6,6 +6,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   batchGetDispatches,
   interruptTurn,
+  setSessionAdmission,
   changeModel,
   changeReasoningEffort,
   submitInput,
@@ -512,6 +513,25 @@ it("returns a durable Dispatch for an interrupt", async () => {
     turnId: "turn-id",
   });
 });
+
+it.each(["close", "reopen"] as const)(
+  "posts a Session %s to the Dispatcher facade and refuses a rejected one",
+  async (action) => {
+    const requests: Request[] = [];
+    let status = 200;
+    vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(new Request(url, init));
+      return Response.json(status === 200 ? { session: { sessionId: "thread" } } : { code: 9, message: "no" }, {
+        status,
+      });
+    });
+    await setSessionAdmission("thread", action);
+    expect(new URL(requests[0]!.url).pathname).toBe(`/upstream/dispatcher/v1/sessions/thread:${action}`);
+    expect(requests[0]!.method).toBe("POST");
+    status = 400;
+    await expect(setSessionAdmission("thread", action)).rejects.toThrow(`Session ${action} refused`);
+  }
+);
 
 it.each([
   {},

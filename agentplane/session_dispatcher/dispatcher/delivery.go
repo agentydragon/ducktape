@@ -378,6 +378,10 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 	if err != nil || !current {
 		return err
 	}
+	// A closed Session's queue is held; only the turn it is running is stopped.
+	if stored.ClosedAt != nil {
+		return w.abortClosedTurn(ctx, stored, sandbox)
+	}
 	session, head, err := w.Store.SessionHead(ctx, sessionID)
 	if err != nil {
 		return err
