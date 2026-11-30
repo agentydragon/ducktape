@@ -6,6 +6,7 @@ go_library(
     name = "testing",
     srcs = [
         "codemode_peer.go",
+        "goroutines.go",
         "session_store.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing",

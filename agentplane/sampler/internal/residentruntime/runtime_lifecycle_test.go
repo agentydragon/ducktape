@@ -106,6 +106,7 @@ func waitRuntimeDone(t *testing.T, done <-chan error) {
 			t.Fatalf("runtime returned an error: %v", err)
 		}
 	case <-time.After(5 * time.Second):
+		runtimetesting.DumpGoroutines(t, "runtime-stop-timeout")
 		t.Fatal("runtime did not stop")
 	}
 }
@@ -663,6 +664,7 @@ func (f *drainFixture) peer(t *testing.T) *runtimetesting.CodeModePeer {
 	deadline := time.Now().Add(3 * time.Second)
 	for len(f.peers()) == 0 {
 		if time.Now().After(deadline) {
+			runtimetesting.DumpGoroutines(t, "code-mode-host-start-timeout")
 			t.Fatal("fake Code Mode host did not start")
 		}
 		time.Sleep(time.Millisecond)
@@ -728,6 +730,7 @@ func receiveDelegateResponse(t *testing.T, peer *runtimetesting.CodeModePeer, id
 				return
 			}
 		case <-deadline:
+			runtimetesting.DumpGoroutines(t, fmt.Sprintf("nested-tool-%d-timeout", id))
 			t.Fatalf("nested tool %d did not respond", id)
 		}
 	}
