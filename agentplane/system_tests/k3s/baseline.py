@@ -368,6 +368,11 @@ class K3s:
                 f"api-audiences=https://kubernetes.default.svc.cluster.local,k3s,{KUBERNETES_AUDIENCE}",
                 "--kubelet-arg",
                 "feature-gates=ImageVolume=true",
+                # Kubelet refreshes mounted Secret volumes on its sync loop (1 min default). Renewal scenarios
+                # wait for the new certificate to appear in the running Pod; a short period keeps that wait
+                # on the real projection path without idling for most of a minute.
+                "--kubelet-arg",
+                "sync-frequency=5s",
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
