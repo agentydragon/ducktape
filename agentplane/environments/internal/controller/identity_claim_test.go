@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	claimstesting "github.com/agentydragon/ducktape/agentplane/policy/identityclaims/testing"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
