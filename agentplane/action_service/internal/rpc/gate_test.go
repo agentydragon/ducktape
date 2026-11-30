@@ -316,8 +316,14 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if string(successor.UID) == string(identity.UID) {
 		t.Fatal("test API server reused an Identity UID")
 	}
+	// The stream's periodic recheck races the PolicyService view, which follows the delete and the create as two
+	// events. Both denials are real outcomes of the same revocation: until the view has the successor, the old
+	// Identity is gone (the policy index no longer admits it: Unauthenticated); once it has, its UID differs from the
+	// stream's (PermissionDenied). A stream that kept authorizing would end only with DeadlineExceeded.
 	_, err = stream.Recv()
-	wantCode(t, "an open Action stream after same-name Identity replacement", err, codes.PermissionDenied)
+	if code := status.Code(err); code != codes.Unauthenticated && code != codes.PermissionDenied {
+		t.Fatalf("an open Action stream after same-name Identity replacement ended with %v, want Unauthenticated or PermissionDenied", err)
+	}
 
 	eventually.Eventually(t, "replacement Identity in the PolicyService cache", identityIs(successor))
 

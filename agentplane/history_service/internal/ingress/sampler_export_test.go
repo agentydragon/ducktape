@@ -153,7 +153,9 @@ type samplerExportFixture struct {
 	tls       *transport.ClientTLS
 	// identity is a live Identity the sampler may act for; ingress records how each push was admitted.
 	identity workloadauthtesting.IdentityWorkload
-	ingress  *samplerExportIngressServer
+	// identities is the Identity view the ingress resolves through; it follows the API server asynchronously.
+	identities auth.IdentityUIDReader
+	ingress    *samplerExportIngressServer
 }
 
 const samplerExportPolicyNamespace = "test-sampler-export-policies"
@@ -218,7 +220,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 
 	return samplerExportFixture{
 		history: history, historyDB: historyDB, source: samplerSource, target: address, tls: exportTLS,
-		identity: named, ingress: ingressServer,
+		identity: named, identities: identities, ingress: ingressServer,
 	}
 }
 

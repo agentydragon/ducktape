@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net/url"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -114,9 +116,12 @@ func TestSVIDResolvesAnIdentitySubject(t *testing.T) {
 	if err := workload.Objects.Delete(t.Context(), workload.Identity); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svids.ResolveVerifiedLeaf(t.Context(), leaf); !errors.Is(err, auth.ErrInvalidBearer) {
-		t.Fatalf("a deleted Identity's credential resolved: %v", err)
-	}
+	// The Identity view follows the API server asynchronously.
+	var resolveErr error
+	eventually.Eventually(t, "deleted Identity's credential to be refused", func() bool {
+		_, resolveErr = svids.ResolveVerifiedLeaf(t.Context(), leaf)
+		return errors.Is(resolveErr, auth.ErrInvalidBearer)
+	}, func() string { return fmt.Sprintf("a deleted Identity's credential resolved: %v", resolveErr) })
 }
 
 func TestSVIDRefusesRevokedOrIncompleteWorkloads(t *testing.T) {

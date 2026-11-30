@@ -15,6 +15,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -287,9 +288,16 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	recreated := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, namespace, "test-recreated-sandbox"), successor)
-	refused := connect(recreated.URI).open(t, "")
-	refused.send(announce(session, 1, ""))
-	if code := refused.refused(); code != codes.PermissionDenied {
+	// The Identity view follows the API server asynchronously: until it has the successor, the recreated Sandbox's
+	// credential names an Identity the view lacks and is refused as unauthenticated.
+	var code codes.Code
+	eventually.Eventually(t, "the Identity view to observe the successor", func() bool {
+		refused := connect(recreated.URI).open(t, "")
+		refused.send(announce(session, 1, ""))
+		code = refused.refused()
+		return code != codes.Unauthenticated
+	})
+	if code != codes.PermissionDenied {
 		t.Fatalf("a successor Identity pushed its predecessor's Session: %v", code)
 	}
 }
