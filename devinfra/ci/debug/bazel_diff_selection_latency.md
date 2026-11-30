@@ -1,6 +1,6 @@
 # bazel-diff selection latency
 
-Status: open. Most of each selection pass is `bazel-diff`'s own `bazel mod graph` call. The `--watchfs` probe is pending.
+Status: open. Most of each selection pass is `bazel-diff`'s own `bazel mod graph` call, which fails in this repository (exit 2). Its result is therefore wrong as well as slow.
 
 ## Where the time goes
 
@@ -18,17 +18,23 @@ That driver runs `bazel-diff generate-hashes` twice, once for base and once for 
 | └ gap between `bazel info` and `bazel version` | 10 s        | 16 s               |
 | └ `bazel query //...:all-targets`              | 2.3 s       | 3.6 s              |
 
-Each gap is bazel-diff v47's `BazelModService` running `bazel mod graph`. That call does not go through `-b`, and it doesn't upload to BuildBuddy, which explains the `NotFound` invocation IDs in CI logs. The call only checks whether Bzlmod is enabled, and it runs even with `--excludeExternalTargets`. [Source at v47.0.0](https://github.com/Tinder/bazel-diff/blob/57ca4c9bc2009f452dbdc34ce758415da494d73e/cli/src/main/kotlin/com/bazel_diff/bazel/BazelModService.kt).
+Each gap is bazel-diff v47's `BazelModService` running `bazel mod graph`. The call runs through `-b`, but bazel-diff discards its stderr, and `mod` doesn't upload to BuildBuddy (the `NotFound` invocation IDs in CI logs). A third probe logged to a file instead: `mod graph` took 2.85 s and 1.40 s and **exited 2** both times. The `info`-to-`version` gaps were 3 s and 2 s on that run, so the call's cost varies widely between runners.
 
-On a lightly used warm server the same `mod graph` took 0.2–0.3 s, and a whole warm `generate-hashes` took 4–5 s. That was measured on a fresh BuildBuddy runner after one cold pass. CI's servers have also analysed full `//...` sweeps on earlier jobs.
+bazel-diff uses that call only to check whether Bzlmod is enabled, and it runs even with `--excludeExternalTargets`. A non-zero exit makes it conclude Bzlmod is off. [Source at v47.0.0](https://github.com/Tinder/bazel-diff/blob/57ca4c9bc2009f452dbdc34ce758415da494d73e/cli/src/main/kotlin/com/bazel_diff/bazel/BazelModService.kt).
 
-The hypothesis is per-command file-change checking (`handleDiffs`) over that much larger Skyframe graph. The push job's test-command profile showed `handleDiffs` at 12.4 s. This has not been verified.
+`bazel mod graph` evaluates every module extension, including two that no build needs and that fail at `devel` 6ff4846d:
+
+- `@@rules_rust+//crate_universe:extension.bzl%crate`: "crate_universe extension call `crates` is in a non-root module but has no lockfile".
+- `@@googleapis+//:extensions.bzl%switched_rules` does not generate `com_google_googleapis_imports`, which `envoy_api` 0.0.0-20251216 imports.
+
+Bazel itself spent 1.2 s inside one profiled CI `mod` command. The rest of each gap is the failed extension evaluation, or bazel-diff's own work around the call. `--watchfs` on the probe base left the gaps at 9 s and 11 s, so per-command file-change checking (`handleDiffs`) is not the cause.
 
 ## Ruled out
 
 - **Fetch and checkout:** the runner already holds the merge commit at depth 1, so `git fetch --depth=2` costs about 0.4 s. It cost 7.7 s only in a probe without that sync.
 - **Cold disk:** reading every tracked file took 0.3 s on a freshly resumed runner.
 - **Option alternation:** bazel-diff calls plain `bazel`, while tests use `--config=rbe --config=ci`. A warm server kept its state across that switch: a test, then `generate-hashes` in 5.1 s.
+- **File-change scan:** `--watchfs` didn't shorten the gaps (above).
 - **Base-hash caching:** still deferred; see [bazel_diff_base_hash_cache.md](bazel_diff_base_hash_cache.md).
 
 ## Module lockfile
@@ -45,6 +51,9 @@ A committed lockfile is 19.3 MB, 16.1 MB of it `rules_distroless` APT metadata. 
 
 ## Next step
 
-[#20838](https://github.com/agentydragon/ducktape/pull/20838) adds `common --watchfs` to the probe base. If the `mod graph` gaps collapse, enable `--watchfs` for CI commands and re-time the test command too.
+Make the probe unnecessary, or make it succeed:
 
-If they don't, profile one CI `bazel mod graph`. Neither the BES upload nor the `-b` wrapper sees it, so capture it with `--profile` from inside the driver on a probe branch.
+1. **Stop the wasted call.** bazel-diff's answer is wrong anyway, because `mod graph` fails. Upstream, ask for a flag that declares Bzlmod state, or that skips `BazelModService` when `--excludeExternalTargets` is set. Until then, a `-b` wrapper could answer `mod graph` itself, but that adds a shim to maintain.
+2. **Fix the failing extensions.** Find the module that uses `crate_universe` without a lockfile (`bazel mod show_extension @@rules_rust+//crate_universe:extension.bzl%crate`), and the `envoy_api` import of `com_google_googleapis_imports`. Override or patch them so that `bazel mod graph` exits 0.
+
+Either change should save 3–30 s per PR selection. Re-time with the probe PRs afterwards.
