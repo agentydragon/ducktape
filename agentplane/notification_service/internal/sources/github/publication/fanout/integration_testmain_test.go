@@ -134,13 +134,3 @@ func requireEqual(t *testing.T, got, want any) {
 }
 
 func ptr[T any](value T) *T { return &value }
-
-// inboxID is the ID of the inbox row the Session's subscriptions lease through.
-func (f fixture) inboxID(t *testing.T, sessionID string) uuid.UUID {
-	t.Helper()
-	var id uuid.UUID
-	if err := f.db.QueryRowContext(t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, sessionID).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}

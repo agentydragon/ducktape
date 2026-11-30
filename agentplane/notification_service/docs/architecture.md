@@ -35,8 +35,7 @@ must finish migration under its previous image. See [deployment](../README.md#ru
 
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
 row. Subscriptions carry their owner Identity, and Session-level changes take a per-Session advisory lock.
-The old `inbox`, `entry`, notice and `subscription_match` tables are no longer read or written;
-`NOTIFICATION_INBOX_TABLES_DROP` removes them.
+Migration `00030` dropped the old `inbox`, `entry`, `message`, notice and `subscription_match` tables.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts and backfills
 legacy receipts from the optional JSONB payload when a fact is missing.
 

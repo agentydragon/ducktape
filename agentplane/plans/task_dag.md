@@ -221,7 +221,7 @@ flowchart LR
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
     DISPATCHER_INBOX_CUTOVER[In progress: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
-    NOTIFICATION_INBOX_TABLES_DROP[Blocked: drop the old Notification Service inbox tables]
+    NOTIFICATION_INBOX_TABLES_DROP[Ready: rename the inbox names the table drop left in Notification Service]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Ready: Session admission close and reopen]
     DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
@@ -487,7 +487,8 @@ Pending:
 
 Cleanups:
 
-- Drop the old inbox tables in a later release: `NOTIFICATION_INBOX_TABLES_DROP`.
+- The old inbox tables are dropped (migration `00030`); `NOTIFICATION_INBOX_TABLES_DROP` now holds the
+  renames left behind.
 - The notification service's egress rule to History (`self.history.egress()` in
   `cluster/cdk8s/agentplane/notifications.py`, with the `history` constructor parameter) is dead: the
   service stopped calling History when the notice worker went. Remove the rule and parameter, and check
@@ -499,14 +500,23 @@ Cleanups:
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.
 
-### `NOTIFICATION_INBOX_TABLES_DROP` — drop the old Notification Service inbox tables
+### `NOTIFICATION_INBOX_TABLES_DROP` — rename the inbox names the table drop left in Notification Service
 
-**Blocked on `DISPATCHER_INBOX_CUTOVER`; operator, 2026-11-30: any time is fine.** After the
-cutover release has replaced every replica, add a migration that drops the inbox, entry, message,
-notice and subscription-match tables and the subscription's inbox reference, and delete the code
-that read them. Never edit a landed migration.
+**Tables dropped; operator, 2026-11-30: any time is fine.** Migration `00030` drops `inbox`, `entry`,
+`message`, `notice` and `subscription_match` and the `notify_session_inbox_change` function. The
+archived-inbox cleanup (`--migrate-archived-inboxes`), the data-migration tests of landed migrations
+18–25 and the inbox-table tests went with them. The release discards whatever the tables held.
 
-**Exit:** no table, query or test in Notification Service names an inbox.
+Left: names that still say inbox. The `internal/inbox` package holds subscriptions and their source
+leases, so rename it after what it holds (STYLE.md, directory is the namespace). The settings keys
+`quotas.inboxes_per_account` and `quotas.active_subscriptions_per_inbox` keep their old names, and
+renaming them needs a settings-key roll like the retired settings above. The wakeup channel
+`agentplane_notification_inbox` (`wakeup.InboxChannel`) is shared by two images during a roll. The
+README, `docs/api.md` and `docs/transactions.md` still use "inbox" for the Session's subscriptions;
+`transactions.md` also describes `AppendTx`, which no longer exists.
+
+**Exit:** no table, query, test, package, settings key or doc in Notification Service names an inbox
+except in a tombstone.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
