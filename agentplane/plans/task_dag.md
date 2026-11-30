@@ -447,7 +447,7 @@ their distinct provenance or retry semantics.
 **Blocked on `DISPATCHER_MAILBOX_FOUNDATION`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
 admission state. Closing atomically rejects new Session commands and inbox appends, cancels queued
 undispatched work, suppresses automatic wake and asks the selected host to stop. A frozen mailbox
-continues to allow reads and acknowledgements. Reopening restores admission and asks Notification
+stays readable but refuses acknowledgements (`FAILED_PRECONDITION`; operator, 2026-11-30). Reopening restores admission and asks Notification
 Service to reconcile saved subscription intents, reporting source gaps and failures to the Session.
 Sandbox pause and resume preserve the Session's admission state. Test races with command and inbox
 appends, provider delivery, acknowledgement, Sandbox pause, wake-on-send, host restart and
