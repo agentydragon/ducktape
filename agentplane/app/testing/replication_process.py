@@ -147,6 +147,9 @@ class AppProcess:
 
         async with httpx.AsyncClient(
             verify=self.login_ca,
+            # Not httpx's 5 s default: on a starved executor the app's session commit alone took 5.53 s and the
+            # login completed 50 ms after the client gave up (agentplane/app/debug/thread_browser_ci/).
+            timeout=30,
             follow_redirects=True,
             headers={"X-Agentplane-Auth-Trace": trace_id},
             event_hooks={"request": [request_hook], "response": [response_hook]},
