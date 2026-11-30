@@ -47,6 +47,7 @@ go_library(
 
 go_test(
     name = "service_test",
+    size = "medium",
     srcs = [
         "delegated_resume_envtest_test.go",
         "diagnostics_test.go",
@@ -56,6 +57,7 @@ go_test(
         "watch_test.go",
     ],
     embed = [":service"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/resume",
@@ -98,7 +100,9 @@ go_test(
 
 go_test(
     name = "lifecycle_test",
+    size = "medium",
     srcs = ["lifecycle_test.go"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/resume",

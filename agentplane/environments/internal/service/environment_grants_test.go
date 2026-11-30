@@ -8,35 +8,35 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "test-agent"}
-	identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "test-agent", UID: "test-agent-uid"}}
-	objects := readerWithObjects(t, sandbox, identity)
+	objects := readerWithObjects(t, sandbox)
+	policy := newPolicy(t, objects)
+	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	rules := access.NewIndex()
-	rules.PutIdentity(identity)
+	rules.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: identity.Name, UID: types.UID(identity.UID)}})
 	var policyError error
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: discoveryNamespace, Objects: objects, Identities: policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(),
+		Namespace: discoveryNamespace, Objects: objects, Identities: policy.View(),
 		EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rpc := serveIdentityDiscoveryWithLifecycle(t, objects, runtimeconfig.Catalog{}, nil, manager)
-	ctx := delegatedServiceContext(t, peertls.ActionsURI, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
+	rpc := serveIdentityDiscoveryWithLifecycle(t, policy, objects, runtimeconfig.Catalog{}, nil, manager)
+	ctx := delegatedServiceContext(t, peertls.ActionsURI, identity)
 	target := &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: string(sandbox.UID)}
 	get := &environmentpb.GetEnvironmentRequest{Target: target}
 	view, err := rpc.GetEnvironment(ctx, get)
