@@ -2,21 +2,26 @@ package sandboxcontroller
 
 import (
 	"context"
+	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
-// identityGate is why no workload may start, or nil: the Sandbox names no live Identity. A running workload
-// is never stopped for it; with no workload, nothing runs, which admission reads to allow binding it.
+// identityGate is why no workload may start, or nil: the Sandbox names no live Identity, or the
+// Identity view cannot say. It gates only starts: a running workload is never stopped or has its
+// credential revoked for it, and a stale view is never read as the Identity being gone. With no
+// workload and no live Identity, nothing runs, which admission reads to allow binding it.
 func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
-	identity, err := r.readIdentity(ctx, sandbox)
+	lookup, err := r.readIdentity(sandbox)
 	if err != nil {
 		return nil, err
 	}
-	_, gate := runtimecredentials.Identity(sandbox, identity)
+	_, gate := runtimecredentials.Identity(sandbox, lookup)
 	blocked := credentialGate(gate)
 	if blocked != nil && w.pod == nil && w.vm == nil && w.vmi == nil {
 		blocked.stage = sandboxapi.StopStageStopped
@@ -24,15 +29,22 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 	return blocked, nil
 }
 
-func (r *Reconciler) readIdentity(ctx context.Context, sandbox *sandboxapi.Sandbox) (*auth.Identity, error) {
+// readIdentity looks up the Identity the Sandbox names. A view that is not current answers
+// UnknownIdentity rather than an error, so lifecycle work that needs no Identity proceeds.
+func (r *Reconciler) readIdentity(sandbox *sandboxapi.Sandbox) (runtimecredentials.IdentityLookup, error) {
 	if sandbox.Spec.Identity == nil {
-		return nil, nil
+		return runtimecredentials.MissingIdentity{}, nil
 	}
 	identity, found, err := r.Identities.Lookup(sandbox.Spec.Identity.Name)
-	if err != nil || !found {
+	switch {
+	case errors.Is(err, identitycache.ErrStale):
+		return runtimecredentials.UnknownIdentity{}, nil
+	case err != nil:
 		return nil, err
+	case !found:
+		return runtimecredentials.MissingIdentity{}, nil
 	}
-	return &identity, nil
+	return runtimecredentials.LiveIdentity{Identity: requester.Identity{Name: identity.Name, UID: types.UID(identity.UID)}}, nil
 }
 
 // owned is the metadata of an object named after the Sandbox and labeled with it.

@@ -287,6 +287,26 @@ func TestChangedClosesOnEveryChangeOfTheViewAndWhenItTurnsStale(t *testing.T) {
 	}
 }
 
+// A stale view recovers by resyncing; the controller that gated starts on it re-runs only because this signals.
+func TestChangedClosesWhenAStaleViewResyncs(t *testing.T) {
+	cache, fake, _ := start(t, 0)
+	changed := changes(cache)
+	first := open(fake)
+	send(first, snapshot(identity("fake-agent", "uid-1"))...)
+	waitFor(t, "the snapshot to signal", changed)
+	close(first)
+	waitFor(t, "the break to signal", changed)
+	if _, err := cache.List(); !errors.Is(err, ErrStale) {
+		t.Fatalf("after the break: %v, want ErrStale", err)
+	}
+	second := open(fake)
+	send(second, snapshot(identity("fake-agent", "uid-1"))...)
+	waitFor(t, "the resync to signal", changed)
+	if _, ok, err := cache.Lookup("fake-agent"); err != nil || !ok {
+		t.Fatalf("after the resync signalled: %v %v, want a current view", ok, err)
+	}
+}
+
 func TestGetIdentityUIDReadsThroughOnlyWhenTheCurrentViewMisses(t *testing.T) {
 	cache, fake, fakeClock := start(t, 10*time.Second)
 	session := open(fake)
