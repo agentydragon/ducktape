@@ -60,7 +60,7 @@ def initial (program : Program) : ProvenCoreJS :=
 
 -- Preserve the ordinary world lookup and method call. Only simple arguments
 -- are admitted, so no retained row can assign to a binding that becomes an import.
-private def retainedWorldCall : Stmt → Bool
+private def retainedWorldCall : CoreJS.Stmt → Bool
   | .expr (.callMethod (.prim (.globalRef _) []) (.str _) args) =>
     args.all CheckedMoveSplit.simpleValue
   | _ => false
@@ -70,16 +70,16 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
     throw "checked construction requires an import-free original"
   unless !decoded.hasTemplates do
     throw "checked construction does not install template objects"
-  let state := initial decoded.program
   if decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
-    return state
+    return initial decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
   unless source.localExports.isEmpty do
     throw "retained-entry moves require inline exports"
   for (id, stmt) in source.source.body do
     unless CheckedMoveSplit.simpleConst stmt || retainedWorldCall stmt do
       throw s!"unsupported retained unit {id}: expected a simple const or a world method call with a fixed key and simple arguments"
-  return { state with indexed := some ⟨source, rfl, CheckedSplit.summarize source.program⟩ }
+  return { initial source.program with
+    indexed := some ⟨source, rfl, CheckedSplit.summarize source.program⟩ }
 
 private def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
@@ -112,10 +112,10 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
   return {
     output := built.program
     preserves := by
-      rw [← indexed.sourceEq]
       apply normalEquivalent_of_bounded
       intro world _ fuel final
-      rw [built.allOutcomes world fuel] }
+      have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
+      rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
 
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String (Transition state.program) := do
