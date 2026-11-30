@@ -10,9 +10,10 @@
 //     executes in Node and the model;
 //   - the generator of `../translation/gen`, N programs for each set of families from seed S on. The generator leans on
 //     the standard library, so nearly no whole program is in the fragment. A program is cut down to the units the
-//     front end accepts alone and whose names are all declared by units that are kept, and one `console.log` is added
-//     for each binding (and each field of an object) that the generator gave a primitive type. A unit in which the
-//     model then reaches unknown code (a method of an array, say) is left out too, and the program is tried again.
+//     front end accepts alone, that read no name the program's imports bind (the cut drops the imports) and whose
+//     names are all declared by units that are kept, and one `console.log` is added for each binding (and each field
+//     of an object) that the generator gave a primitive type. A unit in which the model then reaches unknown code (a
+//     method of an array, say) is left out too, and the program is tried again.
 //     The table counts the units of the generated programs (`units`), those the front end accepts alone
 //     (`unitsAccepted`), those in the programs that ran (`unitsRun`), and the programs with no unit left (`empty`);
 //   - the members of the host's prototypes: the model's lists must be Node's.
@@ -56,7 +57,7 @@ import {
 import { moduleCases } from "./module_cases.mjs";
 import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
 import { BINARY, LOGICAL, UNARY, bits, HOST_GLOBALS, Refused, toCore } from "./to_core.mjs";
-import { acorn, dump } from "../translation/parser.mjs";
+import { acorn, dump, eslintScope } from "../translation/parser.mjs";
 
 const option = (name, fallback) => {
   const i = process.argv.lastIndexOf(`--${name}`);
@@ -379,7 +380,7 @@ function slice(program, banned, acceptance) {
     const alone = acceptance.get(unit);
     if (!alone.accepted) continue;
     acceptedUnits++;
-    if (banned.has(unit) || !unit.uses.every((name) => declared.has(name))) continue;
+    if (banned.has(unit) || alone.readsImport || !unit.uses.every((name) => declared.has(name))) continue;
     kept.push(unit);
     for (let i = 0; i < alone.units; i++) owner.push(unit);
     for (const b of unit.bindings) {
@@ -400,11 +401,38 @@ function slice(program, banned, acceptance) {
 /** A generated unit alone, as `slice` tries it. */
 const unitSource = (program, unit) => renderProgram({ ...program, units: [unit], exports: [], imports: [] });
 
-/** Whether the linked rules lower each unit of the generated jobs alone, and each whole program, and its unit count. */
+/**
+ * Whether `unit` reads a name that the imports of `program` bind. The generator leaves those names unmarked, so they are
+ * not in `unit.uses`; `slice` drops the imports, and the unit would read an undeclared name.
+ */
+function readsImportedName(program, unit) {
+  // eslint-scope reads `range`.
+  const ast = acorn.parse(renderProgram({ ...program, units: [unit], exports: [] }), {
+    sourceType: "module",
+    ecmaVersion: "latest",
+    ranges: true,
+  });
+  return eslintScope
+    .analyze(ast, { ecmaVersion: 2022, sourceType: "module" })
+    .scopes.some((scope) =>
+      scope.variables.some(
+        (variable) => variable.defs.some((def) => def.type === "ImportBinding") && variable.references.length > 0
+      )
+    );
+}
+
+/**
+ * Whether the linked rules lower each unit of the generated jobs alone, and each whole program, and its unit count;
+ * for a unit, also whether it reads an imported name.
+ */
 function acceptUnits(generatedJobs) {
   const entries = generatedJobs.flatMap(({ generated }) => [
     { key: generated, source: renderProgram(generated) },
-    ...generated.units.map((unit) => ({ key: unit, source: unitSource(generated, unit) })),
+    ...generated.units.map((unit) => ({
+      key: unit,
+      source: unitSource(generated, unit),
+      readsImport: readsImportedName(generated, unit),
+    })),
   ]);
   const answers = runCorejs(
     ["--ast"],
@@ -412,7 +440,10 @@ function acceptUnits(generatedJobs) {
     "generated units alone"
   );
   return new Map(
-    entries.map(({ key, source }, i) => [key, { accepted: answers[i].end !== "malformed", units: unitCount(source) }])
+    entries.map(({ key, source, readsImport }, i) => [
+      key,
+      { accepted: answers[i].end !== "malformed", units: unitCount(source), readsImport },
+    ])
   );
 }
 
