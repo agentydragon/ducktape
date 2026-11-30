@@ -228,7 +228,7 @@ flowchart LR
     SESSION_ADMISSION_CLOSE_REOPEN[Blocked: Session admission close and reopen]
     DISPATCHER_MAILBOX_OWNERSHIP_DESIGN --> DISPATCHER_MAILBOX_MIGRATION
     DISPATCHER_MAILBOX_MIGRATION --> DISPATCHER_INBOX_APPEND_CONVERGENCE
-    DISPATCHER_INBOX_APPEND_CONVERGENCE --> SESSION_ADMISSION_CLOSE_REOPEN
+    DISPATCHER_MAILBOX_MIGRATION --> SESSION_ADMISSION_CLOSE_REOPEN
     DISPATCHER_MAILBOX_MIGRATION -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
@@ -434,15 +434,16 @@ their distinct provenance or retry semantics.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
 
-**Blocked on `DISPATCHER_INBOX_APPEND_CONVERGENCE`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
+**Blocked on `DISPATCHER_MAILBOX_MIGRATION`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
 admission state. Closing atomically rejects new Session commands and inbox appends, cancels queued
 undispatched work, suppresses automatic wake and asks the selected host to stop. A frozen mailbox
 continues to allow reads and acknowledgements. Reopening restores admission and asks Notification
 Service to reconcile saved subscription intents, reporting source gaps and failures to the Session.
 Sandbox pause and resume preserve the Session's admission state. Test races with command and inbox
 appends, provider delivery, acknowledgement, Sandbox pause, wake-on-send, host restart and
-subscription reconciliation. This node follows mailbox ownership and append convergence so the
-close transition has one durable admission authority.
+subscription reconciliation. This node follows mailbox ownership so the close transition has one
+durable admission authority. Append convergence may proceed independently once mailbox ownership
+is available.
 
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
