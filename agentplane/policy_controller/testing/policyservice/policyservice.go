@@ -44,6 +44,9 @@ func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI s
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go func() { _ = service.Start(ctx) }()
+	if err := service.WaitCurrent(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	methods, err := service.Methods()
 	if err != nil {
 		t.Fatal(err)

@@ -77,6 +77,23 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
+// WaitCurrent waits until every informer needed by watch RPCs has completed its initial snapshot.
+// It is used by in-process test servers before exposing their client endpoint.
+func (s *Service) WaitCurrent(ctx context.Context) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if s.informers.identities.HasSynced() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced() {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
 func (*Service) NeedLeaderElection() bool { return false }
 
 var (
