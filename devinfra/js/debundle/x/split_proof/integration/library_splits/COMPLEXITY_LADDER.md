@@ -219,6 +219,48 @@ bb run "$p:operations_ladder" -- "$PWD/d3-ladder-output" d3-shape
 # Public entry: d3-ladder-output/d3_shape/split/src/index.mjs
 ```
 
+## Excalidraw v0.18.1
+
+| Input                                                                                     | Operations CLI result                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Published font-subsetting entry, `dist/prod/subset-shared.chunk.js`                       | Seven moves recovered all seven TypeScript implementation files bundled into its shared chunk. The four original graph files keep their names.                                                                                           |
+| Published editor entry, `dist/prod/index.js`                                              | Moving the four declarations from `editor-jotai.ts` produced no files. Static graph discovery reached the bare import from `react` and requires a relative module request.                                                               |
+| [Ducktape browser demo](../../../../excalidraw/app/main.js) bundling the published editor | Moving the renderer's `strokeEllipseWithRotation` helper (unit 1486) produced no files. The graph checker refused the 802,981-byte entry because it contains dynamic imports or `import.meta`. The first metadata use occurs in unit 23. |
+
+Use the existing `//devinfra/js/debundle/excalidraw:bundle` target for the
+browser workload and compare recovered paths against v0.18.1 upstream source.
+The [browser demo replay](https://github.com/agentydragon/ducktape/pull/21029)
+checks the unchanged nine-module static graph. Its first metadata expression
+is `import.meta.env`; the selected renderer helper contains no metadata read.
+
+### Font subsetting
+
+The four-file production graph is 1,827,315 bytes. Its largest chunk holds
+two embedded Wasm binaries, their bindings and lazy loaders, and the shared
+subsetting API. The [move list](../excalidraw/font_subset_operations.json)
+places all 19 declarations under their original `subset/` paths.
+Excalidraw publishes a source map for the development build. All seven embedded
+TypeScript sources match the v0.18.1 source tree byte for byte. The placement
+test aligns the two pinned builds by declaration order, kind, and references
+to module bindings, then checks the emitted syntax against the production
+declarations at each destination.
+
+The [Node consumer](../excalidraw/operations_font_subset.mjs) runs the
+real WOFF2 and HarfBuzz Wasm code on the package's 20,232-byte Assistant font.
+The split and original produce identical bytes for two different glyph sets.
+The subset for A and B is 980 bytes. The Node host supplies `window` and
+`document.currentScript` to select the bindings' browser branch.
+
+The font CLI run took **1.98 s median** (1.13–8.15 s over 12 fresh runs)
+on a Ryzen 9 9950X3D after one warm-up. Timing covers the CLI through
+publication and excludes the Node and placement checks. To run those checks
+and keep the verified files, supply a fresh output path:
+
+```sh
+p=//devinfra/js/debundle/x/split_proof/integration/excalidraw
+bb run "$p:operations_font_subset" -- "$PWD/excalidraw-font-output"
+```
+
 ## Historical placement results
 
 This table records historical outcomes at `5185a1aa9879e260b986de8e89a3973c943355c9`.
