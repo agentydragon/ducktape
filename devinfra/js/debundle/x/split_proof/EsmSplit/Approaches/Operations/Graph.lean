@@ -5,9 +5,8 @@ import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.ESTreeUnits
 
-/-! Extract from one import-free provider inside a supplied static module graph.
-The provider constructor uses its original local ordinals. All other modules get
-disjoint ordinals and participate in the actual whole-program link and schedule. -/
+/-! Each original module owns a disjoint interval of source IDs. Its output
+modules share that interval's AST and the original module's lexical scope. -/
 
 namespace EsmSplit.Approaches.Operations
 
@@ -53,37 +52,99 @@ private def checkGraph (program : Program) : Except String Unit := do
       unless order.idxOf req.source < order.idxOf m.name do
         throw s!"cyclic static module request: {m.name} imports {req.source}"
 
+/-- Original syntax, its offset in the authenticated node array, and the current
+owners of its executable rows. Each worker has exactly one source file. -/
+structure GraphPart where
+  file : GraphModule
+  base : Nat
+  original : CoreJS.Module
+  modules : List CoreJS.Module
+
+private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except String GraphPart := do
+  let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
+  let current : Program := ⟨part.file.name, part.modules.map fun m => { m with body := localRows m }⟩
+  request.checkSelection current true
+
+  -- Plan inside the original lexical scope. The extra planner row keeps the
+  -- public interface in the original module, even for moved inline exports.
+  let localBody := localRows part.original
+  let rows := Std.HashMap.ofList localBody
+  let mut summaries : Array EsmSplit.Stmt := #[]
+  for (node, i) in part.file.nodes.zipIdx do
+    let summary ← match rows[i]? with
+      | some stmt => summarizeUnit [] i node stmt
+      | none => do
+        unless Lower.typ node == "ImportDeclaration" ||
+            (Lower.typ node == "ExportNamedDeclaration" && Lower.isNull (Lower.fld node "declaration")) do
+          throw s!"unsupported omitted source node {i}"
+        pure default
+    summaries := summaries.push summary
+  let interface := summaries.size
+  let publicRow : EsmSplit.Stmt := {
+    src := ""
+    lazy := part.original.exports.map Prod.snd
+    exports := part.original.exports.map fun (pub, loc) => (pub, some loc) }
+  let bundle : EsmSplit.Bundle := summaries.toList ++ [publicRow]
+  let spec := placement current request
+  let spec := { spec with modules := spec.modules.map fun (owner, units) =>
+    (owner, if owner == spec.entry then units ++ [.stmt interface] else units) }
+  let plan := EsmSplit.mkPlan bundle spec
+  let modules ← plan.mods.mapM fun planned => do
+    let m := moduleOfIndexed localBody bundle plan planned
+    -- A worker borrows only the original import bindings its body uses,
+    -- directly from their providers (including default and aliased imports).
+    let used := m.body.flatMap fun (_, stmt) => stmt.free
+    let mut external := part.original.imports
+    if m.name != part.file.name then
+      external := []
+      for provider in (part.original.imports.map (·.source)).eraseDups do
+        let names := (part.original.imports.filter (·.source == provider)).flatMap (·.names)
+        let selected := names.filter fun (_, loc) => used.contains loc
+        unless selected.isEmpty do
+          external := external ++ [⟨provider, selected⟩]
+    let priority := request.importPriority current m.name
+    let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
+      (external ++ m.imports)
+    if m.name == request.target then request.checkImportOrder { m with imports }
+    let imported := imports.flatMap fun req => req.names.map Prod.snd
+    for (id, _) in m.body do
+      if let some name := (bundle.stmt id).assigns.find? imported.contains then
+        throw s!"unit {id} would introduce an assignment to imported binding {name}"
+    return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
+  return { part with modules }
+
 structure CheckedGraph where
   program : Program
-  provider : Program
+  parts : List GraphPart
   nodes : Array Lean.Json
 
-def checkedGraph (entry : String) (provider : GraphModule) (unchanged : List GraphModule)
+def checkedGraph (entry : String) (files : List GraphModule)
     (requests : List MoveOperation) : Except String CheckedGraph := do
-  for file in provider :: unchanged do
+  let mut nodes := #[]
+  let mut parts : Array GraphPart := #[]
+  for file in files do
     for node in file.nodes do
       let uses ← (ModuleLocation.uses file.name node { nativeRecord := true }).mapError
         fun why => s!"{file.name}: {why}"
       unless uses.isEmpty do throw s!"{file.name}: graph extraction does not support dynamic import or import.meta"
-  let decoded ← LinkedInput.decodeOperationsSourceNodes provider.nodes provider.name
-  let mut state ← initialDecoded decoded
-  let mut nodes := provider.nodes
-  let mut externalModules := #[]
-  for file in unchanged do
-    let m ← (LinkedInput.decodeOperationsModule file.name file.nodes nodes.size).mapError
+    let original ← (LinkedInput.decodeOperationsModule file.name file.nodes nodes.size).mapError
       fun why => s!"{file.name}: {why}"
-    externalModules := externalModules.push m
+    parts := parts.push ({ file, base := nodes.size, original, modules := [original] } : GraphPart)
     nodes := nodes ++ file.nodes
-  let together (p : Program) : Program := ⟨entry, p.modules ++ externalModules.toList⟩
-  let before := together state.program
+  let together (ps : Array GraphPart) : Program := ⟨entry, ps.toList.flatMap (·.modules)⟩
+  let before := together parts
   checkGraph before
   for (request, i) in requests.zipIdx do
-    state ← (do
+    parts ← (do
+      validateModulePaths [request.target]
       unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
-      unless !(externalModules.any (·.name == request.target)) do
-        throw s!"target {request.target} is an existing input module"
-      let next ← applyChecked state request
-      let after := together next.program
+      unless ((together parts).find request.target).isNone do
+        throw s!"the operation target `{request.target}` must be a new module"
+      let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
+          pair.1.modules.any (·.name == request.source)) |
+        throw s!"the operation source `{request.source}` does not name a current module"
+      let next := parts.set! index (← (part.move request).mapError fun why => s!"{part.file.name}: {why}")
+      let after := together next
       checkGraph after
       let pair ← checkProbePair before after
       let _ ← checkLinkedMove pair
@@ -93,6 +154,6 @@ def checkedGraph (entry : String) (provider : GraphModule) (unchanged : List Gra
         unless decide (a.Perm b) do
           throw s!"{original.name}: {EntryExports.mismatch a b}"
       return next).mapError fun why => s!"operation {i + 1}: {why}"
-  return { program := together state.program, provider := state.program, nodes }
+  return { program := together parts, parts := parts.toList, nodes }
 
 end EsmSplit.Approaches.Operations

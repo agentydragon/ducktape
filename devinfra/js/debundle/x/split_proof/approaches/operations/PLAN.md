@@ -33,11 +33,8 @@ move. The literal-and-alias-only path already checks multiple reordered pairs.
 
 ## Apply the same proof across an existing ESM graph
 
-Discovery already follows transitive static imports and deduplicates shared
-dependencies. The first move chooses **one import-free original module**.
-Later moves can split its generated workers. All other original modules keep
-their placement. The whole-graph check also requires identical non-inert
-execution order, even when the provider alone proves an exchange.
+The whole-graph check currently requires identical non-inert execution order,
+even when the provider alone proves an exchange.
 [Graph constructor and checker](../../EsmSplit/Approaches/Operations/Graph.lean)
 
 - [ ] Use the composed exchange checker on the linked schedule of the entire
@@ -45,14 +42,6 @@ execution order, even when the provider alone proves an exchange.
       bindings, and the reread output. Exercise the same safe reorder through both
       CLI input shapes. Refuse a graph where the proposed order reverses startup
       effects across modules.
-- [ ] Track each unit by original module and ordinal, with its current owner
-      recorded separately. Resolve each move against that ownership table so one
-      log can extract from several original modules, including an importer that
-      uses an existing provider's bindings. Rebuild and check the whole acyclic
-      graph after each move. Extend the [graph fixture](fixtures/static_graph/)
-      with two modules that both have a unit 0, move from each, then split a
-      generated worker. Check the unchanged consumer's startup trace and live
-      reads, and refuse a stale owner or a newly introduced cycle.
 
 ## Keep writer groups and factory extraction independent of fixture size
 

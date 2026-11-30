@@ -83,6 +83,24 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | stmt => primitiveConst stmt
 
 
+def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) (stmt : CoreJS.Stmt) :
+    Except String EsmSplit.Stmt := do
+  let retained := match stmt with
+    | .opaque _ [] [] _ .world => true
+    | _ => Lower.typ node == "ClassDeclaration"
+  unless movableDeclaration stmt || retained do
+    throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement or class"
+  let summary := CheckedSplit.summarizeStmt exports stmt
+  let writes := Lower.analyzeTop node
+  let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
+  let hoisted := !stmt.unhoisted
+  return { summary with
+    eager := if hoisted then [] else summary.eager
+    lazy := if hoisted then summary.eager else summary.lazy
+    assigns := (assigned.filter stmt.free.contains).eraseDups
+    hoisted := hoisted
+    effect := !stmt.inert && !literalConst stmt }
+
 def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do
   unless decoded.source.imports.isEmpty do
     throw "checked construction requires an import-free original"
@@ -101,25 +119,11 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
         let footprint := row.footprint ""
         return { footprint with eager := [], lazy := footprint.eager }
       | _ => throw s!"unsupported omitted source node {item.ordinal}"
-    let summary := CheckedSplit.summarizeStmt inlineNames stmt
     let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
-    let retained := match stmt with
-      | .opaque _ [] [] _ .world => true
-      | _ => Lower.typ node == "ClassDeclaration"
-    unless movableDeclaration stmt || retained do
-      throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement or class"
-    let writes := Lower.analyzeTop node
-    let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
-    let hoisted := !stmt.unhoisted
-    return { summary with
-      eager := if hoisted then [] else summary.eager
-      lazy := if hoisted then summary.eager else summary.lazy
-      assigns := (assigned.filter stmt.free.contains).eraseDups
-      hoisted := hoisted
-      effect := !stmt.inert && !literalConst stmt }
+    summarizeUnit inlineNames id node stmt
   return { initial source.program with indexed := some ⟨source, rfl, bundle⟩ }
 
-private def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
+def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
     modules := (program.modules.map fun m =>
       let remaining := m.body.filterMap fun (id, _) =>
@@ -127,13 +131,15 @@ private def placement (program : Program) (operation : MoveOperation) : EsmSplit
         else some (Selector.stmt id)
       (m.name, remaining)) ++ [(operation.target, operation.units.map .stmt)] }
 
+def MoveOperation.importPriority (operation : MoveOperation) (program : Program) (name : String) : List String :=
+  if name == operation.target then operation.importOrder
+  else ((program.find name).map fun prior => prior.imports.map (·.source)).getD []
+
 private def planMove (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec)
     (bundle : EsmSplit.Bundle) : EsmSplit.Plan :=
   let plan := EsmSplit.mkPlan bundle spec
   { plan with mods := plan.mods.map fun m =>
-      let priority :=
-        if m.name == operation.target then operation.importOrder
-        else ((program.find m.name).map fun prior => prior.imports.map (·.source)).getD []
+      let priority := operation.importPriority program m.name
       { m with imports := EsmSplit.sortBy (fun entry => priority.idxOf entry.1) m.imports } }
 
 private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline baseline)
@@ -189,11 +195,11 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
         have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
 
-private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
-    Except String (Transition state.program) := do
-  let some source := state.program.find operation.source
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (indexed : Bool) :
+    Except String Unit := do
+  let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
-  unless (state.program.find operation.target).isNone do
+  unless (program.find operation.target).isNone do
     throw s!"the operation target `{operation.target}` must be a new module"
   unless operation.units.Nodup do
     throw "the operation selects a unit more than once"
@@ -201,11 +207,21 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     throw "the operation must select at least one unit"
   for unit in operation.units do
     let some stmt := source.body.lookup unit |
-      match state.program.modules.find? (fun m => m.body.any (·.1 == unit)) with
+      match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    unless (if state.indexed.isSome then movableDeclaration stmt else primitiveConst stmt) do
+    unless (if indexed then movableDeclaration stmt else primitiveConst stmt) do
       throw s!"unsupported unit {unit}: expected a supported lexical declaration or synchronous function"
+
+def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
+    Except String Unit := do
+  let dependencies := target.imports.map (·.source)
+  unless dependencies == operation.importOrder do
+    throw s!"dependency import order for `{target.name}` must list exactly {dependencies}"
+
+private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
+    Except String (Transition state.program) := do
+  operation.checkSelection state.program state.indexed.isSome
   let spec := placement state.program operation
   let denseMove (_ : Unit) : Except String (Transition state.baseline) := do
     let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
@@ -224,9 +240,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
         checkIndexedMove indexed state.program operation spec
   let some target := result.output.find operation.target
     | throw "the checked placement is missing the target module"
-  let dependencies := target.imports.map (·.source)
-  unless dependencies == operation.importOrder do
-    throw s!"dependency import order for `{target.name}` must list exactly {dependencies}"
+  operation.checkImportOrder target
   -- Both placements have been checked against the same baseline. Reverse the
   -- current state's proof to obtain the current-to-next transition.
   return {
