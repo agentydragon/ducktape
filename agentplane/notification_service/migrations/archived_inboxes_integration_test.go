@@ -1,0 +1,52 @@
+package migrations
+
+import (
+	"testing"
+
+	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/google/uuid"
+)
+
+func TestDeleteArchivedInboxesSnapshotsAndDeletesOnlyArchivedSessions(t *testing.T) {
+	notificationDB := cloneDatabase(t)
+	appDB := cloneDatabase(t)
+	if _, err := appDB.ExecContext(t.Context(), `CREATE TABLE thread (id uuid PRIMARY KEY, archived boolean NOT NULL)`); err != nil {
+		t.Fatal("create App thread fixture:", err)
+	}
+	archived := uuid.New()
+	active := uuid.New()
+	if _, err := appDB.ExecContext(t.Context(), `INSERT INTO thread (id, archived) VALUES ($1, true), ($2, false)`, archived, active); err != nil {
+		t.Fatal("seed App threads:", err)
+	}
+	store := inboxstore.New(notificationDB, transaction.New(notificationDB), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
+	owner := inboxstore.Owner{Identity: model.Identity{Name: "migration-test", UID: uuid.NewString()}}
+	if err := store.OpenInbox(t.Context(), owner, archived.String()); err != nil {
+		t.Fatal("create archived inbox:", err)
+	}
+	if err := store.OpenInbox(t.Context(), owner, active.String()); err != nil {
+		t.Fatal("create active inbox:", err)
+	}
+	report, err := DeleteArchivedInboxes(t.Context(), appDB, notificationDB, false)
+	if err != nil {
+		t.Fatal("dry-run archived inbox migration:", err)
+	}
+	if report.SessionCount != 1 || report.InboxCount != 1 || report.DeletedCount != 0 {
+		t.Fatalf("dry-run report = %+v, want one archived Session and inbox, no deletion", report)
+	}
+	report, err = DeleteArchivedInboxes(t.Context(), appDB, notificationDB, true)
+	if err != nil {
+		t.Fatal("apply archived inbox migration:", err)
+	}
+	if report.DeletedCount != 1 {
+		t.Fatalf("apply report = %+v, want one deletion", report)
+	}
+	var remaining int
+	if err := notificationDB.QueryRowContext(t.Context(), `SELECT count(*) FROM inbox WHERE session_id IN ($1, $2)`, archived.String(), active.String()).Scan(&remaining); err != nil {
+		t.Fatal("count migrated inboxes:", err)
+	}
+	if remaining != 1 {
+		t.Fatalf("remaining inboxes = %d, want active inbox only", remaining)
+	}
+}
