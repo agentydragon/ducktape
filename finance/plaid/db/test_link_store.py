@@ -12,7 +12,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage, SyncAlreadyRunningError
+from finance.plaid.db.errors import SyncAlreadyRunningError
+from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage
 from util.db_url import render_postgresql_url
 
 

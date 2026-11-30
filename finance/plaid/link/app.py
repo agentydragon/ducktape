@@ -20,16 +20,14 @@ from pydantic import BaseModel, Field, ValidationError
 
 from finance.plaid.db.client import InstitutionDetail, PlaidClient, PlaidClientError, PlaidCreds
 from finance.plaid.db.config import MAX_TRANSACTION_DAYS, PlaidWebSettings
-from finance.plaid.db.link_store import (
+from finance.plaid.db.errors import (
     AccountDeletionPreviewChangedError,
     AccountNotDetachedError,
     AccountNotFoundError,
-    ItemSyncClaim,
     ItemSyncQueuedError,
-    PlaidLinkStorage,
-    StoredLink,
     SyncAlreadyRunningError,
 )
+from finance.plaid.db.link_store import ItemSyncClaim, PlaidLinkStorage, StoredLink
 from finance.plaid.db.products import Product, merge_products, syncable_products
 from finance.plaid.db.secret_store import K8sSecretStore, SecretStore
 from finance.plaid.db.sync import sync_link, sync_transactions_only
