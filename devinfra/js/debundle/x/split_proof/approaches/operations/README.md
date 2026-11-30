@@ -244,6 +244,16 @@ its patches, then the subclass, and also runs with the subclass left in the
 entry. Its consumer then patches the parent's prototype and statics and checks
 that the subclass sees the new members.
 
+Constructors, ordinary functions and arrows inside them may read `new.target`.
+Construction binds the constructor's newTarget at function entry, a call binds
+`undefined`, and an arrow reads its enclosing function's binding. A default or
+explicit `super(...)` constructs the parent with the same newTarget. The
+[new.target fixture](fixtures/new_target/) moves an `Error` subclass that
+resets its prototype from `new.target.prototype`, a function that constructs
+itself when called, and a class reading `new.target` from an arrow. Class
+fields, static blocks and `super(new.target)` still refuse, and so does a
+deferred or opaque body: the world protocol does not carry newTarget.
+
 The [object-literal super fixture](fixtures/object_super/) moves the prototype
 object, then an object literal whose methods and nested arrow use `super`,
 while the entry keeps the `Object.setPrototypeOf` call. Its consumer borrows a

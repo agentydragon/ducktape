@@ -49,11 +49,6 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
-- [ ] **`new.target` in constructors.** Two `Error` subclasses in the vendor
-      chunk (and one in a shared lazy dependency) read `new.target`, which
-      closure lowering refuses
-      (`closure unit requires source-module or method context`). Three units,
-      but the first refusal for 62 chunks.
 - [ ] **Widen what moves among retained declarations.** A variable
       declaration that lowers but is not a movable shape now stays in its
       module ([retained declaration test](retained_declaration_test.mjs)), and
@@ -145,7 +140,10 @@ Handling ideas below are untested sketches, not decisions.
          Pinning is all-or-nothing today: one `import()` in a class method
          makes the whole class opaque, and the opaque route refuses `super`,
          so a 9 KB subclass in the entry refuses with
-         `opaque unit requires source-module or method context`. An
+         `opaque unit requires source-module or method context`. A vendor
+         subclass with `import()` in a method is now the first vendor
+         refusal (`closure unit requires source-module or method context`),
+         so it blocks every chunk that reaches the vendor chunk. An
          intermediate step lowers such units concretely with only the
          `import()` expression opaque.
   3. [ ] **Move units containing literal `import()`.** Rewrite the specifier
