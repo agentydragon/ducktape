@@ -194,19 +194,6 @@ func (c *Cache) publishLocked(identities map[string]auth.Identity) {
 	c.changed = make(chan struct{})
 }
 
-// Changed closes after the next change to what Lookup and List answer, including the view turning stale when a
-// broken stream's grace runs out. Obtain it before reading to avoid missing a change; WaitAfter cannot lose one.
-//
-// CLEANUP(added 2026-11-30): delete once identityChangeSource and followView wait on WaitAfter (slice 5 of
-// plans/identity_view_consistency.md). Gate: `rg '\.Changed\(\)' agentplane/policy agentplane/environments` finds no
-// use of this method.
-func (c *Cache) Changed() <-chan struct{} {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.refreshLocked()
-	return c.changed
-}
-
 // WaitCurrent returns once the view can vouch for Identities, that is once its first snapshot has completed, or with
 // ctx's error if ctx ends first.
 func (c *Cache) WaitCurrent(ctx context.Context) error {

@@ -148,11 +148,11 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		return err
 	}
 	defer stopIdentities()
-	callers, err := auth.NewKubernetesSVIDResolver(deps.Policies, []string{c.Namespace}, identities.uids)
+	callers, err := auth.NewKubernetesSVIDResolver(deps.Policies, []string{c.Namespace}, identities)
 	if err != nil {
 		return err
 	}
-	sandboxes, err := sandboxreader.New(c.Namespace, deps.Sandboxes, identities.uids)
+	sandboxes, err := sandboxreader.New(c.Namespace, deps.Sandboxes, identities)
 	if err != nil {
 		return err
 	}
@@ -193,7 +193,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	}
 	defer actionsConnection.Close()
 	sendPolicy := inboxaccess.NewPolicy()
-	policyWatches, err := sendPolicy.Watch(deps.Policies, c.Namespace, identities.rules)
+	policyWatches, err := sendPolicy.Watch(deps.Policies, c.Namespace, identities)
 	if err != nil {
 		return err
 	}

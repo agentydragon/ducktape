@@ -328,19 +328,13 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 	return identity, notifier, err
 }
 
-// identitySources are the one source every Identity reader of this service uses.
-type identitySources struct {
-	uids   auth.IdentityUIDReader
-	policy *identitycache.Cache
-}
-
 // startIdentities follows Identities through PolicyService; stop ends that view.
-func startIdentities(ctx context.Context, c config) (identitySources, func(), error) {
+func startIdentities(ctx context.Context, c config) (*identitycache.Cache, func(), error) {
 	cache, stop, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
-		return identitySources{}, nil, fmt.Errorf("start the PolicyService Identity view: %w", err)
+		return nil, nil, fmt.Errorf("start the PolicyService Identity view: %w", err)
 	}
-	return identitySources{uids: cache, policy: cache}, stop, nil
+	return cache, stop, nil
 }
 
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
@@ -437,7 +431,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	defer stopIdentities()
 	policy := informer.NewIndex(c.argumentPatternBudget())
-	admission, err := gate(c, d, policy, identities.uids)
+	admission, err := gate(c, d, policy, identities)
 	if err != nil {
 		return err
 	}
@@ -587,7 +581,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 
-	policyInformer, err := informer.New(d.Kube, policy, c.PolicyNamespace, identities.policy)
+	policyInformer, err := informer.New(d.Kube, policy, c.PolicyNamespace, identities)
 	if err != nil {
 		return err
 	}

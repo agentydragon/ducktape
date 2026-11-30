@@ -3772,13 +3772,12 @@ question with
 
 **In flight, 2026-11-30 (this agent session).** Every service reads Identities through the PolicyService
 view; only the Policy Controller reads the CRs, and the verifier contract documents watch-propagated
-revocation. [The plan](identity_view_consistency.md) replaces the view's `Changed()` signal with
-versioned snapshots, gives tests write-and-wait helpers so they stop racing the view, and emits one
-`upsert` for a same-pass replacement. Merged: the versioned view (#20916), the server's upsert-only
-replacement (#20928) and the policy reader on `WaitAfter` (#20929). Open: the Sandbox Controller on
-`WaitAfter` (#20930) and the shared fixture (#20931). Next: converting the remaining fixture users,
-then deleting `Changed()` and the duplicated `identitySources` fields. **Exit:** the plan's acceptance
-holds.
+revocation. [The plan](identity_view_consistency.md) gives the view versioned snapshots and tests
+write-and-wait helpers so they stop racing it, and emits one `upsert` for a same-pass replacement.
+Merged: the versioned view (#20916), the server's upsert-only replacement (#20928), the policy reader
+(#20929) and the Sandbox Controller (#20930) on `WaitAfter`, and the shared fixture (#20931). The view's
+`Changed()` and the duplicated `identitySources` fields are deleted. Open: converting the remaining
+fixture users. **Exit:** the plan's acceptance holds.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 
