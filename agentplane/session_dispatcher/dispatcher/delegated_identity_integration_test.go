@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -51,15 +50,8 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	var policyError error
 
 	const actor = peertls.ActionsURI
-	peer := policyservicetesting.Serve(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	if err := identities.WaitCurrent(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	policy := policyservicetesting.New(t, owner.Objects, policyNamespace, peertls.SessionDispatcherURI)
+	identities := policy.View()
 	var delegated []string
 	for method := range Methods(auth.Rule{}) {
 		delegated = append(delegated, method)
@@ -245,20 +237,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	}
 
 	// A same-named successor is another Identity: the recorded incarnation's delegation is refused.
-	if err := owner.Objects.Delete(t.Context(), owner.Identity); err != nil {
-		t.Fatal(err)
-	}
-	successor := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: owner.Identity.Name},
-		Spec:       policyapi.IdentitySpec{Description: "successor of " + owner.Identity.Name},
-	}
-	if err := owner.Objects.Create(t.Context(), successor); err != nil {
-		t.Fatal(err)
-	}
+	successor := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: owner.Identity.Name, UID: string(owner.Identity.UID)})
 	if _, err := client.GetSession(actingFor(ownerIdentity), &dispatcherpb.GetSessionRequest{SessionId: owned}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("delegation naming a replaced Identity incarnation: %v, want PermissionDenied", err)
 	}
-	if _, err := client.GetSession(actingFor(&identitypb.Identity{Name: successor.Name, Uid: string(successor.UID)}),
+	if _, err := client.GetSession(actingFor(&identitypb.Identity{Name: successor.Name, Uid: successor.UID}),
 		&dispatcherpb.GetSessionRequest{SessionId: owned}); status.Code(err) != codes.NotFound {
 		t.Fatalf("the successor read its predecessor's Session: %v, want NotFound", err)
 	}

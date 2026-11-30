@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -1898,7 +1900,7 @@ func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "interrupt-recheck-policies"
 	workload := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "interrupt-recheck", policyNamespace)
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, workloadauthtesting.IdentityUIDs(t, workload.Objects, policyNamespace))
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionDispatcherURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

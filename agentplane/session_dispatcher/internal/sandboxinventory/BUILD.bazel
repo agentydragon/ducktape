@@ -47,7 +47,6 @@ go_test(
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/api/v1alpha1",
-        "//agentplane/policy/identitycache",
         "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:command_go_proto",

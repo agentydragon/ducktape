@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -69,7 +71,7 @@ func serveIdentitySVIDsWithPolicy(
 	configure ...func(*Service),
 ) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, workloadauthtesting.IdentityUIDs(t, objects, policyNamespace))
+	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policyservice.New(t, objects, policyNamespace, peertls.SessionDispatcherURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
