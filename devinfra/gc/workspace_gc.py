@@ -51,6 +51,7 @@ from devinfra.gc import (
     git_repo,
     github_prs,
     output_base_gc,
+    output_base_report,
     repo_contents_cache_gc,
     workspace_scan,
     worktree_gc,
@@ -310,7 +311,7 @@ def _print_findings(command: _Command, options: _Options, findings: _Findings) -
         (
             _Domain.BASES,
             "Bazel output bases",
-            lambda: output_base_gc.render_report(
+            lambda: output_base_report.render_report(
                 scan.bases, include_kept=options.show_all, include_sizes=options.sizes
             ),
         ),
