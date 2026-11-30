@@ -4034,7 +4034,15 @@ it (standing workloads such as `haku-ci-egress` already do this through an Ident
 `WorkloadCredential`; see `STANDING_WORKLOAD_IDENTITY`). So the Identity record, `WorkloadCredential` issuance
 and proxy authentication must not depend on an owner row existing, and a `WorkloadCredential` is not a claim
 owner today: deleting an Identity does not check it. Decide whether a standing credential holds its Identity
-(a reference or claim) or is revoked with it. Credential issuance for a container outside the cluster is
+(a reference or claim) or is revoked with it.
+
+**Open (operator, 2026-11-30): whether Identity deletion is blocked at all.** Alternatives: (A) blocking claims, as
+built (4.5, 4.7); (B) no blocking: delete is revoke, dependents already fail closed on a missing or changed UID, and
+a stopped Session is refused on resume until rebound (decision 4); with an advisory impact preview at delete time
+(owners are asked what names the Identity; it never blocks); (C) foreign keys with `RESTRICT` in the shared database
+for owners that move into it. B makes delete usable for revoking a compromised Identity and drops the registration,
+sync and fence machinery, but a delete can end live Sessions mid-turn and there is no undo (a recreated name gets a new
+UID). Not decided; the claim code stays and its `identity_claims` settings stay per owner until it is. Credential issuance for a container outside the cluster is
 **UNVERIFIED**: only in-cluster Pods using a ServiceAccount and the workload CA were read from code.
 
 **Unscheduled, raised by the operator 2026-11-26.** Decide which Agentplane records live in the same
