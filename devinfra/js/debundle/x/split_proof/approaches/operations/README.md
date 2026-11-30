@@ -57,11 +57,16 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
-The original input must be an import-free module of simple constant
-declarations. At each step Lean derives a cumulative placement from the
-current graph, checks it against the original program, and uses the two
-preservation proofs to establish normal-completion equivalence between the
-current and next programs. Only the final graph is emitted.
+A move extracts simple constant declarations from one import-free input.
+If every statement declares a simple constant, Lean can also accept a change
+in execution order when it proves the crossed declarations commute. The entry
+may instead retain a method call on a recognized global, with a fixed string
+key and literal or binding-read arguments. In that case the checker requires
+inline exports and the exact original order of all executable source units.
+At each step Lean derives the cumulative placement from the current graph,
+checks it against the original program, and proves normal-completion
+equivalence between the current and next programs. Only the final graph is
+emitted.
 
 The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
 operation that moves its first declaration, `helper`, into `elements.mjs`.
@@ -80,12 +85,27 @@ the staged modules and checks that they lower to the constructed CoreJS graph
 before publishing the output directory. The two-argument form checks an
 annotated ESTree file and an operation file and prints the verdict.
 
-The Node test invokes the file-to-file command, imports both emitted modules,
-and checks that the entry still exports `result = 7` and the target exports
-`helper = 7`.
+The Node tests run the file-to-file command on checked-in JavaScript and moves.
+The [retained-call fixture](fixtures/retained_log/) moves `count` and `peer`
+to a worker while the entry still runs `console.log("count", peer)` and
+exports `result`. The test compares original and split modules in fresh Node
+processes. It checks stdout and exports with Node’s usual console and checks
+lookup order, receiver, arguments, and the exception with a replacement logger.
+
+The checker uses the world-reference lowering for the global lookup and method
+call. Its indexed linking proof preserves the sequence of statements and the
+binding cells read by each statement. It requires no assumption about what
+`console.log` prints. CoreJS can end evaluation with `unknown` for a host
+function it cannot execute. The replacement-logger test exercises that
+JavaScript behavior directly.
+
+The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
+`const broken = broken`. Extracting that initializer into the worker would
+throw before the log. The checker reports the changed source order and leaves
+the output path absent.
 
 ```sh
-bbr test //devinfra/js/debundle/x/split_proof/approaches/operations:move_bundle_test
+bbr test //devinfra/js/debundle/x/split_proof/approaches/operations:all
 ```
 
 Add a fixture pair when a new operation capability has an observable behavior
@@ -144,8 +164,8 @@ acceptance does not depend on postponing all checking until the end.
 
 ## Further coverage
 
-The next runtime fixtures should exercise a retained entry with observable
-effects and a move whose dependency order changes initialization behavior.
+A further runtime fixture could exercise two worker dependencies whose
+requested import order changes which initializer runs first.
 
 Later operations may cover reordering, re-exports, dynamic imports, lazy
 boundaries, loaders, and caches. This approach owns its operation syntax,
