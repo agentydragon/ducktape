@@ -1,4 +1,4 @@
-"""Creating Sessions on the central stack, driving a scripted-model turn and reading History, shared by the central scenarios."""
+"""Creating Sessions on an exact Sandbox, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
 
 import asyncio
 from contextlib import aclosing
@@ -186,7 +186,7 @@ async def submit_exact_input(
     return submitted
 
 
-async def start_central_codex_turn(
+async def start_codex_turn(
     deployed: CentralStack,
     scripted: ScriptedUpstream,
     session_id: str,

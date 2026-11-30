@@ -1,4 +1,4 @@
-"""Runtime-proxy and gateway recovery scenarios for live central sessions and code-mode cells."""
+"""Runtime-proxy and gateway recovery scenarios for live Sessions and code-mode cells."""
 
 import asyncio
 import json
@@ -32,7 +32,7 @@ from agentplane.system_tests.scenarios.session import (
     create_exact_codex_session,
     get_sampler_session,
     read_thread_entities,
-    start_central_codex_turn,
+    start_codex_turn,
     submit_exact_input,
     wait_for_execution_progress,
     wait_for_folded_turn,
@@ -386,7 +386,7 @@ async def _stopped_runtime_proxy_process(
         yield
 
 
-async def _roll_runtime_proxy_for_central_session(
+async def _roll_runtime_proxy_for_session(
     cluster: Cluster,
     deployed: CentralStack,
     *,
@@ -558,7 +558,7 @@ async def gateway_roll_keeps_live_central_read_and_turn(
     """A real Gateway outage interrupts process/read, then the same call and turn finish."""
     session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_central_codex_turn(
+        model, request = await start_codex_turn(
             deployed,
             scripted,
             session_id,
@@ -593,7 +593,7 @@ async def gateway_roll_keeps_live_central_read_and_turn(
             new_gateway_uid,
             killed_native,
             read_failure,
-        ) = await _roll_runtime_proxy_for_central_session(
+        ) = await _roll_runtime_proxy_for_session(
             cluster, deployed, failed_resume_after=(session_id, cursor, "read-live-process")
         )
         assert killed_native is None
@@ -765,7 +765,7 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
     """A killed Gateway leaves its Lease held; the active read still settles truthfully."""
     session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_central_codex_turn(
+        model, request = await start_codex_turn(
             deployed,
             scripted,
             session_id,
@@ -790,7 +790,7 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
             source=_gateway_process_read_cell(process_handle="gateway-crash-handle"),
         )
         await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id, "read-crash-process")
-        _, _, _, killed_native, read_failure = await _roll_runtime_proxy_for_central_session(
+        _, _, _, killed_native, read_failure = await _roll_runtime_proxy_for_session(
             cluster,
             deployed,
             failed_resume_after=(session_id, cursor, "read-crash-process"),
@@ -836,7 +836,7 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
     """An outage beyond the resume budget settles the read without blocking History or input."""
     session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_central_codex_turn(
+        model, request = await start_codex_turn(
             deployed,
             scripted,
             session_id,
@@ -861,7 +861,7 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
             source=_gateway_process_read_cell(process_handle="gateway-budget-handle"),
         )
         await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id, "read-budget-process")
-        _, _, _, killed_native, read_failure = await _roll_runtime_proxy_for_central_session(
+        _, _, _, killed_native, read_failure = await _roll_runtime_proxy_for_session(
             cluster,
             deployed,
             failed_resume_after=(session_id, cursor, "read-budget-process"),
@@ -931,7 +931,7 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
     """An in-flight read loses its native server during Gateway outage and the model sees the loss."""
     session_id, first_command, second_command = str(uuid4()), str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_central_codex_turn(
+        model, request = await start_codex_turn(
             deployed,
             scripted,
             session_id,
@@ -967,7 +967,7 @@ async def gateway_outage_restarts_exec_server_then_notifies_model(
             new_gateway_uid,
             killed_native,
             read_failure,
-        ) = await _roll_runtime_proxy_for_central_session(
+        ) = await _roll_runtime_proxy_for_session(
             cluster,
             deployed,
             failed_resume_after=(session_id, cursor, "read-expiring-process"),

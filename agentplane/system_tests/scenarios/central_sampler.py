@@ -35,7 +35,7 @@ from agentplane.system_tests.scenarios.session import (
     create_exact_codex_session,
     get_sampler_session,
     read_thread_entities,
-    start_central_codex_turn,
+    start_codex_turn,
     submit_exact_input,
     wait_for_execution_progress,
     wait_for_folded_turn,
@@ -583,7 +583,7 @@ async def sampler_roll_retains_active_turn_and_history_accepts_next_input(
     """Lost JavaScript work is settled once before the successor continues the confirmed input."""
     session_id, command_id, next_command_id = str(uuid4()), str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_central_codex_turn(
+        model, request = await start_codex_turn(
             deployed,
             scripted,
             session_id,
@@ -852,7 +852,7 @@ async def history_outage_backfills_completed_turn(
     """A completed active turn is committed by the sampler and folded after History returns."""
     session_id, command_id, next_command_id = str(uuid4()), str(uuid4()), str(uuid4())
     async with central_stack(cluster, template=executor.template) as deployed:
-        model, request = await start_central_codex_turn(
+        model, request = await start_codex_turn(
             deployed,
             scripted,
             session_id,
