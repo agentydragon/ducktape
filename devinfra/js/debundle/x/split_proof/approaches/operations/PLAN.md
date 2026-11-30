@@ -1,6 +1,6 @@
 # Next operations CLI milestones
 
-Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The existing [Retrier fixture](../../integration/library_splits/retrier/README.md) provides a first real-package checkpoint. Attempt one helper extraction through the operations CLI and use its first refusal to decide which milestone to tackle next.
+Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The first real-package checkpoint is moving the three leading retry limits from the pinned [Retrier input](../../integration/library_splits/retrier/README.md) into `retry-limits.mjs`. With all four initial CLI extensions applied, that move refuses at unit 7, `class RetryTask`, which stays in the entry. Before extending reordering, check whether retaining this class in place would allow the extraction. Exercise the existing consumer against the emitted tree once the CLI accepts it.
 
 - [ ] **5. Reorder an independent initializer.** Allow a computed-bundle move that takes a literal declaration across one independent primitive initializer. Prove that exchange in the context of the unchanged surrounding units. Reject reversing two observable host calls.
 - [ ] **6. Move mutable state with its writers.** Extract `let count = 0` and its increment function into one worker. Have a reader in the entry observe 0, 1 and 2 across calls. Refuse a placement that leaves an assignment to the imported binding.
