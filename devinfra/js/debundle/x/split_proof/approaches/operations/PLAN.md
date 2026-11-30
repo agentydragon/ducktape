@@ -145,7 +145,8 @@ Handling ideas below are untested sketches, not decisions.
 
 - [ ] **A unit that fails to lower refuses every move from its module.**
       Every lowered top-level unit, concrete or opaque, stays in place when
-      unmoved. Most declarations lower only concretely, so one that fails, e.g. on an optional call or a BigInt literal, refuses with
+      unmoved. Most declarations lower only concretely, so one that fails,
+      e.g. on an optional call or a BigInt literal, refuses with
       `statement N: <reason>`. Sketch: fall back to an opaque declaring unit
       (`OpaqueInput.unit`), as non-declaration statements do. Direct `eval`
       and top-level `await` stay refused: no lowering sees what they reach.
