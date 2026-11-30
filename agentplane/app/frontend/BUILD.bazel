@@ -193,9 +193,17 @@ ts_library(
     ],
     tsconfig = TSCONFIG,
     deps = [
+        ":harness_egress_fixtures",
         ":harness_fetch_mock",
+        ":harness_identity_fixtures",
         ":harness_mount",
         ":harness_network",
+        ":harness_policy_fixtures",
+        ":harness_sandbox_fixtures",
+        ":harness_thread_fixture",
+        ":harness_thread_ids",
+        ":harness_thread_rows",
+        ":harness_threads",
         ":visual_rollouts",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@mantine/core",
@@ -346,6 +354,124 @@ ts_library(
         "//:node_modules/react",
         "//:node_modules/react-dom",
         "//agentplane/app/frontend/shell:theme",
+    ],
+)
+
+ts_library(
+    name = "harness_clock",
+    testonly = True,
+    srcs = ["harness/clock.ts"],
+    tsconfig = TSCONFIG,
+    deps = [],
+)
+
+ts_library(
+    name = "harness_sandbox_fixtures",
+    testonly = True,
+    srcs = ["harness/sandbox_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness_clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/testing:sandbox",
+        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "harness_policy_fixtures",
+    testonly = True,
+    srcs = ["harness/policy_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness_clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "harness_identity_fixtures",
+    testonly = True,
+    srcs = ["harness/identity_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness_clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/policy/v1:policy_service_pb",
+    ],
+)
+
+ts_library(
+    name = "harness_egress_fixtures",
+    testonly = True,
+    srcs = ["harness/egress_fixtures.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness_clock",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/egress:decision_fixture",
+        "//agentplane/egress/api/admin:egress_admin_pb",
+    ],
+)
+
+ts_library(
+    name = "harness_thread_ids",
+    testonly = True,
+    srcs = ["harness/thread_ids.ts"],
+    tsconfig = TSCONFIG,
+    deps = [],
+)
+
+ts_library(
+    name = "harness_thread_fixture",
+    testonly = True,
+    srcs = ["harness/thread_fixture.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness_clock",
+        ":harness_sandbox_fixtures",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app:app_service_pb",
+        "//agentplane/app/frontend/sessions:client",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "harness_threads",
+    testonly = True,
+    srcs = ["harness/threads.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness_clock",
+        ":harness_sandbox_fixtures",
+        ":harness_thread_fixture",
+        ":harness_thread_ids",
+        "//agentplane/app/frontend/sessions:client",
+        "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:session_pb",
+    ],
+)
+
+ts_library(
+    name = "harness_thread_rows",
+    testonly = True,
+    srcs = ["harness/thread_rows.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":harness_thread_fixture",
+        ":harness_thread_ids",
+        ":harness_threads",
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/sessions/testing:electric_entity",
+        "//agentplane/history_service/api/history:history_service_pb",
+        "//agentplane/proto:command_pb",
+        "//agentplane/proto:event_pb",
     ],
 )
 
