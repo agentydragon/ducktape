@@ -222,6 +222,14 @@ flowchart LR
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history]
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
+    DISPATCHER_MAILBOX_OWNERSHIP_DESIGN[Decision: Dispatcher-owned Session mailboxes]
+    DISPATCHER_MAILBOX_MIGRATION[Blocked: create and migrate Session mailboxes into Dispatcher]
+    DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
+    SESSION_ADMISSION_CLOSE_REOPEN[Blocked: Session admission close and reopen]
+    DISPATCHER_MAILBOX_OWNERSHIP_DESIGN --> DISPATCHER_MAILBOX_MIGRATION
+    DISPATCHER_MAILBOX_MIGRATION --> DISPATCHER_INBOX_APPEND_CONVERGENCE
+    DISPATCHER_INBOX_APPEND_CONVERGENCE --> SESSION_ADMISSION_CLOSE_REOPEN
+    DISPATCHER_MAILBOX_MIGRATION -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
     ACTION_WAKE_AS_IDENTITY[Unscheduled: authorize Action-originated wake as caller Identity]
@@ -377,6 +385,64 @@ notification details are a debug view: showing the entry as JSON is sufficient. 
 conclusion for display. Keep provider facts typed while the provider needs to interpret them;
 once it has a message for zero or more inboxes, the inbox should be able to deliver and show
 that message without parsing provider-specific fields.
+
+### `DISPATCHER_MAILBOX_OWNERSHIP_DESIGN` — choose the Dispatcher-owned mailbox boundary
+
+**Decision; operator direction, 2026-11-30.** Before implementing Session admission close or
+reopen, move ownership of Session mailboxes and their durable content into Session Dispatcher.
+Every Dispatcher `CreateSession` creates its mailbox in the same transaction. Dispatcher owns
+mailbox admission, entry cursors, acknowledgements, entry idempotency, quotas, retention and
+watches. Notification Service retains provider subscriptions, source authorization, provider
+cursors and source retry state. Keep the external Notifications API as a compatibility facade
+while the ownership boundary moves underneath it. Decide the internal append, read, watch and
+reconciliation contracts, including the source gap semantics on reopening subscriptions.
+
+**Exit:** a reviewed boundary covering Session creation, close/reopen preparation, provider
+ingestion, direct messages, acknowledgement, retention and authorization. The decision must
+preserve existing Session identity and source provenance semantics and must avoid a second command
+queue.
+
+### `DISPATCHER_MAILBOX_MIGRATION` — create and migrate Session mailboxes into Dispatcher
+
+**Blocked on `DISPATCHER_MAILBOX_OWNERSHIP_DESIGN`.** Add Dispatcher mailbox persistence and create
+one mailbox with every Session. Move existing inbox records, entries, cursors, acknowledgements,
+message idempotency and retention without losing inbox IDs or provider event identities. Route the
+Notification Service's existing inbox API through Dispatcher, then switch provider and direct-message
+writes to Dispatcher-owned storage. Keep provider subscriptions in Notification Service. Reconcile
+missed or duplicate writes during cutover with an outbox or equivalent retry-safe handoff. Test
+creation, migration, restart, duplicate ingestion, acknowledgement, retention, wrong Identity and
+same-name Identity replacement.
+
+**Exit:** every Dispatcher Session has exactly one authoritative mailbox, existing inbox data is
+readable through the compatibility API, and Notification Service has no independent mailbox write
+path. This node precedes Session admission close or reopen.
+
+### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
+
+**Blocked on `DISPATCHER_MAILBOX_MIGRATION`.** Initially preserve two explicit internal operations
+because their contracts differ. `AppendInboxEvent` accepts a provider identity, source event key,
+matched subscription identities and immutable provider payload. `AppendInboxMessage` accepts sender
+identity, sender idempotency key and message body, applying sender access and per-sender quota.
+Both use the same mailbox cursor and admission transaction. After both paths are stable, merge them
+behind one `AppendInboxEntry` operation with a typed content oneof and shared mailbox fencing. Keep
+source-specific deduplication, sender idempotency and authorization as separate typed branches.
+Test concurrent appends, duplicate source events, conflicting sender keys, quota exhaustion and
+cursor continuity across restart.
+
+**Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
+their distinct provenance or retry semantics.
+
+### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
+
+**Blocked on `DISPATCHER_INBOX_APPEND_CONVERGENCE`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
+admission state. Closing atomically rejects new Session commands and inbox appends, cancels queued
+undispatched work, suppresses automatic wake and asks the selected host to stop. A frozen mailbox
+continues to allow reads and acknowledgements. Reopening restores admission and asks Notification
+Service to reconcile saved subscription intents, reporting source gaps and failures to the Session.
+Sandbox pause and resume preserve the Session's admission state. Test races with command and inbox
+appends, provider delivery, acknowledgement, Sandbox pause, wake-on-send, host restart and
+subscription reconciliation. This node follows mailbox ownership and append convergence so the
+close transition has one durable admission authority.
 
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
