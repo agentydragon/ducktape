@@ -134,7 +134,11 @@ together with its writers. If another unit also declares one of its `var`
 names, the module allows no moves. The [retained loop fixture](fixtures/retained_var_loop/) keeps a
 registration loop in the entry while its input string moves. Its consumer
 reads the loop's final counter and sees an entry-local writer advance it.
-The same fixture also moves the loop together with that writer.
+The same fixture also moves the loop together with that writer. The
+[opaque `var` fixture](fixtures/opaque_var_blocks/) does the same for `if`
+and `try`: it moves an `if` that declares `counter` with its writer, and
+keeps an `if` and a `try` that declare `scaled` and `parsed` while their
+inputs move. Its consumer checks the live values after each writer runs.
 
 Direct `eval`, top-level `await`, and code that requires the original module
 location also prevent this construction.
