@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -383,10 +384,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if err := objects.Create(t.Context(), identity); err != nil {
 		t.Fatal(err)
 	}
-	identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := workloadauthtesting.IdentityUIDsFromConfig(t, api.Config, namespace)
 	rule, err := auth.Services(nil)
 	if err != nil {
 		t.Fatal(err)
