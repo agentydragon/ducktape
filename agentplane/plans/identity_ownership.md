@@ -246,13 +246,30 @@ Costs this accepts: a watch API replacing the `policy/reader` informers; a recon
 intent; owned `PolicyBinding`s lose Kubernetes GC unless they move too (explicit cascade); no `kubectl`
 on the record; tests swap PolicyService fakes for the real service.
 
+**Decided, operator 2026-11-30: the Policy Controller's PolicyService owns the record, in its own
+PostgreSQL database.** The Dispatcher's database would co-locate Session claims, but every service's
+authentication would then depend on it, and PolicyService is already the only reader and writer for
+callers, so the move stays behind its API. The inbox, History and Connection copies stay in their own
+databases as UID pins and learn "Identity gone" from the watch; they need no co-location.
+
+**Decided, operator 2026-11-30: a claims table enforces the delete rule.** An owner (Sandbox
+Controller, Dispatcher, MCP edge) registers a claim on an Identity incarnation before it commits the
+row that names it, and releases it when the row goes. `DeleteIdentity` is one transaction that fails
+while claims exist; a reconciler repairs a claim left behind or missing after an owner crashes between
+the two steps, so the race between registering and committing stays advisory until it exists. This is
+a stopgap for objects that live outside this database: as more of them move into Agentplane's
+database (operator, 2026-11-30: "eventually things will likely converge"), their claims become
+ordinary references in one transaction and the table shrinks. Rejected: a two-phase delete (mark
+`deleting`, ask each owner), because it needs every owner reachable and cannot answer for a deleted
+and recreated owner.
+
 Open:
 
-- **Database owner.** PolicyService has none. Dispatcher's database would co-locate Session claims, but
-  is a poor home for the record: every service's authentication would then depend on it
-  (`RECORD_COLOCATION_DESIGN`). The inbox, History and Connection copies stay in their own databases as
-  UID pins and learn "Identity gone" from the watch; they need no co-location.
-- **Name of the intent kind** and its reconciler's home.
+- **`Sandbox.spec.identity`.** Proposed default: it stays a Kubernetes field, and the Sandbox
+  Controller registers and releases the claim when a Sandbox binds or unbinds. Moving the binding
+  into the database is not needed yet.
+- **Name of the intent kind** and its reconciler's home. Proposed default: keep `Identity` as the
+  declared kind, with a `declared` marker on the record naming the Kubernetes declaration that owns it.
 - **Migration and cutover:** existing Sessions and grants keep their UIDs
   ([staging data rule](../AGENTS.md#preserve-staging-data-during-service-extractions)).
 

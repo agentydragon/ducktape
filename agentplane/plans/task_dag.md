@@ -3791,6 +3791,11 @@ follow from it.
 
 ### `RECORD_COLOCATION_DESIGN` — which records share a database or service
 
+**Decided for Identity (operator, 2026-11-30):** the Policy Controller's PolicyService owns the
+Identity record in its own PostgreSQL database; owners register claims in it for the delete rule
+([Identity ownership](identity_ownership.md#2-where-the-identity-record-lives)). The other edges below
+remain open.
+
 **Unscheduled, raised by the operator 2026-11-26.** Decide which Agentplane records live in the same
 database, and behind the same service, so that invariants spanning them can be checked in one
 transaction instead of straddling authorities. Seams seen so far:
