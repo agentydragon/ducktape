@@ -463,7 +463,11 @@ environments change together, fence old work and credentials, and record identit
 History; never replay uncertain effects.
 
 **Deferred operator UI:** From a stopped Sandbox, show which Sessions block an Identity change
-and which other Environments each uses. Offer Sandbox-only rebinding when eligible today.
+and which other Environments each uses. Offer Sandbox-only rebinding when eligible today: until
+Sessions have an open/closed state, every Session placed on or attached to the Sandbox blocks it. Once
+they do, only OPEN (running) Sessions' hosting and attachments block a Sandbox Identity change; stopped
+Sessions are rechecked at resume (rule and source:
+[binding model](identity_ownership.md#1-binding-sessions-and-sandboxes-to-an-identity); not implemented).
 Before offering “change the Sandbox and its Sessions”, decide whether to create successor Sessions
 or to support principal migration with the fencing and History provenance above. A central sampler
 Session can outlive the Sandbox and may have other attachments; stopping this Sandbox alone does
