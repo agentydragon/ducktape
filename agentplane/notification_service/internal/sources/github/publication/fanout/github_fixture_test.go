@@ -18,6 +18,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/google/uuid"
 )
@@ -394,10 +395,20 @@ func labels(t *testing.T, entries []inboxstore.Entry) []string {
 	return got
 }
 
-// delivered is the labels of what the inbox holds, then of what was appended to the Session's mailbox.
+// delivered is the labels of what was appended to the Session's mailbox.
 func (g githubFixture) delivered(t *testing.T) []string {
 	t.Helper()
-	return append(labels(t, g.read(t, g.inbox, 0).Entries), g.mailboxLabels(t)...)
+	return g.mailboxLabels(t)
+}
+
+// entries are what was appended to the mailbox of the Session that owns the inbox, as the Session would read them.
+func (g githubFixture) entries(t *testing.T, inboxID uuid.UUID) []inboxstore.Entry {
+	t.Helper()
+	var sessionID string
+	if err := g.db.QueryRowContext(t.Context(), `SELECT session_id FROM inbox WHERE id = $1`, inboxID).Scan(&sessionID); err != nil {
+		t.Fatal(err)
+	}
+	return githubtesting.MailboxEntries(g.mailbox, sessionID)
 }
 
 // mailboxLabels are the labels of the payloads of the mailbox's entries, in order, each checked to be a GitHub event
@@ -429,11 +440,15 @@ func (g githubFixture) mailboxEntries(t *testing.T) []mailboxtesting.Entry {
 	return entries
 }
 
-// webhookEvent is the GitHub event name in the source event key of a webhook entry.
+// webhookEvent is the GitHub event name in the source event key of a webhook entry, and empty for any other kind of
+// event.
 func webhookEvent(t *testing.T, entry mailboxtesting.Entry) string {
 	t.Helper()
 	parts := strings.Split(entry.SourceEventKey, ":")
-	if len(parts) < 5 || parts[0] != "webhook" {
+	if parts[0] != "webhook" {
+		return ""
+	}
+	if len(parts) < 5 {
 		t.Fatalf("source event key %q is not a webhook key", entry.SourceEventKey)
 	}
 	return parts[3]

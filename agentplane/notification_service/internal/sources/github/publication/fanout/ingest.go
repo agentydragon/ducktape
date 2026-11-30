@@ -151,6 +151,13 @@ func (c *Coordinator) Cleanup(ctx context.Context, cutoff time.Time) error {
 		if err != nil {
 			return err
 		}
+		// A checkpoint outlives the observation it names, so one is dropped only once that observation is gone.
+		_, err = tx.ExecContext(ctx, `DELETE FROM github_subscription_observation g WHERE g.created_at < $1
+			AND NOT EXISTS (SELECT 1 FROM github_commit_event e WHERE e.event = g.event AND e.sequence = g.sequence)
+			AND NOT EXISTS (SELECT 1 FROM github_pr_state_event e WHERE e.event = g.event AND e.sequence = g.sequence)`, cutoff)
+		if err != nil {
+			return err
+		}
 		// Old heads cease to be current snapshots once no live PR subscription follows them.
 		// Keep the active head's deduplication facts even when its checks have not changed recently.
 		_, err = tx.ExecContext(ctx, `DELETE FROM github_commit_current WHERE

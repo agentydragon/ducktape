@@ -11,6 +11,7 @@ go_library(
         "ingest.go",
         "mergeability_entries.go",
         "observation_entries.go",
+        "page.go",
         "pr_entries.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout",

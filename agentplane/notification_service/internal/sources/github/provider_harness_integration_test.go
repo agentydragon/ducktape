@@ -300,25 +300,15 @@ func (h *harness) reconcileAll(claim inboxstore.Claim) {
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
-// page is what the inbox holds, followed by the events appended to the Session's mailbox, as one list with a
-// cursor for each. Webhook deliveries are in the mailbox and the other kinds of event are still in the inbox.
+// page is what was appended to the mailbox of the Session that owns the inbox, as a page with a cursor for each.
 func (h *harness) page(inboxID uuid.UUID) inboxstore.InboxPage {
 	h.t.Helper()
-	page, err := h.store.Read(h.t.Context(), testIncarnation, inboxID, 0, 128)
-	if err != nil {
+	var sessionID string
+	if err := h.db.QueryRowContext(h.t.Context(), `SELECT session_id FROM inbox WHERE id = $1`, inboxID).Scan(&sessionID); err != nil {
 		h.t.Fatal(err)
 	}
-	for _, entry := range h.mailbox.Entries() {
-		var ids []uuid.UUID
-		for _, id := range entry.SubscriptionIDs {
-			ids = append(ids, uuid.MustParse(id))
-		}
-		page.Entries = append(page.Entries, inboxstore.Entry{
-			Cursor: int64(len(page.Entries)) + 1, Payload: entry.Payload, SubscriptionIDs: sortedIDs(ids...),
-		})
-	}
-	page.Inbox.LastCursor = int64(len(page.Entries))
-	return page
+	entries := fixture.MailboxEntries(h.mailbox, sessionID)
+	return inboxstore.InboxPage{Inbox: inboxstore.Inbox{LastCursor: int64(len(entries))}, Entries: entries}
 }
 
 func (h *harness) subscription(id uuid.UUID) inboxstore.Subscription {
