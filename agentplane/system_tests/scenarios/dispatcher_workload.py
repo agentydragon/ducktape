@@ -14,12 +14,15 @@ from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.agent import WORKING_DIRECTORY, Agent
+from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session_spec import environment_session_spec
 
 
 async def sandbox_cli_denies_create_but_lists_its_identity_session(
+    cluster: Cluster,
     client: Client,
     dispatcher: SessionDispatcherClient,
     sandbox: Sandboxes,
@@ -34,6 +37,7 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
         dispatcher,
         sandbox=view.target.name,
         sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
         harness=harness,
         model=offered_model,
         instructions=f"SVID-SESSION-{uuid4()}",
@@ -44,6 +48,7 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
     spec = environment_session_spec(
         view.target.name, view.target.uid, harness=harness, model=offered_model, cwd=WORKING_DIRECTORY
     )
+    identity = await sandbox_identity(cluster, view)
     create = shlex.join(
         [
             CLI,
@@ -55,6 +60,10 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
             view.target.name,
             "--sandbox-uid",
             view.target.uid,
+            "--identity",
+            identity.name,
+            "--identity-uid",
+            identity.uid,
             "--spec",
             json_format.MessageToJson(spec),
         ]

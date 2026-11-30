@@ -91,7 +91,13 @@ async def _open_agent(
     model_name: str,
 ) -> Agent:
     agent = await Agent.create(
-        client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=model_name
+        client,
+        dispatcher,
+        sandbox=view.target.name,
+        sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
+        harness=harness,
+        model=model_name,
     )
     await client.wait_for_thread_feed(agent.thread_id, timeout_s=REQUEST_SECONDS)
     return agent

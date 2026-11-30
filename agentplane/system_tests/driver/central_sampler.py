@@ -17,7 +17,7 @@ from kubernetes_asyncio.client.exceptions import ApiException
 
 from agentplane.grpc.calls import ServiceError, dial
 from agentplane.history_service.client import HistoryServiceClient
-from agentplane.proto.identity_pb2 import EnvironmentTarget, SandboxDestination, ServiceAccount
+from agentplane.proto.identity_pb2 import EnvironmentTarget, Identity, SandboxDestination, ServiceAccount
 from agentplane.sampler.api import sampler_admin_pb2_grpc
 from agentplane.session_dispatcher.client import SandboxControlClient, SandboxRunner
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2_grpc
@@ -28,6 +28,7 @@ from agentplane.system_tests.driver.identity import (
     LAUNCH_DEFAULT_POLICY_SETS,
     create_scenario_identity,
     delete_scenario_identity,
+    identity_ref,
 )
 from agentplane.system_tests.driver.native_auth import RUNTIME_PROXY_TEST_READER_SECRET
 from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
@@ -48,6 +49,7 @@ class CentralStack:
     history: HistoryServiceClient
     sandbox: str
     sandbox_uid: str
+    identity: Identity
     incarnation_uid: str
     gateway_target: str
     sampler_pod_name: str
@@ -78,8 +80,12 @@ async def _address(cluster: Cluster, core: k8s.CoreV1Api, service: str, port: in
 
 
 @asynccontextmanager
-async def _owned_native_sandbox(cluster: Cluster, name: str, template: str) -> AsyncIterator[EnvironmentTarget]:
-    """Own the acknowledged native Sandbox before readiness work and release its Identity last."""
+async def _owned_native_sandbox(
+    cluster: Cluster, name: str, template: str
+) -> AsyncIterator[tuple[EnvironmentTarget, Identity]]:
+    """Own the acknowledged native Sandbox before readiness work and release its Identity last.
+
+    Yields the Sandbox and the exact Identity incarnation it runs as."""
     async with AsyncExitStack() as cleanup:
         identity = await create_scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
         created = await create_sandbox_object(cluster, name, template=template, identity=identity["name"], running=True)
@@ -107,7 +113,7 @@ async def _owned_native_sandbox(cluster: Cluster, name: str, template: str) -> A
         # leaves the Identity for recovery because that Sandbox may already reference it.
         cleanup.push_async_exit(delete_identity)
         cleanup.push_async_exit(release_owned)
-        yield target
+        yield target, identity_ref(identity)
 
 
 async def _diagnostics(cluster: Cluster) -> None:
@@ -198,7 +204,9 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
             connection = await stack.enter_async_context(cluster.api_client())
             core = k8s.CoreV1Api(connection)
             sandbox = "systest-central-" + uuid4().hex[:8]
-            sandbox_target = await cleanup.enter_async_context(_owned_native_sandbox(cluster, sandbox, template))
+            sandbox_target, sandbox_identity = await cleanup.enter_async_context(
+                _owned_native_sandbox(cluster, sandbox, template)
+            )
             sandbox, uid = sandbox_target.name, sandbox_target.uid
             with tracer.start_as_current_span(
                 "system_test.central_sampler.sandbox.ready",
@@ -264,6 +272,7 @@ async def central_stack(cluster: Cluster, *, template: str) -> AsyncIterator[Cen
                 history=history,
                 sandbox=sandbox,
                 sandbox_uid=uid,
+                identity=sandbox_identity,
                 incarnation_uid=incarnation,
                 gateway_target=gateway_target,
                 sampler_pod_name=sampler_pod.metadata.name,

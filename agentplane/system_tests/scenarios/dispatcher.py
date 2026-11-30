@@ -29,7 +29,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
 from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
-from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, scenario_identity
+from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_cleanup import delete_sandbox
@@ -342,7 +342,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         identities = await stack.enter_async_context(AsyncExitStack())
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
         resource = await create_sandbox_object(
-            cluster, sandbox, template=POD_TEMPLATE, identity=identity, running=False
+            cluster, sandbox, template=POD_TEMPLATE, identity=identity["name"], running=False
         )
         uid = resource["metadata"]["uid"]
         evidence["sandbox_uid"] = uid
@@ -413,7 +413,9 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             model="chatgpt-sub/oai-responses/gpt-6-luna",
             cwd="/state/work",
         )
-        created = await stub.CreateSession(pb.CreateSessionRequest(session_id=session, spec=spec), timeout=15)
+        created = await stub.CreateSession(
+            pb.CreateSessionRequest(session_id=session, spec=spec, identity=identity_ref(identity)), timeout=15
+        )
         assert created.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_WAITING
         queued = await stub.ChangeReasoningEffort(
             pb.ChangeReasoningEffortRequest(session_id=session, command_id=command, effort="low"), timeout=15
@@ -575,7 +577,10 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             deletion_command = str(uuid4())
             cleanup_sessions = [session, deletion_session]
             cleanup_commands = [command, deletion_command]
-            await stub.CreateSession(pb.CreateSessionRequest(session_id=deletion_session, spec=spec), timeout=15)
+            await stub.CreateSession(
+                pb.CreateSessionRequest(session_id=deletion_session, spec=spec, identity=identity_ref(identity)),
+                timeout=15,
+            )
             await stub.ChangeReasoningEffort(
                 pb.ChangeReasoningEffortRequest(
                     expected_sandbox_uid=uid, session_id=deletion_session, command_id=deletion_command, effort="low"
@@ -656,7 +661,9 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             next_identity = await identities.enter_async_context(
                 scenario_identity(cluster, f"{sandbox}-next", policies)
             )
-            change = environments_pb.SetEnvironmentIdentityRequest(target=target_handle, identity_name=next_identity)
+            change = environments_pb.SetEnvironmentIdentityRequest(
+                target=target_handle, identity_name=next_identity["name"]
+            )
             with pytest.raises(grpc.aio.AioRpcError) as running_change:
                 await environments.SetEnvironmentIdentity(change, timeout=15)
             assert running_change.value.code() == grpc.StatusCode.FAILED_PRECONDITION
@@ -671,10 +678,10 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             )
             await environments.SetEnvironmentIdentity(change, timeout=15)
             rebound = json.loads(await cluster.kubectl("get", "sandbox", sandbox, "-o", "json"))
-            assert rebound["spec"]["identity"]["name"] == next_identity
+            assert rebound["spec"]["identity"]["name"] == next_identity["name"]
             retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
             assert retained_session.session.identity == session_status.session.identity
-            assert retained_session.session.identity.name == identity
+            assert retained_session.session.identity.name == identity["name"]
             next_command = str(uuid4())
             await stub.SubmitInput(
                 pb.SubmitInputRequest(
@@ -704,8 +711,8 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
             evidence["retained_session_after_rebind"] = {
                 "command": next_command,
                 "reason": "execution_identity_changed",
-                "old_identity": identity,
-                "new_identity": next_identity,
+                "old_identity": identity["name"],
+                "new_identity": next_identity["name"],
             }
         evidence.update(
             {
@@ -765,7 +772,13 @@ async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notificati
     identities = AsyncExitStack()
     identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
     resource = await create_sandbox_object(
-        cluster, sandbox, template=POD_TEMPLATE, identity=identity, running=True, wakeOnSend=True, idleSuspendAfter="1m"
+        cluster,
+        sandbox,
+        template=POD_TEMPLATE,
+        identity=identity["name"],
+        running=True,
+        wakeOnSend=True,
+        idleSuspendAfter="1m",
     )
     uid = resource["metadata"]["uid"]
     evidence["sandbox_uid"] = uid
@@ -836,6 +849,7 @@ async def deployed_dispatcher_wakes_only_opted_in_sandbox_for_app_and_notificati
                 created = await stub.CreateSession(
                     pb.CreateSessionRequest(
                         session_id=session,
+                        identity=identity_ref(identity),
                         spec=environment_session_spec(
                             sandbox,
                             uid,
