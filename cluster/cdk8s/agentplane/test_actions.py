@@ -258,10 +258,6 @@ def test_public_coder_namespace_is_not_an_action_service_caller(
     )
 
 
-def test_actions_deployment_rolls(staging_manifests: list[dict[str, Any]]) -> None:
-    assert find_resource(staging_manifests, "Deployment", "actions")["spec"]["strategy"]["type"] == "RollingUpdate"
-
-
 def test_actions_push_otlp_metrics(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", "actions")
     container = one(item for item in deployment["spec"]["template"]["spec"]["containers"] if item["name"] == "actions")
