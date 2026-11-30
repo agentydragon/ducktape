@@ -29,12 +29,12 @@ func requireEqual(t *testing.T, got, want any) {
 	}
 }
 
-func TestOnlyActiveSubscriptionsConsumeInboxQuota(t *testing.T) {
+func TestOnlyActiveSubscriptionsConsumeSessionQuota(t *testing.T) {
 	for _, inactive := range []string{"cancelled", "expired"} {
 		for _, limit := range []int{2, 64} {
 			t.Run(fmt.Sprintf("%s/%d", inactive, limit), func(t *testing.T) {
 				quotas := defaultQuotas()
-				quotas.ActiveSubscriptionsPerInbox = limit
+				quotas.ActiveSubscriptionsPerSession = limit
 				f := newFixture(t, quotas)
 				base := f.body("slot-0")
 				keyed := func(key string) sourceadapter.Subscribe {
@@ -48,18 +48,18 @@ func TestOnlyActiveSubscriptionsConsumeInboxQuota(t *testing.T) {
 				}
 				extra := keyed("extra")
 				_, err := f.Subscribe(t.Context(), f.incarnation(), extra, sourceadapter.ActionsAuthorization{})
-				requireQuota(t, err, ActiveSubscriptionsPerInbox, limit)
+				requireQuota(t, err, ActiveSubscriptionsPerSession, limit)
 				// An idempotent replay and the renewal of an active subscription need no other slot.
 				requireEqual(t, f.subscribe(t, keyed("slot-0")), subscriptions[0])
 				renewed := f.renew(t, subscriptions[0].ID, 1, 7)
 				if renewed.Version != 2 {
 					t.Fatalf("version = %d, want 2", renewed.Version)
 				}
-				// The quota is per inbox, not shared across an account's Sessions.
+				// The quota is per Session, not shared across an account's Sessions.
 				otherSession := extra
 				otherSession.SessionID = uuid.NewString()
 				if other := f.subscribe(t, otherSession); other.SessionID == subscriptions[0].SessionID {
-					t.Fatal("another Session shares the inbox")
+					t.Fatal("another Session shares the quota")
 				}
 
 				if inactive == "cancelled" {
@@ -68,8 +68,8 @@ func TestOnlyActiveSubscriptionsConsumeInboxQuota(t *testing.T) {
 					f.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, renewed.ID)
 				}
 				replacement := f.subscribe(t, extra)
-				if f.inboxID(t, replacement.SessionID) != f.inboxID(t, renewed.SessionID) {
-					t.Fatal("the replacement landed in another inbox")
+				if replacement.SessionID != renewed.SessionID {
+					t.Fatal("the replacement landed in another Session")
 				}
 				// The inactive subscription keeps its idempotency key, and a replay does not revive it.
 				retained := f.get(t, renewed.ID)
@@ -80,11 +80,11 @@ func TestOnlyActiveSubscriptionsConsumeInboxQuota(t *testing.T) {
 					t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
 				}
 				_, err = f.Subscribe(t.Context(), f.incarnation(), keyed("overflow"), sourceadapter.ActionsAuthorization{})
-				requireQuota(t, err, ActiveSubscriptionsPerInbox, limit)
+				requireQuota(t, err, ActiveSubscriptionsPerSession, limit)
 
 				if inactive == "expired" {
 					_, err := f.Renew(t.Context(), f.incarnation(), renewed.ID, retained.Version, 7)
-					requireQuota(t, err, ActiveSubscriptionsPerInbox, limit)
+					requireQuota(t, err, ActiveSubscriptionsPerSession, limit)
 					// A rejected revival leaves the old record and its version as they were.
 					requireEqual(t, f.get(t, renewed.ID), retained)
 					f.cancel(t, replacement.ID)
@@ -131,7 +131,7 @@ func TestCreationAndExpiredRenewalShareTheLastActiveSlot(t *testing.T) {
 	failures := 0
 	for _, err := range results {
 		if err != nil {
-			requireQuota(t, err, ActiveSubscriptionsPerInbox, 64)
+			requireQuota(t, err, ActiveSubscriptionsPerSession, 64)
 			failures++
 		}
 	}
@@ -143,16 +143,16 @@ func TestCreationAndExpiredRenewalShareTheLastActiveSlot(t *testing.T) {
 	}
 }
 
-func TestConfiguredInboxQuota(t *testing.T) {
+func TestConfiguredSessionQuota(t *testing.T) {
 	quotas := defaultQuotas()
-	quotas.InboxesPerAccount = 1
+	quotas.SessionsPerAccount = 1
 	f := newFixture(t, quotas)
 	first := f.body("first")
 	f.subscribe(t, first)
 	second := first
 	second.SessionID = "second"
 	_, err := f.Subscribe(t.Context(), f.incarnation(), second, sourceadapter.ActionsAuthorization{})
-	requireQuota(t, err, InboxesPerAccount, 1)
+	requireQuota(t, err, SessionsPerAccount, 1)
 	// A different Identity has its own capacity under the same configuration.
 	otherAccount := first
 	otherAccount.SessionID = uuid.NewString()
@@ -189,11 +189,11 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 		t.Fatalf("%d subscriptions, want 1", got)
 	}
 
-	// The key is local to the Session's inbox, not the whole Sandbox or account.
+	// The key is local to the Session, not the whole Sandbox or account.
 	otherSession := first
 	otherSession.SessionID = uuid.NewString()
 	other := f.subscribe(t, otherSession)
-	if f.inboxID(t, other.SessionID) == f.inboxID(t, subscription.SessionID) || other.ID == subscription.ID || other.IdempotencyKey != subscription.IdempotencyKey {
+	if other.SessionID == subscription.SessionID || other.ID == subscription.ID || other.IdempotencyKey != subscription.IdempotencyKey {
 		t.Fatalf("other = %+v", other)
 	}
 	otherRequest := first
@@ -234,7 +234,7 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 
 func TestSubscriptionsAreListedInPagesInIDOrder(t *testing.T) {
 	quotas := defaultQuotas()
-	quotas.ActiveSubscriptionsPerInbox = 200
+	quotas.ActiveSubscriptionsPerSession = 200
 	f := newFixture(t, quotas)
 	base := f.body("0")
 	for i := range 130 {

@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 }
 
 func defaultQuotas() inboxstore.Quotas {
-	return inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000}
+	return inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000}
 }
 
 // fixture is a public Store over the integration database. Each test uses a unique Identity. newFixture gives
@@ -74,18 +74,6 @@ func (f fixture) count(t *testing.T, query string, args ...any) int {
 
 func (f fixture) transaction(ctx context.Context, run func(transaction.Tx) error) error {
 	return f.runner.Run(ctx, run)
-}
-
-func (f fixture) insertInbox(t *testing.T, sessionID string) uuid.UUID {
-	t.Helper()
-	id := uuid.New()
-	f.exec(t, `
-		INSERT INTO inbox (id, session_id,
-			last_cursor, acknowledged, covered, expired_through, retired, updated_at, next_attempt, claim_until,
-			owner_identity_name, owner_identity_uid)
-		VALUES ($1, $2, 0, 0, 0, 0, false, now(), now(), now(), $3, $4)`,
-		id, sessionID, f.identity.Name, f.identity.UID)
-	return id
 }
 
 func (f fixture) incarnation() inboxstore.Owner {

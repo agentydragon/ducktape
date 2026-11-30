@@ -16,12 +16,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// reconcileAll matches and records a page for each subscription under one claim of the fixture's inbox.
+// reconcileAll matches and records a page for each subscription under its own claim.
 func (g githubFixture) reconcileAll(t *testing.T, subs ...githubSubscription) {
 	t.Helper()
-	claim := g.claimInbox(t, g.inbox)
 	for _, sub := range subs {
-		if err := g.reconcile(t, claim, sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -335,7 +334,7 @@ func TestMatchingPagesAndLongRevisionHistoryAreNotCapped(t *testing.T) {
 		g.deliver(t, "check_run", withAction("completed"), atCommit(fmt.Sprintf("%040x", 1)), labelled(fmt.Sprint("check run ", i)))
 	}
 
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 	if err := g.reconcile(t, claim, sub); err != nil {
 		t.Fatal(err)
 	}

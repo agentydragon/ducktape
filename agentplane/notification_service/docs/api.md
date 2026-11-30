@@ -23,10 +23,10 @@ without a Dispatcher record. Subscription IDs identify subsequent operations. Ag
 acknowledge events and message Sessions through the Dispatcher's mailbox; this service has no inbox
 or message calls.
 The caller's subscriptions must match the exact execution Identity name and UID recorded
-by the Dispatcher Session. Any admitted workload running as that Identity can manage the Session-keyed
-inbox across Sandbox incarnations. A replacement Identity with the same name needs its own Session
-and inbox. The Session ID alone keys the inbox, and the database requires a complete Identity owner.
-Operator diagnostic reads remain available for Identity-owned inboxes. Action sources require the
+by the Dispatcher Session. Any admitted workload running as that Identity can manage the Session's
+subscriptions across Sandbox incarnations. A replacement Identity with the same name needs its own Session.
+The Session ID keys the subscriptions, and each records a complete Identity owner. Operator diagnostic reads
+remain available for Identity-owned Sessions. Action sources require the
 request's exact `caller_identity`; an absent Identity refuses new subscriptions and source reads
 while preserving retained entries.
 
@@ -41,7 +41,7 @@ while preserving retained entries.
 - `GET /v1/sessions/{session_id}/subscriptions:watch`: follow the Session's subscription status
   ([diagnostics](#session-subscription-diagnostics)).
 
-The caller-chosen `idempotency_key` is unique within an inbox; different inboxes may use the same key.
+The caller-chosen `idempotency_key` is unique within a Session; different Sessions may use the same key.
 The server-generated subscription `id` is used for subsequent GET/PATCH/DELETE. Reusing a key with
 different creation parameters returns 409;
 reusing it after cancellation returns that cancelled subscription rather than creating a replacement.
@@ -121,7 +121,7 @@ remain explicit client operations. A retried notice retains its original text.
 Entries, notices, acknowledgement and payload retention belong to the Dispatcher's Session mailbox.
 
 Subscriptions default to seven days and can be renewed for up to 30 days at a time. Configured
-[quotas](../README.md#resource-quotas) bound retained inboxes and active subscriptions. Lowering a
+[quotas](../README.md#resource-quotas) bound the Sessions with subscriptions per Identity and active subscriptions per Session. Lowering a
 quota blocks new allocations without deleting retained data. Cancelled and
 expired subscriptions remain inspectable and idempotently replayable without consuming active
 capacity. Renewing an expired subscription needs an active slot; renewing an active one does not
@@ -241,9 +241,6 @@ fresh state. Watches send heartbeats and revalidate authorization; they do not e
 Workloads can watch only when running as the Identity recorded by the Session Dispatcher; the configured
 exact `operator_reader_services` SVIDs can inspect any Session's subscriptions in the namespace. Service SVID
 admission is restricted to this read-only method and never asserts an agent Identity.
-
-A Session has at most one inbox. The database migration refuses existing collisions rather than
-choosing or discarding records; reconcile any collisions before admitting writes with the new schema.
 
 PR observations retain GitHub's lifecycle states `OPEN`, `CLOSED` (without merging), and `MERGED`
 separately from mergeability states `MERGEABLE`, `CONFLICTING`, and `UNKNOWN`. Only open PRs generate

@@ -301,7 +301,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		configure(&config)
 	}
 	db := postgres.Open(t, integrationDatabase.URL)
-	if _, err := db.ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, wakeup.WorkChannel, wakeup.InboxChannel)
@@ -341,7 +341,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()
 	server := testServer{
 		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{
-			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000,
+			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000,
 		}),
 		hub: hub, db: db, config: config,
 		actions:  &fakeActions{},
@@ -498,9 +498,9 @@ func (s testServer) record(t *testing.T, subscription *notificationspb.Subscript
 }
 
 // inboxIDs are the IDs of the inboxes the execution Identity incarnation owns.
-func (s testServer) inboxSessionIDs(t *testing.T, identity model.Identity) []string {
+func (s testServer) subscribedSessionIDs(t *testing.T, identity model.Identity) []string {
 	t.Helper()
-	rows, err := s.db.QueryContext(t.Context(), `SELECT session_id FROM inbox WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, identity.Name, identity.UID)
+	rows, err := s.db.QueryContext(t.Context(), `SELECT DISTINCT session_id FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, identity.Name, identity.UID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ func (s testServer) inboxSessionIDs(t *testing.T, identity model.Identity) []str
 // requireNoInbox checks that the test Identity has no inbox.
 func (s testServer) requireNoInbox(t *testing.T) {
 	t.Helper()
-	if inboxes := s.inboxSessionIDs(t, model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}); len(inboxes) != 0 {
+	if inboxes := s.subscribedSessionIDs(t, model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}); len(inboxes) != 0 {
 		t.Fatalf("inboxes = %v, want none", inboxes)
 	}
 }

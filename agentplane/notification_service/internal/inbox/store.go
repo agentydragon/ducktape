@@ -1,4 +1,5 @@
-// Package inbox holds the Notification Service's inboxes, subscriptions and entries in its PostgreSQL database.
+// Package inbox holds the Notification Service's subscriptions and their source scheduling in its PostgreSQL
+// database. The mailboxes they feed belong to the Session Dispatcher.
 //
 // Every write is one short transaction, and a write that changes what a worker follows commits a NOTIFY on
 // wakeup.WorkChannel. A notification carries nothing: the rows stay the authority.
@@ -18,13 +19,15 @@ import (
 	"github.com/google/uuid"
 )
 
-// Quotas bound what one owner, inbox or subscription set may hold. The service's config holds them under its
+// Quotas bound what one owner or Session may hold. The service's config holds them under its
 // `quotas` key, named by the mapstructure tags.
 type Quotas struct {
-	// InboxesPerAccount keeps its settings key while limiting inboxes per execution Identity.
-	InboxesPerAccount int `mapstructure:"inboxes_per_account"`
-	// ActiveSubscriptionsPerInbox is the most subscriptions of an inbox that are neither cancelled nor expired.
-	ActiveSubscriptionsPerInbox int `mapstructure:"active_subscriptions_per_inbox"`
+	// SessionsPerAccount is the most Sessions with subscriptions one execution Identity may have. It keeps its
+	// settings key from when the limit counted inboxes.
+	SessionsPerAccount int `mapstructure:"inboxes_per_account"`
+	// ActiveSubscriptionsPerSession is the most subscriptions of a Session that are neither cancelled nor expired.
+	// It keeps its settings key from when the limit counted inboxes.
+	ActiveSubscriptionsPerSession int `mapstructure:"active_subscriptions_per_inbox"`
 	// CLEANUP(added 2026-11-30): Remove both once the cdk8s manifests that no longer set them have rolled out; nothing
 	// reads them.
 	EntriesPerInbox                 int `mapstructure:"entries_per_inbox"`
@@ -36,8 +39,8 @@ type Owner struct {
 	Identity model.Identity
 }
 
-// ownerPredicate selects inboxes established for the exact execution Identity. A Sandbox is not part
-// of inbox ownership: workloads running as the same Identity may manage the Session's inbox.
+// ownerPredicate selects subscriptions created for the exact execution Identity. A Sandbox is not part
+// of ownership: workloads running as the same Identity may manage the Session's subscriptions.
 func ownerPredicate(owner Owner, alias string, first int) (string, []any) {
 	return fmt.Sprintf("%[1]sowner_identity_name = $%[2]d AND %[1]sowner_identity_uid = $%[3]d AND $%[2]d <> '' AND $%[3]d <> ''",
 			alias, first, first+1),
@@ -52,16 +55,14 @@ var (
 	ErrIdempotencyKeyReused = errors.New("idempotency key already names another subscription")
 	// ErrVersionChanged is a renewal of a subscription whose version moved on, or that is cancelled.
 	ErrVersionChanged = errors.New("subscription version changed or subscription cancelled")
-	// ErrInboxRetired is a change to an inbox that was retired.
-	ErrInboxRetired = errors.New("inbox is retired")
 )
 
 // Quota names a limit in Quotas.
 type Quota int
 
 const (
-	InboxesPerAccount Quota = iota + 1
-	ActiveSubscriptionsPerInbox
+	SessionsPerAccount Quota = iota + 1
+	ActiveSubscriptionsPerSession
 )
 
 // QuotaError is a write that would pass a quota.
@@ -72,10 +73,10 @@ type QuotaError struct {
 
 func (e *QuotaError) Error() string {
 	switch e.Quota {
-	case InboxesPerAccount:
-		return fmt.Sprintf("%d inboxes per Identity", e.Limit)
-	case ActiveSubscriptionsPerInbox:
-		return fmt.Sprintf("%d active subscriptions per inbox", e.Limit)
+	case SessionsPerAccount:
+		return fmt.Sprintf("%d Sessions with subscriptions per Identity", e.Limit)
+	case ActiveSubscriptionsPerSession:
+		return fmt.Sprintf("%d active subscriptions per Session", e.Limit)
 	}
 	return fmt.Sprintf("quota %d limit %d", e.Quota, e.Limit)
 }

@@ -369,22 +369,21 @@ func TestInstallationEventStopsALeaseInFlightFromRecording(t *testing.T) {
 	}
 }
 
-// wakeState is when a subscription and its inbox are next due.
+// wakeState is when a subscription is next due.
 type wakeState struct {
 	generation  int64
 	nextAttempt time.Time
-	inboxNext   time.Time
 }
 
 func (g githubFixture) wakeState(t *testing.T, sub githubSubscription) wakeState {
 	t.Helper()
 	var state wakeState
 	if err := g.db.QueryRowContext(t.Context(), `
-		SELECT s.generation, s.next_attempt, i.next_attempt FROM subscription s JOIN inbox i ON i.session_id = s.session_id WHERE s.id = $1`, sub.ID).
-		Scan(&state.generation, &state.nextAttempt, &state.inboxNext); err != nil {
+		SELECT generation, next_attempt FROM subscription WHERE id = $1`, sub.ID).
+		Scan(&state.generation, &state.nextAttempt); err != nil {
 		t.Fatal(err)
 	}
-	state.nextAttempt, state.inboxNext = state.nextAttempt.UTC(), state.inboxNext.UTC()
+	state.nextAttempt = state.nextAttempt.UTC()
 	return state
 }
 
@@ -393,31 +392,23 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
 	idle := g.follow(t, source, "idle")
 	backedOff := g.followIn(t, "backed-off", source, "backed-off")
-	deliveryBackedOff := g.followIn(t, "delivery-backed-off", source, "delivery-backed-off")
 	cancelled := g.followIn(t, "cancelled", source, "cancelled")
 	expired := g.followIn(t, "expired", source, "expired")
-	retired := g.followIn(t, "retired", source, "retired")
 	otherApp := newGitHubFixtureWithStoreFixture(t, fixtureForDatabase(t, g.db, g.databaseURL, defaultQuotas()))
 	foreign := otherApp.follow(t, source, "other-app")
 
 	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
 	g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id = $1`, expired.ID)
-	g.exec(t, `UPDATE inbox SET retired = true WHERE id = $1`, retired.InboxID)
 	g.exec(t, `
 		UPDATE subscription SET error = 'rate limited', error_kind = 'rate_limited', error_since = now(), error_observed_at = now(),
 			next_attempt = now() + interval '1 hour' WHERE id = $1`, backedOff.ID)
 	later := time.Now().Add(24 * time.Hour)
-	for _, sub := range []githubSubscription{idle, deliveryBackedOff, cancelled, expired, retired} {
+	for _, sub := range []githubSubscription{idle, cancelled, expired} {
 		g.exec(t, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, later)
 	}
 	g.exec(t, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, foreign.ID, later)
-	g.exec(t, `UPDATE inbox SET next_attempt = $1 WHERE id IN ($2, $3, $4, $5, $6, $7)`, later,
-		idle.InboxID, backedOff.InboxID, cancelled.InboxID, expired.InboxID, retired.InboxID, foreign.InboxID)
-	g.exec(t, `UPDATE inbox SET delivery_error = 'DispatcherNotFoundError', next_attempt = $2 WHERE id = $1`,
-		deliveryBackedOff.InboxID, later)
 	backoff := g.wakeState(t, backedOff).nextAttempt
-	deliveryBackoff := g.wakeState(t, deliveryBackedOff).inboxNext
-	unaffected := map[string]githubSubscription{"cancelled": cancelled, "expired": expired, "retired inbox": retired, "another App's": foreign}
+	unaffected := map[string]githubSubscription{"cancelled": cancelled, "expired": expired, "another App's": foreign}
 	was := map[string]wakeState{}
 	for name, sub := range unaffected {
 		was[name] = g.wakeState(t, sub)
@@ -431,22 +422,12 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 		if state.generation != 1 {
 			t.Errorf("%s source generation = %d, want 1", name, state.generation)
 		}
-		if state.inboxNext.Before(before) || state.inboxNext.After(time.Now()) {
-			t.Errorf("%s source's inbox next attempt = %v, want the moment of the delivery", name, state.inboxNext)
-		}
 	}
 	if next := g.wakeState(t, idle).nextAttempt; next.Before(before) || next.After(time.Now()) {
 		t.Errorf("idle source next attempt = %v, want the moment of the delivery", next)
 	}
 	if next := g.wakeState(t, backedOff).nextAttempt; !next.Equal(backoff) {
 		t.Errorf("a source backing off from a failure was made due at %v, not left at %v", next, backoff)
-	}
-	delivery := g.wakeState(t, deliveryBackedOff)
-	if delivery.generation != 1 || delivery.nextAttempt.Before(before) || delivery.nextAttempt.After(time.Now()) {
-		t.Errorf("source with a backed-off inbox = %+v, want generation 1 and source due at delivery", delivery)
-	}
-	if !delivery.inboxNext.Equal(deliveryBackoff) {
-		t.Errorf("inbox with a delivery failure was made due at %v, want %v", delivery.inboxNext, deliveryBackoff)
 	}
 	for name, sub := range unaffected {
 		if current := g.wakeState(t, sub); current != was[name] {
@@ -477,12 +458,12 @@ func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
 	g.exec(t, `
 		CREATE FUNCTION reject_inbox_publication() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-			RAISE EXCEPTION 'simulated inbox wake publication failure';
+			RAISE EXCEPTION 'simulated source wake publication failure';
 		END $$`)
-	g.exec(t, fmt.Sprintf(`CREATE TRIGGER reject_inbox_publication BEFORE UPDATE ON inbox
-		FOR EACH ROW WHEN (OLD.id = '%s') EXECUTE FUNCTION reject_inbox_publication()`, g.inbox))
+	g.exec(t, fmt.Sprintf(`CREATE TRIGGER reject_inbox_publication BEFORE UPDATE ON subscription
+		FOR EACH ROW WHEN (OLD.id = '%s') EXECUTE FUNCTION reject_inbox_publication()`, sub.ID))
 	t.Cleanup(func() {
-		for _, statement := range []string{"DROP TRIGGER reject_inbox_publication ON inbox", "DROP FUNCTION reject_inbox_publication()"} {
+		for _, statement := range []string{"DROP TRIGGER reject_inbox_publication ON subscription", "DROP FUNCTION reject_inbox_publication()"} {
 			if _, err := g.db.ExecContext(context.Background(), statement); err != nil {
 				t.Error(err)
 			}
@@ -497,7 +478,7 @@ func TestPublicationFailureRollsBackTheGitHubDeliveryAndWake(t *testing.T) {
 		t.Errorf("%d GitHub deliveries committed, want the publication failure to roll it back", got)
 	}
 	after := g.wakeState(t, sub)
-	if after.generation != before.generation || !after.nextAttempt.Equal(before.nextAttempt) || !after.inboxNext.Equal(before.inboxNext) {
+	if after.generation != before.generation || !after.nextAttempt.Equal(before.nextAttempt) {
 		t.Errorf("wake state after publication failure = %+v, want original %+v", after, before)
 	}
 }
@@ -602,7 +583,7 @@ func TestGitHubRetentionDeletesReceiptsAndLinksButPreservesInboxCopies(t *testin
 	g := newGitHubFixture(t)
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
 	delivered := g.deliver(t, "issue_comment", withAction("created"), onPullRequest(7), labelled("copied"))
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, sub.ID)
 	if err := g.record(t, claim, g.prepare(t, sub)); err != nil {
 		t.Fatal(err)
 	}

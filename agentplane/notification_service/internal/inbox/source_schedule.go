@@ -8,13 +8,13 @@ import (
 	"github.com/google/uuid"
 )
 
-// ScheduleSourceTx changes a subscription deadline while its inbox is locked.
+// ScheduleSourceTx changes a subscription deadline while its subscription is locked.
 func (s *Store) ScheduleSourceTx(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, next *time.Time) error {
 	_, err := tx.ExecContext(ctx, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, subscriptionID, next)
 	return err
 }
 
-// SourceSucceededTx records successful source reconciliation while its inbox is locked.
+// SourceSucceededTx records successful source reconciliation while its subscription is locked.
 func (s *Store) SourceSucceededTx(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, next *time.Time, at time.Time) error {
 	_, err := tx.ExecContext(ctx, `
 		UPDATE subscription SET next_attempt = $2, last_success_at = $3, error_kind = NULL, error = NULL,

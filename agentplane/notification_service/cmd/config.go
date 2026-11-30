@@ -124,7 +124,7 @@ type githubConfig struct {
 func defaultConfig() config {
 	return config{
 		Quotas: inboxstore.Quotas{
-			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64,
+			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		},
 		Actions:               actionPeer{RequestTimeoutSeconds: 5},
 		SessionDispatcher:     peer{RequestTimeoutSeconds: 15},
@@ -220,8 +220,8 @@ func (c *config) validate() error {
 		name  string
 		value int
 	}{
-		{"quotas.inboxes_per_account", c.Quotas.InboxesPerAccount},
-		{"quotas.active_subscriptions_per_inbox", c.Quotas.ActiveSubscriptionsPerInbox},
+		{"quotas.inboxes_per_account", c.Quotas.SessionsPerAccount},
+		{"quotas.active_subscriptions_per_inbox", c.Quotas.ActiveSubscriptionsPerSession},
 	} {
 		if quota.value < 1 {
 			return fmt.Errorf("%s must be at least 1", quota.name)

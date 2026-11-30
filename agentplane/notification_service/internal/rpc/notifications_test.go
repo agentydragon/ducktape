@@ -459,7 +459,7 @@ func TestASubscriptionEstablishesItsSessionsExecutionIdentityForTheInbox(t *test
 	}
 	owned := func(uid string) []string {
 		t.Helper()
-		return server.inboxSessionIDs(t, model.Identity{Name: identity.Name, UID: uid})
+		return server.subscribedSessionIDs(t, model.Identity{Name: identity.Name, UID: uid})
 	}
 	if inboxes := owned(identity.Uid); len(inboxes) != 1 || inboxes[0] != response.GetSubscription().GetSessionId() {
 		t.Fatalf("the Session's Identity owns %v, want the subscription's inbox", inboxes)
@@ -482,7 +482,7 @@ func TestChangedSessionIdentityCannotCreateASubscription(t *testing.T) {
 	if len(server.actions.asked()) != askedActions {
 		t.Fatal("Action source was read after the Session's recorded Identity changed")
 	}
-	if retained := server.inboxSessionIDs(t, owner); len(retained) != 1 || retained[0] != subscription.GetSessionId() {
+	if retained := server.subscribedSessionIDs(t, owner); len(retained) != 1 || retained[0] != subscription.GetSessionId() {
 		t.Fatalf("retained former Identity inbox = %v", retained)
 	}
 }

@@ -124,11 +124,11 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 				t.Fatalf("deduplicated transitions = %d, want one", got)
 			}
 			for _, sub := range []githubSubscription{first, second} {
-				if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+				if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 					t.Fatal(err)
 				}
 			}
-			entries := commitObservationEntries(t, g.entries(t, g.inbox))
+			entries := commitObservationEntries(t, g.entries(t, g.sessionID))
 			if len(entries) != 1 || !sameUUIDs(entries[0].SubscriptionIDs, []uuid.UUID{first.ID, second.ID}) {
 				t.Fatalf("shared fact fanout = %+v, want one fact for both subscribers", entries)
 			}
@@ -151,7 +151,7 @@ func TestGitHubCheckRunPollWebhookDedupAndLateSnapshot(t *testing.T) {
 			}
 			late := g.followIn(t, "late", source, "late")
 			g.reconcileSubscription(t, late)
-			lateEntries := commitObservationEntries(t, g.entries(t, late.InboxID))
+			lateEntries := commitObservationEntries(t, g.entries(t, late.SessionID))
 			if len(lateEntries) != 1 || lateEntries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence != entries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence {
 				t.Errorf("late fact snapshot = %+v, want same current sequence", lateEntries)
 			}
@@ -175,7 +175,7 @@ func TestGitHubCheckRunSnapshotUsesLatestAttemptPerAppOnCurrentHead(t *testing.T
 
 	late := g.followIn(t, "latest-check-runs", sub.Source, "latest-check-runs")
 	g.reconcileSubscription(t, late)
-	entries := commitObservationEntries(t, g.entries(t, late.InboxID))
+	entries := commitObservationEntries(t, g.entries(t, late.SessionID))
 	if len(entries) != 2 {
 		t.Fatalf("current check-run snapshot entries = %d, want two App-owned current attempts: %+v", len(entries), entries)
 	}
@@ -198,17 +198,17 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 		sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "default")
 		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 		g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunQueued, "")})
-		if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
-		if got := len(commitObservationEntries(t, g.entries(t, sub.InboxID))); got != 0 {
+		if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 0 {
 			t.Fatalf("default queued facts = %d", got)
 		}
 		g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
-		if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
-		entries := commitObservationEntries(t, g.entries(t, sub.InboxID))
+		entries := commitObservationEntries(t, g.entries(t, sub.SessionID))
 		if len(entries) != 1 {
 			t.Fatalf("default completed facts = %d, want one", len(entries))
 		}
@@ -234,10 +234,10 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 			}
 			g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, status, conclusion)})
 		}
-		if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
-		entries := commitObservationEntries(t, g.entries(t, sub.InboxID))
+		entries := commitObservationEntries(t, g.entries(t, sub.SessionID))
 		var got []githubmodel.CheckRunStatus
 		for _, entry := range entries {
 			var run githubmodel.CheckRun
@@ -257,10 +257,10 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 		sub := g.follow(t, source, "created-action")
 		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 		g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitA, githubmodel.CheckRunQueued, "")))
-		if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
-		entries := g.entries(t, sub.InboxID)
+		entries := g.entries(t, sub.SessionID)
 		var raw, normalized int
 		for _, entry := range g.mailboxEntries(t) {
 			if webhookEvent(t, entry) == string(githubmodel.EventCheckRun) {
@@ -284,10 +284,10 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 		g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 		status := commitStatusObservation(g, commitA, 51, "ci/unit", githubmodel.CommitStatusSuccess)
 		g.ingest(t, normalizedCommitStatusDelivery(g, status))
-		if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+		if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 			t.Fatal(err)
 		}
-		entries := g.entries(t, sub.InboxID)
+		entries := g.entries(t, sub.SessionID)
 		if len(commitObservationEntries(t, entries)) != 1 {
 			t.Fatalf("generated status facts = %d, want one", len(commitObservationEntries(t, entries)))
 		}
@@ -398,10 +398,10 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndInboxCopies(t *testing.T
 	sub := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "retained")
 	g.observePullRequest(t, sub, githubmodel.PullRequestObservation{BaseRef: "main", HeadSHA: commitA, BaseSHA: commitB, State: githubmodel.PullRequestOpen, Mergeability: githubmodel.MergeabilityUnknown})
 	g.pollCheckRuns(t, sub.Subject, []githubmodel.CheckRun{checkRunObservation(g, commitA, githubmodel.CheckRunCompleted, "success")})
-	if err := g.reconcile(t, g.claimInbox(t, sub.InboxID), sub); err != nil {
+	if err := g.reconcile(t, g.claimSubscription(t, sub.ID), sub); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(commitObservationEntries(t, g.entries(t, sub.InboxID))); got != 1 {
+	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
 		t.Fatalf("inbox facts before retention = %d", got)
 	}
 	g.ingest(t, normalizedCheckRunDelivery(g, checkRunObservation(g, commitB, githubmodel.CheckRunCompleted, "success")))
@@ -420,12 +420,12 @@ func TestGitHubCommitObservationRetentionKeepsCurrentAndInboxCopies(t *testing.T
 	if got := g.count(t, `SELECT count(*) FROM github_commit_current WHERE app_id = $1 AND head_sha = $2`, g.app, commitB); got != 0 {
 		t.Errorf("obsolete head rows = %d, want none", got)
 	}
-	if got := len(commitObservationEntries(t, g.entries(t, sub.InboxID))); got != 1 {
+	if got := len(commitObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
 		t.Errorf("inbox copies after cleanup = %d, want one", got)
 	}
 	late := g.followIn(t, "late", g.source(githubmodel.PullRequestSubject{Number: 7}), "late")
 	g.reconcileSubscription(t, late)
-	if got := len(commitObservationEntries(t, g.entries(t, late.InboxID))); got != 1 {
+	if got := len(commitObservationEntries(t, g.entries(t, late.SessionID))); got != 1 {
 		t.Errorf("late current state = %d, want one", got)
 	}
 }

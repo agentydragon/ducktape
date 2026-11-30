@@ -183,7 +183,7 @@ type fixture struct {
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
-	if _, err := db.ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	service := &fakeActionService{
@@ -203,7 +203,7 @@ func newFixture(t *testing.T) fixture {
 	}
 	f := fixture{
 		db: db, service: service, server: server, listener: listener, tokenFile: tokenFile,
-		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000}),
+		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000}),
 	}
 	f.mailbox = &fakeMailbox{}
 	f.source = &Source{Service: f.client(t, 5), Store: f.store, Mailbox: f.mailbox}

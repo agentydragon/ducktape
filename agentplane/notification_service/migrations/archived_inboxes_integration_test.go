@@ -21,14 +21,21 @@ func TestDeleteArchivedInboxesSnapshotsAndDeletesOnlyArchivedSessions(t *testing
 	if _, err := appDB.ExecContext(t.Context(), `INSERT INTO thread (id, archived) VALUES ($1, true), ($2, false)`, archived, active); err != nil {
 		t.Fatal("seed App threads:", err)
 	}
-	store := inboxstore.New(notificationDB, transaction.New(notificationDB), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
+	store := inboxstore.New(notificationDB, transaction.New(notificationDB), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000})
 	owner := inboxstore.Owner{Identity: model.Identity{Name: "migration-test", UID: uuid.NewString()}}
 	for _, session := range []uuid.UUID{archived, active} {
 		if _, err := store.Subscribe(t.Context(), owner, sourceadapter.Subscribe{
 			SessionID: session.String(), IdempotencyKey: "open", LifetimeDays: 7,
 			Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}),
 		}, sourceadapter.ActionsAuthorization{}); err != nil {
-			t.Fatal("create inbox:", err)
+			t.Fatal("create subscription:", err)
+		}
+		// Subscribing no longer creates an inbox row; the legacy row is what this cleanup finds.
+		if _, err := notificationDB.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered,
+			expired_through, retired, updated_at, next_attempt, claim_until, owner_identity_name, owner_identity_uid)
+			VALUES ($1, $2, 0, 0, 0, 0, false, now(), now(), now(), $3, $4)`,
+			uuid.New(), session.String(), owner.Identity.Name, owner.Identity.UID); err != nil {
+			t.Fatal("create legacy inbox:", err)
 		}
 	}
 	report, err := DeleteArchivedInboxes(t.Context(), appDB, notificationDB, false)

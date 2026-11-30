@@ -83,7 +83,7 @@ func TestRecordActionProgressMovesTheSubscriptionOnAndSchedulesTheNextRead(t *te
 	if due := f.source(t, claim); due != nil {
 		t.Errorf("subscription %s is due again at once", due.ID)
 	}
-	f.makeDue(t, f.inboxID(t, subscription.SessionID))
+	f.makeDue(t, subscription.ID)
 	f.exec(t, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
 	due = f.source(t, f.sourceClaim(t))
 	if due == nil {
@@ -135,13 +135,10 @@ func TestRecordActionProgressLeavesASubscriptionThatChangedSinceItWasRead(t *tes
 func TestRecordActionProgressIsFencedOnTheClaim(t *testing.T) {
 	for name, lose := range map[string]func(f fixture, t *testing.T, subscription Subscription){
 		"taken over": func(f fixture, t *testing.T, subscription Subscription) {
-			f.exec(t, `UPDATE inbox SET claim = $2 WHERE id = $1`, f.inboxID(t, subscription.SessionID), uuid.New())
+			f.exec(t, `UPDATE subscription SET claim = $2 WHERE id = $1`, subscription.ID, uuid.New())
 		},
 		"lease ended": func(f fixture, t *testing.T, subscription Subscription) {
-			f.exec(t, `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`, f.inboxID(t, subscription.SessionID))
-		},
-		"inbox retired": func(f fixture, t *testing.T, subscription Subscription) {
-			f.exec(t, `UPDATE inbox SET retired = true WHERE id = $1`, f.inboxID(t, subscription.SessionID))
+			f.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, subscription.ID)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

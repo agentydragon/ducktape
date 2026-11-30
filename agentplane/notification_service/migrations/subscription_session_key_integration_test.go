@@ -24,9 +24,7 @@ func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T)
 		t.Fatal("seed subscription:", err)
 	}
 
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal("apply the session key migration:", err)
-	}
+	applyUpTo(t.Context(), t, db, "00029_")
 
 	var subscriptions, inboxes int
 	if err := db.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM subscription), (SELECT count(*) FROM inbox WHERE id = $1)`,
@@ -45,5 +43,45 @@ func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T)
 		generation, creation_proto, source_provider, actions_after_sequence)
 		VALUES ($1, 'no-such-session', 'key', 1, false, now() + interval '7 days', 0, '\\x'::bytea, 'actions', 0)`, uuid.New()); err == nil {
 		t.Fatal("a subscription for a Session without an inbox was accepted")
+	}
+}
+
+func TestSubscriptionOwnerAndLeaseMigrationBackfillsTheOwnerAndDropsTheInboxReference(t *testing.T) {
+	db := cloneDatabase(t)
+	resetSchema(t, db)
+	applyUpTo(t.Context(), t, db, "00029_")
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,
+		retired, updated_at, next_attempt, claim_until, owner_identity_name, owner_identity_uid)
+		VALUES ($1, 'owned-session', 0, 0, 0, 0, false, now(), now(), now(), 'test-identity', 'test-identity-uid')`, uuid.New()); err != nil {
+		t.Fatal("seed inbox:", err)
+	}
+	id := uuid.New()
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO subscription (id, session_id, idempotency_key, version, cancelled, expires_at,
+		generation, creation_proto, source_provider, actions_after_sequence)
+		VALUES ($1, 'owned-session', 'key', 1, false, now() + interval '7 days', 0, '\\x'::bytea, 'actions', 0)`, id); err != nil {
+		t.Fatal("seed subscription:", err)
+	}
+
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("apply the owner and lease migration:", err)
+	}
+
+	var name, uid string
+	if err := db.QueryRowContext(t.Context(), `SELECT owner_identity_name, owner_identity_uid FROM subscription WHERE id = $1`, id).Scan(&name, &uid); err != nil {
+		t.Fatal(err)
+	}
+	if name != "test-identity" || uid != "test-identity-uid" {
+		t.Fatalf("backfilled owner = %q, %q; want the inbox's", name, uid)
+	}
+	// The Session no longer needs an inbox row.
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO subscription (id, session_id, idempotency_key, version, cancelled, expires_at,
+		generation, creation_proto, source_provider, actions_after_sequence, owner_identity_name, owner_identity_uid)
+		VALUES ($1, 'no-inbox-session', 'key', 1, false, now() + interval '7 days', 0, '\\x'::bytea, 'actions', 0, 'test-identity', 'test-identity-uid')`, uuid.New()); err != nil {
+		t.Fatal("a subscription for a Session without an inbox is refused:", err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO subscription (id, session_id, idempotency_key, version, cancelled, expires_at,
+		generation, creation_proto, source_provider, actions_after_sequence, owner_identity_name, owner_identity_uid)
+		VALUES ($1, 'unowned-session', 'key', 1, false, now() + interval '7 days', 0, '\\x'::bytea, 'actions', 0, '', '')`, uuid.New()); err == nil {
+		t.Fatal("a subscription without an owner Identity was accepted")
 	}
 }

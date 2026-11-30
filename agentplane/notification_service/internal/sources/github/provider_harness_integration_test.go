@@ -157,13 +157,13 @@ type harness struct {
 	provider *Provider
 }
 
-// newHarness starts from a database without the other tests' rows: the worker claims whichever inbox is due.
+// newHarness starts from a database without the other tests' rows: the worker claims whichever subscription is due.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
 	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
-	h.exec(`TRUNCATE inbox, github_installation, github_repository, github_delivery CASCADE`)
+	h.exec(`TRUNCATE subscription, github_installation, github_repository, github_delivery CASCADE`)
 	h.restart()
 	return h
 }
@@ -172,7 +172,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restart() {
 	h.t.Helper()
 	runner := transaction.New(h.db)
-	h.store = inboxstore.New(h.db, runner, inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
+	h.store = inboxstore.New(h.db, runner, inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000})
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID
 	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})
@@ -257,7 +257,7 @@ func (h *harness) claim() inboxstore.Claim {
 	return *claim
 }
 
-// next is the claimed inbox's next due subscription.
+// next is the claimed subscription, if it is due.
 func (h *harness) next(claim inboxstore.Claim) inboxstore.DueSubscription {
 	h.t.Helper()
 	due, err := h.store.Source(h.t.Context(), claim)
@@ -272,9 +272,12 @@ func (h *harness) requireNoneDue(claim inboxstore.Claim) {
 	if due, err := h.store.Source(h.t.Context(), claim); err != nil || due != nil {
 		h.t.Fatalf("Source = %+v, %v; want none due", due, err)
 	}
+	if other, err := h.store.ClaimSource(h.t.Context()); err != nil || other != nil {
+		h.t.Fatalf("ClaimSource = %+v, %v; want none due", other, err)
+	}
 }
 
-// reconcile reads the claimed inbox's next due subscription, and fails the test if that fails.
+// reconcile reads the claimed subscription, and fails the test if that fails.
 func (h *harness) reconcile(claim inboxstore.Claim) {
 	h.t.Helper()
 	if err := h.provider.Process(h.t.Context(), claim, h.next(claim)); err != nil {
@@ -282,33 +285,46 @@ func (h *harness) reconcile(claim inboxstore.Claim) {
 	}
 }
 
-// reconcileAll reads subscriptions until none is due.
+// reconcileAll reads the claimed subscription while it is due, then claims and reads each other subscription
+// that is due, as workers would, until none is.
 func (h *harness) reconcileAll(claim inboxstore.Claim) {
 	h.t.Helper()
+	claimed := false
+	release := func() {
+		if claimed {
+			if err := h.store.ReleaseSource(h.t.Context(), claim); err != nil {
+				h.t.Fatal(err)
+			}
+		}
+	}
 	for range 10 {
 		due, err := h.store.Source(h.t.Context(), claim)
 		if err != nil {
 			h.t.Fatal(err)
 		}
-		if due == nil {
-			return
+		if due != nil {
+			if err := h.provider.Process(h.t.Context(), claim, *due); err != nil {
+				h.t.Fatal(err)
+			}
+			continue
 		}
-		if err := h.provider.Process(h.t.Context(), claim, *due); err != nil {
+		release()
+		next, err := h.store.ClaimSource(h.t.Context())
+		if err != nil {
 			h.t.Fatal(err)
 		}
+		if next == nil {
+			return
+		}
+		claim, claimed = *next, true
 	}
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
-// page is what was appended to the mailbox of the Session that owns the inbox, as a page with a cursor for each.
-func (h *harness) page(inboxID uuid.UUID) fixture.Page {
+// page is what was appended to the Session's mailbox, as a page with a cursor for each.
+func (h *harness) page(sessionID string) fixture.Page {
 	h.t.Helper()
-	var sessionID string
-	if err := h.db.QueryRowContext(h.t.Context(), `SELECT session_id FROM inbox WHERE id = $1`, inboxID).Scan(&sessionID); err != nil {
-		h.t.Fatal(err)
-	}
-	entries := fixture.MailboxEntries(h.mailbox, sessionID)
-	return fixture.Page{Entries: entries}
+	return fixture.Page{Entries: fixture.MailboxEntries(h.mailbox, sessionID)}
 }
 
 func (h *harness) subscription(id uuid.UUID) inboxstore.Subscription {
@@ -420,14 +436,4 @@ func checkNotification(sha string, repository int64, fullName string) map[string
 
 func installationEvent(action string) map[string]any {
 	return map[string]any{"installation": map[string]any{"id": baseInstallation}, "action": action}
-}
-
-// inboxID is the ID of the inbox row the Session's subscriptions lease through.
-func (h *harness) inboxID(sessionID string) uuid.UUID {
-	h.t.Helper()
-	var id uuid.UUID
-	if err := h.db.QueryRowContext(h.t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, sessionID).Scan(&id); err != nil {
-		h.t.Fatal(err)
-	}
-	return id
 }
