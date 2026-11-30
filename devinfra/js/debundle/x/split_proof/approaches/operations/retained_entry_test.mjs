@@ -133,3 +133,26 @@ test("annotated AST mode distinguishes captured writes from shadowed writes insi
     if (status === "rejected") assert.match(verdict.reason, /assignment to imported binding n/);
   }
 });
+
+test("retain if, block, and try statements while extracting a binding they capture", () => {
+  const { source, out, verdict } = move("retained_control", 0);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+  assert.deepEqual(observeModule(path.join(out, "worker.mjs")), { output: "", exports: { tag: 7 } });
+
+  const host = path.join(path.dirname(source), "host.mjs");
+  const original = observeModule(source, host);
+  assert.deepEqual(original, {
+    output: "register\nblock 2\nraise\ncatch 5\nfinally 7\ncallback 7\n",
+    exports: { result: 7 },
+  });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse a deferred write to a moved binding inside a retained try", () => {
+  const { source, out, verdict } = move("retained_control", 1, "write.mjs");
+  const host = path.join(path.dirname(source), "host.mjs");
+  assert.deepEqual(observeModule(source, host), { output: "register\n7\n", exports: { result: 7 } });
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /operation 1: .*assignment to imported binding tag/);
+  assert.equal(existsSync(out), false);
+});

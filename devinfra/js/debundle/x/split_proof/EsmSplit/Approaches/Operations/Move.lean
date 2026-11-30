@@ -88,7 +88,7 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
       retainedWrites := assigned.filter captures.contains ++ retainedWrites
     | _ =>
       unless primitiveConst stmt do
-        throw s!"unsupported source unit {id}: expected a const with a primitive initializer or an expression statement"
+        throw s!"unsupported source unit {id}: expected a const with a primitive initializer or a retained statement without module bindings"
   return { initial source.program with
     indexed := some ⟨source, rfl, CheckedSplit.summarize source.program, retainedWrites.eraseDups⟩ }
 

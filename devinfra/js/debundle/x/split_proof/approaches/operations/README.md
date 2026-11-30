@@ -64,13 +64,14 @@ or a binding read and the source consists entirely of those declarations, Lean
 can accept a change in execution order that preserves normal completion.
 See [Uncaught exceptions](#uncaught-exceptions).
 
-When the source contains a computed initializer or retains a top-level
-expression statement, each move must preserve the exact order of executable
+When the source contains a computed initializer or retains an expression, `if`,
+block, or `try` statement, each move must preserve the exact order of executable
 source units. This path requires inline exports. The checker refuses to extract
-a binding that a retained expression assigns to, including inside a nested
-function. Direct `eval`, top-level
-`await`, and expressions that require the original module location also
-prevent this construction.
+a binding that a retained statement assigns to, including inside a nested
+function. Retained statements can declare block-local bindings. A module-scoped
+`var` inside a retained statement is outside this construction. Direct `eval`,
+top-level `await`, and expressions that require the original module location
+also prevent this construction.
 
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion
@@ -107,15 +108,15 @@ exports `result`. The test compares original and split modules in fresh Node
 processes. It checks stdout and exports with Node’s usual console and checks
 lookup order, receiver, arguments, and the exception with a replacement logger.
 
-The checker gives each retained expression a stable identity from its source
+The checker gives each retained statement a stable identity from its source
 ordinal and records the module bindings it captures. The output check reparses
 the emitted statement, compares its syntax and scope annotations with the
 original, and checks its captures against the constructed module graph. In
-CoreJS the same world interprets the expression on both sides of the move.
+CoreJS the same world interprets the statement on both sides of the move.
 It can read a captured cell, return so that the next statement runs, or
 throw and stop module evaluation. The indexed linking proof covers each of
 those outcomes for every modeled world. JavaScript's internal evaluation of
-the expression is delegated to that world.
+the statement is delegated to that world.
 
 The [computed-call fixture](fixtures/computed_call/) moves `const n = 7`
 and retains `foo[key()](n); export const result = n;`. The Node tests observe
@@ -124,6 +125,11 @@ final export. A throwing `key()` stops both programs before the getter runs.
 The [ambient-call fixture](fixtures/ambient_call/) exercises
 `foo.bar(1234, xyzzy)` with both names supplied, with the receiver missing,
 and with the argument missing.
+
+The [retained control fixture](fixtures/retained_control/) moves a constant
+into a worker while the entry keeps an `if`, a block, and a `try` statement.
+A callback registered in the branch still reads the extracted binding. The
+block and catch clause each write to a shadowing local of the same name.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the worker would
@@ -164,8 +170,8 @@ entry imports `second`, so the worker runs first and throws a `ReferenceError`
 naming `second`. Both executions satisfy the default guarantee because neither
 finishes normally.
 
-For moves that retain a top-level expression, the checker preserves the exact
-statement order and proves the same modeled outcome even when the expression
+For moves that retain a top-level statement, the checker preserves the exact
+statement order and proves the same modeled outcome even when the statement
 throws. Revisit the default before allowing effectful initializers to change order.
 
 ## Import order
