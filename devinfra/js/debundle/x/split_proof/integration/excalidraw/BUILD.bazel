@@ -24,6 +24,22 @@ _SOURCE_AST_DATA = [
 _LOWERSPLIT_ENV = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"}
 
 js_test(
+    name = "operations_browser_entry_test",
+    size = "medium",
+    data = [
+        "//devinfra/js/debundle/excalidraw:bundle",
+        "//devinfra/js/debundle/x/split_proof:operations",
+        "//devinfra/js/debundle/x/split_proof/translation:parser",
+        "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
+    ],
+    entry_point = "operations_browser_entry_test.mjs",
+    env = {
+        "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)",
+    },
+)
+
+js_test(
     name = "identity_baseline",
     size = "medium",
     data = [
