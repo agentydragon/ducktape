@@ -29,13 +29,15 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 	return blocked, nil
 }
 
-// readIdentity looks up the Identity the Sandbox names. A view that is not current answers
-// UnknownIdentity rather than an error, so lifecycle work that needs no Identity proceeds.
+// readIdentity looks up the Identity the Sandbox names in the view's current Snapshot, one per reconcile read, not
+// the Snapshot a wakeup carried: the work queue coalesces and does not carry versions, and a reconcile should act on
+// the newest state. A Snapshot that is not current answers UnknownIdentity rather than an error, so lifecycle work
+// that needs no Identity proceeds.
 func (r *Reconciler) readIdentity(sandbox *sandboxapi.Sandbox) (runtimecredentials.IdentityLookup, error) {
 	if sandbox.Spec.Identity == nil {
 		return runtimecredentials.MissingIdentity{}, nil
 	}
-	identity, found, err := r.Identities.Lookup(sandbox.Spec.Identity.Name)
+	identity, found, err := r.Identities.Snapshot().Lookup(sandbox.Spec.Identity.Name)
 	switch {
 	case errors.Is(err, identitycache.ErrStale):
 		return runtimecredentials.UnknownIdentity{}, nil

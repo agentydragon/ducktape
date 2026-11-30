@@ -30,9 +30,9 @@ var viewChanges = []viewChange{
 func newViewReconciler(t *testing.T, running bool) (*Reconciler, client.Client, *controllableView) {
 	t.Helper()
 	r, c := newReconciler(t, running, testTemplate("test-image:v1"))
-	view := newControllableView()
+	view := newControllableView(t)
 	view.setIdentity(defaultTestIdentity, testIdentityUID)
-	r.Identities = view
+	r.Identities = view.Cache
 	return r, c, view
 }
 
@@ -182,12 +182,10 @@ func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *tes
 		t.Fatalf("Pod = %v, reason %s; want the start refused as IdentityUnknown", getPod(t, c), runningReason(t, c))
 	}
 
-	changed := view.Changed()
+	before := view.Snapshot().Version
 	view.setStale(false)
-	select {
-	case <-changed:
-	default:
-		t.Fatal("the view did not signal that it became current")
+	if view.Snapshot().Version <= before {
+		t.Fatal("the view did not bump its version when it became current")
 	}
 	reconcileOnce(t, r)
 	if getPod(t, c) == nil {
@@ -197,9 +195,9 @@ func TestAStaleViewStillSuspendsARunningSandboxAndOnlyRefusesTheNextStart(t *tes
 
 func TestAStaleViewStillSuspendsAnIdleSandbox(t *testing.T) {
 	r, c, now := idleRuntime(t, durationPtr(idleSuspendAfter))
-	view := newControllableView()
+	view := newControllableView(t)
 	view.setIdentity(defaultTestIdentity, testIdentityUID)
-	r.Identities = view
+	r.Identities = view.Cache
 	view.setStale(true)
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.result = QuiesceResult{Quiescing: true}
