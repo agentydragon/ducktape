@@ -5839,7 +5839,7 @@ spec:
               value: America/Los_Angeles
           image: git.allegedly.works/ducktape-ci/environment-tools:unset
           livenessProbe:
-            failureThreshold: 1
+            failureThreshold: 3
             httpGet:
               path: /healthz
               port: 4502
@@ -10700,7 +10700,7 @@ spec:
               value: America/Los_Angeles
           image: git.allegedly.works/ducktape-ci/environment-tools:unset
           livenessProbe:
-            failureThreshold: 1
+            failureThreshold: 3
             httpGet:
               path: /healthz
               port: 4502

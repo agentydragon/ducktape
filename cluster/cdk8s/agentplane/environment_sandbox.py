@@ -202,8 +202,10 @@ class EnvironmentSandboxTemplate(Construct):
 
     def _executor_container(self) -> k8s.Container:
         health_get = k8s.HttpGetAction(path="/healthz", port=k8s.IntOrString.from_number(_EXECUTOR_HEALTH_PORT))
+        # Restarting this container ends every native session and process in the Sandbox. Under node-wide CPU
+        # starvation one 2 s probe miss is normal, so require three consecutive misses (~15 s) before restarting.
         liveness_probe = k8s.Probe(
-            http_get=health_get, initial_delay_seconds=5, period_seconds=5, timeout_seconds=2, failure_threshold=1
+            http_get=health_get, initial_delay_seconds=5, period_seconds=5, timeout_seconds=2, failure_threshold=3
         )
         # Readiness can check immediately without restarting a container that is still starting.
         readiness_probe = k8s.Probe(http_get=health_get, period_seconds=2, timeout_seconds=2, failure_threshold=1)
