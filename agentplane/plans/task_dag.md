@@ -225,12 +225,10 @@ flowchart LR
     DISPATCHER_MAILBOX_FOUNDATION[In review #20834: create Dispatcher-owned Session mailboxes]
     DISPATCHER_INBOX_CUTOVER[Blocked: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
-    EXECUTOR_OPEN_SESSION_RENAME[Unscheduled: rename the executor's OpenSession handshake]
     SESSION_ADMISSION_CLOSE_REOPEN[Blocked: Session admission close and reopen]
     DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_INBOX_CUTOVER
     DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
     DISPATCHER_MAILBOX_FOUNDATION --> SESSION_ADMISSION_CLOSE_REOPEN
-    EXECUTOR_OPEN_SESSION_RENAME --> SESSION_ADMISSION_CLOSE_REOPEN
     DISPATCHER_INBOX_CUTOVER -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
@@ -444,21 +442,9 @@ cursor continuity across restart.
 **Exit:** one Dispatcher append boundary serves provider events and direct messages without erasing
 their distinct provenance or retry semantics.
 
-### `EXECUTOR_OPEN_SESSION_RENAME` — rename the executor's `OpenSession` handshake
-
-**Unscheduled; operator direction, 2026-11-30.** The logical `OpenSession` became `CreateSession` on
-2026-11-04. The streaming `Executor.OpenSession` connection handshake still carries the name, which
-should mean only Session admission (`OPEN`/`CLOSED`). Rename that RPC across the executor proto,
-Runtime proxy and coordinator, native and typed backends, central Sampler, test fakes and
-`agentplane/sampler/SPEC.md`, with no compatibility alias per the repository's refactoring rule. The
-new name is undecided.
-
-**Exit:** no `OpenSession` remains in the RPC surface, and the ADR's note on the retained name is
-removed.
-
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
 
-**Blocked on `DISPATCHER_MAILBOX_FOUNDATION` and `EXECUTOR_OPEN_SESSION_RENAME`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
+**Blocked on `DISPATCHER_MAILBOX_FOUNDATION`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
 admission state. Closing atomically rejects new Session commands and inbox appends, cancels queued
 undispatched work, suppresses automatic wake and asks the selected host to stop. A frozen mailbox
 continues to allow reads and acknowledgements. Reopening restores admission and asks Notification
