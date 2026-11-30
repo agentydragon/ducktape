@@ -103,6 +103,12 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   `mailbox_message_body_limit_bytes`, and one sender Identity may hold at most
   `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`). A Session
   created before mailboxes has none and fails `FAILED_PRECONDITION` until backfilled.
+- **Inbox notices**: after `mailbox_notice_quiet_seconds` without a new entry, or at most
+  `mailbox_notice_max_wait_seconds` after the oldest, the Dispatcher queues one `SubmitInput` naming the
+  unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the
+  Dispatcher's own service identity, so wake follows `wakeOnSend` and `wake_service_callers`. The next
+  notice waits until the previous one is runner-admitted, failed, cancelled or unknown; harness
+  confirmation is not tracked.
 - **Sandbox deleted** (seen on the Sandbox watch): commands proven unsent end `FAILED` (`sandbox_deleted`).
   Possibly forwarded commands and admitted inputs end `UNKNOWN`; admission evidence and other terminal
   outcomes are preserved. `GetDispatch`, `ListDispatches` and `WatchDispatches` continue to serve the

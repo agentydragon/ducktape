@@ -238,7 +238,8 @@ def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[
         for sender in senders
         for uri in find_resource(staging_manifests, "Certificate", f"{sender}-workload")["spec"]["uris"]
     }
-    assert wakers <= callers
+    # The Dispatcher's own SVID attributes its in-process mailbox notices; it is no RPC caller.
+    assert wakers - {GATEWAY_SESSIONS_URI} <= callers
     database = find_resource(staging_manifests, "Database", "session-dispatcher")["spec"]
     assert database["name"] == "session_dispatcher"
     assert database["owner"] == "session_dispatcher"

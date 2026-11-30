@@ -1,0 +1,130 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+var testNoticeDebounce = NoticeDebounce{Quiet: 10 * time.Second, MaxWait: time.Minute}
+
+func appendTestMessage(t *testing.T, store *Store, sessionID, key string) {
+	t.Helper()
+	if _, err := store.AppendMailboxMessage(t.Context(), sessionID, testMailboxMessage(key, "x"), testMailboxLimits, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// prepareAfter prepares notices as if the debounce window had run out.
+func prepareAfter(t *testing.T, store *Store) {
+	t.Helper()
+	if _, err := store.PrepareDueMailboxNotices(t.Context(), time.Now().Add(time.Hour), testNoticeDebounce, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func latestNotice(t *testing.T, store *Store, sessionID string) *MailboxNotice {
+	t.Helper()
+	notice, err := store.LatestMailboxNotice(t.Context(), sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return notice
+}
+
+func setNoticeState(t *testing.T, ctx context.Context, store *Store, commandID string, state int32) {
+	t.Helper()
+	if _, err := store.DB.ExecContext(ctx, "UPDATE dispatch SET state_value = $2 WHERE command_id = $1", commandID, state); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMailboxNoticeWaitsForTheDebounceWindow(t *testing.T) {
+	store := mailboxFixture(t, "session-debounce")
+	appendTestMessage(t, store, "session-debounce", "k1")
+	next, err := store.PrepareDueMailboxNotices(t.Context(), time.Now(), testNoticeDebounce, testStoreCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latestNotice(t, store, "session-debounce") != nil {
+		t.Fatal("notice prepared inside the quiet window")
+	}
+	if wait := time.Until(next); wait < 5*time.Second || wait > 11*time.Second {
+		t.Fatalf("next deadline in %v, want about the quiet window", wait)
+	}
+	prepareAfter(t, store)
+	notice := latestNotice(t, store, "session-debounce")
+	if notice == nil || notice.ThroughCursor != 1 || notice.State != int32(QueueState) {
+		t.Fatalf("notice after the window: %+v", notice)
+	}
+}
+
+func TestMailboxNoticeIsOneSubmitInputNamingTheUnacknowledgedRange(t *testing.T) {
+	ctx := t.Context()
+	store := mailboxFixture(t, "session-text")
+	for _, key := range []string{"a", "b", "c"} {
+		appendTestMessage(t, store, "session-text", key)
+	}
+	if _, err := store.AcknowledgeMailbox(ctx, "session-text", 1, ownerCaller()); err != nil {
+		t.Fatal(err)
+	}
+	prepareAfter(t, store)
+	notice := latestNotice(t, store, "session-text")
+	dispatch, err := store.GetDispatch(ctx, notice.CommandID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mailbox, err := store.GetMailbox(ctx, "session-text", testStoreCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := dispatch.Command.GetSubmitInput().GetText()
+	want := fmt.Sprintf(`"inbox_id":"%s","acknowledged_at_preparation":1,"through_at_preparation":3`, mailbox.ID)
+	if !strings.HasPrefix(text, "Agentplane inbox notice: ") || !strings.Contains(text, want) {
+		t.Fatalf("notice text %q lacks %s", text, want)
+	}
+	// Nothing new to announce: another pass prepares nothing.
+	prepareAfter(t, store)
+	if again := latestNotice(t, store, "session-text"); again.CommandID != notice.CommandID {
+		t.Fatalf("second notice for the same entries: %+v", again)
+	}
+}
+
+func TestMailboxNoticeWaitsForThePreviousNoticeToEnd(t *testing.T) {
+	ctx := t.Context()
+	store := mailboxFixture(t, "session-serial")
+	appendTestMessage(t, store, "session-serial", "a")
+	prepareAfter(t, store)
+	first := latestNotice(t, store, "session-serial")
+	appendTestMessage(t, store, "session-serial", "b")
+	prepareAfter(t, store)
+	if held := latestNotice(t, store, "session-serial"); held.CommandID != first.CommandID {
+		t.Fatalf("a second notice was prepared while the first was queued: %+v", held)
+	}
+	setNoticeState(t, ctx, store, first.CommandID, int32(AdmittedState))
+	prepareAfter(t, store)
+	second := latestNotice(t, store, "session-serial")
+	if second.CommandID == first.CommandID || second.ThroughCursor != 2 {
+		t.Fatalf("notice after the first was admitted: %+v", second)
+	}
+	appendTestMessage(t, store, "session-serial", "c")
+	setNoticeState(t, ctx, store, second.CommandID, int32(FailedState))
+	prepareAfter(t, store)
+	if third := latestNotice(t, store, "session-serial"); third.CommandID == second.CommandID || third.ThroughCursor != 3 {
+		t.Fatalf("notice after the second failed: %+v", third)
+	}
+}
+
+func TestMailboxNoticeSkipsEntriesTheSessionAcknowledged(t *testing.T) {
+	store := mailboxFixture(t, "session-acknowledged")
+	appendTestMessage(t, store, "session-acknowledged", "a")
+	if _, err := store.AcknowledgeMailbox(t.Context(), "session-acknowledged", 1, ownerCaller()); err != nil {
+		t.Fatal(err)
+	}
+	prepareAfter(t, store)
+	if notice := latestNotice(t, store, "session-acknowledged"); notice != nil {
+		t.Fatalf("notice for acknowledged entries: %+v", notice)
+	}
+}
