@@ -148,6 +148,7 @@ py_library(
         "//props/core:ids",
         "//props/core:splits",
         "//props/core/models:examples",
+        "//props/db:column_types",
         "//props/db:examples",
         "//props/db:models",
         "//props/db:query_builders",
