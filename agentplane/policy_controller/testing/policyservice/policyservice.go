@@ -53,7 +53,7 @@ func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI strin
 // write.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI})
+	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

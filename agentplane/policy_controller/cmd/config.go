@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -17,16 +18,18 @@ const configFileEnv = "AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE"
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
 type config struct {
-	PolicyNamespace        string                     `yaml:"policy_namespace"`
-	SubjectNamespaces      []string                   `yaml:"subject_namespaces"`
-	AccountsNamespace      string                     `yaml:"accounts_namespace"`
-	MetricsBindAddress     string                     `yaml:"metrics_bind_address"`
-	HealthProbeBindAddress string                     `yaml:"health_probe_bind_address"`
-	GRPCTLS                *peertls.ServerTLSListener `yaml:"grpc_tls"`
-	ReaderServices         []string                   `yaml:"reader_services"`
-	WriterServices         []string                   `yaml:"writer_services"`
-	WorkloadIssuer         string                     `yaml:"workload_issuer"`
-	WorkloadNamespaces     []string                   `yaml:"workload_namespaces"`
+	PolicyNamespace        string                              `yaml:"policy_namespace"`
+	SubjectNamespaces      []string                            `yaml:"subject_namespaces"`
+	AccountsNamespace      string                              `yaml:"accounts_namespace"`
+	MetricsBindAddress     string                              `yaml:"metrics_bind_address"`
+	HealthProbeBindAddress string                              `yaml:"health_probe_bind_address"`
+	GRPCTLS                *peertls.ServerTLSListener          `yaml:"grpc_tls"`
+	ReaderServices         []string                            `yaml:"reader_services"`
+	WriterServices         []string                            `yaml:"writer_services"`
+	DeclarationServices    []string                            `yaml:"declaration_services"`
+	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
+	WorkloadIssuer         string                              `yaml:"workload_issuer"`
+	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
 }
 
 func defaultConfig() config {
@@ -93,7 +96,10 @@ func (c config) validate() error {
 			return fmt.Errorf("invalid PolicyService service allowlist")
 		}
 	}
-	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0) && c.GRPCTLS.ClientCAFile == "" {
+	if err := policyrpc.ValidateCallerRoles(c.ReaderServices, c.WriterServices, c.DeclarationServices, c.ClaimOwners); err != nil {
+		return err
+	}
+	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.DeclarationServices) > 0 || len(c.ClaimOwners) > 0) && c.GRPCTLS.ClientCAFile == "" {
 		return errors.New("PolicyService service allowlists require grpc_tls.client_ca_file")
 	}
 	return nil

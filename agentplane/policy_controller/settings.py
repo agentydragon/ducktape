@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Mapping, Set
+from enum import StrEnum
 from typing import ClassVar, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
 
 from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
+
+
+class ClaimOwnerKind(StrEnum):
+    SANDBOX = "sandbox"
+    SESSION = "session"
+    CONNECTION = "connection"
 
 
 class Settings(BaseModel):
@@ -44,6 +51,22 @@ class Settings(BaseModel):
         default_factory=frozenset,
         description="Exact service SPIFFE IDs allowed to create and revoke operator policy resources; requires grpc_tls.client_ca_file.",
     )
+    declaration_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description=(
+            "Exact service SPIFFE IDs of the Identity provider, allowed only DeclareIdentity and "
+            "WithdrawDeclaredIdentity; none may also be a reader, writer or claim owner; requires grpc_tls.client_ca_file."
+        ),
+    )
+    claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=dict,
+        description=(
+            "Exact service SPIFFE IDs allowed the Identity claim methods, each with the kind of claim it owns; "
+            "a claim's owner kind is derived from the caller's entry, never from a request; requires grpc_tls.client_ca_file."
+        ),
+    )
     workload_issuer: str | None = Field(
         default=None,
         min_length=1,
@@ -54,14 +77,25 @@ class Settings(BaseModel):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
-    @field_serializer("subject_namespaces", "reader_services", "writer_services", "workload_namespaces")
+    @field_serializer(
+        "subject_namespaces", "reader_services", "writer_services", "declaration_services", "workload_namespaces"
+    )
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
 
     @model_validator(mode="after")
     def service_client_trust(self) -> Self:
-        if (self.reader_services or self.writer_services) and self.grpc_tls.client_ca_file is None:
+        if (
+            self.reader_services or self.writer_services or self.declaration_services or self.claim_owners
+        ) and self.grpc_tls.client_ca_file is None:
             raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
+        return self
+
+    @model_validator(mode="after")
+    def _declaration_services_hold_no_other_role(self) -> Self:
+        others = self.reader_services | self.writer_services | set(self.claim_owners)
+        if overlap := self.declaration_services & others:
+            raise ValueError(f"declaration services hold no other PolicyService role: {sorted(overlap)}")
         return self
 
     @model_validator(mode="after")

@@ -125,7 +125,7 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices)
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.DeclarationServices, c.ClaimOwners)
 	if err != nil {
 		return err
 	}

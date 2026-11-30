@@ -4,6 +4,8 @@ package rpc
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -35,13 +37,62 @@ type Service struct {
 	readerServiceIDs   []string
 	readerServices     sets.Set[string]
 	writerServices     []string
+	// declarationServices are the Identity provider's service SPIFFE IDs: only the declared-record methods.
+	declarationServices []string
+	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
+	// the caller's entry here, never from a request field.
+	claimOwners map[string]ClaimOwnerKind
+}
+
+// ClaimOwnerKind is the kind of object that claims an Identity; claims of different kinds never collide.
+type ClaimOwnerKind string
+
+const (
+	ClaimOwnerSandbox    ClaimOwnerKind = "sandbox"
+	ClaimOwnerSession    ClaimOwnerKind = "session"
+	ClaimOwnerConnection ClaimOwnerKind = "connection"
+)
+
+// Validate rejects a kind outside the closed set.
+func (k ClaimOwnerKind) Validate() error {
+	switch k {
+	case ClaimOwnerSandbox, ClaimOwnerSession, ClaimOwnerConnection:
+		return nil
+	}
+	return fmt.Errorf("unknown claim owner kind %q", string(k))
+}
+
+// ValidateCallerRoles checks the service lists that select who may call the identity-record methods. The
+// provider only declares: its ID may hold no other role.
+func ValidateCallerRoles(readers, writers, declarers []string, claimOwners map[string]ClaimOwnerKind) error {
+	owners := slices.Sorted(maps.Keys(claimOwners))
+	if err := auth.ValidateServiceCallers(owners); err != nil {
+		return errors.New("invalid PolicyService claim owner service")
+	}
+	if err := auth.ValidateServiceCallers(declarers); err != nil {
+		return errors.New("invalid PolicyService declaration service allowlist")
+	}
+	for _, owner := range owners {
+		if err := claimOwners[owner].Validate(); err != nil {
+			return err
+		}
+	}
+	for _, declarer := range declarers {
+		for _, other := range [][]string{readers, writers, owners} {
+			if slices.Contains(other, declarer) {
+				return fmt.Errorf("declaration service %q holds no other PolicyService role", declarer)
+			}
+		}
+	}
+	return nil
 }
 
 func New(
 	namespace string,
 	workloadNamespaces []string,
 	objects client.WithWatch,
-	readerServices, writerServices []string,
+	readerServices, writerServices, declarationServices []string,
+	claimOwners map[string]ClaimOwnerKind,
 ) (*Service, error) {
 	if namespace == "" || objects == nil {
 		return nil, errors.New("policy namespace and Kubernetes watch client are required")
@@ -51,6 +102,9 @@ func New(
 	}
 	if err := auth.ValidateServiceCallers(writerServices); err != nil {
 		return nil, errors.New("invalid PolicyService writer service allowlist")
+	}
+	if err := ValidateCallerRoles(readerServices, writerServices, declarationServices, claimOwners); err != nil {
+		return nil, err
 	}
 	sandboxes, err := sandboxreader.New(namespace, objects, identityUIDs{objects: objects, namespace: namespace})
 	if err != nil {
@@ -64,6 +118,7 @@ func New(
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
 		informers: shared, sandboxes: sandboxes,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
+		declarationServices: slices.Clone(declarationServices), claimOwners: maps.Clone(claimOwners),
 	}, nil
 }
 
@@ -121,6 +176,15 @@ var (
 		policypb.PolicyService_CreateIdentity_FullMethodName,
 		policypb.PolicyService_GrantIdentityPolicyBinding_FullMethodName,
 	}
+	claimServiceMethods = []string{
+		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,
+		policypb.PolicyService_ReleaseIdentityClaim_FullMethodName,
+		policypb.PolicyService_SyncIdentityClaims_FullMethodName,
+	}
+	declarationServiceMethods = []string{
+		policypb.PolicyService_DeclareIdentity_FullMethodName,
+		policypb.PolicyService_WithdrawDeclaredIdentity_FullMethodName,
+	}
 )
 
 func (s *Service) Methods() (auth.Methods, error) {
@@ -132,12 +196,26 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
+	claimants, err := auth.Services(slices.Sorted(maps.Keys(s.claimOwners)))
+	if err != nil {
+		return nil, err
+	}
+	declarers, err := auth.Services(s.declarationServices)
+	if err != nil {
+		return nil, err
+	}
 	methods := auth.Methods{}
 	for _, method := range readerServiceMethods {
 		methods[method] = reader
 	}
 	for _, method := range writerServiceMethods {
 		methods[method] = writer
+	}
+	for _, method := range claimServiceMethods {
+		methods[method] = claimants
+	}
+	for _, method := range declarationServiceMethods {
+		methods[method] = declarers
 	}
 	return methods, nil
 }

@@ -132,6 +132,43 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	}
 }
 
+func TestIdentityRecordCallerSettings(t *testing.T) {
+	tls := map[string]any{
+		"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
+		"client_ca_file": "/run/client-ca/ca.crt",
+	}
+	for name, tc := range map[string]struct {
+		set func(map[string]any)
+		ok  bool
+	}{
+		"owners and provider": {func(s map[string]any) {
+			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "session"}
+			s["declaration_services"] = []string{"spiffe://agentplane/central-sampler"}
+		}, true},
+		"unknown owner kind": {func(s map[string]any) {
+			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "pod"}
+		}, false},
+		"provider also reads": {func(s map[string]any) {
+			s["reader_services"] = []string{"spiffe://agentplane/actions"}
+			s["declaration_services"] = []string{"spiffe://agentplane/actions"}
+		}, false},
+		"owners without client CA": {func(s map[string]any) {
+			s["grpc_tls"] = map[string]any{"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key"}
+			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "session"}
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["grpc_tls"] = tls
+			tc.set(settings)
+			writeSettings(t, settings)
+			if _, err := loadConfig(); (err == nil) != tc.ok {
+				t.Fatalf("loadConfig error = %v, want ok=%t", err, tc.ok)
+			}
+		})
+	}
+}
+
 func TestEachRequiredSettingIsRequired(t *testing.T) {
 	for omitted := range requiredSettings() {
 		t.Run(omitted, func(t *testing.T) {
