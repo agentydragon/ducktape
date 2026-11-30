@@ -451,17 +451,23 @@ Using an already bound Environment needs neither.
 
 ### Changing an environment's or a Session's identity
 
-An environment's identity may change while it is stopped and no Session of another Identity is
-placed on or attached to it; the workspace carries over
+An environment's identity may change while it is stopped and no running Session is hosted on or
+attached to it; stopped Sessions' attachments are rechecked at resume
+([binding model](identity_ownership.md#1-binding-sessions-and-sandboxes-to-an-identity); operator,
+2026-11-30). The workspace carries over
 ([identity plan](identity_and_kubernetes_accounts.md#changing-an-environments-identity)). A
-Session's own identity reassignment is not supported: Dispatcher, the sampler and the retained
-Runtime record treat the execution principal as immutable, and History pins writer and principal
-associations. If reassignment becomes a feature, define how the Session and its attached
+Session's own identity reassignment is an open later feature; today Dispatcher, the sampler and the
+retained Runtime record treat the execution principal as immutable, and History pins writer and
+principal associations. When it becomes a feature, define how the Session and its attached
 environments change together, fence old work and credentials, and record identity provenance for
 History; never replay uncertain effects.
 
 **Deferred operator UI:** From a stopped Sandbox, show which Sessions block an Identity change
-and which other Environments each uses. Offer Sandbox-only rebinding when eligible today.
+and which other Environments each uses. Offer Sandbox-only rebinding when eligible today: until
+Sessions have an open/closed state, every Session placed on or attached to the Sandbox blocks it. Once
+they do, only OPEN (running) Sessions' hosting and attachments block a Sandbox Identity change; stopped
+Sessions are rechecked at resume (rule and source:
+[binding model](identity_ownership.md#1-binding-sessions-and-sandboxes-to-an-identity); not implemented).
 Before offering “change the Sandbox and its Sessions”, decide whether to create successor Sessions
 or to support principal migration with the fencing and History provenance above. A central sampler
 Session can outlive the Sandbox and may have other attachments; stopping this Sandbox alone does
