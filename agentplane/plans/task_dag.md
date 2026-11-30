@@ -2217,14 +2217,11 @@ Related to `SANDBOX_GENERIC_SPLIT`: that separates the resource, this separates 
 The disk split and Firecracker are not alternatives to each other: splitting disks is additive on the
 runtime we have, and Firecracker is a new runtime added beside it.
 
-The Firecracker primitive spike landed in #13957 and the opt-in environment backend in #14029.
-For current behavior use the backend's
-[contract](../docs/firecracker_sandboxes.md) and
-[system-test scenario](../system_tests/scenarios/firecracker.py) define the checked same-Pod behavior.
-It reuses the separate runner disk and preserves RAM within the same retained launcher Pod.
-Cross-Pod recovery, native execution-session parking with durable terminal release, and staging
-acceptance with Cilium enforcement remain separate work. KVM-enabled BuildBuddy execution on wyrm2 is tracked
-in #14034. None of this selects a separate tools/harness disk layout.
+The opt-in Firecracker backend's behavior is in its [contract](../docs/firecracker_sandboxes.md) and
+[system-test scenario](../system_tests/scenarios/firecracker.py). Cross-Pod recovery, native
+execution-session parking with durable terminal release, and staging acceptance with Cilium
+enforcement remain separate work; KVM-enabled BuildBuddy execution on wyrm2 is #14034. None of this
+selects a separate tools/harness disk layout.
 
 ### `RUNNER_LAYERING_SPIKE` — minimal guest, harness and tools-layer evidence
 
@@ -2245,18 +2242,15 @@ the sparse-root scenario to its production owner if its assertions apply, or ret
 
 ### `RUNNER_LAYERING_VM` — a guest takes the runner, harnesses and tools from separate images
 
-**Paused (no worker since the runner disk landed, 2026-10-20); operator chose to split the disks on KubeVirt first (2026-10-20 PDT). The opt-in Firecracker backend landed in #14029; a runtime-class abstraction and whether harnesses become a separate disk stay open in `RUNNER_IMAGE_LAYERING_DESIGN`.**
+**Paused (no worker since 2026-10-20); operator chose to split the disks on KubeVirt first (2026-10-20 PDT). A runtime-class abstraction and whether harnesses become a separate disk stay open in `RUNNER_IMAGE_LAYERING_DESIGN`.**
 Split the guest so a runner bump or a template's tool list does not rebuild and repush the whole VM. The
 two-stage shape the operator named — lean stage 1 booting the runner and mounting a stage 2 filesystem,
 with the runner jailing a forked child into stage 2 to exec Claude/Codex — is one option, with the
 squashfs-disk and split-`containerDisk` shapes in the decision node beside it. KubeVirt is not assumed and
 Firecracker stays open; what must not change is that the state volume and its ownership rules survive
 (`STATE_VOLUME_BLOCK`, and the `107:107` virtiofs constraint). Halted containerDisk replacement already
-works, so the update path exists. Landed: the environment processes and CLI are published as their own
-`containerDisk` (`//agentplane/env/images:disk_image`), which the `environment-vm` template attaches as a
-second read-only disk. The guest mounts it at `/run/agentplane/environment` and runs Environment Runtime
-and the CLI from it, leaving the guest root disk without those binaries (a Sandbox on `agentplane-testing`
-booted this way). Remaining: the tools disk is not split yet.
+works, so the update path exists. The environment processes and CLI already ship as their own
+`containerDisk` ([VM Sandboxes](../docs/vm_sandboxes.md)); the tools disk is not split yet.
 Preserve the shipped typed guest resource policy when splitting layers: stage 1 owns the OS
 reserve and service caps, and native workloads and the executor keep their separate budgets.
 Deliver a lean bootable guest: a bare root filesystem with the runner and harnesses available from

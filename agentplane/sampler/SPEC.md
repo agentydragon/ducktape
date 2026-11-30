@@ -86,8 +86,6 @@ kubelet probes do not require TLS. There is no plaintext application RPC listene
 `FollowEvents` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
 owns Session creation, control and current status, including `ListSessions` and `WatchSessions`.
 
-This V1 placement requires an exact executor environment, fixed for the Session.
-
 `spec.instructions` is the caller's briefing. Callers that expose an additive
 `additional_instructions` parameter map it to this field; it never replaces Agentplane guidance.
 At first durable creation, the Store composes the configured `platform_instructions`, the child
@@ -96,10 +94,9 @@ that effective prompt separately from the raw creation request, which remains th
 An exact duplicate create reuses the stored prompt even if the configured guide has changed; a new
 Session receives the current guide. Provider and harness base instructions remain separate.
 
-If `platform_instructions` is omitted, startup logs a warning and new Sessions retain the previous
-caller-only prompt. An explicitly configured guide must be nonempty. This allows the reader to
-deploy before managed configuration enables the guide; the omission is controlled by the operator,
-never by a Session's opening request. Enabling or changing the guide affects only new Sessions.
+If `platform_instructions` is omitted, startup logs a warning and new Sessions get the caller-only
+prompt; a configured guide must be nonempty. Only the operator controls this, never a Session's
+opening request, and changing the guide affects only new Sessions.
 
 Creating or briefing a Session does not start a provider turn. Optional setup may execute first, but
 the first model turn starts only after an explicit `SubmitInput`.
@@ -133,7 +130,7 @@ Dispatcher routes `SessionSpec.placement=central_sampler_v1` directly to a confi
 native `HarnessHostClient` continues to serve wrapped Codex/Claude selected by
 `environment_hosted.harness`. There is no central-to-native fallback. Initial open
 requires a ready incarnation; later central commands do not wake or wait for executor readiness.
-The Sandbox UID stays fixed. A verified new incarnation of that same Sandbox can be adopted at
+The executor Sandbox UID is fixed for the Session (V1 requires an exact executor environment). A verified new incarnation of that same Sandbox can be adopted at
 execution-session initialization, including after suspend and resume.
 
 The executor `OpenSession` initialization handshake has its own positive
