@@ -139,7 +139,7 @@ flowchart LR
     notif -->|live workload credentials, Identities, Sandboxes and send grants| k8s
     actions -->|Action Pods, launched Sandboxes and their launcher grants| k8s
     policy --> k8s
-    policy -->|migrated at startup; unused until identity_store: database| policydb
+    policy -->|migrated at startup; serves Identities only when identity_store: database| policydb
     sandboxctl --> k8s
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
     gw -->|HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl

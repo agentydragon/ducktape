@@ -60,9 +60,10 @@ AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL="postgresql://user:password@host/polic
 The controller owns a PostgreSQL database (`Database.POLICY`; URL from the runtime Secret input above).
 Startup runs its embedded Goose migrations ([`internal/identitystore`](internal/identitystore)) before the
 manager starts; `--migrate-only` applies them and exits. `identity_store` is required: `kubernetes`
-serves every Identity from the Kubernetes API (the database tables are unused); `database` is
-recognized but the controller refuses to start with it until database-backed records land
-([plan](../plans/identity_ownership.md#slices), slice 4.4).
+serves every Identity from the Kubernetes API (the database tables are unused); `database` serves
+Identities from the `identity` table: UUID UIDs, a record-set `revision` counter bumped in every changing
+transaction, deleted Identities kept as tombstones, watches woken by `NOTIFY` and a 5 s recheck
+([plan](../plans/identity_ownership.md#phase-4-slices), slice 4.4). No committed manifest sets `database` yet.
 
 It uses the in-cluster config or `KUBECONFIG`. Its ServiceAccount needs to list and watch
 PolicySets, PolicyBindings, KubernetesRoleSets, ServiceAccountGrants, ManagedServiceAccounts and

@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "identitystore",
     srcs = [
+        "identities.go",
         "migrations.go",
         "singleton.go",
         "store.go",
@@ -12,11 +13,15 @@ go_library(
     visibility = [
         "//agentplane/policy_controller/cmd:__pkg__",
         "//agentplane/policy_controller/internal/rpc:__pkg__",
+        "//agentplane/policy_controller/testing/policyservice:__pkg__",
     ],
     deps = [
         "//agentplane/postgres",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/migrate",
+        "//agentplane/postgres/wakeups",
+        "@com_github_google_uuid//:uuid",
+        "@com_github_lib_pq//:pq",
     ],
 )
 
@@ -24,6 +29,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
+        "identities_integration_test.go",
         "integration_testmain_test.go",
         "singleton_integration_test.go",
         "store_integration_test.go",
@@ -32,6 +38,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/testing/postgres",
+        "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
     ],
 )

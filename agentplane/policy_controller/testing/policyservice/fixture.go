@@ -12,6 +12,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -49,6 +50,18 @@ var errDirectIdentityWrite = errors.New("direct Identity write after an Identity
 // clientURI reads and writes through PolicyService. Seed Identities through Client before the first View.
 func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
 	t.Helper()
+	return serveFixture(t, objects, namespace, clientURI, nil)
+}
+
+// NewDatabase is New with the Identity record in records (`identity_store: database`), which must be listening.
+// Identities exist only through PolicyService: the out-of-band helpers need Kubernetes Identities and fail here.
+func NewDatabase(t *testing.T, objects client.WithWatch, namespace, clientURI string, records *identitystore.Store) *Fixture {
+	t.Helper()
+	return serveFixture(t, objects, namespace, clientURI, records)
+}
+
+func serveFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, records *identitystore.Store) *Fixture {
+	t.Helper()
 	assigning := interceptor.NewClient(objects, interceptor.Funcs{
 		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
 			if _, ok := object.(*policyapi.Identity); ok && object.GetUID() == "" {
@@ -57,7 +70,7 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 			return source.Create(ctx, object, options...)
 		},
 	})
-	peer := ServeObjects(t, assigning, namespace, clientURI)
+	peer, _ := serve(t, assigning, namespace, records, clientURI, "")
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)

@@ -270,14 +270,13 @@ func TestIdentityStoreIsRequiredAndKnown(t *testing.T) {
 	}
 }
 
-// The database store is recognized but refused loudly, never served from Kubernetes in its place.
-func TestDatabaseIdentityStoreIsRefusedUntilImplemented(t *testing.T) {
+func TestDatabaseIdentityStoreIsAccepted(t *testing.T) {
 	settings := requiredSettings()
 	settings["identity_store"] = "database"
 	writeSettings(t, settings)
-	_, err := loadConfig()
-	if err == nil || !strings.Contains(err.Error(), "identity_store: database") {
-		t.Fatalf("error = %v, want the database store refused by name", err)
+	c, err := loadConfig()
+	if err != nil || c.IdentityStore != identityStoreDatabase {
+		t.Fatalf("identity_store database: %+v, %v", c, err)
 	}
 }
 

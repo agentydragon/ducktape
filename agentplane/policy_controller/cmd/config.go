@@ -82,9 +82,6 @@ func (c config) validate() error {
 	switch c.IdentityStore {
 	case identityStoreKubernetes:
 	case identityStoreDatabase:
-		// CLEANUP(added 2026-11-30): Remove this refusal when slice 4.4 (IDENTITY_DB_RECORDS) lands database-backed
-		//   Identity records (plans/identity_ownership.md).
-		return errors.New("identity_store: database is recognized but not implemented yet; use kubernetes")
 	case "":
 		return errors.New("identity_store is required (kubernetes or database)")
 	default:

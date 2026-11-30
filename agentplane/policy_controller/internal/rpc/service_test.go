@@ -110,7 +110,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers, declarers []string,
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, declarers, claimOwners)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, declarers, claimOwners, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,13 +225,6 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	if _, err := untrustedClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); err == nil {
 		t.Fatal("service certificate from an untrusted CA was admitted")
 	}
-}
-
-func testContext(t *testing.T) context.Context {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	t.Cleanup(cancel)
-	return ctx
 }
 
 func tokenContext(t *testing.T, token string) context.Context {
@@ -1195,13 +1188,4 @@ func TestGrantIdentityPolicyBindingWithoutAKeyCreatesABindingPerCall(t *testing.
 	if grants := identityGrants(t, kube, identity); len(grants) != 2 {
 		t.Fatalf("Identity grants = %v, want two", grants)
 	}
-}
-
-// startInformers runs service's Watch informers for the rest of the test.
-func startInformers(t *testing.T, service *Service) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	go func() { _ = service.Start(ctx); close(stopped) }()
-	t.Cleanup(func() { cancel(); <-stopped })
 }

@@ -10,6 +10,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
@@ -50,10 +51,28 @@ func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI strin
 
 // ServeObjects is Serve for tests that already own a controller-runtime client, including the
 // fake client. It still runs the production PolicyService implementation and its informers. clientURI may read and
-// write.
+// write. Identities live in Kubernetes (`identity_store: kubernetes`).
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, nil, nil)
+	peer, _ := serve(t, objects, namespace, nil, clientURI, "")
+	return peer
+}
+
+// ServeDatabase is ServeObjects with the Identity record in records (`identity_store: database`), which must be
+// listening. PolicyBindings and PolicySets still come from objects. declarerURI may call only DeclareIdentity and
+// WithdrawDeclaredIdentity; the second peer is its.
+func ServeDatabase(t *testing.T, objects client.WithWatch, namespace, clientURI, declarerURI string, records *identitystore.Store) (identitycache.Peer, identitycache.Peer) {
+	t.Helper()
+	return serve(t, objects, namespace, records, clientURI, declarerURI)
+}
+
+func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, clientURI, declarerURI string) (identitycache.Peer, identitycache.Peer) {
+	t.Helper()
+	var declarers []string
+	if declarerURI != "" {
+		declarers = []string{declarerURI}
+	}
+	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, declarers, nil, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +88,6 @@ func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI s
 	}
 	ca := peertesting.NewCA(t)
 	serverSVID := ca.Issue(t, peertls.PolicyControllerURI)
-	clientSVID := ca.Issue(t, clientURI)
 	credentials, err := (peertls.ServerTLSListener{
 		Listen: ":0", CertFile: serverSVID.CertFile, KeyFile: serverSVID.KeyFile, ClientCAFile: ca.RootFile,
 	}).Credentials(peertls.PolicyControllerURI)
@@ -78,13 +96,21 @@ func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI s
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(0), grpc.Creds(credentials))...)
 	policypb.RegisterPolicyServiceServer(server, service)
-	return identitycache.Peer{
-		Target: grpcserver.Serve(t, server),
-		TLS: peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI,
-			CertFile: clientSVID.CertFile, KeyFile: clientSVID.KeyFile, ClientURI: clientURI,
-		},
+	target := grpcserver.Serve(t, server)
+	peerOf := func(uri string) identitycache.Peer {
+		svid := ca.Issue(t, uri)
+		return identitycache.Peer{
+			Target: target,
+			TLS: peertls.ClientTLS{
+				CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI,
+				CertFile: svid.CertFile, KeyFile: svid.KeyFile, ClientURI: uri,
+			},
+		}
 	}
+	if declarerURI == "" {
+		return peerOf(clientURI), identitycache.Peer{}
+	}
+	return peerOf(clientURI), peerOf(declarerURI)
 }
 
 // PassPolicyResources wraps fault-injecting funcs so reads of the resources PolicyService serves (Identities,

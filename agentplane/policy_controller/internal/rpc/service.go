@@ -8,10 +8,12 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -33,10 +35,12 @@ type Service struct {
 	workloadNamespaces []string
 	objects            client.WithWatch
 	informers          informers
-	sandboxes          *sandboxreader.Reader
-	readerServiceIDs   []string
-	readerServices     sets.Set[string]
-	writerServices     []string
+	// identities holds the Identity record: Kubernetes or the Policy Controller's database.
+	identities       identityBackend
+	sandboxes        *sandboxreader.Reader
+	readerServiceIDs []string
+	readerServices   sets.Set[string]
+	writerServices   []string
 	// declarationServices are the Identity provider's service SPIFFE IDs: only the declared-record methods.
 	declarationServices []string
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
@@ -87,12 +91,15 @@ func ValidateCallerRoles(readers, writers, declarers []string, claimOwners map[s
 	return nil
 }
 
+// New serves PolicyService for the policy namespace. records is the Policy Controller's database when the Identity
+// record lives there (`identity_store: database`); nil keeps it in Kubernetes (`identity_store: kubernetes`).
 func New(
 	namespace string,
 	workloadNamespaces []string,
 	objects client.WithWatch,
 	readerServices, writerServices, declarationServices []string,
 	claimOwners map[string]ClaimOwnerKind,
+	records *identitystore.Store,
 ) (*Service, error) {
 	if namespace == "" || objects == nil {
 		return nil, errors.New("policy namespace and Kubernetes watch client are required")
@@ -106,7 +113,17 @@ func New(
 	if err := ValidateCallerRoles(readerServices, writerServices, declarationServices, claimOwners); err != nil {
 		return nil, err
 	}
-	sandboxes, err := sandboxreader.New(namespace, objects, identityUIDs{objects: objects, namespace: namespace})
+	var identities identityBackend
+	if records != nil {
+		identities = &databaseIdentities{store: records, namespace: namespace}
+	} else {
+		kubernetes, err := newKubernetesIdentities(objects, namespace)
+		if err != nil {
+			return nil, err
+		}
+		identities = kubernetes
+	}
+	sandboxes, err := sandboxreader.New(namespace, objects, identities)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +133,7 @@ func New(
 	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
-		informers: shared, sandboxes: sandboxes,
+		informers: shared, identities: identities, sandboxes: sandboxes,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		declarationServices: slices.Clone(declarationServices), claimOwners: maps.Clone(claimOwners),
 	}, nil
@@ -125,19 +142,22 @@ func New(
 // Start runs the informers the Watch streams serve from until ctx ends; a stream opened earlier waits for their first
 // sync. Every replica serves watches, so it needs no leader election.
 func (s *Service) Start(ctx context.Context) error {
-	s.informers.run(ctx)
+	var running sync.WaitGroup
+	running.Go(func() { s.informers.run(ctx) })
+	running.Go(func() { s.identities.run(ctx) })
+	running.Wait()
 	return nil
 }
 
 // Ready reports whether the initial snapshots for all watch-backed policy resources are current.
 func (s *Service) Ready() bool {
-	return s.informers.identities.HasSynced() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()
+	return s.identities.ready() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()
 }
 
 // Readyz is the controller-runtime health check for the policy watch snapshot.
 func (s *Service) Readyz(_ *http.Request) error {
 	if !s.Ready() {
-		return errors.New("policy informers have not completed their initial snapshot")
+		return errors.New("policy informers or the Identity store are not ready")
 	}
 	return nil
 }

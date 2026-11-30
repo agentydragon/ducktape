@@ -16,6 +16,7 @@ go_library(
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/v1:policy_service_go_proto",
+        "//agentplane/policy_controller/internal/identitystore",
         "//agentplane/policy_controller/internal/rpc",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/kubefault",

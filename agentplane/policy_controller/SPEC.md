@@ -102,11 +102,36 @@ after the Identity with a suffix derived from the Identity UID and the key, so a
 first call's binding and never creates a second. While Identities and PolicyBindings are custom
 resources, the created object records the key and a SHA-256 digest of the rest of the request in
 the `agentplane.allegedly.works/{idempotency-key,request-digest}` annotations, which PolicyService
-owns; a retry that meets an existing object compares them. If this record moves into a database,
-the key becomes a unique key there.
+owns; a retry that meets an existing object compares them. In the database store the
+key is a unique key and the digest a column.
 
-**Identity record methods (wire only; every one answers `UNIMPLEMENTED` until the database store
-serves them).** `claim_owners` maps exact service SPIFFE IDs to the claim kind they own
+**Identity record store.** `identity_store: kubernetes` keeps the record in `Identity` custom resources.
+`identity_store: database` keeps it in the Policy Controller's PostgreSQL database (no committed manifest
+selects it yet); the Identity RPCs behave the same unless this section says otherwise. A database Identity's
+UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
+transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
+revision of its last change as `Identity.revision`, `CreateIdentityResponse`/`DeclareIdentityResponse`
+return it, and `WatchIdentitiesResponse.revision` is the snapshot's revision on `snapshot_complete`, the
+Identity's on `upsert`, and the deletion's on `removed` (absent on `snapshot` chunks; the fields stay unset
+while Kubernetes holds the record). A deleted Identity stays as a tombstone, and its name may be created
+again. `WatchIdentities` re-reads on a database `NOTIFY` and every 5 s, so a lost `NOTIFY` delays a frame by
+at most one tick. Readiness includes the database and its change listener. `CreateIdentity` with an
+`idempotency_key` is a unique key plus a request digest: the same key and request returns the first
+Identity (even from a concurrent retry), the same key with another request is `ALREADY_EXISTS`, and a key
+whose Identity was deleted is `ALREADY_EXISTS` too.
+
+`DeclareIdentity` (database store only; `UNIMPLEMENTED` while Kubernetes holds the record) creates the
+Identity with `declared` set and the declaration key, or updates the description of an Identity of that
+name carrying the same declaration key. An Identity with another declaration key, or one created through
+`CreateIdentity`, is `FAILED_PRECONDITION`: a declaration never takes a record over. `DeleteIdentity`
+refuses a declared Identity (`FAILED_PRECONDITION`). `WithdrawDeclaredIdentity{name, uid, declaration}`
+deletes the declared Identity (a tombstone, a revision bump) and its owned PolicyBindings when the UID and
+declaration key match; another UID or key is `FAILED_PRECONDITION`, an absent Identity answers with no
+revision. It does not run `DeleteIdentity`'s checks of PolicyBindings and WorkloadCredentials; the claim
+check that refuses it while claims exist arrives with the claim methods.
+
+**Claim methods (wire only; every one answers `UNIMPLEMENTED` until claims are implemented).**
+`claim_owners` maps exact service SPIFFE IDs to the claim kind they own
 (`sandbox|session|connection`); only those services may call `RegisterIdentityClaim`,
 `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a claim's owner kind is derived from the caller's
 entry, never from a request field. `declaration_services` lists the Identity provider's service
@@ -115,8 +140,7 @@ PolicyService role. Both require `grpc_tls.client_ca_file`; both default to empt
 methods. The proto comments define the claim contract: fenced by Identity UID, idempotent on
 `(identity_uid, owner kind, claim_key)`, and `DeleteIdentity` (also `validate_only`) refused
 `FAILED_PRECONDITION` with one `PreconditionFailure` violation per claim (type `SandboxClaim`,
-`SessionClaim` or `ConnectionClaim`, subject the claim key). `Identity.revision`, `Identity.declared`
-and `WatchIdentitiesResponse.revision` are optional and unset while Kubernetes holds the record.
+`SessionClaim` or `ConnectionClaim`, subject the claim key).
 
 `PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
 observed UID with UID and resourceVersion preconditions, then deletes the PolicyBindings it owns. It refuses an Identity carrying Flux's `kustomize.toolkit.fluxcd.io/name` label,
@@ -234,7 +258,7 @@ not exist. It is checked once the subject resolves and holds even when applying 
 `PolicyService` serves the policy namespace on every controller replica. `WatchPolicyBindings`
 observes bindings for one ServiceAccount, one Identity name, or every Identity subject;
 `WatchPolicySets` observes PolicySets; `WatchIdentities` observes Identities; `GetIdentity` reads
-one Identity from the API server, for a reader whose view has not yet seen it; and
+one Identity from the Identity store itself (the API server or the database), for a reader whose view has not yet seen it; and
 `ListPolicySetNames` returns one sorted snapshot of the PolicySet names visible to the caller. A
 configured reader service may select any explicit ServiceAccount or Identity subject, see every
 set and watch or get Identities. A binding watch requires a selector: the service has no implicit account.

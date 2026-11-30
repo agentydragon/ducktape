@@ -42,17 +42,13 @@ func (s *Service) SweepOrphanedBindings(ctx context.Context) error {
 	if err := s.objects.List(ctx, &bindings, client.InNamespace(s.namespace), client.HasLabels{policyapi.IdentityUIDLabel}); err != nil {
 		return fmt.Errorf("listing labeled PolicyBindings: %w", err)
 	}
-	var identities policyapi.IdentityList
-	if err := s.objects.List(ctx, &identities, client.InNamespace(s.namespace)); err != nil {
+	live, err := s.identities.liveUIDs(ctx)
+	if err != nil {
 		return fmt.Errorf("listing Identities: %w", err)
-	}
-	live := map[string]bool{}
-	for _, identity := range identities.Items {
-		live[string(identity.UID)] = true
 	}
 	var orphaned []policyapi.PolicyBinding
 	for _, binding := range bindings.Items {
-		if !live[binding.Labels[policyapi.IdentityUIDLabel]] {
+		if !live.Has(binding.Labels[policyapi.IdentityUIDLabel]) {
 			orphaned = append(orphaned, binding)
 		}
 	}
