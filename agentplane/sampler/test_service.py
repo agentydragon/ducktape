@@ -1480,9 +1480,10 @@ async def test_notify_outputs_follow_the_step_that_emitted_them(
             assert exec_parts[0].startswith("Script completed")
             assert exec_parts[1:] == ["final"]
             assert notification == ("completed", ["progress"])
+            # The cell outlasts its 10 ms yield until the test releases it.
             source = (
                 '// @exec: {"yield_time_ms": 10}\n'
-                "await new Promise((resolve) => setTimeout(resolve, 1500));\n"
+                'await tools.exec_command({cmd: "while [ ! -e release-late ]; do sleep 0.05; done", yield_time_ms: 30000});\n'
                 'notify("late");\n'
                 'text("done");'
             )
@@ -1494,6 +1495,7 @@ async def test_notify_outputs_follow_the_step_that_emitted_them(
             assert "late" not in json.dumps(outputs)
             match = re.search(r"cell ID ([A-Za-z0-9_:-]+)", outputs[-1][1][0])
             assert match is not None
+            (tmp_path / "release-late").touch()
             await exchange.send(
                 *response_stream(
                     [FunctionCall("wait", "wait", {"cell_id": match[1], "yield_time_ms": 10000})], model="test-model"
