@@ -12,7 +12,7 @@ report snapshots. The [report index](index.html) links each review and its obser
 
 - **Latency (22 November – 30 November 01:36 UTC):** [CI feedback latency](latency/index.html). Required green took 245 s at the median and 667 s at p90 in 22–28 November, and 233 / 723 s since. [Eight ranked changes](latency/index.html#opportunities) start with flaky Agentplane reruns, test_firecracker input fetch and fixed test waits. [What was applied](latency/index.html#applied) still awaits measurement. [Evidence](latency/evidence.json) · [Manifest](latency/manifest.json)
 
-- **Reliability (15–21 November UTC; partial 22 November):** [report](reliability/index.html). Thirteen of 168 sampled heads remained red. The separate 22 November sample includes one verified fresh sandbox frontend recovery and four fresh first-attempt VM passes. [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
+- **Reliability (22–30 November UTC):** [report](reliability/index.html). 65 of 504 failed PR heads passed on a rerun of the same inputs. Eight fixes landed, including a CI-wide test retry; executor starvation remains the shared cause. [Evidence](reliability/evidence.json) · [Manifest](reliability/manifest.json)
 
 - **Visual reliability:** [report](visual-reliability/index.html), with a visual operation geometry failure, measured visual History cache exposure and current Chart.js patch applicability. [Evidence](visual-reliability/evidence.json) · [Manifest](visual-reliability/manifest.json)
 

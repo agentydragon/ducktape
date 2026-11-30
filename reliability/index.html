@@ -47,7 +47,6 @@
     <div id="report-content"></div>
     <noscript>This report uses JavaScript for charts and disclosures.</noscript>
     <script type="module">
-      import { useState } from "react";
       import {
         Accordion,
         Anchor,
@@ -55,40 +54,38 @@
         Code,
         Container,
         Group,
-        SegmentedControl,
+        Select,
         Stack,
         Table,
         Text,
-        TextInput,
         Title,
       } from "@mantine/core";
+      import React from "react";
       import { BarChart } from "@mantine/charts";
       import { html, mount } from "../report.js";
+
       const evidenceSha =
-        "fe5ae00d77912347e1cf27824ecda8c25ca4787f7f7a0f1e2170e7a7ca22250e";
+        "acf6f4edcb09f13d1ab0af3cbd7891f91a410b0a6d7cd515e8fa1980720f1813";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
       const digest = await crypto.subtle.digest("SHA-256", bytes);
-      const receivedSha = Array.from(new Uint8Array(digest), (byte) =>
-        byte.toString(16).padStart(2, "0"),
-      ).join("");
-      if (receivedSha !== evidenceSha)
+      if (
+        Array.from(new Uint8Array(digest), (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("") !== evidenceSha
+      )
         throw new Error("Evidence does not match this report");
       const e = JSON.parse(new TextDecoder().decode(bytes));
-      const gh = "https://github.com/agentydragon/ducktape";
-      const archive =
-        gh + "/blob/" + e.previous_report_commit + "/reliability/index.html";
-      const link = (href, label) => html`<${Anchor} href=${href}>${label}<//>`;
-      const pr = (n) => link(`${gh}/pull/${n}`, `#${n}`);
-      const source = (path, label) =>
-        link(`${gh}/blob/${e.source_devel_commit}/${path}`, label);
+
+      const repo = "https://github.com/agentydragon/ducktape";
+      const link = (href, name) => html`<${Anchor} href=${href}>${name}<//>`;
+      const pr = (n) => link(`${repo}/pull/${n}`, `#${n}`);
       const inv = (id, label) =>
-        link(
-          "https://app.buildbuddy.io/invocation/" + id,
-          label || id.slice(0, 8),
-        );
-      const table = (headers, rows, width = 560) =>
+        link(`https://app.buildbuddy.io/invocation/${id}`, label);
+      const source = (path, label) =>
+        link(`${repo}/blob/${e.source_devel_commit}/${path}`, label);
+      const table = (headers, rows, width = 540) =>
         html` <${Table.ScrollContainer}
           minWidth=${width}
           type="native"
@@ -97,245 +94,314 @@
           <${Table} striped verticalSpacing="sm">
             <${Table.Thead}
               ><${Table.Tr}
-                >${headers.map((header) => html`<${Table.Th} key=${header}>${header}<//>`)}<//
+                >${headers.map((label) => html`<${Table.Th} key=${label}>${label}<//>`)}<//
               ><//
             >
             <${Table.Tbody}
-              >${rows.map((row, i) => html`<${Table.Tr} key=${i}>${row.map((value, j) => html`<${Table.Td} key=${j}>${value}<//>`)}<//>`)}<//
+              >${rows.map((cells, i) => html`<${Table.Tr} key=${i}>${cells.map((item, j) => html`<${Table.Td} key=${j}>${item}<//>`)}<//>`)}<//
             >
           <//>
         <//>`;
       const disclosure = (label, contents) =>
-        html` <${Accordion}
-          variant="contained"
-          mt="sm"
-          defaultValue=${location.hash && label.startsWith("Earlier") ? label : null}
-          ><${Accordion.Item} value=${label}>
-            <${Accordion.Control}>${label}<//
-            ><${Accordion.Panel}>${contents}<//>
-          <//><//
-        >`;
-      const minutes = (s) =>
-        s == null
-          ? "—"
-          : `${Math.floor(Math.round(s) / 60)}m ${String(Math.round(s) % 60).padStart(2, "0")}s`;
-      const header = (title, lede) =>
-        html` <header>
-          ${link("../", "Ducktape reports")}
-          <${Title} order=${1} my="sm">${title}<//>
-          <${Text} size="lg">${lede}<//>
-          <${Text} mt="sm" size="sm" c="dimmed"
-            >Inspected devel <${Code}>${e.source_devel_commit}<//><//
-          >
-        </header>`;
-      const footer = () =>
-        html`<footer>
-          <${Group} gap="md">
-            ${link("./evidence.json", "Reviewed evidence")}
-            ${link("./manifest.json", "Manifest")}
-            ${link(archive, "Previous snapshot")} ${link("../", "All reports")}
+        html` <${Accordion} variant="contained">
+          <${Accordion.Item} value=${label}>
+            <${Accordion.Control}>${label}<//>
+            <${Accordion.Panel}>${contents}<//>
           <//>
-        </footer>`;
-
+        <//>`;
+      const section = (id, title, ...children) =>
+        html`<section id=${id}>
+          <${Stack} gap="sm"><${Title} order=${2}>${title}<//>${children}<//>
+        </section>`;
+      const sub = (t) => html`<${Title} order=${3}>${t}<//>`;
+      const p = (...s) => html`<${Text}>${s}<//>`;
+      const fmt = (v) => (v == null ? "—" : String(Math.round(v)));
+      const pair = (v) =>
+        v.n ? `${fmt(v.p50)} / ${fmt(v.p90)} (${v.n})` : "—";
+      const previous = link(
+        repo + "/blob/587c5d9115/latency/index.html",
+        "20–27 November report",
+      );
+      const job = (r) =>
+        link(repo + "/actions/runs/" + r.run + "/job/" + r.id, "GitHub job");
+      const sampleCase = (n) => e.sample.find((r) => r.pr === String(n));
+      function cases() {
+        return table(
+          [
+            "PR and clocks",
+            "Bazel job created → started → ended",
+            "Test invocation path",
+            "Other gates green",
+            "Required green",
+          ],
+          [20750, 20622, 20571, 20490, 20753].map((n) => {
+            const r = sampleCase(n);
+            return [
+              pr(n),
+              [r.job_created, r.job_start, r.job_end].join(" → "),
+              r.cp == null ? "Unavailable" : inv(r.inv, fmt(r.cp) + " s"),
+              r.offsets
+                ? [
+                    r.offsets["Pre-commit checks"],
+                    r.offsets["Build artifacts + imports check"],
+                  ].join(" / ")
+                : "153 / 93 s¹",
+              fmt(r.green) + " s",
+            ];
+          }),
+          740,
+        );
+      }
       function Report() {
-        const [query, setQuery] = useState("");
-        const retryNames = [
-          "Disconnected Bazel invocation",
-          "No failed test verdict available",
-          "Sandbox frontend timeout",
-        ];
-        const retries = e.retries
-          .map((r, i) => ({ ...r, case: retryNames[i] }))
-          .filter((r) =>
-            [r.case, r.pr, r.day]
-              .join(" ")
-              .toLowerCase()
-              .includes(query.trim().toLowerCase()),
-          );
-        const sandbox = e.sandbox_confirmed;
+        const pending = (label) => html`<${Text} span fw=${600}>${label}<//>`;
         return html`<${Container}
           component="main"
-          size="73rem"
+          size="72rem"
           py="xl"
           style=${{ overflowWrap: "anywhere" }}
-        >
-          <${Stack} gap="xl">
-            ${header("CI reliability", "Across 168 sampled PR heads on 15–21 November UTC, 126 reached required green, 13 remained red and 29 were cancelled. Two Bazel jobs recovered on the same tested source and neither exposed a verified target pair. The partial 22 November sample adds one verified target recovery in 24 heads.")}
-            <section id="pr-health">
-              <${Title} order=${2}>Daily required-check outcomes<//>
-              <${Text} my="sm"
-                >24 heads per UTC day. 22 November is partial through 10:00 UTC.
-                Green includes successful reruns. Cancellations can include
-                superseded heads. Each head counts once.<//
+          ><${Stack} gap="xl">
+            <header>
+              ${link("../", "Ducktape reports")}<${Title} my="sm"
+                >CI reliability<//
               >
-              <${Box}
+              <${Text} size="lg"
+                >Since 22 November, 504 PR heads failed the Bazel job. On 65 of
+                them a rerun of the same tested inputs passed. Waiting for that
+                rerun took 172 s at the median and 1,472 s at p90, about 29
+                hours in total. Almost every recurring cause is a test whose
+                timing budget breaks on a busy executor. Eight fixes have
+                landed; the shared cause, executor starvation, is still open.<//
+              >
+              <${Text} c="dimmed" mt="sm"
+                >22 November 00:00 – 30 November 04:00 UTC · inspected devel
+                ${link(repo + "/tree/" + e.source_devel_commit, e.source_devel_commit.slice(0, 10))}
+                · previous report: 15–22 November.<//
+              >
+            </header>
+            ${section(
+              "trend",
+              "Failed heads and same-input recoveries by day",
+              html`<${Box}
                 role="img"
-                data-chart="pr-outcomes"
-                aria-label="Daily counts of green, red and cancelled PR heads"
-              >
-                <${BarChart}
-                  h=${245}
-                  type="stacked"
+                aria-label="PR heads whose Bazel job failed, and those that then passed on a rerun, by UTC day"
+                ><${BarChart}
+                  h=${235}
                   withLegend
                   dataKey="day"
-                  data=${e.daily.map((d) => ({ day: d.day.slice(8) + (d.day.endsWith("-22") ? "*" : ""), Green: d.outcomes.green || 0, Red: d.outcomes.red || 0, Cancelled: d.outcomes.cancelled || 0 }))}
+                  data=${e.daily.map((d) => ({ day: d.day.slice(5), Failed: d.failed_heads, "Passed on rerun": d.rerun_green_heads }))}
                   series=${[
-                    { name: "Green", color: "teal.7" },
-                    { name: "Red", color: "red.7" },
-                    { name: "Cancelled", color: "gray.6" },
+                    { name: "Failed", color: "orange.7" },
+                    { name: "Passed on rerun", color: "blue.7" },
                   ]}
-                  yAxisProps=${{ allowDecimals: false, width: 32 }}
-                  yAxisLabel="Heads"
-                />
-              <//>
-              ${disclosure(
-                "Daily counts and denominators",
+                  yAxisLabel="PR heads"
+              /><//>`,
+              p(
+                "A head counts once per day. A recovery means the next attempt of the same workflow run passed on the same head SHA. Heads that were never rerun are not counted as recoveries, so this is a lower bound on flakes. The volume of PR heads also dropped sharply after 27 November.",
+              ),
+              disclosure(
+                "Daily counts",
                 table(
                   [
                     "UTC day",
-                    "Eligible",
-                    "Sampled",
-                    "Green",
-                    "Red",
-                    "Cancelled",
-                    "Verified recoveries",
+                    "Heads with a Bazel verdict",
+                    "Failed",
+                    "Passed on rerun",
                   ],
                   e.daily.map((d) => [
-                    d.day + (d.day.endsWith("-22") ? " (partial)" : ""),
-                    d.eligible_heads,
-                    d.sampled,
-                    d.outcomes.green || 0,
-                    d.outcomes.red || 0,
-                    d.outcomes.cancelled || 0,
-                    e.verified_target_recoveries_by_day[d.day] || 0,
+                    d.day,
+                    d.bazel_heads,
+                    d.failed_heads,
+                    d.rerun_green_heads,
                   ]),
                 ),
-              )}
-            </section>
-            <section id="priorities">
-              <${Title} order=${2}>Investigate the sandbox page timeout<//>
-              <${Text} my="sm"
-                >On #18803, the retained History Threads test exceeded Vitest’s
-                5-second deadline. The same tested SHA and configuration then
-                passed with a fresh remote result. CI took 5m 12s from the
-                failed check finishing to the passing rerun completing. The
-                failed log ends at the test deadline. It does not identify which
-                awaited transition was active. ${pr(18803)} ·
-                ${inv(sandbox.failure, "Failed result")} ·
-                ${inv(sandbox.pass, "Uncached pass")}<//
-              >
-              <${Text} my="sm"
-                >The current case covers ready-to-suspended state, menu gating,
-                wake-on-send and retained rows after inventory removal. Rerun
-                the full target and record the duration of render, tooltip and
-                rerender checkpoints if it recurs. Keep the original assertion
-                coverage and deadline while identifying the waiting phase.
-                ${source("agentplane/app/frontend/sandboxes/sandbox_page.test.tsx#L792", "Current test")}<//
-              >
-              <${Text} my="sm"
-                >A fresh RBE control at the inspected devel SHA passed the full
-                target. This verifies the current case still runs and leaves
-                recurrence unresolved.
-                ${inv(e.current_source_control.invocation, "Current-source control")}<//
-              >
-              <${TextInput}
-                label="Filter findings"
-                placeholder="Search failure mechanisms"
-                value=${query}
-                onChange=${(event) => setQuery(event.currentTarget.value)}
-                my="md"
-              />
-              ${table(
-                ["UTC day", "Recovery", "Evidence"],
-                retries.map((r) => [
-                  r.day,
-                  r.case,
-                  html`<${Group} gap="sm"
-                    >${r.pr ? pr(r.pr) : link(r.url, "GitHub run")}
-                    ${r.attempts.map((a) => html`<span key=${a.number}>${link(a.url, `Attempt ${a.number}`)}</span>`)}<//
-                  >`,
-                ]),
-              )}
-              ${retries.length ? null : html`<${Text} mt="sm" aria-live="polite">No findings match this filter.<//>`}
-            </section>
-            <section id="vm-cutover">
-              <${Title} order=${2}>VM rebuild fix needs more fresh exposure<//>
-              <${Text} my="sm"
-                >On 22 November through 10:00 UTC, four fresh VM verdicts passed
-                on attempt one across 15 green Bazel PR checks and 14 successful
-                devel CI runs. Thirteen VM results were cached, and 12
-                invocations did not yield a VM test result. The earlier 20
-                November cohorts recorded one Bazel retry recovery in 16 fresh
-                PR verdicts and one in 13 devel verdicts. Both earlier failures
-                hit the recycled-runner namespace guard before scenario
-                execution. ${pr(18295)} ·
-                ${link(archive + "#vm-cutover", "Earlier VM exposure and failed attempts")}<//
-              >
-              <${Text} my="sm"
-                >Track first-attempt failures per fresh VM verdict and match
-                them to recycled baseline rebuilds. Fresh passes alone do not
-                establish that the relevant rebuild path ran in all four
-                tests.<//
-              >
-            </section>
-            <section id="populations">
-              <${Title} order=${2}>Mainline target index<//>
-              <${Text} my="sm"
-                >15–21 November UTC. BuildBuddy indexed one Bazel FLAKY VM
-                verdict. Its likely-flaky heuristic also marks failures
-                bracketed by passing runs, including across different revisions
-                and configurations. The four visual-operation failed rows
-                include three build failures. A geometry assertion failed in the
-                other run.
-                ${link("../visual-reliability/", "Visual test diagnosis")}<//
-              >
-              ${table(
-                [
-                  "Target",
-                  "Indexed runs",
-                  "Failed",
-                  "Bazel FLAKY",
-                  "Likely flaky",
-                ],
-                e.mainline_target_index.map((r) => [
-                  html`<${Code}>${r.label}<//>`,
-                  r.totalRuns,
-                  r.failedRuns,
-                  r.flakyRuns || 0,
-                  r.likelyFlakyRuns || 0,
-                ]),
+              ),
+            )}
+            ${section(
+              "clusters",
+              "Where the recoveries came from",
+              table(
+                ["Cluster", "Failures", "Dates", "Status"],
+                e.clusters.map((c) => [c.name, c.failures, c.dates, c.status]),
                 720,
-              )}
-            </section>
-            <section id="continuity">
-              <${Title} order=${2}>Sampling and earlier investigations<//>
-              <${Text} my="sm"
-                >The daily head sample and exact-check join follow the
-                ${link("../latency/#method-current", "latency method")}. A
-                verified recovery requires the exact same tested SHA,
-                configuration and an explicit non-cached failing and passing
-                target result. Unretried reds limit recurrence estimates. The
-                current sample tracks workflow attempts. Earlier merge-time
-                classifications retain their original windows.<//
-              >
-              ${disclosure(
-                "Earlier reliability findings",
-                html`<${Group} gap="md">
-                  <span id="vm-shadow"
-                    >${link(archive + "#vm-shadow", "Managed TCG and KVM comparison")}</span
-                  >
-                  <span id="vm-forensics"
-                    >${source("agentplane/system_tests/debug/vm_boot_stalls/vm_runtime_connection_2026_11_17.md", "VM runtime connection forensics")}</span
-                  >
-                  ${link(archive + "#merges", "Earlier merge-time red checks")}
-                  ${link(archive + "#priorities", "Runtime proxy, browser readiness and source regressions")}
-                <//>`,
-              )}
-            </section>
-
-            ${footer()}
-          <//>
-        <//>`;
+              ),
+              p(
+                "The split-proof failures were about 17 different Debundle targets timing out over 23–25 November, plus provider_runtime_test. Mainline target history has no failed or timed-out verdict for them since 25 November, so this looks like a load episode that ended. Mainline tracking excludes PR invocations, so treat that as a lower bound. Nine failures were cancelled jobs and five were a container image fetch on 23 November; neither is a test flake.",
+              ),
+            )}
+            ${section(
+              "fixed",
+              "What landed",
+              table(
+                ["Test", "Mechanism", "Change", "Evidence"],
+                [
+                  [
+                    "All tests",
+                    "Only test_vm retried in CI; every other flake turned the head red and needed a whole rerun.",
+                    html`<span
+                      >${pr(20820)}: one in-invocation retry for every test,
+                      reported as FLAKY.</span
+                    >`,
+                    "Two FLAKY passes absorbed in the first 2 hours (18 test-running jobs). Measure rerun cycles for a week against 65 since 22 November.",
+                  ],
+                  [
+                    html`<${Code}
+                      >environments/internal/service:service_test<//
+                    >`,
+                    "The API server can publish a Pod as being deleted before removing it; the test assumed it never would.",
+                    pr(20847),
+                    "Old test failed 9 of 500 runs; fixed test passed 500 of 500.",
+                  ],
+                  [
+                    html`<${Code}>residentruntime:scheduler_test<//>`,
+                    "1 s budgets were about as long as a Postgres write under the race detector.",
+                    pr(20825),
+                    "1 failure in 150 runs before, 0 in 300 after. The compaction case is a separate, unreproduced failure.",
+                  ],
+                  [
+                    html`<${Code}
+                      >history_service/internal/ingress:integration_test<//
+                    >`,
+                    "The test helper gave each stream admission check 1 s; production gives 15 s, against a real Kubernetes API.",
+                    pr(20849),
+                    "Candidate fix: no reproduction in 800 idle runs; full test passes.",
+                  ],
+                  [
+                    html`<${Code}>providerio:providerio_test<//>`,
+                    "A 25 ms timer also had to cover the connect to the test server.",
+                    pr(20860),
+                    "Candidate fix: 1,500 of 1,500 passed. The slow connect only shows under load.",
+                  ],
+                  [
+                    html`<${Code}>test_thread_browser<//>`,
+                    "Docker start and stop, database cloning, key generation and CA loading ran on the event loop that also serves the mock login provider.",
+                    pr(20858),
+                    "Loop stalls of 1 s or more in 64 runs: 54 (82.6 s) before, 3 (8.6 s) after. The login timeout rose from 5 s to 30 s; no rerun covers that part yet.",
+                  ],
+                  [
+                    html`<${Code}>mcp:test_gateway_budget<//>`,
+                    "Waited out the 120 s production reconnect budget.",
+                    pr(20822),
+                    "296 s to 166 s on one run. Speed, not a flake.",
+                  ],
+                  [
+                    "Sampler test_service diagnostics",
+                    "An unanswered model request showed only a count.",
+                    pr(20854),
+                    "Diagnostic only.",
+                  ],
+                ],
+                900,
+              ),
+            )}
+            ${section(
+              "review",
+              "In review",
+              table(
+                ["PR", "What it does", "Why it matters"],
+                [
+                  [
+                    pr(20851),
+                    "The codex-executor liveness probe restarts the container after three missed checks (about 15 s) instead of one.",
+                    "Confirmed cause of test_gateway_crash and test_sampler_roll failures, likely test_services_central. One slow 2 s probe ended every Codex session in the sandbox. It also changes the staging manifest, so review it as a staging deployment change.",
+                  ],
+                  [
+                    pr(20857),
+                    "Keeps restarted containers' previous logs and samples node load, CPU and steal time every 10 s in K3s suites.",
+                    "Needed to tell CPU starvation inside the test from host contention when the K3s API server stalls.",
+                  ],
+                  [
+                    pr(20859),
+                    "Records event-loop stalls and process pauses in app test processes; dumps stacks before a hang is killed.",
+                    "Turns the next thread-browser or app hang into a stack trace.",
+                  ],
+                ],
+                760,
+              ),
+            )}
+            ${section(
+              "starvation",
+              "The shared cause: starved executors",
+              p(
+                "The remaining MCP and browser failures both trace to the executor running short of CPU, not to wrong behavior. In the MCP suites the test's K3s API server stopped answering: TLS handshake timeouts in setup, kubectl failures in teardown, 503s, and coredns, Postgres, cert-manager and the sampler all failing probes in the same minutes. In the reproduced thread-browser failure, the app's login step took 5.53 s while the test process's own recorder thread paused 4.12 s, so the whole process was starved.",
+              ),
+              p(
+                "One passing MCP run used about 5 cores against a 4-unit request and lost about 17% of busy CPU to the host. That is one sample. These targets don't set EstimatedComputeUnits explicitly. Next: read executor CPU and steal metrics for starved shards, then set explicit resource requests, before tightening tests further.",
+              ),
+            )}
+            ${section(
+              "open",
+              "Still open",
+              table(
+                ["Test", "Finding", "Next step"],
+                [
+                  [
+                    html`<${Code}>sampler:test_service<//>`,
+                    "Unknown-custom-call case fails 1 in 30 on devel; CI and local failures look different.",
+                    "Run with tracing on, using the new unanswered-request detail.",
+                  ],
+                  [
+                    html`<${Code}>residentruntime/session:integration_test<//>`,
+                    "Fails 1 in 8 on devel: the fake host restarts as the whole test binary inside the 2 s budget being measured.",
+                    "A small dedicated fake-host binary.",
+                  ],
+                  [
+                    html`<${Code}>orchestration_v1_test<//>`,
+                    "Possibly a production bug: the 250 ms regex guard (patternBudget) is wall-clock time, so a starved CPU can reject valid input.",
+                    "Decide whether to measure CPU time or make the budget configurable.",
+                  ],
+                  [
+                    html`<${Code}>scheduler_test<//>`,
+                    "Compaction case: the runtime failed to stop within 5 s after a wait expired. Not reproduced in 150 runs.",
+                    "Goroutine stacks when that wait times out.",
+                  ],
+                  [
+                    html`<${Code}>test_thread_browser<//>`,
+                    "Popover still open after Escape; first History push denied with SVID unavailable. Neither reproduced.",
+                    "Existing Playwright traces; ingress auth logging with trace IDs.",
+                  ],
+                  [
+                    "Four one-offs",
+                    "Companion executor_test, env/e2e:test_restart, sampler executor_test, env/runtime/session:session_test.",
+                    "Not investigated yet.",
+                  ],
+                ],
+                760,
+              ),
+              p(
+                "Excluded as not flakes: rpc:integration_test failed on both attempts on four heads of one PR (#20827, closed) and passes on devel. On 25 November, one Firecracker start failure took down five sampler and History targets at once.",
+              ),
+            )}
+            ${section(
+              "evidence",
+              "Scope and evidence",
+              p(e.method),
+              disclosure(
+                "All 65 same-input recoveries",
+                table(
+                  ["Failed at (UTC)", "Job", "Failing targets"],
+                  e.recoveries.map((r) => [
+                    r.failed_at,
+                    link(
+                      repo + "/actions/runs/" + r.run + "/job/" + r.job,
+                      r.job,
+                    ),
+                    r.targets.length
+                      ? r.targets
+                          .map((t, i) => t + " (" + r.verdicts[i] + ")")
+                          .join(", ")
+                      : r.other_signature || "No target in log",
+                  ]),
+                  760,
+                ),
+              ),
+              p(
+                link("./evidence.json", "Measurement data"),
+                " · ",
+                link("./manifest.json", "Manifest"),
+              ),
+            )}
+          <//><//
+        >`;
       }
       mount(Report);
     </script>
