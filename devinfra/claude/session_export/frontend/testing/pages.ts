@@ -1,24 +1,7 @@
-import "@mantine/core/styles.css";
-
-import { MantineProvider } from "@mantine/core";
-import { createRoot } from "react-dom/client";
-
 import type { SessionEventPage, SessionListPage, SessionSummary, SyncStatus } from "../schema";
-import { App } from "../app";
-import {
-  longCommandActivityDetail,
-  longCommandActivitySessionEvents,
-  longCommandActivityTitle,
-  noisySession,
-  noisySessionEvents,
-  narrationSession,
-  narrationSessionEvents,
-} from "../fixtures/noisy-session";
+import { noisySession } from "./noisy-session";
 
-const FIXED_NOW = Date.parse("2026-09-30T18:45:00Z");
-Date.now = () => FIXED_NOW;
-
-const unpairedStatus: SyncStatus = {
+export const unpairedStatus: SyncStatus = {
   state: "unpaired",
   pairing_started: false,
   credential: null,
@@ -37,7 +20,7 @@ const unpairedStatus: SyncStatus = {
   },
 };
 
-const pairedStatus: SyncStatus = {
+export const pairedStatus: SyncStatus = {
   state: "idle",
   pairing_started: false,
   credential: {
@@ -83,7 +66,7 @@ const sessions: Array<SessionSummary & { git_branch: string; repo_path: string }
   },
 ];
 
-const markdownSession: SessionSummary = {
+export const markdownSession: SessionSummary = {
   id: "session_fixture_markdown",
   title: "Render a readable transcript",
   status: "active",
@@ -92,8 +75,8 @@ const markdownSession: SessionSummary = {
   last_event_at: "2026-09-30T18:42:00Z",
 };
 
-const sessionPage: SessionListPage = { data: sessions, next_cursor: null, resume_token: null };
-const sidebarSessions: Array<SessionSummary & { git_branch: string; repo_path: string }> = [
+export const sessionPage: SessionListPage = { data: sessions, next_cursor: null, resume_token: null };
+export const sidebarSessions: Array<SessionSummary & { git_branch: string; repo_path: string }> = [
   { ...noisySession, git_branch: "worktree/session-sidebar", repo_path: "~/code/sample-meter" },
   {
     ...noisySession,
@@ -146,7 +129,7 @@ function fixtureEvent(
   };
 }
 
-const markdownEventPage: SessionEventPage = {
+export const markdownEventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "user", {
       type: "user",
@@ -206,7 +189,7 @@ const markdownEventPage: SessionEventPage = {
   last_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a502",
 };
 
-const eventPage: SessionEventPage = {
+export const eventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "user", {
       type: "user",
@@ -352,7 +335,7 @@ const eventPage: SessionEventPage = {
   last_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a508",
 };
 
-const latestFirstPageEvents = Array.from({ length: 12 }, (_, index) => {
+export const latestFirstPageEvents: SessionEventPage["data"] = Array.from({ length: 12 }, (_, index) => {
   const sequence = index + 6;
   if (sequence === 10) {
     return fixtureEvent(sequence, "assistant", {
@@ -380,7 +363,7 @@ const latestFirstPageEvents = Array.from({ length: 12 }, (_, index) => {
     },
   });
 });
-const latestFirstOlderEvents = Array.from({ length: 5 }, (_, index) => {
+export const latestFirstOlderEvents: SessionEventPage["data"] = Array.from({ length: 5 }, (_, index) => {
   const sequence = index + 1;
   return fixtureEvent(sequence, "user", {
     type: "user",
@@ -390,7 +373,7 @@ const latestFirstOlderEvents = Array.from({ length: 5 }, (_, index) => {
     },
   });
 });
-const latestFirstSessionEventPage = (
+export const latestFirstSessionEventPage = (
   descendingEvents: SessionEventPage["data"],
   hasMore: boolean
 ): SessionEventPage => ({
@@ -400,7 +383,7 @@ const latestFirstSessionEventPage = (
   last_id: descendingEvents.at(-1)?.event_id ?? null,
 });
 
-const toolResultEventPage: SessionEventPage = {
+export const toolResultEventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "assistant", {
       type: "assistant",
@@ -447,7 +430,7 @@ const toolResultEventPage: SessionEventPage = {
   last_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a503",
 };
 
-const readFileEventPage: SessionEventPage = {
+export const readFileEventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "assistant", {
       type: "assistant",
@@ -488,7 +471,7 @@ const readFileEventPage: SessionEventPage = {
   last_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a503",
 };
 
-const subagentEventPage: SessionEventPage = {
+export const subagentEventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "user", {
       type: "user",
@@ -528,7 +511,7 @@ const subagentEventPage: SessionEventPage = {
   last_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a503",
 };
 
-const peerHoldEventPage: SessionEventPage = {
+export const peerHoldEventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "system", {
       type: "system",
@@ -580,7 +563,7 @@ const peerHoldEventPage: SessionEventPage = {
   last_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a506",
 };
 
-const peerMessageEventPage: SessionEventPage = {
+export const peerMessageEventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "user", {
       type: "user",
@@ -602,7 +585,7 @@ const peerMessageEventPage: SessionEventPage = {
   last_id: "peer-handback-1",
 };
 
-const localCommandEventPage: SessionEventPage = {
+export const localCommandEventPage: SessionEventPage = {
   data: [
     fixtureEvent(1, "system", {
       type: "system",
@@ -631,146 +614,3 @@ const localCommandEventPage: SessionEventPage = {
   first_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a501",
   last_id: "d4c8b29a-4f1d-4a22-8b3c-73f621e9a504",
 };
-
-function mockFetch(input: RequestInfo | URL): Promise<Response> {
-  const requestUrl = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
-  const url = new URL(requestUrl, window.location.href);
-  const json = (body: unknown): Response =>
-    new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-
-  if (url.pathname === "/api/status") {
-    return Promise.resolve(json(fixture === "sync" || fixture === "viewer-unpaired" ? unpairedStatus : pairedStatus));
-  }
-  if (url.pathname === "/api/pairing") return Promise.resolve(json({ authorization_url: "https://claude.ai/code" }));
-  if (url.pathname === "/api/pairing/complete") return Promise.resolve(json(pairedStatus));
-  if (url.pathname === "/api/sync") return Promise.resolve(new Response(null, { status: 202 }));
-  if (url.pathname === "/v1/code/sessions") {
-    if (fixture === "markdown")
-      return Promise.resolve(json({ data: [markdownSession], next_cursor: null, resume_token: null }));
-    return Promise.resolve(
-      json(
-        fixture === "sidebar"
-          ? { data: sidebarSessions, next_cursor: null, resume_token: null }
-          : fixture === "narration"
-            ? {
-                data: [
-                  { ...narrationSession, git_branch: "feature/narration-fixture", repo_path: "~/code/sample-format" },
-                ],
-                next_cursor: null,
-                resume_token: null,
-              }
-            : fixture === "completed-activity" || fixture === "noisy"
-              ? { data: [noisySession], next_cursor: null, resume_token: null }
-              : sessionPage
-      )
-    );
-  }
-  if (/^\/v1\/code\/sessions\/[^/]+\/events$/.test(url.pathname)) {
-    if (fixture === "markdown") return Promise.resolve(json(markdownEventPage));
-    if (fixture === "history") {
-      const cursor = url.searchParams.get("cursor");
-      return Promise.resolve(
-        json(
-          cursor === latestFirstPageEvents[0]?.event_id
-            ? latestFirstSessionEventPage([...latestFirstOlderEvents].reverse(), false)
-            : latestFirstSessionEventPage([...latestFirstPageEvents].reverse(), true)
-        )
-      );
-    }
-    if (fixture === "completed-activity") {
-      return Promise.resolve(
-        json({
-          data: longCommandActivitySessionEvents,
-          has_more: false,
-          first_id: longCommandActivitySessionEvents[0]?.event_id,
-          last_id: longCommandActivitySessionEvents.at(-1)?.event_id,
-        })
-      );
-    }
-    if (fixture === "narration") {
-      return Promise.resolve(
-        json({
-          data: narrationSessionEvents,
-          has_more: false,
-          first_id: narrationSessionEvents[0]?.event_id,
-          last_id: narrationSessionEvents.at(-1)?.event_id,
-        })
-      );
-    }
-    if (fixture === "noisy" || fixture === "sidebar")
-      return Promise.resolve(
-        json({
-          data: noisySessionEvents,
-          has_more: false,
-          first_id: noisySessionEvents[0]?.event_id,
-          last_id: noisySessionEvents.at(-1)?.event_id,
-        })
-      );
-    const events =
-      fixture === "file-result"
-        ? readFileEventPage
-        : fixture === "tool-result"
-          ? toolResultEventPage
-          : fixture === "subagent"
-            ? subagentEventPage
-            : fixture === "peer-message"
-              ? peerMessageEventPage
-              : fixture === "peer-hold"
-                ? peerHoldEventPage
-                : fixture === "local-commands"
-                  ? localCommandEventPage
-                  : eventPage;
-    return Promise.resolve(json(events));
-  }
-  return Promise.reject(new Error(`Unmocked session sync request: ${url.pathname}`));
-}
-
-window.fetch = mockFetch;
-
-const root = document.getElementById("app");
-if (!root) throw new Error("Visual test harness is missing #app");
-const fixture = new URLSearchParams(window.location.search).get("page");
-if (
-  ![
-    "sync-paired",
-    "sync",
-    "markdown",
-    "history",
-    "completed-activity",
-    "narration",
-    "sidebar",
-    "noisy",
-    "file-result",
-    "tool-result",
-    "subagent",
-    "peer-message",
-    "peer-hold",
-    "local-commands",
-    "viewer",
-    "viewer-unpaired",
-  ].includes(fixture ?? "")
-) {
-  throw new Error(`Unknown session fixture ${fixture}`);
-}
-try {
-  window.localStorage.removeItem("claude-session-sidebar-visible");
-  window.localStorage.removeItem("claude-session-sidebar-width");
-} catch {
-  // The visual harness starts with its default sidebar state when storage is unavailable.
-}
-const pathname = fixture === "sync" || fixture === "sync-paired" ? "/sync" : "/sessions";
-
-// Expected fixture data only. Python owns interactions, layout assertions and capture readiness.
-Object.assign(window, {
-  __visualFixture__: {
-    longCommandActivityTitle,
-    longCommandActivityDetail,
-    noisyEventCount: noisySessionEvents.length,
-  },
-});
-
-createRoot(root).render(
-  <MantineProvider defaultColorScheme="auto">
-    <App pathname={pathname} />
-  </MantineProvider>
-);
