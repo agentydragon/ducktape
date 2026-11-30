@@ -59,7 +59,7 @@ chevron separation, stable clamp expansion, and nested sticky collapse behavior.
 
 ## Rollout visual fixture provenance
 
-`../harness/realistic_rollout.json` and `../harness/reported_rollout.json` are layout fixtures
+`../testing/realistic_rollout.json` and `../testing/reported_rollout.json` are layout fixtures
 based on staging metadata: event kinds and order, completion/failure state, and text size and line
 count. Their prose, command arguments, and outputs are newly authored safe stand-ins, not copied
 transcripts or evidence of realistic command semantics. The reported excerpt shows completed items

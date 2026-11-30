@@ -1,0 +1,129 @@
+import {
+  PolicyBindingSchema,
+  PolicySetSchema,
+  type PolicyBinding,
+  type PolicySet,
+} from "../../../policy/v1/policy_service_pb";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { create, fromJson } from "@bufbuild/protobuf";
+import { HOUR, ago } from "./clock";
+
+export const TEST_CODER_POLICY_SETS: string[] = [
+  "test-basic",
+  "test-packages",
+  "test-github-writes",
+  "test-github-clone",
+  "test-github-actions-logs",
+  "test-build-cache",
+  "test-pr-visuals",
+  "test-github-reads",
+  "test-github-identity-reads",
+  "test-ssh-reads",
+  "test-shared-diagnostics",
+  "test-environment-access",
+  "test-inventory",
+  "test-pr-failed-jobs",
+];
+
+export const POLICY_SETS: PolicySet[] = [
+  create(PolicySetSchema, {
+    identity: { namespace: "agentplane-visual", name: "github-public", uid: "set-github" },
+    generation: 1n,
+    spec: {
+      rules: [
+        {
+          type: "egress",
+          hosts: ["api.github.com", "github.com"],
+          methods: ["GET", "POST"],
+          credentialRef: { name: "harness-github-pat" },
+        },
+      ],
+    },
+  }),
+  create(PolicySetSchema, {
+    identity: { namespace: "agentplane-visual", name: "kube-reader", uid: "set-kube-reader" },
+    generation: 1n,
+    spec: {
+      rules: [
+        {
+          type: "egress",
+          hosts: ["kubernetes.default.svc"],
+          methods: ["GET"],
+          credentialRef: { name: "harness-kube-token" },
+        },
+      ],
+    },
+  }),
+  create(PolicySetSchema, {
+    identity: { namespace: "agentplane-visual", name: "pypi", uid: "set-pypi" },
+    generation: 1n,
+    spec: {
+      rules: [
+        { type: "egress", hosts: ["pypi.org", "files.pythonhosted.org"], methods: ["GET"], paths: ["/simple/**"] },
+      ],
+    },
+  }),
+  ...["test-coder", "harness-reviews", "harness-push", "harness-edited"].map((name) =>
+    fromJson(PolicySetSchema, {
+      identity: { namespace: "agentplane-visual", name, uid: `set-${name}` },
+      generation: "1",
+      spec: {
+        rules: [
+          {
+            type: "action_auto_approve",
+            policy: { type: "exact_actions", actions: { github: ["get_file_contents"] } },
+          },
+        ],
+      },
+    })
+  ),
+];
+
+export const BINDINGS: PolicyBinding[] = [
+  { name: "ready-sandbox-k2m9x", source: "sandbox", sets: ["test-coder", "harness-reviews"], state: "True" },
+  { name: "ready-sandbox-github-public", source: "git", sets: ["github-public"], state: "True" },
+  { name: "ready-sandbox-7q4xk", source: "operator", sets: ["pypi"], state: "True", expires: ago(2 * HOUR) },
+  {
+    name: "ready-sandbox-stale-refusal",
+    source: "operator",
+    sets: ["harness-reviews"],
+    state: "False",
+    generation: 2n,
+    expires: ago(-HOUR),
+  },
+  {
+    name: "ready-sandbox-push-afternoon",
+    source: "operator",
+    sets: ["harness-push", "harness-edited", "harness-release"],
+    state: "False",
+    expires: ago(-3 * HOUR),
+  },
+].map(({ name, source, sets, state, expires, generation = 1n }) =>
+  create(PolicyBindingSchema, {
+    identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
+    generation,
+    labels: source === "git" ? { "kustomize.toolkit.fluxcd.io/name": "harness" } : {},
+    ownerReferences:
+      source === "sandbox"
+        ? [
+            {
+              apiVersion: "agentplane.allegedly.works/v1alpha1",
+              kind: "Sandbox",
+              name: "ready-sandbox",
+              uid: "sandbox-uid",
+              controller: true,
+            },
+          ]
+        : [],
+    spec: {
+      subject: { namespace: "agentplane-visual", name: "ready-sandbox" },
+      policySets: sets,
+      ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
+    },
+    status: {
+      conditions: state
+        ? [{ type: "ActionsReady", status: state, reason: "Valid", message: "spec accepted", observedGeneration: 1n }]
+        : [],
+    },
+  })
+);

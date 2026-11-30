@@ -43,7 +43,7 @@ def visual_group_bundles():
     for directory in VISUAL_ACTION_GROUPS + ["operation"]:
         copy_file(
             name = directory + "_index",
-            src = "//agentplane/app/frontend:visual_index_html",
+            src = "//agentplane/app/frontend/testing:visual_index_html",
             out = directory + "/index.html",
         )
 
