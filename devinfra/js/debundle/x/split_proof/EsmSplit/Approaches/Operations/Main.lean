@@ -1,7 +1,12 @@
 import EsmSplit.Approaches.Operations.Move
+import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.ESTreeEmit
+import EsmSplit.ESTreeUnits
+import EsmSplit.SplitFiles
 
 open Lean (Json)
+open EsmSplit.SplitFiles
 
 namespace EsmSplit.Approaches.Operations
 
@@ -18,24 +23,44 @@ private def operation (json : Json) : Except String MoveOperation := do
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("status", .str status) :: fields)
 
+private def checked (source : Json) (request : MoveOperation) : Except String CoreJS.Program := do
+  let program ← CoreJS.LinkedInput.decodeSingletonSource source request.source
+  return (← applyChecked (initial program) request).program
+
+private def publish (ast : Json) (source : String) (input out work : System.FilePath)
+    (program : CoreJS.Program) : IO Unit := do
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
+  let programs ← IO.ofExcept (ESTreeEmit.corePrograms program nodes source)
+  let part : OutputPart := { programs, source, input, work }
+  let result ← certifyOutput [part] out work false false fun files => pure <|
+    match CoreJS.ConstructedOutput.checkConstructedOutput files program with
+    | .ok _ => .ok ()
+    | .error why => .error { reason := why }
+  if let .error refusal := result then throw (IO.userError refusal.reason)
+
 def main (args : List String) : IO UInt32 := do
   try
-    let [sourcePath, operationPath] := args
-      | throw (IO.userError "expected <annotated-estree.json> <operation.json>")
-    let source ← IO.ofExcept (Json.parse (← IO.FS.readFile sourcePath))
-    let operationJson ← IO.ofExcept (Json.parse (← IO.FS.readFile operationPath))
-    let request ← IO.ofExcept (operation operationJson)
-    let program ← IO.ofExcept (CoreJS.LinkedInput.decodeSingletonSource source request.source)
-    match apply program request with
-    | .ok transition =>
-      IO.println
-        (verdict "accepted"
-            [("source", .str request.source), ("target", .str request.target),
-              ("modules", Lean.toJson (transition.output.modules.map (·.name))) ]).compress
-      pure 0
-    | .error why =>
-      IO.println (verdict "rejected" [("reason", .str why)]).compress
-      pure 1
+    let (sourcePath, operationPath, output) ←
+      match args with
+      | [ast, op] => pure (ast, op, none)
+      | [js, op, out] => pure (js, op, some out)
+      | _ => throw (IO.userError "usage: operations SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
+    let request ← IO.ofExcept (operation (← readJson operationPath))
+    let program ← IO.FS.withTempDir fun work => do
+      match output with
+      | none => IO.ofExcept (checked (← readJson sourcePath) request)
+      | some path =>
+        let out ← IO.ofExcept (outputDirectory path)
+        let source ← IO.FS.readFile sourcePath
+        let input := work / "input.mjs"
+        IO.FS.writeFile input source
+        let ast ← loadProgram input work true
+        let program ← IO.ofExcept (checked ast request)
+        publish ast source input out work program
+        return program
+    IO.println (verdict "accepted" [("source", .str request.source), ("target", .str request.target),
+      ("modules", Lean.toJson (program.modules.map (·.name)))]).compress
+    pure 0
   catch e =>
     IO.println (verdict "rejected" [("reason", .str e.toString)]).compress
     pure 1

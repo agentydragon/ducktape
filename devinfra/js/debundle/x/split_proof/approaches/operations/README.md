@@ -53,10 +53,24 @@ the baseline guarantee.
 
 The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
 operation that moves its first declaration, `helper`, into `elements.mjs`.
-The Node test passes the parsed entry and the checked-in `operation.json` to
-the Lean CLI. After acceptance it applies the same request, imports both
-emitted modules, and checks that the entry still exports `result = 7` and the
-target exports `helper = 7`. Run it with:
+Run the file-to-file command from the repository root. Give it the original
+JavaScript, the operation file, and a fresh output directory.
+
+```sh
+p=devinfra/js/debundle/x/split_proof
+fixture="$PWD/$p/approaches/operations/fixtures/simple_move"
+bb run "//$p:operations" -- "$fixture/entry.mjs" "$fixture/operation.json" "$PWD/split-output"
+```
+
+Lean constructs the output module graph. Its source-unit assignments and
+import/export bindings drive the shared ESTree printer. The command reparses
+the staged modules and checks that they lower to the constructed CoreJS graph
+before publishing the output directory. The two-argument form checks an
+annotated ESTree file and an operation file and prints the verdict.
+
+The Node test invokes the file-to-file command, imports both emitted modules,
+and checks that the entry still exports `result = 7` and the target exports
+`helper = 7`.
 
 ```sh
 bbr test //devinfra/js/debundle/x/split_proof/approaches/operations:move_bundle_test

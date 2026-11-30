@@ -6,18 +6,11 @@ package(
     default_visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
 )
 
-js_library(
-    name = "move",
-    srcs = ["move.mjs"],
-    deps = ["//devinfra/js/debundle/x/split_proof/translation:parser"],
-)
-
 js_test(
     name = "move_bundle_test",
     data = [
         "fixtures/simple_move/entry.mjs",
         "fixtures/simple_move/operation.json",
-        ":move",
         "//devinfra/js/debundle/x/split_proof:operations",
     ],
     entry_point = "move_bundle_test.mjs",
