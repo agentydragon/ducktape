@@ -86,6 +86,10 @@ train/valid/test split, plus issue YAMLs (true and false positives). Direnv sets
 `props/deploy/` is the one Kustomize package (namespace, CNPG database, secrets, RBAC, app). It
 is parked: Flux registers it via `props/deploy/flux-kustomization.yaml` (`suspend: true`); to
 revive, restore that declaration to the root Flux bundle with `suspend: false`.
+Agent images (critic variants, digest+tag) are pushed on demand with
+`bazel run //props/agents:push_images_bin` (needs `PROPS_REGISTRY_{URL,USERNAME,PASSWORD}`); the CI
+job that ran it was removed while props is parked. Restore it with
+`git log -S props-agents -- .github/workflows/push-images.yml`, then provision the two secrets.
 `props/deploy/forgejo/` holds retired Terraform kept for state/cleanup provenance and is not in
 the package.
 
