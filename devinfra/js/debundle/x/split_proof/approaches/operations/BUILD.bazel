@@ -1,0 +1,34 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("//devinfra/lint:linters.bzl", "eslint_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
+)
+
+js_library(
+    name = "move",
+    srcs = ["move.mjs"],
+    deps = ["//devinfra/js/debundle/x/split_proof/translation:parser"],
+)
+
+js_test(
+    name = "move_bundle_test",
+    data = [
+        ":move",
+        ":simple_bundle.mjs",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "move_bundle_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_library(
+    name = "lint_sources",
+    srcs = glob(["*.mjs"]),
+)
+
+eslint_test(
+    name = "eslint_test",
+    srcs = [":lint_sources"],
+)

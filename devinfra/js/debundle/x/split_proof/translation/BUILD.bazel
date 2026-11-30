@@ -473,6 +473,7 @@ js_library(
     name = "parser",
     srcs = ["parser.mjs"],
     visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/operations:__pkg__",
         "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan:__pkg__",
         "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__",
