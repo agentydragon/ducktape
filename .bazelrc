@@ -167,3 +167,6 @@ test:live-openai --test_tag_filters=live_openai_api,-manual,-ollama
 test:live-openai --test_env=OPENAI_BASE_URL=https://litellm.allegedly.works/v1
 test:live-openai --test_env=OPENAI_MODEL=chatgpt-sub/oai-responses/gpt-6-luna
 common:ai_agent --config=quiet
+
+# Probe only (PR #20838): skip the per-command full file-change scan.
+common --watchfs
