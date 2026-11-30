@@ -57,8 +57,8 @@ async function render(): Promise<string[]> {
   serveEventStreams(
     (stream) => {
       const { pathname, searchParams } = stream.url;
-      if (/^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(pathname)) {
-        stream.send({ noInbox: {} });
+      if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(pathname)) {
+        stream.send({ status: {} });
         return;
       }
       if (pathname === "/upstream/environments/v1/environments:watch") {
@@ -70,7 +70,7 @@ async function render(): Promise<string[]> {
     },
     otherFetch,
     (path) =>
-      /^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(path) ||
+      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
       path === "/upstream/environments/v1/environments:watch"
   );
   const eventFetch = globalThis.fetch;
@@ -78,10 +78,7 @@ async function render(): Promise<string[]> {
     if (new Headers(init?.headers).get("Accept") === "application/x-ndjson") {
       const watch = new ServedWatch(String(input), init?.signal ?? undefined);
       const pathname = watch.url.pathname;
-      if (
-        pathname === "/upstream/environments/v1/environments:watch" ||
-        pathname.startsWith("/upstream/notifications/")
-      )
+      if (pathname === "/upstream/environments/v1/environments:watch" || pathname.endsWith("/mailbox/status:watch"))
         return eventFetch(input, init);
       if (
         pathname !== "/upstream/dispatcher/v1/sessions:watch" &&

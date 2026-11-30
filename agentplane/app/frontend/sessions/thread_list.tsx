@@ -108,7 +108,7 @@ function ThreadRow({
       <ThreadStatusIndicator
         kind={status.kind}
         label={status.label}
-        inbox={notices.bySession.get(threadId)}
+        status={notices.bySession.get(threadId)}
         live={notices.live.has(threadId)}
       />
       <span className="agentplane-thread-list-row-text">

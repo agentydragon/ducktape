@@ -1,5 +1,6 @@
 # Notification frontend
 
-`inbox_watch.ts` owns Session inbox decoding and watch timeouts. The Thread notice badges and the
-Thread and Sandbox diagnostics drawer share it. `actions/notifications` owns Action notification
-presentation.
+`mailbox_watch.ts` follows a Session's mailbox status from the Session Dispatcher, which owns the inbox;
+the Thread notice badges read it. `inbox_watch.ts` owns the Notification Service decoding and watch
+timeouts the Thread and Sandbox diagnostics drawer still uses. `actions/notifications` owns Action
+notification presentation.
