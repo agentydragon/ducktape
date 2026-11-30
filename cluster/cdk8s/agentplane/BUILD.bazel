@@ -262,6 +262,7 @@ py_library(
     name = "policy_controller",
     srcs = ["policy_controller.py"],
     deps = [
+        ":database",
         ":environment",
         ":service_workload",
         ":workload_tls",

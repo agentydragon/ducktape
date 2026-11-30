@@ -11,6 +11,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_valid
 from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
 
 
+class IdentityStore(StrEnum):
+    KUBERNETES = "kubernetes"
+    DATABASE = "database"
+
+
 class ClaimOwnerKind(StrEnum):
     SANDBOX = "sandbox"
     SESSION = "session"
@@ -21,6 +26,8 @@ class Settings(BaseModel):
     """Complete non-secret settings authored in the required YAML file."""
 
     config_file_env: ClassVar[str] = "AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE"
+    # Runtime Secret input: the URL of the Policy Controller's own PostgreSQL database.
+    database_url_env: ClassVar[str] = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
     model_config = ConfigDict(extra="forbid")
 
     policy_namespace: str = Field(min_length=1, description="Namespace where the PolicySets and PolicyBindings live.")
@@ -75,6 +82,16 @@ class Settings(BaseModel):
     workload_namespaces: Set[str] = Field(
         default_factory=frozenset,
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
+    )
+
+    identity_store: IdentityStore = Field(
+        description=(
+            "Where the Identity record lives. The Policy Controller refuses to start with `database` until "
+            "database-backed records exist."
+        )
+    )
+    database_max_connections: int = Field(
+        ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
 
     @field_serializer(

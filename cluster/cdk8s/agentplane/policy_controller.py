@@ -9,7 +9,7 @@ from collections.abc import Set
 from pathlib import Path
 
 from cdk8s import ApiObjectMetadata, Size
-from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, MemoryResources
+from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
@@ -27,9 +27,9 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     ServerTLSListener,
 )
-from agentplane.policy_controller.settings import Settings
+from agentplane.policy_controller.settings import IdentityStore, Settings
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import workload_tls
+from cluster.cdk8s.agentplane import database, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
@@ -48,6 +48,11 @@ _TLS_PORT = 8083
 # How long a PolicyBinding may outlive its expiresAt before it alerts: the controller deletes it
 # within seconds, so this is the controller being down or its deletes failing.
 _OVERDUE_SECONDS = 300
+# Per replica, and the service holds no other database connections.
+_DATABASE_CONNECTIONS = 8
+_STARTUP_PERIOD_SECONDS = 5
+# migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
+_STARTUP_FAILURE_THRESHOLD = 60
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(64)
@@ -79,6 +84,7 @@ class PolicyController(Construct):
         *,
         accounts_namespace: str,
         workload_namespaces: Set[str],
+        database_url: EnvValue,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -121,6 +127,8 @@ class PolicyController(Construct):
             # The Action Service's orchestration_v1 launcher creates, binds and rolls back launch
             # Identities through PolicyService.
             writer_services=frozenset({ACTIONS_URI, APP_URI}),
+            identity_store=IdentityStore.KUBERNETES,
+            database_max_connections=_DATABASE_CONNECTIONS,
         )
         settings_file = SettingsFile(
             self,
@@ -136,6 +144,14 @@ class PolicyController(Construct):
             container="policy-controller",
             image=f"{_IMAGE}:unset",
             extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
+            env_variables={Settings.database_url_env: database_url},
+            startup=http_probe(
+                "/healthz",
+                port=_HEALTH_PORT,
+                initial_delay_seconds=0,
+                period_seconds=_STARTUP_PERIOD_SECONDS,
+                failure_threshold=_STARTUP_FAILURE_THRESHOLD,
+            ),
             readiness=http_probe("/readyz", port=_HEALTH_PORT, initial_delay_seconds=3),
             liveness=http_probe("/healthz", port=_HEALTH_PORT, initial_delay_seconds=10, period_seconds=30),
             resources=ContainerResources(
@@ -163,7 +179,7 @@ class PolicyController(Construct):
                 cilium.SCRAPERS.admit(endpoint.pod_port),
                 Pods(namespace=namespace, labels=()).admit(tls_service(namespace).pod_port),
             ],
-            egress=[cilium.dns_egress(), EgressRule.to_entities(Entity.KUBE_APISERVER)],
+            egress=[cilium.dns_egress(), EgressRule.to_entities(Entity.KUBE_APISERVER), database.egress(namespace)],
         )
         ServiceMonitor(
             self,

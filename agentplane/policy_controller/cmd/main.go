@@ -7,7 +7,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -34,7 +36,9 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policycontroller "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/controller"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -42,6 +46,14 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctrl.SetLogger(logr.FromSlogHandler(slog.Default().Handler()))
 	log := ctrl.Log.WithName("policy-controller")
+	handled, err := migrateOnly()
+	if err != nil {
+		log.Error(err, "migration failed")
+		os.Exit(1)
+	}
+	if handled {
+		return
+	}
 	c, err := loadConfig()
 	if err == nil {
 		var shutdown func()
@@ -57,7 +69,22 @@ func main() {
 	}
 }
 
+// migrateOnly serves `--migrate-only`: it applies the database's migrations with the same code as startup, without
+// the serving settings, and reports whether it handled the invocation.
+func migrateOnly() (bool, error) {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return migrate.RunOnly(ctx, os.Args[1:], databaseURLEnv, identitystore.Up)
+}
+
 func run(c config) error {
+	// Migrations run before any worker, listener or the manager starts.
+	ctx := ctrl.SetupSignalHandler()
+	store, err := identitystore.Open(ctx, c.DatabaseURL, c.DatabaseMaxConnections)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -186,7 +213,7 @@ func run(c config) error {
 		_ = healthListener.Close()
 		return err
 	}
-	return mgr.Start(ctrl.SetupSignalHandler())
+	return mgr.Start(ctx)
 }
 
 // healthProbeServer serves /healthz and /readyz, with per-check subpaths, the way the manager's own probe server does.

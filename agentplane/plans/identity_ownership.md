@@ -540,7 +540,10 @@ Background work (cascade sweeper, claims garbage collection) takes a `postgres/l
 Readiness adds database reachability and applied migrations to the informer sync. New coupling: Identity
 availability becomes the CNPG cluster's, not only the API server's; a database outage stales every Identity
 view after its grace and verifiers refuse (fail-closed, as for a Policy Controller outage today). CNPG
-instance count and whether the database list joins the backup set: **UNVERIFIED**, check in slice 4.2.
+has two instances on staging (`staging.py` `DbProps`) and one cluster `postgres`; the `policy` database is a
+per-service `Database` on it (`Database.POLICY`, retained on delete). Backups are cluster-level (a barman
+WAL archive and `ScheduledBackup` of `postgres`, `db_backups.py`), so the database joins the backup set with
+no list to extend; a restore test of the `policy` database is not done.
 
 **Does a Sandbox get a fresh `WorkloadCredential` under a new UID?** Yes, read from
 [`runtimecredentials`](../environments/internal/runtimecredentials/requests.go) and the

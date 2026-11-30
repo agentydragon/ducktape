@@ -123,6 +123,7 @@ from cluster.cdk8s.agentplane.sandbox_pod import (
     TOOL_CONFIG_GRANT,
     tool_config_grant,
 )
+from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -896,6 +897,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         env,
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
+        database_url=Database.POLICY.url(chart, namespace=env.namespace),
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )

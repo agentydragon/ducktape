@@ -1,6 +1,6 @@
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 pkg_tar(
     name = "binary_layer",
@@ -8,8 +8,8 @@ pkg_tar(
     package_dir = "/usr/local/bin",
 )
 
-# Talks only to the API server, through the in-cluster ServiceAccount CA, so it needs no system
-# CA bundle.
+# Talks to the API server through the in-cluster ServiceAccount CA, and to CNPG over TLS that lib/pq
+# does not verify (sslmode defaults to require), so it needs no system CA bundle.
 oci_image(
     name = "image",
     base = "@distroless_static_debian13_linux_amd64",
@@ -37,5 +37,18 @@ py_library(
     deps = [
         "//agentplane/net/peertls:config",
         "@pypi//pydantic",
+    ],
+)
+
+py_test(
+    name = "test_settings",
+    srcs = ["test_settings.py"],
+    deps = [
+        ":settings",
+        "//:conftest",
+        "//agentplane/net/peertls:config",
+        "@pypi//pydantic",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )

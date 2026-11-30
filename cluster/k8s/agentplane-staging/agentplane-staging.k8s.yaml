@@ -313,6 +313,46 @@ spec:
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
+  name: postgres-policy-generator
+  namespace: agentplane-staging
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: postgres-policy
+  namespace: agentplane-staging
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: postgres-policy-generator
+  refreshInterval: 8760h
+  target:
+    name: postgres-policy
+    template:
+      data:
+        dbname: policy
+        host: postgres-rw.agentplane-staging.svc
+        password: "{{ .password }}"
+        port: "5432"
+        uri: postgresql://policy:{{ .password }}@postgres-rw.agentplane-staging.svc:5432/policy
+        username: policy
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
   name: postgres-electric-generator
   namespace: agentplane-staging
 spec:
@@ -408,6 +448,11 @@ spec:
         name: central_sampler
         passwordSecret:
           name: postgres-central-sampler
+      - ensure: present
+        login: true
+        name: policy
+        passwordSecret:
+          name: postgres-policy
       - ensure: present
         login: true
         name: electric
@@ -544,6 +589,21 @@ spec:
       name: pg_stat_statements
   name: central_sampler
   owner: central_sampler
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: policy
+  namespace: agentplane-staging
+spec:
+  cluster:
+    name: postgres
+  databaseReclaimPolicy: retain
+  extensions:
+    - ensure: present
+      name: pg_stat_statements
+  name: policy
+  owner: policy
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12689,6 +12749,8 @@ data:
       - agentplane-staging
       - haku-ci
       - haku-sandbox
+    identity_store: kubernetes
+    database_max_connections: 8
 immutable: false
 ---
 apiVersion: v1
@@ -12729,6 +12791,11 @@ spec:
       automountServiceAccountToken: true
       containers:
         - env:
+            - name: AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  key: uri
+                  name: postgres-policy
             - name: OTEL_SERVICE_NAME
               value: policy-controller
             - name: OTEL_RESOURCE_ATTRIBUTES
@@ -12786,6 +12853,14 @@ spec:
             privileged: false
             readOnlyRootFilesystem: false
             runAsNonRoot: true
+          startupProbe:
+            failureThreshold: 60
+            httpGet:
+              path: /healthz
+              port: 8081
+              scheme: HTTP
+            initialDelaySeconds: 0
+            periodSeconds: 5
           volumeMounts:
             - mountPath: /run/agentplane/workload-tls
               name: workload-tls
@@ -12912,6 +12987,14 @@ spec:
               protocol: TCP
     - toEntities:
         - kube-apiserver
+    - toEndpoints:
+        - matchLabels:
+            k8s:cnpg.io/cluster: postgres
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: policy-controller

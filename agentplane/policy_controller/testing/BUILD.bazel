@@ -28,6 +28,8 @@ py_library(
     deps = [
         ":policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
+        "//testing:postgres",
+        "//util:db_url",
         "@pypi//pytest",
     ],
 )

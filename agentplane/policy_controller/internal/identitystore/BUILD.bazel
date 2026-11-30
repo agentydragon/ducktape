@@ -1,0 +1,31 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "identitystore",
+    srcs = [
+        "migrations.go",
+        "store.go",
+    ],
+    embedsrcs = glob(["migrations/*.sql"]),
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore",
+    visibility = ["//agentplane/policy_controller/cmd:__pkg__"],
+    deps = [
+        "//agentplane/postgres",
+        "//agentplane/postgres/migrate",
+    ],
+)
+
+go_test(
+    name = "store_integration_test",
+    size = "medium",
+    srcs = [
+        "integration_testmain_test.go",
+        "store_integration_test.go",
+    ],
+    embed = [":identitystore"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/testing/postgres",
+        "@com_github_lib_pq//:pq",
+    ],
+)
