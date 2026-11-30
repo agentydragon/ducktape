@@ -29,7 +29,7 @@ from agentplane.system_tests.driver.native_sandbox import wait_until_running
 from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
-from agentplane.system_tests.scenarios.central_session import (
+from agentplane.system_tests.scenarios.session import (
     assert_projected_ready_for_input,
     assert_single_command_settlement,
     create_exact_codex_session,

@@ -10,7 +10,7 @@ import pytest_bazel
 
 from agentplane.native.codex.testing.requests import ResponsesRequest
 from agentplane.native.testing.model_endpoint import ModelExchange
-from agentplane.system_tests.scenarios import central_gateway
+from agentplane.system_tests.scenarios import gateway_recovery
 from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest, ToolOutput
 
@@ -56,7 +56,7 @@ async def test_follow_cell_preserves_notice_across_wait_call_ids(notice_channel:
     model: CodexModel = create_autospec(CodexModel, instance=True)
     cast(AsyncMock, model.request).side_effect = [waiting, settled]
 
-    final_request, output_text, visible, final_output = await central_gateway.follow_code_mode_cell(
+    final_request, output_text, visible, final_output = await gateway_recovery.follow_code_mode_cell(
         model, initial, "probe", timeout_s=1
     )
 

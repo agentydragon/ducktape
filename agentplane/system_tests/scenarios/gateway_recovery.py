@@ -26,7 +26,7 @@ from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.containerd_task import stopped_container_task
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.scenarios.central_session import (
+from agentplane.system_tests.scenarios.session import (
     assert_projected_ready_for_input,
     assert_single_command_settlement,
     create_exact_codex_session,

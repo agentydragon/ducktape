@@ -156,7 +156,7 @@ async def assert_projected_ready_for_input(deployed: CentralStack, session_id: s
 async def create_exact_codex_session(
     deployed: CentralStack, session_id: str, *, cwd: str, setup_script: str
 ) -> session_dispatcher_pb2.CreateSessionResponse:
-    """Create a Codex Session pinned to the expected Sandbox incarnation."""
+    """Create a Session pinned to the expected Sandbox incarnation."""
     spec = session_pb2.SessionSpec(
         placement=session_pb2.SessionPlacement(
             central_sampler_v1=session_pb2.CentralSamplerV1Placement(
