@@ -1,0 +1,227 @@
+"""Driving central Codex sessions and reading their sampler History, shared by the central scenarios."""
+
+import asyncio
+from contextlib import aclosing
+
+import grpc
+
+from agentplane.grpc.calls import ServiceError
+from agentplane.history_service.api.history import history_service_pb2
+from agentplane.native.codex.testing.requests import ResponsesRequest
+from agentplane.proto import event_pb2, session_pb2
+from agentplane.sampler.api import sampler_admin_pb2
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
+from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack
+from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.driver.tracing import tracer
+from agentplane.testing.codex_model import CodexModel
+from agentplane.testing.scripted_model import ModelRequest
+
+# gazelle:include_dep @pypi//protobuf
+
+
+async def wait_for_setup(deployed: CentralStack, session_id: str) -> None:
+    """Wait for setup's retained terminal event before starting the short-timeout provider read."""
+    with tracer.start_as_current_span("system_test.sampler.setup", attributes={"session.id": session_id}):
+        async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
+            async for _ in changes:
+                try:
+                    retained = await deployed.history.read_session_events(session_id, limit=1000)
+                except ServiceError as error:
+                    if error.code != grpc.StatusCode.NOT_FOUND:
+                        raise
+                    # Dispatcher admission can precede this Session's first History export.
+                    continue
+                for entry in retained.entries:
+                    if entry.event.HasField("setup_interrupted"):
+                        raise AssertionError(f"sampler setup was interrupted for Session {session_id}")
+                    if entry.event.HasField("harness_launch_failed"):
+                        raise AssertionError(f"sampler could not start setup for Session {session_id}")
+                    if entry.event.HasField("setup_finished"):
+                        exit_code = entry.event.setup_finished.exit_code
+                        assert exit_code == 0, f"sampler setup for Session {session_id} exited {exit_code}"
+                        return
+            raise TimeoutError("History watch ended before sampler setup finished")
+
+
+async def wait_for_execution_progress(
+    deployed: CentralStack,
+    session_id: str,
+    kind: event_pb2.ExecutionProgress.Kind,
+    phase: event_pb2.ExecutionProgress.Phase,
+) -> None:
+    with tracer.start_as_current_span(
+        "system_test.sampler.execution",
+        attributes={
+            "session.id": session_id,
+            "execution.kind": event_pb2.ExecutionProgress.Kind.Name(kind),
+            "execution.phase": event_pb2.ExecutionProgress.Phase.Name(phase),
+        },
+    ):
+        events = deployed.sampler_admin.FollowEvents(
+            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=60
+        )
+        try:
+            async for frame in events:
+                event = frame.entry.event
+                if event.HasField("execution_progress"):
+                    progress = event.execution_progress
+                    if progress.kind == kind and progress.phase == phase:
+                        return
+            raise TimeoutError(f"History ended before Session {session_id=} {kind=} reached {phase=}")
+        finally:
+            events.cancel()
+
+
+async def wait_for_turn_status(
+    deployed: CentralStack, session_id: str, turn_id: str, status: event_pb2.TurnStatus
+) -> None:
+    with tracer.start_as_current_span("system_test.sampler.turn"):
+        events = deployed.sampler_admin.FollowEvents(
+            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=60
+        )
+        try:
+            async for frame in events:
+                event = frame.entry.event
+                if event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
+                    assert event.turn_completed.status == status, event.turn_completed
+                    return
+            raise TimeoutError(f"History ended before turn {turn_id} completed")
+        finally:
+            events.cancel()
+
+
+async def wait_for_folded_turn(deployed: CentralStack, session_id: str, command_id: str) -> None:
+    """Require the user-facing History projection to include a completed sampler turn."""
+    stream = deployed.sampler_admin.FollowEvents(
+        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=10
+    )
+    terminal = None
+    try:
+        async for frame in stream:
+            event = frame.entry.event
+            if event.HasField("turn_completed") and event.turn_completed.turn_id == command_id:
+                terminal = frame.entry
+                break
+    finally:
+        stream.cancel()
+    assert terminal is not None, f"sampler has no terminal event for {command_id}"
+    assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED, terminal.event.turn_completed
+    async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
+        async for _ in changes:
+            try:
+                summary = await deployed.history.get_session_summary(session_id)
+            except ServiceError as error:
+                if error.code == grpc.StatusCode.NOT_FOUND:
+                    continue
+                raise
+            if summary.folded_through >= terminal.cursor:
+                assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
+                assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+                return
+    raise TimeoutError(f"History did not fold completed turn {command_id} through cursor {terminal.cursor}")
+
+
+async def assert_single_command_settlement(deployed: CentralStack, session_id: str, *command_ids: str) -> None:
+    counts = dict.fromkeys(command_ids, 0)
+    cursor = 0
+    while True:
+        page = await deployed.history.read_session_events(session_id, after_cursor=cursor, limit=1000)
+        for entry in page.entries:
+            event = entry.event
+            if event.HasField("harness_user_message_confirmed"):
+                for command_id in event.harness_user_message_confirmed.origin_command_ids:
+                    if command_id in counts:
+                        counts[command_id] += 1
+            elif event.HasField("command_failed") and event.command_failed.command_id in counts:
+                counts[event.command_failed.command_id] += 1
+            elif event.HasField("command_noop") and event.command_noop.command_id in counts:
+                counts[event.command_noop.command_id] += 1
+        if not page.entries:
+            break
+        assert page.entries[-1].cursor > cursor, page
+        cursor = page.entries[-1].cursor
+        if cursor >= page.last_cursor:
+            break
+    assert counts == dict.fromkeys(command_ids, 1), counts
+
+
+async def assert_projected_ready_for_input(deployed: CentralStack, session_id: str) -> None:
+    entities = await read_thread_entities(deployed, session_id)
+    (view,) = [entity.view_state for entity in entities.entities if entity.HasField("view_state")]
+    assert view.operational.status == history_service_pb2.THREAD_FEED_STATUS_ACTIVE, view
+    assert not view.controls.HasField("active_turn_id"), view
+
+
+async def create_exact_codex_session(
+    deployed: CentralStack, session_id: str, *, cwd: str, setup_script: str
+) -> session_dispatcher_pb2.CreateSessionResponse:
+    """Create a Codex Session pinned to the expected Sandbox incarnation."""
+    spec = session_pb2.SessionSpec(
+        placement=session_pb2.SessionPlacement(
+            central_sampler_v1=session_pb2.CentralSamplerV1Placement(
+                executor_environment=session_pb2.ExactEnvironment(name=deployed.sandbox, uid=deployed.sandbox_uid)
+            )
+        ),
+        cwd=cwd,
+        model=MODEL,
+    )
+    created: session_dispatcher_pb2.CreateSessionResponse = await deployed.dispatcher.CreateSession(
+        session_dispatcher_pb2.CreateSessionRequest(session_id=session_id, spec=spec, setup_script=setup_script),
+        timeout=15,
+    )
+    return created
+
+
+async def submit_exact_input(
+    deployed: CentralStack, session_id: str, *, command_id: str, text: str
+) -> session_dispatcher_pb2.SubmitInputResponse:
+    """Submit one command only to the expected exact Sandbox placement."""
+    submitted: session_dispatcher_pb2.SubmitInputResponse = await deployed.dispatcher.SubmitInput(
+        session_dispatcher_pb2.SubmitInputRequest(
+            session_id=session_id, expected_sandbox_uid=deployed.sandbox_uid, command_id=command_id, text=text
+        ),
+        timeout=15,
+    )
+    return submitted
+
+
+async def start_central_codex_turn(
+    deployed: CentralStack,
+    scripted: ScriptedUpstream,
+    session_id: str,
+    *,
+    cwd: str,
+    command_id: str,
+    text: str,
+    check_dispatch_command_id: bool = False,
+    request_timeout_s: float | None = 30,
+) -> tuple[CodexModel, ModelRequest[ResponsesRequest]]:
+    model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
+    assert isinstance(model, CodexModel)
+    await create_exact_codex_session(deployed, session_id, cwd=cwd, setup_script=":\n")
+    submitted = await submit_exact_input(deployed, session_id, command_id=command_id, text=text)
+    if check_dispatch_command_id:
+        assert submitted.dispatch.command_id == command_id
+    await wait_for_setup(deployed, session_id)
+    request = await (
+        model.request() if request_timeout_s is None else asyncio.wait_for(model.request(), timeout=request_timeout_s)
+    )
+    return model, request
+
+
+async def get_sampler_session(deployed: CentralStack, session_id: str) -> sampler_admin_pb2.GetSessionResponse:
+    snapshot: sampler_admin_pb2.GetSessionResponse = await deployed.sampler_admin.GetSession(
+        sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10
+    )
+    return snapshot
+
+
+async def read_thread_entities(
+    deployed: CentralStack, session_id: str
+) -> history_service_pb2.ReadThreadEntitiesResponse:
+    return await deployed.history.read_thread_entities(
+        history_service_pb2.ReadThreadEntitiesRequest(
+            session_id=session_id, range=history_service_pb2.EntityRange(limit=200)
+        )
+    )
