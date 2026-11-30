@@ -12721,6 +12721,8 @@ data:
     writer_services:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
+    declaration_services:
+      - spiffe://agentplane/crossplane-provider-agentplane
     claim_owners:
       spiffe://agentplane/sandbox-controller: sandbox
       spiffe://agentplane/sessions: session
@@ -12991,6 +12993,14 @@ spec:
     - fromEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8083"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: crossplane-system
+            pkg.crossplane.io/provider: crossplane-provider-agentplane
       toPorts:
         - ports:
             - port: "8083"
