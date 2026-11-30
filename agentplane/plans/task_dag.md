@@ -405,17 +405,31 @@ queue.
 ### `DISPATCHER_MAILBOX_MIGRATION` — create and migrate Session mailboxes into Dispatcher
 
 **Blocked on `DISPATCHER_MAILBOX_OWNERSHIP_DESIGN`.** Add Dispatcher mailbox persistence and create
-one mailbox with every Session. Move existing inbox records, entries, cursors, acknowledgements,
-message idempotency and retention without losing inbox IDs or provider event identities. Route the
-Notification Service's existing inbox API through Dispatcher, then switch provider and direct-message
-writes to Dispatcher-owned storage. Keep provider subscriptions in Notification Service. Reconcile
-missed or duplicate writes during cutover with an outbox or equivalent retry-safe handoff. Test
-creation, migration, restart, duplicate ingestion, acknowledgement, retention, wrong Identity and
-same-name Identity replacement.
+one mailbox with every new Session. Migrate existing inboxes in this order:
 
-**Exit:** every Dispatcher Session has exactly one authoritative mailbox, existing inbox data is
-readable through the compatibility API, and Notification Service has no independent mailbox write
-path. This node precedes Session admission close or reopen.
+1. Snapshot the App archive view and classify existing inboxes as active or legacy archived.
+2. Freeze the legacy archived population, cancel or disable its live subscriptions, and record the
+   migration exemption. The approved cutover may permanently delete those inboxes, entries,
+   acknowledgements, messages and subscription history. No later read or unarchive path promises
+   their recovery.
+3. Backfill active inboxes into Dispatcher while preserving inbox IDs, entries, cursors,
+   acknowledgements, message idempotency and provider event identities.
+4. Route the Notification Service's existing inbox API through Dispatcher for migrated Sessions.
+5. Switch provider and direct-message writes to Dispatcher-owned storage. Keep provider subscriptions
+   in Notification Service.
+6. Reconcile missed or duplicate writes during cutover with an outbox or equivalent retry-safe
+   handoff, then purge the exempt legacy population.
+
+Sessions archived after the migration snapshot follow the normal Dispatcher path. If a legacy
+archived Session later becomes relevant, create a fresh Dispatcher mailbox and reconcile only its
+currently configured subscriptions. The migration does not restore deleted legacy inbox data.
+
+Test active migration, archived exemption and deletion, cutover races, restart, duplicate ingestion,
+acknowledgement, retention, wrong Identity and same-name Identity replacement.
+
+**Exit:** every non-exempt Dispatcher Session has exactly one authoritative mailbox, archived
+exemptions cannot accumulate new data, and Notification Service has no independent mailbox write
+path for migrated Sessions. This node precedes Session admission close or reopen.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
