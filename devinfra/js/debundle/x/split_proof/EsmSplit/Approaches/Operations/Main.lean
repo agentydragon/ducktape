@@ -28,6 +28,7 @@ private def operations (json : Json) : Except String (List MoveOperation) := do
   let rows := match json with
     | .arr items => items.toList
     | item => [item]
+  if rows.isEmpty then throw "expected at least one move"
   rows.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
@@ -90,22 +91,18 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
   let files ← discover entry deps root work
-  let first :: _ := requests | throw (IO.userError "expected at least one move")
-  let some provider := files.find? (·.name == first.source) |
-    throw (IO.userError s!"{first.source}: the first move must name a reachable graph input")
-  let fixed := files.filter (·.name != provider.name)
-  let graph ← IO.ofExcept (checkedGraph name provider fixed requests)
-  let programs ← IO.ofExcept (ESTreeEmit.corePrograms graph.provider provider.nodes provider.source)
-  let input := work / "provider.mjs"
-  IO.FS.writeFile input provider.source
-  let part : OutputPart := { programs, source := provider.source, input, work }
-  let unchanged := fixed.map fun file => ({
-    programs := Json.mkObj [(file.name, file.ast)]
-    source := file.source
-    input := root / file.name
-    work
-    verbatim := true } : OutputPart)
-  publish (part :: unchanged) graph.nodes out work graph.program
+  let graph ← IO.ofExcept (checkedGraph name files requests)
+  let mut parts := #[]
+  for (part, i) in graph.parts.zipIdx do
+    let file := part.file
+    let verbatim := part.modules.length == 1
+    let input := work / s!"original-{i}.mjs"
+    let programs ← if verbatim then pure (Json.mkObj [(file.name, file.ast)])
+      else do
+        IO.FS.writeFile input file.source
+        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source)
+    parts := parts.push ({ programs, source := file.source, input, work, verbatim } : OutputPart)
+  publish parts.toList graph.nodes out work graph.program
   return graph.program
 
 def main (args : List String) : IO UInt32 := do

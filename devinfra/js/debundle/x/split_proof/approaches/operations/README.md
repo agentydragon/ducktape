@@ -118,9 +118,11 @@ read and parse newly reached files. Side-effect, named and default imports use
 paths relative to each importer. These paths must stay inside the entry
 directory and name regular `.mjs` dependencies. Shared dependencies are read
 once. Namespace imports and re-exports from another module are unsupported.
-For a graph, the first move names a reachable, import-free provider relative
-to the entry directory. Every unit ordinal in the log refers to that provider,
-and later moves can act on its generated workers. For a standalone input, the
+For a graph, a move can name any reachable original module or a worker
+created earlier in the log. Its units use ordinals in the owner's original
+source file, including import and export slots. Workers inherit the source
+file of the module they split. A moved declaration can import named or default
+bindings directly from the original providers under their original local names. For a standalone input, the
 first move still supplies the entry's logical output name.
 
 Each graph move links the complete reachable input and candidate, checks every
@@ -131,8 +133,10 @@ with supported bodies and ordinary static imports. Dynamic imports and
 `import.meta` anywhere in the graph prevent extraction.
 
 The [graph fixture](fixtures/static_graph/) extracts a private increment
-function from a counter provider reached through an API module. The consumer
-and API both import the same startup dependency. The unchanged consumer observes
+function from a counter provider, moves two functions from its API importer,
+then splits the API worker. Both original files contribute unit 0. The API
+worker's extracted helper calls the counter through an aliased import. The
+consumer and API both import the same startup dependency. The unchanged consumer observes
 the counter at 0, 3 and 6 and records startup order.
 
 ## Sequential placement

@@ -20,7 +20,7 @@ function split(input, out, entry = "consumer.mjs") {
   });
 }
 
-test("move a private provider function while the original consumer observes the live export", async () => {
+test("split a provider, an importer and its worker while the original consumer observes the live export", async () => {
   const input = copyInput("source");
   // An unrelated sibling need not even parse.
   writeFileSync(path.join(input, "unreachable.mjs"), "this is invalid JavaScript");
@@ -32,9 +32,11 @@ test("move a private provider function while the original consumer observes the 
     "consumer.mjs",
     "lib/api.mjs",
     "lib/provider.mjs",
+    "shared/advance.mjs",
     "shared/next-value.mjs",
+    "shared/tick.mjs",
   ]);
-  for (const name of ["before.mjs", "consumer.mjs", "lib/api.mjs"]) {
+  for (const name of ["before.mjs", "consumer.mjs"]) {
     assert.deepEqual(readFileSync(path.join(out, name)), readFileSync(path.join(input, name)));
   }
   const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "consumer.mjs")], { encoding: "utf8" });
@@ -47,9 +49,43 @@ test("move a private provider function while the original consumer observes the 
   const worker = await import(pathToFileURL(path.join(out, "shared/next-value.mjs")));
   assert.deepEqual(Object.keys(worker), ["nextValue"]);
   assert.equal(worker.nextValue(20), 23);
+  const api = await import(pathToFileURL(path.join(out, "lib/api.mjs")));
+  const advanceWorker = await import(pathToFileURL(path.join(out, "shared/advance.mjs")));
+  assert.strictEqual(api.advance, advanceWorker.advance);
+  assert.deepEqual(Object.keys(api), ["advance", "current"]);
   const provider = await import(pathToFileURL(path.join(out, "lib/provider.mjs")));
   assert.deepEqual(Object.keys(provider), ["advance", "current"]);
 });
+
+for (const [name, change, refusal] of [
+  ["empty-log", () => [], /expected at least one move/],
+  [
+    "stale-owner",
+    (requests) => [...requests, { source: "lib/api.mjs", target: "stale.mjs", units: [1] }],
+    /operation 4: lib\/api.mjs: source unit 1 belongs to `shared\/tick.mjs`/,
+  ],
+  [
+    "introduced-cycle",
+    ([first, second, third]) => [first, { ...second, units: [0], importOrder: ["lib/api.mjs"] }, third],
+    /operation 2: cyclic static module request/,
+  ],
+  [
+    "writer-left-behind",
+    ([first]) => [{ ...first, units: [1] }],
+    /operation 1: .*assignment to imported binding current/,
+  ],
+]) {
+  test(`refuse ${name} before publication`, () => {
+    const input = copyInput(name);
+    const log = path.join(input, "operations.json");
+    writeFileSync(log, JSON.stringify(change(JSON.parse(readFileSync(log)))));
+    const out = path.join(tmp, `refused-${name}`);
+    const result = split(input, out);
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(JSON.parse(result.stdout).reason, refusal);
+    assert.equal(existsSync(out), false);
+  });
+}
 
 test("refuse an original import cycle before publishing any files", () => {
   const input = copyInput("cycle");
@@ -63,6 +99,8 @@ test("refuse an original import cycle before publishing any files", () => {
 
 test("a standalone input keeps the logical entry name from its operation", () => {
   const input = copyInput("singleton");
+  const requests = JSON.parse(readFileSync(path.join(input, "operations.json")));
+  writeFileSync(path.join(input, "operations.json"), JSON.stringify(requests[0]));
   const out = path.join(tmp, "emitted-singleton");
   const result = split(input, out, "lib/provider.mjs");
   assert.equal(result.status, 0, result.stdout + result.stderr);
