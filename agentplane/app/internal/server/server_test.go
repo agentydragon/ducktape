@@ -122,7 +122,7 @@ func TestNonUUIDIDSegmentMatchesNoRoute(t *testing.T) {
 		})
 	}
 	for _, request := range []struct{ method, path string }{
-		{http.MethodGet, "/upstream/notifications/v1/sessions/example/inbox:watch"},
+		{http.MethodGet, "/upstream/notifications/v1/sessions/example/subscriptions:watch"},
 	} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))

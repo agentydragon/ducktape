@@ -227,18 +227,6 @@ func TestEventReadersAndReplayDedupUseRelationalIdentity(t *testing.T) {
 	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND cursor = 1 AND payload IS NULL`, subscription.InboxID); got != 1 {
 		t.Fatalf("expired payload rows = %d, want 1 after replay", got)
 	}
-
-	var summaries []sourceadapter.EntrySummary
-	if err := f.transaction(t.Context(), func(tx transaction.Tx) error {
-		var err error
-		summaries, err = pendingEntrySummaries(t.Context(), tx, subscription.InboxID, 1)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(summaries) != len(events)-1 || summaries[0].Event != sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: requestID, Sequence: 18}) || summaries[0].ActionState == nil || *summaries[0].ActionState != "decision_pending" {
-		t.Fatalf("pending summaries from relational identity = %+v", summaries)
-	}
 }
 
 func TestIdentityActionActorReadsSummarizesAndExpiresWithoutChangingEventIdentity(t *testing.T) {
@@ -261,10 +249,6 @@ func TestIdentityActionActorReadsSummarizesAndExpiresWithoutChangingEventIdentit
 	}
 	if err := json.Unmarshal(page.Entries[0].Payload, &decoded); err != nil || !proto.Equal(decoded.Actor, actor) {
 		t.Fatalf("read actor = %v, %v", decoded.Actor, err)
-	}
-	status, _, err := f.SessionStatus(t.Context(), body.SessionID, nil, Debounce{}, true, true)
-	if err != nil || status == nil || len(status.PendingEntries) != 1 {
-		t.Fatalf("status projection = %+v, %v", status, err)
 	}
 	for _, change := range []string{
 		`action_actor_identity_uid = NULL`,

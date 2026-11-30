@@ -1,20 +1,12 @@
 package inbox
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
-
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
-
-var statusDebounce = Debounce{Quiet: time.Minute, MaxWait: 2 * time.Minute}
 
 func uniqueSession() string { return "session-" + uuid.NewString() }
 
@@ -23,125 +15,7 @@ func (f fixture) subscribeIn(t *testing.T, key, sessionID string) Subscription {
 	return f.subscribe(t, sessionBody(key, sessionID))
 }
 
-func (f fixture) onlySession(t *testing.T, sessionID string) InboxStatus {
-	t.Helper()
-	inbox, _, err := f.SessionStatus(t.Context(), sessionID, nil, statusDebounce, true, true)
-	if err != nil || inbox == nil {
-		t.Fatalf("SessionStatus = %v, %v", inbox, err)
-	}
-	return *inbox
-}
-
-// setNotice makes the notice of the inbox the one given, as the sender and the runner's receipts leave it.
-func (f fixture) setNotice(t *testing.T, inboxID uuid.UUID, notice Notice) {
-	t.Helper()
-	f.exec(t, `
-		INSERT INTO notice (inbox_id, command_id, through_cursor, text, attempted, admitted, confirmed, error, runner_cursor)
-		VALUES ($1, $2, 1, 'notice', $3, $4, $5, $6, 0)
-		ON CONFLICT (inbox_id) DO UPDATE SET attempted = $3, admitted = $4, confirmed = $5, error = $6`,
-		inboxID, uuid.New(), notice.Attempted, notice.Admitted, notice.Confirmed, notice.Error)
-}
-
-func (f fixture) entryCreatedAt(t *testing.T, inboxID uuid.UUID, cursor int64) time.Time {
-	t.Helper()
-	var createdAt time.Time
-	if err := f.db.QueryRowContext(t.Context(), `SELECT created_at FROM entry WHERE inbox_id = $1 AND cursor = $2`,
-		inboxID, cursor).Scan(&createdAt); err != nil {
-		t.Fatal(err)
-	}
-	return createdAt.UTC()
-}
-
-func TestSessionStatusSummarizesWhatAwaitsAcknowledgementWithoutItsContent(t *testing.T) {
-	f := newFixture(t, defaultQuotas())
-	sessionID := uniqueSession()
-	subscription := f.subscribeIn(t, "first", sessionID)
-	request := subscription.Source.(sourceadapter.ActionsSource).RequestID
-	for sequence := int64(1); sequence <= 3; sequence++ {
-		event := storagecodec.ActionEvent{
-			Sequence: sequence, State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING,
-			At: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
-			Actor: &action_servicepb.Principal{Principal: &action_servicepb.Principal_Operator{Operator: &action_servicepb.Operator{
-				Issuer: "private-issuer", Subject: "private-subject",
-			}}},
-		}
-		payload, err := json.Marshal(event)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: request, Sequence: sequence}), string(payload))
-	}
-	summaries := func(cursors ...int64) []sourceadapter.EntrySummary {
-		var want []sourceadapter.EntrySummary
-		for _, cursor := range cursors {
-			want = append(want, sourceadapter.EntrySummary{
-				Cursor: cursor, CreatedAt: f.entryCreatedAt(t, subscription.InboxID, cursor),
-				Event: sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: request, Sequence: cursor}), ActionState: ptr("decision_pending"),
-			})
-		}
-		return want
-	}
-
-	inbox := f.onlySession(t, sessionID)
-	requireEqual(t, [2]int64{inbox.UnannouncedCount, inbox.PendingAcknowledgementCount}, [2]int64{3, 3})
-	requireEqual(t, inbox.PendingEntries, summaries(1, 2, 3))
-
-	// A notice that names two entries announces them, but the agent has not acknowledged them.
-	f.exec(t, `UPDATE inbox SET covered = 2 WHERE id = $1`, subscription.InboxID)
-	inbox = f.onlySession(t, sessionID)
-	requireEqual(t, [2]int64{inbox.UnannouncedCount, inbox.PendingAcknowledgementCount}, [2]int64{1, 3})
-	requireEqual(t, inbox.PendingEntries, summaries(1, 2, 3))
-
-	f.acknowledge(t, subscription.InboxID, 2)
-	inbox = f.onlySession(t, sessionID)
-	requireEqual(t, [2]int64{inbox.UnannouncedCount, inbox.PendingAcknowledgementCount}, [2]int64{1, 1})
-	requireEqual(t, inbox.PendingEntries, summaries(3))
-
-	// Entries whose content expired are neither announced nor awaiting acknowledgement.
-	f.exec(t, `UPDATE inbox SET expired_through = 3 WHERE id = $1`, subscription.InboxID)
-	inbox = f.onlySession(t, sessionID)
-	requireEqual(t, [2]int64{inbox.UnannouncedCount, inbox.PendingAcknowledgementCount}, [2]int64{0, 0})
-	requireEqual(t, len(inbox.PendingEntries), 0)
-}
-
-func TestSessionStatusSummarizesTypedActionContent(t *testing.T) {
-	f := newIsolatedFixture(t, defaultQuotas())
-	sessionID := uniqueSession()
-	subscription := f.subscribeIn(t, "typed-summary", sessionID)
-	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: subscription.Source.(sourceadapter.ActionsSource).RequestID, Sequence: 1})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, entryPayloadForTest(t, event))
-	inbox := f.onlySession(t, sessionID)
-	requireEqual(t, inbox.PendingEntries, []sourceadapter.EntrySummary{{
-		Cursor: 1, CreatedAt: f.entryCreatedAt(t, subscription.InboxID, 1), Event: event, ActionState: ptr("decision_pending"),
-	}})
-}
-
-func TestSessionStatusSummarizesMessageWithoutLeakingItsBody(t *testing.T) {
-	f := newFixture(t, defaultQuotas())
-	sessionID := uniqueSession()
-	subscription := f.subscribeIn(t, "message-summary", sessionID)
-	event := sourceadapter.WrapMessageEvent(model.MessageEvent{MessageID: uuid.New(), Sender: model.ServiceAccount{Namespace: "sender", Name: "sandbox"}})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, `{"body":"private message body"}`)
-	inbox := f.onlySession(t, sessionID)
-	requireEqual(t, inbox.PendingEntries, []sourceadapter.EntrySummary{{
-		Cursor: 1, CreatedAt: f.entryCreatedAt(t, subscription.InboxID, 1), Event: event,
-	}})
-}
-
-func TestSessionStatusDescribesAtMostAHundredPendingEntries(t *testing.T) {
-	f := newFixture(t, defaultQuotas())
-	sessionID := uniqueSession()
-	subscription := f.subscribeIn(t, "first", sessionID)
-	f.addEvents(t, subscription, 1, maxPendingEntrySummaries+1)
-
-	inbox := f.onlySession(t, sessionID)
-
-	requireEqual(t, inbox.PendingAcknowledgementCount, int64(maxPendingEntrySummaries+1))
-	requireEqual(t, len(inbox.PendingEntries), maxPendingEntrySummaries)
-	requireEqual(t, inbox.PendingEntries[maxPendingEntrySummaries-1].Cursor, int64(maxPendingEntrySummaries))
-}
-
-func TestSessionStatusShowsEachSubscriptionAndWhenItsSourceIsNextRead(t *testing.T) {
+func TestSessionSubscriptionsShowEachSubscriptionAndWhenItsSourceIsNextRead(t *testing.T) {
 	f := newFixture(t, defaultQuotas())
 	session := uniqueSession()
 	failing := f.subscribeIn(t, "failing", session)
@@ -154,10 +28,13 @@ func TestSessionStatusShowsEachSubscriptionAndWhenItsSourceIsNextRead(t *testing
 			WHERE id = $1`, id)
 	}
 
-	inbox := f.onlySession(t, session)
+	subscriptions, _, err := f.SessionSubscriptions(t.Context(), session, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	byID := map[uuid.UUID]Subscription{}
-	for _, status := range inbox.Subscriptions {
+	for _, status := range subscriptions {
 		byID[status.ID] = status
 	}
 	requireEqual(t, len(byID), 2)
@@ -173,74 +50,33 @@ func TestSessionStatusShowsEachSubscriptionAndWhenItsSourceIsNextRead(t *testing
 	// A cancelled subscription is not retried, though the row still says when its source would have been read.
 	requireEqual(t, byID[cancelled.ID].Cancelled, true)
 	requireEqual(t, byID[cancelled.ID].RetryAt, (*time.Time)(nil))
-	requireEqual(t, inbox.Subscriptions[0].ID.String() < inbox.Subscriptions[1].ID.String(), true)
+	requireEqual(t, subscriptions[0].ID.String() < subscriptions[1].ID.String(), true)
 }
 
-func TestSessionStatusSaysWhyTheNextNoticeWaits(t *testing.T) {
+func TestSessionSubscriptionsRestrictExecutionIdentity(t *testing.T) {
 	f := newFixture(t, defaultQuotas())
-	sessionID := uniqueSession()
-	subscription := f.subscribeIn(t, "first", sessionID)
-	wait := func() NoticeWait { return f.onlySession(t, sessionID).NoticeWait }
-	reason := func(want NoticeWaitReason) {
+	sub := f.subscribe(t, f.body("status-owner"))
+	read := func(session string, owner *Owner) []Subscription {
 		t.Helper()
-		got := wait()
-		if got.Reason == nil || *got.Reason != want {
-			t.Fatalf("reason = %v, want %s", got.Reason, want)
-		}
-	}
-	requireEqual(t, wait(), NoticeWait{})
-
-	f.addEvents(t, subscription, 1, 1)
-	created := f.entryCreatedAt(t, subscription.InboxID, 1)
-	requireEqual(t, wait(), NoticeWait{Reason: ptr(WaitDebouncing), Window: &Window{
-		QuietUntil: created.Add(time.Minute), MaxWaitAt: created.Add(2 * time.Minute), Due: created.Add(time.Minute),
-	}})
-
-	f.exec(t, `UPDATE entry SET created_at = now() - interval '10 minutes' WHERE inbox_id = $1`, subscription.InboxID)
-	reason(WaitReady)
-	requireEqual(t, wait().Window, (*Window)(nil))
-
-	f.setNotice(t, subscription.InboxID, Notice{Attempted: true})
-	f.exec(t, `UPDATE inbox SET covered = 1 WHERE id = $1`, subscription.InboxID)
-	reason(WaitAwaitingConfirmation)
-
-	f.exec(t, `UPDATE inbox SET delivery_error = 'ServiceError: Unavailable' WHERE id = $1`, subscription.InboxID)
-	reason(WaitDeliveryRetry)
-
-	f.setNotice(t, subscription.InboxID, Notice{Attempted: true, Error: ptr("runner command failed")})
-	reason(WaitNoticeError)
-
-	if err := f.Retire(t.Context(), f.incarnation(), subscription.InboxID); err != nil {
-		t.Fatal(err)
-	}
-	reason(WaitRetired)
-}
-
-func TestSessionStatusRestrictsExecutionIdentity(t *testing.T) {
-	f := newFixture(t, defaultQuotas())
-	creation := f.body("status-owner")
-	sub := f.subscribe(t, creation)
-	read := func(session string, owner *Owner) *InboxStatus {
-		t.Helper()
-		got, _, err := f.SessionStatus(t.Context(), session, owner, statusDebounce, true, true)
+		got, _, err := f.SessionSubscriptions(t.Context(), session, owner)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	if got := read(f.sessionID, nil); got == nil || got.Inbox.ID != sub.InboxID {
+	if got := read(f.sessionID, nil); len(got) != 1 || got[0].ID != sub.ID {
 		t.Fatalf("operator got %+v", got)
 	}
 	owner := Owner{Identity: f.identity}
-	if got := read(f.sessionID, &owner); got == nil || got.Inbox.ID != sub.InboxID {
+	if got := read(f.sessionID, &owner); len(got) != 1 || got[0].ID != sub.ID {
 		t.Fatalf("owner got %+v", got)
 	}
 	other := owner
 	other.Identity = model.Identity{Name: "other-identity", UID: "other-identity-uid"}
-	if got := read(f.sessionID, &other); got != nil {
+	if got := read(f.sessionID, &other); len(got) != 0 {
 		t.Fatalf("other account got %+v", got)
 	}
-	if got := read(uniqueSession(), &owner); got != nil {
+	if got := read(uniqueSession(), &owner); len(got) != 0 {
 		t.Fatalf("missing Session got %+v", got)
 	}
 }

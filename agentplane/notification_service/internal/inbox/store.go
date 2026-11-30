@@ -25,11 +25,10 @@ type Quotas struct {
 	InboxesPerAccount int `mapstructure:"inboxes_per_account"`
 	// ActiveSubscriptionsPerInbox is the most subscriptions of an inbox that are neither cancelled nor expired.
 	ActiveSubscriptionsPerInbox int `mapstructure:"active_subscriptions_per_inbox"`
-	// EntriesPerInbox is the most distinct source-event identities over an inbox's lifetime. Messages are not
-	// counted: reaching it ends the inbox's subscriptions.
+	// EntriesPerInbox is the most distinct source-event identities over an inbox's lifetime. Reaching it ends the inbox's
+	// subscriptions.
 	EntriesPerInbox int `mapstructure:"entries_per_inbox"`
-	// UnacknowledgedMessagesPerSender is the most messages one sender may have in an inbox beyond its
-	// acknowledged cursor.
+	// CLEANUP(added 2026-11-30): Remove once the cdk8s manifests that no longer set it have rolled out; nothing reads it.
 	UnacknowledgedMessagesPerSender int `mapstructure:"unacknowledged_messages_per_sender"`
 }
 
@@ -50,9 +49,8 @@ func ownerPredicate(owner Owner, alias string, first int) (string, []any) {
 var (
 	// ErrNotFound is a missing resource, or one that belongs to another account.
 	ErrNotFound = errors.New("resource not found or not owned by this account")
-	// ErrIdempotencyKeyReused is a creation key that already names a subscription or message made with other
-	// arguments.
-	ErrIdempotencyKeyReused = errors.New("idempotency key already names another subscription or message")
+	// ErrIdempotencyKeyReused is a creation key that already names a subscription made with other arguments.
+	ErrIdempotencyKeyReused = errors.New("idempotency key already names another subscription")
 	// ErrVersionChanged is a renewal of a subscription whose version moved on, or that is cancelled.
 	ErrVersionChanged = errors.New("subscription version changed or subscription cancelled")
 	// ErrInboxRetired is a change to an inbox that was retired.
@@ -68,7 +66,6 @@ const (
 	InboxesPerAccount Quota = iota + 1
 	ActiveSubscriptionsPerInbox
 	EntriesPerInbox
-	UnacknowledgedMessagesPerSender
 )
 
 // QuotaError is a write that would pass a quota.
@@ -83,8 +80,6 @@ func (e *QuotaError) Error() string {
 		return fmt.Sprintf("%d inboxes per Identity", e.Limit)
 	case ActiveSubscriptionsPerInbox:
 		return fmt.Sprintf("%d active subscriptions per inbox", e.Limit)
-	case UnacknowledgedMessagesPerSender:
-		return fmt.Sprintf("%d unacknowledged messages per sender in an inbox; wait for the recipient to acknowledge", e.Limit)
 	default:
 		return fmt.Sprintf("inbox has reached its %d-entry lifetime limit; retire it explicitly", e.Limit)
 	}

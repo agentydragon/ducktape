@@ -147,21 +147,6 @@ func TestReadIsBoundedAndOwned(t *testing.T) {
 	}
 }
 
-func TestOperatorReadSessionUsesSessionKeyAndDoesNotAcknowledge(t *testing.T) {
-	f := newFixture(t, defaultQuotas())
-	sub := f.subscribe(t, f.body("operator-retained-read"))
-	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: uuid.New(), Sequence: 1})
-	f.mustAppendEvent(t, sub.InboxID, sub.ID, event, payloadOf(event))
-
-	page, err := f.ReadSession(t.Context(), f.sessionID, 0, 128)
-	if err != nil || page.Inbox.ID != sub.InboxID || page.Inbox.Acknowledged != 0 || len(page.Entries) != 1 {
-		t.Fatalf("operator page = %+v, %v", page, err)
-	}
-	if got := f.read(t, sub.InboxID, 0).Inbox.Acknowledged; got != 0 {
-		t.Fatalf("read changed acknowledgement to %d", got)
-	}
-}
-
 func TestReadReturnsTheInboxsLatestNotice(t *testing.T) {
 	f := newFixture(t, defaultQuotas())
 	subscription := f.subscribe(t, f.body("first"))
@@ -358,32 +343,28 @@ func TestPayloadsExpireOnlyUpToTheFirstEntryYoungerThanThirtyDays(t *testing.T) 
 	}
 }
 
-func TestUnreadProviderAndMessagePayloadsSurviveThirtyDayCleanup(t *testing.T) {
-	f := newFixture(t, messageQuotas())
+func TestUnreadProviderPayloadsSurviveThirtyDayCleanup(t *testing.T) {
+	f := newFixture(t, defaultQuotas())
 	creation := f.body("first")
 	subscription := f.subscribe(t, creation)
 	event := actionsEvents(creation.Source.(sourceadapter.ActionsSource).RequestID, 1)[0]
 	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
-	f.send(t, f.message(newSender(), "message", "Please keep this message."))
 	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, subscription.InboxID)
 
 	f.cleanAll(t)
 	page := f.read(t, subscription.InboxID, 0)
-	if page.Inbox.ExpiredThrough != 0 || len(page.Entries) != 2 {
+	if page.Inbox.ExpiredThrough != 0 || len(page.Entries) != 1 {
 		t.Fatalf("unread entries after cleanup = %+v", page)
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND (action_at IS NOT NULL OR message_body IS NOT NULL)`, subscription.InboxID); got != 2 {
-		t.Fatalf("%d unread entries retained native content, want 2", got)
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_at IS NOT NULL`, subscription.InboxID); got != 1 {
+		t.Fatalf("%d unread entries retained native content, want 1", got)
 	}
 
 	f.acknowledge(t, subscription.InboxID, 1)
 	f.cleanAll(t)
 	page = f.read(t, subscription.InboxID, 0)
-	if page.Inbox.ExpiredThrough != 1 || len(page.Entries) != 1 || page.Entries[0].Cursor != 2 {
-		t.Fatalf("message after acknowledging only the provider event = %+v", page)
-	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND cursor = 2 AND message_body = 'Please keep this message.'`, subscription.InboxID); got != 1 {
-		t.Fatal("the unread authored message body was cleared")
+	if page.Inbox.ExpiredThrough != 1 || len(page.Entries) != 0 {
+		t.Fatalf("entry after acknowledging the provider event = %+v", page)
 	}
 }
 
@@ -491,10 +472,6 @@ func TestReaderAcceptsSessionKeyedInboxWithoutSandboxMetadata(t *testing.T) {
 	}
 	if _, err := f.Read(t.Context(), owner, id, 0, 128); err != nil {
 		t.Fatalf("read Session-keyed inbox: %v", err)
-	}
-	status, _, err := f.SessionStatus(t.Context(), sessionID, &owner, Debounce{}, true, true)
-	if err != nil || status == nil || status.Inbox.ID != id {
-		t.Fatalf("Session-keyed inbox status = %+v, %v; want the Identity-owned inbox", status, err)
 	}
 }
 

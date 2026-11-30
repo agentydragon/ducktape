@@ -1,12 +1,11 @@
 # Notification Service
 
-Notification Service provides Actions and GitHub App subscriptions, workload messages, and durable
-Session inboxes. The Session ID keys each inbox and Dispatcher supplies its exact owning Identity name
-and UID. Accepted entries remain available across Sandbox incarnations. An admitted Session can
-subscribe, read and acknowledge before its host starts.
+Notification Service provides Actions and GitHub App subscriptions and their status. The Session ID keys
+each subscription's inbox and Dispatcher supplies its exact owning Identity name and UID. Agents read, acknowledge
+and message through the Dispatcher's Session mailbox, not through this service.
 
 - [Agent workflows](docs/agents/llms.txt) are embedded in the CLI as `agentplane notifications guide`.
-- [API](docs/api.md) covers caller authentication, inbox ownership, message authorization and delivery outcomes.
+- [API](docs/api.md) covers caller authentication, subscription ownership and source outcomes.
 - [Architecture](docs/architecture.md) covers source scheduling, storage and runner notice delivery.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
 
@@ -17,8 +16,7 @@ subscribe, read and acknowledge before its host starts.
 The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_NOTIFICATIONS_DATABASE_URL`.
 Serving needs a PostgreSQL database, Actions, History, Dispatcher and PolicyService endpoints with client TLS
 (live Identities come from PolicyService, not the API server),
-Kubernetes reads for WorkloadCredentials, Sandboxes, PolicySets and PolicyBindings,
-and `patch` on PolicyBinding status. Verify an Action subscription through a newly opened harness
+and Kubernetes reads for WorkloadCredentials. Verify an Action subscription through a newly opened harness
 after rollout.
 
 Replicas use the environment's rolling profile: existing replicas keep accepting webhooks and serving requests
@@ -31,17 +29,15 @@ checks on the new schema.
 The CLI reads the Session from `AGENTPLANE_SESSION_ID` or `--session ID`. For an older central
 Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open a new Session.
 See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-credentials).
-Retry uncertain creations and sends with the original idempotency keys.
+Retry uncertain creations with the original idempotency key.
 
 The service logs JSON to stderr. `request_timeout_s` (default 15) bounds backend work and each watch
 write. Watches revalidate the credential and send heartbeats every 15 seconds.
-`message_body_limit_bytes` defaults to 32768 and has a database ceiling of 262144. Sends wait for
-healthy PolicySet and PolicyBinding watches and are refused while either watch is unsynced or failing.
 
 The TLS listener (`rpc.listen_address`) serves native `Notifications` and `grpc.health.v1`.
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
 `operator_reader_services` grants exact service SVIDs the
-[five diagnostic reads](docs/api.md#session-inbox-diagnostics).
+[subscription diagnostic watch](docs/api.md#session-subscription-diagnostics).
 Health probes need no bearer. Service `""` reports readiness (the LISTEN connection and a database
 query) and becomes unhealthy on shutdown. `livez` checks process liveness. The HTTP listener (`host`, `http_port`) serves only the signed `POST /v1/webhooks/github`
 when the provider is enabled. The App owns the browser facade.
@@ -60,7 +56,7 @@ prior API and CLI images (their send and subscribe requests differ by the destin
 For a partial pre-v13 schema, first finish migrating with the predecessor image. Rollback requires a
 native-schema-capable service image. Restore a backup only before admitting
 new writes, never over newly accepted work. Keep the Deployment stopped during restore, then verify
-readiness, authorization, inbox reads, new writes, expiry and replay deduplication. Staging
+readiness, authorization, new writes, expiry and replay deduplication. Staging
 verification also includes a fresh Action subscription and a real GitHub webhook delivery;
 database checks alone do not prove ingress or runner notice delivery.
 
@@ -100,15 +96,13 @@ quotas:
   inboxes_per_account: 64
   active_subscriptions_per_inbox: 64
   entries_per_inbox: 10000
-  unacknowledged_messages_per_sender: 128
 ```
 
 Each value must be positive and is set in the deployment YAML. Configure the same quotas on all replicas.
 Lowering a quota does not delete retained data; it blocks new allocations
 when capacity is exhausted. The inbox quota (`inboxes_per_account`) counts retained inboxes per execution
 Identity, across Sandbox incarnations, and the entry quota counts distinct source-event identities over an
-inbox's lifetime, including payload-expiry tombstones. The message quota counts one sender's messages past the
-inbox's acknowledged cursor.
+inbox's lifetime, including payload-expiry tombstones.
 
 ### GitHub event retention
 

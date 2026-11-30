@@ -2,11 +2,9 @@ package rpc
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
@@ -17,7 +15,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const sessionWatchHeartbeat = 15 * time.Second
@@ -44,89 +41,15 @@ func (s *Notifications) sessionOwner(ctx context.Context, sessionID string) (*in
 	return &inboxstore.Owner{Identity: caller.identity}, nil
 }
 
-func (s *Notifications) GetInbox(ctx context.Context, request *pb.GetInboxRequest) (*pb.GetInboxResponse, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-	caller, err := s.sessionOwner(ctx, request.GetSessionId())
-	if err != nil {
-		return nil, failure(ctx, err)
-	}
-	current, _, err := s.store.SessionStatus(ctx, request.GetSessionId(), caller, s.debounce, false, false)
-	if err != nil {
-		return nil, failure(ctx, err)
-	}
-	if current == nil {
-		return &pb.GetInboxResponse{}, nil
-	}
-	view, err := sessionInboxView(*current)
-	if err != nil {
-		return nil, failure(ctx, err)
-	}
-	return &pb.GetInboxResponse{Inbox: view}, nil
-}
-
-func sessionInboxView(inbox inboxstore.InboxStatus) (*pb.Inbox, error) {
-	unannounced, err := toInt32("unannounced entries", inbox.UnannouncedCount)
-	if err != nil {
-		return nil, err
-	}
-	pending, err := toInt32("pending entries", inbox.PendingAcknowledgementCount)
-	if err != nil {
-		return nil, err
-	}
-	reason, err := sessionWaitReason(inbox.NoticeWait)
-	if err != nil {
-		return nil, err
-	}
-	view := inboxView(inbox.Inbox)
-	view.LatestNotice = noticeView(inbox.Notice)
-	view.Delivery = &pb.InboxDeliveryStatus{UnannouncedCount: unannounced, PendingAcknowledgementCount: pending, WaitReason: reason, NextWorkAt: timestamp(inbox.NextWorkAt)}
-	if window := inbox.NoticeWait.Window; window != nil {
-		view.Delivery.NoticeDueAt = timestamppb.New(window.Due)
-		view.Delivery.QuietUntil = timestamppb.New(window.QuietUntil)
-		view.Delivery.MaxWaitAt = timestamppb.New(window.MaxWaitAt)
-	}
-	return view, nil
-}
-
-func sessionWaitReason(wait inboxstore.NoticeWait) (*pb.NoticeWaitReason, error) {
-	if wait.Reason == nil {
-		return nil, nil
-	}
-	var reason pb.NoticeWaitReason
-	switch *wait.Reason {
-	case inboxstore.WaitRetired:
-		reason = pb.NoticeWaitReason_NOTICE_WAIT_REASON_RETIRED
-	case inboxstore.WaitNoticeError:
-		reason = pb.NoticeWaitReason_NOTICE_WAIT_REASON_NOTICE_ERROR
-	case inboxstore.WaitDeliveryRetry:
-		reason = pb.NoticeWaitReason_NOTICE_WAIT_REASON_DELIVERY_RETRY
-	case inboxstore.WaitAwaitingConfirmation:
-		reason = pb.NoticeWaitReason_NOTICE_WAIT_REASON_AWAITING_CONFIRMATION
-	case inboxstore.WaitDebouncing:
-		reason = pb.NoticeWaitReason_NOTICE_WAIT_REASON_DEBOUNCING
-	case inboxstore.WaitReady:
-		reason = pb.NoticeWaitReason_NOTICE_WAIT_REASON_READY
-	default:
-		return nil, fmt.Errorf("unknown notice wait reason %q", *wait.Reason)
-	}
-	return &reason, nil
-}
-
-func nextSessionChange(current *inboxstore.InboxStatus, observed time.Time) time.Time {
-	if current == nil {
-		return time.Time{}
-	}
+// nextSessionChange is when a subscription's expiry or GitHub access validity next changes what a watch shows.
+func nextSessionChange(subscriptions []inboxstore.Subscription, observed time.Time) time.Time {
 	var next time.Time
 	consider := func(value time.Time) {
 		if value.After(observed) && (next.IsZero() || value.Before(next)) {
 			next = value
 		}
 	}
-	if current.NoticeWait.Window != nil {
-		consider(current.NoticeWait.Window.Due)
-	}
-	for _, sub := range current.Subscriptions {
+	for _, sub := range subscriptions {
 		consider(sub.ExpiresAt)
 		if github, ok := sub.SourceStatus.(sourceadapter.GitHubStatus); ok {
 			for _, access := range github.Status.Access {
@@ -228,114 +151,6 @@ func followSession[T any](ctx context.Context, s *Notifications, sessionID strin
 	}
 }
 
-func (s *Notifications) WatchInbox(request *pb.WatchInboxRequest, stream grpc.ServerStreamingServer[pb.WatchInboxResponse]) error {
-	ctx := stream.Context()
-	caller, err := s.sessionOwner(ctx, request.GetSessionId())
-	if err != nil {
-		return failure(ctx, err)
-	}
-	fields, err := newInboxFields(request.GetFieldMask())
-	if err != nil {
-		return err
-	}
-	var previous *pb.WatchInboxResponse
-	read := func(ctx context.Context) (*pb.WatchInboxResponse, time.Time, error) {
-		current, observed, err := s.store.SessionStatus(ctx, request.GetSessionId(), caller, s.debounce, false, false)
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		if current == nil {
-			frame := &pb.WatchInboxResponse{State: &pb.WatchInboxResponse_NoInbox{NoInbox: &emptypb.Empty{}}}
-			if proto.Equal(previous, frame) {
-				return nil, time.Time{}, nil
-			}
-			previous = frame
-			return frame, time.Time{}, nil
-		}
-		view, err := sessionInboxView(*current)
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		frame := &pb.WatchInboxResponse{State: &pb.WatchInboxResponse_Inbox{Inbox: fields.apply(view)}}
-		if proto.Equal(previous, frame) {
-			return nil, nextSessionChange(current, observed), nil
-		}
-		previous = frame
-		return frame, nextSessionChange(current, observed), nil
-	}
-	return followSession(ctx, s, request.GetSessionId(), caller, stream, read, &pb.WatchInboxResponse{State: &pb.WatchInboxResponse_Heartbeat{Heartbeat: &emptypb.Empty{}}})
-}
-
-func entrySummaryView(entry sourceadapter.EntrySummary) (*pb.InboxEntrySummary, error) {
-	identity, err := eventIdentityView(entry.Event)
-	if err != nil {
-		return nil, err
-	}
-	view := &pb.InboxEntrySummary{Cursor: entry.Cursor, CreatedAt: timestamppb.New(entry.CreatedAt), Event: identity, GithubConclusion: entry.GitHubConclusion}
-	if entry.ActionState != nil {
-		state, ok := actionstate.FromStored(*entry.ActionState)
-		if !ok {
-			return nil, fmt.Errorf("unknown Action state %q", *entry.ActionState)
-		}
-		view.ActionState = &state
-	}
-	return view, nil
-}
-
-func (s *Notifications) WatchInboxEntries(request *pb.WatchInboxEntriesRequest, stream grpc.ServerStreamingServer[pb.WatchInboxEntriesResponse]) error {
-	ctx := stream.Context()
-	caller, err := s.sessionOwner(ctx, request.GetSessionId())
-	if err != nil {
-		return failure(ctx, err)
-	}
-	var previous *pb.InboxEntrySummarySnapshot
-	read := func(ctx context.Context) (*pb.WatchInboxEntriesResponse, time.Time, error) {
-		current, observed, err := s.store.SessionStatus(ctx, request.GetSessionId(), caller, s.debounce, true, false)
-		if err != nil {
-			return nil, time.Time{}, err
-		}
-		snapshot := &pb.InboxEntrySummarySnapshot{}
-		if current != nil {
-			snapshot.More = current.PendingAcknowledgementCount > int64(len(current.PendingEntries))
-			for _, entry := range current.PendingEntries {
-				view, err := entrySummaryView(entry)
-				if err != nil {
-					return nil, time.Time{}, err
-				}
-				snapshot.Entries = append(snapshot.Entries, view)
-			}
-		}
-		if previous == nil {
-			previous = snapshot
-			return &pb.WatchInboxEntriesResponse{Frame: &pb.WatchInboxEntriesResponse_Snapshot{Snapshot: snapshot}}, nextSessionChange(current, observed), nil
-		}
-		delta := &pb.InboxEntrySummaryDelta{More: snapshot.More}
-		moreChanged := previous.More != snapshot.More
-		old := make(map[int64]*pb.InboxEntrySummary, len(previous.Entries))
-		fresh := make(map[int64]*pb.InboxEntrySummary, len(snapshot.Entries))
-		for _, entry := range previous.Entries {
-			old[entry.Cursor] = entry
-		}
-		for _, entry := range snapshot.Entries {
-			fresh[entry.Cursor] = entry
-			if !proto.Equal(old[entry.Cursor], entry) {
-				delta.Upserted = append(delta.Upserted, entry)
-			}
-		}
-		for _, entry := range previous.Entries {
-			if fresh[entry.Cursor] == nil {
-				delta.RemovedCursors = append(delta.RemovedCursors, entry.Cursor)
-			}
-		}
-		previous = snapshot
-		if !moreChanged && len(delta.Upserted) == 0 && len(delta.RemovedCursors) == 0 {
-			return nil, nextSessionChange(current, observed), nil
-		}
-		return &pb.WatchInboxEntriesResponse{Frame: &pb.WatchInboxEntriesResponse_Delta{Delta: delta}}, nextSessionChange(current, observed), nil
-	}
-	return followSession(ctx, s, request.GetSessionId(), caller, stream, read, &pb.WatchInboxEntriesResponse{Frame: &pb.WatchInboxEntriesResponse_Heartbeat{Heartbeat: &emptypb.Empty{}}})
-}
-
 func subscriptionInfoView(sub inboxstore.Subscription, owner bool) (*pb.Subscription, error) {
 	view, err := subscriptionView(sub)
 	if err != nil {
@@ -356,19 +171,17 @@ func (s *Notifications) WatchSubscriptions(request *pb.WatchSubscriptionsRequest
 	}
 	var previous *pb.SubscriptionSnapshot
 	read := func(ctx context.Context) (*pb.WatchSubscriptionsResponse, time.Time, error) {
-		current, observed, err := s.store.SessionStatus(ctx, request.GetSessionId(), caller, s.debounce, false, true)
+		current, observed, err := s.store.SessionSubscriptions(ctx, request.GetSessionId(), caller)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
 		snapshot := &pb.SubscriptionSnapshot{}
-		if current != nil {
-			for _, sub := range current.Subscriptions {
-				view, err := subscriptionInfoView(sub, caller != nil)
-				if err != nil {
-					return nil, time.Time{}, err
-				}
-				snapshot.Subscriptions = append(snapshot.Subscriptions, view)
+		for _, sub := range current {
+			view, err := subscriptionInfoView(sub, caller != nil)
+			if err != nil {
+				return nil, time.Time{}, err
 			}
+			snapshot.Subscriptions = append(snapshot.Subscriptions, view)
 		}
 		if previous == nil {
 			previous = snapshot
