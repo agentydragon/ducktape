@@ -455,13 +455,19 @@ The old inbox, entry, message and notice tables leave Notification Service (oper
 any time); drop them in the release after the switch, so replicas still serving during the roll
 never meet a missing table.
 
-**Open:** the operator diagnostic view. `app/frontend/notifications/notification_status.tsx` shows,
-per Session, the inbox counters, the latest notice outcome and delivery wait reason, the entry list
-(labelled by provider identity, action state or GitHub conclusion) and the subscriptions, from the
-Notification Service watches. The thread sidebar badge reads the same notice fields. After the
-switch the counters, notice state and entries come from the Dispatcher and subscriptions from
-Notification Service, and entry labels fall back to kind, cursor and the stored bytes. Proposed:
-keep counters, latest notice outcome, entries and subscriptions; drop the wait reason and due time.
+**Operator diagnostics stay, split by owner (operator, 2026-11-30).**
+`app/frontend/notifications/notification_status.tsx` and the thread sidebar badge show, per Session,
+the inbox counters, the latest notice outcome with its delivery wait reason and due time, the entry
+list and the subscriptions. After the switch each service serves a read-only diagnostics watch for
+its own objects only, and the app composes the page from both:
+
+- **Dispatcher:** mailbox counters, notice delivery state (latest notice, wait reason, due time,
+  unannounced and unacknowledged counts) and entries as kind, cursor, time and the stored bytes,
+  without decoding them.
+- **Notification Service:** the Session's subscriptions and their source state.
+
+The sidebar badge reads the Dispatcher's notice fields. The page's connection indicator covers two
+streams instead of one source.
 
 Preserve authorization and cursor semantics. Test the switch with a Session without a prior
 inbox, restart, duplicate provider events, acknowledgement, notice delivery and retry, wrong Identity
