@@ -55,13 +55,13 @@ func (r *placingRuntime) CreateSession(_ context.Context, _ SandboxSnapshot, _ s
 // serveIdentitySVIDs serves a Dispatcher over inventory that admits workload SVIDs, resolving
 // Identity subjects in policyNamespace, and returns its store and a client presenting a certificate
 // for a workload URI.
-func serveIdentitySVIDs(t *testing.T, objects client.Reader, policyNamespace string, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
+func serveIdentitySVIDs(t *testing.T, objects client.WithWatch, policyNamespace string, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
 	return serveIdentitySVIDsWithPolicy(t, objects, policyNamespace, inventory, access.NewIndex(), func() error { return nil })
 }
 
 func serveIdentitySVIDsWithPolicy(
 	t *testing.T,
-	objects client.Reader,
+	objects client.WithWatch,
 	policyNamespace string,
 	inventory *authorityInventory,
 	rules *reader.Index[access.Rule],

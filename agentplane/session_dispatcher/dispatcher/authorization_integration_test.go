@@ -206,7 +206,7 @@ type authoritySVIDServer struct {
 
 func serveAuthoritySVIDServer(
 	t *testing.T,
-	objects client.Reader,
+	objects client.WithWatch,
 	inventory *authorityInventory,
 	environmentRules *reader.Index[access.Rule],
 ) authoritySVIDServer {
