@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
@@ -32,13 +33,14 @@ func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.Session
 }
 
 func (a *commands) createSessionCommand() *cobra.Command {
-	var sandbox, sandboxUID, specSource, additionalInstructions, setupScript string
+	var sandbox, sandboxUID, identity, identityUID, specSource, additionalInstructions, setupScript string
 	var setupScriptSet bool
 	command := &cobra.Command{
-		Use:   "create SESSION_ID --sandbox NAME --sandbox-uid UID --spec JSON|@FILE|- [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
+		Use:   "create SESSION_ID --sandbox NAME --sandbox-uid UID --identity NAME --identity-uid UID --spec JSON|@FILE|- [--setup-script TEXT|@FILE|-] [--additional-instructions TEXT]",
 		Short: "Create a Session in an existing Sandbox",
 		Long: `Calls SessionDispatcher.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
---spec is a SessionSpec in ProtoJSON. --additional-instructions appends standing context to any
+--identity and --identity-uid name the exact Identity the Sandbox runs as (its spec.identity and that
+Identity's live UID); the Dispatcher refuses any other. Naming it grants nothing. --spec is a SessionSpec in ProtoJSON. --additional-instructions appends standing context to any
 instructions in the spec, separated by a blank line. Creating a Session does not create a model turn:
 the caller must send it separately with submit-input. A setup script may execute during materialization, but
 is not model input. After an unknown outcome, use the sessions/get Action with the same SESSION_ID. The command
@@ -52,8 +54,8 @@ prints the Dispatcher Session resource; it does not wait for History.`,
 			return nil
 		},
 		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
-			if sandbox == "" || sandboxUID == "" || specSource == "" {
-				return invocation.UsageFailure("--sandbox, --sandbox-uid and --spec are required")
+			if sandbox == "" || sandboxUID == "" || identity == "" || identityUID == "" || specSource == "" {
+				return invocation.UsageFailure("--sandbox, --sandbox-uid, --identity, --identity-uid and --spec are required")
 			}
 			if specSource == "-" && setupScript == "-" {
 				return invocation.UsageFailure("only one of --spec and --setup-script may read stdin")
@@ -64,6 +66,7 @@ prints the Dispatcher Session resource; it does not wait for History.`,
 			}
 			request := &dispatcherpb.CreateSessionRequest{
 				SessionId: args[0], Spec: spec,
+				Identity: &identitypb.Identity{Name: identity, Uid: identityUID},
 			}
 			target := sessionplacement.Target(spec.GetPlacement())
 			if target.GetName() != sandbox || target.GetUid() != sandboxUID {
@@ -88,10 +91,12 @@ prints the Dispatcher Session resource; it does not wait for History.`,
 	}
 	command.Flags().StringVar(&sandbox, "sandbox", "", "name of the existing Sandbox")
 	command.Flags().StringVar(&sandboxUID, "sandbox-uid", "", "expected Kubernetes Sandbox UID")
+	command.Flags().StringVar(&identity, "identity", "", "name of the Identity the Sandbox runs as")
+	command.Flags().StringVar(&identityUID, "identity-uid", "", "UID of that Identity's current incarnation")
 	command.Flags().StringVar(&specSource, "spec", "", "SessionSpec ProtoJSON, @FILE or - for stdin")
 	command.Flags().StringVar(&setupScript, "setup-script", "", "setup script text, @FILE or - for stdin; may execute during materialization")
 	command.Flags().StringVar(&additionalInstructions, "additional-instructions", "", "append standing context to spec.instructions")
-	for _, flag := range []string{"sandbox", "sandbox-uid", "spec"} {
+	for _, flag := range []string{"sandbox", "sandbox-uid", "identity", "identity-uid", "spec"} {
 		_ = command.MarkFlagRequired(flag)
 	}
 	return command
