@@ -16,11 +16,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -28,6 +26,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -211,20 +210,17 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 
 const testPolicyNamespace = "test-policies"
 
-// testIdentities reads the test API server's Identities in testPolicyNamespace, standing in for the PolicyService view.
-// It is current from the start.
+// newPolicyFixture serves PolicyService over the test API server's Identities in testPolicyNamespace. Seed Identities
+// before its View starts.
+func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
+	t.Helper()
+	return policyservicetesting.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.HistoryIngressURI)
+}
+
+// testIdentities is the current PolicyService view of Identities in testPolicyNamespace.
 func testIdentities(t *testing.T) identityView {
 	t.Helper()
-	peer := policyservicetesting.Serve(t, kube.Config, testPolicyNamespace, peertls.HistoryIngressURI)
-	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	if err := identities.WaitCurrent(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	return identities
+	return newPolicyFixture(t).View()
 }
 
 // gatedIdentities becomes current when current closes.
@@ -263,7 +259,8 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8], testPolicyNamespace)
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8], testPolicyNamespace)
-	service := startWithSVIDs(t, ca, nil)
+	policy := newPolicyFixture(t)
+	service := startWithIdentities(t, ca, policy.View(), nil)
 	firstConnection := svidConnection(t, ca, service, first.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
@@ -304,27 +301,12 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 		t.Fatalf("another Identity read the Session: %v", err)
 	}
 
-	if err := first.Objects.Delete(ctx, first.Identity); err != nil {
-		t.Fatal(err)
-	}
-	successor := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: first.Identity.Name},
-		Spec:       policyapi.IdentitySpec{Description: "test successor agent"},
-	}
-	if err := first.Objects.Create(ctx, successor); err != nil {
-		t.Fatal(err)
-	}
+	successorIdentity := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)})
+	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: successorIdentity.Name, UID: types.UID(successorIdentity.UID)}}
 	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
-	// The Identity view follows the API server asynchronously: until it has the successor, the successor's
-	// credential is refused as unauthenticated.
-	successorConnection := svidConnection(t, ca, service, successorWorkload.URI)
-	var readErr error
-	eventually.Eventually(t, "the Identity view to observe the successor", func() bool {
-		readErr = read(successorConnection)
-		return status.Code(readErr) != codes.Unauthenticated
-	})
-	if status.Code(readErr) != codes.NotFound {
-		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", readErr)
+	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
+	if err := read(svidConnection(t, ca, service, successorWorkload.URI)); status.Code(err) != codes.NotFound {
+		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)
 	}
 }
 

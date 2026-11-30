@@ -24,6 +24,12 @@ import (
 // config. The returned peer is suitable for identitycache.Start and test service settings.
 func Serve(t *testing.T, config *rest.Config, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
+	return ServeObjects(t, objectsOf(t, config), namespace, clientURI)
+}
+
+// objectsOf is a controller-runtime client of the API server reached by config, knowing the policy types.
+func objectsOf(t *testing.T, config *rest.Config) client.WithWatch {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
@@ -32,7 +38,14 @@ func Serve(t *testing.T, config *rest.Config, namespace, clientURI string) ident
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ServeObjects(t, objects, namespace, clientURI)
+	return objects
+}
+
+// NewFromConfig is New over a new client of the API server reached by config, for tests that have no client of
+// their own.
+func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI string) *Fixture {
+	t.Helper()
+	return New(t, objectsOf(t, config), namespace, clientURI)
 }
 
 // ServeObjects is Serve for tests that already own a controller-runtime client, including the
