@@ -33,9 +33,9 @@ def static_values() -> dict[str, object]:
 
 def test_settings_are_typed_and_include_nested_defaults() -> None:
     values = static_values()
-    values["quotas"] = {"inboxes_per_account": 12, "active_subscriptions_per_inbox": 24}
+    values["quotas"] = {"sessions_per_account": 12, "active_subscriptions_per_session": 24}
     settings = Settings.model_validate(values)
-    assert settings.quotas == QuotaSettings(inboxes_per_account=12, active_subscriptions_per_inbox=24)
+    assert settings.quotas == QuotaSettings(sessions_per_account=12, active_subscriptions_per_session=24)
     assert str(settings.actions.url) == "http://actions/"
     assert settings.actions.token_file == Path("/tokens/actions")
     assert settings.session_dispatcher == SessionDispatcherSettings(
@@ -146,11 +146,11 @@ def test_generic_environment_does_not_override_static_values(monkeypatch: pytest
     monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_GITHUB__FACT_RETENTION_HOURS", "3")
     monkeypatch.setenv("AGENTPLANE_NOTIFICATIONS_GITHUB__RAW_BODY_RETENTION_HOURS", "0")
     values = static_values()
-    values["quotas"] = {"inboxes_per_account": 12}
+    values["quotas"] = {"sessions_per_account": 12}
     values["github"] = {"fact_retention_hours": 85}
 
     settings = Settings.model_validate(values)
-    assert settings.quotas.inboxes_per_account == 12
+    assert settings.quotas.sessions_per_account == 12
     assert str(settings.actions.url) == "http://actions/"
     assert settings.github is not None
     assert settings.github.fact_retention_hours == 85

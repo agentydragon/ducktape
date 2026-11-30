@@ -10301,8 +10301,8 @@ data:
     operator_reader_services:
       - spiffe://agentplane/app
     quotas:
-      inboxes_per_account: 64
-      active_subscriptions_per_inbox: 64
+      sessions_per_account: 64
+      active_subscriptions_per_session: 64
     request_timeout_s: 15
     host: 0.0.0.0
     rpc:
