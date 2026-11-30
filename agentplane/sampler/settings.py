@@ -320,7 +320,7 @@ class Settings(BaseModel):
         default=None,
         gt=0,
         le=MAX_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS,
-        description="Time allowed between durable semantic provider events after response headers.",
+        description="Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.",
     )
     provider_progress_lease_coalescing_seconds: int | None = Field(
         default=None,

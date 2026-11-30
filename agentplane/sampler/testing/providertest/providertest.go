@@ -51,8 +51,8 @@ func SSEServer(t testing.TB, handle func(stream SSEStream, r *http.Request)) *ht
 	return server
 }
 
-// IdleBudget starts a semantic-idle budget for one provider call and counts the durable progress it
-// reports. The budget stops when the test ends.
+// IdleBudget starts a semantic-idle budget for one provider call and counts the semantic progress
+// recorded under it. The budget stops when the test ends.
 func IdleBudget(t testing.TB, idle time.Duration) (context.Context, protocol.ProviderHooks, *atomic.Int32) {
 	t.Helper()
 	progress := new(atomic.Int32)
