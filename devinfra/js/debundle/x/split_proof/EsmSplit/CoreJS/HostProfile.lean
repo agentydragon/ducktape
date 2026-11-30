@@ -10,6 +10,9 @@ inductive HostProfile where
   | ecmascript
   /-- Lower known ambient names as reads from the current world, without assuming their identity. -/
   | worldReferences
+  /-- Operations retain the exact call and its scope, so an unresolved identifier
+  can be read from the world regardless of its spelling. -/
+  | openWorldReferences
   /-- Test-only: the host the Node comparison harness records. It is not a deployment profile. -/
   | nodeRecording
   deriving DecidableEq, Repr
@@ -21,6 +24,7 @@ def label : HostProfile → String
   | .browserPage => "browser-page"
   | .ecmascript => "ecmascript"
   | .worldReferences => "world-references"
+  | .openWorldReferences => "open-world-references"
   | .nodeRecording => "node-recording"
 
 /-- Fresh `Symbol(…)` calls and the ambient well-known symbols are host observations. -/
@@ -93,10 +97,14 @@ def bindingIdentity (profile : HostProfile) (name : String) : Option String := d
   guard (BrowserGlobals.functions.contains name || BrowserGlobals.objects.contains name)
   return "window." ++ name
 
-/-- Ordered construction can compare reads from the same world in both layouts.
-The browser catalog supplies spellings only. Each actual lookup goes through the evaluator. -/
+/-- The ordered-plan profile takes spellings from the browser catalog. Operations
+can retain arbitrary global reads. The three immutable ECMAScript bindings keep
+their literal lowering in either profile. -/
 def observesAmbient (profile : HostProfile) (name : String) : Bool :=
-  profile == .worldReferences && (HostProfile.browserPage.bindingIdentity name).isSome
+  match profile with
+  | .worldReferences => (HostProfile.browserPage.bindingIdentity name).isSome
+  | .openWorldReferences => !["undefined", "Infinity", "NaN"].contains name
+  | _ => false
 
 def identity (profile : HostProfile) : HostRef → Option String
   | .binding name => profile.bindingIdentity name

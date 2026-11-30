@@ -60,9 +60,10 @@ prevents publication of the output directory.
 A move extracts simple constant declarations from one import-free input.
 If every statement declares a simple constant, Lean can also accept a change
 in execution order when it proves the crossed declarations commute. The entry
-may instead retain a method call on a recognized global, with a fixed string
-key and literal or binding-read arguments. In that case the checker requires
-inline exports and the exact original order of all executable source units.
+may instead retain a method call on a global of any name, with a fixed string
+key. Arguments can be literals, module binding reads, or global name lookups.
+In that case the checker requires inline exports and the exact original order
+of all executable source units.
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion
 equivalence between the current and next programs. Only the final graph is
@@ -97,7 +98,11 @@ call. Its indexed linking proof preserves the sequence of statements and the
 binding cells read by each statement. It requires no assumption about what
 `console.log` prints. CoreJS can end evaluation with `unknown` for a host
 function it cannot execute. The replacement-logger test exercises that
-JavaScript behavior directly.
+JavaScript behavior directly. The [ambient-call fixture](fixtures/ambient_call/)
+runs `foo.bar(1234, xyzzy)` with both names supplied by the host, with the
+receiver missing, and with the argument missing. The last case reads `bar`
+before raising `ReferenceError`. A world that supplies no answer to a lookup
+produces `unknown` in CoreJS. Node exercises the actual missing-name exception.
 
 The [refusal fixture](fixtures/hoisted_throw/) prints before evaluating
 `const broken = broken`. Extracting that initializer into the worker would

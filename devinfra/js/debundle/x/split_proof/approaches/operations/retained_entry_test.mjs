@@ -52,3 +52,25 @@ test("refuse to move a throwing initializer ahead of the retained log", () => {
   assert.match(verdict.reason, /operation 1: .*source order/i);
   assert.equal(existsSync(out), false);
 });
+
+function checkAmbientCall(preloads, expected) {
+  const { source, out } = move("ambient_call", 0);
+  const host = preloads.map((name) => path.join(path.dirname(source), name));
+  assert.deepEqual(observeModule(source, ...host), expected);
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), ...host), expected);
+}
+
+test("resolve arbitrary host names in receiver, property and argument order", () => {
+  checkAmbientCall(["receiver.mjs", "argument.mjs"], {
+    output: 'read foo\nread bar\nread xyzzy\n{"sameReceiver":true,"args":[1234,42]}\n',
+    exports: { result: 7 },
+  });
+});
+
+test("a missing receiver throws before reading the argument", () => {
+  checkAmbientCall(["argument.mjs"], { output: "", error: "ReferenceError" });
+});
+
+test("a missing argument throws after the method lookup and before the call", () => {
+  checkAmbientCall(["receiver.mjs"], { output: "read foo\nread bar\n", error: "ReferenceError" });
+});

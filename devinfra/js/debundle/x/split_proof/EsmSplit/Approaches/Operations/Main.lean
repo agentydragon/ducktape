@@ -33,7 +33,7 @@ private def operations (json : Json) : Except String (List MoveOperation) := do
 private def checked (nodes : Array Json) (requests : List MoveOperation) : Except String CoreJS.Program := do
   let first :: _ := requests | throw "expected at least one move"
   let source ← CoreJS.LinkedInput.decodeSingletonSourceNodes nodes first.source
-    (profile := .worldReferences)
+    (profile := .openWorldReferences)
   let mut state ← initialDecoded source
   for (request, i) in requests.zipIdx do
     state ← (applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
@@ -46,7 +46,7 @@ private def publish (nodes : Array Json) (source : String) (input out work : Sys
   let result ← certifyOutput [part] out work false false fun files => do
     let verified : Except String Unit := do
       CoreJS.ConstructedOutput.checkNoWrittenImports files
-      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program
+      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
       return ()
     pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)

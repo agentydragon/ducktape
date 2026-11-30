@@ -23,6 +23,10 @@ js_test(
 js_test(
     name = "retained_entry_test",
     data = [
+        "fixtures/ambient_call/argument.mjs",
+        "fixtures/ambient_call/entry.mjs",
+        "fixtures/ambient_call/operation.json",
+        "fixtures/ambient_call/receiver.mjs",
         "fixtures/hoisted_throw/entry.mjs",
         "fixtures/hoisted_throw/operation.json",
         "fixtures/retained_log/entry.mjs",
