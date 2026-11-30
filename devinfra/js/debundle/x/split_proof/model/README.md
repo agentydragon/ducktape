@@ -5,14 +5,14 @@ It compares original programs, their output, endings and recorded host calls.
 Run the CI suites with
 
 ```sh
-bbr test //devinfra/js/debundle/x/split_proof/model:corejs_differential_test \
+bbr test //devinfra/js/debundle/x/split_proof/model:corejs_differential_sweep_test \
   //devinfra/js/debundle/x/split_proof/model:corejs_binding_differential_test \
   //devinfra/js/debundle/x/split_proof/model:corejs_inheritance_differential_test
 ```
 
-The broad CI suite runs the handwritten cases and required generated comparisons
-once with seeds 1 and 2. The binding suite uses seeds 1–12. Run
-`model:corejs_differential_sweep_test` with `--test_tag_filters=manual` for 40 seeds. Appended `--test_arg=--count --test_arg=N` and
+The broad suite, `model:corejs_differential_sweep_test`, runs the handwritten
+cases and required generated comparisons once with seeds 1–40. The binding suite
+uses seeds 1–12. Appended `--test_arg=--count --test_arg=N` and
 `--test_arg=--seed --test_arg=S` override the target's arguments.
 
 The error realm and global environment comparisons each use a dedicated Lean
