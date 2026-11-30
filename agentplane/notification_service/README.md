@@ -6,7 +6,7 @@ and message through the Dispatcher's Session mailbox, not through this service.
 
 - [Agent workflows](docs/agents/llms.txt) are embedded in the CLI as `agentplane notifications guide`.
 - [API](docs/api.md) covers caller authentication, subscription ownership and source outcomes.
-- [Architecture](docs/architecture.md) covers source scheduling, storage and runner notice delivery.
+- [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
 
 ## Running and deployment
@@ -42,9 +42,8 @@ Health probes need no bearer. Service `""` reports readiness (the LISTEN connect
 query) and becomes unhealthy on shutdown. `livez` checks process liveness. The HTTP listener (`host`, `http_port`) serves only the signed `POST /v1/webhooks/github`
 when the provider is enabled. The App owns the browser facade.
 
-An unexpectedly stopped worker ends the process and logs error types without values. During a
-History outage or lag, GitHub receipts and inbox entries can still commit. Notices wait for History
-to catch up before retries. See the [delivery contract](docs/architecture.md#notice-delivery-and-history).
+An unexpectedly stopped worker ends the process and logs error types without values. Source events
+are appended to the Session's Dispatcher mailbox, which owns notices, acknowledgement and quotas.
 
 ### Rollback
 
@@ -76,9 +75,8 @@ With `cert_file`, `key_file` and `client_uri`, it presents Notifications' exact 
 requires `token_file` to be absent. This block applies independently of the legacy Actions URL scheme. The
 separate `session_dispatcher` connection pins
 `spiffe://agentplane/session-dispatcher`.
-`history_service` and `session_dispatcher` each contain a `target`
-(`request_timeout_s` is optional for both). The Dispatcher setting is required. Staging selects
-service SVIDs for all three peers, with no bearer fallback: no peer sets `token_file` and the
+`session_dispatcher` contains a `target` (`request_timeout_s` is optional). The setting is required.
+Staging selects service SVIDs for both peers, with no bearer fallback: no peer sets `token_file` and the
 Deployment projects no ServiceAccount token. A bearer-configured peer instead sets `token_file` to its rotating,
 audience-specific projected ServiceAccount token and sends no client certificate. The Action
 Service client rereads that token file for each RPC. Set `AGENTPLANE_NOTIFICATIONS_DATABASE_URL` through a Secret-backed
@@ -95,7 +93,6 @@ The Notification Service settings accept these deployment-configurable defaults:
 quotas:
   inboxes_per_account: 64
   active_subscriptions_per_inbox: 64
-  entries_per_inbox: 10000
 ```
 
 Each value must be positive and is set in the deployment YAML. Configure the same quotas on all replicas.
@@ -152,23 +149,6 @@ idle. `github.freshness_seconds` (default 600, range 60–3600) bounds observati
 reused by that work. Expiry alone schedules no repair. See
 [webhook troubleshooting](#github-webhook-troubleshooting) for redelivery and the
 [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up and retries.
-
-### Runner notice debounce
-
-The deployment ConfigMap sets the `notice_debounce.quiet_seconds` and
-`notice_debounce.max_wait_seconds` policy. Per inbox, wait for the quiet window after the newest
-unannounced entry, subject to the maximum wait from the oldest unannounced entry. Set
-`quiet_seconds: 0` to disable batching delays. Both settings accept fractional seconds; the
-maximum wait must be positive.
-
-They apply to all sources, not individual subscriptions, and are set in deployment YAML.
-
-Only preparing new runner notices is delayed: payload persistence and inbox reads remain immediate.
-The deadline is derived from durable entry timestamps and scheduled through the existing PostgreSQL
-wakeups/deadlines, so restart or replica failover does not restart the window. An already prepared
-notice keeps its command ID, content and coverage; retries are not debounced. Acknowledged/expired
-entries do not need a new notice, and unacknowledged entries do not cause repeated reminders.
-The maximum bounds the batching delay, not source processing, runner outages or delivery retries.
 
 ## GitHub App setup
 

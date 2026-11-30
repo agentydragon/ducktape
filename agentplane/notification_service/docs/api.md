@@ -29,15 +29,6 @@ and inbox. The Session ID alone keys the inbox, and the database requires a comp
 Operator diagnostic reads remain available for Identity-owned inboxes. Action sources require the
 request's exact `caller_identity`; an absent Identity refuses new subscriptions and source reads
 while preserving retained entries.
-Delivery checks the current Dispatcher Session's recorded Identity and placement, then submits by
-Session ID without an expected Sandbox UID. If the Identity differs or the Session is unplaced, the
-existing `OwnerMismatchError` outcome keeps the notice pending and unattempted for the five-second
-retry. A Dispatcher `GetSession` NotFound is shown as `SessionNotFoundError`, a History
-`ReadSessionEvents` NotFound as `HistoryNotFoundError`, and a Dispatcher `SubmitInput` NotFound as
-`DispatcherNotFoundError`. Each remains pending and retries using
-`unavailable_destination_retry_s` (30 seconds by default). New entries do not shorten a recorded
-delivery failure's retry deadline. The placement-free retry policy belongs to
-`CENTRAL_SESSION_WITHOUT_ENVIRONMENT`.
 
 - `POST /v1/subscriptions`: immutable provider-owned source/filter and `idempotency_key`; identical retries return
   the same subscription, conflicting reuse returns 409. Actions replay defaults to sequence zero;
@@ -125,25 +116,13 @@ Agent workflows are bundled with the CLI and described in the [workflow guide](a
 identify the inbox and its preparation-time acknowledgement/coverage cursors; reading and acknowledging the inbox
 remain explicit client operations. A retried notice retains its original text.
 
-## Delivery, retention and quotas
+## Subscriptions, retention and quotas
 
-Entries form a committed contiguous prefix and are deduplicated by provider event identity within
-an inbox. One entry can match multiple subscriptions. Reading, notice preparation and notice
-confirmation never acknowledge entries; only explicit acknowledgement advances that prefix.
-Notice admission and harness confirmation are distinct states, and neither proves that an agent
-handled the entries. Unacknowledged entries do not cause repeated reminders. Notification delivery
-does not promise exactly-once native execution.
-
-Acknowledged provider payloads and message bodies expire after 30 days while event identities
-remain deduplicated. Unacknowledged contents stay readable while the inbox is active, including
-when its destination is unavailable. `expired_through` reports the resulting prefix gap. Retired
-inboxes are purged after 30 days. After purge, a new explicit subscription can establish a fresh
-inbox; there is no implicit routing to a successor Sandbox or Session.
+Entries, notices, acknowledgement and payload retention belong to the Dispatcher's Session mailbox.
 
 Subscriptions default to seven days and can be renewed for up to 30 days at a time. Configured
-[quotas](../README.md#resource-quotas) bound retained inboxes, active subscriptions, source-event
-identities. A full inbox stops source progress with an observable
-error. Lowering a quota blocks new allocations without deleting retained data. Cancelled and
+[quotas](../README.md#resource-quotas) bound retained inboxes and active subscriptions. Lowering a
+quota blocks new allocations without deleting retained data. Cancelled and
 expired subscriptions remain inspectable and idempotently replayable without consuming active
 capacity. Renewing an expired subscription needs an active slot; renewing an active one does not
 consume another slot. Replaying a creation key returns its retained subscription without

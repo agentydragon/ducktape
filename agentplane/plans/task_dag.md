@@ -461,18 +461,22 @@ Landed: Session mailboxes with entries, read, watch, acknowledge, append, merged
 mailbox status and sent-message reads (#20834, #20875, #20894, #20897, #20909); Identity messages with send
 grants in the Dispatcher (#20906); the agent CLI's inbox, send and message commands on the Dispatcher
 (#20912); the mailbox watches on the app's Dispatcher facade (#20926); the thread notice badge and the
-status page on the Dispatcher's mailbox status and entries watches (subscriptions stay on the
-Notification Service); the Dispatcher mailbox backfill for existing Sessions (#20993); the Actions and
-GitHub sources appending through the Dispatcher (#20978, #20997, #21010); the removal of the Notification
-Service's inbox and message RPCs, with their proto, handlers and docs (#21023); subscriptions keyed by
-Session ID (migration `00028` deletes every existing one). The store reads `Read`, `Acknowledge`,
-`Retire`, `ListInboxes` and `InboxIDForSession` stay until the source, worker and migration tests that
-read through them go, in the layer below.
+status page on the Dispatcher's mailbox status and entries watches (#20965, #20986; subscriptions stay on
+the Notification Service); the mailbox backfill for existing Sessions (#20993); the Actions, GitHub
+webhook, observation and mergeability sources appending through the Dispatcher (#20978, #20997, #21010);
+the removal of the Notification Service's inbox and message RPCs (#21023); subscriptions keyed by Session
+ID, with every existing one deleted (#21026, migration `00028`); and the removal of its notice worker,
+notice store, delivery claims, debounce and the inbox entry reads and writes.
 
-1. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
-   quotas (now per Session). Subscriptions are already keyed by Session ID, with a foreign key to the
-   Session's inbox row (`inbox.session_id`) that holds the source lease until the claims go; drop that
-   foreign key and the inbox row with them.
+Remaining:
+
+1. Fence source work on the subscription instead of the inbox lease, then remove the inbox lease, the
+   inbox row (`subscription.session_id` still references `inbox.session_id`), `subscription_match` and the
+   per-inbox quotas (now per Session).
+2. Remove the `CLEANUP`-tombstoned retired settings (`notice_debounce`, `unavailable_destination_retry_s`,
+   `history_service`, `quotas.entries_per_inbox`, `quotas.unacknowledged_messages_per_sender`,
+   `message_body_limit_bytes`) from the Python settings and cdk8s environment, then from the Go config,
+   after the manifests that no longer set them have rolled out.
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.

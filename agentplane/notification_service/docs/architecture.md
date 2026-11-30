@@ -33,41 +33,27 @@ binary and migration code. [The baseline](../migrations/notifications/00013_base
 a fresh schema or adopts a completed v12 schema and its migration history, without copying rows. A partial predecessor
 must finish migration under its previous image. See [deployment](../README.md#running-and-deployment).
 
-An inbox row lock serializes cursor allocation, payload insertion, overlapping subscription
-matches and source-checkpoint advancement. Inbox entries hold their own payload copies, independent
-of the raw GitHub receipt journal. Event identities survive inbox payload expiry for deduplication.
-Action state, actor and timestamp, mergeability refs, state and nanosecond timestamp, and
-message text and optional source Session use native columns. Generated observations use JSONB.
-Subscription `creation_proto` and notice `runner_entry` remain binary protobuf snapshots. GitHub matches compact receipt facts and backfills
+The inbox row lease serializes source work for a Session until sources fence on the subscription. The
+old `entry` and notice tables are no longer written; `NOTIFICATION_INBOX_TABLES_DROP` removes them.
+Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts and backfills
 legacy receipts from the optional JSONB payload when a fact is missing.
 
 One PostgreSQL LISTEN connection per replica distributes committed invalidations, never payloads.
-Workers drain durable state at startup and after reconnect. Inbox claims, source generations and
+Workers drain durable state at startup and after reconnect. Source claims, generations and
 fenced commits prevent stale workers from overwriting newer work. Listener loss fails readiness.
 Actions history is read through its API, not its database. Pending GitHub retries and page continuations, provider backoff and delivery retries survive process
 restarts. Quiet GitHub subscriptions have no deadline: cache freshness is checked only when another
 event or explicit catch-up job needs the cached answer. Retention does not call GitHub.
-See [`sources`](../internal/sources/worker.go), [`worker`](../internal/worker/worker.go), [`inbox`](../internal/inbox/store.go) and
+See [`sources`](../internal/sources/worker.go), [`inbox`](../internal/inbox/store.go) and
 [`wakeups`](../../postgres/wakeups).
 
-## Notice delivery and history
+## Delivery
 
-Inboxes and notices are keyed by Session ID and owned by the exact execution Identity recorded by
-the Dispatcher. Persist command ID, exact input and coverage before submitting a notice through Dispatcher;
-the request has no expected Sandbox UID, so Dispatcher routes by the Session's current placement.
-The worker still requires a complete placement and matching recorded Identity. If the Session is
-unplaced or its Identity changed, the existing `OwnerMismatchError` path keeps the notice pending and
-retries it after five seconds.
-Before the first attempt, checkpoint the runner journal tail and persist the attempt marker.
-A crash before that marker permits a newer initial checkpoint; after it, retries must not skip
-entries. Missing runner entries must be accounted for by settled streamed-delta ranges.
-
-History Service must reach the runner journal end before a command can be sent: lag delays
-submission rather than hiding an admission. Replay compares the full stored entry at the committed
-cursor using [`proto.Equal`](../internal/inbox/notices.go). Unknown field-number groups may reorder,
-but order and opaque wire bytes within each group remain significant. Retries reuse the command ID; admission is not harness confirmation. Confirmation follows causal
-`origin_command_ids`, including coalesced inputs. Invalid runner history quarantines delivery
-until explicit retirement. See [`deliver.go`](../internal/worker/deliver.go).
+Sources append each event to the Session's Dispatcher mailbox with a `source_event_key` and the matching
+subscription IDs, then advance their own checkpoint. A crash between the two repeats an idempotent
+append. The Dispatcher owns entry cursors, notices, acknowledgement and quotas
+([mailbox contract](../../session_dispatcher/dispatcher/README.md)); this service keeps subscriptions,
+source cursors and retry state.
 
 ## Shared GitHub state
 
