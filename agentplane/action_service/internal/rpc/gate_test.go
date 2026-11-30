@@ -13,10 +13,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -175,9 +175,10 @@ func connectionContext(t *testing.T, ctx context.Context, certificate string, en
 }
 
 func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *testing.T) {
-	var identityUIDs auth.IdentityUIDReader
+	var policyFixture *policyservice.Fixture
 	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
-		identityUIDs = workloadauthtesting.IdentityUIDs(t, policyObjects, string(namespace))
+		policyFixture = policyservice.New(t, policyObjects, string(namespace), peertls.SessionsURI)
+		identityUIDs := policyFixture.View()
 		var err error
 		methods := []string{
 			action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
@@ -218,20 +219,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		}
 	})
 	namespace := policyNamespace(s.policy)
-	identity := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "connection-subject"},
-		Spec:       policyapi.IdentitySpec{Description: "external MCP test subject"},
-	}
-	if err := policyObjects.Create(t.Context(), identity); err != nil {
-		t.Fatal(err)
-	}
-	identityIs := func(want *policyapi.Identity) func() bool {
-		return func() bool {
-			uid, found, err := identityUIDs.GetIdentityUID(t.Context(), want.Name)
-			return err == nil && found && uid == string(want.UID)
-		}
-	}
-	eventually.Eventually(t, "Identity in the PolicyService cache", identityIs(identity))
+	identity := policyFixture.CreateIdentityAndWait(t, "connection-subject")
 	connectionID, grantID := uuid.NewString(), uuid.NewString()
 	connectionEnvelope := func(subject *identitypb.Identity) *delegationpb.Delegation {
 		return &delegationpb.Delegation{
@@ -241,7 +229,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 			}},
 		}
 	}
-	identityRef := &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
+	identityRef := &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
 	delegated := func(subject *identitypb.Identity) context.Context {
 		return connectionContext(t, t.Context(), edgeCertificate, connectionEnvelope(subject))
 	}
@@ -265,13 +253,13 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		t.Fatal(err)
 	}
 	eventually.Eventually(t, "Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(auth.Identity{Name: identity.Name, UID: string(identity.UID)})
+		return s.index.AdmitsIdentity(identity)
 	})
 	submitted, err := s.client.SubmitActionRequest(delegated(identityRef), request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if submitted.GetActionRequest().GetCallerIdentity().GetUid() != string(identity.UID) || submitted.GetActionRequest().GetCaller() != nil {
+	if submitted.GetActionRequest().GetCallerIdentity().GetUid() != identity.UID || submitted.GetActionRequest().GetCaller() != nil {
 		t.Fatalf("Action request was attributed to an SA instead of the effective Identity: %v", submitted.GetActionRequest())
 	}
 	receipt := submitted.GetActionRequest()
@@ -303,29 +291,15 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if _, err := stream.Recv(); err != nil {
 		t.Fatalf("initial Identity policy frame: %v", err)
 	}
-	if err := policyObjects.Delete(t.Context(), identity); err != nil {
-		t.Fatal(err)
-	}
-	successor := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: identity.Name},
-		Spec:       policyapi.IdentitySpec{Description: "replacement Identity"},
-	}
-	if err := policyObjects.Create(t.Context(), successor); err != nil {
-		t.Fatal(err)
-	}
-	if string(successor.UID) == string(identity.UID) {
-		t.Fatal("test API server reused an Identity UID")
-	}
-	// The stream's periodic recheck races the PolicyService view, which follows the delete and the create as two
-	// events. Both denials are real outcomes of the same revocation: until the view has the successor, the old
-	// Identity is gone (the policy index no longer admits it: Unauthenticated); once it has, its UID differs from the
-	// stream's (PermissionDenied). A stream that kept authorizing would end only with DeadlineExceeded.
+	successor := policyFixture.ReplaceIdentityAndWait(t, identity)
+	// The stream's periodic recheck races the policy index, which follows the delete and the create as two events.
+	// Both denials are real outcomes of the same revocation: until the index has the successor, the old Identity is
+	// gone (Unauthenticated); once it has, its UID differs from the stream's (PermissionDenied). A stream that kept
+	// authorizing would end only with DeadlineExceeded.
 	_, err = stream.Recv()
 	if code := status.Code(err); code != codes.Unauthenticated && code != codes.PermissionDenied {
 		t.Fatalf("an open Action stream after same-name Identity replacement ended with %v, want Unauthenticated or PermissionDenied", err)
 	}
-
-	eventually.Eventually(t, "replacement Identity in the PolicyService cache", identityIs(successor))
 
 	// A separately admitted sampler watch also rechecks its exact Session-profile Identity.
 	sessionBinding := &policyapi.PolicyBinding{
@@ -338,7 +312,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		t.Fatal(err)
 	}
 	eventually.Eventually(t, "replacement Identity PolicyBinding", func() bool {
-		return s.index.AdmitsIdentity(auth.Identity{Name: successor.Name, UID: string(successor.UID)})
+		return s.index.AdmitsIdentity(successor)
 	})
 	samplerCA := transporttesting.NewCA(t)
 	samplerLeaf := samplerCA.Issue(t, peertls.CentralSamplerURI)
@@ -351,7 +325,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 		t.Fatal(err)
 	}
 	sessionEnvelope := &delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: successor.Name, Uid: string(successor.UID)}},
+		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: successor.Name, Uid: successor.UID}},
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: uuid.NewString()}},
 	}
 	encoded, err := auth.MarshalDelegation(sessionEnvelope)
@@ -373,18 +347,10 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if err := s.gate.Recheck(admittedSession); err != nil {
 		t.Fatalf("Session watch failed before Identity replacement: %v", err)
 	}
-	if err := policyObjects.Delete(t.Context(), successor); err != nil {
-		t.Fatal(err)
+	policyFixture.ReplaceIdentityAndWait(t, successor)
+	if err := s.gate.Recheck(admittedSession); err == nil {
+		t.Fatal("Session watch still admitted after same-name Identity replacement")
 	}
-	if err := policyObjects.Create(t.Context(), &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: successor.Name},
-		Spec:       policyapi.IdentitySpec{Description: "second replacement Identity"},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	eventually.Eventually(t, "Session watch refused after same-name Identity replacement", func() bool {
-		return s.gate.Recheck(admittedSession) != nil
-	})
 }
 
 // A service certificate proves the app transport actor. Only the separately verified

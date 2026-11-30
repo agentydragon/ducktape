@@ -102,12 +102,13 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
 	policyIdentity := &policyapi.Identity{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: identityName},
 		Spec:       policyapi.IdentitySpec{Description: "Environment serving test Identity"},
 	}
-	if err := objects.Create(t.Context(), policyIdentity); err != nil {
+	if err := policyFixture.Client().Create(t.Context(), policyIdentity); err != nil {
 		t.Fatal(err)
 	}
 	policySet := &policyapi.PolicySet{
@@ -183,7 +184,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	leaseDuration, renewDeadline, retryPeriod := 6*time.Second, 4*time.Second, time.Second
 	startReplica := func() *replica {
 		t.Helper()
-		identities := policyservice.IdentityView(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
+		identities := policyFixture.View()
 		server, err := New(c, servingTestNamespace, kube.Config, scheme, identities)
 		if err != nil {
 			t.Fatal(err)

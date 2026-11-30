@@ -67,7 +67,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 		}},
 	}}
 	objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox, executionAccount).Build()
-	identities := policyservicetesting.IdentityView(t, objects, "agentplane", peertls.SandboxControllerURI)
+	identities := policyservicetesting.New(t, objects, "agentplane", peertls.SandboxControllerURI).View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
 		Namespace: "agentplane", Objects: objects, Identities: identities,
 	})

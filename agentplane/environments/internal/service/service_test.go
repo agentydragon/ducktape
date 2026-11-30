@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -22,7 +21,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
@@ -56,7 +54,7 @@ const (
 // policyIdentities is the PolicyService view of namespace's Identities in objects, as the service reads them.
 func policyIdentities(t *testing.T, objects client.WithWatch, namespace string) *identitycache.Cache {
 	t.Helper()
-	return policyservicetesting.IdentityView(t, objects, namespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
 }
 
 func discoveryLifecycle(t *testing.T, objects client.WithWatch, wakeServiceCallers []string) *resume.Manager {
@@ -384,11 +382,13 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 					t.Fatal(err)
 				}
 			}
-			service, err := New(discoveryNamespace, objects, policyIdentities(t, objects, discoveryNamespace), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{})
+			policyFixture := policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI)
+			identities := policyFixture.View()
+			service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			svids, err := auth.NewSVIDResolver(objects, []string{discoveryNamespace}, workloadauthtesting.IdentityUIDs(t, objects, discoveryNamespace))
+			svids, err := auth.NewSVIDResolver(objects, []string{discoveryNamespace}, identities)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -405,15 +405,12 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 					t.Fatalf("direct Identity GetEnvironment: %v", err)
 				}
 			}
-			if err := objects.Delete(t.Context(), identity); err != nil {
-				t.Fatal(err)
+			// A WorkloadCredential acts as the Identity, so PolicyService would refuse to delete it.
+			policyFixture.DeleteOutOfBandAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
+			_, admission := rpc.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
+			if status.Code(admission) != codes.Unauthenticated {
+				t.Fatalf("deleted Identity admission = %v, want Unauthenticated", admission)
 			}
-			// The Identity view follows the API server asynchronously.
-			var admission error
-			eventually.Eventually(t, "deleted Identity to be refused", func() bool {
-				_, admission = rpc.ListEnvironments(t.Context(), &environmentpb.ListEnvironmentsRequest{Limit: 10})
-				return status.Code(admission) == codes.Unauthenticated
-			}, func() string { return fmt.Sprintf("deleted Identity admission = %v", admission) })
 		})
 	}
 }
