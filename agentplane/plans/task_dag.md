@@ -3935,6 +3935,13 @@ client, setting or fixture remains, and `DeleteIdentity` still refuses while any
 
 ### `SANDBOX_RECORD_DB` — the Sandbox record lives in Agentplane's database
 
+**General direction (operator, 2026-11-30): most Agentplane CRs become database records**, each optionally with a
+Crossplane-managed CR in `agentplane.m.allegedly.works` as its declaration surface (intent only, never authority).
+The operator named `Sandbox` and maybe `WorkloadCredential` as the two possible exceptions, then said Sandbox is
+more likely than not to move too; `WorkloadCredential` follows the Sandbox. Kinds that name no Identity
+(`EgressCredential`, `KubernetesRoleSet`, `ManagedServiceAccount`, `ServiceAccountGrant`) and `SandboxTemplate` are
+not yet placed; their consumers are unread.
+
 **Unscheduled direction, operator 2026-11-30.** Eventually the Sandbox (environment) record lives in
 Agentplane's database, and Agentplane realizes it by creating the Kubernetes objects it needs (Pods, KubeVirt
 VMs and so on) itself. The `Sandbox` CRD goes away; what the Sandbox Controller reconciles today becomes a
