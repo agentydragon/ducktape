@@ -451,15 +451,14 @@ class Actions(Construct):
         # The runtime policy and caller watch scopes are independent. Keep the policy
         # CR permissions in the policy namespace, and grant only ServiceAccount reads in
         # caller namespaces. No Secrets or serviceaccounts/token permissions are needed. The
-        # policy informer lists and watches them and reads only what it holds: no `get`, except
-        # on Identities, which an Identity caller's SVID resolution reads live (uncached).
+        # policy informer lists and watches them and reads only what it holds: no `get`. No
+        # Identity access: Identities come through PolicyService.
         rules_by_namespace: dict[str, list[RolePolicyRule]] = {
             namespace: [
                 RolePolicyRule(
                     resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
                     verbs=["list", "watch"],
                 ),
-                RolePolicyRule(resources=[custom_resource(GROUP, "identities")], verbs=["get", "list", "watch"]),
                 RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
             ]
         }
@@ -507,10 +506,6 @@ class Actions(Construct):
                     resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
                     verbs=["get", "create"],
                 )
-            )
-            # A launch creates the Identity its Sandbox acts as, and deletes it if the Sandbox is refused.
-            rules_by_namespace[namespace].append(
-                RolePolicyRule(resources=[custom_resource(GROUP, "identities")], verbs=["get", "create", "delete"])
             )
         for target_namespace, rules in sorted(rules_by_namespace.items()):
             suffix = "" if target_namespace == namespace else f"-{target_namespace}"
