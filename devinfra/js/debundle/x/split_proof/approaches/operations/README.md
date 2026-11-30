@@ -112,9 +112,12 @@ Pass the original JavaScript entry to the same command for both kinds of input:
 operations consumer.mjs operations.json OUT
 ```
 
-The CLI parses the entry and follows its relative static imports transitively.
-Paths are relative to each importer, must stay inside the entry directory, and
-must name regular `.mjs` dependencies. Shared dependencies are read once.
+Acorn under Node parses the entry into scope-annotated ESTree. Lean reads
+each `ImportDeclaration` with the linker's module resolver, then asks Node to
+read and parse newly reached files. Side-effect, named and default imports use
+paths relative to each importer. These paths must stay inside the entry
+directory and name regular `.mjs` dependencies. Shared dependencies are read
+once. Namespace imports and re-exports from another module are unsupported.
 For a graph, the first move names a reachable, import-free provider relative
 to the entry directory. Every unit ordinal in the log refers to that provider,
 and later moves can act on its generated workers. For a standalone input, the
