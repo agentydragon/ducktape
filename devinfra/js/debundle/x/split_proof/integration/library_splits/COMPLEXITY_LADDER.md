@@ -65,6 +65,22 @@ bb run "$p:operations_ladder" -- "$PWD/operations-ladder-output"
 
 The [runner](operations_ladder/run.mjs) checks the input hashes, exercises Acorn's Unicode identifier parsing and semver's public range API, and prints each CLI verdict. It keeps the inputs and any emitted split for inspection and exits 1 if either request is refused.
 
+### Time to publish an accepted split
+
+| Accepted input                                                                     |   Input size | Moves | Emitted files | Median wall time |    Min–max |
+| ---------------------------------------------------------------------------------- | -----------: | ----: | ------------: | ---------------: | ---------: |
+| [Retrier 0.4.3](retrier/README.md#operations-split), complete published ESM entry  | 13,779 bytes |     1 |             2 |           315 ms | 286–357 ms |
+| semver diagnostic above, three declarations changed to `const` plus a local export |  1,490 bytes |     2 |             3 |           286 ms | 263–307 ms |
+
+Measured on Linux x86-64 (AMD Ryzen 9 9950X3D) at `9053d98ad9`.
+After one warm-up per input, each case ran 12 times, one process at a time,
+alternating which case ran first. Each invocation used a fresh output path.
+All 24 timed runs returned `accepted` and published the expected files.
+`perf stat -e duration_time -- …/operations entry.mjs moves.json fresh-out`
+measures from CLI launch through parsing, checking, and publishing JavaScript.
+Bazel builds, input preparation, and separate Node consumer checks run outside
+that interval. Larger successful splits will need their own measurements.
+
 ## Historical placement results
 
 This table records historical outcomes at `5185a1aa9879e260b986de8e89a3973c943355c9`.
