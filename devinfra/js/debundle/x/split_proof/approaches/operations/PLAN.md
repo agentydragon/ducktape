@@ -1,3 +1,3 @@
 # Next operations CLI milestones
 
-Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The first real-package checkpoint is moving the three leading retry limits from the pinned [Retrier input](../../integration/library_splits/retrier/README.md) into `retry-limits.mjs`. With all four initial CLI extensions applied, that move refuses at unit 7, `class RetryTask`, which stays in the entry. Before extending reordering, check whether retaining this class in place would allow the extraction. Exercise the existing consumer against the emitted tree once the CLI accepts it.
+Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The pinned [Retrier integration test](../../integration/library_splits/retrier/README.md) now exercises an operations split against the real package consumer.

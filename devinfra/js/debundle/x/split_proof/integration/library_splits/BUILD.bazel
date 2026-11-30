@@ -407,13 +407,16 @@ js_test(
     size = "small",
     args = ["$(rootpath //:pinned_retrier_package)"],
     data = [
+        "retrier/move_limits.json",
         "retrier/split.json",
         "//:pinned_retrier_package",
+        "//devinfra/js/debundle/x/split_proof:operations",
         "//devinfra/js/debundle/x/split_proof:retrier_baseline_runner",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
     ],
     entry_point = "retrier_baseline_test.mjs",
     env = {
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)",
         "RETRIER_BASELINE": "$(rootpath //devinfra/js/debundle/x/split_proof:retrier_baseline_runner)",
         "SPLIT_PROOF_MODULE_IO": "$(rootpath //devinfra/js/debundle/x/split_proof/translation:module_io)",
     },
