@@ -15,9 +15,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bazelbuild/rules_go/go/runfiles"
+
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 )
+
+// codeModePeerRlocation is set by x_defs to the codemodepeer binary. The manager spawns it as the
+// host process: a small binary starts well inside the manager's handshake budget, where
+// re-executing the race-instrumented test binary did not on a loaded executor.
+var codeModePeerRlocation string
 
 type CodeModePeer struct {
 	input     io.ReadCloser
@@ -127,11 +134,11 @@ func NewCodeModeManager(t *testing.T, rpcTimeout, observationTimeout time.Durati
 	t.Cleanup(func() { _ = listener.Close() })
 	directory := t.TempDir()
 	binary := filepath.Join(directory, "host")
-	executable, err := os.Executable()
+	peerBinary, err := runfiles.Rlocation(codeModePeerRlocation)
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nCODEMODE_TEST_PEER=%s exec %q \"$@\"\n", listener.Addr(), executable)
+	script := fmt.Sprintf("#!/bin/sh\nCODEMODE_TEST_PEER=%s exec %q \"$@\"\n", listener.Addr(), peerBinary)
 	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -242,21 +249,6 @@ func MarshalFields(t *testing.T, fields map[string]json.RawMessage) []byte {
 		t.Fatal(err)
 	}
 	return data
-}
-
-func RunCodeModePeer() bool {
-	address := os.Getenv("CODEMODE_TEST_PEER")
-	if address == "" {
-		return false
-	}
-	connection, err := net.Dial("tcp", address)
-	if err != nil {
-		panic(err)
-	}
-	defer connection.Close()
-	go func() { _, _ = io.Copy(connection, os.Stdin) }()
-	_, _ = io.Copy(os.Stdout, connection)
-	return true
 }
 
 func readHostFrame(reader io.Reader) ([]byte, error) {
