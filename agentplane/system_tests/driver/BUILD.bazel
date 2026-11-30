@@ -1,5 +1,7 @@
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
 # gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2_grpc //agentplane/environments/v1:environment_service_pb2_grpc
@@ -622,10 +624,14 @@ py_library(
     srcs = ["identity.py"],
     deps = [
         ":cluster",
+        ":policy_service",
         "//agentplane:crd_group",
+        "//agentplane:policy_sets",
         "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/grpc:calls",
+        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/proto:identity_pb2",
-        "@pypi//kubernetes_asyncio",
+        "@pypi//grpcio",
         "@pypi//protobuf",
     ],
 )
@@ -1000,5 +1006,19 @@ py_test(
         "//agentplane/system_tests:conftest",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "policy_service",
+    srcs = ["policy_service.py"],
+    deps = [
+        ":cluster",
+        ":dispatcher_transport",
+        ":tls",
+        "//agentplane/grpc:calls",
+        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
     ],
 )

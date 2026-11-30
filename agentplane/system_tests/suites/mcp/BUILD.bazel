@@ -297,6 +297,7 @@ py_test(
         "//agentplane/system_tests/driver:action_cli",
         "//agentplane/system_tests/driver:agent",
         "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:offered_models",
         "//agentplane/system_tests/driver:policy_objects",
         "//agentplane/system_tests/driver:sandbox",

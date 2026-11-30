@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import fcntl
 import hashlib
@@ -20,7 +21,7 @@ import pytest_bazel
 from agentplane.sandbox_resource import SANDBOX_API_VERSION
 from agentplane.system_tests.deployment import rendered_fixture, stack as stack_module
 from agentplane.system_tests.deployment.stack import StackInputs, running_stack
-from agentplane.system_tests.driver.identity import API_VERSION as IDENTITY_API_VERSION, LAUNCH_DEFAULT_POLICY_SETS
+from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, create_scenario_identity
 from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.vm.configuration import SUPERVISION_TEMPLATE
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -441,38 +442,7 @@ def test_retained_failure_cleanup(
             monkeypatch.setattr(baseline, "stop_owned", observe_stop_owned)
             sandbox_name = f"cleanup-qualification-{uuid4().hex[:10]}"
             namespace = stack_inputs.fixture.namespace
-            identity_body = {
-                "apiVersion": IDENTITY_API_VERSION,
-                "kind": "Identity",
-                "metadata": {"name": sandbox_name, "namespace": namespace},
-                "spec": {"description": f"Disposable cleanup qualification for {sandbox_name}."},
-            }
-            identity = json.loads(
-                stack.k3s.kubectl("create", "-f", "-", "-o", "json", input_text=json.dumps(identity_body))
-            )
-            identity_uid = identity["metadata"]["uid"]
-            if LAUNCH_DEFAULT_POLICY_SETS:
-                binding = {
-                    "apiVersion": IDENTITY_API_VERSION,
-                    "kind": "PolicyBinding",
-                    "metadata": {
-                        "name": f"{sandbox_name}.identity",
-                        "namespace": namespace,
-                        "ownerReferences": [
-                            {
-                                "apiVersion": IDENTITY_API_VERSION,
-                                "kind": "Identity",
-                                "name": sandbox_name,
-                                "uid": identity_uid,
-                            }
-                        ],
-                    },
-                    "spec": {
-                        "subject": {"identity": {"name": sandbox_name}},
-                        "policySets": sorted(LAUNCH_DEFAULT_POLICY_SETS),
-                    },
-                }
-                stack.k3s.kubectl("create", "-f", "-", input_text=json.dumps(binding))
+            asyncio.run(create_scenario_identity(stack.cluster, sandbox_name, list(LAUNCH_DEFAULT_POLICY_SETS)))
             sandbox_body = {
                 "apiVersion": SANDBOX_API_VERSION,
                 "kind": "Sandbox",

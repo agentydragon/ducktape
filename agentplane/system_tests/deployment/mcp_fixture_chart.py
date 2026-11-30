@@ -6,7 +6,6 @@ from dataclasses import replace
 from pathlib import Path
 
 import bcrypt
-from agentplane_policybinding_crds.works.allegedly.agentplane import PolicyBinding, PolicyBindingSpec
 from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
 from cdk8s import ApiObjectMetadata, Chart
 from cdk8s_plus_34 import ConfigMap, Deployment, EnvValue, Volume
@@ -15,11 +14,10 @@ from more_itertools import one
 
 from agentplane.mcp_edge.oauth_settings import OAuthSettings, OperatorPrincipal
 from agentplane.system_tests.deployment import dex, fixture_chart, mcp_fixture_servers, mcp_servers
-from agentplane.system_tests.deployment.rendered_fixture import DexPasswordGrant, McpInputs
+from agentplane.system_tests.deployment.rendered_fixture import MCP_EDGE_TEST_POLICY, DexPasswordGrant, McpInputs
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s.agentplane import actions
 from cluster.cdk8s.agentplane.environment import ActionsProps, SessionDelegationProps
-from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf
 
 DEX_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-dex:unset"
@@ -30,8 +28,6 @@ MCP_EDGE_OAUTH_SECRET = "agentplane-mcp-edge-oauth"
 _TRUST_BUNDLE = "test-fixture-ca"
 _TRUST_BUNDLE_KEY = "ca-certificates.crt"
 _TRUST_BUNDLE_DIR = "/etc/test-fixture-ca"
-_MCP_EDGE_TEST_CALLER = "mcp-edge-test-caller"
-_MCP_EDGE_TEST_POLICY = "mcp-edge-test-caller-session-delegation"
 _OPERATOR = dex.Operator(email="test-operator@k3s-fixture.invalid", username="test-operator", user_id="test-operator")
 _OPERATOR_PASSWORD = "test-k3s-operator-password"
 _MCP_EDGE_LOGIN = dex.StaticClient(
@@ -87,7 +83,10 @@ def add_mcp_fixtures(
     actions: Construct,
     edge: Construct,
 ) -> None:
-    """Add Dex, OAuth fixture servers and the external test caller's policy."""
+    """Add Dex, OAuth fixture servers and the external test caller's PolicySet.
+
+    The caller Identity and its grant of that PolicySet are created through PolicyService once the stack is up.
+    """
     mcp_edge_login = replace(_MCP_EDGE_LOGIN, redirect_uri=f"{mcp.mcp_edge_origin}/auth/callback")
     edge_oauth = _mcp_edge_oauth(mcp.mcp_edge_origin, mcp.app_origin, mcp_edge_login.id)
     fixture_chart.add_secret(
@@ -95,28 +94,16 @@ def add_mcp_fixtures(
         MCP_EDGE_OAUTH_SECRET,
         {"oauth": edge_oauth.model_dump_json(), "client-secret": "test-k3s-mcp-edge-client-secret"},
     )
-    caller = Identity(
-        chart,
-        "mcp-edge-test-caller",
-        metadata=ApiObjectMetadata(name=_MCP_EDGE_TEST_CALLER, namespace=NAMESPACE),
-        description="The external MCP acceptance-test caller Identity.",
-    )
     # Keep external MCP's test-only Identity within the same-principal action surface. The
     # identity-owned Sandbox in test_delegation is a different principal, so these grants let the
     # test exercise backend isolation instead of failing before delegation at Action admission.
     PolicySet(
         chart,
         "mcp-edge-test-caller-session-delegation",
-        metadata=ApiObjectMetadata(name=_MCP_EDGE_TEST_POLICY, namespace=NAMESPACE),
+        metadata=ApiObjectMetadata(name=MCP_EDGE_TEST_POLICY, namespace=NAMESPACE),
         spec=PolicySetSpec(
             rules=[AutoApproveIf.exact_actions(actions={"environments": ["list", "get"], "sessions": ["create"]})]
         ),
-    )
-    PolicyBinding(
-        chart,
-        "mcp-edge-test-caller-session-delegation-binding",
-        metadata=ApiObjectMetadata(name=_MCP_EDGE_TEST_CALLER, namespace=NAMESPACE),
-        spec=PolicyBindingSpec(subject=caller.binding_subject(), policy_sets=[_MCP_EDGE_TEST_POLICY]),
     )
     _add_mcp_fixtures(
         chart,

@@ -29,6 +29,7 @@ from agentplane.env.config import Executor, GuestResources, ResourceLimits, Syst
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
 from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, LLM_INGRESS_URI, TLS
+from agentplane.policy_controller.settings import IdentityStore
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -896,6 +897,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
+        identity_store=IdentityStore.KUBERNETES,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )

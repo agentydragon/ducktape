@@ -22,6 +22,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import get_identity
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import Sandboxes
@@ -147,8 +148,7 @@ async def test_parent_session_delegates_through_the_action_cli(
     await policy_objects.ensure_basic_binding(parent_view)
     caller_identity_name = parent_view.identity_name
     assert caller_identity_name
-    identity = json.loads(await cluster.kubectl("get", "identity", caller_identity_name, "-o", "json"))
-    caller_identity_uid = identity["metadata"]["uid"]
+    caller_identity_uid = (await get_identity(cluster, caller_identity_name)).uid
 
     parent = await Agent.create(
         client,
@@ -194,8 +194,7 @@ async def test_parent_session_delegates_through_the_action_cli(
         await client.get_environment(parent_view.target), preserving_proto_field_name=True
     )
     target = current["target"]
-    assert identity["metadata"]["name"] == caller_identity_name
-    assert identity["metadata"]["uid"] == caller_identity_uid
+    assert (await get_identity(cluster, caller_identity_name)).uid == caller_identity_uid
     assert current["identity_name"] == caller_identity_name
     assert current["observed_state"]["readiness"]["state"] == "READINESS_STATE_READY"
     configuration_group = current["configuration"]

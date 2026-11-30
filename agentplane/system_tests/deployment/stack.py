@@ -10,6 +10,7 @@ certificate and loopback origins are prepared by `mcp_access.py` before runtime 
 Deployments are Available, that module owns the app and MCP edge port-forwards and the Dex operator login.
 """
 
+import asyncio
 import contextlib
 import contextvars
 import json
@@ -37,6 +38,7 @@ from agentplane.system_tests.deployment.virtualization import (
     WorkspaceStorage,
 )
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import create_scenario_identity
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s import baseline, pki_infrastructure
 from agentplane.system_tests.k3s.baseline import K3s, run
@@ -660,6 +662,11 @@ def running_stack(
                     )
                 )
                 token = access.operator_token
+                asyncio.run(
+                    create_scenario_identity(
+                        cluster, rendered_fixture.MCP_EDGE_TEST_CALLER, [rendered_fixture.MCP_EDGE_TEST_POLICY]
+                    )
+                )
             if operator_tokens is not None:
                 token = operator_tokens.mint(lifetime=OPERATOR_TOKEN_LIFETIME)
             if fixture.app_origin is None and token is not None:

@@ -33,6 +33,7 @@ py_library(
     visibility = [
         "//agentplane/egress/testing:__pkg__",
         "//agentplane/policy_controller/testing:__pkg__",
+        "//agentplane/system_tests/deployment:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
     deps = [
