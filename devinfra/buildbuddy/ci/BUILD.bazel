@@ -18,9 +18,22 @@ py_library(
     srcs = ["collect_profiles.py"],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":aggregate_report",
         ":invocation_ids",
-        ":remote_log_markers",
+        ":profile_summaries",
     ],
+)
+
+py_library(
+    name = "aggregate_report",
+    srcs = ["aggregate_report.py"],
+    deps = [":profile_summaries"],
+)
+
+py_library(
+    name = "profile_summaries",
+    srcs = ["profile_summaries.py"],
+    deps = [":remote_log_markers"],
 )
 
 py_library(
@@ -149,6 +162,7 @@ py_test(
     srcs = ["test_collect_profiles.py"],
     deps = [
         ":collect_profiles",
+        ":profile_summaries",
         "@pypi//pytest_bazel",
     ],
 )
