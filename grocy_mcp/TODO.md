@@ -62,7 +62,7 @@ configured `default_best_before_days_after_freezing` ignores
 `TransferProduct` branch uses the correct guard (`> 0 || == -1`).
 
 Our `stock_add` computes the BBD client-side via
-`_compute_default_bbd` in batch_tools.py to paper over this; a
+`compute_default_bbd` in stock_entries.py to paper over this; a
 regression test (`test_stock_add_applies_default_best_before_days`, case 3) locks the desired behavior in. Once an upstream fix ships in a
 pinned Grocy release, drop the `is_freezer` / product-row lookup from
 the AddItem branch and let Grocy fill the default itself.
