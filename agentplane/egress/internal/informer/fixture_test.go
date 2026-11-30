@@ -12,8 +12,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/presentation"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
@@ -82,10 +85,14 @@ func (f *fixture) start() {
 func (f *fixture) startThrough(base *rest.Config) {
 	f.t.Helper()
 	f.index = policy.NewIndex()
-	var err error
+	identities, stop, err := identitycache.Start(f.t.Context(), policyservice.Serve(f.t, apiConfig, f.rules, peertls.EgressProxyURI), 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(stop)
 	f.informer, err = New(base, Config{
 		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
-		Identities: reader.KubernetesIdentities{},
+		Identities: reader.CachedIdentities{View: identities},
 	})
 	if err != nil {
 		f.t.Fatal(err)

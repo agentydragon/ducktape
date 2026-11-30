@@ -381,10 +381,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, otherSandboxName, testNamespace)
 	testOtherWorkload = &otherWorkload
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
-	identities, err := auth.KubernetesIdentityUIDs(kubeClient, testNamespace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := workloadauthtesting.IdentityUIDsFromConfig(t, kube.Config, testNamespace)
 	sandboxes, err := sandboxreader.New(testNamespace, kubeClient, identities)
 	if err != nil {
 		t.Fatal(err)
@@ -421,7 +418,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		options.GitHub = server.github
 	}
 	server.notifications = NewNotifications(options)
-	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, workloadauthtesting.IdentityUIDs(t, identityWorkload.Objects, testNamespace))
+	svidResolver, err := auth.NewSVIDResolver(identityWorkload.Objects, []string{testNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}

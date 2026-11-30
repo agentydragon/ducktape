@@ -1200,7 +1200,7 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	unreachable := &rest.Config{Host: "http://127.0.0.1:1"}
-	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, workloadauthtesting.IdentityUIDsFromConfig(t, unreachable, testPolicyNamespace))
+	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, workloadauthtesting.IdentityUIDsFromConfig(t, api.Config, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -383,10 +385,7 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if err := objects.Create(t.Context(), identity); err != nil {
 		t.Fatal(err)
 	}
-	identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := workloadauthtesting.IdentityUIDsFromConfig(t, api.Config, namespace)
 	rule, err := auth.Services(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -432,9 +431,10 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 	if err := objects.Delete(t.Context(), identity); err != nil {
 		t.Fatal(err)
 	}
-	if err := auth.RevalidateStream(admitted); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("deleted Identity revalidation = %v", err)
-	}
+	// The PolicyService watch delivers the deletion asynchronously.
+	eventually.Eventually(t, "deleted Identity revalidation denied", func() bool {
+		return status.Code(auth.RevalidateStream(admitted)) == codes.PermissionDenied
+	})
 	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: identity.Name}, Spec: identity.Spec}
 	if err := objects.Create(t.Context(), successor); err != nil {
 		t.Fatal(err)
@@ -443,9 +443,10 @@ func TestServiceDelegationTracksTheLiveIdentityWithoutAnEnvironment(t *testing.T
 		t.Fatalf("same-named successor admitted with old UID = %v", err)
 	}
 	envelope.GetIdentity().Uid = string(successor.UID)
-	if _, err := methods.AdmitContext(contextFor(peertls.ActionsURI, envelope), method, time.Second); err != nil {
-		t.Fatalf("successor Identity = %v", err)
-	}
+	eventually.Eventually(t, "successor Identity admitted", func() bool {
+		_, err := methods.AdmitContext(contextFor(peertls.ActionsURI, envelope), method, time.Second)
+		return err == nil
+	})
 	unavailable, err := rule.AllowServiceDelegationFrom(actors, identityUIDReaderFunc(func(context.Context, string) (string, bool, error) {
 		return "", false, errors.New("test Identity reader unavailable")
 	}))

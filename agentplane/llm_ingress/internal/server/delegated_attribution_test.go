@@ -48,11 +48,8 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	const policyNamespace = "test-service-ingress-policies"
 	named := workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, "service-sampled-owner", policyNamespace)
 	identity := auth.Identity{Name: named.Identity.Name, UID: string(named.Identity.UID)}
-	identities, err := auth.KubernetesIdentityUIDs(named.Objects, policyNamespace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	callers, err := auth.NewSVIDResolver(named.Objects, []string{testNamespace}, workloadauthtesting.IdentityUIDs(t, named.Objects, policyNamespace))
+	identities := workloadauthtesting.IdentityUIDsFromConfig(t, api.Config, policyNamespace)
+	callers, err := auth.NewSVIDResolver(named.Objects, []string{testNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
