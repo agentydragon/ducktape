@@ -984,6 +984,30 @@ export const cases = [
     expectedStop: { detail: "host function Boolean is called", left: 0, out: ["before"] },
   },
   {
+    name: "the intrinsic Symbol supplies each modeled well-known symbol, read directly or through an alias",
+    source: `
+      const S = Symbol;
+      console.log(typeof S.toPrimitive, S.toPrimitive === Symbol.toPrimitive, S.dispose === Symbol.dispose);
+      console.log(S.asyncDispose === S.dispose, S.asyncIterator === S.iterator, S.hasInstance === Symbol.hasInstance);
+      const record = {
+        [Symbol.toPrimitive]: 1, [S.dispose]: 2, [Symbol.asyncDispose]: 3, [S.asyncIterator]: 4, [Symbol.toStringTag]: 5,
+      };
+      console.log(record[S.toPrimitive], record[Symbol.dispose], record[S.asyncDispose], record[Symbol.asyncIterator]);
+      console.log(record[S.toStringTag], Symbol.dispose in record, "Symbol.dispose" in record, S.iterator in record);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a thrown dispose symbol stays distinct from a string",
+    source: `throw Symbol["dispose"];`,
+    end: "throw",
+  },
+  {
+    name: "an unmodeled member of the intrinsic Symbol is unknown code",
+    source: `console.log("before"); const species = Symbol.species; console.log(typeof species);`,
+    end: "unknown",
+  },
+  {
     name: "the host is handed an object",
     source: `console.log("abc".slice(1)); console.log("abc".replace("b", () => "x"));`,
     end: "unknown",

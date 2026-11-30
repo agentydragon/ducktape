@@ -332,6 +332,19 @@ private theorem reachFrame_protoProp {r R cells A} (away : Away r R A) (call : C
     | exact reachFrame_getFrom away call framed root base hb _
     | exact reachFrame_unknown r R cells A _ _
 
+private theorem reachFrame_symbolMember {r R cells A} (key : String) :
+    ReachFrame r R cells A (SafeVal A) (symbolMember key : M W Val) := by
+  unfold symbolMember
+  split
+  · split
+    · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+    · apply (reachFrame_readHostRef r R cells A (.property "intrinsic.Symbol" key)).bind
+      intro value _
+      split
+      · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
+      · exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
+
 private theorem reachFrame_hostMember {r R cells A} (name key : String) :
     ReachFrame r R cells A (SafeVal A) (hostMember name key : M W Val) := by
   unfold hostMember
@@ -339,7 +352,9 @@ private theorem reachFrame_hostMember {r R cells A} (name key : String) :
   · exact reachFrame_pure r R cells A _ (by simp [SafeVal, Val.nodes])
   · split
     · exact reachFrame_readHostRef r R cells A (.property name key)
-    · exact reachFrame_unknown r R cells A _ _
+    · split
+      · exact reachFrame_symbolMember key
+      · exact reachFrame_unknown r R cells A _ _
 
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with

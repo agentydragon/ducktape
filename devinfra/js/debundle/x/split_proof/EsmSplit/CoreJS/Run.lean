@@ -331,13 +331,15 @@ def hostRefs (j : Json) : Except String (List (HostRef × String)) := do
     match j.getObjVal? key with
     | .ok value => value.getBool?
     | .error _ => pure false
-  let iteratorSymbol ← observed "iteratorSymbol"
-  let hasInstance ← observed "hasInstanceSymbol"
-  let tag ← observed "toStringTagSymbol"
+  let symbols ← WellKnownSymbol.all.filterM fun sym => observed s!"{sym.member}Symbol"
   let symbolConstructor ← observed "symbolConstructor"
-  return (if iteratorSymbol then [(.property "Symbol" "iterator", "Symbol.iterator")] else []) ++
-      (if hasInstance then [(.property "Symbol" "hasInstance", "Symbol.hasInstance")] else []) ++
-      (if tag then [(.property "Symbol" "toStringTag", "Symbol.toStringTag")] else []) ++
+  -- `Prim.wellKnownSymbol` observes `Symbol.<member>`. `symbolMember` reads the intrinsic, and
+  -- observes only a member that is not in every realm.
+  let symbolRefs :=
+    symbols.flatMap fun sym =>
+      (.property "Symbol" sym.member, sym.description) ::
+        (if sym.inEveryRealm then [] else [(.property "intrinsic.Symbol" sym.member, sym.description)])
+  return symbolRefs ++
       (if symbolConstructor then [(.binding "Symbol", "intrinsic.Symbol")] else [])
 
 end Decode

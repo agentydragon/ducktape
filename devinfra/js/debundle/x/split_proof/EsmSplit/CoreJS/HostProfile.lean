@@ -26,9 +26,14 @@ def label : HostProfile → String
   | .openWorldReferences => "open-world-references"
   | .nodeRecording => "node-recording"
 
-/-- Fresh `Symbol(…)` calls and the ambient well-known symbols are host observations. -/
+/-- Fresh `Symbol(…)` calls are host observations. -/
 def ambientSymbols (p : HostProfile) : Bool :=
   p == .browserPage || p == .nodeRecording
+
+/-- `Symbol.<well-known member>` is one host observation of that member (`Prim.wellKnownSymbol`).
+Other profiles that read the `Symbol` binding take the member from the intrinsic (`symbolMember`). -/
+def observesSymbolMembers (p : HostProfile) : Bool :=
+  p == .browserPage
 
 /-- Under the recorded host, the host catalog's globals and `eval` are opaque host values. The world
 answers calls of `hostFunctions` and of the members of `hostNamespaces`. -/
@@ -84,6 +89,8 @@ def opaqueBinding (profile : HostProfile) (name : String) : Bool :=
 
 def bindingIdentity (profile : HostProfile) (name : String) : Option String := do
   if profile == .ecmascript then
+    if name == "Symbol" then
+      return "intrinsic.Symbol"
     guard (name == "Object")
     return "intrinsic.Object"
   guard (profile == .browserPage)
@@ -102,7 +109,12 @@ def observesAmbient (profile : HostProfile) (name : String) : Bool :=
   match profile with
   | .worldReferences => (HostProfile.browserPage.bindingIdentity name).isSome
   | .openWorldReferences => !["undefined", "Infinity", "NaN"].contains name
+  | .nodeRecording => name == "Symbol"
   | _ => false
+
+/-- A reference to the ambient binding `name` lowers as a read from the world. -/
+def readsBinding (profile : HostProfile) (name : String) : Bool :=
+  profile.observesAmbient name || (profile.bindingIdentity name).isSome
 
 def identity (profile : HostProfile) : HostRef → Option String
   | .binding name => profile.bindingIdentity name
@@ -153,27 +165,23 @@ def assumptions (p : HostPremises) : List String :=
         match ref with
         | .binding name => name
         | .property receiver key => receiver ++ "." ++ key
+      let wellKnown :=
+        match ref with
+        | .property "Symbol" key =>
+          (WellKnownSymbol.ofMember? key).filter fun (sym : WellKnownSymbol) => sym.description == identity
+        | _ => none
       let result :=
-        if ref == .property "Symbol" "iterator" && identity == "Symbol.iterator" then
-          "the well-known iterator symbol"
-        else
-          if ref == .property "Symbol" "asyncIterator" && identity == "Symbol.asyncIterator" then
-            "the well-known asyncIterator symbol"
+        match wellKnown with
+        | some sym => s!"the well-known {sym.member} symbol"
+        | none =>
+          if identity == "intrinsic.Array" then "the intrinsic Array constructor"
           else
-            if ref == .property "Symbol" "hasInstance" && identity == "Symbol.hasInstance" then
-              "the well-known hasInstance symbol"
+            if identity == "intrinsic.Array.from" then "the intrinsic Array.from function"
             else
-              if ref == .property "Symbol" "toStringTag" && identity == "Symbol.toStringTag" then
-                "the well-known toStringTag symbol"
+              if identity == "intrinsic.Symbol" then "the intrinsic Symbol function"
               else
-                if identity == "intrinsic.Array" then "the intrinsic Array constructor"
-                else
-                  if identity == "intrinsic.Array.from" then "the intrinsic Array.from function"
-                  else
-                    if identity == "intrinsic.Symbol" then "the intrinsic Symbol function"
-                    else
-                      if identity == "window" then "the same page object"
-                      else s!"the stable host reference {identity}"
+                if identity == "window" then "the same page object"
+                else s!"the stable host reference {identity}"
       s!"{read} returns {result} without observable effects throughout initialization")
 
 /-- This world selects candidate premises. The certificate independently checks execution

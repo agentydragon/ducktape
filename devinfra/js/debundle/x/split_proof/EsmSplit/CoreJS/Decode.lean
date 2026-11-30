@@ -150,11 +150,11 @@ def primOf : String → D Prim
   | "getPrototypeOf" => pure .getPrototypeOf
   | "setPrototypeOf" => pure .setPrototypeOf
   | "instanceof" => pure .instanceOf
-  | "hasInstanceSymbol" => pure (.wellKnownSymbol .hasInstance)
-  | "iteratorSymbol" => pure (.wellKnownSymbol .iterator)
-  | "toStringTagSymbol" => pure (.wellKnownSymbol .toStringTag)
   | "freshSymbol" => pure .freshSymbol
-  | p => fail s!"unknown primitive {p}"
+  | p =>
+    match (p.dropSuffix? "Symbol").bind (WellKnownSymbol.ofMember? ·.toString) with
+    | some sym => pure (.wellKnownSymbol sym)
+    | none => fail s!"unknown primitive {p}"
 
 def funcKind : String → D FuncKind
   | "normal" => pure .normal
