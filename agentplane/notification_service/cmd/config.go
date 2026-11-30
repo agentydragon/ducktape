@@ -147,9 +147,6 @@ func loadConfig() (config, error) {
 		c.GitHub.Retention.PayloadHours = nil
 	}
 	// Only these runtime credentials are read from environment variables; static settings never consult the process environment.
-	if err := c.applyRenamedQuotaKeys(raw); err != nil {
-		return config{}, err
-	}
 	c.DatabaseURL = os.Getenv(settingPrefix + "DATABASE_URL")
 	c.GitHub.PrivateKey = os.Getenv(settingPrefix + "GITHUB__PRIVATE_KEY")
 	c.GitHub.WebhookSecret = os.Getenv(settingPrefix + "GITHUB__WEBHOOK_SECRET")
@@ -157,31 +154,6 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	return c, nil
-}
-
-// applyRenamedQuotaKeys moves a quota set under its previous key name onto the current one. A ConfigMap rendered
-// for the previous release sets only the old names; setting both names for one limit is refused.
-//
-// CLEANUP(added 2026-11-30): Remove with the old-key fields of subscriptionstore.Quotas.
-func (c *config) applyRenamedQuotaKeys(raw map[string]any) error {
-	set, _ := raw["quotas"].(map[string]any)
-	for _, renamed := range []struct {
-		old, current string
-		value        *int
-		target       *int
-	}{
-		{"inboxes_per_account", "sessions_per_account", c.Quotas.InboxesPerAccount, &c.Quotas.SessionsPerAccount},
-		{"active_subscriptions_per_inbox", "active_subscriptions_per_session", c.Quotas.ActiveSubscriptionsPerInbox, &c.Quotas.ActiveSubscriptionsPerSession},
-	} {
-		if renamed.value == nil {
-			continue
-		}
-		if _, both := set[renamed.current]; both {
-			return fmt.Errorf("quotas.%s replaces quotas.%s; set only one", renamed.current, renamed.old)
-		}
-		*renamed.target = *renamed.value
-	}
-	return nil
 }
 
 // githubEnabled is whether any GitHub provider setting differs from its default. The settings without a default are the

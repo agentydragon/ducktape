@@ -138,24 +138,6 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	}
 }
 
-// A ConfigMap rendered for the previous release names the quotas by their old keys.
-func TestPreviousQuotaKeysApplyToTheirRenamedQuotas(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile+"quotas:\n  inboxes_per_account: 12\n  active_subscriptions_per_inbox: 24\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Quotas.SessionsPerAccount != 12 || c.Quotas.ActiveSubscriptionsPerSession != 24 {
-		t.Errorf("quotas = %+v, want 12 and 24", c.Quotas)
-	}
-	c, err = loadTestConfig(t, requiredFile+"quotas:\n  sessions_per_account: 7\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Quotas.SessionsPerAccount != 7 || c.Quotas.ActiveSubscriptionsPerSession != 64 {
-		t.Errorf("quotas = %+v, want 7 and the default 64", c.Quotas)
-	}
-}
-
 func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
 	c, err := loadTestConfig(t, strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1)+"github:\n  fact_retention_hours: 85\n",
 		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9001", settingPrefix+"ACTIONS__REQUEST_TIMEOUT_S=1.5",
@@ -258,8 +240,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"no Dispatcher token file":    {file: strings.Replace(requiredFile, "  token_file: /test/tokens/dispatcher\n", "", 1)},
 		"HTTP port out of range":      {file: requiredFile + "http_port: 70000\n"},
 		"quota of none":               {file: requiredFile + "quotas:\n  sessions_per_account: 0\n"},
-		"previous quota key of none":  {file: requiredFile + "quotas:\n  inboxes_per_account: 0\n"},
-		"both names of one quota":     {file: requiredFile + "quotas:\n  inboxes_per_account: 8\n  sessions_per_account: 8\n"},
 		"Action timeout of none":      {file: requiredFile + "actions:\n  request_timeout_s: 0\n"},
 		"GitHub App without secrets":  {file: requiredFile + "github:\n  app_id: 1234\n"},
 		"GitHub secrets without a static App setting": {
