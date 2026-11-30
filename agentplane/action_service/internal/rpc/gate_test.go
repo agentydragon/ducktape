@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -175,10 +174,8 @@ func connectionContext(t *testing.T, ctx context.Context, certificate string, en
 }
 
 func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *testing.T) {
-	var policyFixture *policyservice.Fixture
 	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
-		policyFixture = policyservice.New(t, policyObjects, string(namespace), peertls.SessionsURI)
-		identityUIDs := policyFixture.View()
+		identityUIDs := namespace.identities.View()
 		var err error
 		methods := []string{
 			action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
@@ -218,8 +215,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 			t.Fatal(err)
 		}
 	})
-	namespace := policyNamespace(s.policy)
-	identity := policyFixture.CreateIdentityAndWait(t, "connection-subject")
+	namespace := s.namespace
+	identity := namespace.identities.CreateIdentityAndWait(t, "connection-subject")
 	connectionID, grantID := uuid.NewString(), uuid.NewString()
 	connectionEnvelope := func(subject *identitypb.Identity) *delegationpb.Delegation {
 		return &delegationpb.Delegation{
@@ -291,7 +288,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if _, err := stream.Recv(); err != nil {
 		t.Fatalf("initial Identity policy frame: %v", err)
 	}
-	successor := policyFixture.ReplaceIdentityAndWait(t, identity)
+	successor := namespace.identities.ReplaceIdentityAndWait(t, identity)
 	// The stream's periodic recheck races the policy index, which follows the delete and the create as two events.
 	// Both denials are real outcomes of the same revocation: until the index has the successor, the old Identity is
 	// gone (Unauthenticated); once it has, its UID differs from the stream's (PermissionDenied). A stream that kept
@@ -347,7 +344,7 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if err := s.gate.Recheck(admittedSession); err != nil {
 		t.Fatalf("Session watch failed before Identity replacement: %v", err)
 	}
-	policyFixture.ReplaceIdentityAndWait(t, successor)
+	namespace.identities.ReplaceIdentityAndWait(t, successor)
 	if err := s.gate.Recheck(admittedSession); err == nil {
 		t.Fatal("Session watch still admitted after same-name Identity replacement")
 	}

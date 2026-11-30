@@ -14,8 +14,10 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	workloadidentitytesting "github.com/agentydragon/ducktape/agentplane/identity/credentials/testing"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -58,9 +60,11 @@ func TestMain(m *testing.M) {
 type fixture struct {
 	binding           catalog.PodBinding
 	identityNamespace string
-	caller            Identity
-	exec              *recordingExec
-	issuance          workloadidentitytesting.Issuance
+	// identities serves the policy namespace's Identities; tests change them only through its helpers.
+	identities *policyservicetesting.Fixture
+	caller     Identity
+	exec       *recordingExec
+	issuance   workloadidentitytesting.Issuance
 }
 
 // newFixture makes the box namespace, policy namespace, workload Identity, and test template. edit changes the template's
@@ -74,13 +78,15 @@ func newFixture(t *testing.T, edit func(*corev1.PodSpec)) fixture {
 			t.Fatal(err)
 		}
 	}
+	identities := policyservicetesting.New(t, objects, identityNamespace, peertls.ActionsURI)
 	f := fixture{
 		binding: catalog.PodBinding{
 			Description: "test sandboxes", Namespace: namespace, Templates: map[string]string{testTemplate: "the test box"},
 			MaxTimeoutSeconds: 60, MaxOutputBytes: 1000,
 		},
 		identityNamespace: identityNamespace,
-		caller:            workloadIdentity(t, identityNamespace, "test-agent"),
+		identities:        identities,
+		caller:            workloadIdentity(t, identities, "test-agent"),
 		exec:              &recordingExec{run: localExec},
 		issuance:          workloadidentitytesting.Issuance{Objects: objects, CA: transporttesting.NewCA(t), Namespace: namespace},
 	}
@@ -107,17 +113,11 @@ func newFixture(t *testing.T, edit func(*corev1.PodSpec)) fixture {
 	return f
 }
 
-// workloadIdentity creates an Identity in a separate policy namespace and returns its pinned incarnation.
-func workloadIdentity(t *testing.T, namespace, name string) Identity {
+// workloadIdentity creates an Identity through identities and returns its pinned incarnation.
+func workloadIdentity(t *testing.T, identities *policyservicetesting.Fixture, name string) Identity {
 	t.Helper()
-	live := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
-		Spec:       policyapi.IdentitySpec{Description: "test agent"},
-	}
-	if err := objects.Create(t.Context(), live); err != nil {
-		t.Fatal(err)
-	}
-	return Identity{Name: live.Name, UID: string(live.UID)}
+	identity := identities.CreateIdentityAndWait(t, name)
+	return Identity{Name: identity.Name, UID: identity.UID}
 }
 
 func (f fixture) inventory() *Inventory {

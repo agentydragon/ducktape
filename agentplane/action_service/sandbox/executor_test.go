@@ -67,7 +67,7 @@ func (a attempted) failure() action_servicepb.ExecutionErrorKind {
 // ServiceAccount actor cannot silently become the workload subject.
 func TestEveryActionActsAsTheRequestCaller(t *testing.T) {
 	f := newFixture(t, nil)
-	other := workloadIdentity(t, f.identityNamespace, "test-other")
+	other := workloadIdentity(t, f.identities, "test-other")
 	for _, caller := range []Identity{f.caller, other} {
 		resultOf[Info](f.attempt(t, caller, string(contract.Create), `{"name": "box", "template": "test-template"}`))
 		if pod := f.pod(t, caller, "box"); pod.Spec.ServiceAccountName != defaultServiceAccount {
@@ -86,7 +86,7 @@ func TestEveryActionActsAsTheRequestCaller(t *testing.T) {
 // No argument names an account: one that tries is refused rather than quietly ignored.
 func TestAnAccountNamedInArgumentsIsNotRead(t *testing.T) {
 	f := newFixture(t, nil)
-	other := workloadIdentity(t, f.identityNamespace, "test-other")
+	other := workloadIdentity(t, f.identities, "test-other")
 	arguments := `{"name": "box", "template": "test-template", "caller": "test-other", "namespace": "` + f.binding.Namespace + `"}`
 	if kind := f.attempt(t, f.caller, string(contract.Create), arguments).failure(); kind != action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS {
 		t.Errorf("kind = %q, want invalid_arguments", kind)
@@ -173,7 +173,7 @@ func TestARefusalBecomesAReasonTheCallerCanActOn(t *testing.T) {
 		resultOf[Info](f.attempt(t, f.caller, string(contract.Create), `{"name": "`+name+`", "template": "test-template"}`))
 	}
 	f.report(t, f.caller, "box", ready)
-	other := workloadIdentity(t, f.identityNamespace, "test-other")
+	other := workloadIdentity(t, f.identities, "test-other")
 	if _, err := server.Clientset.CoreV1().Pods(f.binding.Namespace).Create(t.Context(), &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: objectName(other, "taken"), Labels: map[string]string{nameLabel: "taken"}},
 		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "workspace", Image: "registry.test/unused"}}},
