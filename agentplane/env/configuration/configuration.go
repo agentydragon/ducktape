@@ -149,6 +149,15 @@ func validateEnvironmentName(name string) error {
 type CodexConfiguration struct {
 	HarnessConfiguration
 	TurnDiffNotifications bool `json:"turn_diff_notifications"`
+	RequestMaxRetries     *int `json:"request_max_retries"`
+	StreamMaxRetries      *int `json:"stream_max_retries"`
+}
+
+func (c *CodexConfiguration) retries() (harness.CodexRetries, error) {
+	if c.RequestMaxRetries == nil || c.StreamMaxRetries == nil || *c.RequestMaxRetries < 0 || *c.StreamMaxRetries < 0 {
+		return harness.CodexRetries{}, errors.New("codex request_max_retries and stream_max_retries are required and must not be negative")
+	}
+	return harness.CodexRetries{RequestMaxRetries: *c.RequestMaxRetries, StreamMaxRetries: *c.StreamMaxRetries}, nil
 }
 
 type HarnessConfiguration struct {
@@ -465,9 +474,13 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 	}
 	var codex *harness.LaunchConfig
 	var turnDiffNotifications bool
+	var codexRetries harness.CodexRetries
 	if f.Codex != nil {
 		codex, err = f.Codex.HarnessConfiguration.resolve(environ)
 		if err != nil {
+			return Resolved{}, nil, err
+		}
+		if codexRetries, err = f.Codex.retries(); err != nil {
 			return Resolved{}, nil, err
 		}
 		turnDiffNotifications = f.Codex.TurnDiffNotifications
@@ -507,6 +520,7 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		Claude:                      claude,
 		Codex:                       codex,
 		CodexTurnDiffNotifications:  turnDiffNotifications,
+		CodexRetries:                codexRetries,
 		SystemdLauncher:             launcher,
 		Supervision:                 supervisionMode,
 		ExecutionBackend:            executor,

@@ -262,7 +262,13 @@ async def test_production_pid1_embedded_host_reaps_setup(
         harness_environment=EnvironmentVariables(
             values={"PATH": "/bin:/usr/bin", "HOME": "/proof/state", "OPENAI_API_KEY": "test-key"}
         ),
-        codex=Codex(binary="/bin/false", base_url="http://127.0.0.1:8082/v1", token_env="OPENAI_API_KEY"),
+        codex=Codex(
+            binary="/bin/false",
+            base_url="http://127.0.0.1:8082/v1",
+            token_env="OPENAI_API_KEY",
+            request_max_retries=0,
+            stream_max_retries=2,
+        ),
         environment=PID1Environment(supervision="pid1"),
     )
     (tmp_path / "environment-runtime.json").write_text(config.model_dump_json(exclude_none=True))

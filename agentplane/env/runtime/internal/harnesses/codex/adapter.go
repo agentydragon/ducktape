@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	codexMaxRetries = 2
 	codexClientName = "agentplane"
 	// The LLM ingress route serving Codex's model catalog. It is not under the provider's `/v1`.
 	codexCatalogPath = "/agentplane/codex/models"

@@ -40,6 +40,13 @@ type LaunchConfig struct {
 	Token   string
 }
 
+// CodexRetries are Codex's model-provider retry limits: how often a failed request is retried before the stream
+// starts, and how often a dropped stream is reconnected.
+type CodexRetries struct {
+	RequestMaxRetries int
+	StreamMaxRetries  int
+}
+
 // PlatformURL is `path` on the origin of BaseURL: a route the LLM ingress serves beside the model API,
 // which BaseURL may sit under (Codex's `/v1`).
 func (c LaunchConfig) PlatformURL(path string) (*url.URL, error) {

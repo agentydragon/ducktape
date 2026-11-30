@@ -53,12 +53,13 @@ Environment Runtime environment changes or state ownership begins.
 | `platform_instructions`           | Required deployment-wide Session guidance, rendered from the shared `session_instructions/platform_instructions.j2`.                                                                                                                        |
 | `environment_runtime_environment` | Optional `inherit` names and `values` map applied to Environment Runtime itself.                                                                                                                                                            |
 | `harness_environment`             | Required `inherit` names and `values` map defining the native process environment.                                                                                                                                                          |
-| `claude`, `codex`                 | Optional provider objects: absolute `binary`, HTTP(S) `base_url`, and `token_env`. An omitted provider is disabled.                                                                                                                         |
+| `claude`, `codex`                 | Optional provider objects: absolute `binary`, HTTP(S) `base_url`, and `token_env`; `codex` also requires `request_max_retries` and `stream_max_retries`. An omitted provider is disabled.                                                   |
 | `environment`                     | Required tagged Pod or VM policy, including the optional executor.                                                                                                                                                                          |
 | `codex_readiness`                 | Optional independent Codex executor and app-server readiness windows in positive integer milliseconds.                                                                                                                                      |
 | `debug_checkpoint`                | Optional test-only object containing nonempty `name` and `command_id`.                                                                                                                                                                      |
 
 `codex.turn_diff_notifications` is an optional boolean, disabled when omitted or `false`.
+`codex.request_max_retries` and `codex.stream_max_retries` are required non-negative integers: how often Codex retries a failed model request, and reconnects a dropped model stream, before failing the turn.
 Set it to `true` to receive and retain Codex's aggregate `turn/diff/updated` notifications
 for debugging. The setting applies to the shared app-server connection and every Codex
 Session hosted by this Environment Runtime. It takes effect at app-server initialization;

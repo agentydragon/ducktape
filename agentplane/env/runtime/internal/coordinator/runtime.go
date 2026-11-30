@@ -61,6 +61,7 @@ type Config struct {
 	Claude, Codex               *harness.LaunchConfig
 	CodexAppServerReadiness     codexappserver.Readiness
 	CodexTurnDiffNotifications  bool
+	CodexRetries                harness.CodexRetries
 	WorkspaceRoot               string
 	DebugCheckpoint             *session.DebugCheckpointConfig
 	ModelConfigTarget           *string

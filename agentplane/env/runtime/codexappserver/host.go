@@ -82,6 +82,7 @@ type Dependencies struct {
 	ExecutionReady        func(context.Context) (bool, error)
 	Readiness             Readiness
 	TurnDiffNotifications bool
+	Retries               harness.CodexRetries
 	OnError               func(error)
 	OnChange              func()
 }
@@ -320,7 +321,7 @@ func (c *Host) initialize(ctx context.Context, owner *Attachment, generation uin
 	defer func() { observability.End(span, resultErr) }()
 	startup, cancel := context.WithTimeout(ctx, c.deps.Readiness.StartupTimeout)
 	defer cancel()
-	command, err := codex.ServerCommand(c.launch)
+	command, err := codex.ServerCommand(c.launch, c.deps.Retries)
 	if err != nil {
 		return err
 	}

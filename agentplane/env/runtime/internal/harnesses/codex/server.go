@@ -15,7 +15,7 @@ const InitializeRequestID = "agentplane-initialize"
 
 // ServerCommand is the command line of the Environment Runtime's shared app-server. Every option in it applies to
 // every hosted Session; per-Session settings go in each thread's own parameters.
-func ServerCommand(launch harness.LaunchConfig) ([]string, error) {
+func ServerCommand(launch harness.LaunchConfig, retries harness.CodexRetries) ([]string, error) {
 	catalogURL, err := launch.PlatformURL(codexCatalogPath)
 	if err != nil {
 		return nil, err
@@ -43,8 +43,8 @@ func ServerCommand(launch harness.LaunchConfig) ([]string, error) {
 		{"model_providers.agentplane.env_key", "OPENAI_API_KEY"},
 		{"model_providers.agentplane.wire_api", "responses"},
 		{"model_providers.agentplane.model_catalog_url", catalogURL.String()},
-		{"model_providers.agentplane.request_max_retries", 0},
-		{"model_providers.agentplane.stream_max_retries", codexMaxRetries},
+		{"model_providers.agentplane.request_max_retries", retries.RequestMaxRetries},
+		{"model_providers.agentplane.stream_max_retries", retries.StreamMaxRetries},
 		{"approval_policy", "never"},
 		{"sandbox_mode", "danger-full-access"},
 		{"skills.bundled.enabled", false},
@@ -61,6 +61,8 @@ func ServerCommand(launch harness.LaunchConfig) ([]string, error) {
 		{"features.skill_mcp_dependency_install", false},
 		{"features.multi_agent", true},
 		{"features.view_image", true},
+		// TODO: Consider enabling unbounded connection retries, so upstream overload ("Our servers are currently
+		// overloaded") never fails a turn after the bounded retries above are spent.
 		{"features.unbounded_connection_retries", false},
 	}
 	for _, override := range overrides {

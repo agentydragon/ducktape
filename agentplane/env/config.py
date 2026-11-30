@@ -180,6 +180,10 @@ class Harness(_RuntimeConfigModel):
 
 
 class Codex(Harness):
+    request_max_retries: int = Field(
+        ge=0, description="Times Codex retries a failed model request before its stream starts."
+    )
+    stream_max_retries: int = Field(ge=0, description="Times Codex reconnects a model stream that dropped.")
     turn_diff_notifications: bool | None = Field(
         default=None,
         description="Receive aggregate turn diff notifications on the shared app-server connection; omitted disables them.",

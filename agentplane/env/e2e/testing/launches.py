@@ -145,7 +145,13 @@ def runner_command(
         claude=Harness(binary=str(claude.binary), base_url=claude.base_url, token_env="ANTHROPIC_AUTH_TOKEN")
         if claude
         else None,
-        codex=Codex(binary=str(codex_binary or codex.binary), base_url=codex.base_url, token_env="OPENAI_API_KEY")
+        codex=Codex(
+            binary=str(codex_binary or codex.binary),
+            base_url=codex.base_url,
+            token_env="OPENAI_API_KEY",
+            request_max_retries=0,
+            stream_max_retries=2,
+        )
         if codex
         else None,
         debug_checkpoint=DebugCheckpoint(name=test_debug_checkpoint[0], command_id=test_debug_checkpoint[1])
@@ -191,7 +197,13 @@ def command(
         )
         if config.claude
         else None,
-        codex=Codex(binary=str(config.codex.binary), base_url=config.codex.base_url, token_env="OPENAI_API_KEY")
+        codex=Codex(
+            binary=str(config.codex.binary),
+            base_url=config.codex.base_url,
+            token_env="OPENAI_API_KEY",
+            request_max_retries=0,
+            stream_max_retries=2,
+        )
         if config.codex
         else None,
         environment=PID1Environment(

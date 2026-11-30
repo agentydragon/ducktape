@@ -36,7 +36,6 @@ from agentplane.env import config as configuration
 from agentplane.env.config import (
     CONFIG_FILE,
     LAUNCH_FILE,
-    Codex,
     CodexReadiness,
     CompanionExecutorOwner,
     Configuration,
@@ -63,6 +62,7 @@ from cluster.cdk8s.agentplane import (
     template_storage,
     workload_routes,
 )
+from cluster.cdk8s.agentplane.codex_config import codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
 from cluster.cdk8s.container_resources import container_resources
@@ -284,7 +284,7 @@ class EnvironmentSandboxTemplate(Construct):
                 values={"HOME": _HOME_DIR},
             ),
             claude=Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
-            codex=Codex(binary="/bin/codex", base_url=f"{llm_url}/v1", token_env="OPENAI_API_KEY"),
+            codex=codex_config(binary="/bin/codex", llm_url=llm_url),
             environment=PID1Environment(
                 supervision="pid1",
                 executor=Executor(
