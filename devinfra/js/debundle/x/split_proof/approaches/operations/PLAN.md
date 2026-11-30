@@ -36,9 +36,6 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
-- [ ] **Movable class declarations.** 21 in the leaf; the app is full of
-      them. Classes are only retained today; moving one is refused with
-      `expected a supported declaration or top-level expression statement`.
 - [ ] **Movable functions with opaque bodies.** A function declaration whose
       body does not lower to concrete CoreJS stays put (`closure_test`:
       "continue to refuse moving a function with a deferred body"). 1 in the
@@ -48,6 +45,17 @@ Handling ideas below are untested sketches, not decisions.
 - [ ] **Isolated UTF-16 surrogates in string literals.** 2 in the leaf (regex
       source like `"[\uD800-\uDBFF]"`), refusing the whole module. Needs
       UTF-16 code-unit strings or an escape-preserving opaque literal.
+- [ ] **Classes outside the allocation-only definition.** Allocation-only
+      class declarations move; with the other blockers stubbed, all 21 in
+      the leaf move and the leaf peels completely. Still refused: static
+      blocks, static initializers that call code, computed or private keys
+      (`unsupported class at unit N`). A method that uses `super.x` refuses
+      the whole module, which fails with
+      `closure unit requires source-module or method context`.
+      Sketch: in schedule order the exact linked-schedule check
+      already covers effectful definitions, so the gate could admit them;
+      `super` property access needs a concrete lowering or method context
+      for opaque bodies.
 
 ### Larger items
 
