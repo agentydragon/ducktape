@@ -3,7 +3,7 @@
 from fastapi import FastAPI, Response
 from starlette.types import Lifespan
 
-from props.backend.routes import agent_definitions, auth_routes, ground_truth, model_metadata, runs, stats
+from props.backend.routes import agent_definitions, auth_routes, ground_truth, model_metadata, run_triggers, runs, stats
 
 
 def build_app(*, lifespan: Lifespan[FastAPI] | None, sso_enabled: bool) -> FastAPI:
@@ -17,6 +17,8 @@ def build_app(*, lifespan: Lifespan[FastAPI] | None, sso_enabled: bool) -> FastA
     if sso_enabled:
         app.include_router(auth_routes.router)
     app.include_router(stats.router, prefix="/api/stats", tags=["stats"])
+    # run_triggers first: its fixed /jobs path must match before runs' /{run_id}.
+    app.include_router(run_triggers.router, prefix="/api/runs", tags=["runs"])
     app.include_router(runs.router, prefix="/api/runs", tags=["runs"])
     app.include_router(ground_truth.router, prefix="/api/gt", tags=["ground_truth"])
     app.include_router(agent_definitions.router, prefix="/api/definitions", tags=["definitions"])
