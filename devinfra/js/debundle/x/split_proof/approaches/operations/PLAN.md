@@ -61,23 +61,71 @@ Handling ideas below are untested sketches, not decisions.
 
 - [ ] **Dynamic `import()` and `import.meta` anywhere in the graph refuse the
       whole graph.** Hits the entry, the vendor chunk, and 71/84 chunks
-      transitively. Specifiers: 84/85 `import()` calls take a relative string
-      literal naming a sibling chunk, mostly inside Vite's preload helper
-      (`bt(() => import("./x.js"), __vite__mapDeps([…]))`). The one computed
-      `import(t)` is a vendored SDK's `const load = (t) => import(t)`, called
-      only with `"node:fs"`/`"node:crypto"` behind a `typeof globalThis.Deno`
-      check, so dead in a browser. Non-literal `import.meta` uses are
-      `new URL("/static/x.js", import.meta.url)` (absolute path, base
-      irrelevant) and `new URL(path, import.meta.url)` with a runtime path in a
-      wasm loader. Sketch: keep units with `import()`/`import.meta` in their
-      original module (location-sensitive, like the existing original-location
-      refusal), model `import()` as an
-      async host effect outside the synchronous linked schedule, and add
-      literal-specifier lazy targets to the closed world so their imports of
-      split modules are checked as public live bindings. Open: does lazily
-      loaded code's evaluation order relative to moved initializers need more
-      than "graph evaluation completed first"? A computed specifier stays
-      opaque and retained; refuse only if its target could be a split module.
+      transitively. Shapes:
+  - 84/85 `import()` calls take a relative string literal naming a sibling
+    chunk, mostly inside Vite's preload helper
+    (`bt(() => import("./x.js"), __vite__mapDeps([…]))`). The one computed
+    `import(t)` is a vendored SDK's `const load = (t) => import(t)`, called
+    only with `"node:fs"`/`"node:crypto"` behind a `typeof globalThis.Deno`
+    check.
+  - Units containing `import()`: 42/9,709 in the entry (15 function
+    declarations, 21 variable declarations, 6 classes; ~1% of its bytes),
+    31/20,033 in the vendor chunk.
+  - `import.meta`: `new URL("/static/x.js", import.meta.url)` (absolute path,
+    base irrelevant) in the entry, `new URL(path, import.meta.url)` with a
+    runtime path in a wasm loader.
+
+  What the model already has:
+  - Ordered-plan path: `FromESTree.needsOpaqueContext` admits `import()` and
+    `import.meta` in opaque units when `moduleLocationChecked`;
+    [`ModuleLocation.lean`](../../EsmSplit/CoreJS/ModuleLocation.lean) checks
+    location-dependent inputs against per-deployment URL/source snapshots;
+    [`DynamicImports.lean`](../../EsmSplit/CoreJS/DynamicImports.lean) and
+    [`LinkedDeployment.lean`](../../EsmSplit/CoreJS/LinkedDeployment.lean)
+    hand the opaque world the module records a dynamic target can reach. Its
+    stated gap: matching URL and source does not establish matching module
+    records, initialization, namespace values or promise reactions.
+  - Promises: objects carry `PromiseSlot` (pending/fulfilled/rejected);
+    `Promise.prototype.then`/`catch`/`finally` are host members only
+    ("cannot run until the Promise jobs are modeled").
+  - Jobs: [`Turn.lean`](../../EsmSplit/CoreJS/Turn.lean) has a FIFO `Job`
+    queue (promise, env, body), used only by
+    [`PrimitiveAwait`](../../EsmSplit/CoreJS/PrimitiveAwait.lean) and not
+    wired into module evaluation. Async functions run their synchronous
+    prefix and return a pending Promise (`AsyncPrefix`).
+
+  Steps:
+  1. [ ] **Pinned opaque units, reusing the ordered-plan route.** Admit
+         opaque units containing `import()`/`import.meta` under the same
+         `moduleLocationChecked` premise and `ModuleLocation` snapshots, kept
+         in their original module. Includes async functions that contain
+         `import()` (today: `cannot retain async function definition`).
+         Unblocks the entry and vendor chunks; front-to-back peeling past a
+         pinned closure or class needs the allocation-only exchange item
+         above.
+  2. [ ] **Concrete request.** Lower `import(literal)` to a host request
+         carrying the resolved URL (specifier against the importing module's
+         URL) that returns a pending Promise, and `import.meta.url` to a
+         per-module host value. Units containing it lower concretely instead
+         of opaquely.
+  3. [ ] **Move units containing literal `import()`.** Rewrite the specifier
+         for the new location; with resolved URLs in the model the rewrite is
+         part of the proof. `import.meta.url` readers stay pinned.
+  4. [ ] **Promise reactions.** Wire the `Turn` job queue into module
+         evaluation and model `then`/`catch`/`finally` reactions; Vite's
+         preload helper chains them on every `import()`.
+  5. [ ] **Loader.** A load job links and evaluates the target graph against
+         the existing module map, reusing evaluated modules, then resolves the
+         request's Promise with the namespace. Lazy chunks become part of the
+         proven program; then split them too, as one program with several
+         entries, and let them import moved bindings directly. Closes the
+         `DynamicImports` gap above.
+
+  Premises that stay outside the proof: the deployment serves the same bytes
+  at the same URLs (snapshot-checked, as `ModuleLocation` does), the world
+  controls fetch timing and failure on both sides, and the model's fidelity
+  to browser module loading.
+
 - [ ] **One unsupported unit anywhere in the source module refuses every move
       from it.** `summarizeUnit` in
       [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean) classifies
