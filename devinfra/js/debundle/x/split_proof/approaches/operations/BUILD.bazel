@@ -27,6 +27,7 @@ js_test(
         "fixtures/hoisted_throw/operation.json",
         "fixtures/retained_log/entry.mjs",
         "fixtures/retained_log/operation.json",
+        "fixtures/retained_log/throwing_console.mjs",
         "//devinfra/js/debundle/x/split_proof:observe_module",
         "//devinfra/js/debundle/x/split_proof:operations",
         "//devinfra/js/debundle/x/split_proof/translation:parser",

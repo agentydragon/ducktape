@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
@@ -9,7 +9,7 @@ import { dump } from "../../translation/parser.mjs";
 function move(name, expectedExit) {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
   const source = path.join(fixture, "entry.mjs");
-  const out = path.join(process.env.TEST_TMPDIR, name);
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, name + "-")), "out");
   const run = spawnSync(process.env.OPERATIONS, [source, path.join(fixture, "operation.json"), out], {
     encoding: "utf8",
   });
@@ -34,10 +34,21 @@ test("extract constants while the entry still prints count once and exports its 
   assert.deepEqual(observeModule(entry), original);
 });
 
+test("preserve the host lookup, method receiver and arguments when log throws", () => {
+  const { source, out } = move("retained_log", 0);
+  const host = path.join(path.dirname(source), "throwing_console.mjs");
+  const original = observeModule(source, host);
+  assert.deepEqual(original, {
+    output: 'read console\nread log\n{"sameReceiver":true,"args":["count",7]}\n',
+    error: "RangeError",
+  });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
 test("refuse to move a throwing initializer ahead of the retained log", () => {
   const { source, out, verdict } = move("hoisted_throw", 1);
   assert.deepEqual(observeModule(source), { output: "before initializer 7\n", error: "ReferenceError" });
   assert.equal(verdict.status, "rejected");
-  assert.match(verdict.reason, /order|schedule/i);
+  assert.match(verdict.reason, /operation 1: .*source order/i);
   assert.equal(existsSync(out), false);
 });
