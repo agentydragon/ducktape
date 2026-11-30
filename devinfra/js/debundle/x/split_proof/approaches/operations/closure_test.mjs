@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { observeModule } from "../../TestSupport/observe_module.mjs";
 import { dump } from "../../translation/parser.mjs";
 
 function move(source, operations, out, expectedExit) {
@@ -56,6 +57,23 @@ test("move a function declaration whose first call precedes it in the source", (
   compareClosures("hoisted_function", '42\n["mul",30]\n');
 });
 
+test("retain a function with a deferred body and link its moved capture", () => {
+  const root = path.join(import.meta.dirname, "fixtures", "retained_function");
+  const source = path.join(root, "entry.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "retained-function-")), "out");
+  const verdict = move(source, path.join(root, "operations.json"), out, 0);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "step.mjs"]);
+  const entry = path.join(out, "entry.mjs");
+  assert.deepEqual(namedImports(entry), [["./step.mjs", ["step"]]]);
+
+  const consumer = path.join(root, "consumer.mjs");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  const original = observeModule(consumer);
+  assert.deepEqual(original, { output: "0 3 3\n9 9\n", exports: {} });
+  assert.deepEqual(observeModule(emittedConsumer), original);
+});
+
 function rejectMove(input, units, reason) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closure-refusal-"));
   const source = path.join(root, "entry.mjs");
@@ -83,5 +101,23 @@ test("keep arrow initialization ordered even when the source also contains a hoi
     "const scale = 6; console.log(scale); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
     [0, 2, 3],
     /changes executable source order/
+  );
+});
+
+test("refuse to separate a deferred function from a binding it writes", () => {
+  const input = readFileSync(path.join(import.meta.dirname, "fixtures", "retained_function", "entry.mjs"), "utf8");
+  rejectMove(input, [0, 1], /assignment to imported binding count/);
+});
+
+test("continue to refuse moving a function with a deferred body", () => {
+  const input = readFileSync(path.join(import.meta.dirname, "fixtures", "retained_function", "entry.mjs"), "utf8");
+  rejectMove(input, [2], /unsupported unit 2/);
+});
+
+test("refuse a retained function that uses direct eval", () => {
+  rejectMove(
+    "const step = 3; function collect(options) { for (var key in options) eval('step'); } export { collect };",
+    [0],
+    /direct `eval`/
   );
 });

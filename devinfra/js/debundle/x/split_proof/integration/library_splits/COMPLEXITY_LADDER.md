@@ -83,6 +83,29 @@ measures from CLI launch through parsing, checking, and publishing JavaScript.
 Bazel builds, input preparation, and separate Node consumer checks run outside
 that interval. Larger successful splits will need their own measurements.
 
+### Acorn with retained ordinary functions
+
+With deferred ordinary functions retained, the full Acorn entry gets past
+`getOptions(opts)` (unit 41). Its next refusal is unit 297, a top-level
+`for` loop that initializes Unicode data. The loop head declares module
+bindings `i` and `list` with `var`, and its body declares `ecmaVersion`.
+The full request still publishes zero files.
+
+A diagnostic prefix keeps units 0 through 42, ending at `pushComment`, and
+adds `export { getOptions };` for a Node consumer. The original Acorn move
+emits `entry.mjs` and `generated/astralIdentifierCodes.mjs`. Node observed the
+same options and callback results from the original and emitted prefix.
+Calling `getOptions()` twice warned only once in each layout, exercising the
+write to the retained `warnedAboutEcmaVersion` binding.
+
+| Accepted input                              |   Input size | Moves | Emitted files | Median wall time |      Min–max |
+| ------------------------------------------- | -----------: | ----: | ------------: | ---------------: | -----------: |
+| Acorn units 0–42 plus the diagnostic export | 29,154 bytes |     1 |             2 |           818 ms | 633–1,149 ms |
+
+All 12 runs published the split using the timing procedure above with one
+warm-up and fresh output paths. The measurement excludes the separate Node
+consumer.
+
 ### With top-level `var` support
 
 Replaying the same requests at `2fbeb790bd` gets past both packages’ initial
