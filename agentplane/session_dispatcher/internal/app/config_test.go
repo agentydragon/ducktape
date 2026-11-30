@@ -122,6 +122,19 @@ func TestDispatcherServiceDelegationIsScopedToServiceMethodsAndActionActors(t *t
 	}
 }
 
+func TestDispatcherOwnIdentityMayWakeWithoutCallingItself(t *testing.T) {
+	path := configtest.WriteSettings(t, requiredFile+`dispatcher_service_callers: [spiffe://agentplane/app]
+wake_service_callers: [spiffe://agentplane/sessions]
+`)
+	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))
+	if err != nil {
+		t.Fatalf("own identity as wake caller: %v", err)
+	}
+	if !slices.Equal(c.WakeServiceCallers, []string{peertls.SessionsURI}) || slices.Contains(c.DispatcherServiceCallers, peertls.SessionsURI) {
+		t.Fatalf("callers loaded as wake %v, dispatcher %v", c.WakeServiceCallers, c.DispatcherServiceCallers)
+	}
+}
+
 func TestEmptyWakeCallerListIsAccepted(t *testing.T) {
 	path := configtest.WriteSettings(t, requiredFile+"wake_service_callers: []\n")
 	c, err := configtest.Load(t, settingPrefix, loadConfig, required(t, settingPrefix+"CONFIG_FILE="+path))

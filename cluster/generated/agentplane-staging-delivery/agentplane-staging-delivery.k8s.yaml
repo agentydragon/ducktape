@@ -351,7 +351,6 @@ data:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/notifications
-      - spiffe://agentplane/sessions
     wake_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app

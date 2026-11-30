@@ -168,7 +168,8 @@ func (c *config) validate() error {
 		return errors.New("mailbox_notice_max_wait_seconds must be above 0 and at most 3600")
 	}
 	for _, service := range c.WakeServiceCallers {
-		if !slices.Contains(c.DispatcherServiceCallers, service) {
+		// The Dispatcher's own identity attributes its mailbox notices in-process; it is never an RPC caller.
+		if service != peertls.SessionsURI && !slices.Contains(c.DispatcherServiceCallers, service) {
 			return fmt.Errorf("wake service caller %s is not a Dispatcher service caller", service)
 		}
 	}

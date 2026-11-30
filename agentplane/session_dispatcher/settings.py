@@ -118,7 +118,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def validate_service_caller_scopes(self) -> Settings:
-        if not self.wake_service_callers <= self.dispatcher_service_callers:
+        # The Dispatcher's own SVID attributes its in-process mailbox notices; it is never an RPC caller.
+        if not self.wake_service_callers - {GATEWAY_SESSIONS_URI} <= self.dispatcher_service_callers:
             raise ValueError("wake_service_callers must be a subset of dispatcher_service_callers")
         if self.dispatcher_service_delegation is not None:
             dispatcher_methods = {
