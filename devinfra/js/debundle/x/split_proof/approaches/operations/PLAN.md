@@ -49,13 +49,6 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
-- [ ] **Move destructuring declarations.** Any single-name declaration whose
-      initializer lowers now moves under the linked schedule check
-      ([retained declaration test](retained_declaration_test.mjs)): effectful
-      ones only where their order relative to other effects is kept.
-      Destructuring declarations (52 units in the probed app) still stay in
-      their module and refuse when selected (`unsupported unit N`): the
-      planner refuses to extract a pattern declaration.
 - [ ] **Tagged template text with an isolated UTF-16 surrogate.** Such
       cooked or raw text refuses the whole module
       (`tagged template contains an isolated UTF-16 surrogate`).

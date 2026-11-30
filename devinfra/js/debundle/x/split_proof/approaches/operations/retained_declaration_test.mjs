@@ -49,10 +49,7 @@ for (const [kind, declaration, observe] of kinds) {
 
 // Each declaration moves with the constant it reads; the `let` also with its writer.
 for (const [kind, declaration, observe, units] of [
-  ...kinds
-    .slice(0, 4)
-    .concat(kinds.slice(6))
-    .map((row) => [...row, [0, 1]]),
+  ...kinds.filter(([kind]) => !kind.startsWith("`let`")).map((row) => [...row, [0, 1]]),
   ["`let` and its writer", "let b = [a]; b = [...b, a];", "console.log(b);", [0, 1, 2]],
   [
     "arrow with an opaque body",
@@ -88,12 +85,6 @@ for (const [kind, declaration] of [
 }
 
 for (const [name, source, units, reason] of [
-  [
-    "moving a destructuring declaration",
-    "const a = 2; const { x, y: [z] } = { x: a, y: [a + 1] }; export { x, z };",
-    [0, 1],
-    /unsupported unit 1/,
-  ],
   [
     "an effect moved ahead of a retained declaration's effect",
     "function log(x) { console.log(x); return x; } const b = new Array(log(1)); const c = log(2); export { b, c };",
