@@ -39,7 +39,7 @@ tools only.
   per-call client through <request_scoped_openapi.py>: FastMCP binds the configured
   client to each generated tool, so the transform binds the `Depends` client to an invocation-local
   copy while preserving the generated route metadata.
-- **Custom batch tools** in <batch_tools.py> (`register_batch_tools`) replace single-shot routes
+- **Custom batch tools** (`register_batch_tools` in <batch_tools.py>, one `*_tools.py` module per tool group, shared retry policy in <batch_context.py>) replace single-shot routes
   with N-item operations via `asyncio.gather`. A failed item is reported as `kind: "error"` without
   aborting the rest. Stock operations return a `transaction_id` per item for
   `transaction_undo`; there is no cross-item atomicity (Grocy has no client batch transaction).
