@@ -581,13 +581,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     clients = {client["id"]: client for client in operator_config["staticClients"]}
     assert clients[edge_oauth.upstream_client_id]["redirectURIs"] == [f"{_MCP.mcp_edge_origin}/auth/callback"]
     assert clients["test-mcp-linkage"]["redirectURIs"] == [f"{_MCP.app_origin}/mcp-linkage/callback"]
-    caller = _resource(docs, "Identity", "mcp-edge-test-caller")
-    assert caller["metadata"]["namespace"] == fixture.namespace
-    binding = _resource(docs, "PolicyBinding", "mcp-edge-test-caller")
-    assert binding["spec"] == {
-        "subject": {"identity": {"name": "mcp-edge-test-caller"}},
-        "policySets": ["mcp-edge-test-caller-session-delegation"],
-    }
+    controller = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
+    assert controller["identity_store"] == "database"
     policy = _resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
     assert policy["spec"]["rules"] == [
         {

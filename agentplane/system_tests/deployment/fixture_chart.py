@@ -1038,8 +1038,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
-        # The fixture declares an Identity custom resource (the MCP edge caller), which only this store reads.
-        identity_store=IdentityStore.KUBERNETES,
+        identity_store=IdentityStore.DATABASE,
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(32),

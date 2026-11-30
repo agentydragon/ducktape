@@ -69,9 +69,7 @@ async def create_scenario_identity(cluster: Cluster, name: str, policy_sets: lis
         created = (
             await call_unary(
                 stub.CreateIdentity,
-                policy_service_pb2.CreateIdentityRequest(
-                    name=name, description=f"System-test agent of Sandbox {name}."
-                ),
+                policy_service_pb2.CreateIdentityRequest(name=name, description=f"System-test Identity {name}."),
                 timeout_s=REQUEST_TIMEOUT_SECONDS,
             )
         ).identity.identity
