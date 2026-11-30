@@ -22,13 +22,15 @@ plus 10 MB vendor chunk, `browser-page` host profile. Each blocker below gets a
 minimal public fixture (no private source) before the fix, per
 [bug reproductions](../../../../docs/bug_reproductions.md).
 
-Status of the entry graph (entry plus statically imported vendor chunk) with
-computed class keys: the entry decodes up to two remaining blockers
-(tagged templates, see the basic features; and a class pinned as a whole
-opaque unit by dynamic-import step 2 below), and
-with those stubbed the stub loop reaches the vendor chunk, whose blockers are
-not yet listed. Each run of the graph takes 20–42 s and ~1.8 GB peak RSS
-before any vendor unit is checked.
+Status of the entry graph (entry plus statically imported vendor chunk), by
+stub loop: the entry decodes up to tagged templates (see the basic features)
+and a class pinned as a whole opaque unit by dynamic-import step 2 below. The
+vendor chunk adds two `Error` subclasses and a polyfill IIFE refused for
+missing method or module context, and one more tagged template. With those
+stubbed, the whole graph decodes, and a trivial move then refuses ordinary
+`const`/`let` declarations that are neither movable nor retained (60 of the
+first 845 entry units; see the first basic feature). Each run of the graph
+takes 20–42 s and ~1.8 GB peak RSS.
 
 Evidence: trial moves on the app's chunks, plus a counterfactual peel of its
 only import-free ES module leaf (a 1,373-unit vendored math typesetting
@@ -43,6 +45,15 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
+- [ ] **Ordinary declarations that are neither movable nor retained.**
+      `summarizeUnit` refuses every move from a module containing a `const` or
+      `let` whose initializer is a `new` expression, an object with computed
+      or spread members, an async arrow or a template literal
+      (`expected a supported declaration or retained statement`). With every
+      other blocker stubbed, 60 of the first 845 entry units are such
+      declarations. This is the whole-module refusal item below in practice:
+      retain such a declaration as an opaque unit with its captures (as
+      opaque `const` initializers already are), and widen what moves.
 - [ ] **Tagged templates refuse the whole module.** Graph inputs refuse in
       `LinkedInput.decodeOperationsModule`, standalone inputs in
       [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean)
