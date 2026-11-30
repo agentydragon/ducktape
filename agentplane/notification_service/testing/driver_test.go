@@ -92,7 +92,9 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 
 	apiServer := kubeapiserver.StartForTest(t)
 
-	workload := workloadauthtesting.NewIdentityWorkload(t, apiServer, testNamespace, "notification-owner", testNamespace)
+	// Identities stay in Kubernetes here: the service under test and the notification process run their own PolicyService.
+	policy := policyservice.NewFromConfig(t, apiServer.Config, testNamespace, peertls.NotificationsURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, apiServer, policy, testNamespace, "notification-owner")
 	sandbox := workload.Sandbox.DeepCopy()
 	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
 	if err := workload.Objects.Update(t.Context(), sandbox); err != nil {

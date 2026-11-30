@@ -24,8 +24,8 @@ import (
 )
 
 func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "svid-"+uuid.NewString(), testNamespace)
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "svid-"+uuid.NewString(), testNamespace)
+	workload := newIdentityWorkload(t, "svid-"+uuid.NewString())
+	other := newIdentityWorkload(t, "svid-"+uuid.NewString())
 	setSandboxIdentity(t, &workload)
 	setSandboxIdentity(t, &other)
 	ca := peertlstesting.NewCA(t)

@@ -72,7 +72,7 @@ here or in the owning service's `testing/`.
   Identity from `workloadauthtesting.NewIdentityWorkload(t, api, fixture, ns, name)`. Helpers per mode:
   `CreateIdentityAndWait`/`DeleteIdentityAndWait` call `CreateIdentity`/`DeleteIdentity` in both;
   `DeleteOutOfBandAndWait` deletes the Identity CR at the API server (Kubernetes) or the record in the store (database;
-  still refuses a declared Identity), skipping PolicyService's binding and WorkloadCredential refusals and its deletion
+  still refuses a declared Identity or one a claim holds), skipping PolicyService's binding and WorkloadCredential refusals and its deletion
   of owned bindings; `ReplaceIdentityAndWait` is that deletion plus a create of a same-name successor with a new UID.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.

@@ -216,7 +216,7 @@ func (f *Fixture) deleteOutOfBand(t *testing.T, identity auth.Identity) {
 		if err != nil {
 			t.Fatalf("Identity %+v has no database UID: %v", identity, err)
 		}
-		if _, err := f.records.Delete(t.Context(), identity.Name, uid); err != nil {
+		if _, err := f.records.Delete(t.Context(), identity.Name, uid, false); err != nil {
 			t.Fatalf("delete Identity %+v in the store: %v", identity, err)
 		}
 		return
