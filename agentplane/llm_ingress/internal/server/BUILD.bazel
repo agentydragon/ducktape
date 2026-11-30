@@ -35,6 +35,7 @@ go_library(
 
 go_test(
     name = "ingress_test",
+    size = "medium",
     srcs = [
         "codex_catalog_test.go",
         "config_test.go",
@@ -46,6 +47,7 @@ go_test(
     ],
     data = ["//agentplane/llm_ingress/cmd:server"],
     embed = [":server_lib"],
+    tags = ["requires_docker"],
     visibility = ["//agentplane/llm_ingress:__pkg__"],
     x_defs = {
         "github.com/agentydragon/ducktape/agentplane/llm_ingress/internal/server.ingressServerRlocation": "$(rlocationpath //agentplane/llm_ingress/cmd:server)",

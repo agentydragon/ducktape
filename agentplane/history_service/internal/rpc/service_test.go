@@ -70,10 +70,16 @@ func newServer(t *testing.T, lease time.Duration) testServer {
 	return newServerTimingOut(t, lease, callDeadline)
 }
 
-// newSVIDResolver admits the workload callers of the test API server.
-func newSVIDResolver(t *testing.T) *auth.SVIDResolver {
+// newTestPolicy serves PolicyService for the Identities of testPolicyNamespace.
+func newTestPolicy(t *testing.T) *policyservice.Fixture {
 	t.Helper()
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.SessionsURI).View())
+	return policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.SessionsURI)
+}
+
+// newSVIDResolver admits the workload callers of the test API server, with Identities resolved through policy.
+func newSVIDResolver(t *testing.T, policy *policyservice.Fixture) *auth.SVIDResolver {
+	t.Helper()
+	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +115,7 @@ func newServiceAccessServer(
 		Reader:  &reads.Reader{DB: db, History: history, NativeFrameReadBatchSize: 200},
 		Wakeups: hub, RequestTimeout: requestTimeout, WatchLease: lease,
 	})
-	methods, err := Methods(newSVIDResolver(t)).WithServiceCallers(ReadMethods(), directCallers)
+	methods, err := Methods(newSVIDResolver(t, newTestPolicy(t))).WithServiceCallers(ReadMethods(), directCallers)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +194,7 @@ func testEntry(cursor uint64) *eventlogpb.EventEntry {
 }
 
 func TestEveryRPCRequiresAWorkloadSVID(t *testing.T) {
-	methods := Methods(newSVIDResolver(t))
+	methods := Methods(newSVIDResolver(t, newTestPolicy(t)))
 	register := func(server *grpc.Server) {
 		historypb.RegisterHistoryServiceServer(server, historypb.UnimplementedHistoryServiceServer{})
 	}

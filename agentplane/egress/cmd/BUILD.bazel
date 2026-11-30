@@ -51,10 +51,12 @@ go_binary(
 
 go_test(
     name = "listener_test",
+    size = "medium",
     srcs = [
         "admin_grpc_test.go",
     ],
     embed = [":cmd"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/egress/api/admin:egress_admin_go_proto",
         "//agentplane/egress/api/rules:egress_rules_go_proto",

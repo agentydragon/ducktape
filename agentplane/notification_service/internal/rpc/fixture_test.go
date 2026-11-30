@@ -250,6 +250,14 @@ type testServer struct {
 	config serverConfig
 }
 
+// newIdentityWorkload creates a workload through a PolicyService of its own: this package keeps Identities in
+// Kubernetes (its workloads outlive any one test's PolicyService), where every PolicyService serves the same ones.
+func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.IdentityWorkload {
+	t.Helper()
+	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+}
+
 func identityWorkloadForTest(t *testing.T) workloadauthtesting.IdentityWorkload {
 	t.Helper()
 	if testIdentityWorkload != nil {
@@ -257,7 +265,7 @@ func identityWorkloadForTest(t *testing.T) workloadauthtesting.IdentityWorkload 
 		testIdentityWorkload = nil
 	}
 	if testPolicyIdentity == nil {
-		created := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, sandboxName, testNamespace)
+		created := newIdentityWorkload(t, sandboxName)
 		testPolicyIdentity = created.Identity
 		testIdentityWorkload = &created
 	} else {
@@ -335,7 +343,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	}
 	identityWorkload := identityWorkloadForTest(t)
 	testIdentity := &identitypb.Identity{Name: identityWorkload.Identity.Name, Uid: string(identityWorkload.Identity.UID)}
-	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, otherSandboxName, testNamespace)
+	otherWorkload := newIdentityWorkload(t, otherSandboxName)
 	testOtherWorkload = &otherWorkload
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
 	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()

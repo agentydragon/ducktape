@@ -9,15 +9,14 @@ import (
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
 func TestModelConfigServicePeerOverMTLS(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, "llm-service-model-reader", testPolicyNamespace)
-	svid, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), testNamespace, "llm-service-model-reader")
+	svid, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyFor(t, testPolicyNamespace).View())
 	if err != nil {
 		t.Fatal(err)
 	}

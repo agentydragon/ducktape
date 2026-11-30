@@ -90,8 +90,13 @@ go_test(
 
 go_test(
     name = "svid_auth_test",
-    srcs = ["svid_auth_test.go"],
+    size = "medium",
+    srcs = [
+        "svid_auth_test.go",
+        "svid_auth_testmain_test.go",
+    ],
     embed = [":dispatcher"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",

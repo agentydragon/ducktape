@@ -116,9 +116,10 @@ type authorityPeers struct {
 func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorityInventory, hub *wakeups.Hub) authorityPeers {
 	t.Helper()
 	api := kubeapiserver.StartForTest(t)
-	sameNamed := workloadauthtesting.NewWorkload(t, api, caller.Namespace, caller.Name)
-	other := workloadauthtesting.NewWorkload(t, api, caller.Namespace, "test-stranger")
-	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, policyservice.New(t, sameNamed.Objects, caller.Namespace, peertls.SessionDispatcherURI).View())
+	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	sameNamed := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
+	other := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-stranger")
+	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,11 +210,12 @@ type authoritySVIDServer struct {
 func serveAuthoritySVIDServer(
 	t *testing.T,
 	objects client.WithWatch,
+	policy *policyservice.Fixture,
 	inventory *authorityInventory,
 	environmentRules *reader.Index[access.Rule],
 ) authoritySVIDServer {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policyservice.New(t, objects, caller.Namespace, peertls.SessionDispatcherURI).View())
+	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,14 +274,15 @@ func requireRejectedLeavesAndMixedAuthentication(t *testing.T, server authorityS
 
 func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	owner := workloadauthtesting.NewWorkload(t, api, caller.Namespace, caller.Name)
-	foreign := workloadauthtesting.NewWorkload(t, api, caller.Namespace, "test-foreign-caller")
+	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, caller.Name)
+	foreign := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "test-foreign-caller")
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()
@@ -314,14 +317,15 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 
 func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, caller.Name, caller.Namespace).Workload
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "test-foreign-caller", caller.Namespace).Workload
+	policy := policyservice.NewFromConfig(t, api.Config, caller.Namespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, caller.Name).Workload
+	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "test-foreign-caller").Workload
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 	environmentRules := access.NewIndex()
 	environmentRules.PutIdentity(owner.Identity)
-	authority := serveAuthoritySVIDServer(t, owner.Objects, inventory, environmentRules)
+	authority := serveAuthoritySVIDServer(t, owner.Objects, policy, inventory, environmentRules)
 	requireRejectedLeavesAndMixedAuthentication(t, authority, owner.URI)
 	ownerClient := authority.client(t, owner.URI, authority.ca.Issue(t, owner.URI))
 	sessionID := uuid.NewString()

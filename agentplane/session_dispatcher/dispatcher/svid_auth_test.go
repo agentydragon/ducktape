@@ -72,8 +72,9 @@ func (p *svidAdmissionProbe) WatchDispatches(
 
 func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, workloadTestNamespace, "sandbox-a", workloadTestNamespace).Workload
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workloadTestNamespace}, policyservice.New(t, workload.Objects, workloadTestNamespace, peertls.SessionDispatcherURI).View())
+	policy := policyservice.NewFromConfig(t, api.Config, workloadTestNamespace, peertls.SessionDispatcherURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workloadTestNamespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,8 +160,9 @@ func TestMethodsResolveSandboxSVIDAndRevalidateStream(t *testing.T) {
 
 func TestSVIDListenerNeverAcceptsBearerOrDelegationWithoutItsOwnGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, workloadTestNamespace, "sandbox-a", workloadTestNamespace).Workload
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workloadTestNamespace}, policyservice.New(t, workload.Objects, workloadTestNamespace, peertls.SessionDispatcherURI).View())
+	policy := policyservice.NewFromConfig(t, api.Config, workloadTestNamespace, peertls.SessionDispatcherURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, workloadTestNamespace, "sandbox-a").Workload
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{workloadTestNamespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

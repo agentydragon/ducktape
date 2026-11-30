@@ -35,6 +35,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -58,17 +59,19 @@ var (
 // TestMain runs one API server for every test; each test works in a namespace of its own. No controller runs, so a
 // launched Sandbox never starts and nothing is garbage-collected.
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
-		server = started
-		scheme := runtime.NewScheme()
-		for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme, corev1.AddToScheme} {
-			if err := add(scheme); err != nil {
-				return err
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) error {
+			server = started
+			scheme := runtime.NewScheme()
+			for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme, corev1.AddToScheme} {
+				if err := add(scheme); err != nil {
+					return err
+				}
 			}
-		}
-		var err error
-		kube, err = client.New(started.Config, client.Options{Scheme: scheme})
-		return err
+			var err error
+			kube, err = client.New(started.Config, client.Options{Scheme: scheme})
+			return err
+		})
 	}))
 }
 
@@ -80,6 +83,10 @@ type fixture struct {
 	dispatcher *recordingDispatcher
 	history    *fakeHistory
 	executor   *Executor
+	// identities is PolicyService over namespace; Identities exist only through it, and tests read them with
+	// getIdentity.
+	identities *policyservice.Fixture
+	policy     policypb.PolicyServiceClient
 }
 
 func newFixture(t *testing.T) fixture {
@@ -106,12 +113,13 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	policyConnection, err := policyservice.New(t, objects, namespace, peertls.ActionsURI).Peer().Dial()
+	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
+	policyConnection, err := identities.Peer().Dial()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = policyConnection.Close() })
-	environment := servicetest.Launcher(t, namespace, objects)
+	environment := servicetest.Launcher(t, namespace, objects, identities)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
 		Presets: json.RawMessage(testPresets),
@@ -124,6 +132,7 @@ func newFixture(t *testing.T) fixture {
 	return fixture{
 		namespace: namespace, caller: store.ServiceAccount{Namespace: namespace, Name: "test-caller"},
 		dispatcher: dispatcher, history: history, executor: executor,
+		identities: identities, policy: policypb.NewPolicyServiceClient(policyConnection),
 	}
 }
 
@@ -177,11 +186,39 @@ func (f fixture) launch(t *testing.T, name string, grants ...string) contract.Sa
 // sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
 func (f fixture) sandboxIdentity(t *testing.T, launched contract.SandboxRef) *identitypb.Identity {
 	t.Helper()
-	var identity policyapi.Identity
-	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: launched.Name}, &identity); err != nil {
-		t.Fatal(err)
-	}
+	identity := f.getIdentity(t, launched.Name)
 	return &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
+}
+
+// lookupIdentity reads the Identity name through PolicyService.
+func (f fixture) lookupIdentity(t *testing.T, name string) (*policyapi.Identity, bool) {
+	t.Helper()
+	response, err := f.policy.GetIdentity(t.Context(), &policypb.GetIdentityRequest{Name: name})
+	if status.Code(err) == codes.NotFound {
+		return nil, false
+	}
+	if err != nil {
+		t.Fatalf("get Identity %q: %v", name, err)
+	}
+	named := response.GetIdentity().GetIdentity()
+	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: named.GetNamespace(), Name: named.GetName(), UID: types.UID(named.GetUid())}}, true
+}
+
+// getIdentity is lookupIdentity for an Identity that must exist.
+func (f fixture) getIdentity(t *testing.T, name string) *policyapi.Identity {
+	t.Helper()
+	identity, found := f.lookupIdentity(t, name)
+	if !found {
+		t.Fatalf("Identity %q does not exist", name)
+	}
+	return identity
+}
+
+// createIdentity creates the Identity name through PolicyService.
+func (f fixture) createIdentity(t *testing.T, name string) *policyapi.Identity {
+	t.Helper()
+	created := f.identities.CreateIdentityAndWait(t, name)
+	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: created.Name, UID: types.UID(created.UID)}}
 }
 
 // identityGrant is the one PolicyBinding identity owns: the grant of a launch's PolicySets.

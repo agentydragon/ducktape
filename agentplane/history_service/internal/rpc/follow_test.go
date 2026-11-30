@@ -451,7 +451,8 @@ func (s admissionContextHealth) Check(ctx context.Context, _ *healthpb.HealthChe
 // directAdmissionContext captures a context from an RPC held behind the real shared auth middleware.
 func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, storage.Sandbox) {
 	t.Helper()
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "follow-lease-"+uuid.NewString()[:8], testPolicyNamespace)
+	policy := newTestPolicy(t)
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "follow-lease-"+uuid.NewString()[:8])
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.HistoryIngressURI)
 	serverTLS, err := serverFiles.WorkloadServerTLSConfigWithServices(peertls.HistoryIngressURI, true)
@@ -464,7 +465,7 @@ func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, st
 	}
 	service := admissionContextHealth{captured: make(chan context.Context, 1), release: make(chan struct{})}
 	server := grpc.NewServer(append(auth.Methods{
-		healthpb.Health_Check_FullMethodName: auth.AnySubject(newSVIDResolver(t)),
+		healthpb.Health_Check_FullMethodName: auth.AnySubject(newSVIDResolver(t, policy)),
 	}.ServerOptions(0), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	healthpb.RegisterHealthServer(server, service)
 	go func() { _ = server.Serve(listener) }()

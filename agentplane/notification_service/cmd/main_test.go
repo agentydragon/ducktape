@@ -141,6 +141,14 @@ func testDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
+// newIdentityWorkload creates a workload through a PolicyService of its own: this package keeps Identities in
+// Kubernetes (its workloads outlive any one test's PolicyService), where every PolicyService serves the same ones.
+func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.IdentityWorkload {
+	t.Helper()
+	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+}
+
 func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 	t.Helper()
 	if acceptanceWorkloads != nil {
@@ -152,7 +160,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		if err := client.IgnoreNotFound(apiClient.Delete(ctx, existing)); err != nil {
 			t.Fatal(err)
 		}
-		result := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, name, testNamespace)
+		result := newIdentityWorkload(t, name)
 		identity := result.Identity
 		sandbox := result.Sandbox.DeepCopy()
 		sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}

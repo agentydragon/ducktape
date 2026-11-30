@@ -50,6 +50,7 @@ go_library(
 
 go_test(
     name = "orchestration_v1_test",
+    size = "medium",
     srcs = [
         "executor_test.go",
         "fixture_test.go",
@@ -57,6 +58,7 @@ go_test(
         "turns_test.go",
     ],
     embed = [":orchestration_v1"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/internal/admission/catalog",
@@ -67,6 +69,7 @@ go_test(
         "//agentplane/environments/testing/servicetest",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/history_service/api/history:history_service_go_proto",
+        "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/v1:policy_service_go_proto",

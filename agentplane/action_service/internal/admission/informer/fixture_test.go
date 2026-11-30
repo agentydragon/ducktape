@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -38,15 +39,17 @@ var (
 
 // TestMain runs one API server for every test; each test works in namespaces of its own.
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(started *kubeapiserver.Server) (err error) {
-		server = started
-		for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme} {
-			if err := add(apiScheme); err != nil {
-				return err
+	os.Exit(policyservicetesting.RunTests(func() int {
+		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) (err error) {
+			server = started
+			for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme} {
+				if err := add(apiScheme); err != nil {
+					return err
+				}
 			}
-		}
-		apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: apiScheme})
-		return err
+			apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: apiScheme})
+			return err
+		})
 	}))
 }
 
@@ -59,6 +62,8 @@ type fixture struct {
 	// policy holds the PolicySets and PolicyBindings, callers the accounts they name, and elsewhere is a namespace
 	// the Informer does not read.
 	policy, callers, elsewhere string
+	// identities is PolicyService over the policy namespace; the Informer's Identity view and f.identity use it.
+	identities *policyservicetesting.Fixture
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -71,7 +76,15 @@ func newFixture(t *testing.T) *fixture {
 	for _, namespace := range []string{f.policy, f.callers, f.elsewhere} {
 		f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
 	}
+	f.identities = policyservicetesting.New(t, apiClient, f.policy, peertls.ActionsURI)
 	return f
+}
+
+// identity creates the Identity name through PolicyService and describes it.
+func (f *fixture) identity(name string) *policyapi.Identity {
+	f.t.Helper()
+	created := f.identities.CreateIdentityAndWait(f.t, name)
+	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: created.Name, UID: types.UID(created.UID)}}
 }
 
 // start runs an Informer over the fixture's policy namespace until the test ends.
@@ -80,7 +93,7 @@ func (f *fixture) start() {
 	f.index = NewIndex(time.Second)
 	base := rest.CopyConfig(server.Config)
 	base.Wrap(f.faults.wrap)
-	informer, err := New(base, f.index, f.policy, policyservicetesting.New(f.t, apiClient, f.policy, peertls.ActionsURI).View())
+	informer, err := New(base, f.index, f.policy, f.identities.View())
 	if err != nil {
 		f.t.Fatal(err)
 	}

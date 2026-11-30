@@ -1899,8 +1899,9 @@ func (i *deletingSessionInventory) GetExecutionIdentity(ctx context.Context, _ S
 func TestInterruptRechecksSessionAfterLiveAuthorization(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "interrupt-recheck-policies"
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "interrupt-recheck", policyNamespace)
-	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionDispatcherURI).View())
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "interrupt-recheck")
+	svids, err := auth.NewSVIDResolver(workload.Objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

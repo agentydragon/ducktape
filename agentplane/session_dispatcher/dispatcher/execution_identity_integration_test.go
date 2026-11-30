@@ -55,23 +55,23 @@ func (r *placingRuntime) CreateSession(_ context.Context, _ SandboxSnapshot, _ s
 }
 
 // serveIdentitySVIDs serves a Dispatcher over inventory that admits workload SVIDs, resolving
-// Identity subjects in policyNamespace, and returns its store and a client presenting a certificate
+// Identity subjects through policy, and returns its store and a client presenting a certificate
 // for a workload URI.
-func serveIdentitySVIDs(t *testing.T, objects client.WithWatch, policyNamespace string, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
-	return serveIdentitySVIDsWithPolicy(t, objects, policyNamespace, inventory, access.NewIndex(), func() error { return nil })
+func serveIdentitySVIDs(t *testing.T, objects client.WithWatch, policy *policyservice.Fixture, inventory *authorityInventory) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
+	return serveIdentitySVIDsWithPolicy(t, objects, policy, inventory, access.NewIndex(), func() error { return nil })
 }
 
 func serveIdentitySVIDsWithPolicy(
 	t *testing.T,
 	objects client.WithWatch,
-	policyNamespace string,
+	policy *policyservice.Fixture,
 	inventory *authorityInventory,
 	rules *reader.Index[access.Rule],
 	policyReady func() error,
 	configure ...func(*Service),
 ) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policyservice.New(t, objects, policyNamespace, peertls.SessionDispatcherURI).View())
+	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,14 +181,15 @@ func TestSessionExecutesAsTheIdentityItsSandboxNamedAtCreation(t *testing.T) {
 func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-policies"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "identity-owner", policyNamespace)
-	other := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "identity-other", policyNamespace)
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-owner")
+	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-other")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	otherIdentity := &identitypb.Identity{Name: other.Identity.Name, Uid: string(other.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
 
-	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policyNamespace, inventory)
+	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policy, inventory)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	createRequest := func(sessionID string) *dispatcherpb.CreateSessionRequest {
@@ -271,10 +272,11 @@ func TestIdentitySVIDCallerActsOnlyOnItsIdentitysSessions(t *testing.T) {
 func TestAnIdentityRunSandboxNeedsNoManagedServiceAccount(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-identity-run-policies"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "identity-run", policyNamespace)
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "identity-run")
 	named := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	sandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
-	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policyNamespace, &authorityInventory{sandbox: sandbox, identity: named})
+	queueStore, client := serveIdentitySVIDs(t, owner.Objects, policy, &authorityInventory{sandbox: sandbox, identity: named})
 	ownerClient := client(owner.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
