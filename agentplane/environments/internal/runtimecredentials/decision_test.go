@@ -5,12 +5,13 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 type recordingRequester struct {
@@ -36,14 +37,14 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid", ResourceVersion: "7"},
 		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
 	}
-	identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: "agent", UID: "identity-uid"}}
+	identity := &auth.Identity{Name: "agent", UID: "identity-uid"}
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{
 		Name: sandbox.Name, Namespace: sandbox.Namespace,
 		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
-	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: identity.UID}}}}
+	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}}}}
 	const id = "0123456789abcdef0123456789abcdef"
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "pod-uid", ResourceVersion: "11", Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id}}}
-	beforeSandbox, beforePod, beforeIdentity, beforeRecord := sandbox.DeepCopy(), pod.DeepCopy(), identity.DeepCopy(), record.DeepCopy()
+	beforeSandbox, beforePod, beforeIdentity, beforeRecord := sandbox.DeepCopy(), pod.DeepCopy(), new(*identity), record.DeepCopy()
 	credentials := &recordingRequester{issued: requester.Issued{ID: id, Accepted: true}}
 	requests := Requests{Requester: credentials, Identity: identity, Record: record}
 	outcome, err := requests.Decide(context.Background(), sandbox, Workload{Pod: pod}, true, nil)
@@ -60,7 +61,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 		t.Fatalf("credential requests = %+v, revocations = %+v", credentials.requests, credentials.revoked)
 	}
 	binding, ok := credentials.requests[0].Binding.(requester.Pod)
-	if !ok || binding.UID != pod.UID || credentials.requests[0].Subject.UID != identity.UID {
+	if !ok || binding.UID != pod.UID || credentials.requests[0].Subject.UID != types.UID(identity.UID) {
 		t.Fatalf("credential request lost UID fence: %+v", credentials.requests[0])
 	}
 }
@@ -70,17 +71,17 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "sandbox", Namespace: "test", UID: "sandbox-uid"},
 		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
 	}
-	oldIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: "agent", UID: "old-identity-uid"}}
-	recreatedIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: "agent", UID: "new-identity-uid"}}
+	oldIdentity := &auth.Identity{Name: "agent", UID: "old-identity-uid"}
+	recreatedIdentity := &auth.Identity{Name: "agent", UID: "new-identity-uid"}
 	record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{
 		Name: sandbox.Name, Namespace: sandbox.Namespace,
 		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(sandbox, sandboxapi.GroupVersion.WithKind(sandboxapi.SandboxKind))},
-	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: oldIdentity.Name, UID: oldIdentity.UID}}}}
+	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: oldIdentity.Name, UID: types.UID(oldIdentity.UID)}}}}
 	t.Run("running keeps deleted identity", func(t *testing.T) {
 		credentials := &recordingRequester{}
 		requests := Requests{Requester: credentials, Record: record}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
-		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != oldIdentity.UID {
+		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != types.UID(oldIdentity.UID) {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
 		}
 	})
@@ -109,7 +110,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		credentials := &recordingRequester{}
 		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: predecessor}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
-		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != recreatedIdentity.UID {
+		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != types.UID(recreatedIdentity.UID) {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
 		}
 	})

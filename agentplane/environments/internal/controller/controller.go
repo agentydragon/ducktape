@@ -28,8 +28,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
-
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
 
 // IdentityView is the current PolicyService-backed view of Identities.
@@ -76,8 +74,7 @@ type Reconciler struct {
 	States   *RuntimeStates
 	// Requests each incarnation's WorkloadCredential, which the Policy Controller issues.
 	Credentials requester.Requester
-	// Identities supplies whole Identity observations through PolicyService. Tests may leave it nil
-	// while constructing Kubernetes-backed fixtures.
+	// Identities supplies whole Identity observations through PolicyService; required.
 	Identities IdentityView
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
@@ -1040,17 +1037,12 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}); err != nil {
 		return err
 	}
-	// An Identity appearing or going retries the Sandboxes that name it. Production uses the
-	// PolicyService watch because Identity CRs are not this controller's authority.
-	if r.Identities == nil {
-		setup = setup.Watches(&policyapi.Identity{}, r.sandboxesNaming(identityIndex))
-	} else {
-		changes := make(chan event.GenericEvent)
-		if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
-			return err
-		}
-		setup = setup.WatchesRawSource(source.Channel(changes, r.sandboxesNaming(identityIndex)))
+	// An Identity appearing or going retries the Sandboxes that name it, through the PolicyService view.
+	changes := make(chan event.GenericEvent)
+	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.Client, changes: changes}); err != nil {
+		return err
 	}
+	setup = setup.WatchesRawSource(source.Channel(changes, r.sandboxesNaming(identityIndex)))
 	return setup.Complete(r)
 }
 

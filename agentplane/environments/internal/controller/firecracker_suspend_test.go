@@ -145,7 +145,7 @@ func TestFirecrackerLostPrepareReplyRetriesPersistedGenerationAfterControllerRes
 
 	restarted := &Reconciler{
 		Client: r.Client, Objects: r.Objects, KubeVirt: r.KubeVirt,
-		Quiescer: r.Quiescer, Credentials: r.Credentials,
+		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities,
 		Now: r.Now, FirecrackerStatus: r.FirecrackerStatus, Suspender: suspender,
 		States: NewRuntimeStates(nil, r.Now),
 	}
