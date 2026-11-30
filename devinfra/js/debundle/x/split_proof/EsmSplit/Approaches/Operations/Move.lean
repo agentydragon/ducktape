@@ -66,6 +66,13 @@ private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | _ => false
 
+/-- A function declaration only runs at link time, concrete or opaque body alike.
+`checkHoistedMove` compares the linked closures, including an opaque body's code
+identity and captured cells, and the output check compares its reparsed syntax. -/
+private def hoistedDeclarationKind : FuncKind → Bool
+  | .normal | .asyncFn | .generator | .asyncGenerator => true
+  | _ => false
+
 private def movableDeclaration : CoreJS.Stmt → Bool
   | .varDecl _ | .decl .var _ _ => true
   -- A class definition may only allocate: fixed keys, no static blocks, static
@@ -81,7 +88,7 @@ private def movableDeclaration : CoreJS.Stmt → Bool
       | .method (.str _) fn => fn.kind == .method && fn.opaqueBody.isNone
       | _ => false) || value.allocOnly
   | .decl .const _ value@(.arr _) | .decl .const _ value@(.regexp _) => value.allocOnly
-  | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isNone
+  | .funDecl fn => hoistedDeclarationKind fn.kind
   | .opaque _ [(_, .const)] [] _ .world => true
   | .opaque _ decls@(_ :: _) [] _ .world => decls.all (·.2 == .var)
   | stmt => primitiveConst stmt
@@ -93,7 +100,6 @@ def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) 
     Except String EsmSplit.Stmt := do
   let retained := match stmt with
     | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
-    | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isSome
     | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
   unless movableDeclaration stmt || retained || Lower.isDefaultExpression node do
     throw s!"unsupported source unit {id}: expected a supported declaration or retained statement"

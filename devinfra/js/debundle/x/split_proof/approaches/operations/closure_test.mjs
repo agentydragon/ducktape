@@ -109,9 +109,15 @@ test("refuse to separate a deferred function from a binding it writes", () => {
   rejectMove(input, [0, 1], /assignment to imported binding count/);
 });
 
-test("continue to refuse moving a function with a deferred body", () => {
-  const input = readFileSync(path.join(import.meta.dirname, "fixtures", "retained_function", "entry.mjs"), "utf8");
-  rejectMove(input, [2], /unsupported unit 2/);
+test("move a function with a deferred body together with the binding it writes", () => {
+  const root = path.join(import.meta.dirname, "fixtures", "retained_function");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "deferred-function-")), "out");
+  const operations = path.join(path.dirname(out), "operations.json");
+  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0, 1, 2] }]));
+  move(path.join(root, "entry.mjs"), operations, out, 0);
+  assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./worker.mjs", ["collect", "count"]]]);
+  copyFileSync(path.join(root, "consumer.mjs"), path.join(out, "consumer.mjs"));
+  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), observeModule(path.join(root, "consumer.mjs")));
 });
 
 test("refuse a retained function that uses direct eval", () => {
