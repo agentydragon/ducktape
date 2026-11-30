@@ -3724,8 +3724,8 @@ Cross-Identity inbox target semantics and Identity `CreateSession` remain separa
 flowchart LR
     STANDING_WORKLOAD_IDENTITY[Standing workloads run as Identities; proxy observation remains]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
-    IDENTITY_OWNERSHIP_DESIGN[Decision: Identity binding, store, delete rule and agent teardown]
-    IDENTITY_READERS_BEHIND_POLICY_SERVICE[In flight: contract the Kubernetes Identity readers]
+    IDENTITY_OWNERSHIP_DESIGN[Decision: Identity database owner, binding model details and agent teardown]
+    IDENTITY_VIEW_CONSISTENCY[In flight: versioned Identity view, read-your-writes and one fixture]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
     POLICY_SUBJECTS_IDENTITY_ONLY[Unscheduled decision: retire Sandbox-scoped grants and ServiceAccount subjects]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
@@ -3758,29 +3758,33 @@ explicit waiver.
 
 ### `IDENTITY_OWNERSHIP_DESIGN` — who owns an Identity and what binds to it
 
-**Decision; operator request, 2026-11-26.** Started from an Identity delete the app offered and the
-Policy Controller refused; the operator asked for a sane teardown sequence, which widened into Identity
-ownership. [The plan](identity_ownership.md) covers four linked questions: how Sessions and Sandboxes
-bind to an Identity (operator: a Session and every Sandbox attached to it share one Identity) and how
-a rebind moves it; where the Identity record lives (operator: an Agentplane-owned record is "a pretty
-clear case"); when an Identity may be deleted (operator: eventually the Policy Controller refuses while
-a Sandbox or Session names it) and a controller-published refusal now; and the agent teardown order.
-Shares the Session-release question with
+**Decision; operator request 2026-11-26, mostly settled 2026-11-30.** [The plan](identity_ownership.md)
+records what is decided: the Identity record moves into Agentplane's own database and the Identity CR
+goes away, with an optional Kubernetes-declared intent that a controller may reconcile into it; deleting
+an Identity is blocked while a Sandbox, an open Session or a Connection names it; stopping a Session
+drops its claim, and a resume after the Identity is gone needs an explicit rebind; verifiers stay
+fail-closed once the view is stale past its grace. The binding model (a Sandbox hosts 0..N Sessions, a
+Session attaches 0..N Sandboxes, both need the same Identity, checked at use where possible) is
+recorded with its open parts. **Open:** which service owns the Identity database
+([`RECORD_COLOCATION_DESIGN`](#record_colocation_design--which-records-share-a-database-or-service)),
+who runs agent teardown, whether `CreateSession` names the Identity, changing a Session's own Identity,
+and the migration and cutover. Shares the Session-release question with
 [`SESSION_ARCHIVE_CONTRACT`](#session_archive_contract--what-archiving-a-session-means) and the store
 question with
 [`KUBERNETES_DECOUPLING_DESIGN`](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-**Exit:** the operator decides the plan's five questions; follow-ups become nodes.
+**Exit:** the operator decides the open items; follow-ups become nodes.
 
-### `IDENTITY_READERS_BEHIND_POLICY_SERVICE` — only PolicyService touches Identity CRs
+### `IDENTITY_VIEW_CONSISTENCY` — versioned Identity view, read-your-writes and one fixture
 
-**In flight, 2026-11-26 (this agent session).** Every service reads Identities through a shared
-`WatchIdentities`-fed client that refuses when not current, instead of Kubernetes informers and
-per-request GETs; `orchestration_v1` writes through PolicyService. Pays off whether or not the
-Identity record later leaves Kubernetes. Done: the client with read-through on a miss, and eight
-services plus the Dispatcher wake path on it in staging. Next: per-service contract and the
-`orchestration_v1` writer. State and remaining steps: [Identity ownership § readers](identity_ownership.md#readers-behind-policyservice).
-**Exit:** only the Policy Controller holds `identities` RBAC, and the verifier contract documents
-watch-propagated revocation.
+**In flight, 2026-11-30 (this agent session).** Every service reads Identities through the PolicyService
+view; only the Policy Controller reads the CRs, and the verifier contract documents watch-propagated
+revocation. [The plan](identity_view_consistency.md) replaces the view's `Changed()` signal with
+versioned snapshots, gives tests write-and-wait helpers so they stop racing the view, and emits one
+`upsert` for a same-pass replacement. Merged: the versioned view (#20916), the server's upsert-only
+replacement (#20928) and the policy reader on `WaitAfter` (#20929). Open: the Sandbox Controller on
+`WaitAfter` (#20930) and the shared fixture (#20931). Next: converting the remaining fixture users,
+then deleting `Changed()` and the duplicated `identitySources` fields. **Exit:** the plan's acceptance
+holds.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 

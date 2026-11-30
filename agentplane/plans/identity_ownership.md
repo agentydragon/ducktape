@@ -265,8 +265,9 @@ Readers behind PolicyService (below) keep the move internal to PolicyService: no
 ### Readers behind PolicyService
 
 Approved by the operator, 2026-11-26, as the step that pays off on either store: only PolicyService
-reads or writes Identity CRs, so a later store change is internal to it. DAG node
-[`IDENTITY_READERS_BEHIND_POLICY_SERVICE`](task_dag.md#identity_readers_behind_policy_service--only-policyservice-touches-identity-crs).
+reads or writes Identity CRs, so a later store change is internal to it. Done; the view's remaining
+work is the DAG node
+[`IDENTITY_VIEW_CONSISTENCY`](task_dag.md#identity_view_consistency--versioned-identity-view-read-your-writes-and-one-fixture).
 
 Operator choice, 2026-11-26: a shared client keeps one `WatchIdentities` stream per process and answers
 lookups locally (name to UID, deleting counts as gone), refusing when its stream is not current.
