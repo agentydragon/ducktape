@@ -13,7 +13,6 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,16 +21,14 @@ import (
 
 const policyNamespace = "test-policy"
 
-var integrationDatabase *postgres.Database
-
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
+	os.Exit(policyservice.RunTests(m.Run))
 }
 
 // TestOwnerAgainstThePolicyServiceDatabaseBackend runs the Owner over the real PolicyService on PostgreSQL: the
 // delete rule, the incarnation fence and the sync repair are the server's, not a fake's.
 func TestOwnerAgainstThePolicyServiceDatabaseBackend(t *testing.T) {
-	peer := policyservice.ServeClaimOwner(t, integrationDatabase.Clone(t), policyNamespace, peertls.SandboxControllerURI, "sandbox")
+	peer := policyservice.ServeClaimOwner(t, policyNamespace, peertls.SandboxControllerURI, "sandbox")
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
