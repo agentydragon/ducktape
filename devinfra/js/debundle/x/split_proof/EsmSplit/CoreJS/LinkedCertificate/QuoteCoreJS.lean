@@ -9,6 +9,13 @@ local instance : Lean.ToExpr Float where
   toExpr n := Lean.mkApp (Lean.mkConst ``Float.ofBits) (Lean.toExpr n.toBits)
   toTypeExpr := Lean.mkConst ``Float
 
+-- An ill-formed string is rebuilt from its code units; `ofUnits` restores the canonical form.
+local instance : Lean.ToExpr JSString where
+  toExpr
+    | .text s => Lean.mkApp (Lean.mkConst ``JSString.text) (Lean.toExpr s)
+    | .illFormed units _ => Lean.mkApp (Lean.mkConst ``JSString.ofUnits) (Lean.toExpr units)
+  toTypeExpr := Lean.mkConst ``JSString
+
 deriving instance Lean.ToExpr for DeclKind
 
 deriving instance Lean.ToExpr for UnOp

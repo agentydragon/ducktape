@@ -189,7 +189,7 @@ private def displayValue : Val → String
   | .null => "null"
   | .bool b => toString b
   | .num n => if n.toBits == 0x8000000000000000 then "-0" else toString n
-  | .str s => (s.take 160).toString.quote
+  | .str s => ((toString s).take 160).toString.quote
   | .wellKnownSymbol sym => sym.description
   | .symbol a => s!"symbol@{a.region}.{a.index}"
   | .obj _ => "object"

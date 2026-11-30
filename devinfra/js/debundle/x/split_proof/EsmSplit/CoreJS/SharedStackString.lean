@@ -7,10 +7,8 @@ This is proof groundwork, not a checker or an Error implementation. The
 assumption below starts at a read already justified to be the supported built-in
 stack observation. Error construction, receiver evaluation and identification of
 the actual built-in getter are not modeled by this assumption. In particular,
-spelling a property `stack` is insufficient to establish it.
-
-`String` is CoreJS's representable string domain; a JavaScript string containing
-an isolated UTF-16 surrogate is outside this model and needs a separate bridge.
+spelling a property `stack` is insufficient to establish it. The stack string
+is also a property key, so it is well-formed text.
 -/
 
 namespace CoreJS.SharedStackString
@@ -158,13 +156,5 @@ theorem overrideThrows (stack : String) :
       rfl
     rw [thrown] at impossible
     cases impossible
-
-/-- CoreJS explicitly refuses a host string containing an isolated UTF-16
-surrogate. Extending this proof to all JavaScript strings requires representing
-such strings and property keys before any public certificate uses the contract. -/
-theorem isolatedSurrogateRefused (state : State W) :
-    fromW .illFormedString state =
-      .unknown "the world gives a string containing an isolated UTF-16 surrogate" state :=
-  rfl
 
 end CoreJS.SharedStackString

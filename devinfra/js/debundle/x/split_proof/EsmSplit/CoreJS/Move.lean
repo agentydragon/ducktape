@@ -418,7 +418,7 @@ theorem local_makeClassMethod (env : Env) (home : Addr) (key : PropertyKey) (aff
   | wellKnownSymbol => exact local_makeFunc _ f _
   | symbol => exact local_unknown _
 
-theorem local_evalExpr_str (n : Nat) (env : Env) (key : String) :
+theorem local_evalExpr_str (n : Nat) (env : Env) (key : JSString) :
     Local r R (evalExpr n env (.str key) : M W Val) := by
   cases n with
   | zero => exact local_outOfFuel

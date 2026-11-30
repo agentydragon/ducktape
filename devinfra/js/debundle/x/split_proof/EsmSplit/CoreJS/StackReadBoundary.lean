@@ -7,8 +7,8 @@ This is a conditional CoreJS lemma, not a way to recognize a JavaScript Error
 or a public certificate. A host/profile must separately justify the getter's
 identity and behavior at the reached receiver and state. The descriptor is
 looked up using CoreJS's real prototype search; the string `stack` alone does
-not establish that the getter is built in. Only CoreJS-representable strings
-are covered, not JavaScript strings with isolated UTF-16 surrogates.
+not establish that the getter is built in. Only well-formed stack strings are
+covered: CoreJS refuses a property key with an isolated UTF-16 surrogate.
 -/
 
 namespace CoreJS.StackReadBoundary

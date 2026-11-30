@@ -107,7 +107,7 @@ private def tryExpr (read : String → String → Option Val) (region fuel : Nat
     | .bool value => some (.bool value, allocations)
     | .str value => some (.str value, allocations)
     | .num value => some (.num value, allocations)
-    | .get (.var name) (.str key) =>
+    | .get (.var name) (.str (.text key)) =>
       if n == 0 then none else (read name key).map fun v => (v, allocations)
     | .unary .void expr =>
       (tryExpr read region n allocations expr).map fun (_, next) => (.undef, next)
@@ -161,6 +161,9 @@ private theorem succeeds (origin : State W) (env : Env) (base : Array Obj) (fuel
       case get base key =>
         cases base <;> cases key <;> try contradiction
         rename_i name key
+        cases key
+        case illFormed => simp at run
+        rename_i key
         cases n with
         | zero => cases run
         | succ n =>

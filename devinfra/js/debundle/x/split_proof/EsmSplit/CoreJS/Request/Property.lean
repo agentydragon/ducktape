@@ -356,8 +356,7 @@ private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) 
       · dsimp only at h
         split at h
         · cases h
-        · dsimp only at h
-          split at h <;> cases h
+        · cases h
           simp [SafeVal, Val.nodes]
 
 theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)

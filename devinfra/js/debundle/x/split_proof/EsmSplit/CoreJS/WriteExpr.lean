@@ -14,7 +14,7 @@ inductive WriteTrace (env : Env) (x : Name) (a : Addr) :
   | nil (read : readVar env x s = .ok (.obj a) s) : WriteTrace env x a s [] s
   |
   cons (read : readVar env x s = .ok (.obj a) s)
-    (put : ∀ call, setProp call (.obj a) (.str k) v s = .ok () next)
+    (put : ∀ call, setProp call (.obj a) (.str (.text k)) v s = .ok () next)
     (rest : WriteTrace env x a next fields t) : WriteTrace env x a s ((k, v) :: fields) t
 
 theorem WriteTrace.readable (h : WriteTrace env x a s fields t) :
@@ -42,11 +42,11 @@ inductive WriteExpr (receiver : Name) (a : Addr) :
     WriteExpr receiver a (n + 1) (.seq l r) (ls ++ rs) rv
   |
   assign (key : WriteExpr receiver a (n + 1) k ks kv) (rhs : WriteExpr receiver a (n + 2) r rs rv)
-    (convert : toStr kv = .ok name) :
+    (convert : toStr kv = .ok (.text name)) :
     WriteExpr receiver a (n + 3) (.assign (.member (.var receiver) k) r)
       (ks ++ (rs ++ [(name, rv)])) rv
 
-private theorem setProp_key {call : Call W} {key : Val} (h : toStr key = .ok k) :
+private theorem setProp_key {call : Call W} {key : Val} (h : toStr key = .ok (.text k)) :
     setProp call (.obj a) key v = (setProp call (.obj a) (.str k) v : M W Unit) := by
   have convert : (toKey key : M W PropertyKey) = toKey (.str k) := by
     cases key <;>

@@ -12,7 +12,7 @@ private def call : Call World.probe :=
   callFn 30
 
 private def showVal : Val → String
-  | .str s => s
+  | .str s => toString s
   | .bool true => "true"
   | .bool false => "false"
   | .undef => "undefined"

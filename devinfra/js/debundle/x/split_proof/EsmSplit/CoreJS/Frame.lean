@@ -390,7 +390,7 @@ theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State 
     · exact (inert_throwErr _ _).keeps hb2
 
 /-- Literal class keys cannot observe the surrounding state. -/
-theorem evalExpr_str_inert (n : Nat) (env : Env) (key : String) :
+theorem evalExpr_str_inert (n : Nat) (env : Env) (key : JSString) :
     Inert (evalExpr n env (.str key) : M W Val) := by
   cases n <;> intro s
   · trivial

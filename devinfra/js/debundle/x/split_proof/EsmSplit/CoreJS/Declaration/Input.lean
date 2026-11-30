@@ -75,7 +75,7 @@ private inductive InitializerExpr where
   | null
   | bool (b : Bool)
   | num (n : Float)
-  | str (s : String)
+  | str (s : JSString)
   | var (x : Name)
   | not (arg : InitializerExpr)
   | negNum (n : Float)
