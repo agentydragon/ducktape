@@ -62,7 +62,10 @@ def initial (program : Program) : ProvenCoreJS :=
 -- are admitted, so no retained row can assign to a binding that becomes an import.
 private def retainedWorldCall : CoreJS.Stmt → Bool
   | .expr (.callMethod (.prim (.globalRef _) []) (.str _) args) =>
-    args.all CheckedMoveSplit.simpleValue
+    args.all fun arg =>
+      match arg with
+      | .prim (.globalRef _) [] => true
+      | _ => CheckedMoveSplit.simpleValue arg
   | _ => false
 
 def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do

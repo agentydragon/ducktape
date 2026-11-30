@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-export function observeModule(file, preload) {
+export function observeModule(file, ...preloads) {
   // Keep console output on stdout and record the import outcome separately.
   const probe = [
     "try {",
@@ -12,7 +12,7 @@ export function observeModule(file, preload) {
     "  process.stderr.write(JSON.stringify({ error: error.name }));",
     "}",
   ].join("\n");
-  const loader = preload ? ["--import", pathToFileURL(preload).href] : [];
+  const loader = preloads.flatMap((file) => ["--import", pathToFileURL(file).href]);
   const result = spawnSync(
     process.execPath,
     [...loader, "--input-type=module", "-e", probe, pathToFileURL(file).href],
