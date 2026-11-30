@@ -46,11 +46,25 @@ Out of scope: deleting a Sandbox whose Runtime cannot recover
 | Standing `WorkloadCredential` (`haku-ui`, `haku-ci-egress`) | name only                                                                                                | its author                                           | —                                                                                                                                           |
 | Dispatcher Session                                          | name + UID ([`Session.identity`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)) | nothing: explicit deletion not implemented           | —                                                                                                                                           |
 | App archive flag                                            | via the Session                                                                                          | app                                                  | refuses unknown activity                                                                                                                    |
-| Inbox, subscriptions                                        | via the Session                                                                                          | nothing until Session deletion                       | —                                                                                                                                           |
-| History                                                     | via the Session                                                                                          | retained by design                                   | —                                                                                                                                           |
+| Inbox (Notification database)                               | owner name + UID, `NOT NULL` (`inbox.owner_identity_*`); subscriptions hang off the inbox                | nothing until Session deletion                       | —                                                                                                                                           |
+| History                                                     | name + UID of the writer and of the execution Identity of each entry (`session_history.*_identity_*`)    | retained by design                                   | —                                                                                                                                           |
 
-Not yet traced: Connections (the MCP edge's enrolled principals, e.g. `claude-ai`) and
-`orchestration_v1` launch origins.
+### Other pinned copies
+
+Traced 2026-11-30 from the code, not from staging data. Every copy pins name and UID, so a same-name
+successor inherits none of them. None of them blocks `DeleteIdentity`.
+
+| Copy                                                                                                                                           | Store                 | When the Identity goes                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection `bound_identity`, grant `original_identity`, enrollment `caller_identity` ([`store.go`](../mcp_edge/internal/connections/store.go)) | MCP edge database     | Tokens refused (`Identity is missing or no longer current`, [`authorizations.go`](../mcp_edge/internal/connections/authorizations.go)). The Connection stays bound to the dead UID until an operator rebinds it. The picker lists live Identities only.                                                                                                                 |
+| Dispatcher Session `creator_identity_*` and `execution_identity_*`; mailbox `sender_identity_*`                                                | Dispatcher database   | Dispatch refuses (`sandbox execution identity changed`); retained reads still work.                                                                                                                                                                                                                                                                                     |
+| Notification inbox `owner_identity_*`                                                                                                          | Notification database | Inbox stays; nothing retires it (`SESSION_AND_INBOX_LIFETIME`).                                                                                                                                                                                                                                                                                                         |
+| History writer and execution Identity                                                                                                          | History database      | Retained by design.                                                                                                                                                                                                                                                                                                                                                     |
+| `orchestration_v1` launch origin (`caller_identity`)                                                                                           | request only          | Not stored: [`validateLaunchOrigin`](../environments/internal/service/management.go) reads it once. Its stored effect is the launcher grant `PolicyBinding`, owned by the Sandbox and, for an Identity caller, also by the launcher Identity ([`launch.go`](../action_service/orchestration_v1/launch.go)). Deleting the launcher Identity garbage-collects that grant. |
+| App Thread                                                                                                                                     | App database          | Holds no Identity (`id`, `name`, `archived`, `created_at`). The app reads it from the Dispatcher Session.                                                                                                                                                                                                                                                               |
+
+`orchestration_v1` also checks Sandboxes itself before deleting the Identity of a refused launch
+(`deleteLaunchIdentity`): a fourth reference check beside the three below.
 
 ### Three delete checks that disagree
 
@@ -156,7 +170,7 @@ readers' views reflect it, and drop the read-through on a cache miss and `GetIde
 
 The Agentplane record pays off fully only if Sandbox-to-Identity bindings (`spec.identity`) move into
 the database and the Sandbox Controller reads them there; otherwise a group rebind is a database write
-plus CR patches. The Identity trace in `KUBERNETES_DECOUPLING_DESIGN` answers that first.
+plus CR patches. The [trace above](#what-names-an-identity) and decision 2 answer that.
 
 ### Readers behind PolicyService
 
@@ -266,23 +280,123 @@ Who runs it:
 
 ## Operator decisions
 
-1. **Binding shape:** derive from the Sandbox, Session holds the reference, or pinned on both and moved together;
-   and whether a rebind may detach a Sandbox instead of moving the whole set.
-2. **Store:** CR plus finalizer, or Agentplane-owned record; decide after the Identity trace.
-3. **Live-reference rule:** confirm or amend. Does a Sandbox naming the Identity block, or is "cannot
-   start" enough? Unbinding makes blocking cheap to clear.
-4. **Session "finished":** does it release the Identity, can it be undone, is it app archive (shared
-   with `SESSION_ARCHIVE_CONTRACT`)?
-5. **Who runs teardown:** checklist, backend operation (which owner), or delete-driven.
+Recommendations are mine, not decided. Confidence is my own estimate.
+
+### Order
+
+```text
+4 finished Session ──► 3 delete rule ──► 1 binding ──► 2 store ──► 5 teardown owner
+```
+
+- **4 first.** It is shared with `SESSION_ARCHIVE_CONTRACT`, is the cheapest, and fixes what counts as a
+  live Session reference.
+- **3 next.** The rule needs no store choice; only its enforcement does.
+- **1 before 2.** The binding shape decides whether any invariant spans Dispatcher and the Identity
+  record. Only if one does is a database needed.
+- **5 last.** It needs an owner with a durable record, which is decision 2's answer.
+
+### 4. What "finished" means for a Session
+
+Today the app archive flag lives in the app database (`app/internal/threads/store.go`), backend code
+may not read it ([dependency rule](../docs/service_boundaries.md)), and the Sandbox dialog counts
+Sessions by name in any state ([`references.ts`](../app/frontend/identities/references.ts)).
+
+| Option                                                           | Consequence                                                                                                                                                                                 |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. Finished is app archive                                       | Backend cannot enforce it; the delete rule would read an app table. Breaks the dependency rule.                                                                                             |
+| B. Finished is a Dispatcher Session state, explicit and undoable | Dispatcher refuses new turns and drops the Session's claim on its Identity. Undo needs the pinned Identity UID to be live, else a rebind. Adds a column and an RPC; History and inbox stay. |
+| C. No finished state; Sessions never block                       | Deleting an Identity ends its Sessions: the pinned UID never matches again. Simplest. No undo, and the UI must warn.                                                                        |
+
+**Recommendation: B**, confidence 55%. A is out on the dependency rule. C is real if the operator accepts
+deleting the Identity as the finish. Evidence that changes it: the operator wanting finish to survive
+Identity deletion (B plus rebind), or archive staying purely cosmetic (C). App archive can later call B.
+Sessions already archived stay unfinished until someone finishes them.
+
+### 3. Does a live reference block delete?
+
+Today the Policy Controller counts unowned bindings and WorkloadCredentials only
+([`identities.go:61-117`](../policy_controller/internal/rpc/identities.go)). A Sandbox naming the
+Identity does not block; it cannot start (`identityGate`,
+[`identity.go`](../environments/internal/controller/identity.go)). Sessions and Connections do not
+block either.
+
+| Option                                                             | Consequence                                                                                                                                                                                    |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. Keep: only running workloads block                              | No change. Suspended Sandboxes and Connections are left naming a dead UID; the app dialog and the controller keep disagreeing.                                                                 |
+| B. Also block on any Sandbox naming it (draft rule)                | One rule everywhere; no dead Sandbox references. The controller must list Sandboxes (new RBAC) or read a claim registry. Amends the settled "cannot start". Unbinding makes it cheap to clear. |
+| C. B plus unfinished Sessions (by UID) and Connections bound to it | Closest to "nothing live names it". Needs reads of Dispatcher and the MCP edge, so sound only with decision 2's database or claim registry.                                                    |
+
+**Recommendation: B now, C once Sessions can exist without a Sandbox**, confidence 65%. It matches the
+operator's note that the controller "eventually refuses while a Sandbox or Session names it". Evidence
+that changes it: the operator wanting a bound Connection to survive Identity deletion. Under any
+option the Sandbox dialog and list rows use the dry run, and the `orchestration_v1` rollback check
+moves into the same rule.
+
+### 1. Binding shape
+
+Today `CreateSession` pins the Sandbox's Identity (name + UID) on the Session
+([`api.go:461-470`](../session_dispatcher/dispatcher/api.go)); dispatch refuses when the Sandbox names
+another ([`api.go:195-223`](../session_dispatcher/dispatcher/api.go)). A rebind patches only the Sandbox
+([`SetIdentity`](../environments/internal/service/management/access.go); CRD admission allows it only
+while nothing runs, [`crd-sandboxes.yaml:461`](../crds/manifests/crd-sandboxes.yaml)). The Sandbox keeps
+its own `spec.identity` in every option: the controller mints the WorkloadCredential from it.
+
+| Option                            | Consequence                                                                                                                                                                                                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A. Derive from the Sandbox        | Session stores none; History already records the Identity per entry. Fails for a Session with no Sandbox (the central sampler acts for the Session's Identity) and with several Sandboxes that disagree.                                                                                               |
+| B. Session holds the reference    | Today's pin becomes authoritative; Sandboxes must match at attach and dispatch (the check exists). Rebind is a Session operation that patches suspended Sandboxes. Two stores, so it runs as a recorded intent: patch each Sandbox with a UID precondition, retry, finish. Fits Sandbox-free Sessions. |
+| C. Pinned on both, moved together | Same data as B, but a Sandbox rebind drives and rewrites its Sessions. Two initiators give two partial states (Sandbox moved, Sessions not, and the reverse). Same intent protocol needed.                                                                                                             |
+
+Detach: allow a suspended Sandbox to leave the connected set without moving it, so the others keep their
+Identity. Without it every rebind moves all (today the set is one Sandbox).
+
+**Recommendation: B with detach allowed**, confidence 60%. The open items stay open in every option:
+accepted-undelivered commands, native harness state, inbox ownership, delegation in flight. Evidence that
+changes it: the operator ruling out Sandbox-free Sessions (then A is enough).
+
+### 2. Where the Identity record lives
+
+Trace answer: **`spec.identity` should stay on the Sandbox CR.** Its readers are the controller
+(`readIdentity`, credential issuance), Dispatcher placement checks, `sandboxreader`, the app list and
+`orchestration_v1`'s rollback. Moving it makes Sandbox start depend on a database the controller does not
+reach, and drops the CEL rule above. This fits the proposed test: move a kind when an invariant spans it
+and database-held state.
+
+| Option                                                  | Consequence                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. CR plus in-use finalizer                             | Terminating blocks new references; cannot be cancelled. Enough if decision 1 is A. The cross-store check stays non-transactional. `policy/reader` must treat Terminating as gone. Cheapest; no migration.                                                                                                                                                   |
+| B. Record in an Agentplane database                     | Cancellable draining; reference checks transactional with whatever shares the database. Needs a watch API replacing informers, a Flux reconciler, explicit cascade for owned bindings; loses `kubectl`. Tests swap PolicyService fakes for the real service. Migration must keep UIDs for existing Sessions and grants ([staging data rule](../AGENTS.md)). |
+| C. CR stays; claim registry in a PolicyService database | PolicyService gets a database only for `(Identity UID, holder kind, holder id)` claims. Dispatcher claims before it creates a Session row and releases on finish; delete checks claims in one transaction. A claim leaked by a crash is reaped by comparing with Dispatcher. Flux and GC stay. Smaller than B.                                              |
+
+Colocation (`RECORD_COLOCATION_DESIGN`): PolicyService has no database. Putting the Identity in
+Dispatcher's would tie every service's authentication to Dispatcher's database. The inbox, History and
+Connection copies stay in their own databases as UID pins and learn "Identity gone" from the existing
+watch; they need no co-location.
+
+**Recommendation: A if decision 1 is A, otherwise C**, confidence 45%. The operator leaned to B; I would
+choose B only if delete must be cancellable or Flux leaves the Identity path. Evidence that changes it: a
+measured race (a Sandbox or Session created during a delete) on staging, or the operator wanting Identities
+with no Kubernetes at all.
+
+### 5. Who runs agent teardown
+
+| Option                              | Consequence                                                                                                                                                                              |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A. Checklist of idempotent steps    | The app drives; each step shows the controller's reasons. A closed browser is recovered by reopening, since each step resumes from state. Nothing new to build. No unattended finish.    |
+| B. Backend "finish agent" operation | Resumable and unattended. Needs an owner with a durable intent record: Dispatcher (has a database, reads Sandboxes) or PolicyService under decision 2 C. The Policy Controller has none. |
+| C. Delete-driven                    | Contradicts the settled "deleting an Identity leaves an environment unable to start" and lets one delete destroy a Sandbox's state. Not recommended.                                     |
+
+**Recommendation: A now; B once decision 2 names a record owner**, confidence 60%. Evidence that changes
+it: the operator wanting finish to run unattended, or a half-finished teardown seen on staging.
 
 ## Follow-ups
 
 - Readers behind PolicyService (section 2): in flight; remaining steps listed there.
-- Sandbox delete dialog: use the dry run for "delete identity too" once the controller enforces the
-  live-reference rule (decision 3).
-- Identity trace under `KUBERNETES_DECOUPLING_DESIGN`, starting with whether Sandbox bindings can move.
-- Retire the app's name-matched Session check once Sessions carry a finished state.
-- Inventory every reference to an Identity (Sandbox `spec.identity`, PolicyBindings,
-  WorkloadCredentials, Dispatcher Sessions, inbox owners, History, app Threads, Connections, launch
-  origins): owner, name-only or UID-pinned, behaviour when the Identity goes. First input to
-  [`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service).
+- Sandbox delete dialog: use the dry run for "delete identity too" once decision 3 lands; retire the
+  name-matched Session check with decision 4.
+- After the decisions, file nodes for rule enforcement, the Session finish state, the rebind operation and
+  the teardown owner. The reference tables above are the first input to
+  [`RECORD_COLOCATION_DESIGN`](task_dag.md#record_colocation_design--which-records-share-a-database-or-service)
+  and the Identity trace of `KUBERNETES_DECOUPLING_DESIGN`.
+- Not verified: staging data (no live counts, no race observed); Connection and inbox behaviour on a
+  deleted Identity is read from code, not exercised.
