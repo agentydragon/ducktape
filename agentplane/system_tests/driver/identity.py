@@ -10,16 +10,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import TypedDict
 
-import grpc
-
 from agentplane.crd_group import GROUP
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.grpc.calls import ServiceError, call_unary
-from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_sets import POLICY_BINDINGS_PLURAL
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.policy_service import REQUEST_TIMEOUT_SECONDS, policy_service
+from agentplane.system_tests.driver.policy_service import policy_client
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -44,11 +40,11 @@ def identity_ref(identity: ScenarioIdentity) -> identity_pb2.Identity:
 
 async def get_identity(cluster: Cluster, name: str) -> identity_pb2.Identity:
     """The live incarnation of the Identity of this name, as PolicyService serves it."""
-    async with policy_service(cluster) as stub:
-        response = await call_unary(
-            stub.GetIdentity, policy_service_pb2.GetIdentityRequest(name=name), timeout_s=REQUEST_TIMEOUT_SECONDS
-        )
-    return identity_pb2.Identity(name=name, uid=response.identity.identity.uid)
+    async with policy_client(cluster) as client:
+        identity = await client.get_identity(name)
+    if identity is None:
+        raise LookupError(f"Identity {name=} does not exist")
+    return identity_pb2.Identity(name=name, uid=identity.identity.uid)
 
 
 async def sandbox_identity(
@@ -66,41 +62,19 @@ class ScenarioIdentityReferencedError(RuntimeError):
 
 async def create_scenario_identity(cluster: Cluster, name: str, policy_sets: list[str]) -> ScenarioIdentity:
     """Create one fixture Identity and its Identity-owned PolicySet grant, as a launch does."""
-    async with policy_service(cluster) as stub:
-        created = (
-            await call_unary(
-                stub.CreateIdentity,
-                policy_service_pb2.CreateIdentityRequest(name=name, description=f"System-test Identity {name}."),
-                timeout_s=REQUEST_TIMEOUT_SECONDS,
-            )
-        ).identity.identity
+    async with policy_client(cluster) as client:
+        record = await client.create_identity(name, f"System-test Identity {name}.")
         if policy_sets:
-            await call_unary(
-                stub.GrantIdentityPolicyBinding,
-                policy_service_pb2.GrantIdentityPolicyBindingRequest(
-                    identity_name=name, identity_uid=created.uid, policy_sets=sorted(policy_sets)
-                ),
-                timeout_s=REQUEST_TIMEOUT_SECONDS,
-            )
+            await client.grant_identity_policy_binding(record, policy_sets)
+    created = record.identity
     return {"namespace": created.namespace, "name": created.name, "uid": created.uid}
 
 
 async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity) -> None:
     """Delete only an unreferenced fixture Identity incarnation that was created."""
-    async with policy_service(cluster) as stub:
-        try:
-            current = (
-                await call_unary(
-                    stub.GetIdentity,
-                    policy_service_pb2.GetIdentityRequest(name=identity["name"]),
-                    timeout_s=REQUEST_TIMEOUT_SECONDS,
-                )
-            ).identity.identity
-        except ServiceError as error:
-            if error.code == grpc.StatusCode.NOT_FOUND:
-                return
-            raise
-        if current.uid != identity["uid"]:
+    async with policy_client(cluster) as client:
+        current = await client.get_identity(identity["name"])
+        if current is None or current.identity.uid != identity["uid"]:
             return
 
         namespace = f"--namespace={identity['namespace']}"
@@ -123,17 +97,7 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
                     "delete", POLICY_BINDINGS_PLURAL, binding["metadata"]["name"], namespace, "--ignore-not-found"
                 )
 
-        try:
-            await call_unary(
-                stub.DeleteIdentity,
-                policy_service_pb2.DeleteIdentityRequest(
-                    namespace=identity["namespace"], name=identity["name"], uid=identity["uid"]
-                ),
-                timeout_s=REQUEST_TIMEOUT_SECONDS,
-            )
-        except ServiceError as error:
-            if error.code != grpc.StatusCode.NOT_FOUND:
-                raise
+        await client.delete_identity(current)
 
 
 @asynccontextmanager

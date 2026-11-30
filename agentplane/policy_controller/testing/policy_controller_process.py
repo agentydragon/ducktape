@@ -35,8 +35,9 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
     ServiceSPIFFEID,
 )
-from agentplane.policy.v1 import policy_service_pb2, policy_service_pb2_grpc
+from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.settings import IdentityStore, Settings
+from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -49,6 +50,7 @@ _BINARY = (
     Runfiles.CreateOrRaise().root() / "ducktape/agentplane/policy_controller/cmd/policy-controller_/policy-controller"
 )
 _GRACE_SECONDS = 10
+_REQUEST_TIMEOUT_SECONDS = 10.0
 
 # The services the test launchers start that read PolicyService: the App, the egress proxy, History, the Dispatcher
 # the Environments service and the Notification service.
@@ -73,7 +75,8 @@ class PolicyController:
         return self._peers[client_uri]
 
     @asynccontextmanager
-    async def _service(self) -> AsyncIterator[policy_service_pb2_grpc.PolicyServiceAsyncStub]:
+    async def client(self) -> AsyncIterator[PolicyClient]:
+        """PolicyService as the App calls it, over one mutual-TLS channel for the context's life."""
         peer = self.peer(WRITER_URI)
         tls = peer.tls
         assert tls.key_file is not None
@@ -84,30 +87,22 @@ class PolicyController:
             certificate_chain=tls.cert_file.read_bytes(),
         )
         async with grpc.aio.secure_channel(peer.target, credentials) as channel:
-            service: policy_service_pb2_grpc.PolicyServiceAsyncStub = policy_service_pb2_grpc.PolicyServiceStub(channel)
-            yield service
+            yield PolicyClient(channel, timeout_s=_REQUEST_TIMEOUT_SECONDS)
 
     async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
-        """Create an Identity through PolicyService, as the App does, and return the record it assigned.
-
-        Its UID is whatever the store assigns (a UUID in database mode, the API server's in Kubernetes mode).
-        """
-        async with self._service() as service:
-            response = await service.CreateIdentity(
-                policy_service_pb2.CreateIdentityRequest(name=name, description=description), timeout=10
-            )
-        return response.identity
+        """Create an Identity as the App does and return the record the store assigned."""
+        async with self.client() as client:
+            return await client.create_identity(name, description)
 
     async def get_identity(self, name: str) -> policy_service_pb2.Identity | None:
         """The Identity `name`, or None when there is none."""
-        async with self._service() as service:
-            try:
-                response = await service.GetIdentity(policy_service_pb2.GetIdentityRequest(name=name), timeout=10)
-            except grpc.aio.AioRpcError as error:
-                if error.code() == grpc.StatusCode.NOT_FOUND:
-                    return None
-                raise
-        return response.identity
+        async with self.client() as client:
+            return await client.get_identity(name)
+
+    async def ensure_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
+        """The Identity `name`, created when absent."""
+        async with self.client() as client:
+            return await client.ensure_identity(name, description)
 
 
 class PolicyControllers:

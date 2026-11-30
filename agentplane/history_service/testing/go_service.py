@@ -168,13 +168,15 @@ class GoHistoryService:
             sandbox_uid = sandbox["metadata"]["uid"]
 
         api_version = "agentplane.allegedly.works/v1alpha1"
-        identity = await self.policy_controller.get_identity(identity_name)
-        if identity is None:
-            if identity_uid is not None:
-                raise ValueError(f"History writer Identity {identity_name!r} does not exist")
-            identity = await self.policy_controller.create_identity(
+        if identity_uid is None:
+            identity = await self.policy_controller.ensure_identity(
                 identity_name, f"History test writer {writer.namespace}/{writer.name}"
             )
+        else:
+            existing = await self.policy_controller.get_identity(identity_name)
+            if existing is None:
+                raise ValueError(f"History writer Identity {identity_name!r} does not exist")
+            identity = existing
         if identity_uid is not None and identity.identity.uid != identity_uid:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
         uri = workload_uri(writer.namespace, workload_name, credential_id)

@@ -8,13 +8,25 @@ package(
 )
 
 py_library(
+    name = "policy_client",
+    srcs = ["policy_client.py"],
+    deps = [
+        "//agentplane/grpc:calls",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2_grpc",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
+    ],
+)
+
+py_library(
     name = "policy_controller_process",
     srcs = ["policy_controller_process.py"],
     data = ["//agentplane/policy_controller/cmd:policy-controller"],
     deps = [
+        ":policy_client",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/v1:policy_service_pb2",
-        "//agentplane/policy/v1:policy_service_pb2_grpc",
         "//agentplane/policy_controller:settings",
         "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
