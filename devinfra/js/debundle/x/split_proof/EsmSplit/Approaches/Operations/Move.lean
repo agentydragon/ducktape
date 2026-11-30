@@ -68,6 +68,12 @@ private def primitiveConst : CoreJS.Stmt → Bool
 
 private def movableDeclaration : CoreJS.Stmt → Bool
   | .varDecl _ | .decl .var _ _ => true
+  -- A class definition may only allocate: fixed keys, no static blocks, static
+  -- initializers that only allocate or read bindings, and a heritage that does
+  -- so or reads a global. The checked linked schedule proves each move.
+  | .decl .let_ _ value@(.cls ..) => value.allocOnly
+  | .decl .let_ _ (.derived _ _ parent members _) =>
+    (parent.allocOnly || parent matches .prim (.globalRef _) []) && allocOnlyClassMembers members
   | .decl .let_ _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
   | .decl .const _ value@(.obj methods) =>
@@ -234,6 +240,8 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt
     unless movable do
+      if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.typ · == "ClassDeclaration")) then
+        throw s!"unsupported class at unit {unit}: its definition must only allocate (fixed keys, no static blocks, static initializers that only allocate or read bindings, and a heritage that does so or reads a global)"
       throw s!"unsupported unit {unit}: expected a supported declaration or top-level expression statement"
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :

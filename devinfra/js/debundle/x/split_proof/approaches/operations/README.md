@@ -64,7 +64,7 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 prevents publication of the output directory.
 
 A move extracts single-name `const` declarations, synchronous function
-declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
+declarations, class declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
 a primitive initializer and its writers.
 
 Top-level `var` declarations use the module's mutable binding, initialized to
@@ -145,6 +145,22 @@ another. Its consumer checks the shared identities, a mutation seen through the
 index, and regular expression state. Such a declaration keeps its place in the
 executable order: moving it ahead of an earlier statement with effects is
 refused, because Lean cannot yet exchange the two.
+
+A class declaration can move when its definition only allocates. Its keys
+must be fixed names, with no static blocks or private names. Static field
+initializers follow the allocation-only rule above. A heritage expression
+must follow the same rule or read a global such as `Error`. Method,
+accessor and constructor bodies run later and may use any lowered syntax,
+including bodies Lean keeps opaque. Like any binding, the class must move
+with its writers. It keeps its place in the executable order. A class cannot
+move ahead of an earlier effect or ahead of a parent class that stays behind.
+The [class fixture](fixtures/classes/) peels the entry front to back. It
+moves an error class, then the statement that patches its prototype, then a
+class with a static factory and a getter. A subclass that calls `super`
+follows its parent, and a subclass of `Error` moves last. The unchanged
+consumer checks `instanceof`, `constructor`, statics, accessors and the inner
+class-name binding. It also runs the first move alone, with the patch still
+in the entry.
 
 Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property
