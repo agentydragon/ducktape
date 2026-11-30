@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -64,7 +65,7 @@ func serveGRPC(t *testing.T, workload workloadauthtesting.Workload, index *polic
 		Auth:          []*listener.SPIFFEAuth{{CAFile: serverFiles.CAFile}},
 	}
 	reader := &rulesReader{Reader: workload.Objects}
-	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workloadauthtesting.IdentityUIDs(t, workload.Objects, workload.Identity.Namespace))
+	records, err := resolver.New(reader, []string{workload.Record.Namespace}, policyservice.New(t, workload.Objects, workload.Identity.Namespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

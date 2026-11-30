@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -85,14 +84,13 @@ func (f *fixture) start() {
 func (f *fixture) startThrough(base *rest.Config) {
 	f.t.Helper()
 	f.index = policy.NewIndex()
-	identities, stop, err := identitycache.Start(f.t.Context(), policyservice.Serve(f.t, apiConfig, f.rules, peertls.EgressProxyURI), 0)
+	objects, err := client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.t.Cleanup(stop)
 	f.informer, err = New(base, Config{
 		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
-		Identities: identities,
+		Identities: policyservice.New(f.t, objects, f.rules, peertls.EgressProxyURI).View(),
 	})
 	if err != nil {
 		f.t.Fatal(err)
