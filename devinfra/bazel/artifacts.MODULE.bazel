@@ -1036,3 +1036,43 @@ http_archive(
     strip_prefix = "package",
     urls = ["https://registry.npmjs.org/d3-path/-/d3-path-1.0.9.tgz"],
 )
+
+# Source inputs for replaying the complete Excalidraw v0.18.1 math entry.
+http_archive(
+    name = "excalidraw_v0181_source",
+    build_file_content = """
+filegroup(
+    name = "math_sources",
+    srcs = glob(["packages/math/*.ts"], exclude = ["packages/math/*.test.ts"]) + [
+        "packages/excalidraw/colors.ts",
+        "packages/excalidraw/constants.ts",
+        "packages/excalidraw/package.json",
+        "packages/excalidraw/utils.ts",
+        "packages/math/package.json",
+        "tsconfig.json",
+    ],
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "be44d1d10865ef0ab2474b59e1430eb12e55eb84a3663e7d11818b8ff6a5c93c",
+    strip_prefix = "excalidraw-0.18.1",
+    type = "tar.gz",
+    urls = ["https://codeload.github.com/excalidraw/excalidraw/tar.gz/refs/tags/v0.18.1"],
+)
+
+# Runtime dependencies reached by the upstream math entry via editor utilities.
+http_archive(
+    name = "excalidraw_math_promise_pool_source",
+    build_file_content = 'exports_files(["es6-promise-pool.js"], visibility = ["//visibility:public"])',
+    sha256 = "b32cf2975bf0c47dd9033f7f4aa28022433653ff6074c8d60fb196f7d2ec4ef1",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/es6-promise-pool/-/es6-promise-pool-2.5.0.tgz"],
+)
+
+http_archive(
+    name = "excalidraw_math_open_color_source",
+    build_file_content = 'exports_files(["open-color.json"], visibility = ["//visibility:public"])',
+    sha256 = "26b09d775a7c9bba9e3f94e6e96dd4b0dae754e05cfc5d3c53c5eba22c3607d4",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/open-color/-/open-color-1.9.1.tgz"],
+)

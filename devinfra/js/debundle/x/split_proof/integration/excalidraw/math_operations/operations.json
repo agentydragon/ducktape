@@ -1,0 +1,111 @@
+[
+  {
+    "source": "packages/math/index.mjs",
+    "target": "prelude.mjs",
+    "units": [0, 1, 2, 3, 4, 5, 6, 7, 8]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "vendor/es6-promise-pool/es6-promise-pool.mjs",
+    "units": [9],
+    "importOrder": ["prelude.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/utils.mjs",
+    "units": [10, 11, 12, 13, 14, 15, 16]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/angle.mjs",
+    "units": [17, 18, 19, 20, 21],
+    "importOrder": ["packages/math/utils.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/vector.mjs",
+    "units": [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/point.mjs",
+    "units": [33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46],
+    "importOrder": ["packages/math/utils.mjs", "packages/math/angle.mjs", "packages/math/vector.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/line.mjs",
+    "units": [47, 48],
+    "importOrder": ["packages/math/point.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/segment.mjs",
+    "units": [49, 50, 51, 52, 53, 54, 55],
+    "importOrder": [
+      "packages/math/utils.mjs",
+      "packages/math/vector.mjs",
+      "packages/math/point.mjs",
+      "packages/math/line.mjs"
+    ]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/rectangle.mjs",
+    "units": [56, 57],
+    "importOrder": ["packages/math/point.mjs", "packages/math/segment.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/curve.mjs",
+    "units": [58, 59, 60, 61, 62, 63, 64, 65, 66],
+    "importOrder": ["packages/math/point.mjs", "packages/math/rectangle.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/polygon.mjs",
+    "units": [67, 68, 69, 70, 71, 72],
+    "importOrder": ["packages/math/utils.mjs", "packages/math/point.mjs", "packages/math/segment.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "pool-interop.mjs",
+    "units": [73],
+    "importOrder": ["prelude.mjs", "vendor/es6-promise-pool/es6-promise-pool.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "vendor/open-color/open-color.mjs",
+    "units": [74]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/excalidraw/colors.mjs",
+    "units": [75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86],
+    "importOrder": ["vendor/open-color/open-color.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/excalidraw/constants.mjs",
+    "units": [
+      87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111
+    ],
+    "importOrder": ["packages/excalidraw/colors.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/excalidraw/utils.mjs",
+    "units": [112, 113, 114, 115]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/range.mjs",
+    "units": [116, 117, 118, 119, 120],
+    "importOrder": ["packages/excalidraw/utils.mjs"]
+  },
+  {
+    "source": "packages/math/index.mjs",
+    "target": "packages/math/triangle.mjs",
+    "units": [121]
+  }
+]

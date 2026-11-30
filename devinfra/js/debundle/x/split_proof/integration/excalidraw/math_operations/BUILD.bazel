@@ -1,0 +1,35 @@
+load("@aspect_rules_js//js:defs.bzl", "js_test")
+
+_SOURCES = "@excalidraw_v0181_source//:math_sources"
+
+_PROMISE_POOL = "@excalidraw_math_promise_pool_source//:es6-promise-pool.js"
+
+_OPEN_COLOR = "@excalidraw_math_open_color_source//:open-color.json"
+
+_OPERATIONS = "//devinfra/js/debundle/x/split_proof:operations"
+
+js_test(
+    name = "math_operations_test",
+    size = "small",
+    data = [
+        "operations.json",
+        "//:node_modules/acorn",
+        "//:node_modules/esbuild",
+        _OPEN_COLOR,
+        _OPERATIONS,
+        _PROMISE_POOL,
+        _SOURCES,
+    ],
+    entry_point = "math_operations_test.mjs",
+    env = {
+        "EXCALIDRAW_MATH_SOURCES": "$(rootpaths " + _SOURCES + ")",
+        "OPEN_COLOR": "$(rootpath " + _OPEN_COLOR + ")",
+        "OPERATIONS": "$(rootpath " + _OPERATIONS + ")",
+        "PROMISE_POOL": "$(rootpath " + _PROMISE_POOL + ")",
+    },
+    no_copy_to_bin = [
+        _OPEN_COLOR,
+        _PROMISE_POOL,
+        _SOURCES,
+    ],
+)
