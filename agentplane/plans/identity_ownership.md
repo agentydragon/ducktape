@@ -377,6 +377,7 @@ it: the operator wanting finish to run unattended, or a half-finished teardown s
 ## Follow-ups
 
 - Readers behind PolicyService (section 2): in flight; remaining steps listed there.
+- Versioned Identity view, read-your-writes and one test fixture: [plan](identity_view_consistency.md).
 - Sandbox delete dialog: use the dry run for "delete identity too" once decision 3 lands; retire the
   name-matched Session check with decision 4.
 - After the decisions, file nodes for rule enforcement, the Session finish state, the rebind operation and
