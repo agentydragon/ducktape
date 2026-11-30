@@ -141,12 +141,24 @@ func testDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
-// newIdentityWorkload creates a workload through a PolicyService of its own: this package keeps Identities in
-// Kubernetes (its workloads outlive any one test's PolicyService), where every PolicyService serves the same ones.
+// testPolicy is the PolicyService of the test that first asked for it, and of every service that test starts: its
+// Identities live in its own database, so the workloads and the service under test must share it. The test's cleanup
+// ends it. Tests run one at a time.
+var testPolicy *policyservice.Fixture
+
+func policyForTest(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	if testPolicy == nil {
+		testPolicy = policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+		t.Cleanup(func() { testPolicy = nil })
+	}
+	return testPolicy
+}
+
+// newIdentityWorkload creates a workload running as a new Identity of the test's PolicyService.
 func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
-	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+	return workloadauthtesting.NewIdentityWorkload(t, kube, policyForTest(t), testNamespace, name)
 }
 
 func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
@@ -170,7 +182,7 @@ func acceptanceIdentityWorkloads(t *testing.T) *acceptanceWorkloadSet {
 		result.Sandbox = sandbox
 		t.Cleanup(func() {
 			cleanup := context.Background()
-			for _, object := range []client.Object{result.Record, result.Sandbox, result.Identity} {
+			for _, object := range []client.Object{result.Record, result.Sandbox} {
 				if err := client.IgnoreNotFound(result.Objects.Delete(cleanup, object)); err != nil {
 					t.Error(err)
 				}
@@ -216,7 +228,7 @@ func restart(t *testing.T, tune func(*config)) running {
 	c.Namespace = testNamespace
 	c.Actions = actionPeer{URL: "http://" + actionAddress, TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: dispatcherAddress, TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
-	c.PolicyService = policyservice.NewFromConfig(t, apiConfig, testNamespace, peertls.NotificationsURI).Peer()
+	c.PolicyService = policyForTest(t).Peer()
 	if tune != nil {
 		tune(&c)
 	}

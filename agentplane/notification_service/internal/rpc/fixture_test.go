@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -18,7 +19,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -63,9 +63,6 @@ var (
 	// sandboxUID and otherSandboxUID are the UIDs of the two Sandboxes newServer creates for the current test,
 	// and successorUID that of the test Sandbox recreateSandbox puts in its place. Tests run one at a time.
 	sandboxUID, otherSandboxUID, successorUID string
-	testPolicyIdentity                        *policyapi.Identity
-	testIdentityWorkload                      *workloadauthtesting.IdentityWorkload
-	testOtherWorkload                         *workloadauthtesting.IdentityWorkload
 )
 
 // Test caller selectors choose authenticated connections without sending synthetic metadata.
@@ -250,37 +247,24 @@ type testServer struct {
 	config serverConfig
 }
 
-// newIdentityWorkload creates a workload through a PolicyService of its own: this package keeps Identities in
-// Kubernetes (its workloads outlive any one test's PolicyService), where every PolicyService serves the same ones.
-func newIdentityWorkload(t *testing.T, name string) workloadauthtesting.IdentityWorkload {
+// newIdentityWorkload creates a Sandbox workload running as a new Identity of policy, the test's own PolicyService
+// on its own database. The authenticated credential and the Sandbox contract must name the same Identity: the
+// notification owner path verifies both the Session placement and the live Sandbox spec.
+func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name string) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
-	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+	created := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+	runSandboxAsIdentity(t, &created.Workload)
+	return created
 }
 
-func identityWorkloadForTest(t *testing.T) workloadauthtesting.IdentityWorkload {
+func runSandboxAsIdentity(t *testing.T, workload *workloadauthtesting.Workload) {
 	t.Helper()
-	if testIdentityWorkload != nil {
-		testIdentityWorkload.Workload.Delete(t)
-		testIdentityWorkload = nil
-	}
-	if testPolicyIdentity == nil {
-		created := newIdentityWorkload(t, sandboxName)
-		testPolicyIdentity = created.Identity
-		testIdentityWorkload = &created
-	} else {
-		created := workloadauthtesting.NewWorkloadForIdentity(t, kube, testNamespace, sandboxName, testPolicyIdentity)
-		testIdentityWorkload = &created
-	}
-	// The authenticated credential and the Sandbox contract must name the same Identity. The
-	// notification owner path verifies both the Session placement and the live Sandbox spec.
-	current := testIdentityWorkload.Workload.Sandbox.DeepCopy()
-	current.Spec.Identity = &sandboxapi.IdentityRef{Name: testIdentityWorkload.Identity.Name}
-	if err := testIdentityWorkload.Workload.Objects.Update(t.Context(), current); err != nil {
+	current := workload.Sandbox.DeepCopy()
+	current.Spec.Identity = &sandboxapi.IdentityRef{Name: workload.Identity.Name}
+	if err := workload.Objects.Update(t.Context(), current); err != nil {
 		t.Fatal(err)
 	}
-	testIdentityWorkload.Workload.Sandbox = current
-	return *testIdentityWorkload
+	workload.Sandbox = current
 }
 
 func connectIdentityClient(t *testing.T, ca *transporttesting.CA, workload workloadauthtesting.Workload, address string) *grpc.ClientConn {
@@ -317,19 +301,8 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { hub.Close() })
-	if testIdentityWorkload != nil {
-		testIdentityWorkload.Workload.Delete(t)
-		testIdentityWorkload = nil
-	}
-	if testOtherWorkload != nil {
-		testOtherWorkload.Workload.Delete(t)
-		if err := testOtherWorkload.Objects.Delete(t.Context(), testOtherWorkload.Identity); err != nil {
-			t.Fatal(err)
-		}
-		testOtherWorkload = nil
-	}
 	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, workloadapi.AddToScheme} {
 		if err := add(scheme); err != nil {
 			t.Fatal(err)
 		}
@@ -338,15 +311,19 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := kubeClient.DeleteAllOf(t.Context(), &sandboxapi.Sandbox{}, client.InNamespace(testNamespace)); err != nil {
-		t.Fatal(err)
+	// The earlier test's workloads share names with this test's; envtest runs no garbage collector.
+	for _, kind := range []client.Object{&sandboxapi.Sandbox{}, &workloadapi.WorkloadCredential{}} {
+		if err := kubeClient.DeleteAllOf(t.Context(), kind, client.InNamespace(testNamespace)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	identityWorkload := identityWorkloadForTest(t)
+	// Identities live in this test's PolicyService only, so its workloads and the service's Identity reads share it.
+	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+	identityWorkload := newIdentityWorkload(t, policy, sandboxName)
 	testIdentity := &identitypb.Identity{Name: identityWorkload.Identity.Name, Uid: string(identityWorkload.Identity.UID)}
-	otherWorkload := newIdentityWorkload(t, otherSandboxName)
-	testOtherWorkload = &otherWorkload
+	otherWorkload := newIdentityWorkload(t, policy, otherSandboxName)
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
-	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()
+	identities := policy.View()
 	server := testServer{
 		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{
 			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
@@ -476,14 +453,8 @@ func (s testServer) recreateSandbox(t *testing.T) {
 	}
 	s.workload.Workload.Delete(t)
 	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, testNamespace, sandboxName, s.workload.Identity)
-	sandbox := successor.Workload.Sandbox.DeepCopy()
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: successor.Identity.Name}
-	if err := successor.Workload.Objects.Update(t.Context(), sandbox); err != nil {
-		t.Fatal(err)
-	}
-	successor.Workload.Sandbox = sandbox
+	runSandboxAsIdentity(t, &successor.Workload)
 	s.workload = &successor
-	testIdentityWorkload = s.workload
 	successorUID = string(successor.Sandbox.UID)
 	sandboxUID = successorUID
 	s.openings.sessions["another-session"] = sessionWithIdentity("another-session", sandboxName, successorUID, s.identity)
