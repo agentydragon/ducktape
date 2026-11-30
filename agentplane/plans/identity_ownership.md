@@ -294,11 +294,21 @@ Identity by name gets a fresh credential for the new incarnation on its next sta
 from a bad flip is to fix forward and recreate Identities, which is cheap here because nothing is
 imported and no Session is live.
 
-Open:
+**Decided, operator 2026-11-30: deleting a declaration deletes the Identity if it is deletable.**
+Crossplane's `Delete` management policy is honored. When Crossplane asks for the deletion, PolicyService
+deletes the record unless claims exist; while claims exist the object is held by its finalizer, which
+Agentplane does not release until nothing uses the Identity. A Flux prune of a declaration therefore
+waits for its claims, which is the intended behavior.
 
-- **What deleting a declaration does.** Crossplane's deletion policy would delete the record, which
-  the claims table can refuse, leaving the object held by its finalizer until the claims release. A
-  Flux prune of a declaration would then hang instead of failing fast. Options and recommendation: [D2](#decisions-needed).
+**Decided, operator 2026-11-30: the provider's API group is `agentplane.m.allegedly.works`,** following
+the BuildBuddy provider's convention. It can be installed and rehearsed on staging before the flip, with no
+takeover of the existing `identities.agentplane.allegedly.works` CRD; a second kind named `Identity` exists
+until slice 4.10 removes the old one.
+
+**Decided, operator 2026-11-30: minutes of Identity-subject refusals at the flip are acceptable.** The
+provider is installed first, so the five declared Identities come back as soon as the new store serves.
+
+Nothing in this section is open.
 
 Readers behind PolicyService (below) keep the move internal to PolicyService: no caller reads the CRs.
 
@@ -637,15 +647,13 @@ managed kind that declares a record through PolicyService, with the record UID i
   `forgejo_registry/image_automation.py` entry; policy-controller allowlist (the provider's SPIFFE ID, declared
   RPCs only).
 - Prerequisites: 4.1 to build; 4.4 for its acceptance test. Parallel with 4.3, 4.5, 4.8.
-- Staging risk: **the CRD name collides** if the provider keeps the group `agentplane.allegedly.works`:
-  `identities.agentplane.allegedly.works` is installed today by the Agentplane CRDs Kustomization, and what
-  Crossplane's package manager does with a CRD it did not create is **UNVERIFIED**. The PR therefore does not
-  install the provider on staging when the group is unchanged; installation happens in 4.9. With a distinct group
-  (decision D1) it can be installed and rehearsed on staging before the flip.
+- Staging risk: the provider's group is `agentplane.m.allegedly.works` (decided), so its CRD does not
+  collide with the existing `identities.agentplane.allegedly.works`; it can be installed and rehearsed on
+  staging before the flip. How Crossplane's package manager treats a package CRD is otherwise **UNVERIFIED**.
 - Acceptance: unit tests of `Observe/Create/Update/Delete` against a fake PolicyService; a k3s system test
   (`system_tests`) with the provider, PolicyService in database mode and a claim: applying the object creates
   the record and reports the UID, a re-applied manifest keeps the record UID, deleting the object while a claim
-  exists leaves it held (or orphaned, D2) and releases when the claim goes.
+  exists leaves it held and releases when the claim goes.
 
 **4.7 Claim owners** (`IDENTITY_CLAIM_OWNERS`), three PRs, parallel after 4.5:
 
@@ -683,14 +691,11 @@ PolicyService (database mode), not through the Kubernetes API, so the flip's def
    but the flip invalidates UID pins in them).
 2. Record the "before" list: `kubectl get identities`, Connections and their `bound_identity`, Sandboxes naming
    an Identity.
-3. Provider first. With D1 (b) the provider is already installed and rehearsed on staging (a PR after 4.6).
-   With D1 (a) a PR drops `crd-identities.yaml` from the Agentplane CRDs Kustomization (deleting the Identity
-   CRs and, by Kubernetes GC, the bindings they own, which is intended) and installs the provider.
-   **UNVERIFIED:** whether that Kustomization prunes CRDs; if not, the operator deletes the CRD by hand.
+3. Provider first: it is already installed and rehearsed on staging (a PR after 4.6).
 4. The flip PR (Flux): `identity_store: database`; cdk8s emits the five declared Identities as the provider's kind
    (`haku-ui`, `haku-ci-egress`, `claude-ai`, `haku-agent`, `public-coder-openclaw`); `policy_controller_rbac.py`
    drops the `identities` rule; `claim_owners` and the owners' claim settings on.
-5. Window (shorter with D1 (b), where the declared objects exist before the flip): from the new Policy Controller's first ready replica until the provider reconciles the five, every
+5. Window (short, because the declared objects exist before the flip): from the new Policy Controller's first ready replica until the provider reconciles the five, every
    Identity view is empty and Identity-subject callers (standing workloads, Connections) are refused; the PR
    states it is expected to be minutes. The Policy Controller rolls with `maxUnavailable=0`, and PolicyService
    stays ready only when its store is, so a half-rolled state does not mix backends (old replicas serve the old
@@ -707,7 +712,7 @@ PolicyService (database mode), not through the Kubernetes API, so the flip's def
    accepted ([section 2](#2-where-the-identity-record-lives)); this PR text repeats it.
 8. No rollback. Fix forward; Identities are recreated by the operator.
 
-- Prerequisites: 4.3, 4.6, 4.7 (a to c), 4.8, the operator's decisions D1 to D3. Not parallel.
+- Prerequisites: 4.3, 4.6, 4.7 (a to c), 4.8, the operator's decisions (all decided). Not parallel.
 - Acceptance: the checks above are the acceptance; evidence goes in this plan's follow-up and the DAG node closes.
 
 **4.10 Cleanup** (`IDENTITY_DB_CLEANUP`). Remove the Kubernetes backend, `identity_store`, the informer,
@@ -730,21 +735,10 @@ fixture; whoever lands second rebases. Workers run the waves concurrently; only 
 
 ### Decisions needed
 
-- **D1, the provider's API group.** The operator decision says Agentplane's group. Crossplane v2 namespaced
-  managed resources conventionally use a `.m.` group, as the BuildBuddy provider does
-  (`buildbuddy.m.allegedly.works`); whether Crossplane enforces it is **UNVERIFIED**. Options: (a)
-  `agentplane.allegedly.works`, exactly as decided, but the CRD name collides with the existing one, so the
-  provider cannot be rehearsed on staging and the flip includes a CRD swap; (b) `agentplane.m.allegedly.works`:
-  installable and rehearsable on staging before the flip, no takeover of an existing CRD, but a second kind
-  named `Identity` exists until 4.10. Recommend (b).
-- **D2, what deleting a declaration does** (open in section 2). Options: (a) honor Crossplane's `Delete`
-  policy: the object is held by its finalizer while a claim exists, so a Flux prune hangs; (b) default
-  management policies without `Delete`: removing the declaration from git clears the `declared` marker and
-  leaves the record, which the app can then delete (and the claims still gate that). Recommend (b); a declaration
-  can opt in to (a) through `managementPolicies`.
-- **D3, the cutover window.** The empty-view window above is accepted by "starts anew"; confirm that a few
-  minutes of Identity-subject refusals is acceptable, or ask for the provider to be installed first (needs D1
-  (b)) so the five come back as soon as the new store serves.
+- **D1, the provider's API group: decided** (`agentplane.m.allegedly.works`, section 2).
+- **D2, what deleting a declaration does: decided** (Crossplane's `Delete` is honored; claims hold the object
+  by its finalizer, section 2).
+- **D3, the cutover window: decided** (minutes of refusals are acceptable, section 2).
 
 ## Operator decisions
 
@@ -770,7 +764,7 @@ fixture; whoever lands second rebases. Workers run the waves concurrently; only 
   owner. The app may not own it ([dependency rule](../docs/service_boundaries.md)). Delete-driven
   teardown (deleting the Identity finishes Sessions and deletes Sandboxes) is out: the delete rule
   blocks it.
-- **Migration and cutover** (section 2): sequenced in [Phase 4 slices](#phase-4-slices); open items D1 to D3 there.
+- **Migration and cutover** (section 2): sequenced in [Phase 4 slices](#phase-4-slices); no open items there.
 
 ## Follow-ups
 
