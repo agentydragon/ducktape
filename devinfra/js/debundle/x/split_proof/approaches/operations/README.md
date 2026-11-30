@@ -124,6 +124,13 @@ This path supports inline exports and standalone named export lists. A move
 must keep assignments with their binding declarations, including assignments
 inside nested functions. Retained statements can declare block-local bindings.
 
+A variable declaration that lowers but has no movable shape, such as
+`const b = new C()`, a destructuring `const` or `let b = [a]`, stays in its
+module as a retained statement, and selecting it is refused. Other units move
+around it under the same schedule checks. The
+[retained declaration test](retained_declaration_test.mjs) moves a constant
+past one of each kind.
+
 A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
 as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
 `var` such a statement declares, such as the loop counter of
@@ -242,8 +249,8 @@ object, then an object literal whose methods and nested arrow use `super`,
 while the entry keeps the `Object.setPrototypeOf` call. Its consumer borrows a
 method onto another receiver, patches the prototype object and replaces the
 literal's prototype, and checks that lookups follow the home object. An object
-literal with a getter, setter or `__proto__: …` entry lowers but is not yet a
-supported unit (`unsupported source unit N`).
+literal with a getter, setter or `__proto__: …` entry lowers but cannot move
+yet (`unsupported unit N`); it stays in its module.
 
 A class whose definition evaluates computed keys stays in its module, while
 the units around it move. Each key is evaluated once, in source order, with

@@ -100,10 +100,11 @@ private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
 def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) (stmt : CoreJS.Stmt) :
     Except String EsmSplit.Stmt := do
   -- A graph keeps a unit that uses `import()` or `import.meta` opaque, in its
-  -- original module.
+  -- original module. Any other variable declaration stays in place when it
+  -- cannot move: the linked schedule check orders moves around it.
   let retained := ModuleLocation.dependent node || match stmt with
     | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
-    | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
+    | _ => ["ClassDeclaration", "ExpressionStatement", "VariableDeclaration"].contains (Lower.typ node)
   unless movableDeclaration stmt || retained || Lower.isDefaultExpression node do
     throw s!"unsupported source unit {id}: expected a supported declaration or retained statement"
   let summary := CheckedSplit.summarizeStmt exports stmt
