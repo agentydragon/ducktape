@@ -148,9 +148,25 @@ py_test(
         ":conftest",
         ":credentials",
         ":provider",
+        "//:conftest",
+        "//tana/litellm_proxy/testing:transport",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi_tana_litellm_proxy//httpx",
+        "@pypi_tana_litellm_proxy//litellm",
+    ],
+)
+
+py_test(
+    name = "test_litellm_handler",
+    srcs = ["test_litellm_handler.py"],
+    deps = [
+        ":conftest",
+        ":provider",
         ":response",
         "//:conftest",
         "//tana/litellm_proxy/testing:client",
+        "//tana/litellm_proxy/testing:transport",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi_tana_litellm_proxy//httpx",
