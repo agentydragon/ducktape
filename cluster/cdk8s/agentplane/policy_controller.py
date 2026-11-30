@@ -50,6 +50,7 @@ _TLS_PORT = 8083
 _OVERDUE_SECONDS = 300
 # Per replica, and the service holds no other database connections.
 _DATABASE_CONNECTIONS = 8
+_BINDING_SWEEP_INTERVAL_SECONDS = 60
 _STARTUP_PERIOD_SECONDS = 5
 # migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
 _STARTUP_FAILURE_THRESHOLD = 60
@@ -129,6 +130,7 @@ class PolicyController(Construct):
             writer_services=frozenset({ACTIONS_URI, APP_URI}),
             identity_store=IdentityStore.KUBERNETES,
             database_max_connections=_DATABASE_CONNECTIONS,
+            binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
         )
         settings_file = SettingsFile(
             self,

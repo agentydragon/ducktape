@@ -124,6 +124,7 @@ async def policy_controller(
             reader_services=frozenset(client_uris),
             identity_store=IdentityStore.KUBERNETES,
             database_max_connections=4,
+            binding_sweep_interval_seconds=60,
         )
         config = directory / "policy-controller.yaml"
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))

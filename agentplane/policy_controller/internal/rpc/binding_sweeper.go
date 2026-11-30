@@ -4,17 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
-	"time"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
-
-// sweepInterval is how often the leader looks for bindings that no live Identity owns.
-const sweepInterval = time.Minute
 
 // deleteIdentityBindings deletes every PolicyBinding the Identity incarnation uid owns by label; one already gone
 // is fine.
@@ -63,25 +59,15 @@ func (s *Service) SweepOrphanedBindings(ctx context.Context) error {
 	return s.deleteBindings(ctx, orphaned)
 }
 
-// BindingSweeper runs SweepOrphanedBindings every sweepInterval on the elected leader replica.
-//
-// CLEANUP(added 2026-11-30): Replace the controller-runtime leader election with a postgres/lease once slice 4.2
-// of agentplane/plans/identity_ownership.md lands it.
-type BindingSweeper struct{ Service *Service }
+// BindingSweeper runs SweepOrphanedBindings on whichever replica holds the Singleton's lease. Every replica runs
+// it; a replica without the lease only waits for its next turn.
+type BindingSweeper struct {
+	Service   *Service
+	Singleton *identitystore.Singleton
+}
 
-func (BindingSweeper) NeedLeaderElection() bool { return true }
+func (BindingSweeper) NeedLeaderElection() bool { return false }
 
 func (b BindingSweeper) Start(ctx context.Context) error {
-	ticker := time.NewTicker(sweepInterval)
-	defer ticker.Stop()
-	for {
-		if err := b.Service.SweepOrphanedBindings(ctx); err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "PolicyService orphaned PolicyBinding sweep failed", "error", err)
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
-	}
+	return b.Singleton.Run(ctx, b.Service.SweepOrphanedBindings)
 }

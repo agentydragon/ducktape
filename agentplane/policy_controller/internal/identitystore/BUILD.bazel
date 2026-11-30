@@ -4,13 +4,18 @@ go_library(
     name = "identitystore",
     srcs = [
         "migrations.go",
+        "singleton.go",
         "store.go",
     ],
     embedsrcs = glob(["migrations/*.sql"]),
     importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore",
-    visibility = ["//agentplane/policy_controller/cmd:__pkg__"],
+    visibility = [
+        "//agentplane/policy_controller/cmd:__pkg__",
+        "//agentplane/policy_controller/internal/rpc:__pkg__",
+    ],
     deps = [
         "//agentplane/postgres",
+        "//agentplane/postgres/lease",
         "//agentplane/postgres/migrate",
     ],
 )
@@ -20,6 +25,7 @@ go_test(
     size = "medium",
     srcs = [
         "integration_testmain_test.go",
+        "singleton_integration_test.go",
         "store_integration_test.go",
     ],
     embed = [":identitystore"],

@@ -17,6 +17,7 @@ def values(**overrides: Any) -> dict[str, Any]:
         "grpc_tls": ServerTLSListener(listen=":8083", cert_file=Path("/test/tls.crt"), key_file=Path("/test/tls.key")),
         "identity_store": IdentityStore.KUBERNETES,
         "database_max_connections": 8,
+        "binding_sweep_interval_seconds": 60,
     } | overrides
 
 
@@ -26,7 +27,7 @@ def test_database_settings_render() -> None:
     assert dumped["database_max_connections"] == 8
 
 
-@pytest.mark.parametrize("omitted", ["identity_store", "database_max_connections"])
+@pytest.mark.parametrize("omitted", ["identity_store", "database_max_connections", "binding_sweep_interval_seconds"])
 def test_required_setting_is_required(omitted: str) -> None:
     settings = values()
     del settings[omitted]
@@ -45,6 +46,12 @@ def test_unknown_key_and_unknown_store_are_rejected() -> None:
 def test_connection_limit_is_bounded(connections: int) -> None:
     with pytest.raises(ValidationError):
         Settings(**values(database_max_connections=connections))
+
+
+@pytest.mark.parametrize("seconds", [0, 3601])
+def test_sweep_interval_is_bounded(seconds: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**values(binding_sweep_interval_seconds=seconds))
 
 
 if __name__ == "__main__":

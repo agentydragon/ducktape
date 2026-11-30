@@ -48,6 +48,7 @@ reader_services: [spiffe://agentplane/app]
 writer_services: [spiffe://agentplane/app]
 identity_store: kubernetes
 database_max_connections: 8
+binding_sweep_interval_seconds: 60
 ```
 
 ```bash
@@ -72,7 +73,8 @@ role. In the accounts namespace alone it also creates and deletes ServiceAccount
 policy namespace it lists, watches, creates and patches EgressCredentials and PolicySets, narrowed
 by an admission policy to managed accounts' use. It
 serves metrics on `:8080` and `/healthz`/`/readyz` on `:8081`, and replicas elect a leader by a
-Lease in the policy namespace.
+Lease in the policy namespace. The orphaned-binding sweep is not leader-elected: every replica runs it every
+`binding_sweep_interval_seconds`, and the one holding the `singleton_lease` row (`postgres/lease`) does the work.
 
 ## Design notes
 
