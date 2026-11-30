@@ -22,15 +22,19 @@ plus 10 MB vendor chunk, `browser-page` host profile. Each blocker below gets a
 minimal public fixture (no private source) before the fix, per
 [bug reproductions](../../../../docs/bug_reproductions.md).
 
-Status of the entry graph (entry plus statically imported vendor chunk), by
-stub loop: the entry decodes up to tagged templates (see the basic features)
-and a class pinned as a whole opaque unit by dynamic-import step 2 below. The
-vendor chunk adds two `Error` subclasses and a polyfill IIFE refused for
-missing method or module context, and one more tagged template. With those
-stubbed, the whole graph decodes, and a trivial move then refuses ordinary
-`const`/`let` declarations that are neither movable nor retained (60 of the
-first 845 entry units; see the first basic feature). Each run of the graph
-takes 20–42 s and ~1.8 GB peak RSS.
+Inventory 2026-11-30 (all 84 chunks; stubbed results are counterfactual):
+
+- Real input: 8/84 chunks accept a trivial move, all import-free. Every run
+  lowers the whole static graph, not just the source chunk, so one vendor
+  unit refuses all 62 chunks that reach the vendor chunk.
+- With 15 lowering units and the tagged templates stubbed, 47 of the 71
+  refused chunks accept. The entry accepts after ~4% of its units (402) are
+  stubbed.
+- A front-to-back peel of the entry then stops after its first block (see
+  "Import cycles while peeling").
+- Cost on the entry graph: a refusal takes a median 31 s at ~1.7 GiB, an
+  accepted trivial move 116 s at ~3.1 GiB; a lazy chunk with the entry
+  92–134 s at ~3.3 GiB; import-free chunks 1–4 s.
 
 Evidence: trial moves on the app's chunks, plus a counterfactual peel of its
 only import-free ES module leaf (a 1,373-unit vendored math typesetting
@@ -45,15 +49,22 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
-- [ ] **Ordinary declarations that are neither movable nor retained.**
-      `summarizeUnit` refuses every move from a module containing a `const` or
-      `let` whose initializer is a `new` expression, an object with computed
-      or spread members, an async arrow or a template literal
-      (`expected a supported declaration or retained statement`). With every
-      other blocker stubbed, 60 of the first 845 entry units are such
-      declarations. This is the whole-module refusal item below in practice:
-      retain such a declaration as an opaque unit with its captures (as
-      opaque `const` initializers already are), and widen what moves.
+- [ ] **`new.target` in constructors.** Two `Error` subclasses in the vendor
+      chunk (and one in a shared lazy dependency) read `new.target`, which
+      closure lowering refuses
+      (`closure unit requires source-module or method context`). Three units,
+      but the first refusal for 62 chunks.
+- [ ] **Ordinary declarations that are neither movable nor retained.** The
+      dominant blocker: `summarizeUnit` refuses every move from a module
+      containing one
+      (`expected a supported declaration or retained statement`). ~1,060 units in 19 chunks, 386 in the entry. By
+      initializer: `new C()` 398, objects/arrays that are not allocation-only
+      186, `function` expressions 109, async arrows 91, destructuring 52,
+      `let` with a non-primitive initializer ~61, template literals with
+      expressions 24, sync arrows whose body lowers opaquely ~28. This is the
+      whole-module refusal item below in practice: retain such a declaration
+      as an opaque unit with its captures (as opaque `const` initializers
+      already are), and widen what moves.
 - [ ] **Tagged templates refuse the whole module.** Graph inputs refuse in
       `LinkedInput.decodeOperationsModule`, standalone inputs in
       [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean)
@@ -61,6 +72,10 @@ Handling ideas below are untested sketches, not decisions.
       such units block every move from the entry. Needs the per-site template object (frozen strings array with a
       frozen `raw` array, identity stable per call site) in the construction,
       or such units retained as opaque units.
+- [ ] **`super.x` in units that lower opaquely.** 6 units: expression
+      statement wrappers, a class pinned for its `import()` (see dynamic-import
+      step 2), and 3 worker scripts (see classic scripts). #21055 admitted
+      `super` on the concrete path only.
 - [ ] **Object literals with `__proto__:` or accessors.** A `const` whose
       initializer is an object literal with a `__proto__:` entry (even
       `{ __proto__: null }`) or a getter/setter is refused as a unit
@@ -203,6 +218,20 @@ Handling ideas below are untested sketches, not decisions.
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
+- [ ] **Import cycles while peeling.** In the counterfactual entry peel,
+      every block after the first is refused as a cyclic static module
+      request back into the entry. On a dependency-closed selection, block 2
+      still needed an import from the entry although no static reference
+      into it was found: investigate before assuming it is real.
+- [ ] **Lower only what a move needs.** Every run lowers the whole static
+      graph, so a refusal anywhere refuses every chunk that reaches it, and
+      even a refusal costs ~31 s. Decide what the proof needs from modules
+      the move does not touch.
+- [ ] **Uninformative whole-plan refusals.** One import-free chunk refuses
+      every move with `plan failed the placement, linkage or scope checks`,
+      naming no unit; same path as the simple-const cycle item.
+- [ ] **Direct `eval`.** One bundled library in a lazy chunk; refused by
+      design. Decide whether its module stays whole.
 - [ ] **First real peel of the entry chunk.** Once a trivial move on the
       entry graph is accepted, peel the entry front to back as was done on the
       leaf, stubbing each refusal, and let the result set the next feature
