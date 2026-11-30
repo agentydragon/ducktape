@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -28,11 +29,16 @@ import (
 )
 
 type SessionOpener interface {
-	CreateSession(context.Context, string, string, uuid.UUID, *sessionpb.SessionSpec, *string) (*dispatcherpb.Session, error)
+	CreateSession(context.Context, string, string, *identitypb.Identity, uuid.UUID, *sessionpb.SessionSpec, *string) (*dispatcherpb.Session, error)
 }
 
 type EnvironmentReader interface {
 	GetEnvironment(context.Context, *environmentpb.GetEnvironmentRequest, ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error)
+}
+
+// IdentityReader resolves an Identity name to its current incarnation.
+type IdentityReader interface {
+	GetIdentity(context.Context, *policypb.GetIdentityRequest, ...grpc.CallOption) (*policypb.GetIdentityResponse, error)
 }
 
 type ThreadOpener interface {
@@ -44,6 +50,7 @@ type Dependencies struct {
 	SandboxPresets   map[string]settings.SandboxPreset
 	ThreadPresets    map[string]settings.ThreadPreset
 	Environments     EnvironmentReader
+	Identities       IdentityReader
 	SessionOpener    SessionOpener
 	ThreadOpener     ThreadOpener
 }
@@ -58,6 +65,7 @@ type Handler struct {
 	sandboxPresets   map[string]settings.SandboxPreset
 	threadPresets    map[string]settings.ThreadPreset
 	environments     EnvironmentReader
+	identities       IdentityReader
 	session          SessionOpener
 	thread           ThreadOpener
 }
@@ -66,7 +74,7 @@ func NewHandler(dependencies Dependencies) *Handler {
 	return &Handler{
 		sandboxNamespace: dependencies.SandboxNamespace,
 		sandboxPresets:   dependencies.SandboxPresets, threadPresets: dependencies.ThreadPresets,
-		environments: dependencies.Environments, session: dependencies.SessionOpener,
+		environments: dependencies.Environments, identities: dependencies.Identities, session: dependencies.SessionOpener,
 		thread: dependencies.ThreadOpener,
 	}
 }
@@ -108,6 +116,14 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 	if err != nil {
 		return nil, sessionRPCError(err, "Environment service could not look up the Sandbox")
 	}
+	if request.GetIdentityName() == "" || request.GetIdentityName() != sandbox.GetIdentityName() {
+		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
+	}
+	// The browser knows only the Identity's name; its live UID comes from PolicyService, never from the browser.
+	identity, err := h.identities.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: request.GetIdentityName()})
+	if err != nil {
+		return nil, sessionRPCError(err, "Policy service could not look up the Identity")
+	}
 	defaults, setupScript, err := sessionDefaults(h.sandboxPresets, h.threadPresets, sandbox, request.GetSetupScript() != nil, setupScript)
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
@@ -124,7 +140,9 @@ func (h *Handler) CreateSession(ctx context.Context, request *apppb.CreateSessio
 		slog.ErrorContext(ctx, "create Thread metadata", "session_id", id, "error", err)
 		return nil, status.Error(codes.Unavailable, "Thread metadata is unavailable")
 	}
-	session, err := h.session.CreateSession(ctx, request.GetName(), request.GetSandboxUid(), id, spec, setupScript)
+	session, err := h.session.CreateSession(ctx, request.GetName(), request.GetSandboxUid(), &identitypb.Identity{
+		Name: request.GetIdentityName(), Uid: identity.GetIdentity().GetIdentity().GetUid(),
+	}, id, spec, setupScript)
 	if err != nil {
 		var unconfirmed *sessionclient.SessionNotFoundError
 		if errors.As(err, &unconfirmed) {

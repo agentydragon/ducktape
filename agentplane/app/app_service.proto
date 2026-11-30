@@ -305,6 +305,9 @@ message CreateSessionRequest {
   google.protobuf.Struct spec = 4;
   // Omitted selects the preset; null clears it; a string (including empty) replaces it.
   google.protobuf.Value setup_script = 5;
+  // The Identity the browser showed for the Sandbox (Sandbox.spec.identity). The app rejects a different current
+  // name, resolves its live UID from PolicyService, and forwards the exact (name, uid) to the Dispatcher.
+  string identity_name = 6;
 }
 
 message CreateSessionResponse {
