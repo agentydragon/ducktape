@@ -83,7 +83,7 @@ creates the environment naming it, as three operations (operator, 2026-11-11).
 exact Identity incarnation (name and UID, `NOT_FOUND` for another or a deleting one). The binding's
 subject is the Identity and it carries the label `agentplane.allegedly.works/identity-uid: <Identity UID>`
 (no ownerReference), so `DeleteIdentity` does not count it and deletes it after removing the Identity;
-a later Identity of the same name inherits none of its grants. A sweeper on the elected leader deletes
+a later Identity of the same name inherits none of its grants. A sweeper on the replica holding its PostgreSQL lease deletes
 labeled bindings whose UID names no live Identity, which repairs a crash between the delete and the
 cascade and a grant that raced the delete. `PolicyBinding.owner_references` on the wire still carries an
 Identity reference, synthesized from the label. The shared policy reader checks the Identity owner UID

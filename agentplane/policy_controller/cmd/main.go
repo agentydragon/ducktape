@@ -160,8 +160,10 @@ func run(c config) error {
 	if err := mgr.Add(api); err != nil {
 		return err
 	}
-	// Repairs what DeleteIdentity's cascade missed; one replica at a time.
-	if err := mgr.Add(policyrpc.BindingSweeper{Service: api}); err != nil {
+	// Repairs what DeleteIdentity's cascade missed; the replica holding the database lease runs it. Every mode has
+	// the database: Open above runs before anything else, whatever identity_store says.
+	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
+	if err := mgr.Add(policyrpc.BindingSweeper{Service: api, Singleton: store.Singleton("binding-sweeper", sweepInterval)}); err != nil {
 		return err
 	}
 	methods, err := api.Methods()

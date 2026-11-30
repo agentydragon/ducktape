@@ -22,6 +22,9 @@ const (
 	identityStoreDatabase   = "database"
 
 	maxDatabaseConnections = 100
+
+	minBindingSweepIntervalSeconds = 1
+	maxBindingSweepIntervalSeconds = 3600
 )
 
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
@@ -43,6 +46,9 @@ type config struct {
 	IdentityStore string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
+	// BindingSweepIntervalSeconds is how often the replica holding the sweep lease deletes PolicyBindings that no
+	// live Identity owns. Required.
+	BindingSweepIntervalSeconds int `yaml:"binding_sweep_interval_seconds"`
 	// DatabaseURL is the runtime Secret input; it is never in the settings file.
 	DatabaseURL string `yaml:"-"`
 }
@@ -89,6 +95,9 @@ func (c config) validate() error {
 	}
 	if c.DatabaseMaxConnections < 1 || c.DatabaseMaxConnections > maxDatabaseConnections {
 		return fmt.Errorf("database_max_connections must be between 1 and %d", maxDatabaseConnections)
+	}
+	if c.BindingSweepIntervalSeconds < minBindingSweepIntervalSeconds || c.BindingSweepIntervalSeconds > maxBindingSweepIntervalSeconds {
+		return fmt.Errorf("binding_sweep_interval_seconds must be between %d and %d", minBindingSweepIntervalSeconds, maxBindingSweepIntervalSeconds)
 	}
 	if c.GRPCTLS == nil {
 		return errors.New("grpc_tls is required")

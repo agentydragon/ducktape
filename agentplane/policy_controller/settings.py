@@ -93,6 +93,14 @@ class Settings(BaseModel):
     database_max_connections: int = Field(
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
+    binding_sweep_interval_seconds: int = Field(
+        ge=1,
+        le=3600,
+        description=(
+            "How often the replica holding the database sweep lease deletes PolicyBindings that name no live "
+            "Identity. The lease outlives a missed sweep by three intervals."
+        ),
+    )
 
     @field_serializer(
         "subject_namespaces", "reader_services", "writer_services", "declaration_services", "workload_namespaces"

@@ -12751,6 +12751,7 @@ data:
       - haku-sandbox
     identity_store: kubernetes
     database_max_connections: 8
+    binding_sweep_interval_seconds: 60
 immutable: false
 ---
 apiVersion: v1

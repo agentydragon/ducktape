@@ -13,7 +13,7 @@ import (
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts", "identity_store": "kubernetes", "database_max_connections": 8,
+		"accounts_namespace": "accounts", "identity_store": "kubernetes", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
@@ -299,5 +299,22 @@ func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
 	c, err := loadConfig()
 	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 || c.IdentityStore != "kubernetes" {
 		t.Fatalf("database settings = %+v, error %v", c, err)
+	}
+}
+
+func TestBindingSweepIntervalIsRequiredAndBounded(t *testing.T) {
+	for _, seconds := range []int{0, -1, maxBindingSweepIntervalSeconds + 1} {
+		settings := requiredSettings()
+		settings["binding_sweep_interval_seconds"] = seconds
+		writeSettings(t, settings)
+		if _, err := loadConfig(); err == nil {
+			t.Fatalf("started with binding_sweep_interval_seconds %d", seconds)
+		}
+	}
+	settings := requiredSettings()
+	delete(settings, "binding_sweep_interval_seconds")
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started without binding_sweep_interval_seconds")
 	}
 }
