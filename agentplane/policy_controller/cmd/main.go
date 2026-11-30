@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"slices"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
@@ -106,9 +108,10 @@ func run(c config) error {
 	config := ctrl.GetConfigOrDie()
 	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
-		Scheme:                 scheme,
-		Metrics:                metricsserver.Options{BindAddress: c.MetricsBindAddress},
-		HealthProbeBindAddress: c.HealthProbeBindAddress,
+		Scheme:  scheme,
+		Metrics: metricsserver.Options{BindAddress: c.MetricsBindAddress},
+		// Served below on a listener that may be inherited ("fd:N"); the manager's own only binds an address.
+		HealthProbeBindAddress: "0",
 		// Replicas take turns: only the Lease holder reconciles.
 		LeaderElection:          true,
 		LeaderElectionID:        "agentplane-policy-controller",
@@ -170,16 +173,34 @@ func run(c config) error {
 			return err
 		}
 	}
-	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
+	healthListener, err := listener.Open(c.HealthProbeBindAddress)
+	if err != nil {
 		return err
 	}
-	if err := mgr.AddReadyzCheck("ping", healthz.Ping); err != nil {
-		return err
-	}
-	if err := mgr.AddReadyzCheck("policy-informers", api.Readyz); err != nil {
+	readiness := map[string]healthz.Checker{"ping": healthz.Ping, "policy-informers": api.Readyz}
+	if err := mgr.Add(healthProbeServer(healthListener, readiness)); err != nil {
+		_ = healthListener.Close()
 		return err
 	}
 	return mgr.Start(ctrl.SetupSignalHandler())
+}
+
+// healthProbeServer serves /healthz and /readyz, with per-check subpaths, the way the manager's own probe server does.
+func healthProbeServer(l net.Listener, readiness map[string]healthz.Checker) *manager.Server {
+	mux := http.NewServeMux()
+	for path, handler := range map[string]http.Handler{
+		"/healthz": &healthz.Handler{Checks: map[string]healthz.Checker{"ping": healthz.Ping}},
+		"/readyz":  &healthz.Handler{Checks: readiness},
+	} {
+		mux.Handle(path, http.StripPrefix(path, handler))
+		mux.Handle(path+"/", http.StripPrefix(path, handler))
+	}
+	// The header deadline matches controller-runtime's own probe server.
+	return &manager.Server{
+		Name:     "health probe",
+		Server:   &http.Server{Handler: mux, ReadHeaderTimeout: 32 * time.Second},
+		Listener: l,
+	}
 }
 
 // shutdownGrace bounds how long open calls may finish once the process is told to stop.

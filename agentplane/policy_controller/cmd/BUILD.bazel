@@ -34,6 +34,7 @@ go_library(
         "@io_k8s_sigs_controller_runtime//pkg/cache",
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@io_k8s_sigs_controller_runtime//pkg/healthz",
+        "@io_k8s_sigs_controller_runtime//pkg/manager",
         "@io_k8s_sigs_controller_runtime//pkg/metrics/server",
         "@org_golang_google_grpc//:grpc",
     ],
