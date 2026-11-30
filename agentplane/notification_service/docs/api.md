@@ -17,12 +17,12 @@ including alongside a valid SVID. Exact service SVID grants admit only diagnosti
 confer an Identity or inbox ownership. Subscription creation addresses a Session by `session_id`.
 The service reads its Dispatcher Session and compares the recorded execution Identity with the
 caller's exact Identity before source authorization. It does not require a Sandbox target or call
-Runtime for subscription, inbox read, or acknowledgement. An absent Dispatcher Session is `NOT_FOUND`;
+Runtime for a subscription. An absent Dispatcher Session is `NOT_FOUND`;
 an unavailable lookup is `UNAVAILABLE`. Direct Runtime-only Sessions cannot create subscriptions
-without a Dispatcher record. Message sends specify only `session_id`; they still resolve current
-placement and check the sender's scoped grant against its exact Sandbox. Inbox and subscription IDs
-identify subsequent operations.
-The caller's inboxes and subscriptions must match the exact execution Identity name and UID recorded
+without a Dispatcher record. Subscription IDs identify subsequent operations. Agents read and
+acknowledge events and message Sessions through the Dispatcher's mailbox; this service has no inbox
+or message calls.
+The caller's subscriptions must match the exact execution Identity name and UID recorded
 by the Dispatcher Session. Any admitted workload running as that Identity can manage the Session-keyed
 inbox across Sandbox incarnations. A replacement Identity with the same name needs its own Session
 and inbox. The Session ID alone keys the inbox, and the database requires a complete Identity owner.
@@ -47,18 +47,8 @@ delivery failure's retry deadline. The placement-free retry policy belongs to
 - `GET /v1/subscriptions[?after_id=…]`: ordered pages of 128; continue after the last ID.
 - `GET`, `PATCH`, `DELETE /v1/subscriptions/{id}`: inspect, renew with an expected version,
   or idempotently cancel. Cancelling never cancels an Action or erases accepted entries.
-- `GET /v1/inboxes`: the Identity's qualified session inboxes.
-- `GET /v1/sessions/{session_id}/inbox/entries?after_cursor=0&limit=128`: non-destructive, contiguous paging, prefix
-  metadata, and the latest notice's admission/confirmation state. Exact configured
-  service SVID readers may inspect retained entries by Session ID, including after the original Sandbox
-  disappears. Diagnostic readers cannot acknowledge or retire another caller's inbox. Payloads are stored provider event snapshots,
-  not fetched at read time or promoted to operator instructions.
-- `PUT /v1/sessions/{session_id}/inbox/acknowledgement` with `through_cursor`: monotonically acknowledge the handled
-  prefix. Future cursors are refused. Delivery and reads never acknowledge.
-- `DELETE /v1/sessions/{session_id}/inbox`: explicit retirement; no future matching, messages or delivery. An already
-  submitted runner command cannot be withdrawn. Missing endpoints or transient lookup failures are not retirement.
-- `POST /v1/messages`, `GET /v1/messages/{id}`: send a message to a Session's inbox, and follow one the caller
-  sent ([Messages](#messages)).
+- `GET /v1/sessions/{session_id}/subscriptions:watch`: follow the Session's subscription status
+  ([diagnostics](#session-subscription-diagnostics)).
 
 The caller-chosen `idempotency_key` is unique within an inbox; different inboxes may use the same key.
 The server-generated subscription `id` is used for subsequent GET/PATCH/DELETE. Reusing a key with
@@ -135,46 +125,6 @@ Agent workflows are bundled with the CLI and described in the [workflow guide](a
 identify the inbox and its preparation-time acknowledgement/coverage cursors; reading and acknowledging the inbox
 remain explicit client operations. A retried notice retains its original text.
 
-## Messages
-
-A workload sends a message to a Session's inbox when a `session_inbox_access` rule of a PolicySet bound to its
-Identity allows `send_message` to the Session's Sandbox. No rule is needed between Sessions of
-one Identity: a workload whose credential names an Identity sends to any Session the Dispatcher recorded as
-executing as that same Identity incarnation (name and UID; an Identity recreated under the name is another
-sender), and such a send needs no current permission view. A rule targets Sandboxes of its PolicySet's
-namespace by name, optionally pinned to one incarnation by `uid`, by inbox tag (`inboxTags`), or all of them with
-`allSandboxes`; grants combine additively. A target without `uid` follows a Sandbox deleted and recreated under its
-name. A tag target matches the Sandbox's `spec.inboxTags` as the service reads it at acceptance, so removing the tag
-stops new sends to it, and a deleted Sandbox matches nothing. The service
-refuses sends as `UNAVAILABLE` until its permission view is initialized, or while it is stale.
-A grant or revocation takes effect on each replica as that replica observes it. Revocation stops new sends
-only; accepted messages stay in the inbox. The recipient needs no subscription or consent of its own.
-
-A send names only the Session ID. The service resolves its Dispatcher Session and pins the exact Sandbox UID for
-the existing message grant; a missing Session record or replaced Sandbox returns `NOT_FOUND`, and a Session without a usable placement returns `UNAVAILABLE`.
-A suspended Sandbox accepts messages; its
-notice waits until the Sandbox runs again unless wake-on-send is enabled and authorized for this
-service. The inbox belongs to the Session's exact recorded Identity and is keyed by Session ID. Creating a recipient inbox
-requires retained Session history whose Sandbox namespace, name and nonempty immutable UID all match the
-current Sandbox; missing history, a missing History UID, or a different Sandbox incarnation returns
-`NOT_FOUND`. This prevents a Session written by a deleted predecessor from opening an inbox for a new
-Sandbox with the same name. Sends to an existing inbox do not repeat the History check.
-
-A message is an inbox entry like any other, with the same cursors, notices, acknowledgement, payload expiry and
-purge. Its event identity retains the message ID and sender attribution; for an
-Identity sender, `sender` names the Sandbox it sent from and `sender_identity` the Identity incarnation. Its payload
-is the `body` and the optional `from_session`, the sender's unverified label for the Session it writes from. The
-idempotency key is unique per sender within the inbox: an identical retry answers with the accepted message,
-also after its payload expired, and other content under the key is `ALREADY_EXISTS`. Bodies are UTF-8, at most
-`message_body_limit_bytes`, with an absolute maximum of 256 KiB. A sender may have
-`quotas.unacknowledged_messages_per_sender` messages in an inbox beyond its acknowledged cursor; messages do not
-count towards `quotas.entries_per_inbox`.
-
-`GET /v1/messages/{id}` answers only the sender, whatever its current grants, with three independent facts from
-the inbox's cursors: `covered` (a notice named the message), `acknowledged` (the acknowledged prefix reaches it)
-and `inbox_retired`. It shows no cursors or other entries. Another account's message, an unknown ID and a
-message whose inbox was purged are all `NOT_FOUND`.
-
 ## Delivery, retention and quotas
 
 Entries form a committed contiguous prefix and are deduplicated by provider event identity within
@@ -192,7 +142,7 @@ inbox; there is no implicit routing to a successor Sandbox or Session.
 
 Subscriptions default to seven days and can be renewed for up to 30 days at a time. Configured
 [quotas](../README.md#resource-quotas) bound retained inboxes, active subscriptions, source-event
-identities and unacknowledged messages. A full inbox stops source progress with an observable
+identities. A full inbox stops source progress with an observable
 error. Lowering a quota blocks new allocations without deleting retained data. Cancelled and
 expired subscriptions remain inspectable and idempotently replayable without consuming active
 capacity. Renewing an expired subscription needs an active slot; renewing an active one does not
@@ -206,9 +156,9 @@ checked at creation and during processing. A subscription grants no ability to c
 execute that Action. Agent tokens are not retained or forwarded to source services.
 
 Any authenticated workload may subscribe to repositories accessible through the service's GitHub
-App, including private repositories. Inbox ownership still scopes reads and management. Access
+App, including private repositories. Subscription ownership still scopes reads and management. Access
 revocation or a changed installation/repository identity stops new matching; delivered entries
-remain readable. A changed identity requires explicit subscription recreation.
+remain in the mailbox. A changed identity requires explicit subscription recreation.
 
 ## GitHub webhook ingestion and matching
 
@@ -304,27 +254,17 @@ after restart, and clear the error on success. No client-side resubscription or 
 needed for this recovery. Webhook deliveries GitHub never successfully submitted are outside that
 guarantee. A changed installation/repository identity requires explicit subscription recreation.
 
-## Session inbox diagnostics
+## Session subscription diagnostics
 
-`GetInbox` and `WatchInbox` identify the inbox by Session ID and report its notice and delivery
-state. `WatchInboxEntries` reports at most 100 retained, unacknowledged entry identities and safe
-lifecycle fields; it never returns provider payloads. `WatchSubscriptions` reports subscription
-state. Each watch starts with current state; entry and subscription watches then send changes.
-A missing inbox is a state, since inboxes are created lazily. `WatchInbox` takes a `field_mask` of `Inbox`
-fields, required; it sends a frame only when one of them changes. `delivery.next_work_at` changes with
-each worker claim. Reconnecting starts from fresh state.
-Watches send heartbeats and revalidate authorization; they do not end on a fixed lease. Reading
-never acknowledges entries. Workloads can read an inbox only when running as the Identity recorded by
-the Session Dispatcher; the configured
-exact `operator_reader_services` SVIDs can inspect Session diagnostics
-in the namespace. Service SVID admission is restricted to these read-only methods and never asserts
-an agent Identity. Diagnostic readers cannot mutate another caller's inbox.
+`WatchSubscriptions` identifies the Session by ID and reports subscription state. It starts with current
+state and then sends changes. A Session with no subscription is an empty snapshot. Reconnecting starts from
+fresh state. Watches send heartbeats and revalidate authorization; they do not end on a fixed lease.
+Workloads can watch only when running as the Identity recorded by the Session Dispatcher; the configured
+exact `operator_reader_services` SVIDs can inspect any Session's subscriptions in the namespace. Service SVID
+admission is restricted to this read-only method and never asserts an agent Identity.
 
 A Session has at most one inbox. The database migration refuses existing collisions rather than
 choosing or discarding records; reconcile any collisions before admitting writes with the new schema.
-`unannounced_count` excludes covered, acknowledged and expired entries; `pending_acknowledgement_count`
-includes covered entries still awaiting acknowledgement. Debounce deadlines and next scheduled work
-are observations, not promises of notice delivery.
 
 PR observations retain GitHub's lifecycle states `OPEN`, `CLOSED` (without merging), and `MERGED`
 separately from mergeability states `MERGEABLE`, `CONFLICTING`, and `UNKNOWN`. Only open PRs generate
