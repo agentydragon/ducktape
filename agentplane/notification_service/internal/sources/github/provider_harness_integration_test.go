@@ -172,7 +172,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restart() {
 	h.t.Helper()
 	runner := transaction.New(h.db)
-	h.store = inboxstore.New(h.db, runner, inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000})
+	h.store = inboxstore.New(h.db, runner, inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 	settings := settings.DefaultSettings()
 	settings.AppID = fixture.AppID
 	sharedState := githubstate.New(h.db, runner, time.Duration(settings.FreshnessSeconds)*time.Second, publication.Adapter{})

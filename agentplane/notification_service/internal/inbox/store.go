@@ -28,10 +28,6 @@ type Quotas struct {
 	// ActiveSubscriptionsPerSession is the most subscriptions of a Session that are neither cancelled nor expired.
 	// It keeps its settings key from when the limit counted inboxes.
 	ActiveSubscriptionsPerSession int `mapstructure:"active_subscriptions_per_inbox"`
-	// CLEANUP(added 2026-11-30): Remove both once the cdk8s manifests that no longer set them have rolled out; nothing
-	// reads them.
-	EntriesPerInbox                 int `mapstructure:"entries_per_inbox"`
-	UnacknowledgedMessagesPerSender int `mapstructure:"unacknowledged_messages_per_sender"`
 }
 
 // Owner identifies the Session execution Identity.

@@ -42,7 +42,7 @@ func resetSchema(t *testing.T, db *sql.DB) {
 }
 
 func newStore(db *sql.DB) *inboxstore.Store {
-	return inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000})
+	return inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 }
 
 func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (inboxstore.Owner, inboxstore.Subscription) {

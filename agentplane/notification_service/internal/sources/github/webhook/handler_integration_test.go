@@ -66,7 +66,7 @@ func newHandlerWithRetention(db *sql.DB, retention settings.Retention, configure
 		configure(&settings)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, fanout.New(db, runner, inboxstore.New(db, runner, inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000}), &mailboxtesting.Fake{}))
+	return New(settings, retention, fanout.New(db, runner, inboxstore.New(db, runner, inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.

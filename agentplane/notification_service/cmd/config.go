@@ -39,24 +39,12 @@ type config struct {
 	GitHub githubConfig `mapstructure:"github"`
 	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
 	RequestTimeoutSeconds float64 `mapstructure:"request_timeout_s"`
-	// CLEANUP(added 2026-11-30): Remove these four once the cdk8s manifests that no longer set them have rolled out;
-	// nothing reads them. The unknown-key check would otherwise reject a ConfigMap from the previous release.
-	MessageBodyLimitBytes       int            `mapstructure:"message_body_limit_bytes"`
-	NoticeDebounce              map[string]any `mapstructure:"notice_debounce"`
-	UnavailableDestinationRetry float64        `mapstructure:"unavailable_destination_retry_s"`
-	HistoryService              map[string]any `mapstructure:"history_service"`
-	Host                        string         `mapstructure:"host"`
+	Host                  string  `mapstructure:"host"`
 	// HTTPPort is reserved for the signed GitHub webhook.
 	HTTPPort int             `mapstructure:"http_port"`
 	RPC      listener.Config `mapstructure:"rpc"`
 	// PolicyService is where every Identity reader learns the live Identities.
 	PolicyService identitycache.Peer `mapstructure:"policy_service"`
-}
-
-// retiredNoticeDebounce only lets a ConfigMap that still sets the retired notice_debounce decode.
-type retiredNoticeDebounce struct {
-	QuietSeconds   float64 `mapstructure:"quiet_seconds"`
-	MaxWaitSeconds float64 `mapstructure:"max_wait_seconds"`
 }
 
 // peer is another Agentplane service the service calls over gRPC as a workload.
