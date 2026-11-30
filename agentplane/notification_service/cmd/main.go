@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -320,6 +321,13 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == "--migrate-archived-inboxes" {
+		if err := migrateArchivedInboxes(ctx, os.Args[2:]); err != nil {
+			slog.Error("archived inbox migration failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	handled, err := migrate.RunOnly(ctx, os.Args[1:], migrationOnlyDatabaseURLEnv, migrations.Up)
 	if err != nil {
 		slog.Error("Notification Service migration failed", "error", err)
@@ -344,4 +352,39 @@ func main() {
 		slog.Error("Notification Service stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func migrateArchivedInboxes(ctx context.Context, args []string) error {
+	flags := flag.NewFlagSet("migrate-archived-inboxes", flag.ContinueOnError)
+	apply := flags.Bool("apply", false, "delete the snapshotted archived inboxes")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
+		return fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+	appURL := os.Getenv("AGENTPLANE_APP_DATABASE_URL")
+	notificationsURL := os.Getenv(migrationOnlyDatabaseURLEnv)
+	if appURL == "" || notificationsURL == "" {
+		return errors.New("AGENTPLANE_APP_DATABASE_URL and AGENTPLANE_NOTIFICATIONS_DATABASE_URL are required")
+	}
+	appDB, err := postgres.Open(ctx, appURL, 4, 2)
+	if err != nil {
+		return fmt.Errorf("open App database: %w", err)
+	}
+	defer appDB.Close()
+	notificationDB, err := postgres.Open(ctx, notificationsURL, 4, 2)
+	if err != nil {
+		return fmt.Errorf("open Notification Service database: %w", err)
+	}
+	defer notificationDB.Close()
+	if err := migrations.Up(ctx, notificationDB); err != nil {
+		return fmt.Errorf("migrate Notification Service database: %w", err)
+	}
+	report, err := migrations.DeleteArchivedInboxes(ctx, appDB, notificationDB, *apply)
+	if err != nil {
+		return err
+	}
+	slog.Info("archived inbox migration complete", "sessions", report.SessionCount, "inboxes", report.InboxCount, "deleted", report.DeletedCount, "applied", *apply)
+	return nil
 }

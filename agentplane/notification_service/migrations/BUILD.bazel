@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "migrations",
     srcs = [
+        "archived_inboxes.go",
         "migrations.go",
     ],
     embedsrcs = glob([
@@ -10,13 +11,17 @@ go_library(
     ]),
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/migrations",
     visibility = ["//agentplane/notification_service:__subpackages__"],
-    deps = ["//agentplane/postgres/migrate"],
+    deps = [
+        "//agentplane/postgres/migrate",
+        "@com_github_lib_pq//:pq",
+    ],
 )
 
 go_test(
     name = "baseline_integration_test",
     size = "medium",
     srcs = [
+        "archived_inboxes_integration_test.go",
         "baseline_integration_test.go",
         "retired_columns_integration_test.go",
         "session_inbox_data_migration_integration_test.go",
