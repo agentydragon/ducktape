@@ -18,10 +18,16 @@ prefix. The [graph fixture](fixtures/graph_exchange/) exercises both entry shape
 
 Goal: the operations CLI splits large private Vite-built web apps. Probe
 2026-11-30 on one such app: 84 chunks, 46,725 top-level units, 7 MB entry chunk
-plus 10 MB vendor chunk, `browser-page` host profile. No move was accepted on
-any chunk that matters. Each blocker below gets a minimal public fixture (no
-private source) before the fix, per
+plus 10 MB vendor chunk, `browser-page` host profile. Each blocker below gets a
+minimal public fixture (no private source) before the fix, per
 [bug reproductions](../../../../docs/bug_reproductions.md).
+
+Status of the entry graph (entry plus statically imported vendor chunk) with
+computed class keys: the entry decodes up to two remaining blockers
+(tagged templates, `super` in an opaque unit; see the basic features), and
+with those stubbed the stub loop reaches the vendor chunk, whose blockers are
+not yet listed. Each run of the graph takes 20–42 s and ~1.8 GB peak RSS
+before any vendor unit is checked.
 
 Evidence: trial moves on the app's chunks, plus a counterfactual peel of its
 only import-free ES module leaf (a 1,373-unit vendored math typesetting
@@ -36,6 +42,22 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
+- [ ] **Tagged templates refuse the whole module.** Graph inputs refuse in
+      `LinkedInput.decodeOperationsModule`, standalone inputs in
+      [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean)
+      (`checked construction does not install template objects`), so 13
+      such units block every move from the entry. Needs the per-site template object (frozen strings array with a
+      frozen `raw` array, identity stable per call site) in the construction,
+      or such units retained as opaque units.
+- [ ] **`super` inside an opaque unit.** A subclass whose constructor calls
+      `super(...)` in a unit that lowers opaquely refuses with
+      `opaque unit requires source-module or method context` (1 unit in the
+      entry). #21055 admitted `super` for concretely lowered methods only.
+- [ ] **Object literals with `__proto__:` or accessors.** A `const` whose
+      initializer is an object literal with a `__proto__:` entry (even
+      `{ __proto__: null }`) or a getter/setter is refused as a unit
+      (`expected a supported declaration or retained statement`), though
+      CoreJS represents both.
 - [ ] **Classes outside the allocation-only definition.** Allocation-only
       class declarations move; with the other blockers stubbed, all 21 in
       the leaf move and the leaf peels completely. Still refused: static
@@ -158,7 +180,8 @@ Handling ideas below are untested sketches, not decisions.
     literal, 1 non-direct `super` call shape.
 - [ ] **Scale.** Each move relinks and rechecks the whole graph, and
       publication reparses the full tree. Fine at 1,373 units (22 moves,
-      2.7 s). A real log has thousands of moves over ~47k units, so per-move
+      2.7 s); one trial move on the ~30k-unit entry graph already takes
+      20–42 s and ~1.8 GB. A real log has thousands of moves over ~47k units, so per-move
       cost must not be O(graph). Measure a synthetic graph of that size; then
       decide between incremental checking and
       [transition certificates](README.md#certificates-for-expensive-transitions).
@@ -166,8 +189,14 @@ Handling ideas below are untested sketches, not decisions.
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
-- [ ] **First real peel of the entry chunk.** Peel the entry front to back as was done on the leaf, stubbing each
-      refusal, and let the result set the next feature batch.
+- [ ] **First real peel of the entry chunk.** Once a trivial move on the
+      entry graph is accepted, peel the entry front to back as was done on the
+      leaf, stubbing each refusal, and let the result set the next feature
+      batch.
+- [ ] **Name the cycle on the simple-const path.** Sources made only of
+      simple consts with inline exports take a separate check, which still
+      reports a generic placement failure for a move that creates an import
+      cycle (`export const a = 1; export const b = a;`, moving `b`).
 
 ## Write and maintain operation logs at scale
 
