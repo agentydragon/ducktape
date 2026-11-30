@@ -148,6 +148,8 @@ func validateEnvironmentName(name string) error {
 
 type CodexConfiguration struct {
 	HarnessConfiguration
+	// TODO: Consider folding this into `Config`. It is not a Codex config key but an `initialize` handshake
+	// capability (`optOutNotificationMethods`), so `Config` would need Agentplane-owned keys for it.
 	TurnDiffNotifications bool `json:"turn_diff_notifications"`
 	// Config holds Codex config keys, dotted paths to scalars or arrays of scalars, passed to the shared
 	// app-server as `-c` overrides. Keys Agentplane sets itself are rejected.
