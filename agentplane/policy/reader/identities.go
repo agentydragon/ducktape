@@ -28,10 +28,8 @@ func followView[R any](w *Watches, index *Index[R], view *identitycache.Cache) {
 	var answered atomic.Bool
 	w.synced = append(w.synced, answered.Load)
 	w.feeds = append(w.feeds, func(ctx context.Context) {
-		for {
-			// Taken before List, so a change after List wakes the next pass.
-			changed := view.Changed()
-			if identities, err := view.List(); err != nil {
+		for snap := view.Snapshot(); ; {
+			if identities, err := snap.List(); err != nil {
 				index.replaceIdentities(nil)
 				w.health.RecordFailure(Identities, err)
 			} else {
@@ -39,10 +37,9 @@ func followView[R any](w *Watches, index *Index[R], view *identitycache.Cache) {
 				w.health.RecordSuccess(Identities)
 				answered.Store(true)
 			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-changed:
+			var err error
+			if snap, err = view.WaitAfter(ctx, snap.Version); err != nil {
+				return // WaitAfter fails only when ctx ends.
 			}
 		}
 	})
