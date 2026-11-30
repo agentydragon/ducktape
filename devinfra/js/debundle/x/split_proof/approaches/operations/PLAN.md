@@ -40,13 +40,8 @@ Handling ideas below are untested sketches, not decisions.
       class declarations move; with the other blockers stubbed, all 21 in
       the leaf move and the leaf peels completely. Still refused: static
       blocks, static initializers that call code, computed or private keys
-      (`unsupported class at unit N`). A method that uses `super.x` refuses
-      the whole module, which fails with
-      `closure unit requires source-module or method context`.
-      Sketch: in schedule order the exact linked-schedule check
-      already covers effectful definitions, so the gate could admit them;
-      `super` property access needs a concrete lowering or method context
-      for opaque bodies.
+      (`unsupported class at unit N`). Sketch: in schedule order the exact linked-schedule check
+      already covers effectful definitions, so the gate could admit them.
 
 ### Larger items
 

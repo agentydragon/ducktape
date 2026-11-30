@@ -284,7 +284,10 @@ private def unwrapExportedDeclaration (j : Json) : Json :=
 private def checkOperationsDeclarationContext (j : Json) (kind : String) : Except StructuralRefusal Unit := do
   if let some why := Lower.outsideModel false j then
     throw (.unclassified why)
-  if FromESTree.needsOpaqueContext j (wholeUnit := true) then
+  -- Concrete lowering reads `super.x` from the home object that class and object-literal
+  -- methods receive at creation. Deferred bodies refuse invocation, and a moved definition
+  -- keeps its exact syntax, so each method keeps its home object.
+  if FromESTree.needsOpaqueContext j (wholeUnit := true) (superMembers := true) then
     throw (.unclassified s!"{kind} requires source-module or method context")
 
 private def opaqueConstInitializer (j : Json) : Bool :=
