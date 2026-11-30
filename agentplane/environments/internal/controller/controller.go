@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/sethvargo/go-retry"
 	corev1 "k8s.io/api/core/v1"
@@ -29,12 +29,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 )
-
-// IdentityView is the current PolicyService-backed view of Identities.
-type IdentityView interface {
-	Lookup(name string) (auth.Identity, bool, error)
-	Changed() <-chan struct{}
-}
 
 const (
 	// Seals a deleted Sandbox's Sessions, then deletes its Pod or VM; the state PVC goes by garbage
@@ -75,7 +69,7 @@ type Reconciler struct {
 	// Requests each incarnation's WorkloadCredential, which the Policy Controller issues.
 	Credentials requester.Requester
 	// Identities supplies whole Identity observations through PolicyService; required.
-	Identities IdentityView
+	Identities *identitycache.Cache
 	// The current time, for observation freshness and idle timers.
 	Now func() time.Time
 	// FirecrackerStatus reads the launcher supervisor through the Kubernetes Pod proxy.
@@ -1049,22 +1043,22 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 // identityChangeSource translates one PolicyService cache change into events for every Sandbox
 // naming an Identity. The manager owns the source lifetime and cancels it on shutdown.
 type identityChangeSource struct {
-	view    IdentityView
+	view    *identitycache.Cache
 	objects client.Reader
 	changes chan<- event.GenericEvent
 }
 
+// Start enqueues every Sandbox once, then after each version of the view. Starting from version 0 means a
+// change landing before the first wait is not lost; WaitAfter coalesces bursts, and the view moving for a
+// change no Sandbox cares about only costs a requeue. A stale transition and the resync after it are both
+// versions, so a start held as IdentityUnknown is retried on recovery.
 func (s identityChangeSource) Start(ctx context.Context) error {
-	changed := s.view.Changed()
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-changed:
+	for version := uint64(0); ; {
+		snapshot, err := s.view.WaitAfter(ctx, version)
+		if err != nil {
+			return nil // WaitAfter fails only when ctx ends: the manager is stopping.
 		}
-		// Taken before listing: a change landing during the list or the enqueue closes it, so the
-		// next turn runs instead of waiting for the manager's resync.
-		changed = s.view.Changed()
+		version = snapshot.Version
 		var sandboxes sandboxapi.SandboxList
 		if err := retry.Do(ctx, identityChangeRetry(), func(ctx context.Context) error {
 			err := s.objects.List(ctx, &sandboxes)

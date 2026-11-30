@@ -7,10 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -18,71 +24,130 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/event"
 )
 
-// controllableView is an IdentityView whose contents and signal the test drives, with the contract of
-// the PolicyService view: every change closes the channel Changed returned before it.
-type controllableView struct {
-	mu         sync.Mutex
-	identities map[string]auth.Identity
-	stale      bool
-	changed    chan struct{}
-	// asked counts Changed calls, so a test can wait until a source holds a signal.
-	asked int
+// watchServer serves each WatchIdentities call from the next session the test opens; closing a session breaks
+// its stream.
+type watchServer struct {
+	policypb.UnimplementedPolicyServiceServer
+	sessions chan chan *policypb.WatchIdentitiesResponse
 }
 
-func newControllableView() *controllableView {
-	return &controllableView{identities: map[string]auth.Identity{}, changed: make(chan struct{})}
-}
-
-func (v *controllableView) Lookup(name string) (auth.Identity, bool, error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.stale {
-		return auth.Identity{}, false, identitycache.ErrStale
+func (s *watchServer) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
+	select {
+	case session := <-s.sessions:
+		for frame := range session {
+			if err := stream.Send(frame); err != nil {
+				return err
+			}
+		}
+		return status.Error(codes.Unavailable, "test stream ended")
+	case <-stream.Context().Done():
+		return stream.Context().Err()
 	}
-	identity, ok := v.identities[name]
-	return identity, ok, nil
 }
 
-func (v *controllableView) Changed() <-chan struct{} {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.asked++
-	return v.changed
+// controllableView is the real identitycache view fed by a PolicyService watch stream the test drives, so the
+// reconciler sees the version, stale and recovery behavior it has in production. Its setters return once the
+// view reflects the change.
+type controllableView struct {
+	*identitycache.Cache
+	server *watchServer
+	// session is the open stream, nil while the view is stale.
+	session    chan *policypb.WatchIdentitiesResponse
+	identities map[string]string
 }
 
-func (v *controllableView) askedCount() int {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.asked
+// newControllableView is a current, empty view that turns stale as soon as its stream breaks.
+func newControllableView(t *testing.T) *controllableView {
+	t.Helper()
+	return newControllableViewWithGrace(t, 0)
 }
 
-// setIdentity makes the view hold a live Identity.
+// newControllableViewWithGrace keeps answering for grace after its stream breaks.
+func newControllableViewWithGrace(t *testing.T, grace time.Duration) *controllableView {
+	t.Helper()
+	server := &watchServer{sessions: make(chan chan *policypb.WatchIdentitiesResponse)}
+	grpcServer := grpc.NewServer()
+	policypb.RegisterPolicyServiceServer(grpcServer, server)
+	cache, err := identitycache.New(policypb.NewPolicyServiceClient(grpcserver.ConnectInMemory(t, grpcServer)), grace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = cache.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	v := &controllableView{Cache: cache, server: server, identities: map[string]string{}}
+	v.setStale(false)
+	return v
+}
+
+func policyIdentity(name, uid string) *policypb.Identity {
+	return &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: "test-policies", Name: name, Uid: uid}}
+}
+
+// waitUntil returns once the view's Snapshot satisfies condition.
+func (v *controllableView) waitUntil(condition func(identitycache.Snapshot) bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	snapshot := v.Snapshot()
+	for !condition(snapshot) {
+		var err error
+		if snapshot, err = v.WaitAfter(ctx, snapshot.Version); err != nil {
+			panic("the view did not reach the expected state: " + err.Error())
+		}
+	}
+}
+
+// setIdentity makes the view hold a live Identity; while the view is stale it takes effect once the view recovers.
 func (v *controllableView) setIdentity(name, uid string) {
-	v.change(func(identities map[string]auth.Identity) { identities[name] = auth.Identity{Name: name, UID: uid} })
+	v.identities[name] = uid
+	if v.session == nil {
+		return
+	}
+	v.session <- &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: policyIdentity(name, uid)}}
+	v.waitUntil(func(s identitycache.Snapshot) bool {
+		got, ok, err := s.Lookup(name)
+		return err == nil && ok && got.UID == uid
+	})
 }
 
 // removeIdentity makes the view drop the Identity.
 func (v *controllableView) removeIdentity(name string) {
-	v.change(func(identities map[string]auth.Identity) { delete(identities, name) })
+	uid := v.identities[name]
+	delete(v.identities, name)
+	if v.session == nil {
+		return
+	}
+	v.session <- &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Removed{
+		Removed: &policypb.PolicyResourceIdentity{Namespace: "test-policies", Name: name, Uid: uid},
+	}}
+	v.waitUntil(func(s identitycache.Snapshot) bool { _, ok, err := s.Lookup(name); return err == nil && !ok })
 }
 
-// setStale makes the view unable to vouch for any Identity, as when its watch has been down past the grace,
-// or current again as when it resynced. Both signal, as the PolicyService view does.
+// setStale breaks the stream, which turns the view stale once its grace runs out, or reopens it with a snapshot of
+// the Identities set so far, which makes the view current.
 func (v *controllableView) setStale(stale bool) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	v.stale = stale
-	close(v.changed)
-	v.changed = make(chan struct{})
-}
-
-// change applies edit to the view, then signals.
-func (v *controllableView) change(edit func(map[string]auth.Identity)) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	edit(v.identities)
-	close(v.changed)
-	v.changed = make(chan struct{})
+	if stale == (v.session == nil) {
+		return
+	}
+	if stale {
+		close(v.session)
+		v.session = nil
+		v.waitUntil(func(s identitycache.Snapshot) bool {
+			_, _, err := s.Lookup("")
+			return errors.Is(err, identitycache.ErrStale)
+		})
+		return
+	}
+	v.session = make(chan *policypb.WatchIdentitiesResponse)
+	v.server.sessions <- v.session
+	var identities []*policypb.Identity
+	for name, uid := range v.identities {
+		identities = append(identities, policyIdentity(name, uid))
+	}
+	v.session <- &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: identities}}}
+	v.session <- &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+	v.waitUntil(func(s identitycache.Snapshot) bool { _, _, err := s.Lookup(""); return err == nil })
 }
 
 func testSandboxes(t *testing.T, names ...string) client.Client {
@@ -94,21 +159,46 @@ func testSandboxes(t *testing.T, names ...string) client.Client {
 	return fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(objects...).Build()
 }
 
-// startIdentityChangeSource runs the source until the test ends and returns the Sandboxes it enqueues.
+// listCounter counts List calls, so a test can tell the source has begun a round.
+type listCounter struct {
+	client.Reader
+	mu    sync.Mutex
+	lists int
+}
+
+func (c *listCounter) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	c.mu.Lock()
+	c.lists++
+	c.mu.Unlock()
+	return c.Reader.List(ctx, list, opts...)
+}
+
+func (c *listCounter) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.lists
+}
+
+// startIdentityChangeSource runs the source until the test ends and returns the Sandboxes it enqueues, after the
+// round the source runs on start.
 func startIdentityChangeSource(t *testing.T, view *controllableView, objects client.Reader) <-chan event.GenericEvent {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	changes := make(chan event.GenericEvent)
 	done := make(chan error)
-	go func() { done <- identityChangeSource{view: view, objects: objects, changes: changes}.Start(ctx) }()
+	go func() { done <- identityChangeSource{view: view.Cache, objects: objects, changes: changes}.Start(ctx) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
 	})
-	for view.askedCount() == 0 {
-		time.Sleep(time.Millisecond) // Until the source holds the signal a change would close.
+	var sandboxes sandboxapi.SandboxList
+	if err := objects.List(ctx, &sandboxes); err != nil {
+		t.Fatal(err)
+	}
+	for range sandboxes.Items {
+		receive(t, changes)
 	}
 	return changes
 }
@@ -125,28 +215,27 @@ func receive(t *testing.T, changes <-chan event.GenericEvent) string {
 }
 
 func TestIdentityChangeEnqueuesEverySandbox(t *testing.T) {
-	view := newControllableView()
+	view := newControllableView(t)
 	changes := startIdentityChangeSource(t, view, testSandboxes(t, "a", "b"))
-	view.change(func(map[string]auth.Identity) {})
+	view.setIdentity("any", "uid")
 	got := map[string]bool{receive(t, changes): true, receive(t, changes): true}
 	if !got["a"] || !got["b"] {
 		t.Errorf("enqueued %v, want a and b", got)
 	}
 }
 
-// A change landing while the previous change is still being enqueued must start another round: the
-// view's signal for it closed before the source asked for the next one.
+// A change landing while the previous change is still being enqueued must start another round.
 func TestIdentityChangeDuringEnqueueIsNotLost(t *testing.T) {
-	view := newControllableView()
-	changes := startIdentityChangeSource(t, view, testSandboxes(t, "only"))
-	view.change(func(map[string]auth.Identity) {})
-	for view.askedCount() < 2 {
+	view := newControllableView(t)
+	objects := &listCounter{Reader: testSandboxes(t, "only")}
+	changes := startIdentityChangeSource(t, view, objects)
+	before := objects.count()
+	view.setIdentity("first", "uid-1")
+	for objects.count() == before {
 		time.Sleep(time.Millisecond) // Until the source has begun the first round and is blocked sending it.
 	}
 	// This change lands during the first round's enqueue and must not be lost.
-	view.change(func(identities map[string]auth.Identity) {
-		identities["late"] = auth.Identity{Name: "late", UID: "uid"}
-	})
+	view.setIdentity("late", "uid-2")
 	for round := 1; round <= 2; round++ {
 		if got := receive(t, changes); got != "only" {
 			t.Fatalf("round %d enqueued %q, want only", round, got)
@@ -155,9 +244,9 @@ func TestIdentityChangeDuringEnqueueIsNotLost(t *testing.T) {
 }
 
 func TestIdentityChangeRetriesAFailedList(t *testing.T) {
-	view := newControllableView()
+	view := newControllableView(t)
 	var mu sync.Mutex
-	failures := 1
+	failures := 0
 	base := testSandboxes(t, "only")
 	objects := interceptor.NewClient(base.(client.WithWatch), interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 		mu.Lock()
@@ -169,8 +258,45 @@ func TestIdentityChangeRetriesAFailedList(t *testing.T) {
 		return c.List(ctx, list, opts...)
 	}})
 	changes := startIdentityChangeSource(t, view, objects)
-	view.change(func(map[string]auth.Identity) {})
+	mu.Lock()
+	failures = 1
+	mu.Unlock()
+	view.setIdentity("any", "uid")
 	if got := receive(t, changes); got != "only" {
 		t.Errorf("enqueued %q after the failed list, want only", got)
+	}
+}
+
+// A Sandbox whose start is held as IdentityUnknown is requeued when the real view goes stale and again when it
+// resyncs, so the held start retries once the view answers; a Reconcile in between reads Unknown, then the live Identity.
+func TestAHeldStartIsRequeuedWhenTheViewGoesStaleAndRecovers(t *testing.T) {
+	view := newControllableViewWithGrace(t, 50*time.Millisecond)
+	view.setIdentity(defaultTestIdentity, testIdentityUID)
+	changes := startIdentityChangeSource(t, view, testSandboxes(t, "held"))
+
+	// The stream breaks; the view keeps answering through the grace, then turns stale on expiry.
+	view.setStale(true)
+	if got := receive(t, changes); got != "held" {
+		t.Fatalf("enqueued %q on the view turning stale, want held", got)
+	}
+	r := &Reconciler{Identities: view.Cache}
+	lookup, err := r.readIdentity(&sandboxapi.Sandbox{Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, unknown := lookup.(runtimecredentials.UnknownIdentity); !unknown {
+		t.Fatalf("stale view read as %T, want UnknownIdentity", lookup)
+	}
+
+	view.setStale(false)
+	if got := receive(t, changes); got != "held" {
+		t.Fatalf("enqueued %q on the view resyncing, want held", got)
+	}
+	lookup, err = r.readIdentity(&sandboxapi.Sandbox{Spec: sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: defaultTestIdentity}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, live := lookup.(runtimecredentials.LiveIdentity); !live {
+		t.Fatalf("resynced view read as %T, want LiveIdentity", lookup)
 	}
 }
