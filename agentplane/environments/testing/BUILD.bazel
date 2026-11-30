@@ -13,6 +13,7 @@ py_library(
     deps = [
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:identity_pb2",
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:go_process",
