@@ -296,7 +296,9 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
     if scripts.contains (origin, 0) then
       return ← retain none
   | .operations =>
-    if !exported && Lower.typ j == "ExpressionStatement" then
+    if !exported &&
+        ["ExpressionStatement", "IfStatement", "BlockStatement", "TryStatement"].contains
+          (Lower.typ j) then
       return ← retain none
   | .linked | .deferredClass _ =>
     pure ()
@@ -477,7 +479,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal
 without needing template installation. When the operation checker supplies its
-original nodes, independently reparse opaque expression statements and verify
+original nodes, independently reparse opaque statements and verify
 their scope-annotated syntax against the original unit at each ordinal. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none) :
@@ -855,7 +857,7 @@ def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer :
     (profile : HostProfile := .empty) : Except String DecodedSource :=
   decodeSourceNodes .linked profile nodes entry importer
 
-/-- Operations retain top-level expression statements as whole world requests.
+/-- Operations retain supported top-level statements as whole world requests.
 Their declaration rows use the linked lowering. -/
 def decodeOperationsSourceNodes (nodes : Array Json) (entry : String) :
     Except String DecodedSource :=
