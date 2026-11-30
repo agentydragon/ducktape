@@ -67,15 +67,19 @@ can accept a change in execution order that preserves normal completion.
 See [Uncaught exceptions](#uncaught-exceptions).
 
 When the source contains a computed or opaque initializer, a closure, or
-a retained expression, `if`, block, or `try` statement, each move must preserve
-the order of source units that perform work during evaluation. This path
-supports inline exports and standalone named export lists. A move must keep
-assignments with their binding
-declarations, including assignments inside nested functions. Retained
-statements can declare block-local bindings. A module-scoped `var` inside a
-retained statement is outside this construction. Direct `eval`, top-level
-`await`, and code that requires the original module location also prevent
-this construction.
+a retained expression, `if`, block, or `try` statement, each move checks
+the linked evaluation order. A literal declaration can exchange positions
+with one adjacent numeric arithmetic initializer whose operands the checker
+can prove are numbers from literals or initialized bindings. The checker
+proves the exchange in the original prefix and suffix, including any retained
+host calls. The remaining executable order must match.
+
+This path supports inline exports and standalone named export lists. A move
+must keep assignments with their binding declarations, including assignments
+inside nested functions. Retained statements can declare block-local bindings.
+A module-scoped `var` inside a retained statement is outside this construction.
+Direct `eval`, top-level `await`, and code that requires the original module
+location also prevent this construction.
 
 A synchronous arrow can move as a `const` initializer. Its captures can come
 from another worker and must resolve to the same cells. An ordinary function
@@ -96,6 +100,11 @@ The [computed-initializer fixture](fixtures/computed_initializer/) moves
 `calc.mjs`. The second move requests `"importOrder": ["base.mjs"]`. The
 entry imports `answer` from `calc.mjs`, calls `report(42)` once, and exports
 `result = 42`.
+
+The [initializer-exchange fixture](fixtures/initializer_exchange/) first moves
+`scale` into a worker. It then extracts `const code = 1` so it runs before
+`const answer = scale * 7`. The entry still calls `report(42, 1)` once and
+exports `result = 43`.
 
 The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
 to `registry.make(seed)` and a read of `registry.current`. The host records
@@ -194,9 +203,10 @@ entry imports `second`, so the worker runs first and throws a `ReferenceError`
 naming `second`. Both executions satisfy the default guarantee because neither
 finishes normally.
 
-For moves that retain a top-level statement, the checker preserves the exact
-statement order and proves the same modeled outcome even when the statement
-throws. Revisit the default before allowing effectful initializers to change order.
+For moves that retain a top-level statement, the linked-schedule check
+preserves that statement's position relative to every other executable unit.
+The checked arithmetic exchange proves the same modeled outcomes, including
+exceptions in the retained prefix and suffix.
 
 ## Import order
 

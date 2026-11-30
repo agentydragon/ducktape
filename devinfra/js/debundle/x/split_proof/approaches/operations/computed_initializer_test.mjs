@@ -47,7 +47,31 @@ test("accept unary, logical and conditional initializers without a retained expr
   assert.equal(checkMove(source, [0, 1, 2], 0).status, "accepted");
 });
 
-test("refuse to reorder even independent declarations in a computed-initializer input", () => {
-  const source = "const first = 1; const n = -1; export const result = n;";
+test("extract a literal across an independent arithmetic initializer", () => {
+  const exchange = path.join(import.meta.dirname, "fixtures", "initializer_exchange");
+  const source = path.join(exchange, "entry.mjs");
+  const host = path.join(fixture, "host.mjs");
+  const out = path.join(process.env.TEST_TMPDIR, "initializer-exchange");
+  const verdict = JSON.parse(
+    execFileSync(process.env.OPERATIONS, [source, path.join(exchange, "operations.json"), out])
+  );
+  assert.deepEqual(verdict.modules.toSorted(), ["code.mjs", "entry.mjs", "scale.mjs"]);
+  const entry = path.join(out, "entry.mjs");
+  assert.deepEqual(importsOf(entry), [
+    ["./scale.mjs", ["scale"]],
+    ["./code.mjs", ["code"]],
+  ]);
+  const original = observeModule(source, host);
+  assert.deepEqual(original, { output: "[42,1]\n", exports: { result: 43 } });
+  assert.deepEqual(observeModule(entry, host), original);
+});
+
+test("refuse to move an initializer before the const it reads", () => {
+  const source = "const n = later * 7; const later = 6; export const result = n;";
+  assert.match(checkMove(source, [1], 1).reason, /operation 1: .*source order/);
+});
+
+test("refuse to exchange independent host calls", () => {
+  const source = "const first = make(1); const second = make(2); export const result = first + second;";
   assert.match(checkMove(source, [1], 1).reason, /operation 1: .*source order/);
 });
