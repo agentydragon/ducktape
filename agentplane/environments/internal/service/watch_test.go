@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -493,7 +494,7 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 	for _, failure := range []string{"closed", "expired", "opening second watch"} {
 		t.Run(failure, func(t *testing.T) {
 			sources := make(chan *watch.RaceFreeFakeWatcher, 3)
-			objects := interceptor.NewClient(baseReader(t), interceptor.Funcs{
+			objects := kubefault.New(baseReader(t), kubefault.Hooks{
 				Watch: func(_ context.Context, _ client.WithWatch, object client.ObjectList, _ ...client.ListOption) (watch.Interface, error) {
 					if _, second := object.(*corev1.PodList); second && failure == "opening second watch" {
 						return nil, errors.New("injected source failure")

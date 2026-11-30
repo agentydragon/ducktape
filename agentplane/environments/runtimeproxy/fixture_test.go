@@ -11,6 +11,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	tlstest "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -179,8 +181,13 @@ func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, h
 // identities reads the fixture's Identities through objects, as the Kubernetes-backed production wiring does.
 func (f *sandboxFixture) identities(t *testing.T, objects client.Reader) auth.IdentityUIDReader {
 	t.Helper()
-	identities, err := auth.KubernetesIdentityUIDs(objects, f.namespace)
+	peer := policyservicetesting.Serve(t, api.Config, f.namespace, peertls.RuntimeProxyURI)
+	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
 	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	if err := identities.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return identities
