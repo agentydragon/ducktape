@@ -2,7 +2,10 @@ package dispatcher
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -19,9 +22,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
@@ -292,5 +297,69 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 		SessionId: "test-no-such-session", Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "k", Body: "hello"},
 	}); status.Code(err) != codes.NotFound {
 		t.Fatalf("missing Session: %v", err)
+	}
+}
+
+// The operator app follows a mailbox over the generated JSON facade, not a handwritten route.
+func TestMailboxWatchesAreServedByTheGeneratedJSONFacade(t *testing.T) {
+	queueStore, databaseURL := testStoreWithURL(t, 5)
+	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hub.Close() })
+	const session = "test-facade-mailbox-session"
+	if _, err := createSession(queueStore, admitted(t), session, "test-facade-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queueStore.AppendMailboxEvent(t.Context(), session, store.MailboxEvent{
+		Provider: "github", SourceEventKey: "delivery-1", Payload: []byte("payload"),
+	}, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{
+		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
+		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
+	}
+	rule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	}, peertls.AppURI)
+	mux := runtime.NewServeMux()
+	if err := dispatcherpb.RegisterSessionDispatcherHandlerClient(t.Context(), mux, dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))); err != nil {
+		t.Fatal(err)
+	}
+	httpServer := httptest.NewServer(mux)
+	t.Cleanup(httpServer.Close)
+	firstFrame := func(path string) json.RawMessage {
+		t.Helper()
+		response, err := (&http.Client{Timeout: 10 * time.Second}).Get(httpServer.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("%s: HTTP status = %d", path, response.StatusCode)
+		}
+		var envelope struct {
+			Result json.RawMessage `json:"result"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
+			t.Fatal(err)
+		}
+		return envelope.Result
+	}
+	entry := &dispatcherpb.WatchMailboxResponse{}
+	if err := protojson.Unmarshal(firstFrame("/v1/sessions/"+session+"/mailbox/entries:watch?after_cursor=0"), entry); err != nil ||
+		entry.GetEntry().GetEvent().GetSourceEventKey() != "delivery-1" || string(entry.GetEntry().GetEvent().GetPayload()) != "payload" {
+		t.Fatalf("entries frame: %v %v", entry, err)
+	}
+	current := &dispatcherpb.WatchMailboxStatusResponse{}
+	if err := protojson.Unmarshal(firstFrame("/v1/sessions/"+session+"/mailbox/status:watch"), current); err != nil ||
+		current.GetStatus().GetMailbox().GetLastCursor() != 1 || current.GetStatus().GetUnannouncedCount() != 1 {
+		t.Fatalf("status frame: %v %v", current, err)
 	}
 }
