@@ -3805,6 +3805,10 @@ flowchart LR
     GRANT_OBJECTS_DB_DESIGN[Decision: which Identity-naming objects move into the database, and in what order]
     POLICYBINDING_DB[PolicyBinding moves into the database, with a provider kind]
     POLICYSET_DB[PolicySet moves into the database, with a provider kind]
+    IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
+    IDENTITY_CLAIM_OWNERS --> IDENTITY_CLAIMS_RETIRE
+    RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
+    POLICYBINDING_DB -. grant references .-> IDENTITY_CLAIMS_RETIRE
     IDENTITY_DB_CUTOVER --> GRANT_OBJECTS_DB_DESIGN
     GRANT_OBJECTS_DB_DESIGN --> POLICYBINDING_DB
     GRANT_OBJECTS_DB_DESIGN --> POLICYSET_DB
@@ -3910,6 +3914,20 @@ the rebound `claude-ai` Connection and a fresh Sandbox credential under the new 
 
 Slice 4.10. **Exit:** no Identity CR type, informer, CRD, RBAC rule, fixture mode or stale doc remains;
 tombstones removed.
+
+### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
+
+**Unscheduled, operator direction 2026-11-30: eventually get rid of it.** Claims
+([`IDENTITY_CLAIMS`](#identity_claims--claims-table-claim-rpcs-and-transactional-deleteidentity),
+[`IDENTITY_CLAIM_OWNERS`](#identity_claim_owners--sandbox-controller-dispatcher-and-mcp-edge-register-claims))
+exist only because the objects that name an Identity live outside the database that holds it: the Sandbox
+in Kubernetes, Sessions in the Dispatcher's database, Connections in MCP edge's. Once an owner's record
+and the Identity share a database, the name becomes an ordinary reference and deletion refuses through the
+reference's own constraint, so that owner's claims, `SyncIdentityClaims` repair and sweep go away.
+Blocked on `RECORD_COLOCATION_DESIGN` (which owners move) and `POLICYBINDING_DB` and its siblings. Retire
+per owner as each moves; the last owner's move removes the claims table, the three claim RPCs, `claim_owners`,
+the `identity_claims` settings and `agentplane/policy/identityclaims`. **Exit:** no claim table, RPC,
+client, setting or fixture remains, and `DeleteIdentity` still refuses while anything references the record.
 
 ### `GRANT_OBJECTS_DB_DESIGN` — which Identity-naming objects move into Agentplane's database
 
