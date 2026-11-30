@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -88,6 +89,13 @@ type identitySources struct {
 	// current returns once the view can answer, or with the context's error.
 	current func(context.Context) error
 	stop    func()
+}
+
+// sendRulesReady is the condition the Dispatcher keeps on each PolicyBinding whose `session_inbox_access` rules
+// it enforces for mailbox messages.
+var sendRulesReady = reader.Condition{
+	Type: "SessionMailboxAccessReady", FieldManager: "agentplane-sessions", Rules: "session mailbox send rules",
+	Reason: "Enforced",
 }
 
 // startIdentities serves every Identity read from one PolicyService view.
@@ -225,6 +233,10 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err := reader.WatchRules(dispatchPolicyWatches, dispatchEnvironmentRules, c.PolicyNamespace, access.Ready, identities.rules); err != nil {
 		return fmt.Errorf("configure Dispatcher environment policy watches: %w", err)
 	}
+	dispatchSendRules := inboxaccess.NewRules()
+	if err := reader.WatchRules(dispatchPolicyWatches, dispatchSendRules, c.PolicyNamespace, sendRulesReady, identities.rules); err != nil {
+		return fmt.Errorf("configure Dispatcher message grant watches: %w", err)
+	}
 	go dispatchPolicyWatches.Run(ctx)
 	defer dispatchPolicyHealth.MarkDraining()
 	dispatchPolicyReady := func() error {
@@ -240,6 +252,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		CentralTarget: c.CentralSampler, Hub: hub, WatchLease: time.Duration(c.WatchLeaseSeconds) * time.Second,
 		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
 		MailboxNoticeDebounce: noticeDebounce,
+		SendRules:             dispatchSendRules,
 	}
 	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(c.DispatcherServiceCallers)
 	if err != nil {

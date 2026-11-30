@@ -6,17 +6,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -204,5 +210,76 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	}
 	if acknowledged := next(); acknowledged.GetUnacknowledgedCount() != 0 || acknowledged.GetMailbox().GetAcknowledged() != 1 {
 		t.Fatalf("after the acknowledgement: %v", acknowledged)
+	}
+}
+
+func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
+	api := kubeapiserver.StartForTest(t)
+	const policyNamespace = "test-dispatcher-mailbox-send"
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "mailbox-owner", policyNamespace)
+	sender := workloadauthtesting.NewIdentityWorkload(t, api, caller.Namespace, "mailbox-sender", policyNamespace)
+	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
+	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
+	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
+	sendRules := inboxaccess.NewRules()
+	sendRules.PutIdentity(sender.Identity)
+	var policyError error
+	queueStore, dial := serveIdentitySVIDsWithPolicy(t, owner.Objects, policyNamespace, inventory, access.NewIndex(),
+		func() error { return policyError }, func(service *Service) {
+			service.SendRules = sendRules
+			service.MailboxLimits = store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
+		})
+	const session = "test-mailbox-send-session"
+	if _, err := createSessionForCaller(queueStore, t.Context(), session, ownerSandbox.Name, ownerSandbox.UID, &sessionpb.SessionSpec{}, nil,
+		ownerIdentity, store.IdentityCaller{Identity: ownerIdentity, Proof: store.IdentitySVID{}}); err != nil {
+		t.Fatal(err)
+	}
+	send := func(uri, key string) (*dispatcherpb.AppendMailboxMessageResponse, error) {
+		return dial(uri).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
+			SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: key, Body: "hello"},
+		})
+	}
+
+	// The Session's own Identity needs no grant, and its sender comes from its credential.
+	own, err := send(owner.URI, "own")
+	if err != nil || own.GetEntry().GetMessage().GetSender().GetUid() != ownerIdentity.GetUid() ||
+		own.GetEntry().GetMessage().GetSenderSandbox() != owner.Sandbox.Name {
+		t.Fatalf("own Identity's message: %v %v", own, err)
+	}
+	if _, err := send(sender.URI, "ungranted"); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("another Identity without a grant: %v", err)
+	}
+	// A named sender is refused: the credential is the only sender.
+	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
+		SessionId: session, Message: &dispatcherpb.MailboxMessage{
+			IdempotencyKey: "spoof", Body: "hello", Sender: ownerIdentity, SenderSandbox: owner.Sandbox.Name,
+		},
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("a spoofed sender: %v", err)
+	}
+	sendRules.PutPolicySet(&policyapi.PolicySet{
+		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
+		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: ownerSandbox.Name}}},
+		}}},
+	})
+	sendRules.PutBinding(&policyapi.PolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
+		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: sender.Identity.Name}}, PolicySets: []string{"mailbox-send"}},
+	})
+	granted, err := send(sender.URI, "granted")
+	if err != nil || granted.GetEntry().GetMessage().GetSender().GetUid() != string(sender.Identity.UID) {
+		t.Fatalf("granted Identity's message: %v %v", granted, err)
+	}
+	policyError = errors.New("send rule watch unavailable")
+	if _, err := send(sender.URI, "unavailable"); status.Code(err) != codes.Unavailable {
+		t.Fatalf("grant check with unavailable policy: %v", err)
+	}
+	policyError = nil
+	// A Session that does not exist looks the same as one the sender may not reach.
+	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
+		SessionId: "test-no-such-session", Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "k", Body: "hello"},
+	}); status.Code(err) != codes.NotFound {
+		t.Fatalf("missing Session: %v", err)
 	}
 }

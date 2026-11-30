@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -77,6 +78,8 @@ type Service struct {
 	CentralTarget      *CentralTarget
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
+	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
+	SendRules *reader.Index[inboxaccess.Rule]
 	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
 	MailboxNoticeDebounce store.NoticeDebounce
 }
