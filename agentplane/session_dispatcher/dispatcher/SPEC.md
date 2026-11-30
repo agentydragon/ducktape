@@ -80,6 +80,25 @@ With wake disabled, delivery remains blocked until an explicit Sandbox resume. C
 not wake under any policy. This preserves the same open/closed Session partition across a Sandbox
 pause and later resume.
 
+### Dispatcher-owned mailboxes
+
+Session creation creates one mailbox record in the Dispatcher transaction. Dispatcher owns mailbox
+admission, entry cursors, acknowledgements, entry idempotency, quotas, retention, and watches.
+Notification Service owns provider subscriptions and source-specific authorization and retry state.
+
+`AppendInboxEvent` is the provider-ingestion path. It accepts a source identity, provider event key,
+matched subscription identifiers, and immutable payload. Dispatcher deduplicates the provider key
+and assigns the mailbox cursor. `AppendInboxMessage` is the direct-message path. It accepts sender
+identity, sender idempotency key, and message body, then applies sender access policy and the
+per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
+the same cursor sequence.
+
+The existing Notification Service inbox API can remain as a compatibility facade while these
+operations move underneath it. Closing a Session freezes the mailbox and rejects both append paths.
+Reads, acknowledgements, subscription cancellation, and retirement remain available as administrative
+operations. Reopening reactivates the mailbox, after which Notification Service reconciles saved
+subscription intents and reports source gaps or failures.
+
 - The committed Session is Dispatcher's live Session reservation and placement authority. Its
   immutable `SessionSpec.placement` is a shared `SessionPlacement` message whose oneof is the
   single source of backend and placement. The

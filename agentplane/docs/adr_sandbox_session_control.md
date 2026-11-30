@@ -75,6 +75,30 @@ The public logical operations are `CreateSession`, `CloseSession`, and a future 
 durable guard, while host attachment, Sandbox availability, and observed stop progress remain
 separate fields.
 
+### Dispatcher-owned Session mailboxes
+
+Every Dispatcher Session should create a mailbox record in the same transaction as Session
+creation. The Dispatcher owns the mailbox's admission state, entry cursors, acknowledgements,
+idempotency, quotas, and retention. The Notification Service continues to own provider subscriptions,
+provider authorization, source cursors, and source-specific retry state.
+
+Provider delivery enters through an internal `AppendInboxEvent` operation. It carries a provider
+event identity and immutable provider payload. Dispatcher deduplicates that identity and appends an
+entry only while the mailbox is open. Direct Session-to-Session delivery enters through
+`AppendInboxMessage`. It carries the sender identity, sender idempotency key, and message body, and
+uses the sender's access grant and per-sender quota. Both operations append to the same mailbox
+cursor, but their authorization and deduplication contracts remain distinct.
+
+Closing admission freezes the mailbox in the same lifecycle transition. New event and message
+appends stop, while reads, acknowledgements, subscription cancellation, and retirement remain
+administrative operations. Reopening reactivates the mailbox before Notification Service reconciles
+its saved subscription intents.
+
+The Notification Service may retain its current external inbox API as a compatibility facade. Its
+handlers delegate inbox reads, appends, acknowledgements, and watches to Dispatcher while retaining
+provider subscription ownership. Full provider payload storage can move later if Dispatcher load
+and retention ownership justify that change.
+
 ## Where the lines could fall
 
 The "session controller" bundles three jobs: workload and runner-aware lifecycle (wake, quiesce, suspend, delete),
