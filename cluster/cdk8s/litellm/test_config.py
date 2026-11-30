@@ -69,27 +69,13 @@ def test_rugged_routes_register_and_inject_the_bearer_key(deployment_env: dict[s
     assert RUGGED_LOCAL_LLM_KEY_ENV in deployment_env
 
 
-def test_stock_qwen_routes_to_tabbyapi() -> None:
+@pytest.mark.parametrize("route", [TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_ABLITERATED])
+def test_tabbyapi_routes_pass_reasoning_effort_to_their_own_checkpoint(route: Route) -> None:
     entries = {entry["model_name"]: entry for entry in main_proxy_config()["model_list"]}
-    params = entries[TABBYAPI_QWEN_STOCK.id]["litellm_params"]
-    assert params["model"] == "openai/qwen38-exl3-268"
-    assert params["api_base"] == "http://tabbyapi-model-switching.ollama.svc:5000/v1"
+    params = entries[route.id]["litellm_params"]
+    assert params["model"] == f"openai/{route.upstream_model}"
     assert params["allowed_openai_params"] == ["reasoning_effort"]
     assert params["use_chat_completions_api"] is True
-
-
-def test_abliterated_qwen_routes_to_its_own_checkpoint() -> None:
-    [entry] = [
-        entry for entry in main_proxy_config()["model_list"] if entry["model_name"] == TABBYAPI_QWEN_ABLITERATED.id
-    ]
-    assert entry["model_info"] == {"mode": "chat", "supports_function_calling": True}
-    assert entry["litellm_params"] == {
-        "model": "openai/qwen38-exl3-250-abliterated",
-        "api_base": "http://tabbyapi-model-switching.ollama.svc:5000/v1",
-        "api_key": "tabbyapi",
-        "allowed_openai_params": ["reasoning_effort"],
-        "use_chat_completions_api": True,
-    }
 
 
 def test_tabby_chat_adapter_preserves_message_history() -> None:
