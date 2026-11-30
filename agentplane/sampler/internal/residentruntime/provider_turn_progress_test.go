@@ -270,7 +270,10 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 	}))
 	defer server.Close()
 	settings := providerSamplingSettings(server.URL, 1)
-	seconds := 1
+	// The limit applies to both commands on one runtime, which is what proves the next input gets
+	// a fresh deadline. It must stay below the 30 s Retry-After so the first turn expires during
+	// backoff, and leave the follow-up turn room for its durable writes on a loaded executor.
+	seconds := 5
 	settings.TurnTimeoutSeconds = &seconds
 	runtime, stop := startProviderSamplingRuntime(t, store, settings)
 	defer stop()
