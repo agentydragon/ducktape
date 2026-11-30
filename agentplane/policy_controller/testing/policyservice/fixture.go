@@ -14,9 +14,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/google/uuid"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
@@ -102,20 +100,6 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 		},
 	})
 	return f
-}
-
-// NewFromConfig is New over a new client of config, the API server of a test that runs a real one.
-func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI string) *Fixture {
-	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return New(t, objects, namespace, clientURI)
 }
 
 // Peer is PolicyService as a service under test reaches it. A view that service builds from Peer is not one the
