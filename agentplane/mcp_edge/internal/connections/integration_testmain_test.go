@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	pb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -30,7 +31,8 @@ import (
 var integrationDatabase *postgres.Database
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
+	// policyservice.RunTests makes the PolicyService that claims_policy_test.go serves keep Identities in its own database.
+	os.Exit(policyservice.RunTests(func() int { return postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase) }))
 }
 
 const (

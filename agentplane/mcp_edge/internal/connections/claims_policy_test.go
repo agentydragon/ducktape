@@ -16,7 +16,7 @@ import (
 // The same flow against the real PolicyService database backend: the delete rule is the server's.
 func TestTheRealPolicyServiceRefusesToDeleteAnIdentityABoundConnectionNames(t *testing.T) {
 	const namespace = "test-policy"
-	peer := policyservice.ServeClaimOwner(t, integrationDatabase.Clone(t), namespace, peertls.MCPEdgeURI, "connection")
+	peer := policyservice.ServeClaimOwner(t, namespace, peertls.MCPEdgeURI, "connection")
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
