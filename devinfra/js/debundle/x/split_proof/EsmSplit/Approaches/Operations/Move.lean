@@ -12,7 +12,7 @@ import EsmSplit.ModulePath
 /-!
 # Operation-driven CoreJS moves
 
-Moves extract constants and functions into new modules. Unit identities
+Moves extract lexical bindings and functions into new modules. Unit identities
 are the original statement ordinals. Each move changes ownership in the
 current graph, then checks the resulting cumulative placement against the
 original import-free module. The target's imports follow the requested order.
@@ -72,6 +72,7 @@ private def primitiveConst : CoreJS.Stmt → Bool
   | _ => false
 
 private def movableDeclaration : CoreJS.Stmt → Bool
+  | .decl .let_ _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
   | .decl .const _ (.obj methods) =>
     !methods.isEmpty && methods.all fun
@@ -105,7 +106,7 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
       | .opaque _ [] [] _ .world => true
       | _ => false
     unless movableDeclaration stmt || retained do
-      throw s!"unsupported source unit {id}: expected a supported const declaration, synchronous function, or retained statement without module bindings"
+      throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement without module bindings"
     let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
     let writes := Lower.analyzeTop node
     let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
@@ -204,7 +205,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
     unless (if state.indexed.isSome then movableDeclaration stmt else primitiveConst stmt) do
-      throw s!"unsupported unit {unit}: expected a supported const declaration or synchronous function"
+      throw s!"unsupported unit {unit}: expected a supported lexical declaration or synchronous function"
   let spec := placement state.program operation
   let denseMove (_ : Unit) : Except String (Transition state.baseline) := do
     let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
