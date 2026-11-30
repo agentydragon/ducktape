@@ -57,8 +57,8 @@ enum SessionAdmissionState {
 
 `OPEN` means that the Dispatcher may admit commands to the Session's durable queue. It does not
 claim that a harness is executing a turn or that the Sandbox is currently reachable. `CLOSED`
-atomically rejects new command admission, prevents automatic wake, and cancels queued undispatched
-commands when the close operation takes effect. A close also asks the selected native Runtime or
+atomically rejects new command admission and prevents automatic wake. Commands already queued are
+held with a closed-Session delivery blocker and deliver in order after a reopen. A close also asks the selected native Runtime or
 central Sampler host to terminate its active work. Host stop progress remains an independent
 observation and may lag the admission transition.
 
