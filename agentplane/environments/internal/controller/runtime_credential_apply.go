@@ -10,10 +10,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// runtimeCredentialRequests loads the live Identity and an uncached credential record. The
+// runtimeCredentialRequests loads the Identity view's answer and an uncached credential record. The
 // decision package receives these objects and has no Kubernetes reader or writer of its own.
 func (r *Reconciler) runtimeCredentialRequests(ctx context.Context, sandbox *sandboxapi.Sandbox) (runtimecredentials.Requests, error) {
-	identity, err := r.readIdentity(ctx, sandbox)
+	identity, err := r.readIdentity(sandbox)
 	if err != nil {
 		return runtimecredentials.Requests{}, err
 	}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -22,6 +23,7 @@ import (
 type controllableView struct {
 	mu         sync.Mutex
 	identities map[string]auth.Identity
+	stale      bool
 	changed    chan struct{}
 	// asked counts Changed calls, so a test can wait until a source holds a signal.
 	asked int
@@ -34,6 +36,9 @@ func newControllableView() *controllableView {
 func (v *controllableView) Lookup(name string) (auth.Identity, bool, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+	if v.stale {
+		return auth.Identity{}, false, identitycache.ErrStale
+	}
 	identity, ok := v.identities[name]
 	return identity, ok, nil
 }
@@ -49,6 +54,26 @@ func (v *controllableView) askedCount() int {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.asked
+}
+
+// setIdentity makes the view hold a live Identity.
+func (v *controllableView) setIdentity(name, uid string) {
+	v.change(func(identities map[string]auth.Identity) { identities[name] = auth.Identity{Name: name, UID: uid} })
+}
+
+// removeIdentity makes the view drop the Identity.
+func (v *controllableView) removeIdentity(name string) {
+	v.change(func(identities map[string]auth.Identity) { delete(identities, name) })
+}
+
+// setStale makes the view unable to vouch for any Identity, as when its watch has been down past the grace,
+// or current again as when it resynced. Both signal, as the PolicyService view does.
+func (v *controllableView) setStale(stale bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.stale = stale
+	close(v.changed)
+	v.changed = make(chan struct{})
 }
 
 // change applies edit to the view, then signals.
