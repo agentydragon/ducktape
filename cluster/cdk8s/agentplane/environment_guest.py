@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env import config as configuration
 from agentplane.env.config import (
     CA_BUNDLE,
     JAVA_TRUST_STORE,
+    CodexConfigValue,
     CodexReadiness,
     Configuration,
     Endpoint,
@@ -43,6 +44,7 @@ def guest_config_data(
     block_devices: Sequence[str],
     session_reconcile_concurrency: int | None = None,
     codex_readiness: CodexReadiness | None = None,
+    codex_config_values: Mapping[str, CodexConfigValue],
 ) -> dict[str, str]:
     resources = env.vm_resources
     if resources is None:
@@ -105,7 +107,7 @@ def guest_config_data(
             }
         ),
         claude=Harness(binary="/run/current-system/sw/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
-        codex=codex_config(binary="/run/current-system/sw/bin/codex", llm_url=llm_url),
+        codex=codex_config(binary="/run/current-system/sw/bin/codex", llm_url=llm_url, config=codex_config_values),
         environment=SystemdEnvironment(
             supervision="systemd",
             resources=resources,

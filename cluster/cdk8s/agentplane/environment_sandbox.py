@@ -166,7 +166,7 @@ class EnvironmentSandboxTemplate(Construct):
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: CodexReadiness | None = None,
-        codex_config_values: Mapping[str, CodexConfigValue] | None = None,
+        codex_config_values: Mapping[str, CodexConfigValue],
     ) -> None:
         super().__init__(scope, id)
         self.env = env

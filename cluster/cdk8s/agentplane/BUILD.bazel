@@ -806,6 +806,7 @@ py_library(
         ":actions",
         ":app",
         ":central_sampler_workload",
+        ":codex_config",
         ":database",
         ":egress",
         ":electric",
@@ -854,6 +855,7 @@ py_library(
         ":app",
         ":app_settings",
         ":chart",
+        ":codex_config",
         ":codex_models",
         ":command_sandbox",
         ":database",
@@ -1256,6 +1258,7 @@ py_test(
     ],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":codex_config",
         ":conftest",
         ":environment_guest",
         ":environment_vm",
@@ -1279,6 +1282,7 @@ py_test(
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":codex_config",
         ":conftest",
         ":environment_sandbox",
         ":llm_ingress",
@@ -1761,6 +1765,7 @@ py_library(
     name = "environment_firecracker",
     srcs = ["environment_firecracker.py"],
     deps = [
+        ":codex_config",
         ":environment",
         ":environment_guest",
         ":platform_routes",
@@ -1788,6 +1793,7 @@ py_test(
     data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     deps = [
+        ":codex_config",
         ":egress",
         ":environment_firecracker",
         ":kubernetes_account_ref",

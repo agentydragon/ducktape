@@ -86,6 +86,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
 )
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
+from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.codex_models import codex_auto_compact_tokens
 from cluster.cdk8s.agentplane.database import DbProps
 from cluster.cdk8s.agentplane.egress_credentials import (
@@ -784,6 +785,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         image=_ENVIRONMENT_TOOLS_IMAGE,
         key_files=(_BUILDBUDDY_KEY,),
         storage_class=piraeus_storage.SSD_LOCAL,
+        codex_config_values=PRODUCTION_CONFIG,
     )
     # Cluster-scoped and covering every Agentplane namespace; staging is the only environment.
     workload_certificate_admission.add_workload_certificate_admission(
