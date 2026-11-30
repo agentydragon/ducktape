@@ -4,6 +4,7 @@ go_library(
     name = "rpc",
     srcs = [
         "identities.go",
+        "identity_uids.go",
         "informers.go",
         "sandbox_bindings.go",
         "service.go",

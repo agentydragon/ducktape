@@ -209,12 +209,12 @@ func (f *fixture) start() {
 		f.t.Fatal(err)
 	}
 	f.t.Cleanup(stop)
-	f.startWith(CachedIdentities{View: view})
+	f.startWith(view)
 }
 
 // startWith runs a reader of the fixture's namespace, its Identities from identities, until the test
 // ends.
-func (f *fixture) startWith(identities IdentitySource) {
+func (f *fixture) startWith(identities *identitycache.Cache) {
 	f.t.Helper()
 	f.health = watchhealth.New()
 	f.index = NewIndex(testRuleType, parseHosts)

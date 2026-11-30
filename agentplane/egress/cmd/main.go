@@ -31,7 +31,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -209,7 +208,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	}
 	watcher, err := informer.New(base, informer.Config{
 		Index: index, RulesNamespace: c.RulesNamespace, CredentialsNamespace: c.CredentialsNamespace,
-		Identities: reader.CachedIdentities{View: identities},
+		Identities: identities,
 	})
 	if err != nil {
 		return err

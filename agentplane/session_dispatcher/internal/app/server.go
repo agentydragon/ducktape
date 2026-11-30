@@ -84,7 +84,7 @@ func listenAndServe(ctx context.Context, c config) error {
 // identitySources are the Identity readers behind every Dispatcher verifier.
 type identitySources struct {
 	callers, sandboxes, delegation auth.IdentityUIDReader
-	rules                          reader.IdentitySource
+	rules                          *identitycache.Cache
 	// current returns once the view can answer, or with the context's error.
 	current func(context.Context) error
 	stop    func()
@@ -97,7 +97,7 @@ func startIdentities(ctx context.Context, c config) (identitySources, error) {
 		return identitySources{}, fmt.Errorf("PolicyService Identity view: %w", err)
 	}
 	return identitySources{
-		callers: view, sandboxes: view, delegation: view, rules: reader.CachedIdentities{View: view},
+		callers: view, sandboxes: view, delegation: view, rules: view,
 		current: view.WaitCurrent, stop: stop,
 	}, nil
 }

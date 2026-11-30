@@ -29,7 +29,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -153,7 +152,7 @@ func (n policyNamespace) watch(t *testing.T) *informer.Index {
 		t.Fatal(err)
 	}
 	t.Cleanup(stop)
-	policyInformer, err := informer.New(kube.Config, index, string(n), reader.CachedIdentities{View: view})
+	policyInformer, err := informer.New(kube.Config, index, string(n), view)
 	if err != nil {
 		t.Fatal(err)
 	}

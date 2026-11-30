@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
@@ -73,7 +74,7 @@ func NewPolicy() *Policy {
 
 // Watch returns the watches that keep the policy equal to the namespace's PolicySets and PolicyBindings, and Ready
 // on each binding, from Run on. identities says which incarnation of each bound Identity is live.
-func (p *Policy) Watch(base *rest.Config, namespace string, identities reader.IdentitySource) (*reader.Watches, error) {
+func (p *Policy) Watch(base *rest.Config, namespace string, identities *identitycache.Cache) (*reader.Watches, error) {
 	watches := reader.NewWatches(base, p.Health)
 	return watches, reader.WatchRules(watches, p.Rules, namespace, Ready, identities)
 }

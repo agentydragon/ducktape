@@ -92,7 +92,7 @@ func (f *fixture) startThrough(base *rest.Config) {
 	f.t.Cleanup(stop)
 	f.informer, err = New(base, Config{
 		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
-		Identities: reader.CachedIdentities{View: identities},
+		Identities: identities,
 	})
 	if err != nil {
 		f.t.Fatal(err)

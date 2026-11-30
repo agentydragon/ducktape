@@ -3,45 +3,23 @@ package reader
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"sync/atomic"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	policyclient "github.com/agentydragon/ducktape/agentplane/policy/client/clientset/versioned"
-	policyinformers "github.com/agentydragon/ducktape/agentplane/policy/client/informers/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// IdentitySource is where an Index learns which incarnation of each Identity in the policy
-// namespace is live: KubernetesIdentities or CachedIdentities.
-type IdentitySource interface{ identitySource() }
-
-// KubernetesIdentities watches the Identity resources with a shared informer.
-type KubernetesIdentities struct{}
-
-// CachedIdentities follows a PolicyService Identity view, which the caller runs. The Index holds
-// what the view lists. While the view is stale it holds no Identity and the Identities kind is
-// failing, so the Health is unavailable.
-type CachedIdentities struct{ View *identitycache.Cache }
-
-func (KubernetesIdentities) identitySource() {}
-func (CachedIdentities) identitySource()     {}
-
-func watchIdentities[R any](w *Watches, index *Index[R], policies policyclient.Interface, namespace string, source IdentitySource) error {
-	switch source := source.(type) {
-	case KubernetesIdentities:
-		return Watch(w, Identities, policyinformers.NewTypedFilteredIdentityInformer(policies, namespace, 0, nil, nil), index.PutIdentity, index.DeleteIdentity)
-	case CachedIdentities:
-		if source.View == nil {
-			return errors.New("reader: CachedIdentities needs a View")
-		}
-		followView(w, index, source.View)
-		return nil
-	default:
-		return fmt.Errorf("reader: unknown IdentitySource %T", source)
+// watchIdentities makes the Index's Identities follow view, a PolicyService Identity view the caller
+// runs. The Index holds what the view lists. While the view is stale it holds no Identity and the
+// Identities kind is failing, so the Health is unavailable.
+func watchIdentities[R any](w *Watches, index *Index[R], view *identitycache.Cache) error {
+	if view == nil {
+		return errors.New("reader: an Identity view is required")
 	}
+	followView(w, index, view)
+	return nil
 }
 
 // followView keeps the index's Identities equal to the view's, and counts as synced once the view

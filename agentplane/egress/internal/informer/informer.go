@@ -12,6 +12,7 @@ import (
 	egressinformers "github.com/agentydragon/ducktape/agentplane/egress/client/informers/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	corev1 "k8s.io/api/core/v1"
 	coreinformers "k8s.io/client-go/informers/core/v1"
@@ -30,7 +31,7 @@ type Config struct {
 	// CredentialsNamespace holds the Secrets those credentials read.
 	CredentialsNamespace string
 	// Identities is where the rules learn which Identity incarnations are live.
-	Identities reader.IdentitySource
+	Identities *identitycache.Cache
 }
 
 // Informer fills the Index from the API server and keeps EgressReady on the bindings.

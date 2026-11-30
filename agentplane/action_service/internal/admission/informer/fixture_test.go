@@ -86,7 +86,7 @@ func (f *fixture) start() {
 		f.t.Fatal(err)
 	}
 	f.t.Cleanup(stop)
-	informer, err := New(base, f.index, f.policy, reader.CachedIdentities{View: view})
+	informer, err := New(base, f.index, f.policy, view)
 	if err != nil {
 		f.t.Fatal(err)
 	}

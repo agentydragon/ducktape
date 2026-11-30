@@ -192,33 +192,18 @@ the API server. Hits stay local; a stale view still refuses. If the record moves
 database, `CreateIdentity` instead returns only once its transaction has committed and readers' views
 reflect it, and the read-through and `GetIdentity` go (`TODO` in `policy/identitycache/cache.go`).
 
-**State, 2026-11-26.** Every Identity reader except the Sandbox Controller reconciler runs on the
-cache in staging: the MCP edge (#20240), then History, LLM ingress, Notifications, egress, Action
-Service, Session Dispatcher (wake path included, #20272) and Environments (#20273), with the
-read-through (#20298). Each still holds its Kubernetes fallback, `policy_namespace` and `identities`
-RBAC. Rollout gotcha: services that restart before the Policy Controller's new allowlist is applied are
-refused (`PermissionDenied`, stale view) until it is; on staging that lasted about 30 seconds.
+**State, 2026-11-30.** Every Identity reader, the Sandbox Controller reconciler included, runs on the
+cache. Outside the Policy Controller (`policy_controller/internal/rpc` reads the CRs for PolicyService),
+only the reconciler's Kubernetes fallback still reads them. Of the roles, only the Policy Controller and
+the Sandbox Controller hold `identities` RBAC. Rollout gotcha: services that restart before the Policy Controller's new
+allowlist is applied are refused (`PermissionDenied`, stale view) until it is; on staging that lasted
+about 30 seconds.
 
 Remaining:
 
-1. Per service, contract: require the block and drop the Kubernetes Identity reads; drop
-   `policy_namespace`, the `identities` RBAC and API-server egress from the manifests; then drop the
-   field. Settings reject unknown keys, so a field leaves the manifests before the code.
-2. Cleanup after the per-service contracts (#20306–#20314): delete the shared Kubernetes Identity
-   readers no live caller uses (`reader.KubernetesIdentities`, `auth.KubernetesIdentityUIDs` and
-   kin). Replace the test PolicyService fakes the contracts added (Go: Notifications, Action
-   Service, Environments; Python: History, Session Dispatcher), and the older per-test ones where
-   they fit (`policy/reader`, `app/internal/server`, `app/browser/test_environment_identity_browser.py`), with
-   the real Policy Controller service over the tests' envtest API server: a testing package exposing
-   `policy_controller/internal/rpc`, plus a small server binary for the Python harnesses that start
-   real Go services.
-3. [Verifier contract](../docs/workload_authentication.md) step 5 wording: Identity revocation follows the
-   watch, with the grace bound while it is down. Lands with the first contract PR that removes a
-   resolver's Kubernetes read.
-4. Sandbox Controller reconciler: already on the view; delete its Kubernetes fallback and RBAC
-   ([plan](sandbox_controller_identity_read.md)).
-5. `orchestration_v1` creates and deletes Identities through `CreateIdentity`/`DeleteIdentity`.
-6. Only the Policy Controller keeps `identities` RBAC.
+1. Sandbox Controller reconciler: already on the view; delete its Kubernetes fallback and RBAC
+   ([plan](sandbox_controller_identity_read.md)). After that, only the Policy Controller keeps
+   `identities` RBAC.
 
 Auth-path and RBAC steps follow [changes that can break staging](../AGENTS.md#changes-that-can-break-staging).
 `sandboxreader` reads a Sandbox's Identity from the policy namespace; staging uses one namespace for

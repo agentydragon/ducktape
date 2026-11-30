@@ -88,7 +88,7 @@ func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {
 	f := newFixture(t)
 	f.identityGranted("test-agent")
 	view, fake := startView(t)
-	f.startWith(CachedIdentities{View: view})
+	f.startWith(view)
 	session := fake.open()
 	f.eventually("the informers to list", func() bool { return f.index.Resolve([]string{"test-set"}).Rules() == 1 })
 	if got := f.health.Status(); got.Synced {
@@ -121,7 +121,7 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 	f := newFixture(t)
 	f.identityGranted("test-agent")
 	view, fake := startView(t)
-	f.startWith(CachedIdentities{View: view})
+	f.startWith(view)
 	agent := Identity{Name: "test-agent", UID: "test-uid"}
 	session := fake.open()
 	sendFrames(session, snapshotOf(viewed(agent.Name, string(agent.UID)))...)
@@ -141,9 +141,9 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 }
 
-func TestWatchRulesRefusesACachedSourceWithoutAView(t *testing.T) {
-	err := WatchRules(NewWatches(apiConfig, watchhealth.New()), NewIndex(testRuleType, parseHosts), "test-unused", testCondition, CachedIdentities{})
+func TestWatchRulesRefusesANilIdentityView(t *testing.T) {
+	err := WatchRules(NewWatches(apiConfig, watchhealth.New()), NewIndex(testRuleType, parseHosts), "test-unused", testCondition, nil)
 	if err == nil {
-		t.Fatal("WatchRules accepted CachedIdentities with no View")
+		t.Fatal("WatchRules accepted a nil Identity view")
 	}
 }
