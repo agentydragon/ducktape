@@ -56,11 +56,6 @@ execution order, even when the provider alone proves an exchange.
 
 ## Keep writer groups and factory extraction independent of fixture size
 
-- [ ] Exercise the existing writer rule with two closures that update the same
-      binding and a reader in another module. Today one move can already take
-      multiple declarations, and the checker visits every writer. Both closures
-      must stay with the binding. Move the group together, then try leaving just
-      one writer behind. [Mutable-state fixture](fixtures/mutable_state/)
 - [ ] A factory table can already contain several synchronous methods with
       literal string keys. Its entire declaration is the selectable unit. Give
       nested callables a source identity and prove an extraction that preserves

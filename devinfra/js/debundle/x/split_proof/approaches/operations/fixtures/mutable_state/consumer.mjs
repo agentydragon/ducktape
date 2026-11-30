@@ -1,8 +1,8 @@
-import { count, increment, read } from "./entry.mjs";
+import { count, increment, read, subtract } from "./entry.mjs";
 
 const observations = [[count, read()]];
-for (let i = 0; i < 2; i++) {
-  const returned = increment();
+for (const write of [increment, increment, () => subtract(3), increment]) {
+  const returned = write();
   observations.push([count, read(), returned]);
 }
 export { observations };
