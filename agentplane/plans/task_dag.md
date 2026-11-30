@@ -225,10 +225,12 @@ flowchart LR
     DISPATCHER_MAILBOX_FOUNDATION[In review #20834: create Dispatcher-owned Session mailboxes]
     DISPATCHER_INBOX_CUTOVER[Blocked: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
+    NOTIFICATION_INBOX_TABLES_DROP[Blocked: drop the old Notification Service inbox tables]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Blocked: Session admission close and reopen]
     DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_INBOX_CUTOVER
     DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
+    DISPATCHER_INBOX_CUTOVER --> NOTIFICATION_INBOX_TABLES_DROP
     DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_MAILBOX_LIMITS
     DISPATCHER_MAILBOX_LIMITS -. before unbounded growth matters .-> DISPATCHER_INBOX_CUTOVER
     DISPATCHER_MAILBOX_FOUNDATION --> SESSION_ADMISSION_CLOSE_REOPEN
@@ -431,15 +433,17 @@ Decisions, operator, 2026-11-30:
 
 What the code constrains:
 
-- `subscription.inbox_id` references the inbox with `ON DELETE CASCADE`, so deleting an old inbox
-  deletes its subscriptions. The release re-keys subscriptions by Session ID, without an inbox.
-  **Open:** delete every existing subscription at the switch, since their Sessions never run again.
-  If kept, workers would append to mailboxes nobody reads.
+- `subscription.inbox_id` references the inbox with `ON DELETE CASCADE`. The release deletes every
+  existing subscription (operator, 2026-11-30: their Sessions never run again) and keys subscriptions
+  by Session ID, without an inbox.
 - A source records an entry and advances its checkpoint in one transaction today. Across databases
   the append goes first and the checkpoint second. A crash between them repeats the append, which
-  `AppendMailboxEvent` answers with the stored entry, provided every source event has a stable
-  `source_event_key`. Actions events have one (request ID and sequence); **Open:** confirm one for
-  each GitHub event kind.
+  `AppendMailboxEvent` answers with the stored entry. Every source event kind already has a durable
+  identity to use as `source_event_key`, prefixed by its kind: Actions request ID and sequence;
+  GitHub webhook app, delivery ID, event and action; GitHub observation app, repository, event and
+  sequence; GitHub mergeability app, repository, pull request and sequence; mergeability snapshot
+  app, repository, pull request and version
+  (`notification_service/internal/sources/github/model/event_identity.go`).
 - GitHub does not retry failed webhook requests, and a rolling release keeps the old replicas
   accepting webhooks. Events in that window belong to subscriptions of Sessions that never run
   again, so the switch loses nothing that is read.
@@ -447,7 +451,23 @@ What the code constrains:
 The release's migration gives every existing Session without a mailbox one
 (`INSERT … SELECT session_id FROM session ON CONFLICT DO NOTHING`); that is safe only after the
 foundation release has fully replaced older replicas. It also removes the old inbox write path.
-**Open:** drop the old inbox tables in the same release, and the operator diagnostic view.
+The old inbox, entry, message and notice tables leave Notification Service (operator, 2026-11-30:
+any time); drop them in the release after the switch, so replicas still serving during the roll
+never meet a missing table.
+
+**Operator diagnostics stay, split by owner (operator, 2026-11-30).**
+`app/frontend/notifications/notification_status.tsx` and the thread sidebar badge show, per Session,
+the inbox counters, the latest notice outcome with its delivery wait reason and due time, the entry
+list and the subscriptions. After the switch each service serves a read-only diagnostics watch for
+its own objects only, and the app composes the page from both:
+
+- **Dispatcher:** mailbox counters, notice delivery state (latest notice, wait reason, due time,
+  unannounced and unacknowledged counts) and entries as kind, cursor, time and the stored bytes,
+  without decoding them.
+- **Notification Service:** the Session's subscriptions and their source state.
+
+The sidebar badge reads the Dispatcher's notice fields. The page's connection indicator covers two
+streams instead of one source.
 
 Preserve authorization and cursor semantics. Test the switch with a Session without a prior
 inbox, restart, duplicate provider events, acknowledgement, notice delivery and retry, wrong Identity
@@ -455,6 +475,15 @@ and same-name Identity replacement.
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.
+
+### `NOTIFICATION_INBOX_TABLES_DROP` — drop the old Notification Service inbox tables
+
+**Blocked on `DISPATCHER_INBOX_CUTOVER`; operator, 2026-11-30: any time is fine.** After the
+cutover release has replaced every replica, add a migration that drops the inbox, entry, message,
+notice and subscription-match tables and the subscription's inbox reference, and delete the code
+that read them. Never edit a landed migration.
+
+**Exit:** no table, query or test in Notification Service names an inbox.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
