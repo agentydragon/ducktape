@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -174,11 +175,10 @@ func connectionContext(t *testing.T, ctx context.Context, certificate string, en
 }
 
 func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *testing.T) {
+	var identityUIDs auth.IdentityUIDReader
 	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
-		identityUIDs, err := auth.KubernetesIdentityUIDs(policyObjects, string(namespace))
-		if err != nil {
-			t.Fatal(err)
-		}
+		identityUIDs = workloadauthtesting.IdentityUIDs(t, policyObjects, string(namespace))
+		var err error
 		methods := []string{
 			action_servicepb.ActionService_SubmitActionRequest_FullMethodName,
 			action_servicepb.ActionService_ListActionRequests_FullMethodName,
@@ -225,6 +225,13 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	if err := policyObjects.Create(t.Context(), identity); err != nil {
 		t.Fatal(err)
 	}
+	identityIs := func(want *policyapi.Identity) func() bool {
+		return func() bool {
+			uid, found, err := identityUIDs.GetIdentityUID(t.Context(), want.Name)
+			return err == nil && found && uid == string(want.UID)
+		}
+	}
+	eventually.Eventually(t, "Identity in the PolicyService cache", identityIs(identity))
 	connectionID, grantID := uuid.NewString(), uuid.NewString()
 	connectionEnvelope := func(subject *identitypb.Identity) *delegationpb.Delegation {
 		return &delegationpb.Delegation{
@@ -312,6 +319,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	_, err = stream.Recv()
 	wantCode(t, "an open Action stream after same-name Identity replacement", err, codes.PermissionDenied)
 
+	eventually.Eventually(t, "replacement Identity in the PolicyService cache", identityIs(successor))
+
 	// A separately admitted sampler watch also rechecks its exact Session-profile Identity.
 	sessionBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "session-subject-binding"},
@@ -367,9 +376,9 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.gate.Recheck(admittedSession); err == nil {
-		t.Fatal("Session watch survived same-name Identity replacement")
-	}
+	eventually.Eventually(t, "Session watch refused after same-name Identity replacement", func() bool {
+		return s.gate.Recheck(admittedSession) != nil
+	})
 }
 
 // A service certificate proves the app transport actor. Only the separately verified

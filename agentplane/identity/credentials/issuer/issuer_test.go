@@ -41,7 +41,7 @@ const (
 )
 
 var (
-	objects client.Client
+	objects client.WithWatch
 	sandbox = schema.GroupVersionKind{Group: "agentplane.allegedly.works", Version: "v1alpha1", Kind: "Sandbox"}
 )
 
@@ -92,7 +92,7 @@ func startIssuer(ctx context.Context, server *kubeapiserver.Server) (<-chan erro
 		}
 	}
 	var err error
-	if objects, err = client.New(server.Config, client.Options{Scheme: scheme}); err != nil {
+	if objects, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme}); err != nil {
 		return nil, err
 	}
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: testNamespace}}); err != nil {

@@ -13,12 +13,9 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testing.T) {
@@ -117,21 +114,20 @@ func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testi
 	}
 }
 
-// failIdentityRead lets the real credential resolve until a specific live Identity lookup fails.
+// failIdentityRead lets the real Identity source answer until a specific lookup fails; a nil err
+// then reports the Identity as gone.
 type failIdentityRead struct {
-	client.Reader
+	auth.IdentityUIDReader
 	remaining int
 	err       error
 }
 
-func (r *failIdentityRead) Get(ctx context.Context, key client.ObjectKey, object client.Object, opts ...client.GetOption) error {
-	if _, ok := object.(*policyapi.Identity); ok {
-		r.remaining--
-		if r.remaining == 0 {
-			return r.err
-		}
+func (r *failIdentityRead) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
+	r.remaining--
+	if r.remaining == 0 {
+		return "", false, r.err
 	}
-	return r.Reader.Get(ctx, key, object, opts...)
+	return r.IdentityUIDReader.GetIdentityUID(ctx, name)
 }
 
 func TestPassthroughIdentityRefusal(t *testing.T) {
@@ -146,11 +142,11 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 			reason decision.Reason
 		}{
 			{"unavailable", context.DeadlineExceeded, http.StatusBadGateway, decision.Unavailable},
-			{"deleted", apierrors.NewNotFound(schema.GroupResource{Resource: "identities"}, "test"), http.StatusForbidden, decision.TokenRejected},
+			{"deleted", nil, http.StatusForbidden, decision.TokenRejected},
 		} {
 			t.Run(phase.name+"/"+failure.name, func(t *testing.T) {
-				lab := newLabWith(t, 120*time.Second, 30*time.Second, func(reader client.Reader) client.Reader {
-					return &failIdentityRead{Reader: reader, remaining: phase.read, err: failure.err}
+				lab := newLabWith(t, 120*time.Second, 30*time.Second, func(identities auth.IdentityUIDReader) auth.IdentityUIDReader {
+					return &failIdentityRead{IdentityUIDReader: identities, remaining: phase.read, err: failure.err}
 				})
 				server, _ := lab.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 					t.Error("rejected tunnel forwarded a request")

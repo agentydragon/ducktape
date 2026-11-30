@@ -130,7 +130,12 @@ func leafFor(t *testing.T, ca *transporttesting.CA, uri string, usages ...x509.E
 
 func newResolver(t *testing.T, reader client.Reader) *resolver.Resolver {
 	t.Helper()
-	resolves, err := resolver.New(reader, []string{servedNamespace}, workloadauthtesting.IdentityUIDs(t, reader, policyNamespace))
+	return newResolverWithIdentities(t, reader, workloadauthtesting.IdentityUIDs(t, objects, policyNamespace))
+}
+
+func newResolverWithIdentities(t *testing.T, reader client.Reader, identities auth.IdentityUIDReader) *resolver.Resolver {
+	t.Helper()
+	resolves, err := resolver.New(reader, []string{servedNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,17 +454,17 @@ func TestAnAPIErrorIsUnavailableNotRefused(t *testing.T) {
 	}
 
 	identityRecord := issue(t, ca, servedNamespace, "test-identity-unavailable", sandboxOwner("test-identity-unavailable"), identityPodSpec(pod, identityUID(t, policyNamespace)), &workloadapi.Binding{PodUID: pod}, credentialIDs[0])
-	identitiesFailing := interceptor.NewClient(objects, interceptor.Funcs{
-		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
-			if _, ok := object.(*policyapi.Identity); ok {
-				return errors.New("test API server outage")
-			}
-			return c.Get(ctx, key, object, options...)
-		},
-	})
-	if _, err := newResolver(t, identitiesFailing).Resolve(t.Context(), identityRecord.leaf); !errors.Is(err, resolver.ErrUnavailable) {
+	identitiesFailing := failingIdentities{IdentityUIDReader: workloadauthtesting.IdentityUIDs(t, objects, policyNamespace)}
+	if _, err := newResolverWithIdentities(t, objects, identitiesFailing).Resolve(t.Context(), identityRecord.leaf); !errors.Is(err, resolver.ErrUnavailable) {
 		t.Fatalf("an API error reading the Identity resolved as %v", err)
 	}
+}
+
+// failingIdentities is an Identity source whose lookups fail.
+type failingIdentities struct{ auth.IdentityUIDReader }
+
+func (failingIdentities) GetIdentityUID(context.Context, string) (string, bool, error) {
+	return "", false, errors.New("test PolicyService outage")
 }
 
 func TestNewRequiresAnIdentityReader(t *testing.T) {

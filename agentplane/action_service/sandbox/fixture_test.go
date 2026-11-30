@@ -28,7 +28,7 @@ const testTemplate = "test-template"
 
 var (
 	server     *kubeapiserver.Server
-	objects    client.Client
+	objects    client.WithWatch
 	namespaces atomic.Int32
 )
 
@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 				return err
 			}
 		}
-		objects, err = client.New(started.Config, client.Options{Scheme: scheme})
+		objects, err = client.NewWithWatch(started.Config, client.Options{Scheme: scheme})
 		return err
 	}, certificates))
 }
