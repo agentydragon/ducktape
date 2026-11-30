@@ -482,8 +482,8 @@ a mailbox for each of its 155 Sessions (#20993). The table drop (`00030`) reache
 
 Pending: nothing for the cutover itself; the cleanups below remain.
 
-1. **The rename steps left** in `NOTIFICATION_INBOX_TABLES_DROP`: the new quota key names and the old-key
-   tombstones, each behind its gate. The old wake channel stopped in `00032`.
+1. **The rename steps left** in `NOTIFICATION_INBOX_TABLES_DROP`: the new quota key names, behind its gate.
+   The old wake channel stopped in `00032`.
 
 Cleanups and followups:
 
@@ -508,8 +508,7 @@ The `internal/inbox` package is now `internal/subscriptionstore`, and the README
 `docs/architecture.md`, `docs/transactions.md` and the proto comments say what the service holds today.
 
 Expand steps landed (the wake channel's contract step too, below): the Go config reads the quotas as `quotas.sessions_per_account` and
-`quotas.active_subscriptions_per_session` and still accepts the old keys `inboxes_per_account` and
-`active_subscriptions_per_inbox` (a ConfigMap setting both names of one quota is refused), and migration
+`quotas.active_subscriptions_per_session`, and migration
 `00031` makes both wake triggers notify `agentplane_notification_subscription` (`wakeup.SubscriptionChannel`)
 and the old `agentplane_notification_inbox`. The ConfigMap still carries the old keys, because Flux applies a
 manifest change before the image that reads it rolls, and an image older than this change would reject the
@@ -519,10 +518,7 @@ Left, in order, each after its gate:
 
 1. **Emit the new key names.** Rename the keys in the Python `QuotaSettings`, its tests and the README, and
    regenerate the manifest. Gate: every `notifications` replica runs an image that accepts the new keys.
-2. **Remove the old-key tombstones.** Delete `InboxesPerAccount` and `ActiveSubscriptionsPerInbox` from
-   `subscriptionstore.Quotas`, `applyRenamedQuotaKeys` and their tests. Gate: the deployed
-   `notifications-settings` ConfigMap sets only the new keys and no replica runs an older image.
-3. **Stop notifying the old channel.** Landed: migration `00032` redefines `notify_subscription_session_change`
+2. **Stop notifying the old channel.** Landed: migration `00032` redefines `notify_subscription_session_change`
    and `notify_github_subscription_change` to notify only `agentplane_notification_subscription`, after every
    `notifications` replica ran an image that listens on it. Rolling back past it needs the previous channel
    again.
