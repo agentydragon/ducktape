@@ -786,6 +786,52 @@ func TestProxyTransportFailureWarnsWithSafeDiagnosticsWhenBodyLoggingIsDisabled(
 	}
 }
 
+// The Transport finishes reading the request body after it has written it, concurrently with the
+// response. On HTTP/1, writing response headers to the caller closes the unread request body, which
+// makes the Transport abort the backend connection and truncate the response the caller is reading.
+func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
+	caller := identityWorkload(t)
+	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
+	headersReceived := make(chan struct{})
+	bodyRead := make(chan string, 1)
+	handler.roundTripper = ingressTestRoundTripper(func(request *http.Request) (*http.Response, error) {
+		reader, writer := io.Pipe()
+		go func() {
+			_, _ = io.WriteString(writer, "first\n")
+			<-headersReceived
+			got, err := io.ReadAll(request.Body)
+			if err != nil {
+				bodyRead <- err.Error()
+			} else {
+				bodyRead <- string(got)
+			}
+			_ = writer.Close()
+		}()
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"text/event-stream"}},
+			Body:       reader,
+			Request:    request,
+		}, nil
+	})
+	server := serveIngressTestHandler(t, handler)
+	client := server.client(t, caller.URI)
+	defer client.CloseIdleConnections()
+
+	response, err := client.Post(server.URL+"/v1/responses", "application/json", strings.NewReader(`{"prompt":"p"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	close(headersReceived)
+	if _, err := io.ReadAll(response.Body); err != nil {
+		t.Fatalf("response was truncated: %v", err)
+	}
+	if got := <-bodyRead; got != `{"prompt":"p"}` {
+		t.Fatalf("request body read after response headers = %q", got)
+	}
+}
+
 func TestForwardSlotTimeoutWarnsAndPreservesBadGatewayWhenBodyLoggingIsDisabled(t *testing.T) {
 	caller := identityWorkload(t)
 	var logs bytes.Buffer
