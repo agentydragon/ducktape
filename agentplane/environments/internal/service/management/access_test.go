@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"os"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 

@@ -3,9 +3,10 @@ package sandboxcontroller
 import (
 	"context"
 	"fmt"
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"

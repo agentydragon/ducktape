@@ -2,9 +2,10 @@ package service
 
 import (
 	"context"
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
