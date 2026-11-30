@@ -53,9 +53,9 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Larger items
 
-- [ ] **Dynamic `import()` and `import.meta` anywhere in the graph refuse the
-      whole graph.** Hits the entry, the vendor chunk, and 71/84 chunks
-      transitively. Shapes:
+- [ ] **Units using dynamic `import()` or `import.meta` cannot move.** They
+      occur in the entry, the vendor chunk, and 71/84 chunks transitively.
+      Shapes:
   - 84/85 `import()` calls take a relative string literal naming a sibling
     chunk, mostly inside Vite's preload helper
     (`bt(() => import("./x.js"), __vite__mapDeps([…]))`). The one computed
@@ -88,15 +88,9 @@ Handling ideas below are untested sketches, not decisions.
     wired into module evaluation. Async functions run their synchronous
     prefix and return a pending Promise (`AsyncPrefix`).
 
-  Steps:
-  1. [ ] **Pinned opaque units, reusing the ordered-plan route.** Admit
-         opaque units containing `import()`/`import.meta` under the same
-         `moduleLocationChecked` premise and `ModuleLocation` snapshots, kept
-         in their original module. Includes async functions that contain
-         `import()` (today: `cannot retain async function definition`).
-         Unblocks the entry and vendor chunks; front-to-back peeling past a
-         pinned closure or class needs the allocation-only exchange item
-         above.
+  Today the graph route pins units that use them
+  ([README](README.md#dynamic-imports-and-importmeta)). Steps:
+
   2. [ ] **Concrete request.** Lower `import(literal)` to a host request
          carrying the resolved URL (specifier against the importing module's
          URL) that returns a pending Promise, and `import.meta.url` to a
@@ -147,10 +141,9 @@ Handling ideas below are untested sketches, not decisions.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`. The
       surrogate case is confirmed to refuse an operations move; the others are
       unverified against this CLI:
-  - 55: `cannot retain async function definition`, reason
-    `syntax requires lexical or module context` — async functions containing
-    `import()`; folds into the dynamic-import item.
-  - 20: `unsupported linked expression ImportExpression` — same.
+  - 55 + 20: async functions and other units containing `import()`. The
+    operations graph route now pins these as opaque units; the census still
+    counts them.
   - 18: `unsupported global`. Mostly feature probes of possibly-absent host
     hooks (`__REACT_DEVTOOLS_GLOBAL_HOOK__`, `__MOBX_DEVTOOLS_GLOBAL_HOOK__`,
     `__THREE_DEVTOOLS__`, `__SENTRY_DEBUG__`, `MozWebSocket`,
@@ -171,8 +164,7 @@ Handling ideas below are untested sketches, not decisions.
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
-- [ ] **First real peel of the entry chunk.** After dynamic-import step 1,
-      peel the entry front to back as was done on the leaf, stubbing each
+- [ ] **First real peel of the entry chunk.** Peel the entry front to back as was done on the leaf, stubbing each
       refusal, and let the result set the next feature batch.
 
 ## Write and maintain operation logs at scale

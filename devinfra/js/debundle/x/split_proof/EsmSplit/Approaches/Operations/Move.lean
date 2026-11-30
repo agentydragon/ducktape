@@ -4,6 +4,7 @@ import EsmSplit.CoreJS.CheckedMoveSplit
 import EsmSplit.CoreJS.CheckedSplit
 import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.PrimitiveRhs
 import EsmSplit.Lower
 import EsmSplit.ModulePath
@@ -98,7 +99,9 @@ private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
 
 def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) (stmt : CoreJS.Stmt) :
     Except String EsmSplit.Stmt := do
-  let retained := match stmt with
+  -- A graph keeps a unit that uses `import()` or `import.meta` opaque, in its
+  -- original module.
+  let retained := ModuleLocation.dependent node || match stmt with
     | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
     | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
   unless movableDeclaration stmt || retained || Lower.isDefaultExpression node do
@@ -237,6 +240,8 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       | none => throw s!"unknown source unit {unit}"
     if sourceNodes.any (fun nodes => nodes[unit]?.any Lower.isDefaultExpression) then
       throw s!"default export expression at unit {unit} must stay in its original module"
+    if sourceNodes.any (fun nodes => nodes[unit]?.any ModuleLocation.dependent) then
+      throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
     let movable := match sourceNodes with
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt

@@ -136,8 +136,9 @@ registration loop in the entry while its input string moves. Its consumer
 reads the loop's final counter and sees an entry-local writer advance it.
 The same fixture also moves the loop together with that writer.
 
-Direct `eval`, top-level `await`, and code that requires the original module
-location also prevent this construction.
+Direct `eval` and top-level `await` also prevent this construction. Code that
+requires the original module location prevents it for a single import-free
+input; a graph pins it (see [Dynamic imports](#dynamic-imports-and-importmeta)).
 
 The [mutable-state fixture](fixtures/mutable_state/) moves `let count = 0` and
 two writers together. An unchanged consumer increments twice, subtracts three,
@@ -268,8 +269,53 @@ Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
 captures of executable units. Publication copies untouched modules verbatim and
 reparses the full tree. This route currently requires an acyclic local graph
-with supported bodies and ordinary static imports. Dynamic imports and
-`import.meta` anywhere in the graph prevent extraction.
+with supported bodies and ordinary static imports.
+
+### Dynamic imports and `import.meta`
+
+A top-level unit of an original module that contains `import()` or
+`import.meta` anywhere, including inside a function or class body, is pinned.
+It lowers as an opaque unit with checked captures, stays in its original
+module, and a move that selects it is refused. Such a unit may be an async
+function, a class or any retained statement. Other units move around it under
+the usual schedule checks, which treat it as an effect. A target path must not
+already exist beside the input, and must not be the target of a relative
+string-literal `import()` in the graph. The output tree omits lazily loaded
+files; the deployment serves them unchanged beside it.
+
+The proof does not model module loading. Lean checks these facts:
+
+- Every pinned unit is in the module with its original path, and the reparsed
+  output has the same syntax and captures.
+- Every original module's public names resolve to the same live cells, as for
+  any move.
+- Each move preserves normal completion of the static graph, including the
+  final state, and the graph has no top-level `await`.
+
+These are premises:
+
+- The deployment serves the output tree at the input's base URL, with the
+  input directory's other files unchanged. Pinned units therefore resolve
+  relative requests and read `import.meta` identically.
+- No runtime request names a path missing from the original deployment where
+  the split adds a worker. Lean checks this only for relative literal requests
+  in the graph; computed requests, absolute or bare specifiers, and requests
+  from lazily loaded files rely on it.
+- ECMA-262 evaluates a dynamic import target in a promise job
+  (`ContinueDynamicImport`). Without top-level `await` the static graph
+  finishes evaluating first, so a lazily loaded module only sees the final
+  state. It reaches the graph through original paths and public names.
+- The host's module loading, fetch timing and failures behave the same in both
+  deployments.
+
+The [dynamic import fixture](fixtures/dynamic_import/) moves a counter with its
+writer, a table and a trailing constant out of an entry. The entry keeps an
+arrow that loads a lazy module, an async function that awaits `import()`, a
+loader with a computed specifier and an `import.meta.url` reader. The lazy
+module imports the entry's exports by name. The consumer checks the same
+identities, the live counter before and after an update, the module's own
+filename and a failing request, in both trees. Moving any pinned unit, or into
+a path that the lazy module occupies, is refused.
 
 The [graph fixture](fixtures/static_graph/) extracts a private increment
 function from a counter provider, moves two functions from its API importer,
@@ -461,7 +507,7 @@ acceptance does not depend on postponing all checking until the end.
 A further runtime fixture could exercise two worker dependencies whose
 requested import order changes which initializer runs first.
 
-Later operations may cover reordering, re-exports, dynamic imports, lazy
+Later operations may cover reordering, re-exports, moving dynamic imports, lazy
 boundaries, loaders, and caches. This approach owns its operation syntax,
 state machine, diagnostics, and future operation-log serialization. It should
 share CoreJS semantics and genuinely generic graph or proof rules with other

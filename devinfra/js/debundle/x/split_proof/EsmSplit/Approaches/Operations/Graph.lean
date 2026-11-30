@@ -41,6 +41,19 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     | _ => pure ()
   return deps.toList
 
+/-- Relative string-literal `import()` targets in one source unit, resolved
+with the static import rules. Other requests stay under the deployment premise
+in the README's dynamic import section. -/
+private partial def literalDynamicTargets (importer : String) (j : Lean.Json) :
+    Except String (List String) := do
+  let own ← if Lower.typ j == "ImportExpression" && Lower.typ (Lower.fld j "source") == "Literal" then do
+      let request ← FromESTree.stringLiteral (Lower.fld j "source")
+      if request.startsWith "./" || request.startsWith "../" then
+        pure [← (ModuleInput.resolve importer request).mapError fun why => s!"dynamic import {request}: {why}"]
+      else pure []
+    else pure []
+  return own ++ (← (Lower.children j).toList.flatMapM (literalDynamicTargets importer))
+
 /-- On an acyclic graph the loader's evaluation schedule places every dependency
 strictly before its importer. Require all modules to participate in that schedule. -/
 private def checkGraph (program : Program) : Except String Unit := do
@@ -113,6 +126,12 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
       if let some name := (bundle.stmt id).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
+  -- Keep every unit that uses `import()` or `import.meta` at its original module path.
+  for m in modules do
+    if m.name != part.file.name then
+      for (id, _) in m.body do
+        if part.file.nodes[id - part.base]?.any ModuleLocation.dependent then
+          throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
   return { part with modules }
 
 structure CheckedGraph where
@@ -120,15 +139,21 @@ structure CheckedGraph where
   parts : List GraphPart
   nodes : Array Lean.Json
 
+/-- `existing` lists the requested targets that already exist next to the
+input. A graph that uses `import()` or `import.meta` may request them at run
+time, so it refuses those targets and the targets of its literal requests. -/
 def checkedGraph (entry : String) (files : List GraphModule)
-    (requests : List MoveOperation) : Except String CheckedGraph := do
+    (requests : List MoveOperation) (existing : List String := []) : Except String CheckedGraph := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
+  let mut locationDependent := false
+  let mut dynamicTargets : List String := []
   for file in files do
     for node in file.nodes do
-      let uses ← (ModuleLocation.uses file.name node { nativeRecord := true }).mapError
-        fun why => s!"{file.name}: {why}"
-      unless uses.isEmpty do throw s!"{file.name}: graph extraction does not support dynamic import or import.meta"
+      if ModuleLocation.dependent node then
+        locationDependent := true
+        dynamicTargets := dynamicTargets ++ (← (literalDynamicTargets file.name node).mapError
+          fun why => s!"{file.name}: {why}")
     let original ← (LinkedInput.decodeOperationsModule file.name file.nodes nodes.size).mapError
       fun why => s!"{file.name}: {why}"
     parts := parts.push ({ file, base := nodes.size, original, modules := [original] } : GraphPart)
@@ -142,6 +167,10 @@ def checkedGraph (entry : String) (files : List GraphModule)
       unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
       unless ((together parts).find request.target).isNone do
         throw s!"the operation target `{request.target}` must be a new module"
+      if locationDependent && existing.contains request.target then
+        throw s!"the operation target `{request.target}` already exists beside the input, and a dynamic request may load it"
+      if dynamicTargets.contains request.target then
+        throw s!"the operation target `{request.target}` is requested by import()"
       let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
           pair.1.modules.any (·.name == request.source)) |
         throw s!"the operation source `{request.source}` does not name a current module"

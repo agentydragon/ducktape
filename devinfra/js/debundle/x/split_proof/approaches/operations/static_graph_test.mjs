@@ -142,21 +142,3 @@ for (const [name, request, refusal] of [
     assert.equal(existsSync(out), false);
   });
 }
-
-test("refuse deferred loading and location access inside an otherwise unchanged module", () => {
-  for (const [name, expression] of [
-    ["dynamic", 'import("./extra.mjs")'],
-    ["meta", "import.meta.url"],
-  ]) {
-    const input = copyInput(name);
-    writeFileSync(path.join(input, "before.mjs"), `export function later() { return ${expression}; }\n`);
-    const out = path.join(tmp, `refused-${name}`);
-    const result = split(input, out);
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(
-      JSON.parse(result.stdout).reason,
-      /before.mjs: graph extraction does not support dynamic import or import.meta/
-    );
-    assert.equal(existsSync(out), false);
-  }
-});
