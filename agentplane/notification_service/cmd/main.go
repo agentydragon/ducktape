@@ -213,7 +213,10 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	runner := transaction.New(db)
 	inboxes := inboxstore.New(db, runner, c.Quotas)
 	githubFanout := fanout.New(db, runner, inboxes)
-	actionsSource := &actions.Source{Service: actionpb.NewActionServiceClient(actionsConnection), Store: inboxes}
+	actionsSource := &actions.Source{
+		Service: actionpb.NewActionServiceClient(actionsConnection), Store: inboxes,
+		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
+	}
 	// Source processing is independent of inbox delivery and the destination being online.
 	var githubAPI rpc.GitHub
 	providers := map[string]sources.Provider{"actions": actionsSource}

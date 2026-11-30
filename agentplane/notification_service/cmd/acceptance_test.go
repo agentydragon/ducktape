@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -19,7 +18,6 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -115,6 +113,20 @@ type losingDispatcher struct {
 	openingDispatcher
 	mu        sync.Mutex
 	submitted []command
+	mailbox   []*dispatcherpb.AppendMailboxEventRequest
+}
+
+func (d *losingDispatcher) AppendMailboxEvent(_ context.Context, in *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.mailbox = append(d.mailbox, in)
+	return &dispatcherpb.AppendMailboxEventResponse{}, nil
+}
+
+func (d *losingDispatcher) appended() []*dispatcherpb.AppendMailboxEventRequest {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]*dispatcherpb.AppendMailboxEventRequest(nil), d.mailbox...)
 }
 
 type openingDispatcher struct {
@@ -247,10 +259,9 @@ func runnerEntry(cursor uint64, observation *eventpb.Event) *eventlogpb.EventEnt
 	return &eventlogpb.EventEntry{Cursor: cursor, Event: observation}
 }
 
-// An agent follows an Action through gRPC: the notice is submitted again after the response to its first
-// submission is lost, a new process finishes the delivery from the rows alone, and the agent reads and acknowledges
-// the entries.
-func TestAnAgentIsNotifiedOfAnActionAndAcknowledgesItsEntriesAfterALostResponseAndARestart(t *testing.T) {
+// An agent follows an Action through gRPC: the service appends the request's events to the Session's mailbox in the
+// Dispatcher, and only the owner's request is followed.
+func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	mine, theirs := uuid.NewString(), uuid.NewString()
 	actionService := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
 		actionpb.RegisterActionServiceServer(server, ownedActions{owners: map[string]string{mine: sandboxName, theirs: otherName}})
@@ -258,12 +269,11 @@ func TestAnAgentIsNotifiedOfAnActionAndAcknowledgesItsEntriesAfterALostResponseA
 	dispatcher, history := &losingDispatcher{}, &journal{}
 	historyAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
-	peers := func(c *config) {
+	service := start(t, func(c *config) {
 		c.Actions.URL = "http://" + actionService
 		c.HistoryService.Target, c.SessionDispatcher.Target = historyAddress, dispatcherAddress
 		c.NoticeDebounce.QuietSeconds = 0
-	}
-	service := start(t, peers)
+	})
 
 	subscribeTo := func(request string) *notificationspb.CreateSubscriptionRequest {
 		return &notificationspb.CreateSubscriptionRequest{
@@ -303,106 +313,27 @@ func TestAnAgentIsNotifiedOfAnActionAndAcknowledgesItsEntriesAfterALostResponseA
 	if at(t, replayed, "subscription", "id") != subscription["id"] || at(t, replayed, "subscription", "inboxId") != subscription["inboxId"] {
 		t.Errorf("an identical retry = %v, want the subscription %v", replayed, subscription)
 	}
-	inboxID := subscription["inboxId"].(string)
 
-	// The service reads the request's events, prepares the notice and submits it; the Dispatcher commits it and the
-	// response is lost, so the service submits the same command again.
-	eventually.Eventually(t, "the notice to be submitted twice", func() bool {
+	eventually.Eventually(t, "both events to reach the mailbox", func() bool {
 		wake(t, service)
-		return len(dispatcher.commands()) >= 2
+		return len(dispatcher.appended()) >= 2
 	})
-	submitted := dispatcher.commands()
-	for _, again := range submitted[1:] {
-		if again != submitted[0] {
-			t.Fatalf("a retry submitted %+v, want the command of the first attempt %+v", again, submitted[0])
-		}
-	}
-	if submitted[0].expectedSandboxUID != "" || submitted[0].session != testSession {
-		t.Errorf("the notice targeted Sandbox UID %q for Session %q", submitted[0].expectedSandboxUID, submitted[0].session)
-	}
-	if got := hint(t, submitted[0].text); got != (noticeHint{InboxID: inboxID, ThroughAtPreparation: 2}) {
-		t.Errorf("notice %+v, want a hint naming inbox %s and two entries", got, inboxID)
-	}
-
-	// A new process has only the rows to go on. The runner admits the command and the harness confirms it.
-	if err := service.stop(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("the first process stopped with %v", err)
-	}
-	service = restart(t, peers)
-	history.add(
-		runnerEntry(1, &eventpb.Event{Observation: &eventpb.Event_CommandAdmitted{CommandAdmitted: &eventpb.CommandAdmitted{
-			Command: &commandpb.Command{
-				CommandId: submitted[0].id, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: submitted[0].text}},
-			},
-		}}}),
-		runnerEntry(2, &eventpb.Event{Observation: &eventpb.Event_HarnessUserMessageConfirmed{
-			HarnessUserMessageConfirmed: &eventpb.HarnessUserMessageConfirmed{OriginCommandIds: []string{submitted[0].id}},
-		}}),
-	)
-	var page map[string]any
-	readInbox := func(after int64, token string) (codes.Code, map[string]any) {
-		limit := int32(128)
-		return agentGRPC(t, token, func(ctx context.Context) (proto.Message, error) {
-			return service.notifications.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: testSession, AfterCursor: after, Limit: &limit})
-		})
-	}
-	eventually.Eventually(t, "the notice to be confirmed", func() bool {
-		wake(t, service)
-		code, read := readInbox(0, identityToken)
-		if code != codes.OK {
-			t.Fatalf("read inbox = %s %v", code, read)
-		}
-		page = read
-		return at(t, read, "notice", "confirmed") == true
-	})
-	if at(t, page, "notice", "commandId") != submitted[0].id {
-		t.Errorf("the confirmed notice is command %v, want %s", at(t, page, "notice", "commandId"), submitted[0].id)
-	}
-	if at(t, page, "inbox", "acknowledged") != "0" {
-		t.Errorf("reading acknowledged entries through %v, want none", at(t, page, "inbox", "acknowledged"))
-	}
 	var states []any
-	for i, entry := range at(t, page, "entries").([]any) {
-		states = append(states, at(t, entry, "payload", "state"))
-		if at(t, entry, "event", "actions", "requestId") != mine || at(t, entry, "event", "actions", "sequence") != float64(i+1) {
-			t.Errorf("entry %d is event %v", i, at(t, entry, "event"))
+	for i, appended := range dispatcher.appended() {
+		event := appended.GetEvent()
+		if appended.GetSessionId() != testSession || event.GetProvider() != "actions" ||
+			event.GetSourceEventKey() != mine+":"+strconv.Itoa(i+1) ||
+			!reflect.DeepEqual(event.GetSubscriptionIds(), []string{subscription["id"].(string)}) {
+			t.Errorf("appended %d = %v, want event %d of request %s for subscription %v", i, appended, i+1, mine, subscription["id"])
 		}
-	}
-	if !reflect.DeepEqual(states, []any{"decision_pending", "denied"}) {
-		t.Errorf("entry states = %v, want the Action's two states", states)
-	}
-	if code, _ := readInbox(0, otherIdentityToken); code != codes.NotFound {
-		t.Errorf("another account reading the inbox = %s, want NOT_FOUND", code)
-	}
-
-	// Acknowledging moves the handled prefix only.
-	acknowledge := func(through any) any {
-		cursor, err := strconv.ParseInt(through.(string), 10, 64)
-		if err != nil {
+		var payload map[string]any
+		if err := json.Unmarshal(event.GetPayload(), &payload); err != nil {
 			t.Fatal(err)
 		}
-		code, acknowledged := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
-			return service.notifications.AcknowledgeInbox(ctx, &notificationspb.AcknowledgeInboxRequest{SessionId: testSession, ThroughCursor: cursor})
-		})
-		if code != codes.OK {
-			t.Fatalf("acknowledge through %v = %s %v", through, code, acknowledged)
-		}
-		return at(t, acknowledged, "inbox", "acknowledged")
+		states = append(states, payload["state"])
 	}
-	first, second := at(t, page, "entries", 0, "cursor"), at(t, page, "entries", 1, "cursor")
-	if got := acknowledge(first); got != first {
-		t.Errorf("acknowledged = %v after acknowledging through %v", got, first)
-	}
-	after, err := strconv.ParseInt(first.(string), 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, remaining := readInbox(after, identityToken)
-	if got := at(t, remaining, "entries"); len(got.([]any)) != 1 || at(t, got, 0, "cursor") != second {
-		t.Errorf("entries after %v = %v, want only %v", first, got, second)
-	}
-	if got := acknowledge(second); got != second {
-		t.Errorf("acknowledged = %v after acknowledging through %v", got, second)
+	if !reflect.DeepEqual(states, []any{"decision_pending", "denied"}) {
+		t.Errorf("event states = %v, want the Action's two states", states)
 	}
 }
 

@@ -1,0 +1,14 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+package(default_visibility = ["//agentplane/notification_service:__subpackages__"])
+
+go_library(
+    name = "mailbox",
+    srcs = ["mailbox.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox",
+    deps = [
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "@com_github_google_uuid//:uuid",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)

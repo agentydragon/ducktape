@@ -8,6 +8,8 @@ import (
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	model "github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // Provider processes one due subscription and commits any resulting entries through fenced store operations.
@@ -47,3 +49,18 @@ func (e *UnclassifiedProviderError) Error() string {
 }
 
 func (e *UnclassifiedProviderError) Unwrap() error { return e.Err }
+
+// MailboxFailure is the source failure an unsuccessful append to a Session mailbox shows on the subscription: a
+// transport failure is unavailable and retried, and a refusal (no such Session, no mailbox yet) is a processing
+// error. A canceled context is returned as it is.
+func MailboxFailure(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	switch status.Code(err) {
+	case codes.Canceled, codes.DeadlineExceeded, codes.Internal, codes.Unknown, codes.Unavailable:
+		return &ProviderError{Kind: model.FailureUnavailable, Message: "TransportError"}
+	default:
+		return &ProviderError{Kind: model.FailureProcessingError, Message: "MailboxError"}
+	}
+}
