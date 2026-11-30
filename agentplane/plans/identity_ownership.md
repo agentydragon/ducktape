@@ -274,6 +274,9 @@ that owns it, so the app shows it read-only. Following Crossplane's convention, 
 external name by default, and the record's own UID is reported in the object's status: it is not the
 object's `metadata.uid`, which a re-applied manifest changes.
 
+**Decided, operator 2026-11-30: the reconciler is a Crossplane provider** for the `Identity` kind. It
+must exist before the cutover flip, because it is how the cdk8s-declared Identities reach the database.
+
 **Decided, operator 2026-11-30: the cutover starts anew; it does not import existing Identities.**
 The operator promises that no Session is running at the cutover and that no pre-cutover Session will be
 revived. This is the operator approval the
@@ -289,10 +292,9 @@ Identity by name gets a fresh credential for the new incarnation on its next sta
 
 Open:
 
-- **The reconciler's home** (a Crossplane provider or an Agentplane controller), and what deleting a
-  declaration does: Crossplane's deletion policy would delete the record, which the claims table can
-  refuse, leaving the object held by its finalizer until the claims release. The reconciler must
-  exist before the flip, because it is how the declared Identities reach the database.
+- **What deleting a declaration does.** Crossplane's deletion policy would delete the record, which
+  the claims table can refuse, leaving the object held by its finalizer until the claims release. A
+  Flux prune of a declaration would then hang instead of failing fast.
 - **Rollback.** Proposed: the old CRs stay until the flip is verified, so flipping back is possible
   until the first new claim or Identity is written.
 
