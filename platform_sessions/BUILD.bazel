@@ -98,10 +98,6 @@ py_library(
 py_library(
     name = "host",
     srcs = ["host.py"],
-    deps = [
-        ":probe_types",
-        ":registry",
-    ],
 )
 
 py_library(

@@ -26,7 +26,6 @@ class IntegrationRuntime[T](ABC):
     config: IntegrationInstance
     store: ProviderSessionStore[T]
     instructions: Any = None
-    periodic: bool = True
     observation: dict = field(default_factory=lambda: {"outcome": "not_checked"})
     observation_generation: int | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
