@@ -16,6 +16,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -175,8 +177,13 @@ func connectionContext(t *testing.T, ctx context.Context, certificate string, en
 
 func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *testing.T) {
 	s := serveWithGateOptions(t, func(options *grpcgate.Options, namespace policyNamespace) {
-		identityUIDs, err := auth.KubernetesIdentityUIDs(policyObjects, string(namespace))
+		peer := policyservicetesting.Serve(t, kube.Config, string(namespace), peertls.ActionsURI)
+		identityUIDs, stop, err := identitycache.Start(t.Context(), peer, 0)
 		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(stop)
+		if err := identityUIDs.WaitCurrent(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		methods := []string{
