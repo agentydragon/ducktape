@@ -27,6 +27,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/notification_service/internal/inbox",
+        "//agentplane/notification_service/internal/mailbox/testing",
         "//agentplane/notification_service/internal/sources/github/publication/fanout",
         "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/sources/github/state",

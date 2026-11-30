@@ -269,9 +269,11 @@ func TestExplicitCheckRunActionsSelectActualWebhookActivity(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want actual created webhook only", len(entries))
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubEvent)
-	if !ok || event.Action == nil || *event.Action != "created" {
-		t.Fatalf("event = %#v, want native created activity", entries[0].Event)
+	var event struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(entries[0].Payload, &event); err != nil || event.Action != "created" {
+		t.Fatalf("payload = %s, %v; want native created activity", entries[0].Payload, err)
 	}
 	if h.fake.Count(checkRunsPath) != 0 {
 		t.Fatal("an activity-only action subscription polled check state")

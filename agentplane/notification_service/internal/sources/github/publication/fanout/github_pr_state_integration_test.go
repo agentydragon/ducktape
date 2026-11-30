@@ -264,10 +264,14 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 	if got := len(prStateObservationEntries(t, g.read(t, reopened.InboxID, 0).Entries)); got != 0 {
 		t.Errorf("same-state reopened generated observations = %d, want zero", got)
 	}
-	if got := g.count(t, `SELECT count(*) FROM subscription_match m JOIN entry e
-		ON e.inbox_id = $1 AND e.cursor = m.cursor WHERE m.subscription_id = $2
-		AND e.identity_provider = 'github' AND e.github_event = 'pull_request'`, reopened.InboxID, reopened.ID); got != 1 {
-		t.Errorf("uncovered reopened raw actions = %d, want one", got)
+	var reopenedRaw int
+	for _, entry := range g.mailboxEntries(t) {
+		if webhookEvent(t, entry) == string(githubmodel.EventPullRequest) && slices.Contains(entry.SubscriptionIDs, reopened.ID.String()) {
+			reopenedRaw++
+		}
+	}
+	if reopenedRaw != 1 {
+		t.Errorf("uncovered reopened raw actions = %d, want one", reopenedRaw)
 	}
 }
 

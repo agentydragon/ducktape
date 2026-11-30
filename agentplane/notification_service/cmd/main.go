@@ -212,7 +212,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 
 	runner := transaction.New(db)
 	inboxes := inboxstore.New(db, runner, c.Quotas)
-	githubFanout := fanout.New(db, runner, inboxes)
+	githubFanout := fanout.New(db, runner, inboxes, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
 	actionsSource := &actions.Source{
 		Service: actionpb.NewActionServiceClient(actionsConnection), Store: inboxes,
 		Mailbox: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),

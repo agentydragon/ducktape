@@ -262,16 +262,14 @@ func TestGitHubCommitObservationSelectionAndActionFilters(t *testing.T) {
 		}
 		entries := g.read(t, sub.InboxID, 0).Entries
 		var raw, normalized int
+		for _, entry := range g.mailboxEntries(t) {
+			if webhookEvent(t, entry) == string(githubmodel.EventCheckRun) {
+				raw++
+			}
+		}
 		for _, entry := range entries {
-			switch event := entry.Event.(type) {
-			case sourceadapter.GitHubEvent:
-				if event.Event == githubmodel.EventCheckRun {
-					raw++
-				}
-			case sourceadapter.GitHubObservationEvent:
-				if event.Event == githubmodel.EventCheckRun {
-					normalized++
-				}
+			if event, ok := entry.Event.(sourceadapter.GitHubObservationEvent); ok && event.Event == githubmodel.EventCheckRun {
+				normalized++
 			}
 		}
 		if raw != 1 || normalized != 0 {

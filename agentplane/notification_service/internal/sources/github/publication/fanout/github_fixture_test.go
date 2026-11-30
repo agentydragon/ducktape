@@ -13,6 +13,7 @@ import (
 	"time"
 
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
@@ -43,6 +44,7 @@ type githubFixture struct {
 	inbox                         uuid.UUID
 	state                         *githubstate.State
 	coordinator                   *Coordinator
+	mailbox                       *mailboxtesting.Fake
 	claimedBy                     uuid.UUID
 }
 
@@ -54,11 +56,12 @@ func newGitHubFixture(t *testing.T) githubFixture {
 func newGitHubFixtureWithStoreFixture(t *testing.T, f fixture) githubFixture {
 	t.Helper()
 	base := 1<<41 + rand.Int64N(1<<40)
+	mailbox := &mailboxtesting.Fake{}
 	return githubFixture{
-		fixture: f, app: base, installation: base + 1, repository: base + 2,
+		fixture: f, app: base, mailbox: mailbox, installation: base + 1, repository: base + 2,
 		inbox:       f.insertInbox(t, f.sessionID),
 		state:       githubstate.New(f.db, f.runner, testFreshness, publication.Adapter{}),
-		coordinator: New(f.db, f.runner, f.Store),
+		coordinator: New(f.db, f.runner, f.Store, mailbox),
 	}
 }
 
@@ -69,7 +72,7 @@ func utc(at time.Time) *time.Time {
 
 func (g *githubFixture) setQuotas(quotas inboxstore.Quotas) {
 	g.Store = inboxstore.New(g.db, g.runner, quotas)
-	g.coordinator = New(g.db, g.runner, g.Store)
+	g.coordinator = New(g.db, g.runner, g.Store, g.mailbox)
 }
 
 // access is the installation's grant on the fixture's repository.
@@ -349,7 +352,7 @@ func (g githubFixture) prepare(t *testing.T, sub githubSubscription) githubStep 
 		}
 	}
 	matched, err := g.coordinator.Deliveries(ctx, Match{
-		SubscriptionID: sub.ID, InboxID: sub.InboxID, AppID: g.app, Subject: sub.Subject,
+		SubscriptionID: sub.ID, AppID: g.app, Subject: sub.Subject,
 		Filters: sub.Source.Filters(), ObserveCheckRuns: sub.Source.CheckRunObservationsSelected(),
 		ObserveCommitStatuses: sub.Source.CommitStatusObservationsSelected(), Fences: fences,
 	})
@@ -391,10 +394,49 @@ func labels(t *testing.T, entries []inboxstore.Entry) []string {
 	return got
 }
 
-// delivered is the labels of what the inbox holds.
+// delivered is the labels of what the inbox holds, then of what was appended to the Session's mailbox.
 func (g githubFixture) delivered(t *testing.T) []string {
 	t.Helper()
-	return labels(t, g.read(t, g.inbox, 0).Entries)
+	return append(labels(t, g.read(t, g.inbox, 0).Entries), g.mailboxLabels(t)...)
+}
+
+// mailboxLabels are the labels of the payloads of the mailbox's entries, in order, each checked to be a GitHub event
+// of the fixture's Session.
+func (g githubFixture) mailboxLabels(t *testing.T) []string {
+	t.Helper()
+	var got []string
+	for _, entry := range g.mailboxEntries(t) {
+		var payload struct {
+			Label string `json:"label"`
+		}
+		if err := json.Unmarshal(entry.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, payload.Label)
+	}
+	return got
+}
+
+// mailboxEntries are the entries the Dispatcher would hold, each checked to be a GitHub event.
+func (g githubFixture) mailboxEntries(t *testing.T) []mailboxtesting.Entry {
+	t.Helper()
+	entries := g.mailbox.Entries()
+	for _, entry := range entries {
+		if entry.Provider != "github" || entry.SourceEventKey == "" {
+			t.Fatalf("appended %+v, want a GitHub event", entry)
+		}
+	}
+	return entries
+}
+
+// webhookEvent is the GitHub event name in the source event key of a webhook entry.
+func webhookEvent(t *testing.T, entry mailboxtesting.Entry) string {
+	t.Helper()
+	parts := strings.Split(entry.SourceEventKey, ":")
+	if len(parts) < 5 || parts[0] != "webhook" {
+		t.Fatalf("source event key %q is not a webhook key", entry.SourceEventKey)
+	}
+	return parts[3]
 }
 
 type subscriptionState struct {
