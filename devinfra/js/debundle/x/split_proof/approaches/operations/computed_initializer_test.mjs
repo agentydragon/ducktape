@@ -107,7 +107,6 @@ for (const log of ["operations", "successive"]) {
 for (const [name, refusedPair] of [
   ["tdz", /units 0 and 2/],
   ["calls", /units 0 and 1/],
-  ["coercion", /units 1 and 2/],
 ]) {
   test(`refuse the ${name} exchange before publishing files`, () => {
     const out = path.join(process.env.TEST_TMPDIR, name);
@@ -116,6 +115,16 @@ for (const [name, refusedPair] of [
     assert.equal(existsSync(out), false);
   });
 }
+
+test("move a literal that cannot throw ahead of an initializer that coerces a host value", () => {
+  const out = path.join(process.env.TEST_TMPDIR, "coercion");
+  assert.equal(runExchange("coercion.mjs", "coercion.json", out, 0).status, "accepted");
+  const host = path.join(process.env.TEST_TMPDIR, "operand.mjs");
+  writeFileSync(host, "globalThis.operand = () => 6;\n");
+  const original = observeModule(path.join(exchange, "coercion.mjs"), host);
+  assert.deepEqual(original, { output: "", exports: { result: 43 } });
+  assert.deepEqual(observeModule(path.join(out, "coercion.mjs"), host), original);
+});
 
 test("refuse to repair a read that throws in the original temporal dead zone", () => {
   const source = "const n = later * 7; const later = 6; export const result = n;";

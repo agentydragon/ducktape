@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { observeModule } from "../../TestSupport/observe_module.mjs";
+
+const fixture = path.join(import.meta.dirname, "fixtures", "effect_exchange");
+
+function move(source, operations, out, expectedExit) {
+  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, expectedExit, run.stdout + run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+const original = observeModule(path.join(fixture, "consumer.mjs"));
+const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
+
+test("the fixture observes the prologue's global write, values and identities", () => {
+  assert.deepEqual(original, {
+    output:
+      '{"prologue":"registered"}\n' +
+      '[{"id":"first","items":["a","b"]},{"id":"second","items":["c"]}] first:2 second:1\n' +
+      "true true true\n" +
+      "6 true true\n",
+    exports: {},
+  });
+});
+
+for (const count of [1, 2, 3]) {
+  const moved = operations.slice(0, count);
+  test(`move ${moved.map((op) => op.target).join(", ")} ahead of the effectful prologue`, () => {
+    const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "effect-exchange-"));
+    const log = path.join(root, "operations.json");
+    writeFileSync(log, JSON.stringify(moved));
+    const out = path.join(root, "out");
+    const verdict = move(path.join(fixture, "entry.mjs"), log, out, 0);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", ...moved.map((op) => op.target)].toSorted());
+    copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
+    assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
+  });
+}
+
+function rejectMove(input, units, reason) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "effect-refusal-"));
+  const source = path.join(root, "entry.mjs");
+  const log = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(source, input);
+  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
+  assert.match(move(source, log, out, 1).reason, reason);
+  assert.equal(existsSync(out), false);
+}
+
+test("refuse an initializer that reads a cell an earlier effect writes", () => {
+  // The source table holds 2; the moved one would hold 1.
+  rejectMove(
+    "let shared = 1; function bump() { shared = 2; } bump(); const table = [shared]; export { table };",
+    [0, 1, 3],
+    /cannot exchange units 2 and 3; unit 3 may throw ahead of units it follows/
+  );
+});
+
+test("refuse to initialize a binding that an earlier effect reads in its TDZ", () => {
+  rejectMove(
+    '!(function () { try { console.log(table.length); } catch (error) { console.log("before table"); } })(); const table = [1, 2]; export { table };',
+    [1],
+    /unit 0 has access to the moved region of unit 1/
+  );
+});
+
+test("refuse to initialize a binding captured by an earlier opaque effect", () => {
+  // The host may call the callback before the table exists.
+  rejectMove(
+    "register(() => table.length); const table = [1, 2]; export { table };",
+    [1],
+    /unit 0 has access to the moved region of unit 1/
+  );
+});
+
+test("refuse to initialize a binding a hoisted function reads before it runs", () => {
+  rejectMove(
+    "function peek() { return table.length; } console.log(peek()); const table = [1, 2]; export { table };",
+    [2],
+    /the linked state already exposes the region of unit 2/
+  );
+});

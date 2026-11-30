@@ -89,14 +89,6 @@ test("refuse a class whose heritage calls code", () => {
   );
 });
 
-test("refuse moving a class ahead of an earlier effect", () => {
-  rejectMove(
-    'console.log("start"); class Plain { method() { return 1; } } console.log(new Plain().method());',
-    [1],
-    /cannot exchange units 0 and 1/
-  );
-});
-
 test("refuse moving a subclass ahead of the parent that stays behind", () => {
   rejectMove(
     "class Base { method() { return 1; } } class Derived extends Base {} console.log(new Derived().method());",
