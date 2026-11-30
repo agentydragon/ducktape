@@ -219,13 +219,11 @@ flowchart LR
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history]
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
-    DISPATCHER_INBOX_CUTOVER[Shipped, cleanups pending: switch inbox storage and API to Dispatcher without backfill]
+    DISPATCHER_INBOX_CUTOVER[Shipped: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
-    NOTIFICATION_INBOX_TABLES_DROP[Ready: rename the inbox names the table drop left in Notification Service]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
-    DISPATCHER_INBOX_CUTOVER --> NOTIFICATION_INBOX_TABLES_DROP
     DISPATCHER_MAILBOX_LIMITS -. before unbounded growth matters .-> DISPATCHER_INBOX_CUTOVER
     DISPATCHER_INBOX_CUTOVER -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
@@ -471,7 +469,8 @@ leased and fenced on the subscription instead of the Session's inbox row (#21038
 the retired settings no longer emitted by the Python settings and generated ConfigMap (#21058) nor decoded
 by the Go config (#21065); the old inbox tables dropped (#21059, migration `00030`); the notification
 service's dead egress rule to History removed (#21068); and the `internal/inbox` package renamed
-`internal/subscriptionstore`, with the docs saying what the service holds (#21074).
+`internal/subscriptionstore`, with the docs saying what the service holds (#21074); the quota keys and the wake channel renamed
+(#21079, #21101, #21102) and the old-key code removed (#21103).
 
 **Released.** Flux image automation deployed the switch to `agentplane-staging` as image `3693d1a` on
 2026-11-30, with the operator's approval. Checked read-only afterwards: the `notifications`, `sessions` and
@@ -480,12 +479,9 @@ a mailbox for each of its 155 Sessions (#20993). The table drop (`00030`) reache
 `75708e0`: checked read-only on 2026-11-30, the notification database was at migration 30 and `inbox`,
 `entry` and `notice` no longer existed.
 
-Pending: nothing for the cutover itself; the cleanups below remain.
+Pending: nothing.
 
-1. **The rename steps left** in `NOTIFICATION_INBOX_TABLES_DROP`: the new quota key names, behind its gate.
-   The old wake channel stopped in `00032`.
-
-Cleanups and followups:
+Followups:
 
 - Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
 - Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
@@ -496,39 +492,6 @@ Cleanups and followups:
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.
-
-### `NOTIFICATION_INBOX_TABLES_DROP` — rename the inbox names the table drop left in Notification Service
-
-**Tables dropped (#21059); operator, 2026-11-30: any time is fine.** Migration `00030` drops `inbox`, `entry`,
-`message`, `notice` and `subscription_match` and the `notify_session_inbox_change` function. The
-archived-inbox cleanup (`--migrate-archived-inboxes`), the data-migration tests of landed migrations
-18–25 and the inbox-table tests went with them. The release discards whatever the tables held.
-
-The `internal/inbox` package is now `internal/subscriptionstore`, and the README, `docs/api.md`,
-`docs/architecture.md`, `docs/transactions.md` and the proto comments say what the service holds today.
-
-Expand steps landed (the wake channel's contract step too, below): the Go config reads the quotas as `quotas.sessions_per_account` and
-`quotas.active_subscriptions_per_session`, and migration
-`00031` makes both wake triggers notify `agentplane_notification_subscription` (`wakeup.SubscriptionChannel`)
-and the old `agentplane_notification_inbox`. The ConfigMap still carries the old keys, because Flux applies a
-manifest change before the image that reads it rolls, and an image older than this change would reject the
-new keys.
-
-Left, in order, each after its gate:
-
-1. **Emit the new key names.** Rename the keys in the Python `QuotaSettings`, its tests and the README, and
-   regenerate the manifest. Gate: every `notifications` replica runs an image that accepts the new keys.
-2. **Stop notifying the old channel.** Landed: migration `00032` redefines `notify_subscription_session_change`
-   and `notify_github_subscription_change` to notify only `agentplane_notification_subscription`, after every
-   `notifications` replica ran an image that listens on it. Rolling back past it needs the previous channel
-   again.
-
-Names that stay on purpose: the migrations and their tests, which describe the tables they changed; the
-Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
-Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`).
-
-**Exit:** no table, query, test, package, settings key or doc in Notification Service names an inbox
-except in a tombstone.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 

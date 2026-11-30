@@ -9,6 +9,11 @@ and message through the Dispatcher's Session mailbox, not through this service.
 - [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
 
+**Inbox names that stay on purpose:** the migrations and their tests, which describe the tables they changed;
+the Dispatcher's agent-facing guides under `docs/agents/` and the notice text in `golden.json`, which use the
+Dispatcher's word inbox; and dated records (`debug/`, `docs/staging_github_acceptance.md`). Migration `00032`
+stops the old wake channel `agentplane_notification_inbox`; an image older than `00031` needs it back.
+
 ## Running and deployment
 
 `:service_image` contains `notification-service`, which applies
