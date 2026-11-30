@@ -87,7 +87,7 @@ assert.deepEqual(
 );
 const censusFile = file("census.json", JSON.stringify(censusAst));
 const census = JSON.parse(
-  execFileSync(process.env.COREJS, ["--moves-ast", censusFile, "--node-recording"], { encoding: "utf8" })
+  execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", censusFile, "--node-recording"], { encoding: "utf8" })
 );
 assert.equal(census.hostProfile, "node-recording");
 assert.deepEqual(
@@ -99,7 +99,7 @@ assert.match(census.problems[0], /await/i);
 const censusConcrete = JSON.parse(
   execFileSync(process.env.COREJS, ["--lowering-census", censusFile], { encoding: "utf8" })
 );
-const emptyMoves = JSON.parse(execFileSync(process.env.COREJS, ["--moves-ast", censusFile], { encoding: "utf8" }));
+const emptyMoves = JSON.parse(execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", censusFile], { encoding: "utf8" }));
 assert.deepEqual(emptyMoves.lowering_refusals, censusConcrete.lowering_refusals);
 assert.equal(emptyMoves.unit_details.length, censusConcrete.units);
 
@@ -107,7 +107,7 @@ assert.equal(emptyMoves.unit_details.length, censusConcrete.units);
 // profiles merely because recorded Node replay treats it as a host value.
 const globalsFile = file("census-globals.json", JSON.stringify(dumpSource("const a = Object, b = Math;")));
 function censusFor(args = []) {
-  return JSON.parse(execFileSync(process.env.COREJS, ["--moves-ast", globalsFile, ...args], { encoding: "utf8" }));
+  return JSON.parse(execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", globalsFile, ...args], { encoding: "utf8" }));
 }
 function contract(name, value) {
   return file(`${name}.json`, JSON.stringify(value));
@@ -150,17 +150,23 @@ const invalidContract = contract("invalid-stable", {
   stableIntrinsicValues: ["Object.defineProperty@1"],
 });
 const malformedContract = file("malformed-contract.json", "{");
-for (const mode of ["--moves-ast", "--lowering-census"]) {
+for (const [binary, mode] of [
+  [process.env.MOVE_CENSUS, "--moves-ast"],
+  [process.env.COREJS, "--lowering-census"],
+]) {
   for (const invalidContractPath of [invalidContract, malformedContract]) {
-    const invalid = spawnSync(process.env.COREJS, [mode, globalsFile, "--host-contract", invalidContractPath]);
+    const invalid = spawnSync(binary, [mode, globalsFile, "--host-contract", invalidContractPath]);
     assert.notEqual(invalid.status, 0, `${mode} must reject malformed or mismatched contracts`);
   }
 }
 
 const forbidden = contract("bad-profile", { profile: "node-recording" });
-assert.notEqual(spawnSync(process.env.COREJS, ["--moves-ast", globalsFile, "--host-contract", forbidden]).status, 0);
 assert.notEqual(
-  spawnSync(process.env.COREJS, ["--moves-ast", globalsFile, "--node-recording", "--host-contract", browserPath])
+  spawnSync(process.env.MOVE_CENSUS, ["--moves-ast", globalsFile, "--host-contract", forbidden]).status,
+  0
+);
+assert.notEqual(
+  spawnSync(process.env.MOVE_CENSUS, ["--moves-ast", globalsFile, "--node-recording", "--host-contract", browserPath])
     .status,
   0
 );

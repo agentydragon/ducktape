@@ -57,7 +57,7 @@ function census(corpus, name, profile, ast) {
     checkedMoves.add(corpus);
     const contract = path.join(tmp, `${profile}.json`);
     const moves = JSON.parse(
-      execFileSync(process.env.COREJS, ["--moves-ast", astFile, "--host-contract", contract], {
+      execFileSync(process.env.MOVE_CENSUS, ["--moves-ast", astFile, "--host-contract", contract], {
         encoding: "utf8",
         maxBuffer: 128 * 1024 * 1024,
       })
