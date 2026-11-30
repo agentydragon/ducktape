@@ -126,7 +126,7 @@ private def reference (imports : List Name) (inFunction : Bool) (j : Json)
       throw s!"unlinked imported name {x}"
     return .var x
   | "G" =>
-    if profile.observesAmbient x || (profile.bindingIdentity x).isSome then
+    if profile.readsBinding x then
       return .prim (.globalRef x) []
     if profile.recordedHostValue x then
       return .host x
@@ -966,9 +966,10 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
     return .var newTargetName
   | "MemberExpression" =>
     if let some sym := (ambientSymbolMember? j).bind WellKnownSymbol.ofMember? then
-      if profile.ambientSymbols then
+      if profile.observesSymbolMembers then
         return .prim (.wellKnownSymbol sym) []
-      if scope.inFunction then
+      -- Otherwise a profile that reads the `Symbol` binding reads the member from it (`symbolMember`).
+      if scope.inFunction && !profile.readsBinding "Symbol" then
         return .prim (.opaqueAmbientMemberRef "Symbol" sym.member) []
     let lower := linkedExprScoped profile imports scope ""
     if let some name := privateMember? j then

@@ -79,28 +79,43 @@ inductive RegExpGetter where
   | flag (letter : Char)
   deriving DecidableEq, Repr
 
+/-- The modeled well-known symbols, including explicit resource management's `dispose` and `asyncDispose`.
+A symbol joins only when every modeled operation that consults it does so; `Symbol.species` would
+need the Array and Promise methods to honor it. -/
 inductive WellKnownSymbol where
   | iterator
   | asyncIterator
   | toStringTag
   | hasInstance
+  | toPrimitive
+  | dispose
+  | asyncDispose
   deriving DecidableEq, Hashable, Repr
+
+def WellKnownSymbol.all : List WellKnownSymbol :=
+  [.iterator, .asyncIterator, .toStringTag, .hasInstance, .toPrimitive, .dispose, .asyncDispose]
 
 def WellKnownSymbol.member : WellKnownSymbol → String
   | .hasInstance => "hasInstance"
   | .iterator => "iterator"
   | .asyncIterator => "asyncIterator"
   | .toStringTag => "toStringTag"
+  | .toPrimitive => "toPrimitive"
+  | .dispose => "dispose"
+  | .asyncDispose => "asyncDispose"
 
 def WellKnownSymbol.description (sym : WellKnownSymbol) : String :=
   "Symbol." ++ sym.member
 
-def WellKnownSymbol.ofMember? : String → Option WellKnownSymbol
-  | "hasInstance" => some .hasInstance
-  | "iterator" => some .iterator
-  | "asyncIterator" => some .asyncIterator
-  | "toStringTag" => some .toStringTag
-  | _ => none
+def WellKnownSymbol.ofMember? (member : String) : Option WellKnownSymbol :=
+  WellKnownSymbol.all.find? (·.member == member)
+
+/-- ECMA-262 defines this symbol as a non-writable, non-configurable data property of %Symbol%,
+so every realm's intrinsic `Symbol` has it. Explicit resource management's symbols are absent
+from older realms, where a polyfill may define them. -/
+def WellKnownSymbol.inEveryRealm : WellKnownSymbol → Bool
+  | .dispose | .asyncDispose => false
+  | _ => true
 
 /-- Operations on an instance element identified by a lexical private name. -/
 inductive PrivateOp where
@@ -115,6 +130,9 @@ inductive Prim where
   | regExpGet (getter : RegExpGetter)
   | globalTypeof (binding : String)
   | globalRef (binding : String)
+  /-- TODO: lower `Symbol.<member>` under `browser-page` as the ordinary read of the `Symbol`
+  binding (identity `intrinsic.Symbol`) and its member (`symbolMember`), as the other profiles do,
+  then retire this separate `.property "Symbol" member` observation and its premise. -/
   | wellKnownSymbol (sym : WellKnownSymbol)
   | freshSymbol
   | privateSlot (op : PrivateOp)

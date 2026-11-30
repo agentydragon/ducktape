@@ -56,7 +56,7 @@ import {
 } from "./generate.mjs";
 import { moduleCases } from "./module_cases.mjs";
 import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
-import { BINARY, LOGICAL, UNARY, bits, HOST_GLOBALS, Refused, toCore } from "./to_core.mjs";
+import { BINARY, LOGICAL, UNARY, WELL_KNOWN_SYMBOLS, bits, HOST_GLOBALS, Refused, toCore } from "./to_core.mjs";
 import { acorn, dump, eslintScope } from "../translation/parser.mjs";
 
 const option = (name, fallback) => {
@@ -144,10 +144,8 @@ function describe(v) {
   if (v === null || v === undefined) return String(v);
   if (typeof v === "object" || typeof v === "function") return typeof v;
   if (typeof v === "symbol") {
-    if (v === iteratorSymbol) return "symbol:Symbol(Symbol.iterator)";
-    if (v === hasInstanceSymbol) return "symbol:Symbol(Symbol.hasInstance)";
-    if (v === toStringTagSymbol) return "symbol:Symbol(Symbol.toStringTag)";
-    return "symbol";
+    const member = WELL_KNOWN_SYMBOLS.find((key) => wellKnownSymbols[key] === v);
+    return member === undefined ? "symbol" : `symbol:Symbol(Symbol.${member})`;
   }
   return `${typeof v}:${String(v)}`;
 }
@@ -165,9 +163,8 @@ const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "str
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
-const iteratorSymbol = Symbol.iterator;
-const hasInstanceSymbol = Symbol.hasInstance;
-const toStringTagSymbol = Symbol.toStringTag;
+// Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it.
+const wellKnownSymbols = Object.fromEntries(WELL_KNOWN_SYMBOLS.map((key) => [key, Symbol[key]]));
 
 function symbolObservations() {
   const binding = Object.getOwnPropertyDescriptor(globalThis, "Symbol");
@@ -178,9 +175,7 @@ function symbolObservations() {
   const stableConstructor = binding?.value === symbolConstructor;
   return {
     symbolConstructor: stableConstructor,
-    iteratorSymbol: stableSymbol("iterator", iteratorSymbol),
-    hasInstanceSymbol: stableSymbol("hasInstance", hasInstanceSymbol),
-    toStringTagSymbol: stableSymbol("toStringTag", toStringTagSymbol),
+    ...Object.fromEntries(WELL_KNOWN_SYMBOLS.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])),
   };
 }
 /** A primitive as `Decode.recordedPrimitive` of `Run.lean` reads it. */
@@ -286,10 +281,9 @@ async function runFileInNode(file) {
     end: ending.end,
     detail: ending.detail,
     world: activeRecording.calls,
-    iteratorSymbol: initialSymbols.iteratorSymbol && finalSymbols.iteratorSymbol,
-    hasInstanceSymbol: initialSymbols.hasInstanceSymbol && finalSymbols.hasInstanceSymbol,
-    toStringTagSymbol: initialSymbols.toStringTagSymbol && finalSymbols.toStringTagSymbol,
-    symbolConstructor: initialSymbols.symbolConstructor && finalSymbols.symbolConstructor,
+    symbols: Object.fromEntries(
+      Object.keys(initialSymbols).map((key) => [key, initialSymbols[key] && finalSymbols[key]])
+    ),
   };
 }
 
@@ -338,13 +332,10 @@ function runCorejs(args, lines, label) {
  * through the linked rules (`corejs --ast`); one with `program` is already CoreJS.
  */
 function runModel(jobs) {
-  const recorded = (input, { world, iteratorSymbol, hasInstanceSymbol, toStringTagSymbol, symbolConstructor }) => ({
+  const recorded = (input, { world, symbols }) => ({
     ...input,
     world,
-    iteratorSymbol,
-    hasInstanceSymbol,
-    toStringTagSymbol,
-    symbolConstructor,
+    ...symbols,
   });
   const lowered = jobs.filter((job) => job.ast);
   const decoded = jobs.filter((job) => !job.ast);

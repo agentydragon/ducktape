@@ -28,6 +28,17 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "acorn";
+
+/** `WellKnownSymbol.all` of `Syntax.lean`, by member name. */
+export const WELL_KNOWN_SYMBOLS = [
+  "iterator",
+  "asyncIterator",
+  "toStringTag",
+  "hasInstance",
+  "toPrimitive",
+  "dispose",
+  "asyncDispose",
+];
 import { opaqueCaptureNames, parseModule, topLevelStatements } from "../translation/scope_metadata.mjs";
 
 export class Refused extends Error {
@@ -251,7 +262,7 @@ export function coreFromParsed(
     !node.optional &&
     ambientSymbol(node.object) &&
     node.property.type === "Identifier" &&
-    ["iterator", "toStringTag"].includes(node.property.name);
+    WELL_KNOWN_SYMBOLS.includes(node.property.name);
   const methodKey = (node) => {
     if (!node.computed) return staticKey(node.key);
     if (wellKnownMember(node.key)) return `[Symbol.${node.key.property.name}]`;

@@ -1129,12 +1129,26 @@ def observedHostProperty (owner key : String) : Bool :=
   owner == "window" || owner.startsWith "window." || owner == "intrinsic.Array" ||
     (owner == "intrinsic.Object" && key == "defineProperty")
 
-/-- A member of a global of the host: a function the world answers for. -/
+/-- A well-known symbol read from the intrinsic `Symbol`. One in every realm needs no host
+observation. The host answers whether its intrinsic has a newer one. -/
+def symbolMember (k : String) : M W Val :=
+  match WellKnownSymbol.ofMember? k with
+  | some sym =>
+    if sym.inEveryRealm then pure (.wellKnownSymbol sym)
+    else do
+      if (← readHostRef (.property "intrinsic.Symbol" k)) == .host sym.description then
+        pure (.wellKnownSymbol sym)
+      else unknown s!"ambient {sym.description} has an unsupported identity"
+  | none => unknown "a property of host value intrinsic.Symbol"
+
+/-- A member of a global of the host: a function the world answers for, or a well-known symbol. -/
 def hostMember (name k : String) : M W Val :=
   if ((hostNamespaces.lookup name).getD []).contains k then pure (.host s!"{name}.{k}")
   else
     if observedHostProperty name k then readHostRef (.property name k)
-    else unknown s!"a property of host value {name}"
+    else
+      if name == "intrinsic.Symbol" then symbolMember k
+      else unknown s!"a property of host value {name}"
 
 /-- `base[key]` in the caller's effect. Only the actual accessor invocation
 can re-enter the evaluator; its result flows out with that effect intact. -/
