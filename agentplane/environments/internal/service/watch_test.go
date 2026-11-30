@@ -331,8 +331,17 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	if err := f.objects.Delete(f.ctx, pod); err != nil {
 		t.Fatal(err)
 	}
+	// The API server may publish the deletion timestamp before removing the Pod; that snapshot reports
+	// the same Pod as deleting, and coalescing may or may not fold it into the removal.
 	removedPod, err := stream.Recv()
-	if err != nil || removedPod.GetEnvironment().GetKubernetesDiagnostics().GetPod() != nil || removedPod.GetEnvironment().GetObservedState().GetRuntimeIncarnationUid() != string(pod.UID) {
+	for err == nil && removedPod.GetEnvironment().GetKubernetesDiagnostics().GetPod() != nil {
+		if current := removedPod.GetEnvironment().GetKubernetesDiagnostics().GetPod(); current.GetUid() != string(pod.UID) || !current.GetDeleting() {
+			t.Fatalf("snapshot before the Pod's removal = %v, want the same Pod marked deleting", removedPod)
+		}
+		t.Logf("Pod %s reported deleting before its removal", pod.UID)
+		removedPod, err = stream.Recv()
+	}
+	if err != nil || removedPod.GetEnvironment().GetObservedState().GetRuntimeIncarnationUid() != string(pod.UID) {
 		t.Fatalf("deleted current Pod snapshot = %v, %v", removedPod, err)
 	}
 	replacement := &corev1.Pod{
