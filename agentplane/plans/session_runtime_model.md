@@ -248,7 +248,7 @@ cancellation and uncertain effects. Attribute sampling to the Session and execut
 environment used. Specify how cwd, filesystem instructions, credentials and tool availability
 change with attachments; detachment must not silently redirect commands to the sampler host.
 
-The versioned [Codex environment API evidence](sampling_outside_sandboxes.md#codex-supports-the-split-upstream)
+The versioned [Codex environment API evidence](../docs/design.md#superseded-central-codex-app-server)
 already describes experimental `environment/add`, per-thread environments and turn overrides.
 Use it as input; it does not establish arbitrary detach/rebind or environment-free operation.
 

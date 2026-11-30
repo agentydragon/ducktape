@@ -129,7 +129,7 @@ it cannot establish progress of every individual command. Host OOM, node evictio
 outer service/container limit can still stop the environment.
 
 Central hosting of the Codex app-server with Sandbox executors was
-[rejected](../../../../docs/design.md#central-upstream-codex-app-server-rejected). Local tools
+[superseded](../../../../docs/design.md#superseded-central-codex-app-server). Local tools
 and Sandbox-hosted app-server with isolated tools remain explicit transitional operating modes.
 
 ## Codex Session integration
