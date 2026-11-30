@@ -1,4 +1,4 @@
-"""Fixtures and helpers shared by the Study Casino HTTP-surface tests."""
+"""Fixtures and helpers for HTTP-surface tests of the Study Casino app."""
 
 from __future__ import annotations
 

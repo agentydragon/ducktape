@@ -1,0 +1,20 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//study_casino:__subpackages__"],
+)
+
+py_library(
+    name = "app",
+    srcs = ["app.py"],
+    deps = [
+        "//study_casino:app",
+        "//study_casino:config",
+        "//study_casino:models",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//sqlalchemy",
+    ],
+)

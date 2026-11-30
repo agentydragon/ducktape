@@ -12,15 +12,15 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from study_casino.app import create_app
-from study_casino.app_fixtures import TEST_RNG_SECRET, grant_credits, make_settings, rng_audit_rows
 from study_casino.games import RNG_VERSION, draw_cards, load_cards, make_shoe, spin_roulette
 from study_casino.models import BlackjackHandRow, GameEventRow, LedgerEventRow
 from study_casino.rng import AuditedRandom
+from study_casino.testing.app import TEST_RNG_SECRET, grant_credits, make_settings, rng_audit_rows
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
 
-pytest_plugins = ("study_casino.app_fixtures",)
+pytest_plugins = ("study_casino.testing.app",)
 
 
 def test_slots_spin_writes_game_event(client: TestClient, db_url: str) -> None:

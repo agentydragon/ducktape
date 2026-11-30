@@ -10,13 +10,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from study_casino.app_fixtures import grant_credits, grant_tokens
 from study_casino.models import LedgerEventRow
+from study_casino.testing.app import grant_credits, grant_tokens
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
 
-pytest_plugins = ("study_casino.app_fixtures",)
+pytest_plugins = ("study_casino.testing.app",)
 
 
 def test_users_have_isolated_state(admin_app: tuple[TestClient, Callable[[str], None]]) -> None:

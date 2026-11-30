@@ -10,13 +10,13 @@ import pytest_bazel
 from fastapi.testclient import TestClient
 
 from study_casino.app import create_app
-from study_casino.app_fixtures import BASE_MS, TEST_RNG_SECRET, grant_credits, grant_tokens, make_settings
 from study_casino.config import Settings
+from study_casino.testing.app import BASE_MS, TEST_RNG_SECRET, grant_credits, grant_tokens, make_settings
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
 
-pytest_plugins = ("study_casino.app_fixtures",)
+pytest_plugins = ("study_casino.testing.app",)
 
 
 _DAY_MS = 24 * 3600 * 1000
