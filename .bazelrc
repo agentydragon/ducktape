@@ -153,8 +153,12 @@ common:ci --noannounce_rc
 #   builds). Once .bazelversion pins a release containing it, drop this override
 #   and return to the default retry count.
 build:ci --remote_retries=1
-# Preserve both attempts in BES when the required VM suite recovers on retry.
-test:ci --flaky_test_attempts=^//agentplane/system_tests/suites:test_vm$@2
+# One in-invocation retry for every test. A pass on retry reports FLAKY and keeps
+# both attempts in BES; the ci_reliability report counts those. Since 22 Nov 2026,
+# 65 red PR heads went green on a plain rerun (Agentplane browser, MCP and
+# scheduler tests), each costing a whole new CI run. A genuine failure now takes
+# one extra run of the failing test before the job turns red.
+test:ci --flaky_test_attempts=2
 # Live targets remain part of CI builds so their remote lint/typecheck actions
 # stay covered. Only their credentialed test processes are excluded.
 test:ci --test_tag_filters=-live_openai_api,-manual
