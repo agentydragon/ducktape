@@ -222,18 +222,14 @@ flowchart LR
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history]
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
-    DISPATCHER_MAILBOX_FOUNDATION[In review #20834: create Dispatcher-owned Session mailboxes]
-    DISPATCHER_INBOX_CUTOVER[Blocked: switch inbox storage and API to Dispatcher without backfill]
+    DISPATCHER_INBOX_CUTOVER[Ready: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
     NOTIFICATION_INBOX_TABLES_DROP[Blocked: drop the old Notification Service inbox tables]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
-    SESSION_ADMISSION_CLOSE_REOPEN[Blocked: Session admission close and reopen]
-    DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_INBOX_CUTOVER
+    SESSION_ADMISSION_CLOSE_REOPEN[Ready: Session admission close and reopen]
     DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
     DISPATCHER_INBOX_CUTOVER --> NOTIFICATION_INBOX_TABLES_DROP
-    DISPATCHER_MAILBOX_FOUNDATION --> DISPATCHER_MAILBOX_LIMITS
     DISPATCHER_MAILBOX_LIMITS -. before unbounded growth matters .-> DISPATCHER_INBOX_CUTOVER
-    DISPATCHER_MAILBOX_FOUNDATION --> SESSION_ADMISSION_CLOSE_REOPEN
     DISPATCHER_INBOX_CUTOVER -. notification ownership .-> NOTIFICATION_SERVICE_SPLIT
     COMMAND_WATCH_SUBSCRIPTION_DESIGN[Unscheduled: a subscription kind that runs an agent's command on a schedule]
     COMMAND_WATCH_SUBSCRIPTION_DESIGN -. shared schedule design .-> SCHEDULED_AGENT_WAKE_DESIGN
@@ -391,24 +387,11 @@ conclusion for display. Keep provider facts typed while the provider needs to in
 once it has a message for zero or more inboxes, the inbox should be able to deliver and show
 that message without parsing provider-specific fields.
 
-### `DISPATCHER_MAILBOX_FOUNDATION` — create Dispatcher-owned Session mailboxes
-
-**Blocked on the completed Dispatcher mailbox ownership decision in #20804.** Add mailbox
-persistence and create one mailbox in the same transaction as every new Session. Dispatcher owns
-mailbox admission, entry cursors, acknowledgements, entry idempotency, quotas, retention and
-watches. Notification Service retains provider subscriptions, source authorization, provider
-cursors and source retry state. Keep the existing Notifications API as a compatibility facade.
-
-Add the internal read, watch, acknowledgement and append contracts, preserving Session Identity,
-source provenance and the single Dispatcher command queue. Test creation retries, identity fencing,
-restart and mailbox reads for Sessions with no existing notification activity.
-
-**Exit:** every newly created Dispatcher Session has one authoritative mailbox and the compatibility
-facade can address it.
-
 ### `DISPATCHER_INBOX_CUTOVER` — switch inbox storage and API to Dispatcher
 
-**Blocked on `DISPATCHER_MAILBOX_FOUNDATION` and its full rollout; operator direction, 2026-11-30.**
+**Operator direction, 2026-11-30.** The Dispatcher side has landed: Session mailboxes with entries, read,
+watch, acknowledge and append (#20834), inbox notices (#20875), `WatchMailboxStatus` (#20894) and
+subscription-merging appends (#20897). Release it fully before the Notification Service layers below.
 No backfill, and no admission prerequisite: the operator guarantees that no Session that existed
 before the switch is running and that none will run again. One release then switches the
 Notifications API reads, watches and acknowledgements, provider-event writes and direct-message
@@ -473,6 +456,23 @@ Preserve authorization and cursor semantics. Test the switch with a Session with
 inbox, restart, duplicate provider events, acknowledgement, notice delivery and retry, wrong Identity
 and same-name Identity replacement.
 
+**Layers.** One stack of Notification Service PRs. Each layer builds and passes its tests, and the
+Sessions stay stopped until the last one is released, so no layer needs a compatibility step. The
+migration deletes every subscription, so subscriptions need no expand step for their Session ID.
+
+1. A Dispatcher mailbox client and a fake Dispatcher that serves the mailbox calls in tests. No
+   caller yet.
+2. Inbox reads, watches, acknowledgements and the status watch go through the Dispatcher;
+   subscription diagnostics are watched by Session ID; the app page composes both streams.
+3. Direct messages append through the Dispatcher; sender access and the per-sender quota move there
+   (`DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`).
+4. The Actions source appends through the Dispatcher with its event key, then advances its checkpoint.
+5. The GitHub sources do the same for webhook, observation, mergeability and snapshot entries, the
+   other call sites of `inbox.Store.AppendTx`. The inbox row lock no longer fences them: each
+   subscription's own generation does.
+6. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
+   quotas (now per Session). Key subscriptions by Session ID and delete all existing ones.
+
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.
 
@@ -510,7 +510,7 @@ sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
 
-**Blocked on `DISPATCHER_MAILBOX_FOUNDATION`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
+**Mailboxes landed (#20834).** Add the Dispatcher-owned `OPEN`/`CLOSED`
 admission state. Closing atomically rejects new Session commands and inbox appends, suppresses
 automatic wake and asks the selected host to interrupt and stop. Queued commands are held, not
 cancelled (operator, 2026-11-30): delivery skips a closed Session with a closed-Session blocker on
