@@ -10,7 +10,9 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
@@ -108,7 +110,7 @@ func requestIssued(t *testing.T, r *Reconciler, sandbox *sandboxapi.Sandbox, bin
 	return requester.Issued{}
 }
 
-func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconciler, client.Client) {
+func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
@@ -119,7 +121,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		WithStatusSubresource(&sandboxapi.Sandbox{}, &workloadapi.WorkloadCredential{}).
 		WithObjects(append(objects, credentialTestIdentity())...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
-	return &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), Identities: identityView(t, c, "sandboxes"), States: NewRuntimeStates(nil, time.Now), Now: time.Now}, c
+	return &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policyservicetesting.New(t, c, "sandboxes", peertls.SandboxControllerURI).View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}, c
 }
 
 func credentialTestSandbox() *sandboxapi.Sandbox {

@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
@@ -51,7 +52,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 	objects := serviceCreateWithUIDClient{WithWatch: readerWithObjects(t, sandbox, executionAccountObject(sandbox.UID), &policyapi.Identity{
 		ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: "agent", UID: "agent-uid"},
 	})}
-	identities := policyIdentities(t, objects, discoveryNamespace)
+	identities := policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
 		Namespace: discoveryNamespace, Objects: objects, Identities: identities,
 		OperatorServiceCallers: []string{operatorID},
@@ -167,7 +168,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: identityName, UID: identityUID}},
 		&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: otherName, UID: otherUID}},
 	)
-	identities := policyIdentities(t, objects, discoveryNamespace)
+	identities := policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View()
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
 		Namespace: discoveryNamespace, Objects: objects, Identities: identities, OperatorServiceCallers: []string{actionsID},
 	})

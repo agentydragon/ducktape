@@ -28,7 +28,7 @@ func testIdentity(name string, uid types.UID) *policyapi.Identity {
 
 // newIdentityReconciler is a controller over a running Sandbox naming identity, or no identity when
 // it is empty.
-func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.Client) {
+func newIdentityReconciler(t *testing.T, identity string, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	r, c := newReconciler(t, true, append(objects, testTemplate("test-image:v1"))...)
 	sandbox := getSandbox(t, c)

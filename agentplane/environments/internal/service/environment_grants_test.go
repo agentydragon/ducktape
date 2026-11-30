@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
@@ -28,7 +29,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	rules.PutIdentity(identity)
 	var policyError error
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: discoveryNamespace, Objects: objects, Identities: policyIdentities(t, objects, discoveryNamespace),
+		Namespace: discoveryNamespace, Objects: objects, Identities: policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(),
 		EnvironmentRules: rules, PolicyReady: func() error { return policyError },
 	})
 	if err != nil {

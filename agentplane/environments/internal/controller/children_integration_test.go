@@ -12,6 +12,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -182,7 +184,7 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &Reconciler{
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: identityView(t, identityObjects, ns),
+		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI).View(),
 		States: NewRuntimeStates(nil, time.Now), Now: time.Now,
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
@@ -239,9 +241,10 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	policy := policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI)
 	r := &Reconciler{
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
-		Identities: identityView(t, identityObjects, ns),
+		Identities: policy.View(),
 		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
 	}
 	r.Credentials, err = requester.New(mgr.GetAPIReader(), mgr.GetClient())
@@ -285,16 +288,8 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		}
 	})
 	key := types.NamespacedName{Namespace: ns, Name: "sandbox"}
-	agent := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: "integration-agent", Namespace: ns}, Spec: policyapi.IdentitySpec{Description: "Integration agent"}}
-	if err := objects.Create(ctx, agent); err != nil {
-		t.Fatal(err)
-	}
-	// The view follows the API server asynchronously; a Sandbox created before it holds the Identity waits on a
-	// change signal this test does not need to exercise.
-	eventually.Eventually(t, "the PolicyService view to hold the Identity", func() bool {
-		_, found, err := r.Identities.Lookup(agent.Name)
-		return err == nil && found
-	})
+	// The helper returns once the view holds the Identity, so the Sandbox below never waits on a change signal.
+	agent := policy.CreateIdentityAndWait(t, "integration-agent")
 	acting := &sandboxapi.IdentityRef{Name: agent.Name}
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: ns}, Spec: sandboxapi.SandboxSpec{
 		Template: template.Name, Running: true, Identity: acting, Bootstrap: "echo desired",

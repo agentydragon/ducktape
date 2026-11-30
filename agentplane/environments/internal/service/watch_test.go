@@ -21,7 +21,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
-	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
@@ -61,6 +60,7 @@ type watchFixture struct {
 	metadataRead <-chan struct{}
 	readerCtx    context.Context
 	identities   *switchableIdentities
+	policy       *policyservicetesting.Fixture
 }
 
 type switchableIdentities struct {
@@ -142,7 +142,7 @@ func newWatchFixture(t *testing.T) watchFixture {
 	return newWatchFixtureWithReadHook(t, nil)
 }
 
-func newWatchFixtureWithReadHook(t *testing.T, afterRead func(context.Context, client.WithWatch, client.Object, *identitycache.Cache) error) watchFixture {
+func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *policyservicetesting.Fixture, *identitycache.Cache) error) watchFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
@@ -175,12 +175,13 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(context.Context, c
 	metadataRead := make(chan struct{})
 	var metadataOnce sync.Once
 	// The PolicyService view is built after the Identity exists and before reads can reach afterRead.
+	var policy *policyservicetesting.Fixture
 	var identities *identitycache.Cache
 	observedObjects := kubefault.New(objects, policyservicetesting.PassPolicyResources(kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			err := source.Get(ctx, key, object, options...)
 			if err == nil && afterRead != nil {
-				err = afterRead(ctx, source, object, identities)
+				err = afterRead(object, policy, identities)
 			}
 			if err == nil && object.GetAnnotations()["test.example/ignored"] == "changed" {
 				metadataOnce.Do(func() { close(metadataRead) })
@@ -188,7 +189,8 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(context.Context, c
 			return err
 		},
 	}))
-	identities = policyIdentities(t, observedObjects, namespace)
+	policy = policyservicetesting.New(t, observedObjects, namespace, peertls.SandboxControllerURI)
+	identities = policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: observedObjects, Identities: identities})
 	if err != nil {
 		t.Fatal(err)
@@ -216,9 +218,9 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(context.Context, c
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	}, peertls.ActionsURI, peertls.CentralSamplerURI)
 	return watchFixture{
-		identities: revalidation,
-		readerCtx:  grpcmethods.Caller(ctx, peertls.CentralSamplerURI),
-		objects:    objects, rpc: environmentpb.NewEnvironmentServiceClient(connection),
+		identities: revalidation, policy: policy,
+		readerCtx: grpcmethods.Caller(ctx, peertls.CentralSamplerURI),
+		objects:   objects, rpc: environmentpb.NewEnvironmentServiceClient(connection),
 		target:       &identitypb.EnvironmentTarget{Namespace: namespace, Name: sandboxName, Uid: string(sandbox.UID)},
 		identityName: identity.Name, identityUID: string(identity.UID),
 		ctx:          grpcmethods.WithActionDelegation(t, grpcmethods.Caller(ctx, peertls.ActionsURI), auth.Identity{Name: identity.Name, UID: string(identity.UID)}),
@@ -384,21 +386,11 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 					}
 				}
 			case "replace Identity", "delete Identity":
-				var identity policyapi.Identity
-				if err := f.objects.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.identityName}, &identity); err != nil {
-					t.Fatal(err)
-				}
-				if err := f.objects.Delete(f.ctx, &identity); err != nil {
-					t.Fatal(err)
-				}
+				identity := auth.Identity{Name: f.identityName, UID: f.identityUID}
 				if change == "replace Identity" {
-					replacement := &policyapi.Identity{
-						ObjectMeta: metav1.ObjectMeta{Namespace: f.target.Namespace, Name: f.identityName},
-						Spec:       policyapi.IdentitySpec{Description: "Replacement watch test identity"},
-					}
-					if err := f.objects.Create(f.ctx, replacement); err != nil {
-						t.Fatal(err)
-					}
+					f.policy.ReplaceIdentityAndWait(t, identity)
+				} else {
+					f.policy.DeleteIdentityAndWait(t, identity)
 				}
 			case "remove Identity binding":
 				sandbox := f.sandbox(t)
@@ -422,35 +414,23 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		t.Run(fmt.Sprintf("replace=%t", replace), func(t *testing.T) {
 			var armed atomic.Bool
-			f := newWatchFixtureWithReadHook(t, func(ctx context.Context, source client.WithWatch, object client.Object, identities *identitycache.Cache) error {
+			f := newWatchFixtureWithReadHook(t, func(object client.Object, policy *policyservicetesting.Fixture, identities *identitycache.Cache) error {
 				sandbox, ok := object.(*sandboxapi.Sandbox)
 				if !ok || !armed.CompareAndSwap(true, false) {
 					return nil
 				}
 				// Revoke the admitted Identity after a descriptor read has started. This
-				// also covers a change after the periodic credential check succeeded.
-				identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{
-					Namespace: sandbox.Namespace, Name: sandbox.Spec.Identity.Name,
-				}}
-				admitted, _, err := identities.Lookup(identity.Name)
+				// also covers a change after the periodic credential check succeeded. The helpers return once
+				// the PolicyService view has observed the revocation, as it was when Identities were read directly.
+				admitted, _, err := identities.Lookup(sandbox.Spec.Identity.Name)
 				if err != nil {
 					return err
 				}
-				if err := source.Delete(ctx, identity); err != nil {
-					return err
-				}
 				if replace {
-					identity.Spec.Description = "Replacement during descriptor read"
-					if err := source.Create(ctx, identity); err != nil {
-						return err
-					}
+					policy.ReplaceIdentityAndWait(t, admitted)
+				} else {
+					policy.DeleteIdentityAndWait(t, admitted)
 				}
-				// The PolicyService view follows the API server asynchronously; the revocation must be
-				// visible to it before this read returns, as it was when Identities were read directly.
-				eventually.Eventually(t, "PolicyService view observes the revocation", func() bool {
-					current, _, err := identities.Lookup(identity.Name)
-					return err == nil && current != admitted
-				})
 				return nil
 			})
 			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
@@ -687,24 +667,13 @@ func TestCollectionIdentityWatchRevalidatesIdleReplacementAndDeletion(t *testing
 			if len(initial) != 1 || initial[0].GetTarget().GetName() != f.target.Name {
 				t.Fatalf("initial Identity inventory = %v", initial)
 			}
-			var identity policyapi.Identity
-			if err := f.objects.Get(f.ctx, types.NamespacedName{Namespace: f.target.Namespace, Name: f.identityName}, &identity); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.objects.Delete(f.ctx, &identity); err != nil {
-				t.Fatal(err)
-			}
+			identity := auth.Identity{Name: f.identityName, UID: f.identityUID}
 			if change == "replace Identity" {
-				replacement := &policyapi.Identity{
-					ObjectMeta: metav1.ObjectMeta{Namespace: f.target.Namespace, Name: f.identityName},
-					Spec:       policyapi.IdentitySpec{Description: "Replacement watch test identity"},
-				}
-				if err := f.objects.Create(f.ctx, replacement); err != nil {
-					t.Fatal(err)
-				}
-				if string(replacement.UID) == f.identityUID {
+				if replacement := f.policy.ReplaceIdentityAndWait(t, identity); replacement.UID == f.identityUID {
 					t.Fatal("replacement Identity reused the previous UID")
 				}
+			} else {
+				f.policy.DeleteIdentityAndWait(t, identity)
 			}
 			frame, err := stream.Recv()
 			if status.Code(err) != codes.PermissionDenied {

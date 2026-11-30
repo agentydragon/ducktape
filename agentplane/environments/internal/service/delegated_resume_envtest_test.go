@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -105,7 +106,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 					Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{"test-resume"}},
 				})
 			}
-			identities := policyIdentities(t, objects, namespace)
+			identities := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
 			manager, err := resume.NewManager(lifecycle.Options{
 				Namespace: namespace, Objects: objects, Identities: identities,
 				EnvironmentRules: rules, PolicyReady: func() error { return nil },
@@ -189,11 +190,11 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: policyIdentities(t, objects, namespace)})
+	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, objects, policyIdentities(t, objects, namespace), runtimeconfig.Catalog{}, manager, Options{
+	service, err := New(namespace, objects, policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, manager, Options{
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {
