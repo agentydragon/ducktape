@@ -49,6 +49,7 @@ filegroup(
         "//agentplane/app/frontend/policy:typed_lint_srcs",
         "//agentplane/app/frontend/sandboxes:typed_lint_srcs",
         "//agentplane/app/frontend/sessions:typed_lint_srcs",
+        "//agentplane/app/frontend/sessions/electric:typed_lint_srcs",
         "//agentplane/app/frontend/sessions/testing:typed_lint_srcs",
         "//agentplane/app/frontend/shell:typed_lint_srcs",
         "//agentplane/app/frontend/system:typed_lint_srcs",

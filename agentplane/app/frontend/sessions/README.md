@@ -18,7 +18,7 @@ the User Timing prefix consumed by browser tests; `../shell/sidebar.tsx` supplie
 Agentplane label, download prefix, and sidebar menu position. `command_delivery.ts`
 owns retained command submission, receipts, and retries; `thread_commands.tsx` renders command
 outcomes. `thread_sync.ts`
-defines the view-facing contract, and `electric_sync.tsx` implements it with
+defines the view-facing contract, and `electric/sync.tsx` implements it with
 Electric. `thread_cards.tsx` renders bodies and cards, while `thread_evidence.tsx`
 owns their lazy evidence paging. History rows, local commands, Thread
 status, title, chronological debug, Thread API calls, and the shell's shared Thread listing stream belong to this feature. The Session create/get/rejection and identity inventory helpers live in `session_client.ts`; the harness behavior and model catalog helpers live alongside the Thread UI because that UI owns their consumers. The sidebar shell lives in `../shell/`; HTTP transport lives in `../transport/`, and the Sandbox status model lives in `../sandboxes/sandbox_status.ts`. Generic transcript rendering lives in `util/frontend/transcript`.

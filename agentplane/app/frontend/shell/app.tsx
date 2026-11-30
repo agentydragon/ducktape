@@ -22,7 +22,7 @@ import { Settings, type SettingsTab } from "../settings/dialog";
 import { Sidebar } from "./sidebar";
 import { SystemStatus } from "../system/system";
 import { ConnectionIndicator } from "../transport/stream_status";
-import { electricThreadSync } from "../sessions/electric_sync";
+import { electricThreadSync } from "../sessions/electric/sync";
 import { ThreadSyncContext } from "../sessions/thread_sync";
 import { TopbarContext, TopbarTitle, type TopbarSlots } from "./topbar";
 import { appDocumentTitle } from "./tab_metadata";

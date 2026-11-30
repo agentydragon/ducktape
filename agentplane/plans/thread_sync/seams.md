@@ -18,7 +18,7 @@ Electric sits behind one module on each side:
   `ThreadEpochStore.CurrentEpoch` adapter checks the current History projection epoch for **P7**. The browser reads projection scope from History's generated
   HTTP facade and follows `WatchSessionSummaries` while the first fold is absent or an epoch retires.
 - **Frontend:** `thread_sync.ts` defines the `ThreadSync` interface, and `page.tsx`
-  reads only that, from a context `shell/app.tsx` fills. `electric_sync.tsx` implements it as
+  reads only that, from a context `shell/app.tsx` fills. `electric/sync.tsx` implements it as
   `electricThreadSync`, on the raw `@electric-sql/client`.
 
 ## Backend
