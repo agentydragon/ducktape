@@ -201,8 +201,8 @@ Remaining:
 3. [Verifier contract](../docs/workload_authentication.md) step 5 wording: Identity revocation follows the
    watch, with the grace bound while it is down. Lands with the first contract PR that removes a
    resolver's Kubernetes read.
-4. Sandbox Controller reconciler (Identity watch, `readIdentity`, runtime credentials): needs whole
-   objects and a change feed, which `identitycache` does not serve.
+4. Sandbox Controller reconciler: already on the view; delete its Kubernetes fallback and RBAC
+   ([plan](sandbox_controller_identity_read.md)).
 5. `orchestration_v1` creates and deletes Identities through `CreateIdentity`/`DeleteIdentity`.
 6. Only the Policy Controller keeps `identities` RBAC.
 
