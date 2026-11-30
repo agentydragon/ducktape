@@ -23,12 +23,36 @@ any chunk that matters. Each blocker below gets a minimal public fixture (no
 private source) before the fix, per
 [bug reproductions](../../../../docs/bug_reproductions.md).
 
-Operations-CLI evidence so far: one trial move per input, each reporting its
-first refusal only (entries below). The per-gate gap is unmeasured; see the
-census item. For contrast, the separate `corejs --lowering-census` (not this
-CLI's gates) refuses 101 units (0.2%) across all chunks.
+Evidence: trial moves on the app's chunks, plus a counterfactual peel of its
+only import-free ES module leaf (a 1,373-unit vendored math typesetting
+library): replace each refused unit with an inert placeholder and retry. With
+those stubs the leaf peels front-to-back into 22 modules in one 2.7 s run
+(explicit `importOrder` per move, learned from the refusal message).
+Refusing to reorder its ~1,000 registration calls into one shared table is
+correct, not a gap. For contrast, the separate `corejs --lowering-census` (not
+this CLI's gates) refuses 101 units (0.2%) across all chunks.
 
 Handling ideas below are untested sketches, not decisions.
+
+### Basic features, in priority order
+
+- [ ] **Movable class declarations.** 21 in the leaf; the app is full of
+      them. Classes are only retained today; moving one is refused with
+      `expected a supported declaration or top-level expression statement`.
+- [ ] **Movable functions with opaque bodies.** A function declaration whose
+      body does not lower to concrete CoreJS stays put (`closure_test`:
+      "continue to refuse moving a function with a deferred body"). 1 in the
+      leaf; expect many in app code (async, generator, destructuring
+      parameters). Sketch: reuse the retained-function capture check, as moved
+      arrows already do.
+- [ ] **Retained top-level `for (var …)` statements.** 6 in the leaf. A
+      module-scoped `var` inside a retained statement is outside the
+      construction.
+- [ ] **Isolated UTF-16 surrogates in string literals.** 2 in the leaf (regex
+      source like `"[\uD800-\uDBFF]"`), refusing the whole module. Needs
+      UTF-16 code-unit strings or an escape-preserving opaque literal.
+
+### Larger items
 
 - [ ] **Dynamic `import()` and `import.meta` anywhere in the graph refuse the
       whole graph.** Hits the entry, the vendor chunk, and 71/84 chunks
@@ -41,8 +65,8 @@ Handling ideas below are untested sketches, not decisions.
       `new URL("/static/x.js", import.meta.url)` (absolute path, base
       irrelevant) and `new URL(path, import.meta.url)` with a runtime path in a
       wasm loader. Sketch: keep units with `import()`/`import.meta` in their
-      original module (location-sensitive,
-      like the existing original-location refusal), model `import()` as an
+      original module (location-sensitive, like the existing original-location
+      refusal), model `import()` as an
       async host effect outside the synchronous linked schedule, and add
       literal-specifier lazy targets to the closed world so their imports of
       split modules are checked as public live bindings. Open: does lazily
@@ -53,7 +77,8 @@ Handling ideas below are untested sketches, not decisions.
       from it.** `summarizeUnit` in
       [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean) classifies
       all units, not just moved ones. Seen on an import-free chunk where moving
-      unit 0 failed on unrelated unit 1004. Sketch: an unsupported unmoved unit
+      unit 0 failed on unrelated unit 1004. Front-to-back peeling eventually
+      moves every unit, so this matters less than it first looked. Sketch: an unsupported unmoved unit
       becomes a retained opaque unit with a conservative footprint (all cells,
       effects) that orders but doesn't block.
 - [ ] **Allocation-only declarations cannot cross effects.** A `const` whose
@@ -61,6 +86,7 @@ Handling ideas below are untested sketches, not decisions.
       of an earlier statement with effects is refused
       (`cannot exchange units i and j`). In the probed app 83/84 chunks start
       with a Sentry debug-ID IIFE, so moving one table alone crosses it.
+      Peeling in order does not need this.
       Sketch: exchange an allocation-only initializer with a unit that does
       not touch the declared cell and writes no cell the initializer reads.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`. The
@@ -77,25 +103,16 @@ Handling ideas below are untested sketches, not decisions.
     may be absent" reads. Also bundler helper names (`getDefaultExportFromCjs`,
     `_mergeNamespaces`, `pdf$2`) resolving as globals — first check for a
     scope-analysis bug.
-  - 2: string literal with an isolated UTF-16 surrogate (regex source like
-    `"[\uD800-\uDBFF]"`); needs UTF-16 code-unit strings or an
-    escape-preserving opaque literal. Refuses an otherwise fully lowered
-    1,373-unit library module.
+  - 2: isolated UTF-16 surrogates; see the basic features list.
   - 2 array holes, 2 non-static object pattern properties, 1 unsupported
     literal, 1 non-direct `super` call shape.
-- [ ] **Scale.** Untested: each move relinks and rechecks the whole graph, and
-      publication reparses the full tree. A real log has thousands of moves over
-      ~47k units, so per-move cost must not be O(graph). Measure a synthetic
-      graph of that size first; then decide between incremental checking and
+- [ ] **Scale.** Each move relinks and rechecks the whole graph, and
+      publication reparses the full tree. Fine at 1,373 units (22 moves,
+      2.7 s). A real log has thousands of moves over ~47k units, so per-move
+      cost must not be O(graph). Measure a synthetic graph of that size; then
+      decide between incremental checking and
       [transition certificates](README.md#certificates-for-expensive-transitions).
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
-- [ ] **Operations census mode, owned by this approach.** The operations CLI
-      reports only its first refusal. Add a census mode to the operations CLI
-      (not to the shared `corejs` binary) that lists, per module, which units
-      its own gates (graph input, `summarizeUnit`/`movableDeclaration`,
-      schedule checks) accept or refuse, and why. Until then: rerun with each
-      refused unit replaced by an inert placeholder, as `lowering_census.mjs`
-      stubs later blockers.
