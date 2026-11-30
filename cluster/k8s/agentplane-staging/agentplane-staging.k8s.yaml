@@ -7603,7 +7603,9 @@ data:
         key_file: /run/agentplane/environments-client-tls/tls.key
         client_uri: spiffe://agentplane/sandbox-controller
     identity_claims:
-      mode: disabled
+      mode: enabled
+      request_timeout_s: 5
+      sync_interval_s: 60
     namespace: agentplane-staging
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
@@ -9842,7 +9844,7 @@ data:
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       token_profile: authentik
     identity_claims:
-      mode: "off"
+      mode: "on"
       call_timeout_seconds: 5
       sync_period_seconds: 60
     max_wait_seconds: 30
@@ -10958,13 +10960,14 @@ spec:
             - port: "8888"
               protocol: TCP
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku-ui
   namespace: agentplane-staging
 spec:
-  description: Haku's operator UI, haku-anki and haku-jupyter, in haku-sandbox.
+  forProvider:
+    description: Haku's operator UI, haku-anki and haku-jupyter, in haku-sandbox.
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: WorkloadCredential
@@ -11014,13 +11017,14 @@ metadata:
   namespace: haku-ci
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku-ci-egress
   namespace: agentplane-staging
 spec:
-  description: haku-ci's builds, through its egress relay.
+  forProvider:
+    description: haku-ci's builds, through its egress relay.
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: WorkloadCredential
@@ -12525,29 +12529,32 @@ spec:
         - kubernetes.default.svc.cluster.local
       type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: claude-ai
   namespace: agentplane-staging
 spec:
-  description: The agent behind Connections enrolled from the Claude.ai MCP connector.
+  forProvider:
+    description: The agent behind Connections enrolled from the Claude.ai MCP connector.
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: haku-agent
   namespace: agentplane-staging
 spec:
-  description: Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does.
+  forProvider:
+    description: Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does.
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: Identity
 metadata:
   name: public-coder-openclaw
   namespace: agentplane-staging
 spec:
-  description: The backend principal for the paused public-coder OpenClaw workload; rendering it does not start that workload.
+  forProvider:
+    description: The backend principal for the paused public-coder OpenClaw workload; rendering it does not start that workload.
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12738,7 +12745,7 @@ data:
       - agentplane-staging
       - haku-ci
       - haku-sandbox
-    identity_store: kubernetes
+    identity_store: database
     database_max_connections: 8
     binding_sweep_interval_seconds: 60
 immutable: false
@@ -13100,16 +13107,6 @@ rules:
       - get
       - list
       - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - identities
-    verbs:
-      - get
-      - list
-      - watch
-      - delete
-      - create
   - apiGroups:
       - agentplane.allegedly.works
     resources:

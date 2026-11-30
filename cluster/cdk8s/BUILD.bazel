@@ -10,7 +10,7 @@
 # gazelle:resolve py agentplane_egresscredential_crds //agentplane/crds:egresscredential
 # gazelle:resolve py agentplane_policybinding_crds //agentplane/crds:policybinding
 # gazelle:resolve py agentplane_policyset_crds //agentplane/crds:policyset
-# gazelle:resolve py agentplane_identity_crds //agentplane/crds:identity
+# gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
 # gazelle:resolve py agentplane_kubernetesroleset_crds //agentplane/crds:kubernetesroleset
 # gazelle:resolve py agentplane_serviceaccountgrant_crds //agentplane/crds:serviceaccountgrant
 # gazelle:resolve py agentplane_workloadcredential_crds //agentplane/crds:workloadcredential

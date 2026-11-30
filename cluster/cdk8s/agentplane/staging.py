@@ -898,7 +898,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         accounts_namespace=kubernetes_accounts_namespace(env.namespace),
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
-        identity_store=IdentityStore.KUBERNETES,
+        identity_store=IdentityStore.DATABASE,
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
@@ -1130,6 +1130,7 @@ def agentplane_staging(
     kyverno: Kustomization,
     monitoring_crds: Kustomization,
     crossplane_keys: Kustomization,
+    agentplane_provider: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         flux_chart,
@@ -1169,5 +1170,7 @@ def agentplane_staging(
             kyverno,
             monitoring_crds,
             crossplane_keys,
+            # Installs the CRD of the declared Identities this Kustomization applies.
+            agentplane_provider,
         ),
     )

@@ -308,7 +308,9 @@ data:
   settings.yaml: |
     sandbox_namespace: agentplane-staging
     policy_namespace: agentplane-staging
-    identity_claims: disabled
+    identity_claims: enabled
+    identity_claim_sync_interval_seconds: 60
+    identity_claim_timeout_seconds: 5
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

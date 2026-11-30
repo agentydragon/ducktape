@@ -2335,7 +2335,7 @@ def generate_manifests(root: Path) -> None:
         crossplane_provider_agentplane.OUTPUT_DIR,
         crossplane_provider_agentplane.PINS_DIR,
     )
-    crossplane_provider_agentplane.resources(
+    crossplane_provider_agentplane_kustomization = crossplane_provider_agentplane.resources(
         flux_chart,
         write_directory(
             root,
@@ -2392,6 +2392,7 @@ def generate_manifests(root: Path) -> None:
         kyverno_kustomization,
         monitoring_crds_kustomization,
         litellm_crossplane_keys_kustomization,
+        crossplane_provider_agentplane_kustomization,
     )
     archive_artifact = artifact(gaffer_archive.NAME, gaffer_archive.OUTPUT_DIR)
     flux.flux_kustomization(
