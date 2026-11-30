@@ -61,8 +61,6 @@ func Gone(name, uid string) Observation       // that incarnation is absent, del
 
   `act` must be idempotent: Version may also move for a change the consumer does not care about.
 
-- `Changed()` is deleted once its consumers move (slice 5).
-
 ### Alternatives
 
 | Option                                                       | Verdict                                                                                                                                                                                                                                                                      |
@@ -178,12 +176,9 @@ f.ReplaceIdentityAndWait(t, created)                  // out-of-band delete, cre
 
 ## Inventory
 
-| What                                                      | Where                                                                                                                                                                                                                                 |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identitycache.Start` in production                       | mcp_edge, notification_service, history_service, egress, action_service, session_dispatcher, environments, llm_ingress (8)                                                                                                            |
-| `Changed()` consumers of the cache                        | `controller.go:1065-1075`, `policy/reader/identities.go:55` (plus `WaitCurrent` inside the cache)                                                                                                                                     |
-| `identitySources` structs holding one cache twice or more | `action_service/cmd/main.go:328` (`uids`, `policy`), `notification_service/cmd/identities.go:12` (`uids`, `rules`), `session_dispatcher/internal/app/server.go:85` (`callers`, `sandboxes`, `delegation`, `rules`, `current`, `stop`) |
-| Identity source variants                                  | `reader.KubernetesIdentities` / `CachedIdentities` (`policy/reader/identities.go:21-27`): the first retires with the per-service contracts                                                                                            |
+| What                                | Where                                                                                                                      |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `identitycache.Start` in production | mcp_edge, notification_service, history_service, egress, action_service, session_dispatcher, environments, llm_ingress (8) |
 
 ## Composition with other work
 
@@ -195,8 +190,6 @@ f.ReplaceIdentityAndWait(t, created)                  // out-of-band delete, cre
   fixture and slice 4 converts its test sites. Its `Reconciler.Identities` field then takes `*identitycache.Cache`.
 - **`identity-view-test-races`** (the two racy tests): lands first with `Eventually`; slice 3 replaces
   those waits with `DeleteIdentityAndWait`.
-- **Per-service contracts and `identity-reader-cleanup`** retire `KubernetesIdentities`; slice 6 waits for
-  the last one and then collapses `IdentitySource`.
 
 ## Slices
 
@@ -220,19 +213,13 @@ packages are independent of each other.
    history, action_service (+ sandbox), notification_service (deletes its second fixture), egress +
    llm_ingress, session_dispatcher, mcp_edge/sandboxreader. Each removes that package's direct
    Identity writes and then deletes `authtesting.IdentityUIDs*` once unused. Test-only.
-5. **Consumers on `WaitAfter`** (needs 1; reconciler also needs the two Sandbox Controller PRs merged).
-   (a) `identityChangeSource`, `controller.IdentityView`, `controllableView`; (b) `followView`.
-   (b) feeds every service's send-policy index, so it is an auth-path change under
-   [changes that can break staging](../AGENTS.md#changes-that-can-break-staging): staging is the
-   first cluster; rollback is revert; after Flux applies, restart the Policy Controller and check each
-   reader's health recovers and an Identity delete still revokes within seconds.
-6. **Delete the old surface** (needs 5 and the per-service Kubernetes retirements). `Changed()`;
-   `IdentitySource`/`CachedIdentities`; the duplicate `identitySources` fields (one `*identitycache.Cache`
-   per service). Update Identity ownership § Readers behind PolicyService and delete this plan.
+
+Slices 5 (consumers on `WaitAfter`) and 6 (delete `Changed()`, `IdentitySource`/`CachedIdentities` and the duplicate
+`identitySources` fields) have landed.
 
 ## Acceptance
 
-- No `Changed()` on the cache; `rg 'Changed\(\)' agentplane/policy agentplane/environments` finds no view use.
+- Met: no `Changed()` on the cache; `rg 'Changed\(\)' agentplane/policy agentplane/environments` finds no view use.
 - A test that writes through `f.CreateIdentityAndWait` / `DeleteIdentityAndWait` never needs `Eventually`
   on the view; `rg 'Objects\.(Create|Delete)\(.*[Ii]dentity'` in test files outside `policy_controller/internal/rpc` finds only seeding.
 - Replacing an Identity in one diff pass produces one `upsert` frame; a view never reports the name absent for it.

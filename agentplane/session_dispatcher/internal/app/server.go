@@ -82,15 +82,6 @@ func listenAndServe(ctx context.Context, c config) error {
 	return serve(ctx, c, rpcListener)
 }
 
-// identitySources are the Identity readers behind every Dispatcher verifier.
-type identitySources struct {
-	callers, sandboxes, delegation auth.IdentityUIDReader
-	rules                          *identitycache.Cache
-	// current returns once the view can answer, or with the context's error.
-	current func(context.Context) error
-	stop    func()
-}
-
 // sendRulesReady is the condition the Dispatcher keeps on each PolicyBinding whose `session_inbox_access` rules
 // it enforces for mailbox messages.
 var sendRulesReady = reader.Condition{
@@ -98,16 +89,13 @@ var sendRulesReady = reader.Condition{
 	Reason: "Enforced",
 }
 
-// startIdentities serves every Identity read from one PolicyService view.
-func startIdentities(ctx context.Context, c config) (identitySources, error) {
+// startIdentities serves every Identity read from one PolicyService view; stop ends it.
+func startIdentities(ctx context.Context, c config) (*identitycache.Cache, func(), error) {
 	view, stop, err := identitycache.Start(ctx, *c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
-		return identitySources{}, fmt.Errorf("PolicyService Identity view: %w", err)
+		return nil, nil, fmt.Errorf("PolicyService Identity view: %w", err)
 	}
-	return identitySources{
-		callers: view, sandboxes: view, delegation: view, rules: view,
-		current: view.WaitCurrent, stop: stop,
-	}, nil
+	return view, stop, nil
 }
 
 // serve uses the supplied shared gRPC listener.
@@ -156,23 +144,23 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	queueStore := store.NewStore(db, c.QueueCap)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	identities, err := startIdentities(ctx, c)
+	identities, stopIdentities, err := startIdentities(ctx, c)
 	if err != nil {
 		return err
 	}
-	defer identities.stop()
+	defer stopIdentities()
 	wakeManager, err := wake.NewManager(wake.Options{
-		Namespace: c.Namespace, Objects: objects, Identities: identities.sandboxes, WakeBudget: queueStore,
+		Namespace: c.Namespace, Objects: objects, Identities: identities, WakeBudget: queueStore,
 		WakeServiceCallers: c.WakeServiceCallers,
 	})
 	if err != nil {
 		return err
 	}
-	catalog, err := sandboxinventory.NewKubernetesSandboxes(inventory, objects, c.Namespace, identities.sandboxes)
+	catalog, err := sandboxinventory.NewKubernetesSandboxes(inventory, objects, c.Namespace, identities)
 	if err != nil {
 		return err
 	}
-	dispatcherSVIDs, err := auth.NewKubernetesSVIDResolver(config, []string{c.Namespace}, identities.callers)
+	dispatcherSVIDs, err := auth.NewKubernetesSVIDResolver(config, []string{c.Namespace}, identities)
 	if err != nil {
 		return fmt.Errorf("configure Gateway SVID authentication: %w", err)
 	}
@@ -230,11 +218,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	dispatchEnvironmentRules := access.NewIndex()
 	dispatchPolicyHealth := watchhealth.New()
 	dispatchPolicyWatches := reader.NewWatches(config, dispatchPolicyHealth)
-	if err := reader.WatchRules(dispatchPolicyWatches, dispatchEnvironmentRules, c.PolicyNamespace, access.Ready, identities.rules); err != nil {
+	if err := reader.WatchRules(dispatchPolicyWatches, dispatchEnvironmentRules, c.PolicyNamespace, access.Ready, identities); err != nil {
 		return fmt.Errorf("configure Dispatcher environment policy watches: %w", err)
 	}
 	dispatchSendRules := inboxaccess.NewRules()
-	if err := reader.WatchRules(dispatchPolicyWatches, dispatchSendRules, c.PolicyNamespace, sendRulesReady, identities.rules); err != nil {
+	if err := reader.WatchRules(dispatchPolicyWatches, dispatchSendRules, c.PolicyNamespace, sendRulesReady, identities); err != nil {
 		return fmt.Errorf("configure Dispatcher message grant watches: %w", err)
 	}
 	go dispatchPolicyWatches.Run(ctx)
@@ -263,7 +251,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	maps.Copy(methods, dispatcherMethods)
 
 	if c.DispatcherServiceDelegation != nil {
-		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities.delegation)
+		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)
 		if err != nil {
 			return fmt.Errorf("configure service delegation: %w", err)
 		}
@@ -285,7 +273,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	healthServer := health.NewServer()
 	// Serving once the gRPC listener accepts calls and the Identity view can answer: a caller authenticated earlier
 	// would be refused as UNAVAILABLE.
-	stopGate := identitycache.GateHealth(ctx, healthServer, identities.current)
+	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
 	defer stopGate()
 	healthpb.RegisterHealthServer(server, healthServer)
 	go func() { reportUnexpected(ctx, failed, "gRPC listener", server.Serve(rpcListener)) }()

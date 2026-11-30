@@ -253,64 +253,25 @@ func TestCacheAnswersWithinGraceAfterABreakThenRefusesUntilResynced(t *testing.T
 	}
 }
 
-// changes returns a check that reports whether Changed closed since the last check.
-func changes(cache *Cache) func() bool {
-	changed := cache.Changed()
-	return func() bool {
-		select {
-		case <-changed:
-			changed = cache.Changed()
-			return true
-		default:
-			return false
-		}
-	}
-}
-
-func TestChangedClosesOnEveryChangeOfTheViewAndWhenItTurnsStale(t *testing.T) {
+// A stale view recovers by resyncing; the controller that gated starts on it re-runs only because this bumps the version.
+func TestWaitAfterWakesWhenAStaleViewResyncs(t *testing.T) {
 	cache, fake, _ := start(t, 0)
-	changed := changes(cache)
-	session := open(fake)
-	send(session, snapshot(identity("fake-agent", "uid-1"))...)
-	waitFor(t, "the snapshot to signal", changed)
-	if _, ok, err := cache.Lookup("fake-agent"); err != nil || !ok {
-		t.Fatalf("after the snapshot signalled: %v %v", ok, err)
-	}
-	send(session, upsert(identity("other-agent", "uid-2")))
-	waitFor(t, "the upsert to signal", changed)
-	if _, ok, _ := cache.Lookup("other-agent"); !ok {
-		t.Fatal("the upsert signalled before it was visible")
-	}
-	send(session, removed("other-agent", "uid-2"))
-	waitFor(t, "the removal to signal", changed)
-	if _, ok, _ := cache.Lookup("other-agent"); ok {
-		t.Fatal("the removal signalled before it was visible")
-	}
-	// With no grace, the view turns stale as the stream breaks.
-	close(session)
-	waitFor(t, "the break to signal", changed)
-	if _, err := cache.List(); !errors.Is(err, ErrStale) {
-		t.Fatalf("after the break signalled: %v, want ErrStale", err)
-	}
-}
-
-// A stale view recovers by resyncing; the controller that gated starts on it re-runs only because this signals.
-func TestChangedClosesWhenAStaleViewResyncs(t *testing.T) {
-	cache, fake, _ := start(t, 0)
-	changed := changes(cache)
 	first := open(fake)
 	send(first, snapshot(identity("fake-agent", "uid-1"))...)
-	waitFor(t, "the snapshot to signal", changed)
-	close(first)
-	waitFor(t, "the break to signal", changed)
-	if _, err := cache.List(); !errors.Is(err, ErrStale) {
-		t.Fatalf("after the break: %v, want ErrStale", err)
+	if err := cache.WaitCurrent(t.Context()); err != nil {
+		t.Fatal(err)
 	}
+	close(first)
+	waitFor(t, "the break", func() bool { _, err := cache.List(); return errors.Is(err, ErrStale) })
+	stale := cache.Snapshot()
 	second := open(fake)
 	send(second, snapshot(identity("fake-agent", "uid-1"))...)
-	waitFor(t, "the resync to signal", changed)
-	if _, ok, err := cache.Lookup("fake-agent"); err != nil || !ok {
-		t.Fatalf("after the resync signalled: %v %v, want a current view", ok, err)
+	resynced, err := cache.WaitAfter(t.Context(), stale.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := resynced.Lookup("fake-agent"); err != nil || !ok {
+		t.Fatalf("after the resync: %v %v, want a current view", ok, err)
 	}
 }
 
