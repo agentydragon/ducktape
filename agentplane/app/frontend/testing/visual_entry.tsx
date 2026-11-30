@@ -51,6 +51,7 @@ import {
   SessionSchema,
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
+  WatchMailboxResponseSchema,
   WatchMailboxStatusResponseSchema,
   WatchSessionsResponseSchema,
   type SessionActivity,
@@ -150,11 +151,7 @@ import { sampleConnection } from "../connections/testing/fixture";
 
 import { type ThreadView, dispatchFromJson } from "../sessions/client";
 import { ThreadMetadataSchema } from "../../app_service_pb";
-import {
-  WatchInboxResponseSchema,
-  WatchInboxEntriesResponseSchema,
-  WatchSubscriptionsResponseSchema,
-} from "../../../notification_service/api/notifications/notifications_pb";
+import { WatchSubscriptionsResponseSchema } from "../../../notification_service/api/notifications/notifications_pb";
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
@@ -201,12 +198,12 @@ const COMMAND_TARGET = { sandbox: "ready-sandbox", sandboxUid: "0f9c1d2e-0000-40
 // Each test owns its local-command fixtures.
 localStorage.clear();
 
-const inboxOverrides = new Map<string, JsonValue>();
+const mailboxStatusOverrides = new Map<string, JsonValue>();
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
 
 // The Dispatcher's mailbox status for each thread that shows a badge, as `WatchMailboxStatus` frames: the same
 // notice states the Notification Service fixtures below describe.
-function mailboxStatusFrames(session: string): unknown[] {
+function mailboxStatusFixture(session: string): unknown {
   const extra = flags.has("notificationExtraEntry") && session === IDLE_THREAD;
   const admitted = { throughCursor: "7", state: "DELIVERY_STATE_RUNNER_ADMITTED" };
   const mailbox = (cursors: { last: number; acknowledged?: number; covered?: number }) => ({
@@ -255,123 +252,67 @@ function mailboxStatusFrames(session: string): unknown[] {
       latestNotice: { throughCursor: "1", state: "DELIVERY_STATE_FAILED", reason: "runner unreachable" },
     },
   };
+  return mailboxStatusOverrides.get(session) ?? statusBySession[session];
+}
+
+function mailboxStatusFrames(session: string): unknown[] {
   return [
     toJson(
       WatchMailboxStatusResponseSchema,
-      fromJson(WatchMailboxStatusResponseSchema, JSON.parse(JSON.stringify({ status: statusBySession[session] ?? {} })))
+      fromJson(WatchMailboxStatusResponseSchema, JSON.parse(JSON.stringify({ status: mailboxStatusFixture(session) })))
     ),
   ];
 }
 
-// Each fake watch emits the actual generated resource and watch messages.
-function notificationFrames(session: string, kind: string, delta: boolean): unknown[] {
+/** What the Dispatcher answers for a Session with no mailbox: the watch fails before its first frame. */
+function noMailbox(): Response {
+  return new Response('{"error":{"code":9,"message":"session has no mailbox"}}\n', {
+    headers: { "Content-Type": "application/x-ndjson" },
+  });
+}
+
+// The stored content of a mailbox entry is opaque bytes; the page prints it as text.
+const mailboxEvent = (cursor: number, provider: string, sourceEventKey: string, payload: object) => ({
+  cursor: String(cursor),
+  createdAt: ago(0),
+  event: { provider, sourceEventKey, subscriptionIds: [], payload: btoa(JSON.stringify(payload)) },
+});
+
+// The Dispatcher's entries for the threads with notifications, as `WatchMailbox` frames after `afterCursor`.
+function mailboxEntryFrames(session: string, afterCursor: number): unknown[] {
   const extra = flags.has("notificationExtraEntry") && session === IDLE_THREAD;
-  const badge =
-    session === THREE_UNPROCESSED_THREAD
-      ? { unannouncedCount: 2, pendingAcknowledgementCount: 3 }
-      : session === ONE_UNPROCESSED_THREAD
-        ? { pendingAcknowledgementCount: 1 }
-        : session === DELIVERY_FAILED_THREAD
-          ? { unannouncedCount: 1, pendingAcknowledgementCount: 1 }
-          : undefined;
-  const first = session === IDLE_THREAD;
-  const second = session === UNNAMED_STOPPED_THREAD;
-  const third = session === RUNNING_THREAD;
-  if (kind === "inbox:watch") {
-    const defaultInbox = first
-      ? {
-          id: "inbox-one",
-          sessionId: session,
-          lastCursor: extra ? "10" : "9",
-          acknowledged: "4",
-          covered: "7",
-          latestNotice: { throughCursor: "7", attempted: true, admitted: true },
-          delivery: {
-            unannouncedCount: extra ? 3 : 2,
-            pendingAcknowledgementCount: extra ? 6 : 5,
-            waitReason: "NOTICE_WAIT_REASON_AWAITING_CONFIRMATION",
-            nextWorkAt: ago(-5000),
-          },
-        }
-      : second
-        ? {
-            id: "inbox-two",
-            sessionId: session,
-            lastCursor: "3",
-            acknowledged: "1",
-            covered: "1",
-            delivery: {
-              unannouncedCount: 2,
-              pendingAcknowledgementCount: 2,
-              waitReason: "NOTICE_WAIT_REASON_DEBOUNCING",
-              noticeDueAt: ago(-60000),
-              quietUntil: ago(-60000),
-              maxWaitAt: ago(-120000),
-            },
-          }
-        : third
-          ? {
-              id: "inbox-three",
-              sessionId: session,
-              lastCursor: "2",
-              covered: "2",
-              deliveryError: "runner unavailable",
-              latestNotice: { throughCursor: "2", attempted: true },
-              delivery: { pendingAcknowledgementCount: 2, waitReason: "NOTICE_WAIT_REASON_DELIVERY_RETRY" },
-            }
-          : badge
-            ? {
-                id: `inbox-${session}`,
-                sessionId: session,
-                delivery: badge,
-                ...(session === DELIVERY_FAILED_THREAD
-                  ? { deliveryError: "runner unreachable" }
-                  : { latestNotice: { confirmed: true } }),
-              }
-            : undefined;
-    const inbox = inboxOverrides.has(session) ? inboxOverrides.get(session) : defaultInbox;
-    return [
-      toJson(
-        WatchInboxResponseSchema,
-        fromJson(WatchInboxResponseSchema, JSON.parse(JSON.stringify(inbox ? { inbox } : { noInbox: {} })))
-      ),
-    ];
-  }
-  if (kind === "inbox/entries:watch") {
-    const action = (cursor: number, state: string) => ({
-      cursor: String(cursor),
-      createdAt: ago(0),
-      event: { actions: { requestId: ACTION_REQUEST_ID, sequence: cursor } },
-      actionState: `ACTION_STATE_${state}`,
-    });
-    const github = (cursor: number, event: string, actionName: string, conclusion?: string) => ({
-      cursor: String(cursor),
-      createdAt: ago(0),
-      event: { github: { event: `GITHUB_EVENT_NAME_${event}`, action: actionName } },
-      githubConclusion: conclusion,
-    });
-    const entries = first
+  const action = (cursor: number, state: string) =>
+    mailboxEvent(cursor, "actions", `${ACTION_REQUEST_ID}/${cursor}`, { state });
+  const github = (cursor: number, event: string, actionName: string, conclusion?: string) =>
+    mailboxEvent(cursor, "github", `delivery-${cursor}`, { event, action: actionName, conclusion });
+  const entries =
+    session === IDLE_THREAD
       ? [
-          action(5, "DECISION_PENDING"),
-          github(6, "CHECK_RUN", "completed", "success"),
-          github(7, "ISSUE_COMMENT", "created"),
-          action(8, "RUNNING"),
-          action(9, "SUCCEEDED"),
-          ...(extra ? [github(10, "WORKFLOW_RUN", "completed")] : []),
+          action(5, "decision pending"),
+          github(6, "check_run", "completed", "success"),
+          github(7, "issue_comment", "created"),
+          action(8, "running"),
+          action(9, "succeeded"),
+          ...(extra ? [github(10, "workflow_run", "completed")] : []),
         ]
-      : second
-        ? [github(2, "CHECK_RUN", "completed", "failure"), github(3, "PULL_REQUEST", "synchronize")]
-        : third
-          ? [action(1, "DECISION_PENDING"), action(2, "RUNNING")]
+      : session === UNNAMED_STOPPED_THREAD
+        ? [github(2, "check_run", "completed", "failure"), github(3, "pull_request", "synchronize")]
+        : session === RUNNING_THREAD
+          ? [action(1, "decision pending"), action(2, "running")]
           : [];
-    const frame = delta ? { delta: { upserted: entries } } : { snapshot: { entries } };
-    return [
-      toJson(
-        WatchInboxEntriesResponseSchema,
-        fromJson(WatchInboxEntriesResponseSchema, JSON.parse(JSON.stringify(frame)))
+  return [
+    ...entries
+      .filter((entry) => Number(entry.cursor) > afterCursor)
+      .map((entry) =>
+        toJson(WatchMailboxResponseSchema, fromJson(WatchMailboxResponseSchema, JSON.parse(JSON.stringify({ entry }))))
       ),
-    ];
-  }
+    toJson(WatchMailboxResponseSchema, fromJson(WatchMailboxResponseSchema, { caughtUp: {} })),
+  ];
+}
+
+// Each fake watch emits the actual generated resource and watch messages.
+function notificationFrames(session: string, delta: boolean): unknown[] {
+  const first = session === IDLE_THREAD;
   const githubSubscription = (id: string, repository: string, number: number, kind?: string, cancelled = false) => ({
     id,
     source: { github: { repository, subject: { pullRequest: { number } } } },
@@ -2418,6 +2359,7 @@ routes.unshift(
     /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/,
     (match, query, signal) => {
       const session = decodeURIComponent(match[1]!);
+      if (mailboxStatusFixture(session) === undefined) return noMailbox();
       const unavailable = flags.has("notificationStatusUnavailable");
       const drop = unavailable || flags.has("notificationStreamDropped");
       const key = `${match[0]}?${query.toString()}`;
@@ -2435,22 +2377,37 @@ routes.unshift(
   ],
   [
     "GET",
-    /^\/upstream\/notifications\/v1\/sessions\/([^/]+)\/(inbox:watch|inbox\/entries:watch|subscriptions:watch)$/,
+    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/entries:watch$/,
     (match, query, signal) => {
       const session = decodeURIComponent(match[1]!);
-      const kind = match[2]!;
+      if (mailboxStatusFixture(session) === undefined) return noMailbox();
       const unavailable = flags.has("notificationStatusUnavailable");
-      const drop = unavailable || (kind === "inbox:watch" && flags.has("notificationStreamDropped"));
+      const after = Number(query.get("after_cursor") ?? "0");
+      return liveNdjsonWatch(
+        match[0],
+        unavailable ? [] : mailboxEntryFrames(session, after),
+        () => mailboxEntryFrames(session, after),
+        signal,
+        unavailable
+      );
+    },
+  ],
+  [
+    "GET",
+    /^\/upstream\/notifications\/v1\/sessions\/([^/]+)\/subscriptions:watch$/,
+    (match, query, signal) => {
+      const session = decodeURIComponent(match[1]!);
+      const unavailable = flags.has("notificationStatusUnavailable");
       const key = `${match[0]}?${query.toString()}`;
-      if (!drop) droppedNotificationStreams.delete(key);
+      if (!unavailable) droppedNotificationStreams.delete(key);
       else if (droppedNotificationStreams.has(key)) return UNANSWERED;
       else droppedNotificationStreams.add(key);
       return liveNdjsonWatch(
         match[0],
-        unavailable ? [] : notificationFrames(session, kind, false),
-        () => notificationFrames(session, kind, true),
+        unavailable ? [] : notificationFrames(session, false),
+        () => notificationFrames(session, true),
         signal,
-        drop
+        unavailable
       );
     },
   ],
@@ -2893,9 +2850,9 @@ const visualHarness = {
     );
     publishStreams("/upstream/dispatcher/v1/sessions:watch");
   },
-  setInboxSnapshot(sessionId: string, inbox: JsonValue): void {
-    inboxOverrides.set(sessionId, inbox);
-    publishStreams(`/upstream/notifications/v1/sessions/${sessionId}/inbox:watch`);
+  setMailboxStatus(sessionId: string, status: JsonValue): void {
+    mailboxStatusOverrides.set(sessionId, status);
+    publishStreams(`/upstream/dispatcher/v1/sessions/${sessionId}/mailbox/status:watch`);
   },
   nameThread(threadId: string, name: string): void {
     const thread = THREADS_WITH_SANDBOXES.find((candidate) => candidate.metadata.threadId === threadId);
