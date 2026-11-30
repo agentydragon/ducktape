@@ -202,6 +202,9 @@ func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, cla
 	if err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
 		return recordingCheck{}, err
 	}
+	if recording.SubscriptionID != claim.SubscriptionID {
+		return recordingCheck{}, fmt.Errorf("recording for subscription %s under the claim of %s", recording.SubscriptionID, claim.SubscriptionID)
+	}
 	var cancelled bool
 	var check recordingCheck
 	var expiresAt time.Time

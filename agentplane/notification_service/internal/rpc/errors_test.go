@@ -27,7 +27,6 @@ func TestFailureAnswersEachTypedErrorWithTheStatusCodeTheProtoNames(t *testing.T
 		{"Session the runner lacks", errNoSession, codes.NotFound},
 		{"reused key", inboxstore.ErrIdempotencyKeyReused, codes.AlreadyExists},
 		{"moved version", inboxstore.ErrVersionChanged, codes.Aborted},
-		{"retired inbox", inboxstore.ErrInboxRetired, codes.FailedPrecondition},
 		{"quota", &inboxstore.QuotaError{Quota: inboxstore.SessionsPerAccount, Limit: 64}, codes.ResourceExhausted},
 		{"GitHub provider off", errGitHubDisabled, codes.PermissionDenied},
 		{"source denied", &sources.ProviderError{Kind: model.FailureAccessDenied, Message: "denied"}, codes.PermissionDenied},

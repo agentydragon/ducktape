@@ -76,18 +76,6 @@ func (f fixture) transaction(ctx context.Context, run func(transaction.Tx) error
 	return f.runner.Run(ctx, run)
 }
 
-func (f fixture) insertInbox(t *testing.T, sessionID string) uuid.UUID {
-	t.Helper()
-	id := uuid.New()
-	f.exec(t, `
-		INSERT INTO inbox (id, session_id,
-			last_cursor, acknowledged, covered, expired_through, retired, updated_at, next_attempt, claim_until,
-			owner_identity_name, owner_identity_uid)
-		VALUES ($1, $2, 0, 0, 0, 0, false, now(), now(), now(), $3, $4)`,
-		id, sessionID, f.identity.Name, f.identity.UID)
-	return id
-}
-
 func (f fixture) incarnation() inboxstore.Owner {
 	return inboxstore.Owner{Identity: f.identity}
 }

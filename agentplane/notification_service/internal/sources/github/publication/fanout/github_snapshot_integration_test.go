@@ -58,7 +58,7 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 				g, sub, table := snapshotSubscription(t, event, snapshots)
 				// New observations fall after the subscription's immutable creation boundary.
 				publishSnapshotObservations(t, g, sub, event, snapshots, 2)
-				claim := g.claimInbox(t, sub.InboxID)
+				claim := g.claimSubscription(t, sub.ID)
 				var after int
 				var sequence int64
 				total := snapshots + 2
@@ -67,7 +67,7 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 					if err := g.reconcile(t, claim, sub); err != nil {
 						t.Fatal(err)
 					}
-					page := g.entries(t, sub.InboxID)[after:]
+					page := g.entries(t, sub.SessionID)[after:]
 					want := min(DeliveryPageSize, total-delivered)
 					if len(page) != want {
 						t.Fatalf("page after %d entries = %d, want %d", delivered, len(page), want)
@@ -90,7 +90,7 @@ func TestGitHubSnapshotPagesResumeInSequenceBeforeTransitions(t *testing.T) {
 					}
 				}
 				g.reconcileSubscription(t, sub)
-				if got := len(g.entries(t, sub.InboxID)[after:]); got != 0 {
+				if got := len(g.entries(t, sub.SessionID)[after:]); got != 0 {
 					t.Fatalf("replayed entries = %d, want none", got)
 				}
 				if g.subscriptionState(t, sub.ID).nextAttempt.Valid {
@@ -106,7 +106,7 @@ func TestGitHubSnapshotAppendFailureRetainsEntirePageForRestart(t *testing.T) {
 		t.Run(string(event), func(t *testing.T) {
 			g, sub, table := snapshotSubscription(t, event, 2)
 			g.mailbox.Fail(status.Error(codes.InvalidArgument, "mailbox refuses the event"))
-			claim := g.claimInbox(t, sub.InboxID)
+			claim := g.claimSubscription(t, sub.ID)
 			if err := g.reconcile(t, claim, sub); err == nil {
 				t.Fatal("recording succeeded though the mailbox refused the page")
 			}
@@ -118,7 +118,7 @@ func TestGitHubSnapshotAppendFailureRetainsEntirePageForRestart(t *testing.T) {
 			}
 			g.mailbox.Fail(nil)
 			g.reconcileSubscription(t, sub)
-			if got := len(g.entries(t, sub.InboxID)); got != 2 {
+			if got := len(g.entries(t, sub.SessionID)); got != 2 {
 				t.Fatalf("entries after restart = %d, want both snapshots", got)
 			}
 			if got := g.count(t, `SELECT count(*) FROM `+table+` WHERE subscription_id = $1`, sub.ID); got != 0 {
@@ -146,7 +146,7 @@ func TestGitHubSnapshotsRequireEveryAccessFenceDimension(t *testing.T) {
 					sequence = (SELECT max(sequence) FROM `+table+` WHERE subscription_id = $1)`, sub.ID)
 			}
 			g.reconcileSubscription(t, sub)
-			entries := g.entries(t, sub.InboxID)
+			entries := g.entries(t, sub.SessionID)
 			if len(entries) != 1 {
 				t.Fatalf("fenced snapshot entries = %d, want only the accessible snapshot", len(entries))
 			}

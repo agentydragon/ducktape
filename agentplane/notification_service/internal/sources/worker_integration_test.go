@@ -53,7 +53,7 @@ func (p *fakeProvider) returns(err error) {
 	p.on(func(context.Context, inboxstore.Claim, inboxstore.DueSubscription) error { return err })
 }
 
-// harness is a source Worker over real PostgreSQL with a fake Provider. Each test starts from no inboxes.
+// harness is a source Worker over real PostgreSQL with a fake Provider. Each test starts from no subscriptions.
 type harness struct {
 	db      *sql.DB
 	store   *inboxstore.Store
@@ -64,7 +64,7 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
-	if _, err := db.ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	store := inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
@@ -115,7 +115,7 @@ func (h *harness) requireNoSourceDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if claim != nil {
-		t.Fatalf("inbox %s has due source work", claim.ID)
+		t.Fatalf("subscription %s has due source work", claim.SubscriptionID)
 	}
 }
 
@@ -207,21 +207,17 @@ func TestAProviderBreakingItsContractIsReturnedAfterTheInboxIsReleased(t *testin
 	if !worked || !errors.As(err, &unclassified) || unclassified.SubscriptionID != subscription.ID || !errors.Is(err, bug) {
 		t.Fatalf("step = %v, %v; want the Provider's error for subscription %s", worked, err, subscription.ID)
 	}
-	// It is not shown as a source failure, and the inbox is not held until its lease runs out.
+	// It is not shown as a source failure, and the subscription is not held until its lease runs out.
 	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
-	var inboxID uuid.UUID
-	if err := h.db.QueryRowContext(t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, subscription.SessionID).Scan(&inboxID); err != nil {
-		t.Fatal(err)
-	}
-	requireEqual(t, h.sourceClaim(t).ID, inboxID)
+	requireEqual(t, h.sourceClaim(t).SubscriptionID, subscription.ID)
 }
 
-func TestAProviderWhoseClaimWasLostLeavesTheInboxToItsNewOwner(t *testing.T) {
+func TestAProviderWhoseClaimWasLostLeavesTheSubscriptionToItsNewOwner(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.subscribe(t)
 	h.actions.on(func(_ context.Context, claim inboxstore.Claim, _ inboxstore.DueSubscription) error {
 		if _, err := h.db.ExecContext(t.Context(),
-			`UPDATE inbox SET claim = $2, claim_until = now() + interval '1 hour' WHERE id = $1`, claim.ID, uuid.New()); err != nil {
+			`UPDATE subscription SET claim = $2, claim_until = now() + interval '1 hour' WHERE id = $1`, claim.SubscriptionID, uuid.New()); err != nil {
 			t.Error(err)
 		}
 		return inboxstore.ErrClaimLost

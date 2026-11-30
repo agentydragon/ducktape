@@ -182,7 +182,7 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T) {
 	g := newGitHubFixture(t)
 	subscription := g.follow(t, g.source(githubmodel.PullRequestSubject{Number: 7}), "follow")
-	claim := g.claimInbox(t, g.inbox)
+	claim := g.claimSubscription(t, subscription.ID)
 
 	due, err := g.Source(t.Context(), claim)
 	if err != nil || due == nil {
@@ -199,7 +199,7 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 
 	actions := g.subscribe(t, g.body("actions"))
 	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
-	actionsClaim := g.claimInbox(t, g.inboxID(t, actions.SessionID))
+	actionsClaim := g.claimSubscription(t, actions.ID)
 	if due, err = g.Source(t.Context(), actionsClaim); err != nil || due == nil {
 		t.Fatalf("sourceadapter.Source of an Actions subscription = %+v, %v", due, err)
 	}

@@ -37,12 +37,11 @@ var (
 	commitC = strings.Repeat("c", 40)
 )
 
-// githubFixture is an App with one installation and one repository that no other test uses, one inbox that its
-// subscriptions deliver to, and the shared GitHub state.
+// githubFixture is an App with one installation and one repository that no other test uses, one Session mailbox
+// that its subscriptions deliver to, and the shared GitHub state.
 type githubFixture struct {
 	fixture
 	app, installation, repository int64
-	inbox                         uuid.UUID
 	state                         *githubstate.State
 	coordinator                   *Coordinator
 	mailbox                       *mailboxtesting.Fake
@@ -60,7 +59,6 @@ func newGitHubFixtureWithStoreFixture(t *testing.T, f fixture) githubFixture {
 	mailbox := &mailboxtesting.Fake{}
 	return githubFixture{
 		fixture: f, app: base, mailbox: mailbox, installation: base + 1, repository: base + 2,
-		inbox:       f.insertInbox(t, f.sessionID),
 		state:       githubstate.New(f.db, f.runner, testFreshness, publication.Adapter{}),
 		coordinator: New(f.db, f.runner, f.Store, mailbox),
 	}
@@ -176,9 +174,10 @@ func (g githubFixture) deliver(t *testing.T, event string, options ...deliveryOp
 }
 
 type githubSubscription struct {
-	ID, InboxID uuid.UUID
-	Source      githubmodel.Source
-	Subject     githubstate.SubjectKey
+	ID        uuid.UUID
+	SessionID string
+	Source    githubmodel.Source
+	Subject   githubstate.SubjectKey
 }
 
 // follow subscribes the fixture's inbox to the source, under the fixture's grant.
@@ -203,7 +202,7 @@ func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.S
 	if err != nil {
 		t.Fatal(err)
 	}
-	return githubSubscription{ID: subscription.ID, InboxID: g.inboxID(t, subscription.SessionID), Source: source, Subject: subject}
+	return githubSubscription{ID: subscription.ID, SessionID: subscription.SessionID, Source: source, Subject: subject}
 }
 
 // sessionForLabel gives each label its own distinct Session identity.
@@ -214,20 +213,20 @@ func (g githubFixture) sessionForLabel(label string) string {
 	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(g.sessionID+"/"+label)).String()
 }
 
-// claimInbox makes the inbox claimed by a worker, as a claim of the inbox does.
-func (g *githubFixture) claimInbox(t *testing.T, inboxID uuid.UUID) inboxstore.Claim {
+// claimSubscription makes the subscription due and claimed by a worker, as a claim of it does.
+func (g *githubFixture) claimSubscription(t *testing.T, subscriptionID uuid.UUID) inboxstore.Claim {
 	t.Helper()
-	g.exec(t, `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`, inboxID)
-	g.exec(t, `UPDATE subscription SET next_attempt = now() - interval '1 hour' WHERE session_id = (SELECT session_id FROM inbox WHERE id = $1)`, inboxID)
+	// Oldest of all, so that this is the subscription the claim takes.
+	g.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second', next_attempt = now() - interval '100 years' WHERE id = $1`, subscriptionID)
 	claim, err := g.Store.ClaimSource(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claim == nil || claim.ID != inboxID {
-		t.Fatalf("claimed inbox = %v, want %s", claim, inboxID)
+	if claim == nil || claim.SubscriptionID != subscriptionID {
+		t.Fatalf("claimed subscription = %v, want %s", claim, subscriptionID)
 	}
 	var holder uuid.NullUUID
-	if err := g.db.QueryRowContext(t.Context(), `SELECT claim FROM inbox WHERE id = $1`, inboxID).Scan(&holder); err != nil {
+	if err := g.db.QueryRowContext(t.Context(), `SELECT claim FROM subscription WHERE id = $1`, subscriptionID).Scan(&holder); err != nil {
 		t.Fatal(err)
 	}
 	g.claimedBy = holder.UUID
@@ -401,13 +400,9 @@ func (g githubFixture) delivered(t *testing.T) []string {
 	return g.mailboxLabels(t)
 }
 
-// entries are what was appended to the mailbox of the Session that owns the inbox, as the Session would read them.
-func (g githubFixture) entries(t *testing.T, inboxID uuid.UUID) []githubtesting.Entry {
+// entries are what was appended to the Session's mailbox, as the Session would read them.
+func (g githubFixture) entries(t *testing.T, sessionID string) []githubtesting.Entry {
 	t.Helper()
-	var sessionID string
-	if err := g.db.QueryRowContext(t.Context(), `SELECT session_id FROM inbox WHERE id = $1`, inboxID).Scan(&sessionID); err != nil {
-		t.Fatal(err)
-	}
 	return githubtesting.MailboxEntries(g.mailbox, sessionID)
 }
 
@@ -501,7 +496,7 @@ func (g githubFixture) status(t *testing.T, sub githubSubscription) githubstate.
 	return status.Status
 }
 
-func (g githubFixture) read(t *testing.T, inboxID uuid.UUID, _ int64) githubtesting.Page {
+func (g githubFixture) read(t *testing.T, sessionID string, _ int64) githubtesting.Page {
 	t.Helper()
-	return githubtesting.Page{Entries: g.entries(t, inboxID)}
+	return githubtesting.Page{Entries: g.entries(t, sessionID)}
 }

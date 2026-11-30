@@ -157,13 +157,13 @@ type harness struct {
 	provider *Provider
 }
 
-// newHarness starts from a database without the other tests' rows: the worker claims whichever inbox is due.
+// newHarness starts from a database without the other tests' rows: the worker claims whichever subscription is due.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	db := postgres.Open(t, database.URL)
 	h := &harness{t: t, db: db, mailbox: &mailboxtesting.Fake{}, fake: fixture.NewFake(t), world: &world{t: t, head: fixture.SHA, base: fixture.BaseSHA}}
 	h.fake.Handler = h.world.serve
-	h.exec(`TRUNCATE inbox, github_installation, github_repository, github_delivery CASCADE`)
+	h.exec(`TRUNCATE subscription, github_installation, github_repository, github_delivery CASCADE`)
 	h.restart()
 	return h
 }
@@ -300,15 +300,10 @@ func (h *harness) reconcileAll(claim inboxstore.Claim) {
 	h.t.Fatal("subscriptions are still due after 10 reads")
 }
 
-// page is what was appended to the mailbox of the Session that owns the inbox, as a page with a cursor for each.
-func (h *harness) page(inboxID uuid.UUID) fixture.Page {
+// page is what was appended to the Session's mailbox, as a page with a cursor for each.
+func (h *harness) page(sessionID string) fixture.Page {
 	h.t.Helper()
-	var sessionID string
-	if err := h.db.QueryRowContext(h.t.Context(), `SELECT session_id FROM inbox WHERE id = $1`, inboxID).Scan(&sessionID); err != nil {
-		h.t.Fatal(err)
-	}
-	entries := fixture.MailboxEntries(h.mailbox, sessionID)
-	return fixture.Page{Entries: entries}
+	return fixture.Page{Entries: fixture.MailboxEntries(h.mailbox, sessionID)}
 }
 
 func (h *harness) subscription(id uuid.UUID) inboxstore.Subscription {
@@ -420,14 +415,4 @@ func checkNotification(sha string, repository int64, fullName string) map[string
 
 func installationEvent(action string) map[string]any {
 	return map[string]any{"installation": map[string]any{"id": baseInstallation}, "action": action}
-}
-
-// inboxID is the ID of the inbox row the Session's subscriptions lease through.
-func (h *harness) inboxID(sessionID string) uuid.UUID {
-	h.t.Helper()
-	var id uuid.UUID
-	if err := h.db.QueryRowContext(h.t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, sessionID).Scan(&id); err != nil {
-		h.t.Fatal(err)
-	}
-	return id
 }

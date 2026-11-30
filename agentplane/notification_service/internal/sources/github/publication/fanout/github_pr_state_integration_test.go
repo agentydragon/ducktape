@@ -105,7 +105,7 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 			}
 			g.reconcileSubscription(t, first)
 			g.reconcileSubscription(t, second)
-			entries := prStateObservationEntries(t, g.entries(t, g.inbox))
+			entries := prStateObservationEntries(t, g.entries(t, g.sessionID))
 			if len(entries) != 1 {
 				t.Fatalf("shared inbox review observations = %d, want one", len(entries))
 			}
@@ -119,15 +119,10 @@ func TestGitHubPRReviewPollAndWebhookDeduplicateInEitherOrderAndSnapshotLateSubs
 			if payload.ID != review.ID || payload.CommitSHA != commitB || payload.State != githubmodel.ReviewApproved {
 				t.Errorf("review observation = %+v, want review on its original commit", payload)
 			}
-			if got := g.count(t, `SELECT count(*) FROM subscription_match m JOIN entry e
-				ON e.inbox_id = $1 AND e.cursor = m.cursor WHERE m.subscription_id = $2
-				AND e.identity_provider = 'github' AND e.github_event = 'pull_request_review'`, g.inbox, first.ID); got != 0 {
-				t.Errorf("normalized raw review matches = %d, want zero", got)
-			}
 
 			late := g.followIn(t, "late-review-observer", source, "review-late")
 			g.reconcileSubscription(t, late)
-			lateEntries := prStateObservationEntries(t, g.entries(t, late.InboxID))
+			lateEntries := prStateObservationEntries(t, g.entries(t, late.SessionID))
 			if len(lateEntries) != 1 {
 				t.Fatalf("late current review snapshot = %d, want one", len(lateEntries))
 			}
@@ -158,7 +153,7 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	g.pollReviews(t, submitted.Subject, []githubmodel.ReviewObservation{approved})
 	g.reconcileSubscription(t, submitted)
 	g.reconcileSubscription(t, dismissed)
-	if got := len(prStateObservationEntries(t, g.entries(t, g.inbox))); got != 1 {
+	if got := len(prStateObservationEntries(t, g.entries(t, g.sessionID))); got != 1 {
 		t.Fatalf("submitted-only review observations after approval = %d, want one", got)
 	}
 
@@ -166,7 +161,7 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	g.pollReviews(t, submitted.Subject, []githubmodel.ReviewObservation{dismissal})
 	g.reconcileSubscription(t, submitted)
 	g.reconcileSubscription(t, dismissed)
-	entries := prStateObservationEntries(t, g.entries(t, g.inbox))
+	entries := prStateObservationEntries(t, g.entries(t, g.sessionID))
 	if len(entries) != 2 {
 		t.Fatalf("review state transitions = %d, want approved and dismissed", len(entries))
 	}
@@ -198,7 +193,7 @@ func TestGitHubPRReviewDismissalTransitionsAndActionFilters(t *testing.T) {
 	late := g.followIn(t, "dismissed-review-current", g.source(githubmodel.PullRequestSubject{Number: 7},
 		githubmodel.EventFilter{Event: githubmodel.EventPullRequestReview}), "dismissed-current")
 	g.reconcileSubscription(t, late)
-	lateEntries := prStateObservationEntries(t, g.entries(t, late.InboxID))
+	lateEntries := prStateObservationEntries(t, g.entries(t, late.SessionID))
 	if len(lateEntries) != 1 {
 		t.Fatalf("late review current snapshot = %d, want one current fact", len(lateEntries))
 	}
@@ -232,7 +227,7 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 	})
 	g.ingest(t, lifecycleDelivery(g, 7, githubmodel.PullRequestClosed, commitA, "main", "closed"))
 	g.reconcileSubscription(t, closed)
-	closedEntries := prStateObservationEntries(t, g.entries(t, closed.InboxID))
+	closedEntries := prStateObservationEntries(t, g.entries(t, closed.SessionID))
 	if len(closedEntries) != 1 {
 		t.Fatalf("recovered closed lifecycle entries = %d, want one", len(closedEntries))
 	}
@@ -242,11 +237,6 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 	}
 	if closedPayload.State != githubmodel.PullRequestClosed || closedPayload.Action == nil || *closedPayload.Action != "closed" {
 		t.Errorf("recovered lifecycle payload = %+v, want closed action", closedPayload)
-	}
-	if got := g.count(t, `SELECT count(*) FROM subscription_match m JOIN entry e
-		ON e.inbox_id = $1 AND e.cursor = m.cursor WHERE m.subscription_id = $2
-		AND e.identity_provider = 'github' AND e.github_event = 'pull_request'`, closed.InboxID, closed.ID); got != 0 {
-		t.Errorf("covered closed raw webhook matches = %d, want zero", got)
 	}
 
 	// A same-state reopened webhook after an initial OPEN baseline is not represented by a transition,
@@ -261,7 +251,7 @@ func TestGitHubPRLifecyclePollRecoveryPreservesRealActions(t *testing.T) {
 	})
 	g.ingest(t, lifecycleDelivery(g, 8, githubmodel.PullRequestOpen, commitC, "main", "reopened"))
 	g.reconcileSubscription(t, reopened)
-	if got := len(prStateObservationEntries(t, g.entries(t, reopened.InboxID))); got != 0 {
+	if got := len(prStateObservationEntries(t, g.entries(t, reopened.SessionID))); got != 0 {
 		t.Errorf("same-state reopened generated observations = %d, want zero", got)
 	}
 	var reopenedRaw int
@@ -333,7 +323,7 @@ func TestGitHubPRStateRetentionKeepsCurrentAndInboxCopies(t *testing.T) {
 	})
 	g.pollReviews(t, sub.Subject, []githubmodel.ReviewObservation{testPRReview(7004, githubmodel.ReviewCommented, commitB)})
 	g.reconcileSubscription(t, sub)
-	before := prStateObservationEntries(t, g.entries(t, sub.InboxID))
+	before := prStateObservationEntries(t, g.entries(t, sub.SessionID))
 	if len(before) != 1 {
 		t.Fatalf("pre-retention inbox observations = %d, want one", len(before))
 	}
@@ -351,13 +341,13 @@ func TestGitHubPRStateRetentionKeepsCurrentAndInboxCopies(t *testing.T) {
 		g.app, g.repository, 7); got != 1 {
 		t.Errorf("retained review current rows = %d, want one", got)
 	}
-	if got := len(prStateObservationEntries(t, g.entries(t, sub.InboxID))); got != 1 {
+	if got := len(prStateObservationEntries(t, g.entries(t, sub.SessionID))); got != 1 {
 		t.Errorf("retained inbox observation copies = %d, want one", got)
 	}
 
 	late := g.followIn(t, "after-review-retention", source, "late-after-retention")
 	g.reconcileSubscription(t, late)
-	lateEntries := prStateObservationEntries(t, g.entries(t, late.InboxID))
+	lateEntries := prStateObservationEntries(t, g.entries(t, late.SessionID))
 	if len(lateEntries) != 1 || lateEntries[0].Event.(sourceadapter.GitHubObservationEvent).Sequence != sequence {
 		t.Errorf("late post-retention snapshots = %+v, want current identity sequence %d", lateEntries, sequence)
 	}
