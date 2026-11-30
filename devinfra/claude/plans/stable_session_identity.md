@@ -1,7 +1,7 @@
 # Plan: Stable Session Identity for Hook State
 
 **Status**: Draft, unimplemented. The Rust hook's `home_session_dir` and
-`write_session_bazelrc` in `claude_hook/main.rs` key the session directory and
+`write_session_bazelrc` in `claude_hook/bazelrc.rs` key the session directory and
 Bazel output base on the hook's per-transition UUID.
 **Created**: 2026-03-30
 
