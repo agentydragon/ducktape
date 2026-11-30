@@ -21,8 +21,6 @@ type identityRecord struct {
 	Labels      map[string]string
 	// Generation is the object's metadata.generation. Kubernetes store only.
 	Generation int64
-	// Declared: a declaration owns the record, so only its provider deletes it. Database store only.
-	Declared bool
 	// Revision is the record-set revision of the record's last change. Database store only.
 	Revision *int64
 	// DeletionRequested is when deletion was requested of an object a finalizer still holds. Kubernetes store only.
@@ -47,8 +45,6 @@ type identityBackend interface {
 	// remove deletes exactly the incarnation record and returns the deletion's revision, nil without one. With
 	// validateOnly it makes the checks the deletion makes and deletes nothing.
 	remove(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error)
-	declare(ctx context.Context, name, description, declaration string) (identityRecord, error)
-	withdraw(ctx context.Context, name, uid, declaration string) (*int64, error)
 	// registerClaim, releaseClaim and syncClaims are the claim methods; owner is the caller's kind. Database store only.
 	registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error)
 	releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error
@@ -65,7 +61,7 @@ func identityMessage(record identityRecord, namespace string) *policypb.Identity
 	message := &policypb.Identity{
 		Identity:   &policypb.PolicyResourceIdentity{Namespace: namespace, Name: record.Name, Uid: record.UID},
 		Generation: record.Generation, Labels: record.Labels, Spec: &resourcepb.IdentitySpec{Description: record.Description},
-		Declared: record.Declared, Revision: record.Revision,
+		Revision: record.Revision,
 	}
 	if record.DeletionRequested != nil {
 		message.DeletionTimestamp = timestamppb.New(*record.DeletionRequested)

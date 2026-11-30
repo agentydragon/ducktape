@@ -66,7 +66,7 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 			return source.Create(ctx, object, options...)
 		},
 	})
-	peer, _ := serve(t, assigning, namespace, records, nil, clientURI, "")
+	peer := serve(t, assigning, namespace, records, nil, clientURI)
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +173,7 @@ func (f *Fixture) DeleteIdentityAndWait(t *testing.T, identity auth.Identity) {
 // DeleteOutOfBandAndWait deletes identity without PolicyService's refusals, as Flux pruning or kubectl would, and
 // returns once every view has dropped it. The fixture's PolicyService names no WorkloadCredential namespaces, so it
 // would not refuse every deletion production refuses; use this where production does. Kubernetes mode deletes the
-// Identity CR at the API server; database mode deletes the record in the store, which still refuses a declared one.
+// Identity CR at the API server; database mode deletes the record in the store.
 func (f *Fixture) DeleteOutOfBandAndWait(t *testing.T, identity auth.Identity) {
 	t.Helper()
 	f.deleteOutOfBand(t, identity)

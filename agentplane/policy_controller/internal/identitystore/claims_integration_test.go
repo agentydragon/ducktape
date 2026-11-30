@@ -99,19 +99,6 @@ func TestDeleteAndWithdrawRefuseWhileClaimedAndValidateOnlyAgrees(t *testing.T) 
 	if revisionOf(t, store) != before {
 		t.Fatal("a refused delete bumped the revision")
 	}
-	declared, err := store.Declare(t.Context(), "declared", "d", "declaration-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	register(t, store, "connection", declared, "conn-1")
-	_, err = store.Withdraw(t.Context(), declared.Name, declared.UID, "declaration-a")
-	if got := claimed(t, err); fmt.Sprint(got) != fmt.Sprint([]Claim{{"connection", "conn-1"}}) {
-		t.Fatalf("withdraw refusal names %v", got)
-	}
-	if _, err := store.Get(t.Context(), "declared"); err != nil {
-		t.Fatalf("a refused withdraw left no record: %v", err)
-	}
-
 	for _, claim := range want {
 		if _, err := store.Delete(t.Context(), plain.Name, plain.UID, true); err == nil {
 			t.Fatal("validate-only passed while claims remain")

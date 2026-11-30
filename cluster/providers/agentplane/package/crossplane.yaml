@@ -4,4 +4,4 @@ metadata:
   name: crossplane-provider-agentplane
   annotations:
     meta.crossplane.io/source: github.com/agentydragon/ducktape
-    meta.crossplane.io/description: Declares Agentplane Identity records through PolicyService.
+    meta.crossplane.io/description: Manages Agentplane Identity records through PolicyService.

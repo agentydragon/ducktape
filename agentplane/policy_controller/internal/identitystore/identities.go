@@ -24,10 +24,6 @@ var (
 	ErrKeyConflict = errors.New("idempotency key was used by another request")
 	// ErrKeyDeleted: the idempotency key created an Identity that has since been deleted.
 	ErrKeyDeleted = errors.New("idempotency key's Identity was deleted")
-	// ErrDeclared: only the declaring provider may delete a declared Identity.
-	ErrDeclared = errors.New("Identity is declared")
-	// ErrNotDeclaredBy: the Identity exists and is not declared under the given declaration key.
-	ErrNotDeclaredBy = errors.New("Identity is not declared by this declaration")
 
 	// errUnchanged ends a change transaction that found nothing to write; it rolls back the revision bump.
 	errUnchanged = errors.New("record set unchanged")
@@ -38,8 +34,6 @@ type Record struct {
 	UID         uuid.UUID
 	Name        string
 	Description string
-	// Declaration is the owner key of the declaring provider, nil when the record is not declared.
-	Declaration *string
 	// Revision is the record-set revision of this record's last change.
 	Revision int64
 }
@@ -47,13 +41,13 @@ type Record struct {
 // Keyed is an idempotent request: its key and the digest of the rest of the request.
 type Keyed struct{ Key, Digest string }
 
-const recordColumns = `uid, name, description, declaration, revision`
+const recordColumns = `uid, name, description, revision`
 
 type scanner interface{ Scan(...any) error }
 
 func scanRecord(row scanner, extra ...any) (Record, error) {
 	var record Record
-	err := row.Scan(append([]any{&record.UID, &record.Name, &record.Description, &record.Declaration, &record.Revision}, extra...)...)
+	err := row.Scan(append([]any{&record.UID, &record.Name, &record.Description, &record.Revision}, extra...)...)
 	return record, err
 }
 
@@ -152,8 +146,7 @@ func tombstone(ctx context.Context, tx *sql.Tx, uid uuid.UUID, revision int64) e
 	return nil
 }
 
-// Delete deletes the incarnation uid of name and returns the revision of the deletion. A declared Identity is
-// refused: only Withdraw deletes it. While claims hold the Identity it returns a *ClaimedError and deletes nothing.
+// Delete deletes the incarnation uid of name and returns the revision of the deletion. While claims hold the Identity it returns a *ClaimedError and deletes nothing.
 // With validateOnly it makes the same checks, in the same transaction, and deletes nothing.
 func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID, validateOnly bool) (int64, error) {
 	var deletedAt int64
@@ -164,8 +157,6 @@ func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID, validate
 			return err
 		case record.UID != uid:
 			return ErrChanged
-		case record.Declaration != nil:
-			return ErrDeclared
 		}
 		if err := refuseWhileClaimed(ctx, tx, uid); err != nil {
 			return err
@@ -174,65 +165,6 @@ func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID, validate
 			return errUnchanged
 		}
 		deletedAt = revision
-		return tombstone(ctx, tx, uid, revision)
-	})
-	return deletedAt, err
-}
-
-// Declare creates the Identity name as declared by declaration, or updates the description of the one that
-// declaration already declared. An Identity that another declaration, or no declaration, holds is ErrNotDeclaredBy:
-// a declaration never takes a record over.
-func (s *Store) Declare(ctx context.Context, name, description, declaration string) (Record, error) {
-	var declared Record
-	err := s.change(ctx, func(tx *sql.Tx, revision int64) error {
-		existing, err := lock(ctx, tx, name)
-		switch {
-		case errors.Is(err, ErrNotFound):
-			declared = Record{UID: uuid.New(), Name: name, Description: description, Declaration: &declaration, Revision: revision}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO identity (uid, name, description, declaration, revision, created_at)
-				VALUES ($1, $2, $3, $4, $5, now())`, declared.UID, name, description, declaration, revision); err != nil {
-				return fmt.Errorf("insert declared Identity: %w", err)
-			}
-			return nil
-		case err != nil:
-			return err
-		case existing.Declaration == nil || *existing.Declaration != declaration:
-			return ErrNotDeclaredBy
-		case existing.Description == description:
-			declared = existing
-			return errUnchanged
-		}
-		declared = existing
-		declared.Description, declared.Revision = description, revision
-		if _, err := tx.ExecContext(ctx, `UPDATE identity SET description = $2, revision = $3 WHERE uid = $1`, existing.UID, description, revision); err != nil {
-			return fmt.Errorf("update declared Identity: %w", err)
-		}
-		return nil
-	})
-	return declared, err
-}
-
-// Withdraw deletes the Identity name that declaration declared and returns the revision of the deletion, nil when no
-// Identity has the name. ErrChanged names another incarnation; ErrNotDeclaredBy another or no declaration; a
-// *ClaimedError means claims hold the Identity.
-func (s *Store) Withdraw(ctx context.Context, name string, uid uuid.UUID, declaration string) (*int64, error) {
-	var deletedAt *int64
-	err := s.change(ctx, func(tx *sql.Tx, revision int64) error {
-		record, err := lock(ctx, tx, name)
-		switch {
-		case errors.Is(err, ErrNotFound):
-			return errUnchanged
-		case err != nil:
-			return err
-		case record.UID != uid:
-			return ErrChanged
-		case record.Declaration == nil || *record.Declaration != declaration:
-			return ErrNotDeclaredBy
-		}
-		if err := refuseWhileClaimed(ctx, tx, uid); err != nil {
-			return err
-		}
-		deletedAt = &revision
 		return tombstone(ctx, tx, uid, revision)
 	})
 	return deletedAt, err

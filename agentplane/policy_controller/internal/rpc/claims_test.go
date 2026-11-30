@@ -122,27 +122,6 @@ func TestClaimsRefuseDeleteAndWithdrawUntilReleased(t *testing.T) {
 		t.Fatalf("validate-only of an unclaimed Identity = %v", err)
 	}
 	f.deleteIdentity(t, identity)
-
-	declared, err := f.provider.DeclareIdentity(testContext(t), &policypb.DeclareIdentityRequest{Name: "declared", Description: "d", Declaration: "declaration-a"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.claim(t, ClaimOwnerSession, declared.GetIdentity(), "session-2")
-	withdraw := func() error {
-		_, err := f.provider.WithdrawDeclaredIdentity(testContext(t), &policypb.WithdrawDeclaredIdentityRequest{
-			Name: "declared", Uid: declared.GetIdentity().GetIdentity().GetUid(), Declaration: "declaration-a",
-		})
-		return err
-	}
-	err = withdraw()
-	wantCode(t, "withdraw of a claimed declared Identity", err, codes.FailedPrecondition)
-	if got := refusalViolations(err); !slices.Equal(got, []string{"SessionClaim/session-2"}) || !f.exists(t, "declared") {
-		t.Fatalf("withdraw violations = %v", got)
-	}
-	f.release(t, ClaimOwnerSession, declared.GetIdentity(), "session-2")
-	if err := withdraw(); err != nil || f.exists(t, "declared") {
-		t.Fatalf("withdraw after release = %v", err)
-	}
 }
 
 func TestRegisterRefusesStaleIncarnationsAndRepeatsAreIdempotent(t *testing.T) {

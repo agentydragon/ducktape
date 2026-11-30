@@ -146,31 +146,6 @@ func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateId
 	return &policypb.CreateIdentityResponse{Identity: identityMessage(identity, s.namespace)}, nil
 }
 
-// DeclareIdentity creates the Identity a declaration declares, or updates the description of one it already owns.
-func (s *Service) DeclareIdentity(ctx context.Context, request *policypb.DeclareIdentityRequest) (*policypb.DeclareIdentityResponse, error) {
-	identity, err := s.identities.declare(ctx, request.GetName(), request.GetDescription(), request.GetDeclaration())
-	if err != nil {
-		return nil, err
-	}
-	return &policypb.DeclareIdentityResponse{Identity: identityMessage(identity, s.namespace)}, nil
-}
-
-// WithdrawDeclaredIdentity deletes the Identity its declaration declared, and the PolicyBindings it owns. An Identity
-// that is already absent is withdrawn.
-func (s *Service) WithdrawDeclaredIdentity(ctx context.Context, request *policypb.WithdrawDeclaredIdentityRequest) (*policypb.WithdrawDeclaredIdentityResponse, error) {
-	revision, err := s.identities.withdraw(ctx, request.GetName(), request.GetUid(), request.GetDeclaration())
-	if err != nil {
-		return nil, err
-	}
-	if revision != nil {
-		// As in DeleteIdentity, a failure leaves bindings that the sweeper removes.
-		if err := s.deleteIdentityBindings(ctx, types.UID(request.GetUid())); err != nil {
-			slog.ErrorContext(ctx, "PolicyService could not delete the PolicyBindings of a withdrawn Identity; the sweeper retries", "error", err)
-		}
-	}
-	return &policypb.WithdrawDeclaredIdentityResponse{Revision: revision}, nil
-}
-
 var errIdentityNotFound = status.Error(codes.NotFound, "Identity not found")
 
 // getIdentity reads the Identity of name; missing is the error when there is none.

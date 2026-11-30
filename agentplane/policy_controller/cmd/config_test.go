@@ -142,16 +142,11 @@ func TestIdentityRecordCallerSettings(t *testing.T) {
 		set func(map[string]any)
 		ok  bool
 	}{
-		"owners and provider": {func(s map[string]any) {
+		"claim owners": {func(s map[string]any) {
 			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "session"}
-			s["declaration_services"] = []string{"spiffe://agentplane/central-sampler"}
 		}, true},
 		"unknown owner kind": {func(s map[string]any) {
 			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "pod"}
-		}, false},
-		"provider also reads": {func(s map[string]any) {
-			s["reader_services"] = []string{"spiffe://agentplane/actions"}
-			s["declaration_services"] = []string{"spiffe://agentplane/actions"}
 		}, false},
 		"owners without client CA": {func(s map[string]any) {
 			s["grpc_tls"] = map[string]any{"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key"}

@@ -107,16 +107,6 @@ service PolicyService {
   // owner can treat its object as naming a missing Identity. The start fence keeps a concurrent
   // RegisterIdentityClaim safe.
   rpc SyncIdentityClaims(stream SyncIdentityClaimsRequest) returns (SyncIdentityClaimsResponse);
-
-  // Creates or updates the Identity a declaration describes, for the Identity provider only
-  // (`declaration_services`). Idempotent on (name, declaration): a repeat answers with the same
-  // incarnation and, when `description` changed, updates it. `ALREADY_EXISTS` when the name is held by
-  // an Identity another declaration, or none, created. The Identity answers `declared`.
-  rpc DeclareIdentity(DeclareIdentityRequest) returns (DeclareIdentityResponse);
-  // Deletes the Identity a declaration created, when the declaration is withdrawn. Refused exactly as
-  // DeleteIdentity refuses an Identity with claims, so a declaration the system still uses stays until
-  // its claims release. An absent Identity answers OK. Identity provider only.
-  rpc WithdrawDeclaredIdentity(WithdrawDeclaredIdentityRequest) returns (WithdrawDeclaredIdentityResponse);
 }
 
 message RegisterIdentityClaimRequest {
@@ -147,26 +137,6 @@ message SyncIdentityClaimsRequest {
 message SyncIdentityClaimsResponse {
   // The claims sent that name a dead incarnation, which were not stored.
   repeated IdentityClaim gone = 1;
-}
-
-message DeclareIdentityRequest {
-  string name = 1;
-  // Who this agent is, for the operator. Required.
-  string description = 2;
-  // The declaring object's own key, set by the provider and unique per declaration; stored with the
-  // Identity.
-  string declaration = 3;
-}
-message DeclareIdentityResponse { Identity identity = 1; }
-message WithdrawDeclaredIdentityRequest {
-  string name = 1;
-  // The incarnation the provider last observed; another UID is refused `FAILED_PRECONDITION`.
-  string uid = 2;
-  string declaration = 3;
-}
-message WithdrawDeclaredIdentityResponse {
-  // The record-set revision of the delete; unset when the Identity was already absent.
-  optional int64 revision = 1;
 }
 
 message CreateIdentityRequest {
@@ -248,9 +218,8 @@ message Identity {
   agentplane.policy.resource.v1.IdentitySpec spec = 4;
   // Set once deletion is requested; credential verifiers treat such an Identity as gone.
   google.protobuf.Timestamp deletion_timestamp = 5;
-  // Whether a declaration (DeclareIdentity) owns this Identity, so DeleteIdentity refuses it. Replaces
-  // the Flux label as the marker once Identities live in the database; until then it is false.
-  bool declared = 6;
+  reserved 6;
+  reserved "declared";
   // The record-set revision of this Identity's last change. Absent while Kubernetes holds the record.
   optional int64 revision = 7;
 }

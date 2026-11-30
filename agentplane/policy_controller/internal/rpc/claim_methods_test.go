@@ -14,33 +14,28 @@ import (
 )
 
 // Each caller role may call exactly its own methods. This service keeps Identities in Kubernetes, which implements
-// neither declarations nor claims, so an admitted caller meets Unimplemented and any other caller PermissionDenied.
+// no claims, so an admitted caller meets Unimplemented and any other caller PermissionDenied.
 func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	const (
-		reader   = peertls.ActionsURI
-		writer   = peertls.EgressProxyURI
-		provider = peertls.CentralSamplerURI
-		sandbox  = peertls.EnvironmentsURI
-		session  = peertls.SessionsURI
-		conn     = peertls.MCPEdgeURI
+		reader  = peertls.ActionsURI
+		writer  = peertls.EgressProxyURI
+		sandbox = peertls.EnvironmentsURI
+		session = peertls.SessionsURI
+		conn    = peertls.MCPEdgeURI
 	)
 	owners := map[string]ClaimOwnerKind{sandbox: ClaimOwnerSandbox, session: ClaimOwnerSession, conn: ClaimOwnerConnection}
-	service, methods, _ := newTestServiceWithRoles(t, []string{reader}, []string{writer}, []string{provider}, owners)
+	service, methods, _ := newTestServiceWithRoles(t, []string{reader}, []string{writer}, owners)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
-	}, reader, writer, provider, sandbox, session, conn)
+	}, reader, writer, sandbox, session, conn)
 
 	claims := []string{
 		policypb.PolicyService_RegisterIdentityClaim_FullMethodName,
 		policypb.PolicyService_ReleaseIdentityClaim_FullMethodName,
 		policypb.PolicyService_SyncIdentityClaims_FullMethodName,
 	}
-	declared := []string{
-		policypb.PolicyService_DeclareIdentity_FullMethodName,
-		policypb.PolicyService_WithdrawDeclaredIdentity_FullMethodName,
-	}
 	allowed := map[string][]string{
-		provider: declared, sandbox: claims, session: claims, conn: claims,
+		sandbox: claims, session: claims, conn: claims,
 		reader: readerServiceMethods, writer: writerServiceMethods,
 	}
 	for caller, methodsAllowed := range allowed {
@@ -52,7 +47,7 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 			}
 		}
 	}
-	for caller, methodsAllowed := range map[string][]string{provider: declared, sandbox: claims} {
+	for caller, methodsAllowed := range map[string][]string{sandbox: claims} {
 		for _, name := range methodsAllowed {
 			for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
 				if method.Name != name {
@@ -66,23 +61,8 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	}
 }
 
-func TestDeclarationServiceHoldsNoOtherRole(t *testing.T) {
-	const provider = peertls.CentralSamplerURI
-	for name, tc := range map[string]struct {
-		readers, writers []string
-		owners           map[string]ClaimOwnerKind
-	}{
-		"reader":      {readers: []string{provider}},
-		"writer":      {writers: []string{provider}},
-		"claim owner": {owners: map[string]ClaimOwnerKind{provider: ClaimOwnerSandbox}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := ValidateCallerRoles(tc.readers, tc.writers, []string{provider}, tc.owners); err == nil {
-				t.Fatal("accepted a declaration service with another role")
-			}
-		})
-	}
-	if err := ValidateCallerRoles(nil, nil, nil, map[string]ClaimOwnerKind{peertls.SessionsURI: "unknown"}); err == nil {
+func TestClaimOwnersAreValidated(t *testing.T) {
+	if err := ValidateClaimOwners(map[string]ClaimOwnerKind{peertls.SessionsURI: "unknown"}); err == nil {
 		t.Fatal("accepted an unknown claim owner kind")
 	}
 }

@@ -99,6 +99,7 @@ class PolicyController(Construct):
         namespace = env.namespace
         endpoint = metrics(namespace)
         grpc_tls_service = tls_service(namespace)
+        provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
         settings = Settings(
             policy_namespace=namespace,
             subject_namespaces=frozenset({namespace}),
@@ -117,6 +118,7 @@ class PolicyController(Construct):
             # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
             reader_services=frozenset(
                 {
+                    *provider,
                     ACTIONS_URI,
                     APP_URI,
                     EGRESS_PROXY_URI,
@@ -129,8 +131,9 @@ class PolicyController(Construct):
                 }
             ),
             # The Action Service's orchestration_v1 launcher creates, binds and rolls back launch
-            # Identities through PolicyService.
-            writer_services=frozenset({ACTIONS_URI, APP_URI}),
+            # Identities through PolicyService. The Crossplane Identity provider reads, creates and deletes Identity
+            # records with the same RPCs; no RPC is special to it.
+            writer_services=frozenset({ACTIONS_URI, APP_URI, *provider}),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             # The methods answer UNIMPLEMENTED until identity_store is database.
             claim_owners={
@@ -141,10 +144,6 @@ class PolicyController(Construct):
             identity_store=identity_store,
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
-            # The Crossplane Identity provider declares and withdraws Identity records; nothing else.
-            declaration_services=frozenset()
-            if crossplane_provider_agentplane is None
-            else frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         )
         self.crossplane_provider_agentplane = crossplane_provider_agentplane
         settings_file = SettingsFile(

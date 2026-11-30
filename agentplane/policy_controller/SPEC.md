@@ -110,8 +110,8 @@ key is a unique key and the digest a column.
 selects it yet); the Identity RPCs behave the same unless this section says otherwise. A database Identity's
 UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
 transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
-revision of its last change as `Identity.revision`, `CreateIdentityResponse`/`DeclareIdentityResponse`
-return it, and `WatchIdentitiesResponse.revision` is the snapshot's revision on `snapshot_complete`, the
+revision of its last change as `Identity.revision`, `CreateIdentityResponse`
+returns it, and `WatchIdentitiesResponse.revision` is the snapshot's revision on `snapshot_complete`, the
 Identity's on `upsert`, and the deletion's on `removed` (absent on `snapshot` chunks; the fields stay unset
 while Kubernetes holds the record). A deleted Identity stays as a tombstone, and its name may be created
 again. `WatchIdentities` re-reads on a database `NOTIFY` and every 5 s, so a lost `NOTIFY` delays a frame by
@@ -120,28 +120,21 @@ at most one tick. Readiness includes the database and its change listener. `Crea
 Identity (even from a concurrent retry), the same key with another request is `ALREADY_EXISTS`, and a key
 whose Identity was deleted is `ALREADY_EXISTS` too.
 
-`DeclareIdentity` (database store only; `UNIMPLEMENTED` while Kubernetes holds the record) creates the
-Identity with `declared` set and the declaration key, or updates the description of an Identity of that
-name carrying the same declaration key. An Identity with another declaration key, or one created through
-`CreateIdentity`, is `FAILED_PRECONDITION`: a declaration never takes a record over. `DeleteIdentity`
-refuses a declared Identity (`FAILED_PRECONDITION`). `WithdrawDeclaredIdentity{name, uid, declaration}`
-deletes the declared Identity (a tombstone, a revision bump) and its owned PolicyBindings when the UID and
-declaration key match; another UID or key is `FAILED_PRECONDITION`, an absent Identity answers with no
-revision. While claims exist it is refused the same way as `DeleteIdentity` (below) and leaves the record.
-It does not run `DeleteIdentity`'s checks of PolicyBindings and WorkloadCredentials.
+The Crossplane Identity provider has no RPC of its own: it is listed in `reader_services` and `writer_services` and uses
+`GetIdentity`, `CreateIdentity` (keyed by its object's UID) and `DeleteIdentity` (with the UID it recorded). No record is
+protected from any caller with `DeleteIdentity`.
 
 **Identity claims** (database store only; `UNIMPLEMENTED` while Kubernetes holds the record).
 `claim_owners` maps exact service SPIFFE IDs to the claim kind they own (`sandbox|session|connection`); only
 those services may call `RegisterIdentityClaim`, `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a
 claim's owner kind is derived from the caller's entry, never from a request field, so an owner can neither
-register, release nor sync another kind's claims. `declaration_services` lists the Identity provider's service
-SPIFFE IDs, which may call only `DeclareIdentity` and `WithdrawDeclaredIdentity` and hold no other
-PolicyService role. Both require `grpc_tls.client_ca_file`; both default to empty, which denies the methods.
+register, release nor sync another kind's claims. It requires `grpc_tls.client_ca_file` and defaults to empty,
+which denies the methods.
 
 - `RegisterIdentityClaim{identity_name, identity_uid, claim_key}`: `NOT_FOUND` unless a live Identity has that
   name and UID (a wrong or tombstoned UID is refused), so no claim ever names a deleted incarnation; a repeat
   is OK. It answers the record-set revision and does not bump it. The claim row is written under a shared row
-  lock on the Identity, which `DeleteIdentity` and `WithdrawDeclaredIdentity` take for update before they read
+  lock on the Identity, which `DeleteIdentity` takes for update before it reads
   the claims: of a concurrent register and delete exactly one wins.
 - `ReleaseIdentityClaim{identity_uid, claim_key}`: idempotent; an unknown claim, or one of a deleted
   Identity, is OK.
@@ -150,8 +143,7 @@ PolicyService role. Both require `grpc_tls.client_ca_file`; both default to empt
   registered before the stream was opened (the fence, on the database clock) become exactly the live claims
   sent; claims registered after the fence stay, so an owner opens the stream before it lists its objects.
   Claims naming a dead incarnation are not stored and are returned in `gone`.
-- `DeleteIdentity` (also `validate_only`, with the same refusal and no change) and
-  `WithdrawDeclaredIdentity` fail `FAILED_PRECONDITION` while any claim exists, in the one transaction that
+- `DeleteIdentity` (also `validate_only`, with the same refusal and no change) fails `FAILED_PRECONDITION` while any claim exists, in the one transaction that
   would tombstone the row, with one `PreconditionFailure` violation per claim: `type` `SandboxClaim`,
   `SessionClaim` or `ConnectionClaim`, `subject` the claim key (at most 100, in kind and key order).
   The checks of PolicyBindings and WorkloadCredentials below are not claims: they run first, stay advisory

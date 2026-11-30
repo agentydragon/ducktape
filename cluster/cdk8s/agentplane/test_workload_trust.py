@@ -18,6 +18,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
@@ -228,6 +229,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
     tls = settings["grpc_tls"]
     assert set(settings["reader_services"]) == {
         ACTIONS_URI,
+        CROSSPLANE_PROVIDER_AGENTPLANE_URI,
         APP_URI,
         EGRESS_PROXY_URI,
         GATEWAY_SESSIONS_URI,
@@ -237,7 +239,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         NOTIFICATIONS_URI,
         SANDBOX_CONTROLLER_URI,
     }
-    assert settings["writer_services"] == [ACTIONS_URI, APP_URI]
+    assert settings["writer_services"] == [ACTIONS_URI, APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
     _assert_mounted_tls(staging_manifests, mounts, tls, POLICY_CONTROLLER_URI, ca_field="client_ca_file")
 
     tls_port = int(tls["listen"].removeprefix(":"))
