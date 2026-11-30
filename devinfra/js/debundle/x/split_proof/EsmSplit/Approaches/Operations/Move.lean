@@ -142,14 +142,17 @@ private def planMove (program : Program) (operation : MoveOperation) (spec : Esm
       let priority := operation.importPriority program m.name
       { m with imports := EsmSplit.sortBy (fun entry => priority.idxOf entry.1) m.imports } }
 
-private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline baseline)
-    (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
-    Except String (Transition baseline) := do
-  -- A list stays in the public entry even if all of its declarations move.
-  let spec := { spec with modules := spec.modules.map fun (owner, selectors) =>
-    (owner, if owner == spec.entry then selectors ++ indexed.source.localExports.map (fun row => .stmt row.ordinal)
-      else selectors) }
-  let plan := planMove program operation spec indexed.bundle
+private def retainEntryRequests (program : Program) (plan : EsmSplit.Plan) : EsmSplit.Plan :=
+  let priority := ((program.find program.entry).map (·.imports.map (·.source))).getD []
+  { plan with mods := plan.mods.map fun m =>
+      if m.name != program.entry then m
+      else
+        let retained := priority.filterMap fun source =>
+          if m.imports.any (·.1 == source) then none else some (source, [])
+        { m with imports := EsmSplit.sortBy (fun entry => priority.idxOf entry.1) (m.imports ++ retained) } }
+
+private def checkIndexedPlan {baseline : Program} (indexed : IndexedBaseline baseline)
+    (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) : Except String (Transition baseline) := do
   for module in plan.mods do
     for id in module.stmts do
       for name in (indexed.bundle.stmt id).assigns do
@@ -191,6 +194,23 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
         intro world _ fuel final
         have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
+
+private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline baseline)
+    (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
+    Except String (Transition baseline) := do
+  -- A list stays in the public entry even if all of its declarations move.
+  let spec := { spec with modules := spec.modules.map fun (owner, selectors) =>
+    (owner, if owner == spec.entry then selectors ++ indexed.source.localExports.map (fun row => .stmt row.ordinal)
+      else selectors) }
+  let plan := planMove program operation spec indexed.bundle
+  match checkIndexedPlan indexed spec plan with
+  | .ok result => return result
+  | .error reason =>
+    -- The last named use may have moved to a later worker. Keep the earlier
+    -- entry request as a side-effect import when it gives a different schedule.
+    let retained := retainEntryRequests program plan
+    if retained.execOrder == plan.execOrder then throw reason
+    (checkIndexedPlan indexed spec retained).mapError (fun _ => reason)
 
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (sourceNodes : Option (Array Lean.Json)) :
     Except String Unit := do

@@ -84,6 +84,8 @@ js_test(
         "fixtures/retained_control/host.mjs",
         "fixtures/retained_control/operation.json",
         "fixtures/retained_control/write.mjs",
+        "fixtures/retained_entry_import/entry.mjs",
+        "fixtures/retained_entry_import/operation.json",
         "fixtures/retained_log/entry.mjs",
         "fixtures/retained_log/operation.json",
         "fixtures/retained_log/throwing_console.mjs",
