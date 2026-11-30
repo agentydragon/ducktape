@@ -1014,6 +1014,95 @@ export const cases = [
     end: "unknown",
   },
   {
+    name: "symbol-keyed class methods, getters and generators",
+    source: `
+      class Bag {
+        constructor(...items) { this.items = items; }
+        [Symbol.iterator]() {
+          let i = 0;
+          const items = this.items;
+          return { next: () => (i < items.length ? { value: items[i++], done: false } : { value: undefined, done: true }) };
+        }
+        [Symbol.asyncIterator]() { return "async"; }
+        get [Symbol.toStringTag]() { return "Bag"; }
+        [Symbol.toPrimitive]() { return this.items.length; }
+        static [Symbol.hasInstance](value) { return value === "bag"; }
+      }
+      const bag = new Bag(1, 2, 3);
+      let total = 0;
+      for (const item of bag) total += item;
+      console.log(total, Bag.prototype[Symbol.iterator].name, bag[Symbol.toStringTag], bag[Symbol.toPrimitive]());
+      console.log("bag" instanceof Bag, bag instanceof Bag, Symbol.iterator in Bag.prototype);
+      const getter = Object.getOwnPropertyDescriptor(Bag.prototype, Symbol.toStringTag).get;
+      console.log(getter.name, Bag[Symbol.hasInstance].name, Bag.prototype[Symbol.toPrimitive].name);
+      console.log(bag[Symbol.asyncIterator](), Bag.prototype[Symbol.asyncIterator].name);
+      class Lines { *[Symbol.iterator]() { yield "line"; } }
+      const generator = Lines.prototype[Symbol.iterator];
+      console.log(generator.name, typeof generator, Object.getPrototypeOf(generator) === Object.getPrototypeOf(function* () {}));
+    `,
+    end: "normal",
+  },
+  {
+    // Node 22 has its own `nodejs.dispose` symbols; the model stops at their reads there.
+    name: "dispose symbols key class methods",
+    source: `
+      console.log("before");
+      class Stream {
+        [Symbol.dispose]() { return "dispose"; }
+        static [Symbol.asyncDispose]() { return "static"; }
+      }
+      const stream = new Stream();
+      console.log(stream[Symbol.dispose](), Stream[Symbol.asyncDispose](), Stream.prototype[Symbol.dispose].name);
+      console.log(Symbol.dispose in Stream.prototype, Symbol.asyncDispose in Stream.prototype);
+    `,
+  },
+  {
+    name: "static computed fields take their keys at definition and their values afterwards, in order",
+    source: `
+      let trace = "";
+      const key = (name) => { trace += "k" + name + ","; return name; };
+      const value = (name) => { trace += "v" + name + ","; return name.toUpperCase(); };
+      class Table {
+        static [key("a")] = value("a");
+        [key("m")]() { return "method"; }
+        static [key("b")] = value("b");
+        [key("i")] = value("i");
+        static [Symbol.toStringTag] = value("tag");
+        static [key(1)] = Table.a + Table.b;
+      }
+      console.log(trace);
+      console.log(Table.a, Table.b, Table[1], Table[Symbol.toStringTag], new Table().m(), Table.prototype.m.name);
+      console.log(trace);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a throwing computed key stops the class before later keys and every initializer",
+    source: `
+      let trace = "";
+      const key = (name) => { trace += name; if (name === "b") throw "bad key"; return name; };
+      try {
+        class Broken { static [key("a")] = (trace += "A"); static [key("b")] = (trace += "B"); [key("c")]() {} }
+      } catch (e) {
+        console.log(e, trace);
+      }
+    `,
+    end: "normal",
+  },
+  {
+    // ToPropertyKey calls the object's toString. The model has no ToPrimitive for
+    // objects and stops before the call.
+    name: "a computed class key that ToPropertyKey converts by calling toString",
+    source: `
+      console.log("before");
+      const key = { toString() { console.log("toString"); return "named"; } };
+      class Keyed { static [key] = 1; }
+      console.log(Keyed.named);
+    `,
+    end: "unknown",
+    expectedStop: { detail: "an object is converted to a primitive", left: 0, out: ["before"] },
+  },
+  {
     name: "the host is handed an object",
     source: `console.log("abc".slice(1)); console.log("abc".replace("b", () => "x"));`,
     end: "unknown",

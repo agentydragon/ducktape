@@ -1766,19 +1766,16 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
       let (key, keyExpr) ←
         if ← member.getObjValAs? Bool "computed" then
           do
-            if tag == "MethodDefinition" then
-              if let some sym := (ambientSymbolMember? keyNode).bind WellKnownSymbol.ofMember? then
-                unless profile.ambientSymbols do
-                  throw "unsupported computed class key"
-                pure (s!"[{sym.description}]", Expr.prim (.wellKnownSymbol sym) [])
-              else
-                pure ("", ← linkedExprScoped profile imports classScope "" keyNode)
-            else if !static then
+            -- `evalMembers` evaluates each computed key once, in source order, with
+            -- ToPropertyKey, while defining the class. Static initializers run after.
+            if tag == "PropertyDefinition" then
               if ← isAnonymousDefinition value then
                 throw "unsupported function or class named by a computed field key"
-              pure ("", ← linkedExprScoped profile imports classScope "" keyNode)
-            else
-              throw "unsupported computed class key"
+            let label :=
+              match (ambientSymbolMember? keyNode).bind WellKnownSymbol.ofMember? with
+              | some sym => s!"[{sym.description}]"
+              | none => ""
+            pure (label, ← linkedExprScoped profile imports classScope "" keyNode)
         else
           do
             let name ← moduleExportName keyNode
