@@ -28,17 +28,19 @@ private def supportedUnit : Stmt → Bool
     (PrimitiveRhs.check (fun _ => true) value).isSome && initializedValue value
   | _ => false
 
+/-- Planner reads and definitions for one executable row, with the public
+names attached to its declaration. -/
+def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.Stmt :=
+  let defs := stmt.bindings.map Prod.fst
+  { src := "", defs, eager := stmt.free.filter fun name => !defs.contains name,
+    exports := (exports.filter fun (_, binding) => defs.contains binding).map fun (name, binding) =>
+      (name, some binding),
+    effect := true }
+
 /-- The source-derived bundle used by the checked constructor. -/
 def summarize (source : Program) : EsmSplit.Bundle :=
   match source.modules with
-  | [m] =>
-    m.body.map fun (_, stmt) =>
-      let defs := stmt.bindings.map Prod.fst
-      { src := "", defs, eager := stmt.free.filter fun name => !defs.contains name,
-        exports :=
-          (m.exports.filter fun (_, binding) => defs.contains binding).map fun (name, binding) =>
-            (name, some binding),
-        effect := true }
+  | [m] => m.body.map fun (_, stmt) => summarizeStmt m.exports stmt
   | _ => []
 
 private def placementOf (bundle : EsmSplit.Bundle) (spec : EsmSplit.Spec) : List UnitPlacement :=

@@ -69,7 +69,8 @@ See [Uncaught exceptions](#uncaught-exceptions).
 When the source contains a computed or opaque initializer, a closure, or
 a retained expression, `if`, block, or `try` statement, each move must preserve
 the order of source units that perform work during evaluation. This path
-requires inline exports. A move must keep assignments with their binding
+supports inline exports and standalone named export lists. A move must keep
+assignments with their binding
 declarations, including assignments inside nested functions. Retained
 statements can declare block-local bindings. A module-scoped `var` inside a
 retained statement is outside this construction. Direct `eval`, top-level
@@ -100,6 +101,12 @@ The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
 to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
 observes the two worker exports referencing the object allocated by the factory.
+
+The [named-export fixture](fixtures/named_exports/) moves a closure with two
+public aliases. The unchanged consumer calls both and checks their identity. The entry imports the helper and publishes each alias from the
+same binding. Export lists occupy original source ordinals, including empty
+lists and lists before their declarations. Move requests select executable
+units. Every move checks the original public names and their live cells.
 
 The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
 operation that moves its first declaration, `helper`, into `elements.mjs`.

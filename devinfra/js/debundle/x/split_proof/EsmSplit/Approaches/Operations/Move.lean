@@ -79,13 +79,19 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
   unless !decoded.hasTemplates do
     throw "checked construction does not install template objects"
   -- Only literal and alias declarations use the commuting-move proof.
-  if decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
+  if decoded.localExports.isEmpty && decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
     return initial decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
-  unless source.localExports.isEmpty do
-    throw "order-preserving moves require inline exports"
-  let bundle ← (source.source.body.zip (CheckedSplit.summarize source.program)).mapM fun
-      ((id, stmt), summary) => do
+  let listed := source.localExports.flatMap (·.names)
+  let inlineNames := source.source.exports.filter fun pair => !listed.contains pair
+  let bundle ← source.sourceItems.mapM fun item => do
+    let .executable id stmt := item | match item with
+      | .localExport row =>
+        -- A specifier needs its binding for linking but never reads its value.
+        let footprint := row.footprint ""
+        return { footprint with eager := [], lazy := footprint.eager }
+      | _ => throw s!"unsupported omitted source node {item.ordinal}"
+    let summary := CheckedSplit.summarizeStmt inlineNames stmt
     let retained := match stmt with
       | .opaque _ [] [] _ .world => true
       | _ => false
@@ -123,6 +129,10 @@ private def planMove (program : Program) (operation : MoveOperation) (spec : Esm
 private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline baseline)
     (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
     Except String (Transition baseline) := do
+  -- A list stays in the public entry even if all of its declarations move.
+  let spec := { spec with modules := spec.modules.map fun (owner, selectors) =>
+    (owner, if owner == spec.entry then selectors ++ indexed.source.localExports.map (fun row => .stmt row.ordinal)
+      else selectors) }
   let plan := planMove program operation spec indexed.bundle
   for module in plan.mods do
     for id in module.stmts do
@@ -139,7 +149,7 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
   -- The operation fixes the target's import order. Evaluate that graph to
   -- obtain the module order, then check the placement against the original rows.
   let spec := { spec with sequential := true, order := plan.evalOrder.filter (· != spec.entry) }
-  if hasHoists then
+  if hasHoists || !indexed.source.localExports.isEmpty then
     EsmSplit.validateModulePaths (plan.mods.map (·.name))
     unless EsmSplit.Valid indexed.bundle spec plan do
       throw "plan failed the placement, linkage or scope checks"
@@ -180,13 +190,21 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     unless (if state.indexed.isSome then movableDeclaration stmt else primitiveConst stmt) do
       throw s!"unsupported unit {unit}: expected a supported const declaration or synchronous function"
   let spec := placement state.program operation
-  let result ←
+  let denseMove (_ : Unit) : Except String (Transition state.baseline) := do
+    let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
+      (planMove state.program operation spec)
+    return ({ output := built.program, preserves := built.sound.2.2 } : Transition state.baseline)
+  let result : Transition state.baseline ←
     match state.indexed with
-    | some indexed => checkIndexedMove indexed state.program operation spec
-    | none => do
-      let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
-        (planMove state.program operation spec)
-      pure { output := built.program, preserves := built.sound.2.2 }
+    | none => denseMove ()
+    | some indexed => do
+      if !indexed.source.localExports.isEmpty &&
+          indexed.source.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
+        match denseMove () with
+        | .ok built => pure built
+        | .error _ => checkIndexedMove indexed state.program operation spec
+      else
+        checkIndexedMove indexed state.program operation spec
   let some target := result.output.find operation.target
     | throw "the checked placement is missing the target module"
   let dependencies := target.imports.map (·.source)
