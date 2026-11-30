@@ -145,7 +145,7 @@ test("refuse moving an observable write before a bare call", () => {
       { source: "entry.mjs", target: "writer.mjs", units: [2], importOrder: ["seed.mjs"] },
     ])
   );
-  assert.match(split(path.join(expressions, "entry.mjs"), request, out, 1).reason, /operation 2:/);
+  assert.match(split(path.join(expressions, "entry.mjs"), request, out, 1).reason, /operation 2: .*source order/);
   assert.equal(existsSync(out), false);
 });
 

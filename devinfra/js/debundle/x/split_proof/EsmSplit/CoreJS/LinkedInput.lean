@@ -325,12 +325,12 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
   | .operations =>
     if !exported && Lower.typ j == "ExpressionStatement" then
       -- Retention checks source context and captures even when this unit lowers concretely.
-      let opaque ← retain none
+      let retained ← retain none
       let (ast, sites) := numberSites origin format.scripts j
       if sites.templates.isEmpty then
         if let .ok stmt := FromESTree.linkedUnit imports ast profile then
           return (stmt, [], [])
-      return opaque
+      return retained
     if (!exported && ["IfStatement", "BlockStatement", "TryStatement"].contains (Lower.typ j)) ||
         opaqueConstInitializer j then
       return ← retain none
