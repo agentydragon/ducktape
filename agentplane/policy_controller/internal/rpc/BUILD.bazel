@@ -49,7 +49,10 @@ go_library(
 
 go_test(
     name = "rpc_test",
-    srcs = ["service_test.go"],
+    srcs = [
+        "service_test.go",
+        "watches_test.go",
+    ],
     embed = [":rpc"],
     deps = [
         "//agentplane/identity/auth",
