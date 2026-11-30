@@ -49,9 +49,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var ingressServerRlocation string
@@ -65,9 +63,11 @@ const (
 var api *kubeapiserver.Server
 
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-		api = server
-		return nil
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
+			api = server
+			return nil
+		})
 	}))
 }
 
@@ -110,7 +110,7 @@ type ingressTestServer struct {
 
 func identityWorkload(t *testing.T) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, "llm-"+uuid.NewString(), testPolicyNamespace).Workload
+	return workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), testNamespace, "llm-"+uuid.NewString()).Workload
 }
 
 func newIngressTestServer(t *testing.T, backendURL string) *ingressTestServer {
@@ -170,18 +170,31 @@ func newIngressFixture(t *testing.T) (*fakeLiteLLM, *ingressTestServer, *http.Cl
 	return backend, ingress, ingress.client(t, caller.URI)
 }
 
-// identityViewOf is an Identity view of the PolicyService over a new client of config.
-func identityViewOf(t *testing.T, config *rest.Config, policyNamespace string) *identitycache.Cache {
+type policyKey struct {
+	t         *testing.T
+	namespace string
+}
+
+var testPolicies sync.Map
+
+// policyFor is the PolicyService of test t over policyNamespace: the one t creates workload Identities with and the one
+// the ingress under test reads them through.
+func policyFor(t *testing.T, policyNamespace string) *policyservice.Fixture {
 	t.Helper()
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
+	key := policyKey{t, policyNamespace}
+	if policy, ok := testPolicies.Load(key); ok {
+		return policy.(*policyservice.Fixture)
 	}
-	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return policyservice.New(t, objects, policyNamespace, peertls.SessionsURI).View()
+	policy := policyservice.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionsURI)
+	testPolicies.Store(key, policy)
+	t.Cleanup(func() { testPolicies.Delete(key) })
+	return policy
+}
+
+// identityViewOf is an Identity view of policyFor(t, policyNamespace).
+func identityViewOf(t *testing.T, policyNamespace string) *identitycache.Cache {
+	t.Helper()
+	return policyFor(t, policyNamespace).View()
 }
 
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
@@ -189,7 +202,7 @@ func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
 		c.Attribution = defaultAttribution()
 	}
-	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identityViewOf(t, api.Config, testPolicyNamespace))
+	callers, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -717,7 +730,7 @@ func TestTruncatedBackendResponseDoesNotLookLikeSuccessfulEndOfStream(t *testing
 
 func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 	caller := identityWorkload(t)
-	foreign := workloadauthtesting.NewIdentityWorkload(t, api, "test-elsewhere", "llm-"+uuid.NewString(), testPolicyNamespace).Workload
+	foreign := workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), "test-elsewhere", "llm-"+uuid.NewString()).Workload
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	ingress := newIngressTestServer(t, backendServer.URL)
@@ -1264,7 +1277,7 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	unreachable := &rest.Config{Host: "http://127.0.0.1:1"}
-	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, identityViewOf(t, api.Config, testPolicyNamespace))
+	callers, err := auth.NewKubernetesSVIDResolver(unreachable, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	if err != nil {
 		t.Fatal(err)
 	}

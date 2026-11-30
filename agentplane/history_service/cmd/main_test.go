@@ -72,7 +72,7 @@ type running struct {
 // start serves with settings for the test database; tune adjusts the rest.
 func start(t *testing.T, tune func(*config)) running {
 	t.Helper()
-	return startWithSVIDs(t, peertlstesting.NewCA(t), tune)
+	return startWithSVIDs(t, peertlstesting.NewCA(t), newPolicyFixture(t), tune)
 }
 
 func callContext(t *testing.T) context.Context {

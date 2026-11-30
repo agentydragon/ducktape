@@ -15,7 +15,6 @@ import (
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -23,11 +22,11 @@ import (
 )
 
 func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, "llm-model-config-grpc", testPolicyNamespace).Workload
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), testNamespace, "llm-model-config-grpc").Workload
 	ca := transporttesting.NewCA(t)
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
-	resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
+	resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyFor(t, testPolicyNamespace).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,12 +94,12 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			workload := workloadauthtesting.NewIdentityWorkload(t, api, testNamespace, test.workloadName, testPolicyNamespace).Workload
+			workload := workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), testNamespace, test.workloadName).Workload
 			ca := transporttesting.NewCA(t)
 			serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 			trustedClientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 			invalidClientCredentials := test.prepare(t, ca, workload)
-			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyservice.New(t, workload.Objects, testPolicyNamespace, peertls.SessionsURI).View())
+			resolver, err := auth.NewSVIDResolver(workload.Objects, []string{testNamespace}, policyFor(t, testPolicyNamespace).View())
 			if err != nil {
 				t.Fatal(err)
 			}

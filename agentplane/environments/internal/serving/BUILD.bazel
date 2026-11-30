@@ -50,6 +50,7 @@ go_test(
     size = "medium",
     srcs = ["server_test.go"],
     embed = [":serving"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/env/runtime/execution:executor_go_proto",
@@ -72,6 +73,7 @@ go_test(
         "//agentplane/testing/testscheme",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_sigs_controller_runtime//:controller-runtime",
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@io_k8s_sigs_controller_runtime//pkg/metrics/server",

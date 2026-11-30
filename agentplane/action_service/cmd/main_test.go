@@ -48,6 +48,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -92,6 +93,21 @@ type running struct {
 
 // start serves groups over a database of its own, reading the policy objects of, and running the sandbox groups on,
 // the API server kubeConfig reaches.
+var testPolicies sync.Map
+
+// policyFor is the PolicyService of test t, over the real API server: the one the service started by t resolves
+// Identities through, and the one t creates Identities with.
+func policyFor(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	if policy, ok := testPolicies.Load(t); ok {
+		return policy.(*policyservice.Fixture)
+	}
+	policy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.ActionsURI)
+	testPolicies.Store(t, policy)
+	t.Cleanup(func() { testPolicies.Delete(t) })
+	return policy
+}
+
 func start(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog) running {
 	t.Helper()
 	return startConfigured(t, kubeConfig, groups, func(*config, *deps) {})
@@ -110,7 +126,7 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
 	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
-	c.PolicyService = policyservice.Serve(t, kube.Config, policyNamespace, peertls.ActionsURI)
+	c.PolicyService = policyFor(t).Peer()
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
 	db := postgres.Open(t, c.DatabaseURL)
@@ -315,15 +331,9 @@ func TestTheServiceFailsAnActionNoExecutorRuns(t *testing.T) {
 func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
 	objects := workloadCredentials(t)
-	live := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "box-" + uuid.NewString()},
-		Spec:       policyapi.IdentitySpec{Description: "command-box integration caller"},
-	}
-	if err := objects.Create(t.Context(), live); err != nil {
-		t.Fatal(err)
-	}
+	live := policyFor(t).CreateIdentityAndWait(t, "box-"+uuid.NewString())
 	service := start(t, kube.Config, sandboxGroups(t, namespace, "null"))
-	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: string(live.UID)}}
+	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: live.UID}}
 	id := service.allow(t, caller, store.ActionIdentity{Group: "test-sandbox", Name: "create"},
 		`{"name": "test-box", "template": "test-template"}`)
 	// The box waits for its credential, which the Policy Controller and cert-manager would issue.
@@ -349,7 +359,7 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(records.Items) != 1 || records.Items[0].Spec.Subject.Identity == nil ||
-		records.Items[0].Spec.Subject.Identity.Name != live.Name || records.Items[0].Spec.Subject.Identity.UID != live.UID {
+		records.Items[0].Spec.Subject.Identity.Name != live.Name || records.Items[0].Spec.Subject.Identity.UID != types.UID(live.UID) {
 		t.Fatalf("box credentials = %v; want the caller's exact Identity incarnation", records.Items)
 	}
 }

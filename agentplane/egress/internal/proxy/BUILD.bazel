@@ -29,12 +29,14 @@ go_library(
 
 go_test(
     name = "proxy_test",
+    size = "medium",
     srcs = [
         "gate_test.go",
         "passthrough_test.go",
         "proxy_test.go",
     ],
     embed = [":proxy"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/identity",

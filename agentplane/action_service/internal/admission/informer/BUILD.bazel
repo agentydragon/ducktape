@@ -19,11 +19,13 @@ go_library(
 
 go_test(
     name = "informer_test",
+    size = "medium",
     srcs = [
         "fixture_test.go",
         "informer_test.go",
     ],
     embed = [":informer"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/action_service/internal/admission/policies",
         "//agentplane/action_service/internal/store",

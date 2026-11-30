@@ -65,6 +65,15 @@ here or in the owning service's `testing/`.
   `Serve`/`ServeObjects` still give a bare peer. A replacement is a delete and a create at the API server, so an
   open stream can see the name missing between them: across one, assert either denial code (`Unauthenticated` for
   missing, `PermissionDenied` for a UID mismatch) or wait on the view first.
+  **Backend:** a test package's `TestMain` chooses it. `policyservice.RunTests(run)` (around the package's own
+  PostgreSQL/API-server setup; targets need `requires_docker`, size `medium`) makes every Fixture serve Identities from
+  its own PostgreSQL clone (`identity_store: database`); without it they live in Kubernetes. In database mode Identities
+  exist only through PolicyService, so any Identity write through `Client()` fails the test, and a workload gets its
+  Identity from `workloadauthtesting.NewIdentityWorkload(t, api, fixture, ns, name)`. Helpers per mode:
+  `CreateIdentityAndWait`/`DeleteIdentityAndWait` call `CreateIdentity`/`DeleteIdentity` in both;
+  `DeleteOutOfBandAndWait` deletes the Identity CR at the API server (Kubernetes) or the record in the store (database;
+  still refuses a declared Identity), skipping PolicyService's binding and WorkloadCredential refusals and its deletion
+  of owned bindings; `ReplaceIdentityAndWait` is that deletion plus a create of a same-name successor with a new UID.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller

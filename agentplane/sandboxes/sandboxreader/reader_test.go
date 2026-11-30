@@ -34,7 +34,11 @@ var (
 
 // TestMain runs one API server for every test; each test works in a namespace of its own.
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
+	os.Exit(policyservicetesting.RunTests(func() int { return runWithAPIServer(m) }))
+}
+
+func runWithAPIServer(m *testing.M) int {
+	return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
 		scheme := runtime.NewScheme()
 		for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
 			if err := add(scheme); err != nil {
@@ -43,19 +47,22 @@ func TestMain(m *testing.M) {
 		}
 		apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme})
 		return err
-	}))
+	})
 }
 
 // fixture is one test's namespace on the shared API server.
 type fixture struct {
 	t         *testing.T
 	namespace string
+	// policy serves the namespace's Identities; tests create them only through it.
+	policy *policyservicetesting.Fixture
 }
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{t: t, namespace: fmt.Sprintf("test-%d", namespaces.Add(1))}
 	f.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
+	f.policy = policyservicetesting.New(t, apiClient, f.namespace, peertls.SandboxControllerURI)
 	return f
 }
 
@@ -78,7 +85,7 @@ func (f fixture) reader() *sandboxreader.Reader {
 
 func (f fixture) identities() auth.IdentityUIDReader {
 	f.t.Helper()
-	return policyservicetesting.New(f.t, apiClient, f.namespace, peertls.SandboxControllerURI).View()
+	return f.policy.View()
 }
 
 func (f fixture) sandbox(name string) *sandboxapi.Sandbox {
@@ -349,11 +356,8 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-missing-identity"},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
 	}
-	identity := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "present-identity"},
-		Spec:       policyapi.IdentitySpec{Description: "test identity"},
-	}
-	for _, object := range []client.Object{named, dangling, identity} {
+	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
+	for _, object := range []client.Object{named, dangling} {
 		f.create(object)
 	}
 	unnamed := f.sandbox("names-no-identity")
@@ -364,7 +368,7 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		want    *identitypb.Identity
 		found   bool
 	}{
-		{"named Identity", f.target("names-identity", named.UID), &identitypb.Identity{Name: "present-identity", Uid: string(identity.UID)}, true},
+		{"named Identity", f.target("names-identity", named.UID), &identitypb.Identity{Name: "present-identity", Uid: identity.UID}, true},
 		{"names none", f.target("names-no-identity", unnamed.UID), nil, true},
 		{"named Identity absent", f.target("names-missing-identity", dangling.UID), nil, false},
 		{"replaced Sandbox", f.target("names-identity", "uid-replaced"), nil, false},

@@ -24,11 +24,13 @@ go_library(
 
 go_test(
     name = "rules_test",
+    size = "medium",
     srcs = [
         "grpc_test.go",
         "rules_test.go",
     ],
     embed = [":rules"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/egress/internal/identity",

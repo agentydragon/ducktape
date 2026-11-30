@@ -44,8 +44,7 @@ func refusedSchema() policyapi.Rule {
 func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	bound := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-bound-agent"}, Spec: policyapi.IdentitySpec{Description: "test bound agent"}}
-	f.Create(bound)
+	bound := f.identity("test-bound-agent")
 	f.Create(f.policySet("test-set", exactActions()))
 	f.Create(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
@@ -79,10 +78,8 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	bound := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-bound-agent"}, Spec: policyapi.IdentitySpec{Description: "test bound agent"}}
-	unbound := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-unbound-agent"}, Spec: policyapi.IdentitySpec{Description: "test unbound agent"}}
-	f.Create(bound)
-	f.Create(unbound)
+	bound := f.identity("test-bound-agent")
+	unbound := f.identity("test-unbound-agent")
 	// A binding grants the Identity no Action rule, yet names it: it may call, and every request waits for an operator.
 	f.Create(f.policySet("test-other-readers", otherReaders()))
 	binding := &policyapi.PolicyBinding{

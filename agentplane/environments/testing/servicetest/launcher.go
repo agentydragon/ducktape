@@ -17,10 +17,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// Launcher serves production launch handlers over TLS to the exact Actions service SVID.
-func Launcher(t *testing.T, namespace string, objects client.WithWatch) environmentpb.EnvironmentServiceClient {
+// Launcher serves production launch handlers over TLS to the exact Actions service SVID, resolving Identities through
+// policy, the PolicyService of namespace.
+func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *policyservicetesting.Fixture) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	identities := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
+	identities := policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities,
 	})

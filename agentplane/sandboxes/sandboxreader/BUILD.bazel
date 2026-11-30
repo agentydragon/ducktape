@@ -20,7 +20,9 @@ go_library(
 
 go_test(
     name = "sandboxreader_test",
+    size = "medium",
     srcs = ["reader_test.go"],
+    tags = ["requires_docker"],
     deps = [
         ":sandboxreader",
         "//agentplane/identity/auth",

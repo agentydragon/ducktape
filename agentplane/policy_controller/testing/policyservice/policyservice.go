@@ -14,6 +14,7 @@ import (
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
@@ -51,10 +52,10 @@ func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI strin
 
 // ServeObjects is Serve for tests that already own a controller-runtime client, including the
 // fake client. It still runs the production PolicyService implementation and its informers. clientURI may read and
-// write. Identities live in Kubernetes (`identity_store: kubernetes`).
+// write. The Identity backend follows RunTests, as for Fixture.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	peer, _ := serve(t, objects, namespace, nil, clientURI, "")
+	peer, _ := serve(t, objects, namespace, openRecords(t), clientURI, "")
 	return peer
 }
 
@@ -64,6 +65,33 @@ func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI s
 func ServeDatabase(t *testing.T, objects client.WithWatch, namespace, clientURI, declarerURI string, records *identitystore.Store) (identitycache.Peer, identitycache.Peer) {
 	t.Helper()
 	return serve(t, objects, namespace, records, clientURI, declarerURI)
+}
+
+// database is the PostgreSQL server of the package's RunTests, nil in Kubernetes mode.
+var database *postgres.Database
+
+// RunTests runs a test package's tests in database mode: PolicyService keeps Identities in PostgreSQL (`identity_store:
+// database`), one clone per served PolicyService. Call it from TestMain around m.Run, or around the package's own
+// PostgreSQL setup; the test target needs `requires_docker`. A package that does not call it tests the Kubernetes backend.
+func RunTests(run func() int) int {
+	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
+}
+
+// openRecords is the Identity store of a PolicyService served now: nil in Kubernetes mode.
+func openRecords(t *testing.T) *identitystore.Store {
+	t.Helper()
+	if database == nil {
+		return nil
+	}
+	store, err := identitystore.Open(t.Context(), database.Clone(t), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return store
 }
 
 func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, clientURI, declarerURI string) (identitycache.Peer, identitycache.Peer) {

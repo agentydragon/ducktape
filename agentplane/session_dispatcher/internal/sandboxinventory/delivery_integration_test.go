@@ -49,9 +49,11 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(func() int {
-		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error { deliveryAPI = server; return nil })
-	}, migrations.Up, &deliveryDatabase))
+	os.Exit(policyservicetesting.RunTests(func() int {
+		return postgres.RunIntegrationTests(func() int {
+			return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error { deliveryAPI = server; return nil })
+		}, migrations.Up, &deliveryDatabase)
+	}))
 }
 
 type observedCatalog struct {
@@ -116,10 +118,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err := objects.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 		t.Fatal(err)
 	}
-	identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-execution"}, Spec: policyapi.IdentitySpec{Description: "test execution identity"}}
-	if err := objects.Create(ctx, identity); err != nil {
-		t.Fatal(err)
-	}
+	policy := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI)
+	identity := policy.CreateIdentityAndWait(t, "test-execution")
 	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Name: "test-delivery", Namespace: namespace}, Spec: sandboxapi.SandboxSpec{Template: "test-template", Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name}}}
 	if err := objects.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identities := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI).View()
+	identities := policy.View()
 	catalog, err := NewKubernetesSandboxes(inventory, objects, namespace, identities)
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	dsn := deliveryDatabase.Clone(t)
 	return &deliveryFixture{
 		ctx: ctx, queueStore: store.NewStore(postgres.Open(t, dsn), 256), dsn: dsn, objects: objects, sandbox: sandbox,
-		identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}, runtime: receiver,
+		identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, runtime: receiver,
 		catalog: &observedCatalog{KubernetesSandboxes: catalog}, sender: &dispatcher.HarnessHostClient{Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target, GatewayTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.SessionDispatcherURI, ClientURI: peertls.SessionsURI, CertFile: senderCertificate.CertFile, KeyFile: senderCertificate.KeyFile}},
 	}
 }

@@ -1,6 +1,7 @@
 package policyservice
 
 import (
+	"os"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -13,6 +14,25 @@ import (
 )
 
 const testNamespace = "test-policy"
+
+// The package runs in database mode; kubernetesOnly and forEachBackend also run Kubernetes mode.
+func TestMain(m *testing.M) { os.Exit(RunTests(m.Run)) }
+
+func kubernetesOnly(t *testing.T) {
+	t.Helper()
+	clones := database
+	database = nil
+	t.Cleanup(func() { database = clones })
+}
+
+func forEachBackend(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	t.Run("database", test)
+	t.Run("kubernetes", func(t *testing.T) {
+		kubernetesOnly(t)
+		test(t)
+	})
+}
 
 func newFixture(t *testing.T) *Fixture {
 	t.Helper()
@@ -39,6 +59,12 @@ func wantView(t *testing.T, views []*identitycache.Cache, name string, want *aut
 }
 
 func TestHelpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
+	forEachBackend(t, func(t *testing.T) {
+		helpersReturnOnlyOnceEveryViewObservedTheWrite(t)
+	})
+}
+
+func helpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
 	f := newFixture(t)
 	views := []*identitycache.Cache{f.View(), f.View()}
 
@@ -60,6 +86,7 @@ func TestHelpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
 }
 
 func TestClientAssignsUIDsToSeededIdentities(t *testing.T) {
+	kubernetesOnly(t)
 	f := newFixture(t)
 	seed := seededIdentity("seeded")
 	if err := f.Client().Create(t.Context(), seed); err != nil {
@@ -72,7 +99,17 @@ func TestClientAssignsUIDsToSeededIdentities(t *testing.T) {
 	wantView(t, []*identitycache.Cache{view}, "seeded", &auth.Identity{Name: "seeded", UID: string(seed.UID)})
 }
 
+func TestDatabaseClientRefusesIdentityWritesBeforeAnyView(t *testing.T) {
+	f := newFixture(t)
+	failed := false
+	f.fail = func(string) { failed = true }
+	if err := f.Client().Create(t.Context(), seededIdentity("seeded")); err == nil || !failed {
+		t.Fatalf("database-mode Identity Create through Client = %v, failed=%v; want a refusal", err, failed)
+	}
+}
+
 func TestClientRefusesDirectIdentityWritesOnceAViewRuns(t *testing.T) {
+	kubernetesOnly(t)
 	f := newFixture(t)
 	var failures []string
 	f.fail = func(message string) { failures = append(failures, message) }

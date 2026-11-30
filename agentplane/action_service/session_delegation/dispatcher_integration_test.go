@@ -100,9 +100,10 @@ func (s *recordingDispatcher) SubmitInput(ctx context.Context, request *dispatch
 func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-delegation-policies"
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, integrationNamespace, "test-delegating-identity", policyNamespace)
+	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.ActionsURI)
+	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-delegating-identity")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
-	other := workloadauthtesting.NewIdentityWorkload(t, api, integrationNamespace, "test-other-identity", policyNamespace)
+	other := workloadauthtesting.NewIdentityWorkload(t, api, policy, integrationNamespace, "test-other-identity")
 	inventory := identitySandboxes{}
 	environmentRules := access.NewIndex()
 	for _, workload := range []workloadauthtesting.IdentityWorkload{owner, other} {
@@ -116,7 +117,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	sandbox := inventory[owner.Sandbox.Name].sandbox
 	foreignSandbox := inventory[other.Sandbox.Name].sandbox
-	identities := policyservicetesting.New(t, owner.Objects, policyNamespace, peertls.ActionsURI).View()
+	identities := policy.View()
 	var methods []string
 	for method := range dispatcher.Methods(auth.Rule{}) {
 		methods = append(methods, method)

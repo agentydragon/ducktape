@@ -58,22 +58,18 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 }
 
 // startWithSVIDs serves History with workload certificates from ca enabled on its listener.
-func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, tune func(*config)) running {
+func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, policy *policyservicetesting.Fixture, tune func(*config)) running {
 	t.Helper()
-	runner := newRunner(t)
-	return startWithIdentities(t, ca, runner, testIdentities(t), tune)
+	return startWithIdentities(t, ca, newRunner(t, policy), policy.View(), tune)
 }
 
-// newRunner creates the Identity workload that pushes to History. Create it before the Identity view it is resolved
-// through: a view lags writes made after it starts.
-func newRunner(t *testing.T) workloadauthtesting.IdentityWorkload {
+// newRunner creates, through policy, the Identity workload that pushes to History.
+func newRunner(t *testing.T, policy *policyservicetesting.Fixture) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(
-		t, kube, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8], testPolicyNamespace,
-	)
+	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8])
 }
 
-// startWithIdentities is startWithSVIDs resolving Identities through identities, which must start after runner exists.
+// startWithIdentities is startWithSVIDs resolving Identities through identities.
 func startWithIdentities(t *testing.T, ca *peertlstesting.CA, workload workloadauthtesting.IdentityWorkload, identities identityView, tune func(*config)) running {
 	t.Helper()
 	c := svidConfig(t, ca)
@@ -146,9 +142,10 @@ func svidConnection(t *testing.T, ca *peertlstesting.CA, service running, uri st
 }
 
 func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "svid-"+uuid.NewString(), testPolicyNamespace).Workload
+	policy := newPolicyFixture(t)
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString()).Workload
 	ca := peertlstesting.NewCA(t)
-	service := startWithSVIDs(t, ca, nil)
+	service := startWithSVIDs(t, ca, policy, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 	_, err := service.reads.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})
@@ -217,8 +214,7 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 
 const testPolicyNamespace = "test-policies"
 
-// newPolicyFixture serves PolicyService over the test API server's Identities in testPolicyNamespace. Seed Identities
-// before its View starts.
+// newPolicyFixture serves PolicyService over the test API server's Identities in testPolicyNamespace.
 func newPolicyFixture(t *testing.T) *policyservicetesting.Fixture {
 	t.Helper()
 	return policyservicetesting.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.HistoryIngressURI)
@@ -249,8 +245,9 @@ func (g gatedIdentities) WaitCurrent(ctx context.Context) error {
 // reports NOT_SERVING until the view is.
 func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 	current := make(chan struct{})
-	runner := newRunner(t)
-	service := startWithIdentities(t, peertlstesting.NewCA(t), runner, gatedIdentities{testIdentities(t), current}, nil)
+	policy := newPolicyFixture(t)
+	runner := newRunner(t, policy)
+	service := startWithIdentities(t, peertlstesting.NewCA(t), runner, gatedIdentities{policy.View(), current}, nil)
 	ctx, cancel := context.WithCancel(callContext(t))
 	defer cancel()
 	watch := watchHealth(ctx, t, service, "")
@@ -265,10 +262,10 @@ func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 // another Identity's, and not its predecessor's once a same-named successor replaces it.
 func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	first := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8], testPolicyNamespace)
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8], testPolicyNamespace)
-	runner := newRunner(t)
 	policy := newPolicyFixture(t)
+	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8])
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8])
+	runner := newRunner(t, policy)
 	service := startWithIdentities(t, ca, runner, policy.View(), nil)
 	firstConnection := svidConnection(t, ca, service, first.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
@@ -312,7 +309,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 
 	successorIdentity := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)})
 	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: successorIdentity.Name, UID: types.UID(successorIdentity.UID)}}
-	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
+	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
 	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
 	if err := read(svidConnection(t, ca, service, successorWorkload.URI)); status.Code(err) != codes.NotFound {
 		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)
@@ -323,7 +320,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 // prove the peer while the read allowlist remains the authority for each method.
 func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
-	service := startWithSVIDs(t, ca, func(c *config) {
+	service := startWithSVIDs(t, ca, newPolicyFixture(t), func(c *config) {
 		c.ReaderServiceCallers = []string{peertls.AppURI}
 	})
 	for _, attempt := range []struct {

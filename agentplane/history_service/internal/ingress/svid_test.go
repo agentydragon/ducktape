@@ -29,10 +29,11 @@ import (
 
 func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	namespace := "history-svid-" + uuid.NewString()
-	first := workloadauthtesting.NewIdentityWorkload(t, kube, namespace, "first-writer", testPolicyNamespace).Workload
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, namespace, "other-writer", testPolicyNamespace).Workload
+	policy := newIngressPolicy(t)
+	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "first-writer").Workload
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "other-writer").Workload
 	ca := transporttesting.NewCA(t)
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, transport.SessionsURI).View())
+	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,13 +181,17 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 
 const testPolicyNamespace = "test-history-policies"
 
+// newIngressPolicy serves PolicyService for the Identities of testPolicyNamespace.
+func newIngressPolicy(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	return policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
+}
+
 // serveSVIDIngress serves service on a SPIFFE listener admitting Push as History does, resolving
-// Identity subjects in testPolicyNamespace, and returns a client for a workload certificate URI and the PolicyService
-// fixture whose view it resolves through. Create the workloads' Identities before calling it.
-func serveSVIDIngress(t *testing.T, service *Service, namespace string) (func(uri string) testIngress, *policyservice.Fixture) {
+// Identity subjects through policy, and returns a client for a workload certificate URI.
+func serveSVIDIngress(t *testing.T, service *Service, namespace string, policy *policyservice.Fixture) func(uri string) testIngress {
 	t.Helper()
 	ca := transporttesting.NewCA(t)
-	policy := policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
 	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{namespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +216,7 @@ func serveSVIDIngress(t *testing.T, service *Service, namespace string) (func(ur
 		}
 		t.Cleanup(func() { _ = connection.Close() })
 		return testIngress{history: service.History, client: session_ingresspb.NewSessionJournalIngressClient(connection)}
-	}, policy
+	}
 }
 
 func announceExecuting(sessionID uuid.UUID, identity *policyapi.Identity) *session_ingresspb.PushFrame {
@@ -236,12 +241,13 @@ func readsAs(t *testing.T, history *storage.Store, identity *policyapi.Identity,
 
 func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	namespace := "history-identity-" + uuid.NewString()
-	first := workloadauthtesting.NewIdentityWorkload(t, kube, namespace, "test-first-sandbox", testPolicyNamespace)
-	sibling := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, namespace, "test-sibling-sandbox"), first.Identity)
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, namespace, "test-other-sandbox", testPolicyNamespace)
-	account := workloadauthtesting.NewWorkload(t, kube, namespace, "test-account-sandbox")
+	policy := newIngressPolicy(t)
+	first := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-first-sandbox")
+	sibling := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-sibling-sandbox"), first.Identity)
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, namespace, "test-other-sandbox")
+	account := workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-account-sandbox")
 	service, _ := newService(t, testTiming)
-	connect, policy := serveSVIDIngress(t, service, namespace)
+	connect := serveSVIDIngress(t, service, namespace, policy)
 
 	session := uuid.New()
 	pushed := connect(first.URI).open(t, "")
@@ -283,7 +289,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 		t.Fatal("a retained Session stopped reading once its Sandbox and Identity were deleted")
 	}
 	successor := policy.CreateIdentityAndWait(t, firstIdentity.Name)
-	recreated := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, namespace, "test-recreated-sandbox"),
+	recreated := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-recreated-sandbox"),
 		&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: successor.Name, UID: types.UID(successor.UID)}})
 	// The view has the successor, so the recreated Sandbox's credential is authenticated and is no writer of the
 	// predecessor's Session.

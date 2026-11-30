@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -36,6 +37,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -89,6 +91,8 @@ type replica struct {
 	stopErr  error
 }
 
+func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
+
 func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	kube := kubeapiserver.StartForTest(t)
 	if _, err := kube.Clientset.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{
@@ -104,13 +108,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
-	policyIdentity := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: identityName},
-		Spec:       policyapi.IdentitySpec{Description: "Environment serving test Identity"},
-	}
-	if err := policyFixture.Client().Create(t.Context(), policyIdentity); err != nil {
-		t.Fatal(err)
-	}
+	created := policyFixture.CreateIdentityAndWait(t, identityName)
+	policyIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: created.Name, UID: types.UID(created.UID)}}
 	policySet := &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{

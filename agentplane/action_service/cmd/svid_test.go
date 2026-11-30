@@ -35,8 +35,8 @@ import (
 )
 
 func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
-	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "svid-"+uuid.NewString(), policyNamespace).Workload
-	other := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "svid-"+uuid.NewString(), policyNamespace).Workload
+	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policyFor(t), policyNamespace, "svid-"+uuid.NewString()).Workload
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policyFor(t), policyNamespace, "svid-"+uuid.NewString()).Workload
 	set := "test-identity-set-" + uuid.NewString()
 	if err := owner.Objects.Create(t.Context(), &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
@@ -167,8 +167,8 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 // An Identity-subject SVID caller is admitted while a PolicyBinding names its Identity, is decided by those bindings,
 // and owns what it submits as that Identity.
 func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
-	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "identity-"+uuid.NewString(), policyNamespace)
-	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "identity-"+uuid.NewString(), policyNamespace)
+	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFor(t), policyNamespace, "identity-"+uuid.NewString())
+	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFor(t), policyNamespace, "identity-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
 	for _, object := range []client.Object{
 		&policyapi.PolicySet{
@@ -460,7 +460,7 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 // service starts: the service follows Identities through PolicyService and a test cannot wait on that view.
 func newWorkloadCaller(t *testing.T) workloadauthtesting.IdentityWorkload {
 	t.Helper()
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "caller-"+uuid.NewString(), policyNamespace)
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFor(t), policyNamespace, "caller-"+uuid.NewString())
 	set := "caller-set-" + uuid.NewString()
 	for _, object := range []client.Object{
 		&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"fixture-unused": {"none"}}}}}}},

@@ -51,12 +51,20 @@ func (r *rulesReader) Get(ctx context.Context, key client.ObjectKey, object clie
 	return r.Reader.Get(ctx, key, object, options...)
 }
 
-func rulesWorkload(t *testing.T, name string) workloadauthtesting.Workload {
-	t.Helper()
-	return workloadauthtesting.NewWorkload(t, kube, "rules-"+uuid.NewString()[:8], name)
+// rulesCaller is a Workload running as an Identity that policy created, in the Workload's namespace.
+type rulesCaller struct {
+	workloadauthtesting.Workload
+	policy *policyservice.Fixture
 }
 
-func serveGRPC(t *testing.T, workload workloadauthtesting.Workload, index *policy.Index) rulesFixture {
+func rulesWorkload(t *testing.T, name string) rulesCaller {
+	t.Helper()
+	namespace := "rules-" + uuid.NewString()[:8]
+	policy := policyservice.NewFromConfig(t, kube.Config, namespace, peertls.SessionsURI)
+	return rulesCaller{Workload: workloadauthtesting.NewWorkload(t, kube, policy, namespace, name), policy: policy}
+}
+
+func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFixture {
 	t.Helper()
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.EgressProxyURI)
@@ -66,7 +74,7 @@ func serveGRPC(t *testing.T, workload workloadauthtesting.Workload, index *polic
 		Auth:          []*listener.SPIFFEAuth{{CAFile: serverFiles.CAFile}},
 	}
 	reader := &rulesReader{Reader: workload.Objects}
-	records, err := resolver.New(reader, []string{workload.Record.Namespace}, policyservice.New(t, workload.Objects, workload.Identity.Namespace, peertls.SessionsURI).View())
+	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workload.policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

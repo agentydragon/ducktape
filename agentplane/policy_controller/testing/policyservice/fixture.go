@@ -26,6 +26,10 @@ const waitTimeout = 30 * time.Second
 // Fixture is the production PolicyService over a test API server, plus every Identity view tests read through it.
 // Once a view runs, tests change Identities only through its helpers, which write and then wait until every view
 // the Fixture handed out has observed the write; a direct Identity write through Client fails the test.
+//
+// The Identity backend follows the test package's TestMain. With RunTests it is the database (`identity_store:
+// database`, one PostgreSQL clone per Fixture) and Identities exist only through PolicyService, so any Identity
+// write through Client fails the test; without it, Kubernetes.
 type Fixture struct {
 	t         *testing.T
 	namespace string
@@ -33,6 +37,8 @@ type Fixture struct {
 	policy    policypb.PolicyServiceClient
 	// objects reaches the API server for PolicyService and out-of-band writes; it assigns UIDs to created Identities.
 	objects client.WithWatch
+	// records is the Identity record in database mode, nil in Kubernetes mode.
+	records *identitystore.Store
 	// guarded is what tests get: objects, refusing Identity writes once a view runs.
 	guarded client.WithWatch
 	started atomic.Bool
@@ -47,21 +53,11 @@ var errDirectIdentityWrite = errors.New("direct Identity write after an Identity
 	"CreateIdentityAndWait, DeleteIdentityAndWait, ReplaceIdentityAndWait or DeleteOutOfBandAndWait, which wait until every view observes it")
 
 // New serves PolicyService over objects, which may be the fake client or a kubefault client (see PassPolicyResources).
-// clientURI reads and writes through PolicyService. Seed Identities through Client before the first View.
+// clientURI reads and writes through PolicyService. In Kubernetes mode, seed Identities through Client before the
+// first View; in database mode create them only through CreateIdentityAndWait.
 func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
 	t.Helper()
-	return serveFixture(t, objects, namespace, clientURI, nil)
-}
-
-// NewDatabase is New with the Identity record in records (`identity_store: database`), which must be listening.
-// Identities exist only through PolicyService: the out-of-band helpers need Kubernetes Identities and fail here.
-func NewDatabase(t *testing.T, objects client.WithWatch, namespace, clientURI string, records *identitystore.Store) *Fixture {
-	t.Helper()
-	return serveFixture(t, objects, namespace, clientURI, records)
-}
-
-func serveFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, records *identitystore.Store) *Fixture {
-	t.Helper()
+	records := openRecords(t)
 	assigning := interceptor.NewClient(objects, interceptor.Funcs{
 		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
 			if _, ok := object.(*policyapi.Identity); ok && object.GetUID() == "" {
@@ -77,7 +73,7 @@ func serveFixture(t *testing.T, objects client.WithWatch, namespace, clientURI s
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	f := &Fixture{
-		t: t, namespace: namespace, peer: peer, policy: policypb.NewPolicyServiceClient(connection), objects: assigning,
+		t: t, namespace: namespace, peer: peer, policy: policypb.NewPolicyServiceClient(connection), objects: assigning, records: records,
 		fail: func(message string) { t.Error(message) },
 	}
 	f.guarded = interceptor.NewClient(assigning, interceptor.Funcs{
@@ -115,16 +111,19 @@ func serveFixture(t *testing.T, objects client.WithWatch, namespace, clientURI s
 	return f
 }
 
+// Namespace is the policy namespace PolicyService serves.
+func (f *Fixture) Namespace() string { return f.namespace }
+
 // Peer is PolicyService as a service under test reaches it. A view that service builds from Peer is not one the
 // Fixture tracks, so its write helpers do not wait for it.
 func (f *Fixture) Peer() identitycache.Peer { return f.peer }
 
 // Client is the API client tests seed with: Identity creates get a UID, as the API server assigns one, and once a view
-// runs an Identity create, update, patch or delete through it fails the test.
+// runs (always, in database mode) an Identity create, update, patch or delete through it fails the test.
 func (f *Fixture) Client() client.WithWatch { return f.guarded }
 
 func (f *Fixture) refuseIdentityWrite(object client.Object) error {
-	if _, ok := object.(*policyapi.Identity); !ok || !f.started.Load() {
+	if _, ok := object.(*policyapi.Identity); !ok || (f.records == nil && !f.started.Load()) {
 		return nil
 	}
 	f.fail(errDirectIdentityWrite.Error())
@@ -171,21 +170,32 @@ func (f *Fixture) DeleteIdentityAndWait(t *testing.T, identity auth.Identity) {
 	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
 }
 
-// DeleteOutOfBandAndWait deletes identity at the API server, as Flux pruning or kubectl would, and returns once every
-// view has dropped it. The fixture's PolicyService names no WorkloadCredential namespaces, so it would not refuse
-// every deletion production refuses; use this where production does.
+// DeleteOutOfBandAndWait deletes identity without PolicyService's refusals, as Flux pruning or kubectl would, and
+// returns once every view has dropped it. The fixture's PolicyService names no WorkloadCredential namespaces, so it
+// would not refuse every deletion production refuses; use this where production does. Kubernetes mode deletes the
+// Identity CR at the API server; database mode deletes the record in the store, which still refuses a declared one.
 func (f *Fixture) DeleteOutOfBandAndWait(t *testing.T, identity auth.Identity) {
 	t.Helper()
 	f.deleteOutOfBand(t, identity)
 	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
 }
 
-// ReplaceIdentityAndWait deletes identity at the API server and creates a same-named successor, as a re-applied
-// manifest would, and returns the successor once every view has it. The API server sees two events, so a reader may
-// see the name absent in between.
+// ReplaceIdentityAndWait deletes identity and creates a same-named successor, as a re-applied manifest would, and
+// returns the successor once every view has it. Kubernetes mode writes both at the API server; database mode deletes
+// and creates the record in the store. Either way a reader may see the name absent in between.
 func (f *Fixture) ReplaceIdentityAndWait(t *testing.T, identity auth.Identity) auth.Identity {
 	t.Helper()
 	f.deleteOutOfBand(t, identity)
+	if f.records != nil {
+		record, err := f.records.Create(t.Context(), identity.Name, "replacement Identity "+identity.Name, nil)
+		if err != nil {
+			t.Fatalf("create successor of Identity %+v: %v", identity, err)
+		}
+		created := auth.Identity{Name: record.Name, UID: record.UID.String()}
+		f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+		f.waitAll(t, identitycache.Created(&policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: created.Name, Uid: created.UID}}))
+		return created
+	}
 	successor := &policyapi.Identity{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: identity.Name},
 		Spec:       policyapi.IdentitySpec{Description: "replacement Identity " + identity.Name},
@@ -201,6 +211,16 @@ func (f *Fixture) ReplaceIdentityAndWait(t *testing.T, identity auth.Identity) a
 
 func (f *Fixture) deleteOutOfBand(t *testing.T, identity auth.Identity) {
 	t.Helper()
+	if f.records != nil {
+		uid, err := uuid.Parse(identity.UID)
+		if err != nil {
+			t.Fatalf("Identity %+v has no database UID: %v", identity, err)
+		}
+		if _, err := f.records.Delete(t.Context(), identity.Name, uid); err != nil {
+			t.Fatalf("delete Identity %+v in the store: %v", identity, err)
+		}
+		return
+	}
 	uid := types.UID(identity.UID)
 	object := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: identity.Name}}
 	if err := f.objects.Delete(t.Context(), object, client.Preconditions{UID: &uid}); err != nil {

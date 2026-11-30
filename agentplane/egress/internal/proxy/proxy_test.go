@@ -63,9 +63,11 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-		kube = server
-		return nil
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
+			kube = server
+			return nil
+		})
 	}))
 }
 
@@ -158,7 +160,8 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, runner.Namespace, name, policyNamespace).Workload
+	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.SessionsURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, identityPolicy, runner.Namespace, name).Workload
 	runner = workload.Principal.Account
 	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: runner.Namespace, Name: workload.Principal.PodName, UID: types.UID(workload.Principal.PodUID),
@@ -180,7 +183,6 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		t.Fatal(err)
 	}
 	proxyClientTLS.NextProtos = []string{"http/1.1"}
-	identityPolicy := policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionsURI)
 	var identities auth.IdentityUIDReader = identityPolicy.View()
 	if wrap != nil {
 		identities = wrap(identities)

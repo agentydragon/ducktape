@@ -9,6 +9,7 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
@@ -17,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -31,13 +33,15 @@ type Workload struct {
 	URI       string
 }
 
-// NewWorkload records a Sandbox, its Pod and Identity credential. Principal is the separate
-// ServiceAccount identity a TokenReview of that Pod proves. No controller, issuer or kubelet runs.
-func NewWorkload(t *testing.T, api *kubeapiserver.Server, namespace, name string) Workload {
-	return newWorkload(t, api, namespace, name, namespace, nil)
+// NewWorkload records a Sandbox, its Pod and Identity credential, with the Identity created through policy, in
+// either of its backends. Principal is the separate ServiceAccount identity a TokenReview of that Pod proves. No
+// controller, issuer or kubelet runs.
+func NewWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string) Workload {
+	return newWorkload(t, api, policy, namespace, name, nil)
 }
 
-func newWorkload(t *testing.T, api *kubeapiserver.Server, namespace, name, policyNamespace string, identity *policyapi.Identity) Workload {
+// newWorkload runs the workload as identity, or as a new Identity named name that policy creates.
+func newWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string, identity *policyapi.Identity) Workload {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
@@ -68,17 +72,13 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, namespace, name, polic
 	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), &account); err != nil {
 		t.Fatal(err)
 	}
-	if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: policyNamespace}}); err != nil && !apierrors.IsAlreadyExists(err) {
-		t.Fatal(err)
-	}
 	if identity == nil {
-		identity = &policyapi.Identity{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: name},
-			Spec:       policyapi.IdentitySpec{Description: "test workload identity " + name},
-		}
-		if err := objects.Create(t.Context(), identity); err != nil {
+		// The Kubernetes backend writes the Identity into this namespace.
+		if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: policy.Namespace()}}); err != nil && !apierrors.IsAlreadyExists(err) {
 			t.Fatal(err)
 		}
+		created := policy.CreateIdentityAndWait(t, name)
+		identity = &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: policy.Namespace(), Name: created.Name, UID: types.UID(created.UID)}}
 	}
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{
@@ -147,21 +147,22 @@ func (w Workload) Delete(t *testing.T) {
 // Principal is still what a TokenReview of its Pod's token proves.
 type IdentityWorkload struct{ Workload }
 
-// NewIdentityWorkload creates a Sandbox and a new Identity in policyNamespace, with its credential
-// pinned to that Identity incarnation.
-func NewIdentityWorkload(t *testing.T, api *kubeapiserver.Server, namespace, name, policyNamespace string) IdentityWorkload {
+// NewIdentityWorkload creates a Sandbox and, through policy, a new Identity named name in policy's namespace,
+// with its credential pinned to that Identity incarnation.
+func NewIdentityWorkload(t *testing.T, api *kubeapiserver.Server, policy *policyservice.Fixture, namespace, name string) IdentityWorkload {
 	t.Helper()
-	return IdentityWorkload{Workload: newWorkload(t, api, namespace, name, policyNamespace, nil)}
+	return IdentityWorkload{Workload: newWorkload(t, api, policy, namespace, name, nil)}
 }
 
-// NewWorkloadForIdentity creates a Sandbox credential for an explicitly supplied existing Identity.
-// It preserves that Identity when creating another Sandbox incarnation under the same name.
+// NewWorkloadForIdentity creates a Sandbox credential for an explicitly supplied existing Identity, which only its
+// Namespace, Name and UID describe: it need not exist in Kubernetes. It preserves that Identity when creating
+// another Sandbox incarnation under the same name.
 func NewWorkloadForIdentity(t *testing.T, api *kubeapiserver.Server, namespace, name string, identity *policyapi.Identity) IdentityWorkload {
 	t.Helper()
 	if identity == nil || identity.Namespace == "" || identity.Name == "" || identity.UID == "" {
 		t.Fatal("an existing Identity incarnation is required")
 	}
-	return IdentityWorkload{Workload: newWorkload(t, api, namespace, name, identity.Namespace, identity)}
+	return IdentityWorkload{Workload: newWorkload(t, api, nil, namespace, name, identity)}
 }
 
 // RunAs replaces workload's record with one naming identity, an existing Identity, as a Sandbox
