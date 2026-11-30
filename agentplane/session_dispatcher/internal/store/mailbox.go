@@ -215,7 +215,8 @@ func (s *Store) AcknowledgeMailbox(ctx context.Context, sessionID string, throug
 }
 
 // AppendMailboxEvent appends a provider event. A replay of the same provider and key with the same
-// subscriptions and payload returns the existing entry; other content under that key conflicts.
+// payload returns the existing entry, with the replay's subscriptions added to it; another payload under
+// that key conflicts.
 func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event MailboxEvent, caller Caller) (*MailboxEntry, error) {
 	if err := requireServiceCaller(caller); err != nil {
 		return nil, err
@@ -236,9 +237,20 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 			sessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
 		if err == nil {
 			stored := existing.Content.(MailboxEvent)
-			if !bytes.Equal(stored.Payload, payload) || !slices.Equal(sortedCopy(stored.SubscriptionIDs), subscriptions) {
+			if !bytes.Equal(stored.Payload, payload) {
 				return nil, ErrMailboxEntryConflict
 			}
+			// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
+			merged := sortedCopy(append(slices.Clone(stored.SubscriptionIDs), subscriptions...))
+			if slices.Equal(merged, sortedCopy(stored.SubscriptionIDs)) {
+				return existing, nil
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
+				sessionID, existing.Cursor, pq.Array(merged)); err != nil {
+				return nil, err
+			}
+			stored.SubscriptionIDs = merged
+			existing.Content = stored
 			return existing, nil
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
