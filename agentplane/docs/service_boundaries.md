@@ -130,8 +130,12 @@ directly to runners. Thread identities do not travel in Runner control-stream me
 - **One Thread projection:** the History Service fold. No other service derives Thread state from Session
   events, Electric serves only that fold, and the `app` database holds no raw Events or fold tables. Any fold
   table can be dropped and rebuilt from the raw log.
-- **One database per service**, named for it, with its own role. No service reads another's database;
-  Electric's logical replication of the history fold is the one exception.
+- **One role per service, and a schema or database of its own.** No service reads another's tables;
+  Electric's logical replication of the history fold is the one exception. **Deviation:** services that
+  need foreign keys or multi-record transactions across their records may share one database, each in its
+  own schema with its own role; the owner of a referenced table grants only `REFERENCES` on the key (decision
+  and order: `RECORD_COLOCATION_DESIGN` in [the task DAG](../plans/task_dag.md)). Only the referencing
+  direction crosses a schema.
 - **The Runner Gateway owns Environment management.** It holds the control stream and serves each
   runner's own `Runner` service at its Sandbox's control address; its `EnvironmentService` creates
   and changes Sandbox objects, while the Dispatcher owns Session records.
