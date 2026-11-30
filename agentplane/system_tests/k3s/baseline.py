@@ -531,8 +531,8 @@ class K3s:
         def sample() -> None:
             with (output / "working-sets.jsonl").open("a") as log:
                 while not stop.wait(WORKING_SET_SAMPLE_SECONDS):
-                    # Kernel pressure is read without the API server, so a starved node still records why.
-                    pressure = _pressure_stall()
+                    # CPU counters are read without the API server, so a starved node still records why.
+                    cpu = _cpu_counters()
                     try:
                         raw = self.kubectl(
                             "get",
@@ -544,7 +544,7 @@ class K3s:
                         )
                     except RuntimeError, subprocess.TimeoutExpired:
                         logger.warning("kubelet stats summary unavailable", exc_info=True)
-                        log.write(json.dumps({"time": time.time(), "pressure": pressure}) + "\n")
+                        log.write(json.dumps({"time": time.time(), "cpu": cpu}) + "\n")
                         log.flush()
                         continue
                     summary = json.loads(raw)
@@ -572,7 +572,7 @@ class K3s:
                                 "time": time.time(),
                                 "node": node,
                                 "node_cpu_nanocores": node_cpu,
-                                "pressure": pressure,
+                                "cpu": cpu,
                                 "pods": pods,
                             }
                         )
@@ -1031,9 +1031,16 @@ class K3s:
         return "\n".join(parts)
 
 
-def _pressure_stall() -> dict[str, str]:
-    """Return the kernel's CPU, IO and memory pressure lines (`/proc/pressure/*`), keyed by resource."""
-    return {resource: Path(f"/proc/pressure/{resource}").read_text() for resource in ("cpu", "io", "memory")}
+def _cpu_counters() -> dict[str, str]:
+    """Return `/proc/loadavg` and the aggregate CPU, `procs_running` and `procs_blocked` lines of `/proc/stat`.
+
+    The aggregate line's steal column separates host contention from starvation inside the guest. The RBE
+    kernel has no `/proc/pressure`."""
+    stat = Path("/proc/stat").read_text().splitlines()
+    return {
+        "loadavg": Path("/proc/loadavg").read_text().strip(),
+        **{line.split()[0]: line for line in stat if line.startswith(("cpu ", "procs_running", "procs_blocked"))},
+    }
 
 
 _BASELINE_ROOT = Path("/var/lib/k3s-persistence-v7")
