@@ -20,8 +20,11 @@ import (
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 )
 
@@ -77,7 +80,13 @@ func (f *fixture) start() {
 	f.index = NewIndex()
 	base := rest.CopyConfig(server.Config)
 	base.Wrap(f.faults.wrap)
-	informer, err := New(base, f.index, f.policy, reader.KubernetesIdentities{})
+	peer := policyservicetesting.Serve(f.t, server.Config, f.policy, peertls.ActionsURI)
+	view, stop, err := identitycache.Start(f.t.Context(), peer, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(stop)
+	informer, err := New(base, f.index, f.policy, reader.CachedIdentities{View: view})
 	if err != nil {
 		f.t.Fatal(err)
 	}
