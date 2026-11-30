@@ -47,7 +47,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(run(m))
+	os.Exit(policyservice.RunTests(func() int { return run(m) }))
 }
 
 // run serves the tests with the issuer running in a manager, and stops the manager before the
@@ -100,12 +100,6 @@ func startIssuer(ctx context.Context, server *kubeapiserver.Server) (<-chan erro
 		return nil, err
 	}
 	if err := objects.Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: subjectAccount}}); err != nil {
-		return nil, err
-	}
-	if err := objects.Create(ctx, &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: subjectAccount},
-		Spec:       policyapi.IdentitySpec{Description: "test workload identity"},
-	}); err != nil {
 		return nil, err
 	}
 	mgr, err := ctrl.NewManager(server.Config, ctrl.Options{
@@ -441,7 +435,11 @@ func leaf(t *testing.T, ca *transporttesting.CA, name string) *x509.Certificate 
 
 func newResolver(t *testing.T) *resolver.Resolver {
 	t.Helper()
-	resolves, err := resolver.New(objects, []string{testNamespace}, policyservice.New(t, objects, testNamespace, peertls.SessionsURI).View())
+	// Each test's PolicyService has its own PostgreSQL clone, so the subject Identity is the test's own; the issuer
+	// never reads Identities.
+	policy := policyservice.New(t, objects, testNamespace, peertls.SessionsURI)
+	policy.CreateIdentityAndWait(t, subjectAccount)
+	resolves, err := resolver.New(objects, []string{testNamespace}, policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}

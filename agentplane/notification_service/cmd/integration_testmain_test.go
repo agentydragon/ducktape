@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -35,9 +36,11 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(func() int {
-		return kubeapiserver.Run(m, useAPIServer)
-	}, migrations.Up, &integrationDatabase))
+	os.Exit(policyservice.RunTests(func() int {
+		return postgres.RunIntegrationTests(func() int {
+			return kubeapiserver.Run(m, useAPIServer)
+		}, migrations.Up, &integrationDatabase)
+	}))
 }
 
 func useAPIServer(server *kubeapiserver.Server) (err error) {
