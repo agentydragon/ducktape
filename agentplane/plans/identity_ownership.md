@@ -101,7 +101,7 @@ not observed). None of the checks is atomic with creating a reference.
 ## 1. Binding: Sessions and Sandboxes to an Identity
 
 **Settled, operator 2026-11-30** (typed in conversation; the earlier "Session holds the reference"
-recommendation is rejected), except where marked PROPOSAL or OPEN below.
+recommendation is rejected), except where marked OPEN below.
 
 Operator, 2026-11-26, still standing: the Identity is independent of both. It can exist before any
 Session names it, many Sessions can name it, and no Session or Sandbox owns its lifetime
@@ -189,10 +189,20 @@ Identity never touches Sessions. Resuming a Session whose referenced incarnation
 an explicit rebind, even if a same-name successor exists: a successor has a new UID and may be a
 different principal. This is decision 4's resume path. Past turns keep the Identity they ran as.
 
-### PROPOSAL, not decided
+### Hosted Sessions today
 
-Hosted Sessions bind implicitly by taking the host incarnation's Identity at start; central Sessions
-bind explicitly.
+A hosted Session's Identity is implicit and pinned once at creation. `SessionSpec`
+([`session.proto`](../proto/session.proto), line 54) has `placement` (exact Sandbox name and UID) and no
+Identity field; `CreateSessionRequest`
+([`session_dispatcher.proto`](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto),
+line 335) names none. Dispatcher records the host Sandbox's live execution Identity on the Session row
+(`execution_identity`, `session.proto` line 140; `Session.identity`, `session_dispatcher.proto` line
+412), immutable ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md), "Native Session creation
+still resolves the selected Sandbox's live execution Identity"). After a Sandbox rebind the Session keeps
+the old UID and dispatch fails (`sandbox execution identity changed`). The target is `CreateSession`
+naming the Identity
+([`SESSION_IDENTITY_CONTRACT`](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission)),
+not implemented. Resume after a lost incarnation is unchanged: an explicit rebind re-pins the reference.
 
 ### OPEN
 
@@ -205,6 +215,9 @@ bind explicitly.
   transactional) and which service owns that database. Until then the Sandbox and Dispatcher writes are
   not one transaction (the controller mints the `WorkloadCredential` from the CR field;
   [`crd-sandboxes.yaml`](../crds/manifests/crd-sandboxes.yaml)).
+- Whether hosted `CreateSession` names the Identity explicitly (Dispatcher checks it equals the host's)
+  or keeps recording it from the Sandbox. Lean, not decided: name it, so bind is one uniform operation
+  and a caller cannot believe it created a Session as P when the Sandbox is Q.
 - Whether a hosted native Session may also have extra attachments.
 - Whether Sandbox-side bindings need an incarnation or generation field.
 
@@ -340,17 +353,17 @@ that Identity's grants.
 
 ### Settled, operator 2026-11-30
 
-| Decision            | Choice                                                                                                                                                                                                                                               | Still open                                                                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2. Store            | Identity record in Agentplane's database; the CR goes away; an optional Crossplane (or equivalent) controller may reconcile a Kubernetes-declared Identity into it ([section 2](#2-where-the-identity-record-lives)).                                | Database owner; intent kind's name; migration and cutover.                                                                                                       |
-| 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-sandboxes-to-an-identity)). | A Session's own Identity change; hosted implicit bind (proposal); database home of `Sandbox.spec.identity`; hosted extra attachments; Sandbox incarnation field. |
-| 3. Delete rule      | Blocked while any Sandbox, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                     | The Connection check is advisory (may race) until the database holds the claims.                                                                                 |
-| 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Stop is not the app archive flag.                                                       | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable.                                                                     |
-| Stale view          | Every verifier stays fail-closed after the grace; the Sandbox Controller gates only starts on a stale view (#20889).                                                                                                                                 | Nothing.                                                                                                                                                         |
+| Decision            | Choice                                                                                                                                                                                                                                               | Still open                                                                                                                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2. Store            | Identity record in Agentplane's database; the CR goes away; an optional Crossplane (or equivalent) controller may reconcile a Kubernetes-declared Identity into it ([section 2](#2-where-the-identity-record-lives)).                                | Database owner; intent kind's name; migration and cutover.                                                                                                                         |
+| 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-sandboxes-to-an-identity)). | A Session's own Identity change; whether hosted `CreateSession` names the Identity; database home of `Sandbox.spec.identity`; hosted extra attachments; Sandbox incarnation field. |
+| 3. Delete rule      | Blocked while any Sandbox, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                     | The Connection check is advisory (may race) until the database holds the claims.                                                                                                   |
+| 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Stop is not the app archive flag.                                                       | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable.                                                                                       |
+| Stale view          | Every verifier stays fail-closed after the grace; the Sandbox Controller gates only starts on a stale view (#20889).                                                                                                                                 | Nothing.                                                                                                                                                                           |
 
 ### Open
 
-- **1. Binding remainder:** the OPEN and PROPOSAL items in
+- **1. Binding remainder:** the OPEN items in
   [section 1](#1-binding-sessions-and-sandboxes-to-an-identity).
 - **Database owner** (decision 2), with `RECORD_COLOCATION_DESIGN`.
 - **5. Teardown owner.** Not decided; depends on the durable owner named for decision 2's database.
