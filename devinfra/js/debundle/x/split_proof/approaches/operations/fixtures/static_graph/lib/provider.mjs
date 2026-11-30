@@ -1,6 +1,8 @@
-const step = 3;
+function nextValue(value) {
+  return value + 3;
+}
 export let current = 0;
 export function advance() {
-  current = current + step;
+  current = nextValue(current);
 }
 console.log("provider ready", current);

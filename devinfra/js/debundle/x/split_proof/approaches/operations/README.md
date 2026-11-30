@@ -123,7 +123,7 @@ Publication copies unchanged input modules verbatim and reparses the full tree.
 
 This route currently requires reachable, acyclic local `.mjs` modules with
 supported bodies and relative static imports. The [graph fixture](fixtures/static_graph/)
-extracts a private step size from a counter provider into a sibling directory.
+extracts a private increment function from a counter provider into a sibling directory.
 Its unchanged consumer observes the public counter at 0, 3 and 6 and records
 startup order across three original modules.
 
