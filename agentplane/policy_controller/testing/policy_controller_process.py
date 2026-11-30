@@ -22,6 +22,7 @@ from kubernetes_asyncio.config import new_client_from_config
 from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import (
+    APP_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
@@ -42,9 +43,10 @@ _BINARY = (
 )
 _GRACE_SECONDS = 10
 
-# The services the test launchers start that read PolicyService: History, the Dispatcher and the Environments service.
+# The services the test launchers start that read PolicyService: the App, History, the Dispatcher and the Environments
+# service.
 LAUNCHED_SERVICE_URIS: frozenset[ServiceSPIFFEID] = frozenset(
-    {HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI}
+    {APP_URI, HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI}
 )
 
 
