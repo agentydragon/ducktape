@@ -93,6 +93,20 @@ class Settings(BaseModel):
     mailbox_message_body_limit_bytes: int = Field(
         default=32 * 1024, ge=1, description="Most UTF-8 bytes in one direct message body."
     )
+    mailbox_notice_quiet_seconds: float = Field(
+        default=2.0,
+        ge=0,
+        le=3600,
+        allow_inf_nan=False,
+        description="Wait after the newest unannounced mailbox entry before a notice is prepared.",
+    )
+    mailbox_notice_max_wait_seconds: float = Field(
+        default=10.0,
+        gt=0,
+        le=3600,
+        allow_inf_nan=False,
+        description="Most a mailbox's oldest unannounced entry waits for a notice, however busy it is.",
+    )
     unacknowledged_mailbox_messages_per_sender: int = Field(
         default=128, ge=1, description="Unacknowledged direct messages one sender Identity may hold in a mailbox."
     )

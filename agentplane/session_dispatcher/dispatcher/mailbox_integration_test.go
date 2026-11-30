@@ -1,6 +1,8 @@
 package dispatcher
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -95,5 +97,54 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	}
 	if _, err := client.ReadMailbox(ctx, &dispatcherpb.ReadMailboxRequest{SessionId: "test-no-such-session"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("read unknown Session: %v", err)
+	}
+}
+
+func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
+	queueStore, databaseURL := testStoreWithURL(t, 5)
+	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hub.Close() })
+	const session = "test-notice-session"
+	if _, err := createSession(queueStore, admitted(t), session, "test-notice-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	worker := &MailboxNoticeWorker{
+		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI},
+		Debounce: store.NoticeDebounce{Quiet: 20 * time.Millisecond, MaxWait: time.Second},
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- worker.Run(ctx) }()
+	t.Cleanup(func() {
+		stop()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("worker ended with %v", err)
+		}
+	})
+	limits := store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
+	for _, key := range []string{"a", "b"} {
+		if _, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
+			SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
+			SenderSandbox: "sender-sandbox", IdempotencyKey: key, Body: "x",
+		}, limits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		notice, err := queueStore.LatestMailboxNotice(ctx, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if notice != nil && notice.ThroughCursor == 2 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no notice naming both entries: %+v", notice)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

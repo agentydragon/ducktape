@@ -168,7 +168,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("configure Gateway SVID authentication: %w", err)
 	}
-	failed := make(chan error, 9)
+	failed := make(chan error, 10)
 	go func() {
 		reportUnexpected(ctx, failed, "Dispatcher tombstone retention", queueStore.RunTombstonePruner(ctx))
 	}()
@@ -203,6 +203,14 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		Delivery: runtime, Hub: hub, Ready: ready,
 	}
 	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
+	noticeWorker := &dispatcher.MailboxNoticeWorker{
+		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI},
+		Debounce: store.NoticeDebounce{
+			Quiet:   time.Duration(c.MailboxNoticeQuietSeconds * float64(time.Second)),
+			MaxWait: time.Duration(c.MailboxNoticeMaxWaitSeconds * float64(time.Second)),
+		},
+	}
+	go func() { reportUnexpected(ctx, failed, "Mailbox notices", noticeWorker.Run(ctx)) }()
 	select {
 	case <-ready:
 	case err := <-failed:

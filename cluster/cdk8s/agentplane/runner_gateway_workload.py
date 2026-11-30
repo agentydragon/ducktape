@@ -254,7 +254,9 @@ class RunnerGateway(Construct):
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
-            dispatcher_service_callers=frozenset({APP_URI, NOTIFICATIONS_URI}) | actions_orchestration_svids,
+            # The Dispatcher's own SVID, so its mailbox notices can wake a Sandbox like any other sender.
+            dispatcher_service_callers=frozenset({APP_URI, NOTIFICATIONS_URI, GATEWAY_SESSIONS_URI})
+            | actions_orchestration_svids,
             wake_service_callers=wake_service_callers,
             dispatcher_service_delegation=dispatcher_service_delegation,
             central_sampler=central_sampler_target,

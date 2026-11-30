@@ -351,13 +351,17 @@ data:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/notifications
+      - spiffe://agentplane/sessions
     wake_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
       - spiffe://agentplane/notifications
+      - spiffe://agentplane/sessions
     max_queued_per_session: 1000
     dispatcher_watch_lease_seconds: 300
     mailbox_message_body_limit_bytes: 32768
+    mailbox_notice_quiet_seconds: 2
+    mailbox_notice_max_wait_seconds: 10
     unacknowledged_mailbox_messages_per_sender: 128
     runner_request_timeout_seconds: 10
     central_sampler:

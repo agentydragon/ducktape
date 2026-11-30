@@ -47,6 +47,8 @@ type config struct {
 	WatchLeaseSeconds           int                           `mapstructure:"dispatcher_watch_lease_seconds"`
 	MailboxMessageBodyBytes     int                           `mapstructure:"mailbox_message_body_limit_bytes"`
 	MailboxMessagesPerSender    int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
+	MailboxNoticeQuietSeconds   float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
+	MailboxNoticeMaxWaitSeconds float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
 	RunnerTimeoutSeconds        int                           `mapstructure:"runner_request_timeout_seconds"`
 
 	CentralSampler *dispatcher.CentralTarget `mapstructure:"central_sampler"`
@@ -57,6 +59,7 @@ func defaultConfig() config {
 		RunnerControlTargetTemplate: sandboxapi.RuntimeProxyTargetTemplate(),
 		QueueCap:                    1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
 		MailboxMessageBodyBytes: 32 * 1024, MailboxMessagesPerSender: 128,
+		MailboxNoticeQuietSeconds: 2, MailboxNoticeMaxWaitSeconds: 10,
 	}
 }
 
@@ -157,6 +160,12 @@ func (c *config) validate() error {
 		if positive.value < 1 {
 			return fmt.Errorf("%s must be positive", positive.name)
 		}
+	}
+	if c.MailboxNoticeQuietSeconds < 0 || c.MailboxNoticeQuietSeconds > 3600 {
+		return errors.New("mailbox_notice_quiet_seconds must be 0 to 3600")
+	}
+	if c.MailboxNoticeMaxWaitSeconds <= 0 || c.MailboxNoticeMaxWaitSeconds > 3600 {
+		return errors.New("mailbox_notice_max_wait_seconds must be above 0 and at most 3600")
 	}
 	for _, service := range c.WakeServiceCallers {
 		if !slices.Contains(c.DispatcherServiceCallers, service) {

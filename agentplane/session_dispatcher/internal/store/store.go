@@ -427,70 +427,76 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 		if err := sessionLock(ctx, tx, sessionID); err != nil {
 			return err
 		}
-		query, arguments := sessionForCaller(sessionID, caller)
-		session, err := scanSession(tx.QueryRowContext(ctx, query+" FOR SHARE", arguments...))
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		if session.SandboxName != sandboxName || session.SandboxUID != sandboxUID {
-			return ErrNotAuthorized
-		}
-		// A command ID is global, even when two senders race through different
-		// Session locks.
-		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "command:"+command.GetCommandId()); err != nil {
-			return err
-		}
-		existing, err := scanDispatch(tx.QueryRowContext(ctx, "SELECT "+dispatchColumns+" FROM dispatch AS d WHERE command_id=$1", command.GetCommandId()))
-		if err == nil {
-			oldBytes, err := Wire(existing.Command)
-			if err != nil {
-				return err
-			}
-			if existing.SessionID != sessionID || existing.SandboxName != sandboxName || !bytes.Equal(oldBytes, data) {
-				return ErrCommandConflict
-			}
-			result = existing
-			return nil
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if session.State == SessionFailedState || session.State == SessionUnknownState {
-			return ErrSessionUnconfirmed
-		}
-		var count int
-		err = tx.QueryRowContext(ctx, "SELECT count(*) FROM dispatch WHERE session_id=$1 AND state_value=$2", sessionID, QueueState).Scan(&count)
-		if err == nil && count >= s.QueueCap {
-			return fmt.Errorf("%w: session %s holds %d queued commands", ErrQueueFull, sessionID, count)
-		}
-		if err != nil {
-			return err
-		}
-		attribution := callerAttribution(caller)
-		serviceBytes, err := serviceAttributionBytes(attribution)
-		if err != nil {
-			return err
-		}
-		arguments = append([]any{
-			command.GetCommandId(), sessionID, sandboxName, sandboxUID, op, data, QueueState,
-			observability.Traceparent(ctx), wakeAssessment,
-		}, identityAttributionValues(attribution)...)
-		arguments = append(arguments, serviceBytes)
-		result, err = scanDispatch(tx.QueryRowContext(ctx, `INSERT INTO dispatch AS d
-			(command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,traceparent,
-			 created_at,updated_at,wake_assessment,
-			 actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,service_attribution)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11,$12,$13,$14) RETURNING `+dispatchColumns,
-			arguments...))
-		if err != nil {
-			return err
-		}
-		return notify(ctx, tx, sessionID)
+		var err error
+		result, err = s.enqueueLocked(ctx, tx, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller)
+		return err
 	})
 	return result, err
+}
+
+// enqueueLocked stores the command in tx, which already holds the live-Sandbox and Session locks.
+func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
+	query, arguments := sessionForCaller(sessionID, caller)
+	session, err := scanSession(tx.QueryRowContext(ctx, query+" FOR SHARE", arguments...))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if session.SandboxName != sandboxName || session.SandboxUID != sandboxUID {
+		return nil, ErrNotAuthorized
+	}
+	// A command ID is global, even when two senders race through different
+	// Session locks.
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "command:"+command.GetCommandId()); err != nil {
+		return nil, err
+	}
+	existing, err := scanDispatch(tx.QueryRowContext(ctx, "SELECT "+dispatchColumns+" FROM dispatch AS d WHERE command_id=$1", command.GetCommandId()))
+	if err == nil {
+		oldBytes, err := Wire(existing.Command)
+		if err != nil {
+			return nil, err
+		}
+		if existing.SessionID != sessionID || existing.SandboxName != sandboxName || !bytes.Equal(oldBytes, data) {
+			return nil, ErrCommandConflict
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if session.State == SessionFailedState || session.State == SessionUnknownState {
+		return nil, ErrSessionUnconfirmed
+	}
+	var count int
+	err = tx.QueryRowContext(ctx, "SELECT count(*) FROM dispatch WHERE session_id=$1 AND state_value=$2", sessionID, QueueState).Scan(&count)
+	if err == nil && count >= s.QueueCap {
+		return nil, fmt.Errorf("%w: session %s holds %d queued commands", ErrQueueFull, sessionID, count)
+	}
+	if err != nil {
+		return nil, err
+	}
+	attribution := callerAttribution(caller)
+	serviceBytes, err := serviceAttributionBytes(attribution)
+	if err != nil {
+		return nil, err
+	}
+	arguments = append([]any{
+		command.GetCommandId(), sessionID, sandboxName, sandboxUID, op, data, QueueState,
+		observability.Traceparent(ctx), wakeAssessment,
+	}, identityAttributionValues(attribution)...)
+	arguments = append(arguments, serviceBytes)
+	result, err := scanDispatch(tx.QueryRowContext(ctx, `INSERT INTO dispatch AS d
+		(command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,traceparent,
+		 created_at,updated_at,wake_assessment,
+		 actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,service_attribution)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11,$12,$13,$14) RETURNING `+dispatchColumns,
+		arguments...))
+	if err != nil {
+		return nil, err
+	}
+	return result, notify(ctx, tx, sessionID)
 }
 
 func (s *Store) GetDispatch(ctx context.Context, id string) (*Dispatch, error) {

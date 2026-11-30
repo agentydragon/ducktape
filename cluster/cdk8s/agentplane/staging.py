@@ -28,7 +28,7 @@ from agentplane.app.action_federation_settings import ExchangeFederationSettings
 from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
-from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, LLM_INGRESS_URI, TLS
+from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, LLM_INGRESS_URI, TLS
 from agentplane.notification_service.settings import NoticeDebounceSettings
 from agentplane.sampler.settings import (
     ActionsConfig,
@@ -160,8 +160,11 @@ _GROCY_SF_MCP_URL = "https://grocy-mcp-sf.allegedly.works/mcp"
 _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
 # Action-attributed Dispatcher sends use the Actions service's independent broker grant. The
-# Environments service keeps its own wake allowlist from sandbox_controller.WAKE_SERVICE_CALLERS.
-DISPATCHER_WAKE_SERVICE_CALLERS = sandbox_controller.WAKE_SERVICE_CALLERS | frozenset({ACTIONS_URI})
+# Environments service keeps its own wake allowlist from sandbox_controller.WAKE_SERVICE_CALLERS. The
+# Dispatcher's own SVID attributes its mailbox notices.
+DISPATCHER_WAKE_SERVICE_CALLERS = sandbox_controller.WAKE_SERVICE_CALLERS | frozenset(
+    {ACTIONS_URI, GATEWAY_SESSIONS_URI}
+)
 
 
 # Official OpenAI routes use Responses Lite and freeform Code mode.
