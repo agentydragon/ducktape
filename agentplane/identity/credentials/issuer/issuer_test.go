@@ -10,12 +10,13 @@ import (
 	"testing"
 	"time"
 
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 	"github.com/go-logr/logr"
@@ -440,7 +441,7 @@ func leaf(t *testing.T, ca *transporttesting.CA, name string) *x509.Certificate 
 
 func newResolver(t *testing.T) *resolver.Resolver {
 	t.Helper()
-	resolves, err := resolver.New(objects, []string{testNamespace}, workloadauthtesting.IdentityUIDs(t, objects, testNamespace))
+	resolves, err := resolver.New(objects, []string{testNamespace}, policyservice.New(t, objects, testNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
