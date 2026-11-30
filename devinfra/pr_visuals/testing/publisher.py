@@ -12,16 +12,10 @@ from botocore.exceptions import ClientError
 from PIL import Image
 
 from devinfra.pr_visuals.artifacts import Runner
+from devinfra.pr_visuals.bundle import target_slug
+from devinfra.pr_visuals.collected import CollectedAsset, CollectedVariant, CollectedVisualTest
 from devinfra.pr_visuals.metadata import ReviewAsset, ReviewIssue, ReviewResult, ReviewTest
-from devinfra.pr_visuals.publisher import (
-    CollectedAsset,
-    CollectedVariant,
-    CollectedVisualTest,
-    PublicationConfig,
-    _parse_cli,
-    publish_visual_review,
-    target_slug,
-)
+from devinfra.pr_visuals.publisher import PublicationConfig, _parse_cli, publish_visual_review
 
 if TYPE_CHECKING:
     from github import Github

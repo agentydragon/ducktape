@@ -13,6 +13,15 @@ import pytest_bazel
 from botocore.exceptions import ClientError
 from PIL import Image
 
+from devinfra.pr_visuals.baseline import ResolvedBaseline, write_baseline_pointers
+from devinfra.pr_visuals.bundle import (
+    build_bundle,
+    materialize_visual_tests,
+    required_candidate_pixels,
+    target_slug,
+    upload_bundle,
+)
+from devinfra.pr_visuals.collected import CollectedAsset, CollectedVariant, CollectedVisualTest
 from devinfra.pr_visuals.image_storage import S3_IMAGE_UPLOAD_WORKERS
 from devinfra.pr_visuals.metadata import (
     BaselineMetadata,
@@ -24,19 +33,7 @@ from devinfra.pr_visuals.metadata import (
     ReviewResult,
     ReviewTest,
 )
-from devinfra.pr_visuals.publisher import (
-    CollectedAsset,
-    CollectedVariant,
-    CollectedVisualTest,
-    ResolvedBaseline,
-    build_bundle,
-    diff_check,
-    materialize_visual_tests,
-    required_candidate_pixels,
-    target_slug,
-    upload_bundle,
-    write_baseline_pointers,
-)
+from devinfra.pr_visuals.publisher import diff_check
 from devinfra.pr_visuals.testing.outputs import Blob, FakeArtifactRunner
 
 if TYPE_CHECKING:

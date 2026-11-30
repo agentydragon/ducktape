@@ -6,7 +6,8 @@ from PIL import Image
 
 from devinfra.buildbuddy.ci import invocation_ids
 from devinfra.pr_visuals import artifacts, collection, publisher, visual_diff
-from devinfra.pr_visuals.publisher import CollectedAsset, CollectedVariant, CollectedVisualTest, build_bundle
+from devinfra.pr_visuals.bundle import build_bundle, target_slug
+from devinfra.pr_visuals.collected import CollectedAsset, CollectedVariant, CollectedVisualTest
 from devinfra.testing import output_records
 
 
@@ -24,7 +25,7 @@ def main() -> None:
         [
             CollectedVisualTest(
                 target_label="//smoke:test",
-                slug=publisher.target_slug("//smoke:test", repository="owner/repo"),
+                slug=target_slug("//smoke:test", repository="owner/repo"),
                 title="Packaging smoke",
                 assets=[
                     CollectedAsset(
@@ -55,9 +56,7 @@ def main() -> None:
     )
     assert "<h2>Visual review for" in comment
     assert '<a href="https://visuals.example/index.html">Open visual review</a>' in comment
-    test_page = (
-        bundle / "tests" / publisher.target_slug("//smoke:test", repository="owner/repo") / "index.html"
-    ).read_text()
+    test_page = (bundle / "tests" / target_slug("//smoke:test", repository="owner/repo") / "index.html").read_text()
     assert "Packaging smoke" in test_page
     assert "screen" in test_page
     assert 'href="../../gallery_slider.css"' in test_page
