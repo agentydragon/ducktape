@@ -96,9 +96,9 @@ test("refuse a closure that can observe its original module URL", () => {
   rejectMove("const url = () => import.meta.url; export const result = url;", [0], /requires source-module/);
 });
 
-test("keep arrow initialization ordered even when the source also contains a hoist", () => {
+test("keep arrow initialization ordered for an earlier reader even when the source also contains a hoist", () => {
   rejectMove(
-    "const scale = 6; console.log(scale); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
+    "const scale = 6; console.log(scale, typeof mul); function foo() { return scale; } const mul = () => foo(); export const result = mul;",
     [0, 2, 3],
     /changes executable source order/
   );

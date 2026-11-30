@@ -185,14 +185,8 @@ private def checkIndexedPlan {baseline : Program} (indexed : IndexedBaseline bas
     unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
       throw "plan failed the placement, linkage or scope checks"
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
-    let ⟨_, runs⟩ ← checkHoistedMove indexed.source.program output (allowInitializerSwap := orderChanged)
-    return {
-      output
-      preserves := by
-        apply normalEquivalent_of_bounded
-        intro world _ fuel final
-        have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
-        rw [sourceRun.symm.trans (runs world fuel)] }
+    let ⟨_, preserves⟩ ← checkHoistedMove indexed.source.program output (allowInitializerSwap := orderChanged)
+    return { output, preserves := indexed.sourceEq ▸ preserves }
   else
     let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
     return {

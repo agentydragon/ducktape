@@ -95,6 +95,25 @@ The [initializer exchange fixture](fixtures/initializer_exchange/) reaches the
 same order in one move and in two successive moves. Its Node consumer observes
 the same startup call and exported result in both layouts.
 
+When no such exchange applies, Lean can still run an allocation-only
+declaration (see below) ahead of any units, including effectful or opaque ones.
+Its initializer may read no bindings, so it cannot throw and suppress an
+effect the source runs first, and it cannot observe the crossed units. Each object and
+binding it allocates lives in its statement's own region
+([`Value.lean`](../../EsmSplit/CoreJS/Value.lean)), so allocation order does
+not change any address. The checker refuses the move if, in the linked state,
+any stored pointer reaches that region, for example a hoisted function that
+reads the binding. It also refuses if a crossed or earlier unit captures a
+binding there, including through an opaque statement's captures. Either could
+observe the binding before initialization, where the source throws a
+`ReferenceError`. The proof
+([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean))
+relates normal completions only; see [Uncaught exceptions](#uncaught-exceptions).
+The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
+writes a global registry first in the entry, and moves a table, an arrow and a
+class past it one at a time. Its consumer observes the same registry, values
+and identities.
+
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the
 value produced at that point, including when a referenced variable changes
@@ -154,9 +173,9 @@ literals with string keys, regular expression literals, primitive literals and
 reads of other bindings. The [data tables fixture](fixtures/data_tables/)
 moves three tables into one worker and an index object that aliases them into
 another. Its consumer checks the shared identities, a mutation seen through the
-index, and regular expression state. Such a declaration keeps its place in the
-executable order: moving it ahead of an earlier statement with effects is
-refused, because Lean cannot yet exchange the two.
+index, and regular expression state. Such a declaration can cross earlier
+statements with effects under the rule above, unless its initializer reads
+a binding.
 
 A class declaration can move when its definition only allocates. Its keys
 must be fixed names, with no static blocks or private names. Static field
@@ -164,8 +183,9 @@ initializers follow the allocation-only rule above. A heritage expression
 must follow the same rule or read a global such as `Error`. Method,
 accessor and constructor bodies run later and may use any lowered syntax,
 including bodies Lean keeps opaque. Like any binding, the class must move
-with its writers. It keeps its place in the executable order. A class cannot
-move ahead of an earlier effect or ahead of a parent class that stays behind.
+with its writers. A class without heritage can cross earlier effects under
+the allocation-only rule above. A subclass cannot move ahead of its parent
+class if the parent stays behind.
 The [class fixture](fixtures/classes/) peels the entry front to back. It
 moves an error class, then the statement that patches its prototype, then a
 class with a static factory and a getter. A subclass that calls `super`
@@ -368,10 +388,12 @@ entry imports `second`, so the worker runs first and throws a `ReferenceError`
 naming `second`. Both executions satisfy the default guarantee because neither
 finishes normally.
 
-For moves that retain a top-level statement, the linked-schedule check
-preserves that statement's position relative to every other executable unit.
 The checked arithmetic exchange proves the same modeled outcomes, including
-exceptions in the retained prefix and suffix.
+exceptions in the retained prefix and suffix. An allocation-only declaration
+moved ahead of a retained statement relates normal completions only. It
+cannot throw, so the retained statement's effects still happen; if that
+statement throws, the moved declaration has already run, but no code that ran
+can reach its binding.
 
 ## Import order
 

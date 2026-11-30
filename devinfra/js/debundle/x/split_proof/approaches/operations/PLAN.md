@@ -86,14 +86,22 @@ Handling ideas below are untested sketches, not decisions.
       moves every unit, so this matters less than it first looked. Sketch: an unsupported unmoved unit
       becomes a retained opaque unit with a conservative footprint (all cells,
       effects) that orders but doesn't block.
-- [ ] **Allocation-only declarations cannot cross effects.** A `const` whose
-      initializer is `allocOnly` now moves, but only in order: moving one ahead
-      of an earlier statement with effects is refused
-      (`cannot exchange units i and j`). In the probed app 83/84 chunks start
-      with a Sentry debug-ID IIFE, so moving one table alone crosses it.
-      Peeling in order does not need this.
-      Sketch: exchange an allocation-only initializer with a unit that does
-      not touch the declared cell and writes no cell the initializer reads.
+- [ ] **Allocation-only declarations that read other bindings cannot cross
+      effects.** A declaration whose initializer reads no binding now runs
+      ahead of effectful units
+      ([effect exchange fixture](fixtures/effect_exchange/)). One that reads
+      another statement's binding, such as an index object
+      `{ categories: e, emojis: i }` over moved tables, is still refused
+      (`unit N may throw ahead of units it follows in the source`). A read
+      may throw in its TDZ, which would suppress the crossed effects: also
+      prove the read cell initialized, e.g. its declarer is in the prefix.
+      Sketch: generalize the pivot's read set `R` to foreign cells.
+      `evaluatorFrames` requires `R` inside the pivot's region (`notRead`),
+      because a crossed unit may allocate fresh cells anywhere outside it.
+      Either prove that fresh cells never land in `R`, or protect each read
+      cell's whole region with a second `evaluatorFrames` instance per region.
+      The latter also needs every earlier unit isolated from that region,
+      except its declarer, which needs a locality lemma.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`. The
       surrogate case is confirmed to refuse an operations move; the others are
       unverified against this CLI:

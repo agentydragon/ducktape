@@ -212,6 +212,19 @@ js_test(
 )
 
 js_test(
+    name = "effect_exchange_test",
+    data = [
+        "fixtures/effect_exchange/consumer.mjs",
+        "fixtures/effect_exchange/entry.mjs",
+        "fixtures/effect_exchange/operations.json",
+        "//devinfra/js/debundle/x/split_proof:observe_module",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "effect_exchange_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "classes_test",
     data = [
         "fixtures/classes/consumer.mjs",

@@ -1594,6 +1594,7 @@ lean_library(
     deps = [
         ":corejs_exact_projected_swap",
         ":corejs_link_world",
+        ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
         ":corejs_state_match",
         ":hoisted_function_link",
@@ -1615,6 +1616,21 @@ lean_library(
         ":module_path",
         ":operations_hoisted",
     ],
+)
+
+lean_proof_test(
+    name = "operations_axioms_test",
+    allow_empty = True,
+    modules = [
+        "EsmSplit.Approaches.Operations.Hoisted",
+        "EsmSplit.Approaches.Operations.Move",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.acceptedTransitionPreserves",
+        "EsmSplit.Approaches.Operations.applyChecked",
+        "EsmSplit.Approaches.Operations.checkLinkedMove",
+    ],
+    deps = [":operations_move"],
 )
 
 lean_library(
