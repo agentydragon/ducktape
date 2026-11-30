@@ -41,3 +41,17 @@ func TestWritesThatChangeWhatWorkersFollowWakeThemAndOthersDoNot(t *testing.T) {
 	check("cancelling", true, func() { f.cancel(t, subscription.ID) })
 	check("cancelling a cancelled subscription", false, func() { f.cancel(t, subscription.ID) })
 }
+
+// A replica of the previous image listens on the old name of the Session wake channel until the contract step
+// removes it, so a subscription change must reach both.
+func TestSubscriptionChangesWakeSessionWatchersOnTheCurrentAndPreviousChannel(t *testing.T) {
+	const previousChannel = "agentplane_notification_inbox"
+	f := newFixture(t, defaultQuotas())
+	observe := testwakeups.Observe(t, f.db, integrationDatabase.URL, wakeup.SubscriptionChannel, previousChannel)
+
+	woke := observe(func() { f.subscribe(t, f.body("first")) })
+
+	if !woke[wakeup.SubscriptionChannel] || !woke[previousChannel] {
+		t.Errorf("creating a subscription woke %v, want both the current and the previous channel", woke)
+	}
+}

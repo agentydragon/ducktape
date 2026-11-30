@@ -22,12 +22,15 @@ import (
 // Quotas bound what one owner or Session may hold. The service's config holds them under its
 // `quotas` key, named by the mapstructure tags.
 type Quotas struct {
-	// SessionsPerAccount is the most Sessions with subscriptions one execution Identity may have. It keeps its
-	// settings key from when the limit counted inboxes.
-	SessionsPerAccount int `mapstructure:"inboxes_per_account"`
+	// SessionsPerAccount is the most Sessions with subscriptions one execution Identity may have.
+	SessionsPerAccount int `mapstructure:"sessions_per_account"`
 	// ActiveSubscriptionsPerSession is the most subscriptions of a Session that are neither cancelled nor expired.
-	// It keeps its settings key from when the limit counted inboxes.
-	ActiveSubscriptionsPerSession int `mapstructure:"active_subscriptions_per_inbox"`
+	ActiveSubscriptionsPerSession int `mapstructure:"active_subscriptions_per_session"`
+	// CLEANUP(added 2026-11-30): Remove both once the deployed notifications-settings ConfigMap sets only the new
+	// key names and no replica runs an image older than that ConfigMap. The previous release read these names
+	// (limit counts were once per inbox), so a ConfigMap that still sets one is applied to its new key.
+	InboxesPerAccount           *int `mapstructure:"inboxes_per_account"`
+	ActiveSubscriptionsPerInbox *int `mapstructure:"active_subscriptions_per_inbox"`
 }
 
 // Owner identifies the Session execution Identity.
