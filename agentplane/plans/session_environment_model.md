@@ -713,9 +713,9 @@ Unattended inbox notices must be capable of waking an environment. Where that au
 
 ### How it works today
 
-The Dispatcher durably queues native openings and commands. Queued work can trigger an automatic wake when `wakeOnSend` and the effective caller’s policy or automatic-wake broker grant permit it. The lifecycle manager checks the exact environment and caller identities, distinguishes operator-requested stops, fences wake generations, and shares a wake budget; an accepted wake request does not mean readiness. Disabled or denied wake leaves work queued. Central sampler openings and inputs bypass execution-environment readiness and automatic wake, though their current opening still requires an executor reference.
+Queued native work can trigger an automatic wake when `wakeOnSend` and the caller's policy or broker grant permit it; see [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md). Disabled or denied wake leaves work queued, and an accepted wake request is not readiness. Central sampler openings and inputs bypass environment readiness and wake, though the opening still requires an executor reference.
 
-Consumers depend on this behavior: the app allows sending to eligible dormant Sessions, Actions document the wake-on-send behavior, and Notification Service accepts inbox messages while the recipient is suspended; the notice normally waits unless authorized wake-on-send causes delivery. The retained inbox entry and the Session notice are distinct.
+Consumers depend on this: the app sends to eligible dormant Sessions, Actions document wake-on-send, and Notification Service accepts inbox messages while the recipient is suspended. The retained inbox entry and the Session notice are distinct.
 
 ### Candidate for ordinary human sends: explicit resume and clear rejection
 
@@ -755,15 +755,7 @@ There is no transaction across app and Dispatcher databases. A durable app queue
 
 ### Tradeoffs and alternatives
 
-### Explicit human resume
-
-The app or caller requests resume and handles readiness before sending. This can make a human lifecycle choice visible, but does not remove the need for independently authorized unattended notice wakes.
-
-### Keep Dispatcher wake
-
-Sending to an idle-suspended Session and delivering an unattended inbox notice can each be a durable operation. This retains wake grants, requested-stop handling, identity rechecks, budgets, retry and ambiguous wake outcomes; the desired notice behavior gives that machinery a concrete purpose.
-
-Durable queueing and automatic wake are independent choices. Even without automatic wake, the Dispatcher may need durable receipts, idempotency, ordering and retries for commands accepted while a running environment briefly becomes unavailable. Whether to reject only _known suspended_ environments or also queue while they are starting or transiently disconnected is a separate contract decision. A durable inbox can accept a message while wake is denied or unavailable; when configured and authorized, unattended notice delivery must be capable of waking the recipient. Decide which component schedules it.
+Explicit human resume makes the lifecycle choice visible but does not replace independently authorized unattended notice wakes. Durable queueing and automatic wake are independent: even without wake, Dispatcher may need durable receipts, idempotency, ordering and retries for commands accepted while a running environment briefly becomes unavailable. Whether to reject only _known suspended_ environments or also queue while they start or disconnect is a separate contract decision. A durable inbox can accept a message while wake is denied; when authorized, unattended notice delivery must be capable of waking the recipient. Decide which component schedules it.
 
 **Migration if selected:** inventory callers and UI controls, update Actions and inbox/notice contracts, decide how existing queued work and wake-on-send settings are handled, and remove obsolete wake-only grants, fields and status only after their consumers and rolling versions have moved. Keep explicit-resume authorization, UID fencing, race handling and any independently needed rate limits. Audit defaults and policies rather than silently granting resume to senders.
 
