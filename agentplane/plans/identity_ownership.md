@@ -274,13 +274,31 @@ that owns it, so the app shows it read-only. Following Crossplane's convention, 
 external name by default, and the record's own UID is reported in the object's status: it is not the
 object's `metadata.uid`, which a re-applied manifest changes.
 
+**Decided, operator 2026-11-30: the reconciler is a Crossplane provider** for the `Identity` kind. It
+must exist before the cutover flip, because it is how the cdk8s-declared Identities reach the database.
+
+**Decided, operator 2026-11-30: the cutover starts anew; it does not import existing Identities.**
+The operator promises that no Session is running at the cutover and that no pre-cutover Session will be
+revived. This is the operator approval the
+[staging data rule](../AGENTS.md#preserve-staging-data-during-service-extractions) asks for, for this
+loss: every existing Identity gets a new UID, so the UID pins in pre-cutover Sessions, inboxes, grants
+and Connections stop matching. Retained History stays readable. The Identities declared in cdk8s
+(on staging 2026-11-30: `claude-ai`, `haku-agent`, `haku-ci-egress`, `haku-ui`,
+`public-coder-openclaw`) come back through the declared kind's reconciler, so the reconciler must exist
+before the flip. Identities created through the app or `orchestration_v1` (21 of 26 on staging) are not
+carried over; recreate the ones still wanted. Before the flip, check: Connections bound to a declared
+Identity (the MCP connection for `claude-ai` pins its UID) must be rebound; check that a Sandbox naming an
+Identity by name gets a fresh credential for the new incarnation on its next start (not yet verified).
+
+**Decided, operator 2026-11-30: no rollback plan for the cutover.** The flip is one way. Recovery
+from a bad flip is to fix forward and recreate Identities, which is cheap here because nothing is
+imported and no Session is live.
+
 Open:
 
-- **The reconciler's home** (a Crossplane provider or an Agentplane controller), and what deleting a
-  declaration does: Crossplane's deletion policy would delete the record, which the claims table can
-  refuse, leaving the object held by its finalizer until the claims release.
-- **Migration and cutover:** existing Sessions and grants keep their UIDs
-  ([staging data rule](../AGENTS.md#preserve-staging-data-during-service-extractions)).
+- **What deleting a declaration does.** Crossplane's deletion policy would delete the record, which
+  the claims table can refuse, leaving the object held by its finalizer until the claims release. A
+  Flux prune of a declaration would then hang instead of failing fast.
 
 Readers behind PolicyService (below) keep the move internal to PolicyService: no caller reads the CRs.
 
