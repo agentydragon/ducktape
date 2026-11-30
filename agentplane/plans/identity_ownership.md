@@ -305,10 +305,10 @@ the BuildBuddy provider's convention. It can be installed and rehearsed on stagi
 takeover of the existing `identities.agentplane.allegedly.works` CRD; a second kind named `Identity` exists
 until slice 4.10 removes the old one.
 
-Open:
+**Decided, operator 2026-11-30: minutes of Identity-subject refusals at the flip are acceptable.** The
+provider is installed first, so the five declared Identities come back as soon as the new store serves.
 
-- **Cutover window (D3).** Whether minutes of Identity-subject refusals at the flip are acceptable
-  ([decisions needed](#decisions-needed)).
+Nothing in this section is open.
 
 Readers behind PolicyService (below) keep the move internal to PolicyService: no caller reads the CRs.
 
@@ -712,7 +712,7 @@ PolicyService (database mode), not through the Kubernetes API, so the flip's def
    accepted ([section 2](#2-where-the-identity-record-lives)); this PR text repeats it.
 8. No rollback. Fix forward; Identities are recreated by the operator.
 
-- Prerequisites: 4.3, 4.6, 4.7 (a to c), 4.8, the operator's decision D3. Not parallel.
+- Prerequisites: 4.3, 4.6, 4.7 (a to c), 4.8, the operator's decisions (all decided). Not parallel.
 - Acceptance: the checks above are the acceptance; evidence goes in this plan's follow-up and the DAG node closes.
 
 **4.10 Cleanup** (`IDENTITY_DB_CLEANUP`). Remove the Kubernetes backend, `identity_store`, the informer,
@@ -738,9 +738,7 @@ fixture; whoever lands second rebases. Workers run the waves concurrently; only 
 - **D1, the provider's API group: decided** (`agentplane.m.allegedly.works`, section 2).
 - **D2, what deleting a declaration does: decided** (Crossplane's `Delete` is honored; claims hold the object
   by its finalizer, section 2).
-- **D3, the cutover window.** The empty-view window above is accepted by "starts anew"; confirm that a few
-  minutes of Identity-subject refusals is acceptable. The provider is installed first, so the five come back as
-  soon as the new store serves.
+- **D3, the cutover window: decided** (minutes of refusals are acceptable, section 2).
 
 ## Operator decisions
 
@@ -766,7 +764,7 @@ fixture; whoever lands second rebases. Workers run the waves concurrently; only 
   owner. The app may not own it ([dependency rule](../docs/service_boundaries.md)). Delete-driven
   teardown (deleting the Identity finishes Sessions and deletes Sandboxes) is out: the delete rule
   blocks it.
-- **Migration and cutover** (section 2): sequenced in [Phase 4 slices](#phase-4-slices); open item D3 there.
+- **Migration and cutover** (section 2): sequenced in [Phase 4 slices](#phase-4-slices); no open items there.
 
 ## Follow-ups
 
