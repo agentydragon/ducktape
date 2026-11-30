@@ -28,11 +28,11 @@ func newStorageIntegrationDatabase(t *testing.T) (*sql.DB, context.Context) {
 }
 
 func defaultQuotas() Quotas {
-	return Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64}
+	return Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}
 }
 
 // fixture is a Store over the shared database, for an Identity no other test uses, so tests do not see each
-// other's inboxes.
+// other's subscriptions.
 type fixture struct {
 	*Store
 	db        *sql.DB
@@ -127,13 +127,4 @@ func (f fixture) exec(t *testing.T, query string, args ...any) {
 func (f fixture) count(t *testing.T, query string, args ...any) int {
 	t.Helper()
 	return postgres.Count(t, f.db, query, args...)
-}
-
-func (f fixture) inboxID(t *testing.T, sessionID string) uuid.UUID {
-	t.Helper()
-	var id uuid.UUID
-	if err := f.db.QueryRowContext(t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, sessionID).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	return id
 }

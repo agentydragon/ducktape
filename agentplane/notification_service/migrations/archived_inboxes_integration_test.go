@@ -21,7 +21,7 @@ func TestDeleteArchivedInboxesSnapshotsAndDeletesOnlyArchivedSessions(t *testing
 	if _, err := appDB.ExecContext(t.Context(), `INSERT INTO thread (id, archived) VALUES ($1, true), ($2, false)`, archived, active); err != nil {
 		t.Fatal("seed App threads:", err)
 	}
-	store := inboxstore.New(notificationDB, transaction.New(notificationDB), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
+	store := inboxstore.New(notificationDB, transaction.New(notificationDB), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000})
 	owner := inboxstore.Owner{Identity: model.Identity{Name: "migration-test", UID: uuid.NewString()}}
 	for _, session := range []uuid.UUID{archived, active} {
 		if _, err := store.Subscribe(t.Context(), owner, sourceadapter.Subscribe{

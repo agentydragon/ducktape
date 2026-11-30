@@ -194,12 +194,12 @@ type recordingCheck struct {
 	version, generation, subjectGeneration int64
 }
 
-// checkRecording runs under the GitHub lock and the inbox claim.
+// checkRecording runs under the GitHub lock and the subscription claim.
 func (c *Coordinator) checkRecording(ctx context.Context, tx transaction.Tx, claim inboxstore.Claim, recording Recording) (recordingCheck, error) {
 	if err := githubstate.Lock(ctx, tx); err != nil {
 		return recordingCheck{}, err
 	}
-	if _, err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
+	if err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
 		return recordingCheck{}, err
 	}
 	var cancelled bool
@@ -299,7 +299,7 @@ func (c *Coordinator) Record(ctx context.Context, claim inboxstore.Claim, record
 			return err
 		}
 		// Recheck every time-sensitive fence after appending and scheduling so expiry rolls the whole page back.
-		if _, err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
+		if err := inboxstore.FenceClaimTx(ctx, tx, claim); err != nil {
 			return err
 		}
 		var finalCancelled bool

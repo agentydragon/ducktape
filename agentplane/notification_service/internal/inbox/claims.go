@@ -10,68 +10,51 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
+	"github.com/google/uuid"
 )
 
-// LeaseDuration is how long a claim holds an inbox, and so how long a worker's fenced writes can succeed after
-// it claimed.
+// LeaseDuration is how long a claim holds a subscription, and so how long a worker's fenced writes can succeed
+// after it claimed.
 const LeaseDuration = 30 * time.Second
 
-// ErrClaimLost is a write by a worker whose claim expired, was taken over, or whose inbox was retired.
-var ErrClaimLost = errors.New("inbox claim lost")
+// ErrClaimLost is a write by a worker whose claim expired or was taken over.
+var ErrClaimLost = errors.New("subscription claim lost")
 
-var inboxLease = lease.Table{Name: "inbox", Key: []string{"id"}, Holder: "claim", Until: "claim_until"}
+var subscriptionLease = lease.Table{Name: "subscription", Key: []string{"id"}, Holder: "claim", Until: "claim_until"}
 
-// Claim is an inbox a worker holds under a lease. Every write made for a claim is fenced: it fails with
+// Claim is a subscription a worker holds under a lease. Every write made for a claim is fenced: it fails with
 // ErrClaimLost unless the lease is still this worker's.
 type Claim struct {
-	// Inbox is the inbox as it was when claimed. Its counters move on, so anything that matters is read again
-	// by a fenced call.
-	Inbox
-	held lease.Lease
+	SubscriptionID uuid.UUID
+	SessionID      string
+	// Owner is the execution Identity the subscription was created for.
+	Owner Owner
+	held  lease.Lease
 }
 
-// Holder is the exact Identity persisted on the claimed inbox.
-func (c Claim) Holder() Owner {
-	return Owner{Identity: c.OwnerIdentity}
-}
-
-// LockedInbox is the claimed inbox as a fenced call reads it, locked for update.
-type LockedInbox struct {
-	Inbox
-}
-
-// ClaimSource leases the inbox with the oldest due source subscription, or returns nil when no source is due.
-// Delivery work has its own deadline in inbox.next_attempt and is not considered here.
+// ClaimSource leases the subscription whose source has been due longest, or returns nil when no source is due.
 func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
-	return s.claimDueInbox(ctx, `
-			SELECT `+inboxColumns+` FROM inbox i
-			WHERE NOT retired AND claim_until <= now() AND EXISTS (
-				SELECT 1 FROM subscription s
-				WHERE s.session_id = i.session_id AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()
-			)
-			ORDER BY (
-				SELECT min(s.next_attempt) FROM subscription s
-				WHERE s.session_id = i.session_id AND NOT s.cancelled AND s.expires_at > now()
-			) LIMIT 1 FOR UPDATE OF i SKIP LOCKED`)
-}
-
-func (s *Store) claimDueInbox(ctx context.Context, query string) (*Claim, error) {
 	var claim *Claim
 	err := s.transaction(ctx, func(tx transaction.Tx) error {
 		var found Claim
-		inbox, err := scanInbox(tx.QueryRowContext(ctx, query))
+		err := tx.QueryRowContext(ctx, `
+			SELECT id, session_id, owner_identity_name, owner_identity_uid FROM subscription
+			WHERE NOT cancelled AND expires_at > now() AND next_attempt <= now()
+				AND (claim_until IS NULL OR claim_until <= now())
+			ORDER BY next_attempt LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(
+			&found.SubscriptionID, &found.SessionID, &found.Owner.Identity.Name, &found.Owner.Identity.UID,
+		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		// The locked row was selected with an expired lease. It is still expired at acquisition.
-		found.held, err = inboxLease.Acquire(ctx, tx, []any{inbox.ID}, LeaseDuration)
+		// The locked row was selected with an expired or no lease.
+		found.held, err = subscriptionLease.Acquire(ctx, tx, []any{found.SubscriptionID}, LeaseDuration)
 		if err != nil {
 			return err
 		}
-		found.Inbox = inbox
 		// Other replicas must account for this lease's expiry.
 		if err := notify(ctx, tx); err != nil {
 			return err
@@ -82,52 +65,43 @@ func (s *Store) claimDueInbox(ctx context.Context, query string) (*Claim, error)
 	return claim, err
 }
 
-// FenceClaimTx locks the claimed inbox for update, or fails with ErrClaimLost when the claim no longer holds it.
-func FenceClaimTx(ctx context.Context, tx transaction.Tx, claim Claim) (LockedInbox, error) {
-	if err := inboxLease.Fence(ctx, tx, claim.held); errors.Is(err, lease.ErrLost) {
-		return LockedInbox{}, ErrClaimLost
+// FenceClaimTx locks the claimed subscription for update, or fails with ErrClaimLost when the claim no longer
+// holds it.
+func FenceClaimTx(ctx context.Context, tx transaction.Tx, claim Claim) error {
+	if err := subscriptionLease.Fence(ctx, tx, claim.held); errors.Is(err, lease.ErrLost) {
+		return ErrClaimLost
 	} else if err != nil {
-		return LockedInbox{}, err
+		return err
 	}
-	inbox, err := scanInbox(tx.QueryRowContext(ctx, `
-		SELECT `+inboxColumns+` FROM inbox WHERE id = $1 AND NOT retired`, claim.ID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return LockedInbox{}, ErrClaimLost
-	}
-	if err != nil {
-		return LockedInbox{}, err
-	}
-	return LockedInbox{Inbox: inbox}, nil
+	return nil
 }
 
-// fencedTransaction runs f in a transaction that holds the claimed inbox locked.
-func (s *Store) fencedTransaction(ctx context.Context, claim Claim, f func(tx transaction.Tx, held LockedInbox) error) error {
+// fencedTransaction runs f in a transaction that holds the claimed subscription locked.
+func (s *Store) fencedTransaction(ctx context.Context, claim Claim, f func(tx transaction.Tx) error) error {
 	return s.transaction(ctx, func(tx transaction.Tx) error {
-		held, err := FenceClaimTx(ctx, tx, claim)
-		if err != nil {
+		if err := FenceClaimTx(ctx, tx, claim); err != nil {
 			return err
 		}
-		return f(tx, held)
+		return f(tx)
 	})
 }
 
-// ReleaseSource gives a source claim back without changing any delivery state or deadline.
+// ReleaseSource gives a source claim back without changing any deadline.
 func (s *Store) ReleaseSource(ctx context.Context, claim Claim) error {
-	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx, _ LockedInbox) error {
-		if err := inboxLease.Release(ctx, tx, claim.held); err != nil {
+	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
+		if err := subscriptionLease.Release(ctx, tx, claim.held); err != nil {
 			return err
 		}
 		return notify(ctx, tx)
 	})
 }
 
-// NextSourceWorkAt is the earliest durable source deadline after an inbox lease expires. Nil when no live
+// NextSourceWorkAt is the earliest durable source deadline after a subscription lease expires. Nil when no live
 // subscription has source work scheduled.
 func (s *Store) NextSourceWorkAt(ctx context.Context) (*time.Time, error) {
 	return s.nextDeadline(ctx, `
-		SELECT min(greatest(s.next_attempt, i.claim_until))
-		FROM subscription s JOIN inbox i ON i.session_id = s.session_id
-		WHERE NOT i.retired AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt IS NOT NULL`)
+		SELECT min(greatest(next_attempt, claim_until)) FROM subscription
+		WHERE NOT cancelled AND expires_at > now() AND next_attempt IS NOT NULL`)
 }
 
 // nextDeadline reads the one deadline query selects, nil when it selects none.
@@ -151,16 +125,16 @@ type DueSubscription struct {
 	Generation int64
 }
 
-// Source returns the claimed inbox's subscription whose source has waited longest past its due time, or nil.
-// Cancelled and expired subscriptions are never due.
+// Source returns the claimed subscription if its source is still due, or nil: a subscription cancelled, expired
+// or rescheduled since it was claimed is not.
 func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
 	var afterSequence, app, installation, repository sql.NullInt64
 	var generation int64
 	subscription, err := scanSubscription(s.db.QueryRowContext(ctx, `
 		SELECT `+subscriptionColumns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
 			s.github_repository_id FROM subscription s
-		WHERE s.session_id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()
-		ORDER BY s.next_attempt LIMIT 1`, claim.SessionID), now(), &afterSequence, &generation, &app, &installation, &repository)
+		WHERE s.id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
+		now(), &afterSequence, &generation, &app, &installation, &repository)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -179,14 +153,14 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 // retryAfter. The failure's start moves only when its kind changes. A subscription that was cancelled, expired
 // or renewed since it was read as source (its version moved) keeps its state.
 func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retryAfter time.Duration) error {
-	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx, held LockedInbox) error {
+	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		failed := now()
 		result, err := tx.ExecContext(ctx, `
 			UPDATE subscription SET next_attempt = $4,
 				error_since = CASE WHEN error_kind IS DISTINCT FROM $5 THEN $3 ELSE error_since END,
 				error_kind = $5, error = $6, error_observed_at = $3
 			WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $7 AND expires_at > $3`,
-			source.ID, held.SessionID, failed, failed.Add(retryAfter), kind, message, source.Version)
+			source.ID, claim.SessionID, failed, failed.Add(retryAfter), kind, message, source.Version)
 		if err != nil {
 			return err
 		}
@@ -196,10 +170,10 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 
 // SourceDeferred postpones the subscription's next attempt to until, without recording a failure.
 func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source Subscription, until time.Time) error {
-	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx, held LockedInbox) error {
+	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		result, err := tx.ExecContext(ctx,
 			`UPDATE subscription SET next_attempt = $3 WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4`,
-			source.ID, held.SessionID, until, source.Version)
+			source.ID, claim.SessionID, until, source.Version)
 		if err != nil {
 			return err
 		}

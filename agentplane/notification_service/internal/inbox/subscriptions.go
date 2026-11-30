@@ -42,6 +42,8 @@ const subscriptionColumns = `s.id, s.session_id, s.creation_proto, s.source_prov
 	s.idempotency_key, s.version, s.cancelled, s.expires_at,
 	s.last_success_at, s.error, s.error_kind, s.error_since, s.error_observed_at, s.next_attempt`
 
+type rowScanner interface{ Scan(...any) error }
+
 // scanSubscription reads subscriptionColumns, then any columns the query adds into extra. viewedAt is the time
 // the subscription is judged expired at.
 func scanSubscription(row rowScanner, viewedAt time.Time, extra ...any) (Subscription, error) {
@@ -105,8 +107,33 @@ func expiry(from time.Time, lifetimeDays int64) time.Time {
 	return from.Add(time.Duration(lifetimeDays) * 24 * time.Hour)
 }
 
-// checkActiveSubscriptionQuota checks capacity for one more active subscription of the Session, whose inbox the caller
-// holds locked, on creation and on the renewal of an expired one.
+// lockSession serializes changes to one Session's subscriptions, so the quota checks and ownership of its first
+// subscription cannot race.
+func lockSession(ctx context.Context, tx transaction.Tx, sessionID string) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscription-session/"+sessionID)
+	return err
+}
+
+// sessionKnown reports whether the Session has any subscription, and fails with ErrNotFound if they were created
+// for another Identity: a Session ID is globally unique and its owner is not disclosed.
+func sessionKnown(ctx context.Context, tx transaction.Tx, owner Owner, sessionID string) (bool, error) {
+	var name, uid string
+	err := tx.QueryRowContext(ctx, `SELECT owner_identity_name, owner_identity_uid FROM subscription WHERE session_id = $1 LIMIT 1`,
+		sessionID).Scan(&name, &uid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if name != owner.Identity.Name || uid != owner.Identity.UID {
+		return false, ErrNotFound
+	}
+	return true, nil
+}
+
+// checkActiveSubscriptionQuota checks capacity for one more active subscription of the Session, whose subscriptions
+// the caller holds locked, on creation and on the renewal of an expired one.
 func (s *Store) checkActiveSubscriptionQuota(ctx context.Context, tx transaction.Tx, sessionID string, at time.Time) error {
 	var count int
 	if err := tx.QueryRowContext(ctx,
@@ -114,15 +141,15 @@ func (s *Store) checkActiveSubscriptionQuota(ctx context.Context, tx transaction
 		sessionID, at).Scan(&count); err != nil {
 		return err
 	}
-	if count >= s.quotas.ActiveSubscriptionsPerInbox {
-		return &QuotaError{Quota: ActiveSubscriptionsPerInbox, Limit: s.quotas.ActiveSubscriptionsPerInbox}
+	if count >= s.quotas.ActiveSubscriptionsPerSession {
+		return &QuotaError{Quota: ActiveSubscriptionsPerSession, Limit: s.quotas.ActiveSubscriptionsPerSession}
 	}
 	return nil
 }
 
-// Subscribe creates the owner's subscription, and the Session's inbox with the first one. A creation whose
-// idempotency key the inbox already holds returns that subscription, cancelled or not, if it was created with
-// the same arguments, and fails with ErrIdempotencyKeyReused if not.
+// Subscribe creates the owner's subscription. A creation whose idempotency key the Session already holds returns
+// that subscription, cancelled or not, if it was created with the same arguments, and fails with
+// ErrIdempotencyKeyReused if not.
 //
 // Authorization records the successful source authorization. A replay returns the subscription it made and writes no rows.
 func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.Subscribe, authorization sourceadapter.Authorization) (Subscription, error) {
@@ -141,7 +168,17 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		if err := sourceadapter.LockSubscriptionTx(ctx, tx, body.Source, authorization); err != nil {
 			return err
 		}
-		inbox, err := s.ensureInbox(ctx, tx, owner, body.SessionID)
+		if owner.Identity.Name == "" || owner.Identity.UID == "" {
+			return ErrNotFound
+		}
+		// Serialize creation per Identity to enforce its Session quota.
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, owner.Identity.Name+"/"+owner.Identity.UID); err != nil {
+			return err
+		}
+		if err := lockSession(ctx, tx, body.SessionID); err != nil {
+			return err
+		}
+		known, err := sessionKnown(ctx, tx, owner, body.SessionID)
 		if err != nil {
 			return err
 		}
@@ -151,7 +188,7 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		var existingProvider string
 		err = tx.QueryRowContext(ctx, `SELECT id, creation_proto, source_provider
 			FROM subscription WHERE session_id = $1 AND idempotency_key = $2`,
-			inbox.SessionID, body.IdempotencyKey).Scan(&existingID, &existingProto, &existingProvider)
+			body.SessionID, body.IdempotencyKey).Scan(&existingID, &existingProto, &existingProvider)
 		if err == nil {
 			previous, err := sourceadapter.DecodeStoredSubscriptionCreation(existingID, existingProto, existingProvider, body.IdempotencyKey)
 			if err != nil {
@@ -166,7 +203,18 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err := s.checkActiveSubscriptionQuota(ctx, tx, inbox.SessionID, written); err != nil {
+		if !known {
+			var sessions int
+			if err := tx.QueryRowContext(ctx, `
+				SELECT count(DISTINCT session_id) FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`,
+				owner.Identity.Name, owner.Identity.UID).Scan(&sessions); err != nil {
+				return err
+			}
+			if sessions >= s.quotas.SessionsPerAccount {
+				return &QuotaError{Quota: SessionsPerAccount, Limit: s.quotas.SessionsPerAccount}
+			}
+		}
+		if err := s.checkActiveSubscriptionQuota(ctx, tx, body.SessionID, written); err != nil {
 			return err
 		}
 		binding, err := sourceadapter.BindSubscriptionTx(ctx, tx, body.Source, authorization)
@@ -178,19 +226,17 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
 				version, actions_after_sequence,
 				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
-				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence, generation, cancelled, expires_at, next_attempt)
-			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, coalesce($13, 0), coalesce($14, 0), 0, false, $15, $16)`,
-			id, inbox.SessionID, body.IdempotencyKey, creationProto, sourceProvider, binding.ActionsAfterSequence,
+				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence, generation, cancelled, expires_at, next_attempt,
+				owner_identity_name, owner_identity_uid)
+			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, coalesce($13, 0), coalesce($14, 0), 0, false, $15, $16, $17, $18)`,
+			id, body.SessionID, body.IdempotencyKey, creationProto, sourceProvider, binding.ActionsAfterSequence,
 			binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
 			binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
-			binding.GitHubPRStateAfterSequence, expiry(written, body.LifetimeDays), written); err != nil {
+			binding.GitHubPRStateAfterSequence, expiry(written, body.LifetimeDays), written,
+			owner.Identity.Name, owner.Identity.UID); err != nil {
 			return err
 		}
 		if err := sourceadapter.InitializeSubscriptionTx(ctx, tx, id, body.Source, authorization); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET updated_at = $2, next_attempt = $2 WHERE id = $1`,
-			inbox.ID, written); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {
@@ -205,9 +251,9 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 // ListSubscriptions returns the owner's subscriptions in ID order after afterID, at most 128.
 func (s *Store) ListSubscriptions(ctx context.Context, owner Owner, afterID *uuid.UUID) ([]Subscription, error) {
 	viewedAt := now()
-	predicate, args := ownerPredicate(owner, "i.", 2)
+	predicate, args := ownerPredicate(owner, "s.", 2)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+subscriptionColumns+` FROM subscription s JOIN inbox i ON i.session_id = s.session_id
+		SELECT `+subscriptionColumns+` FROM subscription s
 		WHERE s.id > $1 AND `+predicate+`
 		ORDER BY s.id LIMIT 128`, append([]any{startAfter(afterID)}, args...)...)
 	if err != nil {
@@ -249,9 +295,9 @@ func readSubscriptions(ctx context.Context, q querier, rows *sql.Rows, viewedAt 
 
 // GetSubscription returns one of the owner's subscriptions.
 func (s *Store) GetSubscription(ctx context.Context, owner Owner, id uuid.UUID) (Subscription, error) {
-	predicate, args := ownerPredicate(owner, "i.", 2)
+	predicate, args := ownerPredicate(owner, "s.", 2)
 	subscription, err := scanSubscription(s.db.QueryRowContext(ctx, `
-		SELECT `+subscriptionColumns+` FROM subscription s JOIN inbox i ON i.session_id = s.session_id
+		SELECT `+subscriptionColumns+` FROM subscription s
 		WHERE s.id = $1 AND `+predicate, append([]any{id}, args...)...), now())
 	if errors.Is(err, sql.ErrNoRows) {
 		return Subscription{}, ErrNotFound
@@ -263,23 +309,21 @@ func (s *Store) GetSubscription(ctx context.Context, owner Owner, id uuid.UUID) 
 	return subscription, err
 }
 
-// lockSubscription is the owner's subscription read once its inbox is locked for update, so that nothing else
-// changes either while the caller does. A retired inbox fails with ErrInboxRetired.
+// lockSubscription is the owner's subscription read once its Session's subscriptions are locked, so that nothing
+// else changes them while the caller does.
 func lockSubscription(ctx context.Context, tx transaction.Tx, owner Owner, id uuid.UUID, viewedAt time.Time) (Subscription, error) {
-	var inboxID uuid.UUID
-	err := tx.QueryRowContext(ctx, `SELECT i.id FROM subscription s JOIN inbox i ON i.session_id = s.session_id WHERE s.id = $1`, id).Scan(&inboxID)
+	var sessionID string
+	predicate, args := ownerPredicate(owner, "s.", 2)
+	err := tx.QueryRowContext(ctx, `SELECT s.session_id FROM subscription s WHERE s.id = $1 AND `+predicate,
+		append([]any{id}, args...)...).Scan(&sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Subscription{}, ErrNotFound
 	}
 	if err != nil {
 		return Subscription{}, err
 	}
-	inbox, err := owned(ctx, tx, inboxID, owner)
-	if err != nil {
+	if err := lockSession(ctx, tx, sessionID); err != nil {
 		return Subscription{}, err
-	}
-	if inbox.Retired {
-		return Subscription{}, ErrInboxRetired
 	}
 	return getSubscription(ctx, tx, id, viewedAt)
 }
@@ -314,9 +358,6 @@ func (s *Store) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, l
 			id, expiry(written, lifetimeDays), written); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET next_attempt = $2 WHERE session_id = $1`, current.SessionID, written); err != nil {
-			return err
-		}
 		if err := notify(ctx, tx); err != nil {
 			return err
 		}
@@ -327,7 +368,7 @@ func (s *Store) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, l
 }
 
 // Cancel cancels a subscription. Cancelling a cancelled one returns it unchanged. Entries it already delivered
-// stay in the inbox.
+// stay in the Session's mailbox.
 func (s *Store) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscription, error) {
 	var cancelled Subscription
 	err := s.transaction(ctx, func(tx transaction.Tx) error {
@@ -341,9 +382,6 @@ func (s *Store) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscrip
 			return nil
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1`, id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET next_attempt = $2 WHERE session_id = $1`, current.SessionID, written); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {

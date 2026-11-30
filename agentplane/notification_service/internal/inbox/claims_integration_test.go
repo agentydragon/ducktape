@@ -20,12 +20,12 @@ const timeTolerance = 2 * time.Millisecond
 
 func ptr[T any](v T) *T { return &v }
 
-// newClaimFixture is a fixture over a database without the other tests' inboxes: Claim takes whichever inbox
-// is due, not the owner's.
+// newClaimFixture is a fixture over a database without the other tests' subscriptions: Claim takes whichever
+// subscription is due, not the owner's.
 func newClaimFixture(t *testing.T) fixture {
 	t.Helper()
 	f := newFixture(t, defaultQuotas())
-	f.exec(t, `TRUNCATE inbox CASCADE`)
+	f.exec(t, `TRUNCATE subscription CASCADE`)
 	return f
 }
 
@@ -48,7 +48,7 @@ func (f fixture) requireNoSourceDue(t *testing.T) {
 		t.Fatal(err)
 	}
 	if claim != nil {
-		t.Fatalf("source work in inbox %s was due", claim.ID)
+		t.Fatalf("source work for subscription %s was due", claim.SubscriptionID)
 	}
 }
 
@@ -70,10 +70,10 @@ func (f fixture) source(t *testing.T, claim Claim) *DueSubscription {
 	return due
 }
 
-// makeDue makes the inbox claimable now, as the passing of its deadline does.
-func (f fixture) makeDue(t *testing.T, inboxID uuid.UUID) {
+// makeDue makes the subscription claimable now, as the passing of its deadline does.
+func (f fixture) makeDue(t *testing.T, subscriptionID uuid.UUID) {
 	t.Helper()
-	f.exec(t, `UPDATE inbox SET next_attempt = now() - interval '1 second', claim_until = now() - interval '1 second' WHERE id = $1`, inboxID)
+	f.exec(t, `UPDATE subscription SET next_attempt = now() - interval '1 second', claim_until = now() - interval '1 second' WHERE id = $1`, subscriptionID)
 }
 
 func requireBetween(t *testing.T, name string, got *time.Time, earliest, latest time.Time) {
@@ -87,17 +87,17 @@ func requireBetween(t *testing.T, name string, got *time.Time, earliest, latest 
 	}
 }
 
-func TestConcurrentSourceClaimsNeverShareAnInbox(t *testing.T) {
+func TestConcurrentSourceClaimsNeverShareASubscription(t *testing.T) {
 	testConcurrentClaims(t, (*Store).ClaimSource)
 }
 
 func testConcurrentClaims(t *testing.T, claimDue func(*Store, context.Context) (*Claim, error)) {
 	t.Helper()
 	f := newClaimFixture(t)
-	const inboxes, workers = 6, 12
+	const subscriptions, workers = 6, 12
 	want := map[uuid.UUID]bool{}
-	for i := range inboxes {
-		want[f.inboxID(t, f.subscribe(t, sessionBody("first", fmt.Sprintf("session-%d", i))).SessionID)] = true
+	for i := range subscriptions {
+		want[f.subscribe(t, sessionBody("first", fmt.Sprintf("session-%d", i))).ID] = true
 	}
 
 	var (
@@ -115,7 +115,7 @@ func testConcurrentClaims(t *testing.T, claimDue func(*Store, context.Context) (
 			}
 			if claim != nil {
 				mutex.Lock()
-				claimed = append(claimed, claim.ID)
+				claimed = append(claimed, claim.SubscriptionID)
 				mutex.Unlock()
 			}
 		})
@@ -129,7 +129,7 @@ func testConcurrentClaims(t *testing.T, claimDue func(*Store, context.Context) (
 	got := map[uuid.UUID]bool{}
 	for _, id := range claimed {
 		if got[id] {
-			t.Errorf("inbox %s was claimed twice", id)
+			t.Errorf("subscription %s was claimed twice", id)
 		}
 		got[id] = true
 	}
@@ -140,10 +140,10 @@ func TestAnExpiredLeaseIsClaimedAgainAndTheOldClaimLosesItsWrites(t *testing.T) 
 	f := newClaimFixture(t)
 	f.subscribe(t, f.body("first"))
 	old := f.sourceClaim(t)
-	f.exec(t, `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`, old.ID)
+	f.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, old.SubscriptionID)
 
 	replacement := f.sourceClaim(t)
-	requireEqual(t, replacement.ID, old.ID)
+	requireEqual(t, replacement.SubscriptionID, old.SubscriptionID)
 	if err := f.ReleaseSource(t.Context(), old); !errors.Is(err, ErrClaimLost) {
 		t.Errorf("a write of the old claim = %v, want ErrClaimLost", err)
 	}
@@ -155,14 +155,11 @@ func TestAnExpiredLeaseIsClaimedAgainAndTheOldClaimLosesItsWrites(t *testing.T) 
 func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 	losses := map[string]func(t *testing.T, f fixture, claim Claim){
 		"lease expired": func(t *testing.T, f fixture, claim Claim) {
-			f.exec(t, `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`, claim.ID)
+			f.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, claim.SubscriptionID)
 		},
 		"claimed by another worker": func(t *testing.T, f fixture, claim Claim) {
-			f.exec(t, `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`, claim.ID)
+			f.exec(t, `UPDATE subscription SET claim_until = now() - interval '1 second' WHERE id = $1`, claim.SubscriptionID)
 			f.sourceClaim(t)
-		},
-		"inbox retired": func(t *testing.T, f fixture, claim Claim) {
-			f.exec(t, `UPDATE inbox SET retired = true WHERE id = $1`, claim.ID)
 		},
 	}
 	for name, lose := range losses {
@@ -188,7 +185,7 @@ func TestEveryWriteOfAClaimIsFencedByTheLease(t *testing.T) {
 	}
 }
 
-func TestSourceIsTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
+func TestClaimTakesTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 	f := newClaimFixture(t)
 	newer := f.subscribe(t, f.body("newer"))
 	creation := f.body("older")
@@ -206,10 +203,11 @@ func TestSourceIsTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 	}
 	f.exec(t, `UPDATE subscription SET next_attempt = now() + interval '1 hour' WHERE id = $1`, later.ID)
 	claim := f.sourceClaim(t)
+	requireEqual(t, claim.SubscriptionID, older.ID)
 
 	due := f.source(t, claim)
 	if due == nil {
-		t.Fatal("no subscription was due")
+		t.Fatal("the claimed subscription was not due")
 	}
 	requireEqual(t, due.ID, older.ID)
 	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(7))})
@@ -219,19 +217,22 @@ func TestSourceIsTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireEqual(t, f.get(t, older.ID).Failure, (*model.SourceFailure)(nil))
-	due = f.source(t, claim)
-	if due == nil {
-		t.Fatal("no subscription was due after the first was postponed")
+	if due := f.source(t, claim); due != nil {
+		t.Errorf("subscription %s was due after it was postponed", due.ID)
 	}
-	requireEqual(t, due.ID, newer.ID)
-	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))})
 
-	if err := f.SourceDeferred(t.Context(), claim, due.Subscription, time.Now().Add(time.Hour)); err != nil {
+	// Its lease is still live, so the next claim is the next-oldest subscription.
+	next := f.sourceClaim(t)
+	requireEqual(t, next.SubscriptionID, newer.ID)
+	due = f.source(t, next)
+	if due == nil {
+		t.Fatal("the second subscription was not due")
+	}
+	requireEqual(t, due.SourceState, sourceadapter.ActionsDueState{AfterSequence: ptr(int64(0))})
+	if err := f.SourceDeferred(t.Context(), next, due.Subscription, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if due := f.source(t, claim); due != nil {
-		t.Errorf("subscription %s was due", due.ID)
-	}
+	f.requireNoSourceDue(t)
 }
 
 func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {

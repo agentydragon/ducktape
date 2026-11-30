@@ -63,8 +63,6 @@ func failure(ctx context.Context, err error) error {
 		return status.Error(codes.AlreadyExists, err.Error())
 	case errors.Is(err, inboxstore.ErrVersionChanged):
 		return status.Error(codes.Aborted, err.Error())
-	case errors.Is(err, inboxstore.ErrInboxRetired):
-		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.As(err, &quota):
 		return status.Error(codes.ResourceExhausted, quota.Error())
 	case errors.Is(err, errGitHubDisabled):

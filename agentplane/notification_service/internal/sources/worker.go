@@ -12,7 +12,7 @@ import (
 	model "github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
 
-// stepBudget leaves ten seconds of the inbox lease for fenced writes and release.
+// stepBudget leaves ten seconds of the subscription lease for fenced writes and release.
 const stepBudget = inboxstore.LeaseDuration - 10*time.Second
 
 const (
@@ -100,7 +100,7 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 			releaseErr = nil
 		}
 		if ctx.Err() != nil && releaseErr != nil {
-			slog.WarnContext(ctx, "notification source claim not released on stop", "inbox", claim.ID,
+			slog.WarnContext(ctx, "notification source claim not released on stop", "subscription", claim.SubscriptionID,
 				"error_type", fmt.Sprintf("%T", releaseErr))
 		}
 		err = errors.Join(err, releaseErr)
@@ -158,7 +158,7 @@ func (w *Worker) recordFailure(ctx context.Context, claim inboxstore.Claim, due 
 	if err := w.Store.SourceFailed(ctx, claim, due.Subscription, failure.Kind, failure.Message, retry); err != nil {
 		return err
 	}
-	slog.WarnContext(ctx, "notification source retry", "inbox", claim.ID, "subscription", due.ID,
+	slog.WarnContext(ctx, "notification source retry", "subscription", due.ID,
 		"cause", failure.Message, "retry_seconds", retry.Seconds())
 	return nil
 }

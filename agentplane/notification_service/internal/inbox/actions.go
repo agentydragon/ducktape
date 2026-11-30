@@ -25,7 +25,7 @@ func (s *Store) RecordActionProgress(ctx context.Context, claim Claim, due DueSu
 	if _, ok := due.Source.(sourceadapter.ActionsSource); !ok {
 		return fmt.Errorf("subscription %s does not follow an Action request", due.ID)
 	}
-	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx, held LockedInbox) error {
+	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		recorded := now()
 		var after sql.NullInt64
 		err := tx.QueryRowContext(ctx, `
@@ -33,7 +33,7 @@ func (s *Store) RecordActionProgress(ctx context.Context, claim Claim, due DueSu
 				error = NULL, error_kind = NULL, error_since = NULL, error_observed_at = NULL
 			WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $5 AND expires_at > $4
 			RETURNING actions_after_sequence`,
-			due.ID, held.SessionID, recorded.Add(actionsReadInterval), recorded, due.Version).Scan(&after)
+			due.ID, claim.SessionID, recorded.Add(actionsReadInterval), recorded, due.Version).Scan(&after)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

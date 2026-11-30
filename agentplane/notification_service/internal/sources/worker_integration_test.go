@@ -67,7 +67,7 @@ func newHarness(t *testing.T) *harness {
 	if _, err := db.ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	store := inboxstore.New(db, transaction.New(db), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64})
+	store := inboxstore.New(db, transaction.New(db), inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
 	actions := &fakeProvider{}
 	return &harness{
 		db: db, store: store, actions: actions,

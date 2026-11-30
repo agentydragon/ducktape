@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 }
 
 func defaultQuotas() inboxstore.Quotas {
-	return inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000}
+	return inboxstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000}
 }
 
 // fixture is a public Store over the integration database. Each test uses a unique Identity. newFixture gives

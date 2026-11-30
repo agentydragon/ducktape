@@ -7,7 +7,6 @@ go_library(
     srcs = [
         "actions.go",
         "claims.go",
-        "inboxes.go",
         "source_schedule.go",
         "status.go",
         "store.go",

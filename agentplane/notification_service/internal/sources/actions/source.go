@@ -100,7 +100,7 @@ func (s *Source) Process(ctx context.Context, claim inboxstore.Claim, due inboxs
 	if !sourceOK || !stateOK || state.AfterSequence == nil {
 		return fmt.Errorf("subscription %s is not an Actions subscription", due.ID)
 	}
-	events, err := s.Events(ctx, claim.Holder(), request.RequestID, *state.AfterSequence)
+	events, err := s.Events(ctx, claim.Owner, request.RequestID, *state.AfterSequence)
 	if err != nil {
 		return err
 	}

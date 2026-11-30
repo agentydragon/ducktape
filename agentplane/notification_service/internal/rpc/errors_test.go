@@ -28,7 +28,7 @@ func TestFailureAnswersEachTypedErrorWithTheStatusCodeTheProtoNames(t *testing.T
 		{"reused key", inboxstore.ErrIdempotencyKeyReused, codes.AlreadyExists},
 		{"moved version", inboxstore.ErrVersionChanged, codes.Aborted},
 		{"retired inbox", inboxstore.ErrInboxRetired, codes.FailedPrecondition},
-		{"quota", &inboxstore.QuotaError{Quota: inboxstore.InboxesPerAccount, Limit: 64}, codes.ResourceExhausted},
+		{"quota", &inboxstore.QuotaError{Quota: inboxstore.SessionsPerAccount, Limit: 64}, codes.ResourceExhausted},
 		{"GitHub provider off", errGitHubDisabled, codes.PermissionDenied},
 		{"source denied", &sources.ProviderError{Kind: model.FailureAccessDenied, Message: "denied"}, codes.PermissionDenied},
 		{"source throttled", &sources.ProviderError{Kind: model.FailureRateLimited, Message: "throttled"}, codes.Unavailable},

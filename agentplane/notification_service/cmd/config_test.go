@@ -136,7 +136,7 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	if c.Host != "0.0.0.0" || c.RPC.ListenAddress != "0.0.0.0:8080" || c.HTTPPort != 8081 {
 		t.Errorf("listener or admission defaults: %+v", c)
 	}
-	if c.Quotas.InboxesPerAccount != 64 || c.Quotas.ActiveSubscriptionsPerInbox != 64 {
+	if c.Quotas.SessionsPerAccount != 64 || c.Quotas.ActiveSubscriptionsPerSession != 64 {
 		t.Errorf("quota defaults: %+v", c.Quotas)
 	}
 	if c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 168 || c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 72 {

@@ -341,7 +341,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()
 	server := testServer{
 		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{
-			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000,
+			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64, EntriesPerInbox: 10_000,
 		}),
 		hub: hub, db: db, config: config,
 		actions:  &fakeActions{},
