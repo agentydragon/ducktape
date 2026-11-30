@@ -20,6 +20,10 @@ when the checks in step 8 are recorded and `IDENTITY_DB_CLEANUP` starts.
 - [ ] `crossplane-provider-agentplane` installed and `Healthy` on staging (its group
       `agentplane.m.allegedly.works` does not collide with the old CRD). The CRD installing beside the old one
       is **UNVERIFIED** until observed.
+- [ ] The provider and the Policy Controller images **include the rework that removes `DeclareIdentity` and
+      `WithdrawDeclaredIdentity`** (operator, 2026-11-30: no Crossplane-only RPCs; the provider uses
+      `GetIdentity`, `CreateIdentity` and `DeleteIdentity`). Check the provider package tag and the Policy
+      Controller image against that PR's merge commit before the flip. PR: to be linked when it opens.
 - [ ] No Session running; every Sandbox Suspended (a running one would be replaced).
 - [ ] The flip PR is reviewed, green and **not merged**.
 
