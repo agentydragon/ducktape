@@ -126,8 +126,9 @@ async def go_process(
 ) -> AsyncIterator[GoProcess]:
     """`binary` with only `env` and inherited descriptors, once `readiness` holds."""
     with stderr.open("wb") as log:
-        # These test services have no collector. Avoid waiting for OTLP export during shutdown.
-        process_env = {**env, "OTEL_SDK_DISABLED": "true"}
+        # No collector runs here: write spans as JSON lines into this process's log instead of
+        # waiting on OTLP export. A short batch delay keeps spans of a process killed mid-test.
+        process_env = {**env, "OTEL_TRACES_EXPORTER": "console", "OTEL_BSP_SCHEDULE_DELAY": "500"}
         process = await asyncio.create_subprocess_exec(
             binary, env=process_env, stdout=log, stderr=log, pass_fds=tuple(pass_fds)
         )
