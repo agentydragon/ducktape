@@ -121,6 +121,7 @@ go_test(
         "authorization_integration_test.go",
         "central_activity_integration_test.go",
         "claim_retry_integration_test.go",
+        "create_session_identity_integration_test.go",
         "delegated_identity_integration_test.go",
         "dispatch_workset_integration_test.go",
         "environment_grants_integration_test.go",

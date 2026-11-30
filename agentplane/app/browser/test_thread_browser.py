@@ -63,7 +63,7 @@ from agentplane.history_service.testing.electric_service import ElectricService
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
-from agentplane.proto import command_pb2, event_log_pb2, event_pb2
+from agentplane.proto import command_pb2, event_log_pb2, event_pb2, identity_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -127,7 +127,11 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
     thread_source.attached.spec.placement.environment_hosted.environment.uid = sandbox.uid
     await session_dispatcher.unary(
         session_dispatcher.stub.CreateSession,
-        session_dispatcher_pb2.CreateSessionRequest(session_id=str(thread_id), spec=thread_source.attached.spec),
+        session_dispatcher_pb2.CreateSessionRequest(
+            session_id=str(thread_id),
+            spec=thread_source.attached.spec,
+            identity=identity_pb2.Identity(name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid),
+        ),
     )
     await sandbox.custom_objects.delete_namespaced_custom_object(
         "agentplane.allegedly.works",
@@ -224,7 +228,13 @@ async def _seed_navigation_threads(
         thread = await event_logs.seed(SANDBOX, source.attached.session_id)
         await session_dispatcher.unary(
             session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(session_id=str(thread), spec=source.attached.spec),
+            session_dispatcher_pb2.CreateSessionRequest(
+                session_id=str(thread),
+                spec=source.attached.spec,
+                identity=identity_pb2.Identity(
+                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
+                ),
+            ),
         )
         await history.set_attached(thread, source.attached)
         # The fold numbers the view state's row after the rows of the first page it folds, which holds whatever the
@@ -735,7 +745,13 @@ async def test_projected_browser_streams_runner_events_and_loads_evidence_lazily
     ):
         await session_dispatcher.unary(
             session_dispatcher.stub.CreateSession,
-            session_dispatcher_pb2.CreateSessionRequest(session_id=str(thread), spec=source.attached.spec),
+            session_dispatcher_pb2.CreateSessionRequest(
+                session_id=str(thread),
+                spec=source.attached.spec,
+                identity=identity_pb2.Identity(
+                    name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
+                ),
+            ),
         )
         await accepted_session(session_dispatcher, thread)
         await app.login(page)

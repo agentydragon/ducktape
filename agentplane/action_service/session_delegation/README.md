@@ -12,9 +12,13 @@ replaced Identity fails closed. Legacy Action records attributed to ServiceAccou
 receipt and audit reads, but execution refuses them without re-attribution or backend calls.
 
 Environment discovery scopes an Identity to Sandboxes currently bound to it. The Dispatcher scopes
-Session operations to the exact Identity recorded for the Session. Identity-originated Session
-creation remains denied pending a separately reviewed lifecycle grant; explicit Environment resume
-also remains under its existing component/operator authority boundary.
+Session operations to the exact Identity recorded for the Session. `sessions/create` is
+same-principal: the target Sandbox must run as the caller's own Identity, and the request names that
+Identity (name and the UID recorded with the Action request) to the Dispatcher, which checks the live
+incarnation and the caller's `bind_session` grant. A Sandbox running as another Identity is refused,
+even where the Dispatcher's grant would allow it; that needs a UID source for the other Identity
+and its own review. Explicit Environment resume remains under its existing component/operator
+authority boundary.
 
 ## Reviewed operations
 

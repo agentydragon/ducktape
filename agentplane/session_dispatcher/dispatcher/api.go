@@ -418,6 +418,10 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 	if err := canonicalSessionID(request.GetSessionId()); err != nil {
 		return nil, err
 	}
+	named := request.GetIdentity()
+	if named.GetName() == "" || named.GetUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "identity (name and uid) is required")
+	}
 	caller, err := s.caller(ctx)
 	if err != nil {
 		return nil, err
@@ -433,7 +437,7 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 		if err != nil {
 			return nil, apiError(store.ErrSessionConflict)
 		}
-		if err := row.MatchRequest(target.GetName(), target.GetUid(), sessionPlacement, request.GetSpec(), request.SetupScript); err != nil {
+		if err := row.MatchRequest(target.GetName(), target.GetUid(), sessionPlacement, named, request.GetSpec(), request.SetupScript); err != nil {
 			return nil, apiError(err)
 		}
 		session, err := DescribeSession(row)
@@ -488,6 +492,9 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 			return nil, status.Error(codes.FailedPrecondition, "sandbox execution identity is incomplete")
 		}
 		execution.Identity = identity
+	}
+	if !store.SameIdentity(named, execution.Identity) {
+		return nil, status.Error(codes.FailedPrecondition, "the named Identity is not the Identity the Sandbox runs as")
 	}
 	row, err = s.Store.CreateSessionWithAdmissionCheck(ctx, request.GetSessionId(), target.GetName(), current.UID, sessionPlacement,
 		request.GetSpec(), request.SetupScript, execution, caller, func(ctx context.Context) error {

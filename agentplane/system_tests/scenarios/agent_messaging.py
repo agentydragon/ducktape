@@ -112,6 +112,7 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
         dispatcher,
         sandbox=recipient.target.name,
         sandbox_uid=recipient.target.uid,
+        identity_name=recipient.identity_name,
         harness=harness,
         model=offered_model,
     )
@@ -120,6 +121,7 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
         dispatcher,
         sandbox=sender.target.name,
         sandbox_uid=sender.target.uid,
+        identity_name=sender.identity_name,
         harness=harness,
         model=offered_model,
     )

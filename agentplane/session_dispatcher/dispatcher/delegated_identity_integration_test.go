@@ -176,7 +176,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		t.Fatalf("acting for another Identity cancelled the Session's command: %v", err)
 	}
 	if _, err := client.CreateSession(actingFor(ownerIdentity), &dispatcherpb.CreateSessionRequest{
-		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
+		SessionId: uuid.NewString(), Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}}},
 	}); status.Code(err) != codes.PermissionDenied {
@@ -193,7 +193,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: otherIdentity.GetName()}}, PolicySets: []string{"delegated-bind-session"},
 	}})
 	createdID := uuid.NewString()
-	createAsOther := &dispatcherpb.CreateSessionRequest{SessionId: createdID, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
+	createAsOther := &dispatcherpb.CreateSessionRequest{SessionId: createdID, Identity: ownerIdentity, Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 		Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}}
 	created, err := client.CreateSession(actingFor(otherIdentity), createAsOther)
@@ -217,6 +217,11 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	altered.SetupScript = &changedSetup
 	if _, err := client.CreateSession(actingFor(otherIdentity), altered); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("creator altered the retained CreateSession request: %v", err)
+	}
+	renamed := proto.Clone(createAsOther).(*dispatcherpb.CreateSessionRequest)
+	renamed.Identity = &identitypb.Identity{Name: ownerIdentity.GetName(), Uid: uuid.NewString()}
+	if _, err := client.CreateSession(actingFor(otherIdentity), renamed); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("creator retried the CreateSession receipt naming another Identity: %v", err)
 	}
 	if _, err := client.GetSession(actingFor(otherIdentity), &dispatcherpb.GetSessionRequest{SessionId: createdID}); status.Code(err) != codes.NotFound {
 		t.Fatalf("creator received Session ownership from receipt authority: %v", err)

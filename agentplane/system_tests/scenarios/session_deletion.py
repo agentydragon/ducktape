@@ -19,7 +19,7 @@ from agentplane.crd_group import GROUP, VERSION
 from agentplane.grpc.calls import dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.history_service.api.history import history_service_pb2, history_service_pb2_grpc
-from agentplane.proto import session_pb2
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher import api
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.system_tests.driver.action_cli import CLI
@@ -33,6 +33,7 @@ from agentplane.system_tests.driver.identity import (
     ScenarioIdentity,
     create_scenario_identity,
     delete_scenario_identity,
+    identity_ref,
     scenario_identity,
 )
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
@@ -65,13 +66,16 @@ async def _list_hosted_sessions(
 
 
 @asynccontextmanager
-async def _sandbox(cluster: Cluster, name: str, policies: list[str]) -> AsyncIterator[str]:
+async def _sandbox(
+    cluster: Cluster, name: str, policies: list[str]
+) -> AsyncIterator[tuple[str, identity_pb2.Identity]]:
+    """Yield the Sandbox UID and the exact Identity it runs as."""
     # A replacement Sandbox of the same name gets its own Identity.
     async with (
         scenario_identity(cluster, f"{name}-{uuid4().hex[:6]}", policies) as identity,
-        _sandbox_as(cluster, name, identity) as uid,
+        _sandbox_as(cluster, name, identity["name"]) as uid,
     ):
-        yield uid
+        yield uid, identity_ref(identity)
 
 
 @asynccontextmanager
@@ -258,7 +262,7 @@ async def deployed_session_command_cannot_cross_deletion(
     persist()
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(scripted.case_scope())
-        uid = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        uid, identity = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
         spec = environment_session_spec(
             name, uid, harness=session_pb2.HARNESS_CODEX, model="chatgpt-sub/oai-responses/gpt-6-luna", cwd="/state"
         )
@@ -297,7 +301,7 @@ async def deployed_session_command_cannot_cross_deletion(
         runner: harness_host_pb2_grpc.HarnessHostStub = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
         metadata = _metadata(cluster, name, uid)
         await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
         await session_until(
             dispatcher,
@@ -466,12 +470,14 @@ async def deployed_session_command_cannot_cross_deletion(
         )
         assert retained.session.placement.environment_hosted.environment.uid == uid
         retry = await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+            session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
         )
         assert retry.session == retained.session
         evidence["retained_session_after_environment_deletion"] = True
         persist()
-        replacement = await stack.enter_async_context(_sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        replacement, replacement_identity = await stack.enter_async_context(
+            _sandbox(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS))
+        )
         assert replacement != uid
         replacement_session = str(uuid4())
         replacement_spec = session_pb2.SessionSpec()
@@ -479,7 +485,9 @@ async def deployed_session_command_cannot_cross_deletion(
         replacement_spec.placement.environment_hosted.environment.uid = replacement
         # A replacement Environment can host a new Session, but cannot adopt the old one.
         await dispatcher.CreateSession(
-            session_dispatcher_pb2.CreateSessionRequest(session_id=replacement_session, spec=replacement_spec),
+            session_dispatcher_pb2.CreateSessionRequest(
+                session_id=replacement_session, spec=replacement_spec, identity=replacement_identity
+            ),
             timeout=15,
         )
         replacement_metadata = _metadata(cluster, name, replacement)
@@ -557,6 +565,7 @@ async def _create_retained_turn(
     runner: harness_host_pb2_grpc.HarnessHostStub,
     sandbox: str,
     sandbox_uid: str,
+    identity: identity_pb2.Identity,
     pod: str,
     marker: str,
 ) -> str:
@@ -569,7 +578,7 @@ async def _create_retained_turn(
         cwd="/state",
     )
     await dispatcher.CreateSession(
-        session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec), timeout=15
+        session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15
     )
     await session_until(
         dispatcher,
@@ -663,6 +672,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=shared_name,
                     sandbox_uid=old_uid,
+                    identity=identity_ref(old_identity),
                     pod=old_pod,
                     marker=f"old-identity-{uuid4().hex}",
                 )
@@ -689,6 +699,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=other_name,
                     sandbox_uid=other_uid,
+                    identity=identity_ref(other_identity),
                     pod=other_pod,
                     marker=other_marker,
                 )
@@ -713,6 +724,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                     runner=runner,
                     sandbox=shared_name,
                     sandbox_uid=current_uid,
+                    identity=identity_ref(current_identity),
                     pod=current_pod,
                     marker=current_marker,
                 )

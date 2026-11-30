@@ -176,9 +176,14 @@ func (e *Executor) dispatch(ctx context.Context, request store.ExecutionRequest)
 		if !strings.HasPrefix(args.Spec.Cwd, "/") {
 			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_INVALID_ARGUMENTS, "spec.cwd must be an absolute path")
 		}
+		identity, err := e.sandboxIdentity(ctx, request, args.Target)
+		if err != nil {
+			return nil, err
+		}
 		request := &dispatcherpb.CreateSessionRequest{
 			SessionId:   args.SessionID,
 			SetupScript: args.SetupScript,
+			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
 				Model:           args.Spec.Model,
 				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID),
@@ -310,6 +315,30 @@ func (e *Executor) getEnvironment(ctx context.Context, request store.ExecutionRe
 		return nil, readFailure("Environment Service", err)
 	}
 	return protoResult(response)
+}
+
+// sandboxIdentity is the exact Identity the target Sandbox runs as, which a delegated Session runs as. The Environment
+// Service names it, as the effective caller sees the Sandbox, but not its UID, and this executor has no other
+// reader of another Identity's UID. A Sandbox acting as the effective caller itself is therefore the case it can
+// name, with the UID recorded at admission; any other Identity is refused. The Dispatcher checks the live incarnation.
+func (e *Executor) sandboxIdentity(ctx context.Context, request store.ExecutionRequest, target contract.TargetRef) (*identitypb.Identity, error) {
+	caller, ok := request.Caller.(store.IdentityCaller)
+	if !ok {
+		return nil, errors.New("the Action caller is not an Identity")
+	}
+	descriptor, err := e.environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
+		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
+	}})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
+		}
+		return nil, readFailure("Environment Service", err)
+	}
+	if descriptor.IdentityName == nil || *descriptor.IdentityName != caller.Identity.Name {
+		return nil, refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "a Session may only be created on a Sandbox that acts as the calling Identity")
+	}
+	return &identitypb.Identity{Name: caller.Identity.Name, Uid: caller.Identity.UID}, nil
 }
 
 func (e *Executor) getSession(ctx context.Context, request store.ExecutionRequest) (any, error) {

@@ -285,6 +285,7 @@ func TestDispatcherServiceAccountSVIDDoesNotOwnSandboxIdentitySessions(t *testin
 	sessionID := uuid.NewString()
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID,
+		Identity:  ownerIdentity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID},
@@ -326,6 +327,7 @@ func TestDispatcherIdentitySVIDDoesNotInheritSameNamedAccountAuthority(t *testin
 	sessionID := uuid.NewString()
 	_, err := ownerClient.CreateSession(authoritySVIDContext(t), &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID,
+		Identity:  ownerIdentity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				Environment: &sessionpb.ExactEnvironment{Name: ownerSandbox.Name, Uid: ownerSandbox.UID},
@@ -364,7 +366,7 @@ func TestRPCIdentityOnlyOwnershipKeepsServiceBackendReads(t *testing.T) {
 	spec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 		Environment: &sessionpb.ExactEnvironment{Name: caller.Name, Uid: authoritySandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 	}}}}
-	request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Spec: spec}
+	request := &dispatcherpb.CreateSessionRequest{SessionId: uuid.NewString(), Identity: ownerIdentity, Spec: spec}
 	if _, err := peers.sameNamedIdentity.CreateSession(authoritySVIDContext(t), request); status.Code(err) != codes.NotFound {
 		t.Fatalf("same-named workload Identity created a Session: %v, want NotFound", err)
 	}
@@ -401,6 +403,7 @@ func TestCreateSessionRejectsMissingIdentityEvenWhenSandboxLookupSucceeds(t *tes
 	client := peers.component
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
+		Identity:  &identitypb.Identity{Name: "unbound-identity", Uid: uuid.NewString()},
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 			Environment: &sessionpb.ExactEnvironment{Name: caller.Name, Uid: authoritySandboxUID}, Harness: sessionpb.Harness_HARNESS_CODEX,
 		}}}},
@@ -423,6 +426,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	setup := "echo retained"
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(),
+		Identity:  identity,
 		Spec: &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
 				Environment: &sessionpb.ExactEnvironment{Name: snapshot.Name, Uid: snapshot.UID},

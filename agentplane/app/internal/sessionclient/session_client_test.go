@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
@@ -44,7 +45,11 @@ func sessionClientTestSpec() *sessionpb.SessionSpec {
 }
 
 func sessionClientTestRequest(id string) *dispatcherpb.CreateSessionRequest {
-	return &dispatcherpb.CreateSessionRequest{SessionId: id, Spec: sessionClientTestSpec()}
+	return &dispatcherpb.CreateSessionRequest{SessionId: id, Spec: sessionClientTestSpec(), Identity: sessionClientTestIdentity()}
+}
+
+func sessionClientTestIdentity() *identitypb.Identity {
+	return &identitypb.Identity{Name: "operator-identity", Uid: "identity-uid"}
 }
 
 func TestParseSessionSpecOverlaysDefaultsAndRejectsUnknownFields(t *testing.T) {
@@ -79,11 +84,14 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionID, spec, &setup)
+	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), sessionID, spec, &setup)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := dispatcher.openRequest
+	if !proto.Equal(request.GetIdentity(), sessionClientTestIdentity()) {
+		t.Fatalf("Identity not forwarded: %v", request)
+	}
 	if request.GetSessionId() != sessionID.String() || request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetName() != "operator-sandbox" ||
 		request.GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != "sandbox-uid" || !proto.Equal(request.GetSpec(), spec) {
 		t.Fatalf("CreateSession request = %v", request)
@@ -97,7 +105,7 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 	}
 
 	dispatcher.opening = nil
-	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionID, spec, nil); err == nil {
+	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), sessionID, spec, nil); err == nil {
 		t.Fatal("missing or mismatched opening identity was accepted")
 	} else {
 		var notFound *SessionNotFoundError
@@ -109,7 +117,7 @@ func TestCreateSessionPreservesIdentitySpecAndOptionalSetupScript(t *testing.T) 
 		t.Fatalf("absent setup script should stay absent: %v", dispatcher.openRequest)
 	}
 	longScript := strings.Repeat("界", MaxSetupScriptCharacters+1)
-	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionID, spec, &longScript); err == nil {
+	if _, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), sessionID, spec, &longScript); err == nil {
 		t.Fatal("overlong setup script was accepted")
 	}
 }
@@ -122,7 +130,7 @@ func TestCreateSessionForwardsNilUUID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", uuid.Nil, sessionClientTestSpec(), nil)
+	opening, err := client.CreateSession(context.Background(), "operator-sandbox", "sandbox-uid", sessionClientTestIdentity(), uuid.Nil, sessionClientTestSpec(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

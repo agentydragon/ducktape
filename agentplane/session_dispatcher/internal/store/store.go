@@ -706,8 +706,8 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
-func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placement.SessionPlacement, spec *sessionpb.SessionSpec, setupScript *string) error {
-	if spec == nil {
+func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
+	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) {
 		return ErrSessionConflict
 	}
 	oldBytes, err := Wire(o.Spec)
@@ -762,7 +762,7 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 			if err := existing.AuthorizeCreateRetry(caller); err != nil {
 				return err
 			}
-			if err := existing.MatchRequest(sandboxName, sandboxUID, sessionPlacement, spec, setupScript); err != nil {
+			if err := existing.MatchRequest(sandboxName, sandboxUID, sessionPlacement, execution.Identity, spec, setupScript); err != nil {
 				return err
 			}
 			result = existing

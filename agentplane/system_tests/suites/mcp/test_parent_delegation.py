@@ -155,6 +155,7 @@ async def test_parent_session_delegates_through_the_action_cli(
         dispatcher,
         sandbox=parent_view.target.name,
         sandbox_uid=parent_view.target.uid,
+        identity_name=parent_view.identity_name,
         harness=session_pb2.HARNESS_CODEX,
         model=offered[session_pb2.HARNESS_CODEX],
     )
@@ -235,6 +236,7 @@ async def test_parent_session_delegates_through_the_action_cli(
         dispatcher,
         sandbox=parent_view.target.name,
         sandbox_uid=parent_view.target.uid,
+        identity_name=parent_view.identity_name,
         harness=session_pb2.HARNESS_CODEX,
         model=configuration["model"],
         cwd=f"{workspace['root'].rstrip('/')}/parent-delegated-{uuid4()}",

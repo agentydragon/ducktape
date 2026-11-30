@@ -27,7 +27,7 @@ from agentplane.grpc.serving import serving
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
-from agentplane.proto import session_pb2
+from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -230,7 +230,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
             assert initial["changed"] == {}
             assert initial["updatesConnected"] is True
             thread_id = await event_logs.seed("shelved", "test-global-thread")
-            await namespace.custom_objects.create_namespaced_custom_object(
+            identity = await namespace.custom_objects.create_namespaced_custom_object(
                 GROUP,
                 VERSION,
                 namespace.name,
@@ -250,6 +250,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
                 session_dispatcher.stub.CreateSession,
                 session_dispatcher_pb2.CreateSessionRequest(
                     session_id=str(thread_id),
+                    identity=identity_pb2.Identity(name="test-archive-identity", uid=identity["metadata"]["uid"]),
                     spec=session_pb2.SessionSpec(
                         placement=session_pb2.SessionPlacement(
                             environment_hosted=session_pb2.EnvironmentHostedPlacement(

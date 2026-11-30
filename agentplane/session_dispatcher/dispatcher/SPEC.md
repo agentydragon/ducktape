@@ -51,8 +51,8 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 - Delegated calls use ordinary Identity Session ownership and `bind_session` checks. Actor grants
   never confer component privileges on the effective Identity. The Action actor's service broker
   grant applies only to automatic wake and does not lend component authority to that Identity.
-  Native Session creation still resolves the selected Sandbox's live execution Identity, which may
-  differ from the creator only under the existing explicit policy grant.
+  Native Session creation resolves the selected Sandbox's live execution Identity, which the request must
+  name, and which may differ from the creator only under the existing explicit policy grant.
 - Durable openings and dispatch rows retain the service actor, effective Identity and Action correlation
   separately. Request and execution UUIDs are correlation only; Session/command IDs and domain
   request equality retain their reconciliation meaning. Retries cannot rewrite admission evidence.
@@ -110,6 +110,10 @@ subscription intents and reports source gaps or failures.
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
+- `CreateSession` requires `identity` (name and UID, the exact incarnation; `INVALID_ARGUMENT` otherwise) and checks it
+  against the Identity the Session will run as, the one the placement's Sandbox names now: a different one fails
+  `FAILED_PRECONDITION` and records nothing. Naming the Identity grants nothing: the caller still needs authority to
+  create a Session as it.
 - `CreateSession` requires `session_id` to be a canonical lowercase UUID before reading Sandbox state or recording a
   Session. Exact retries and authorized reads still find the record after its required Environment disappears.
   Explicit Session deletion is separate and not yet implemented; callers must not deliberately reuse a Session UUID
@@ -122,8 +126,8 @@ subscription intents and reports source gaps or failures.
   Dispatcher checks the same retained owner UID or configured service-caller authority as receipt reads; an
   Identity creator can recover its receipt only when the retained creator Identity name and UID match. An
   unauthorized caller gets `NOT_FOUND` without conflict details. The comparison is shared with
-  transactional creation and includes exact environment name/UID, deterministic spec bytes, and optional
-  setup bytes. Matching retries do not consult live environment inventory or change materialization,
+  transactional creation and includes exact environment name/UID, the named Identity, deterministic spec bytes, and
+  optional setup bytes. Matching retries do not consult live environment inventory or change materialization,
   attribution or wake state. Delegated calls still pass middleware's current
   effective-identity validation and never inherit their actor's privilege. An absent row still requires
   normal fresh admission; this path provides no historical deletion registry.

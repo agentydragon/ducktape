@@ -12,7 +12,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.session_events import SessionEventPages
-from agentplane.proto import event_pb2, session_pb2
+from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, accepted_session
 from agentplane.system_tests.driver.session_spec import environment_session_spec
@@ -55,15 +55,17 @@ class Session:
         history: HistoryServiceClient,
         *,
         spec: session_pb2.SessionSpec,
+        identity: identity_pb2.Identity,
         session_id: UUID,
         setup_script: str | None = None,
     ) -> Session:
+        """Create the Session; `identity` is the exact Identity incarnation its Sandbox runs as."""
         if spec.placement.WhichOneof("kind") != "environment_hosted":
             raise ValueError("platform Session requires environment-hosted placement")
         environment = spec.placement.environment_hosted.environment
         if not environment.name or not environment.uid:
             raise ValueError("Session requires an exact Environment name and UID")
-        request = session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec)
+        request = session_dispatcher_pb2.CreateSessionRequest(session_id=str(session_id), spec=spec, identity=identity)
         if setup_script is not None:
             request.setup_script = setup_script
         with tracer.start_as_current_span(
@@ -193,6 +195,7 @@ async def run_session_setup_script(
     *,
     sandbox_name: str,
     sandbox_uid: str,
+    identity: identity_pb2.Identity,
     session_id: UUID,
     harness: session_pb2.Harness,
     model: str,
@@ -205,6 +208,7 @@ async def run_session_setup_script(
         history,
         session_id=session_id,
         setup_script=setup_script,
+        identity=identity,
         spec=environment_session_spec(sandbox_name, sandbox_uid, harness=harness, model=model, cwd=cwd),
     )
     return await session.setup_output()

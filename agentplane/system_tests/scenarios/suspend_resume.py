@@ -36,7 +36,7 @@ from agentplane.system_tests.driver.agent import (
 from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.identity import API_VERSION
+from agentplane.system_tests.driver.identity import API_VERSION, sandbox_identity
 from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -195,6 +195,7 @@ async def operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_c
         dispatcher,
         sandbox=target.name,
         sandbox_uid=target.uid,
+        identity_name=view.identity_name,
         harness=harness,
         model=model_name,
         cwd=WORKING_DIRECTORY,
@@ -337,6 +338,7 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
         dispatcher,
         sandbox=target.name,
         sandbox_uid=target.uid,
+        identity_name=view.identity_name,
         harness=harness,
         model=model_name,
         cwd=WORKING_DIRECTORY,
@@ -344,6 +346,7 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     session_id = str(uuid4())
     spec = environment_session_spec(target.name, target.uid, harness=harness, model=model_name, cwd=WORKING_DIRECTORY)
+    identity = await sandbox_identity(cluster, view)
     command = shlex.join(
         [
             CLI,
@@ -355,6 +358,10 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
             target.name,
             "--sandbox-uid",
             target.uid,
+            "--identity",
+            identity.name,
+            "--identity-uid",
+            identity.uid,
             "--spec",
             json.dumps(MessageToDict(spec)),
         ]
@@ -465,6 +472,7 @@ class _ResumeRun:
             self.dispatcher,
             sandbox=self.view.target.name,
             sandbox_uid=self.view.target.uid,
+            identity_name=self.view.identity_name,
             harness=harness,
             model=(await models_offered_for(self.client, [harness]))[harness],
             cwd=cwd,

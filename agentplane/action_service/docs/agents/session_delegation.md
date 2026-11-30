@@ -102,6 +102,7 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
+`sessions__create` works only on an environment that runs as your own Identity; any other is refused.
 Call `sessions__create` with `harness` and `model` from one returned `configurations` entry, and put a
 unique directory below the returned `workspace.root` in `cwd`:
 

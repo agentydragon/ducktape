@@ -108,10 +108,10 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	if _, err := actions.GetSession(delegated, &dispatcherpb.GetSessionRequest{SessionId: foreign}); status.Code(err) != codes.NotFound {
 		t.Fatalf("delegator inherited component authority: %v", err)
 	}
-	if _, err := actions.CreateSession(delegated, nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID)); status.Code(err) != codes.PermissionDenied {
+	if _, err := actions.CreateSession(delegated, nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("ungranted delegated lifecycle: %v", err)
 	}
-	appRequest := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID)
+	appRequest := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)
 	for range 2 {
 		if _, err := app.CreateSession(t.Context(), appRequest); err != nil {
 			t.Fatalf("direct service native creation/receipt: %v", err)
@@ -120,7 +120,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 	addEnvironmentGrant(rules, "service-bind-session", ownerObject, "bind_session", policyapi.EnvironmentSelector{
 		BoundIdentity: &policyapi.BoundIdentitySelector{Self: true},
 	}, nil)
-	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID)
+	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)
 	if _, err := actions.CreateSession(delegated, request); err != nil {
 		t.Fatalf("granted service-delegated native creation: %v", err)
 	}

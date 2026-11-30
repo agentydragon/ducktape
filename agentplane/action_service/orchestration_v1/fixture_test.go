@@ -19,6 +19,7 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyfixture"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -164,6 +165,16 @@ func (f fixture) launch(t *testing.T, name string, grants ...string) contract.Sa
 		t.Fatal(err)
 	}
 	return resultOf[Launched](f.attempt(t, f.caller, contract.ActionLaunchSandbox, string(arguments))).Sandbox
+}
+
+// sandboxIdentity is the exact Identity incarnation a launched Sandbox acts as: the Identity named after it.
+func (f fixture) sandboxIdentity(t *testing.T, launched contract.SandboxRef) *identitypb.Identity {
+	t.Helper()
+	var identity policyapi.Identity
+	if err := kube.Get(t.Context(), client.ObjectKey{Namespace: f.namespace, Name: launched.Name}, &identity); err != nil {
+		t.Fatal(err)
+	}
+	return &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
 }
 
 // identityGrant is the one PolicyBinding identity owns: the grant of a launch's PolicySets.
