@@ -96,7 +96,7 @@ export function literalKey(node) {
   if (node.bigint !== undefined) return `bi:${node.bigint}`;
   if (node.value === null) return "null";
   // Lean's JSON decoder replaces isolated surrogates with U+FFFD. Keep a
-  // distinct, lossless key so its string lowering can refuse these literals.
+  // distinct, lossless key that string lowering reads as UTF-16 code units.
   if (typeof node.value === "string" && !node.value.isWellFormed())
     return `s16:${Array.from(node.value, (c) => c.codePointAt(0).toString(16)).join(",")}`;
   return `${{ string: "s", number: "n", boolean: "b" }[typeof node.value]}:${node.value}`;

@@ -42,6 +42,20 @@ def moduleExportName (j : Json) : Except String Name := do
   else
     identifier j
 
+/-- The `s16:` literal key lists a string's code points in hexadecimal. An
+isolated surrogate is its own code point. -/
+private def illFormedString (codes : String) : Except String JSString := do
+  let units ← (codes.splitOn ",").mapM fun hex => do
+    let some code := Num.natOf 16 hex.toList | throw s!"invalid code point {hex} in a string literal"
+    if code ≤ 0xffff then
+      pure [code.toUInt16]
+    else if code ≤ 0x10ffff then
+      let offset := code - 0x10000
+      pure [(0xd800 + offset / 0x400).toUInt16, (0xdc00 + offset % 0x400).toUInt16]
+    else
+      throw s!"invalid code point {hex} in a string literal"
+  return JSString.ofUnits units.flatten
+
 private def literal (key : String) : Except String Expr := do
   match key with
   | "null" =>
@@ -52,7 +66,7 @@ private def literal (key : String) : Except String Expr := do
     return .bool false
   | _ =>
     if key.startsWith "s16:" then
-      throw "string literal contains an isolated UTF-16 surrogate"
+      return .str (← illFormedString (key.drop 4).toString)
     if key.startsWith "s:" then
       return .str (key.drop 2).toString
     if key.startsWith "n:" then

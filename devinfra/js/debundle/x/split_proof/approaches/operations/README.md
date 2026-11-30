@@ -139,6 +139,12 @@ The same fixture also moves the loop together with that writer.
 Direct `eval`, top-level `await`, and code that requires the original module
 location also prevent this construction.
 
+CoreJS strings are UTF-16 code units, so a string literal with an isolated
+surrogate, such as the regular-expression source `"[\uD800-\uDBFF]"`, lowers
+like any other string. The [lone-surrogate fixture](fixtures/lone_surrogate/)
+moves such literals out of their module. Its consumer reads the same code units
+and builds the same regular expressions from them in both layouts.
+
 The [mutable-state fixture](fixtures/mutable_state/) moves `let count = 0` and
 two writers together. An unchanged consumer increments twice, subtracts three,
 and increments again. Its imported live binding and entry-local reader both
