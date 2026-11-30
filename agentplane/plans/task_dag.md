@@ -469,21 +469,20 @@ ID, with every existing one deleted (#21026, migration `00028`); the removal of 
 notice store, delivery claims, debounce and the inbox entry reads and writes (#21033); and source work
 leased and fenced on the subscription instead of the Session's inbox row (#21038, migration `00029`);
 the retired settings no longer emitted by the Python settings and generated ConfigMap (#21058) nor decoded
-by the Go config (#21065); and the
-old inbox tables dropped (#21059, migration `00030`).
+by the Go config (#21065); the old inbox tables dropped (#21059, migration `00030`); the notification
+service's dead egress rule to History removed (#21068); and the `internal/inbox` package renamed
+`internal/subscriptionstore`, with the docs saying what the service holds (#21074).
 
 **Released.** Flux image automation deployed the switch to `agentplane-staging` as image `3693d1a` on
 2026-11-30, with the operator's approval. Checked read-only afterwards: the `notifications`, `sessions` and
 `app` Deployments ran it, the notification database had 0 subscriptions (`00028`), and the Dispatcher had
-a mailbox for each of its 155 Sessions (#20993). The table drop (`00030`) was merged after that check
-and had not yet reached a Deployment when last looked at.
+a mailbox for each of its 155 Sessions (#20993). The table drop (`00030`) reached staging in image
+`75708e0`: checked read-only on 2026-11-30, the notification database was at migration 30 and `inbox`,
+`entry` and `notice` no longer existed.
 
 Pending: nothing for the cutover itself; the cleanups below remain.
 
-1. **Confirm the table drop deployed.** Read-only: `to_regclass('inbox')` and `to_regclass('entry')` are
-   null in the staging `notifications` database, and the `notifications` Deployment runs an image built
-   after `730d9af83b`. Delete this item once checked.
-2. **The renames** in `NOTIFICATION_INBOX_TABLES_DROP`.
+1. **The renames** left in `NOTIFICATION_INBOX_TABLES_DROP`: the two quota keys and the wakeup channel.
 
 Cleanups and followups:
 
