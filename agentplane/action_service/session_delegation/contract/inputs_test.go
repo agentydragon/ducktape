@@ -7,12 +7,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 )
 
 func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func TestInputsUseApprovedActionNamesAndSchemas(t *testing.T) {
 }
 
 func TestInputDecoderRejectsUnknownFieldsAndInvalidEnums(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

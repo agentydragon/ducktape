@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -47,8 +48,9 @@ func NewExecutor(
 	environment environmentpb.EnvironmentServiceClient,
 	dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient,
+	patternBudget time.Duration,
 ) (*Executor, error) {
-	inputs, err := contract.NewInputs()
+	inputs, err := contract.NewInputs(patternBudget)
 	if err != nil {
 		return nil, err
 	}

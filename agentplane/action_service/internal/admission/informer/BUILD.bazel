@@ -8,6 +8,7 @@ go_library(
     deps = [
         "//agentplane/action_service/internal/admission/policies",
         "//agentplane/identity/auth",
+        "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/reader",
         "//agentplane/watchhealth",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -18,7 +19,7 @@ func TestPatternTimeoutDoesNotAutoApprove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, err := catalog.CompileSchema(document)
+	schema, err := catalog.CompileSchema(document, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func TestPatternTimeoutStopsLaterAutoApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema, err := catalog.CompileSchema(document)
+	schema, err := catalog.CompileSchema(document, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -163,7 +163,9 @@ func (r readiness) Check(ctx context.Context, request *healthpb.HealthCheckReque
 // declared, not discovered, so a direct tool the roster lacks is a typo found now. Each group requests its boxes'
 // WorkloadCredentials. The offered templates are read once, here, so that a missing or unsafe one stops the service
 // rather than failing each create.
-func sandboxExecutors(ctx context.Context, groups *catalog.Catalog, kube *rest.Config) (map[string]worker.Executor, error) {
+func sandboxExecutors(
+	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration,
+) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
@@ -196,7 +198,7 @@ func sandboxExecutors(ctx context.Context, groups *catalog.Catalog, kube *rest.C
 		if err := inventory.CheckTemplates(ctx); err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
-		executor, err := sandbox.NewExecutor(binding, inventory)
+		executor, err := sandbox.NewExecutor(binding, inventory, patternBudget)
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +232,7 @@ func offer(key string, group *catalog.Group, actions map[string]catalog.ActionDe
 func orchestrationExecutors(
 	groups *catalog.Catalog, kube *rest.Config, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait time.Duration,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
@@ -248,7 +250,7 @@ func orchestrationExecutors(
 		if !isOrchestration {
 			continue
 		}
-		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, policy, environment, dispatcher, history, directWait)
+		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, policy, environment, dispatcher, history, directWait, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -267,13 +269,14 @@ func sessionDelegationExecutors(
 	environment environmentpb.EnvironmentServiceClient,
 	dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient,
+	patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	for key, group := range groups.Groups() {
 		if _, isSessionDelegation := group.Executor.(catalog.SessionDelegationBinding); !isSessionDelegation {
 			continue
 		}
-		executor, err := sessiondelegation.NewExecutor(key, environment, dispatcher, history)
+		executor, err := sessiondelegation.NewExecutor(key, environment, dispatcher, history, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("ActionGroup %s: %w", key, err)
 		}
@@ -293,14 +296,16 @@ func dial(p peer) (*grpc.ClientConn, error) {
 // mcpExecutors builds the Executor of each MCP group, which withdraws the group's Actions until its server lists them:
 // a server that is down leaves its group unavailable, not the service stopped. linkages read the tokens of the
 // OAuth-backed groups.
-func mcpExecutors(groups *catalog.Catalog, linkages mcpexec.Linkages) (map[string]*mcpexec.Executor, error) {
+func mcpExecutors(
+	groups *catalog.Catalog, linkages mcpexec.Linkages, patternBudget time.Duration,
+) (map[string]*mcpexec.Executor, error) {
 	byGroup := map[string]*mcpexec.Executor{}
 	for key, group := range groups.Groups() {
 		binding, isMCP := group.Executor.(catalog.MCPBinding)
 		if !isMCP {
 			continue
 		}
-		executor, err := mcpexec.New(groups, key, binding, linkages, mcpexec.DefaultTiming())
+		executor, err := mcpexec.New(groups, key, binding, linkages, mcpexec.DefaultTiming(), patternBudget)
 		if err != nil {
 			return nil, err
 		}
@@ -431,7 +436,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	defer stopIdentities()
-	policy := informer.NewIndex()
+	policy := informer.NewIndex(c.argumentPatternBudget())
 	admission, err := gate(c, d, policy, identities.uids)
 	if err != nil {
 		return err
@@ -466,7 +471,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err := linkages.RemoveUnconfigured(ctx); err != nil {
 		return fmt.Errorf("removing the linkages of unconfigured MCP servers: %w", err)
 	}
-	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube)
+	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget())
 	if err != nil {
 		return err
 	}
@@ -496,7 +501,8 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		defer policyConnection.Close()
 		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policypb.NewPolicyServiceClient(policyConnection),
-			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)))
+			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)),
+			c.argumentPatternBudget())
 		if err != nil {
 			return err
 		}
@@ -543,6 +549,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			environmentpb.NewEnvironmentServiceClient(environmentConn),
 			dispatcherpb.NewSessionDispatcherClient(dispatcherConn),
 			historypb.NewHistoryServiceClient(historyConn),
+			c.argumentPatternBudget(),
 		)
 		if err != nil {
 			return err
@@ -550,7 +557,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		maps.Copy(byGroup, delegated)
 	}
 	requests := store.New(db)
-	supervisors, err := mcpExecutors(c.ActionGroups, linkages)
+	supervisors, err := mcpExecutors(c.ActionGroups, linkages, c.argumentPatternBudget())
 	if err != nil {
 		return err
 	}

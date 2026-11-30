@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -38,7 +39,7 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 	}
 	for name, v := range golden.Views {
 		t.Run(name, func(t *testing.T) {
-			index := informer.NewIndex()
+			index := informer.NewIndex(time.Second)
 			for _, set := range v.PolicySets {
 				index.Rules.PutPolicySet(&set)
 			}

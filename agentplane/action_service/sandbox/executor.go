@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
@@ -23,8 +24,8 @@ type Executor struct {
 	inputs    contract.Inputs
 }
 
-func NewExecutor(binding catalog.PodBinding, inventory *Inventory) (*Executor, error) {
-	inputs, err := contract.Bind(binding)
+func NewExecutor(binding catalog.PodBinding, inventory *Inventory, patternBudget time.Duration) (*Executor, error) {
+	inputs, err := contract.Bind(binding, patternBudget)
 	if err != nil {
 		return nil, err
 	}

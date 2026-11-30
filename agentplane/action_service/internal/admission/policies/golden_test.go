@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -91,7 +92,7 @@ func TestRulesParseAccordingToFixture(t *testing.T) {
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			got := "accepted"
-			if _, err := ParseRule(vector.Rule); err != nil {
+			if _, err := ParseRule(vector.Rule, time.Second); err != nil {
 				got = "refused"
 			}
 			if got != vector.Outcome {
@@ -106,7 +107,7 @@ func TestPoliciesEvaluateAccordingToFixture(t *testing.T) {
 	for name, vector := range vectors {
 		t.Run(name, func(t *testing.T) {
 			var got evaluationOutcome
-			if policy, err := ParseRule(vector.Rule); err != nil {
+			if policy, err := ParseRule(vector.Rule, time.Second); err != nil {
 				refused := "refused: " + err.Error()
 				got.Raised = &refused
 			} else {
@@ -137,7 +138,7 @@ func TestProviderDecidesAccordingToFixture(t *testing.T) {
 						if rule.Type != RuleType {
 							continue
 						}
-						policy, err := ParseRule(rule)
+						policy, err := ParseRule(rule, time.Second)
 						if err != nil {
 							t.Fatalf("rules[%d]: %v", number, err)
 						}

@@ -5,12 +5,13 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 )
 
 func TestFourCommandInputsAdvertiseAndDecodeTheirOwnRequiredFields(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +38,7 @@ func TestFourCommandInputsAdvertiseAndDecodeTheirOwnRequiredFields(t *testing.T)
 }
 
 func TestNumericInputBounds(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestNumericInputBounds(t *testing.T) {
 }
 
 func TestOptionalPointersRejectNullAndPreserveAbsentDefaults(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestOptionalPointersRejectNullAndPreserveAbsentDefaults(t *testing.T) {
 }
 
 func TestCentralSamplerEndpointIsNotAnInput(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func TestCentralSamplerEndpointIsNotAnInput(t *testing.T) {
 }
 
 func TestLaunchArraysKeepUniquenessItemBoundsAndGrantEnum(t *testing.T) {
-	inputs, err := NewInputs()
+	inputs, err := NewInputs(time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@ type testInput struct {
 }
 
 func TestInputAdvertisementAndTypedDecode(t *testing.T) {
-	input, err := NewInput[testInput](InputOptions{Name: "run", Description: "Run a task"})
+	input, err := NewInput[testInput](InputOptions{PatternBudget: testPatternBudget, Name: "run", Description: "Run a task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 	// A schema default is only an annotation: the decoder does not fill absent data.
 	optional, err := NewInput[struct {
 		Count int `json:"count,omitempty" jsonschema:"default=3"`
-	}](InputOptions{Name: "optional", Description: "Optional count"})
+	}](InputOptions{PatternBudget: testPatternBudget, Name: "optional", Description: "Optional count"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestInputAdvertisementAndTypedDecode(t *testing.T) {
 }
 
 func TestInputBindingIsolation(t *testing.T) {
-	options := InputOptions{Name: "bounded", Description: "Bounded input"}
+	options := InputOptions{PatternBudget: testPatternBudget, Name: "bounded", Description: "Bounded input"}
 	newBounded := func(maximum string) Input[struct {
 		Count int `json:"count"`
 	}] {
@@ -127,10 +127,11 @@ func TestInputBindingIsolation(t *testing.T) {
 
 func TestNewInputRejectsInvalidContracts(t *testing.T) {
 	for _, options := range []InputOptions{
-		{Name: "", Description: "Valid description"},
-		{Name: "Invalid", Description: "Valid description"},
-		{Name: "valid", Description: ""},
-		{Name: "valid", Description: "Valid description", Configure: func(schema *jsonschema.Schema) error {
+		{Name: "valid", Description: "Valid description"},
+		{PatternBudget: testPatternBudget, Name: "", Description: "Valid description"},
+		{PatternBudget: testPatternBudget, Name: "Invalid", Description: "Valid description"},
+		{PatternBudget: testPatternBudget, Name: "valid", Description: ""},
+		{PatternBudget: testPatternBudget, Name: "valid", Description: "Valid description", Configure: func(schema *jsonschema.Schema) error {
 			schema.Ref = "https://example.invalid/foreign-schema"
 			return nil
 		}},
@@ -139,7 +140,7 @@ func TestNewInputRejectsInvalidContracts(t *testing.T) {
 			t.Errorf("NewInput(%+v) succeeded", options)
 		}
 	}
-	if _, err := NewInput[string](InputOptions{Name: "valid", Description: "Valid description"}); err == nil {
+	if _, err := NewInput[string](InputOptions{PatternBudget: testPatternBudget, Name: "valid", Description: "Valid description"}); err == nil {
 		t.Fatal("non-object input succeeded")
 	}
 }

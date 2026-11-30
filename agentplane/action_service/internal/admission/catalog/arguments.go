@@ -33,9 +33,6 @@ var annotatedFormats = []string{
 // mismatch: a mismatch may be negated by `not`, select a branch, or ignore a patternProperties entry.
 var ErrPatternEvaluation = errors.New("argument schema regular expression could not be evaluated")
 
-// patternBudget bounds one validation's regex matches. Waiting for the schema's gate is not part of it.
-const patternBudget = 250 * time.Millisecond
-
 type patternState struct {
 	deadline time.Time
 	failed   bool
@@ -48,6 +45,8 @@ type CompiledSchema struct {
 	schema *jsonschema.Schema
 	state  *patternState
 	gate   chan struct{}
+	// patternBudget bounds one validation's regex matches. Waiting for the gate is not part of it.
+	patternBudget time.Duration
 }
 
 // Validate rejects the whole validation when a regexp evaluation fails. Concurrent validations of a schema with
@@ -64,7 +63,7 @@ func (s *CompiledSchema) Validate(ctx context.Context, value any) error {
 		return ctx.Err()
 	}
 	s.state.failed = false
-	s.state.deadline = time.Now().Add(patternBudget)
+	s.state.deadline = time.Now().Add(s.patternBudget)
 	err := s.schema.Validate(value)
 	if s.state.failed {
 		return ErrPatternEvaluation
@@ -98,8 +97,12 @@ func (r boundedRegexp) MatchString(value string) bool {
 
 // CompileSchema compiles document, a JSON Schema of an Action's arguments decoded as jsonschema.UnmarshalJSON decodes
 // JSON. Patterns use Unicode-aware ECMAScript mode. A schema without `$schema` uses draft 2020-12. Only this
-// document and the drafts' built-in metaschemas can be resolved.
-func CompileSchema(document any) (*CompiledSchema, error) {
+// document and the drafts' built-in metaschemas can be resolved. patternBudget bounds the regex matches of
+// compiling it and of each later validation; it must be positive.
+func CompileSchema(document any, patternBudget time.Duration) (*CompiledSchema, error) {
+	if patternBudget <= 0 {
+		return nil, fmt.Errorf("pattern budget %v must be positive", patternBudget)
+	}
 	state := &patternState{}
 	// The engine also compiles `format: regex` values during validation. Those matchers are never used.
 	compiling, hasPattern := true, false
@@ -135,7 +138,7 @@ func CompileSchema(document any) (*CompiledSchema, error) {
 	if hasPattern {
 		gate = make(chan struct{}, 1)
 	}
-	return &CompiledSchema{schema: schema, state: state, gate: gate}, nil
+	return &CompiledSchema{schema: schema, state: state, gate: gate, patternBudget: patternBudget}, nil
 }
 
 // noDocuments loads no document a schema refers to; the library's default loader reads local files.
@@ -147,23 +150,16 @@ func (noDocuments) Load(url string) (any, error) {
 
 // CheckArguments checks arguments, decoded as jsonschema.UnmarshalJSON decodes JSON, against the Action's input
 // schema. It returns nil when they satisfy it, ErrInvalidArguments when they do not, ErrPatternEvaluation when a
-// pattern cannot be evaluated, ctx's error when ctx ends while waiting, and another error when the schema is not one
-// CompileSchema compiles.
+// pattern cannot be evaluated, ctx's error when ctx ends while waiting, and errUncompiledSchema when an enforced
+// schema has no compiled Arguments.
 func (a ActionDefinition) CheckArguments(ctx context.Context, arguments any) error {
 	if a.InputSchemaValidation.GetStatus() == action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		return nil
 	}
-	schema := a.Arguments
-	if schema == nil {
-		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(a.InputSchema))
-		if err != nil {
-			return fmt.Errorf("input schema is not JSON: %w", err)
-		}
-		if schema, err = CompileSchema(document); err != nil {
-			return fmt.Errorf("input schema: %w", err)
-		}
+	if a.Arguments == nil {
+		return errUncompiledSchema
 	}
-	if err := schema.Validate(ctx, arguments); err != nil {
+	if err := a.Arguments.Validate(ctx, arguments); err != nil {
 		if errors.Is(err, ErrPatternEvaluation) || ctx.Err() != nil {
 			return err
 		}
@@ -172,14 +168,17 @@ func (a ActionDefinition) CheckArguments(ctx context.Context, arguments any) err
 	return nil
 }
 
+// errUncompiledSchema is an enforced input schema that did not compile when its definition was built.
+var errUncompiledSchema = errors.New("the input schema did not compile")
+
 // inspectSchema reports enforcement only after the schema compiles, returning the compiled schema with it; failure
 // is unknown for configured Actions.
-func inspectSchema(raw json.RawMessage) (*action_servicepb.InputSchemaValidation, *CompiledSchema) {
+func inspectSchema(raw json.RawMessage, patternBudget time.Duration) (*action_servicepb.InputSchemaValidation, *CompiledSchema) {
 	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
 		return nil, nil
 	}
-	compiled, err := CompileSchema(document)
+	compiled, err := CompileSchema(document, patternBudget)
 	if err != nil {
 		return nil, nil
 	}

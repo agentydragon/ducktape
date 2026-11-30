@@ -14,13 +14,16 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+// testPatternBudget keeps catastrophic-pattern cases short.
+const testPatternBudget = 250 * time.Millisecond
+
 func compileTestSchema(t *testing.T, text string) *CompiledSchema {
 	t.Helper()
 	document, err := jsonschema.UnmarshalJSON(strings.NewReader(text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	compiled, err := CompileSchema(document)
+	compiled, err := CompileSchema(document, testPatternBudget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +142,7 @@ func TestGateWaitLongerThanThePatternBudgetStillValidates(t *testing.T) {
 		go func() { result <- schema.Validate(t.Context(), "aaa") }()
 		synctest.Wait()
 		// Virtual time: the validation stays queued for twice the budget without waiting that long.
-		time.Sleep(2 * patternBudget)
+		time.Sleep(2 * testPatternBudget)
 		<-schema.gate
 		if err := <-result; err != nil {
 			t.Fatalf("validation queued past the budget returned %v; want it to match", err)
@@ -149,7 +152,7 @@ func TestGateWaitLongerThanThePatternBudgetStillValidates(t *testing.T) {
 
 func TestPatternFailureSurvivesArgumentChecking(t *testing.T) {
 	const schema = `{"type":"object","properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}`
-	definition := ActionDefinition{InputSchema: json.RawMessage(schema)}
+	definition := ActionDefinition{InputSchema: json.RawMessage(schema), Arguments: compileTestSchema(t, schema)}
 	value := map[string]any{"value": strings.Repeat("a", 96) + "!"}
 	if err := definition.CheckArguments(t.Context(), value); !errors.Is(err, ErrPatternEvaluation) {
 		t.Fatalf("CheckArguments returned %v; want pattern failure", err)

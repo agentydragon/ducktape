@@ -82,9 +82,12 @@ admission or execution. The backend may validate them. Policy schemas and built-
 remain enforced. Action reads report a typed input-schema validation status: enforced, not enforced
 with a compile-failed reason, or unknown. Missing status means unknown. Group inspection and the MCP
 servers page derive warnings from this status. Warnings clear when discovery observes a usable schema.
-If a compiled pattern exceeds the evaluation budget or the matcher fails, Action Service refuses the
-schema check. Admission returns `UNAVAILABLE` and execution records `INTERNAL` before contacting the
-backend. An evaluation failure during compilation makes the MCP tool unavailable.
+The `argument_pattern_budget_seconds` setting (1 second by default) bounds the pattern matches of
+one schema check. Checks of one schema that has patterns run one at a time; waiting for an earlier
+check is bounded by the caller's own deadline, not by this budget. If a compiled pattern exceeds the
+budget or the matcher fails, Action Service refuses the schema check. Admission returns
+`UNAVAILABLE` and execution records `INTERNAL` before contacting the backend. An evaluation failure
+during compilation makes the MCP tool unavailable.
 
 ## Caller admission and Connection authority
 

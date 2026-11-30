@@ -164,7 +164,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	app := dispatcherpb.NewSessionDispatcherClient(appConnection)
 	executor, err := NewExecutor(contract.GroupSessions,
 		environmentpb.NewEnvironmentServiceClient(connection), dispatcherpb.NewSessionDispatcherClient(connection),
-		historypb.NewHistoryServiceClient(connection))
+		historypb.NewHistoryServiceClient(connection), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
