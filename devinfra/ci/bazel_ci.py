@@ -87,7 +87,12 @@ def _module_lockfile_cache() -> Iterator[None]:
 
 def _run(args: list[str], *, check: bool = True) -> subprocess.CompletedProcess[str]:
     """Run a command with its output connected to the CI log."""
-    return subprocess.run(args, check=check, text=True)
+    import time  # probe only
+
+    start = time.monotonic()
+    result = subprocess.run(args, check=check, text=True)
+    print(f"PROBE_RUN dur={time.monotonic() - start:.2f} cmd={' '.join(args)[:100]}", flush=True)
+    return result
 
 
 def _capture(args: list[str]) -> str:
@@ -277,7 +282,7 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
         "-w",
         str(Path.cwd()),
         "-b",
-        "bazel",
+        str(Path.cwd() / "devinfra/ci/probe_bazelwrap.sh"),
     ]
     _run(["git", "-c", "advice.detachedHead=false", "checkout", "--quiet", "--force", base])
     _run([*hash_command, str(base_hashes)])
