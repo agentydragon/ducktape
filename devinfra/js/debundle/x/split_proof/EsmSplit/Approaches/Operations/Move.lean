@@ -66,7 +66,7 @@ private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | _ => false
 
-private def movableDeclaration : CoreJS.Stmt → Bool
+private def movableUnit : CoreJS.Stmt → Bool
   | .decl .let_ _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
   | .decl .const _ (.obj methods) =>
@@ -75,7 +75,7 @@ private def movableDeclaration : CoreJS.Stmt → Bool
       | _ => false
   | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isNone
   | .opaque _ [(_, .const)] [] _ .world => true
-  | stmt => primitiveConst stmt
+  | stmt => primitiveConst stmt || LinkedInput.callableRegistration stmt
 
 
 def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) (stmt : CoreJS.Stmt) :
@@ -83,7 +83,7 @@ def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) 
   let retained := match stmt with
     | .opaque _ [] [] _ .world => true
     | _ => Lower.typ node == "ClassDeclaration"
-  unless movableDeclaration stmt || retained do
+  unless movableUnit stmt || retained do
     throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement or class"
   let summary := CheckedSplit.summarizeStmt exports stmt
   let writes := Lower.analyzeTop node
@@ -199,7 +199,7 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    unless (if indexed then movableDeclaration stmt else primitiveConst stmt) do
+    unless (if indexed then movableUnit stmt else primitiveConst stmt) do
       throw s!"unsupported unit {unit}: expected a supported lexical declaration or synchronous function"
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :

@@ -105,7 +105,18 @@ string keys can move as one unit. Each method must lower to a concrete CoreJS
 body. The [lazy factory fixture](fixtures/lazy_factory/) moves a factory table
 and imports it into the entry, where registration, invocation and the cache
 remain. Calling a method through the table preserves its receiver. A factory
-passed inline to a registration call has no separate unit to select.
+passed inline to a registration call can move with the call.
+
+A top-level statement such as `table.build = function (...) { ... }` or
+`table.register(key, callbackExpression)` can move by its original statement
+ordinal when the assigned function or an inline argument lowers to a
+synchronous CoreJS function or arrow. The worker evaluates the entire statement,
+including the original property access, receiver and arguments. The linked
+schedule preserves the closure's allocation region and captured cells. The
+output check also compares the reparsed registration syntax to that source
+ordinal. The [registration fixture](fixtures/factory_registration/) moves two
+such statements. Its unchanged consumer checks the registered callback's identity,
+the receiver when called with another object, and the cache in the entry.
 
 ## Existing ESM graphs
 

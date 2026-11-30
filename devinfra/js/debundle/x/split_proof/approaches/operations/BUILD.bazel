@@ -160,6 +160,9 @@ js_test(
 js_test(
     name = "lazy_factory_test",
     data = [
+        "fixtures/factory_registration/consumer.mjs",
+        "fixtures/factory_registration/entry.mjs",
+        "fixtures/factory_registration/operations.json",
         "fixtures/lazy_factory/entry.mjs",
         "fixtures/lazy_factory/operations.json",
         "//devinfra/js/debundle/x/split_proof:operations",
