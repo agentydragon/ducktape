@@ -135,11 +135,20 @@ theorem getSuperProp_le {call call' : Call W} (h : Call.le call call') (home : O
     · exact M.le_refl _
     · exact getFrom_le h _ _ key
 
+theorem setFrom_le {call call' : Call W} (h : Call.le call call') (a : Addr)
+    (receiver : Val) (k : PropertyKey) (v : Val) :
+    setFrom call a receiver k v ⊑ setFrom call' a receiver k v := by
+  unfold setFrom
+  repeat' mono_step
+  exact h _ _ _
+
 theorem setProp_le {call call' : Call W} (h : Call.le call call') (base key v : Val) :
     setProp call base key v ⊑ setProp call' base key v := by
   unfold setProp
-  repeat' mono_step
-  exact h _ _ _
+  repeat'
+    first
+    | exact setFrom_le h _ _ _ _
+    | mono_step
 
 theorem toDesc_le {call call' : Call W} (h : Call.le call call') (v : Val) :
     toDesc call v ⊑ toDesc call' v := by
@@ -194,14 +203,27 @@ theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args 
 
 theorem getRef_le {call call' : Call W} (h : Call.le call call') (env : Env) (r : Ref) :
     getRef call env r ⊑ getRef call' env r := by
-  cases r <;>
+  cases r with
+  | superProp home parent receiver key =>
+    cases parent with
+    | none => exact M.le_refl _
+    | some parent => exact M.le_bind (M.le_refl _) fun k => getFrom_le h _ _ k
+  | _ =>
     first
     | exact M.le_refl _
     | exact getProp_le h _ _
 
 theorem putRef_le {call call' : Call W} (h : Call.le call call') (env : Env) (r : Ref) (v : Val) :
     putRef call env r v ⊑ putRef call' env r v := by
-  cases r <;>
+  cases r with
+  | superProp home parent receiver key =>
+    refine M.le_bind (M.le_refl _) fun obj => ?_
+    split
+    · exact M.le_refl _
+    · cases parent with
+      | none => exact M.le_refl _
+      | some parent => exact M.le_bind (M.le_refl _) fun k => setFrom_le h _ _ k _
+  | _ =>
     first
     | exact M.le_refl _
     | exact setProp_le h _ _ _

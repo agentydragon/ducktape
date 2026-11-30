@@ -160,6 +160,9 @@ private partial def targetEq : MatchEq Target
     let ⟨base⟩ ← exprEq o o'
     let ⟨key⟩ ← exprEq k k'
     return ⟨base ▸ key ▸ rfl⟩
+  | .superMember k, .superMember k' => do
+    let ⟨key⟩ ← exprEq k k'
+    return ⟨key ▸ rfl⟩
   | _, _ => none
 partial def superCallEq : MatchEq SuperCall
   | .forward, .forward => some ⟨rfl⟩

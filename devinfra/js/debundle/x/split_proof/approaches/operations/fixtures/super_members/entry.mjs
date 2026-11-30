@@ -8,6 +8,9 @@ class Shape {
   get label() {
     return "shape";
   }
+  set scale(factor) {
+    this.factor = factor;
+  }
   static create(size) {
     return new this(size);
   }
@@ -24,6 +27,12 @@ class Square extends Shape {
   scaled(factors) {
     return factors.map((factor) => super["describe"]() + "*" + factor);
   }
+  rescale(factor) {
+    super.scale = factor;
+    super.unit += "!";
+    super["tag"] = "square";
+    return this.factor + this.unit + this.tag;
+  }
   static create(size) {
     return super.create(size * 2);
   }
@@ -32,5 +41,5 @@ class Square extends Shape {
   }
 }
 const first = Square.create(3);
-console.log(first.describe(), first.label, Square.kind);
+console.log(first.describe(), first.label, Square.kind, first.rescale(2));
 export { Shape, Square, first };

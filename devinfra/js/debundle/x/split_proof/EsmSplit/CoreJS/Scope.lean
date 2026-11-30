@@ -125,21 +125,21 @@ theorem initVar_agree {env env' : Env} {x : Name} (h : env.vars.lookup x = env'.
 /-- The names an assignment looks up. -/
 def Ref.names : Ref → List Name
   | .name x | .frozen x => [x]
-  | .prop .. => []
+  | .prop .. | .superProp .. => []
 
 theorem getRef_agree (call : Call W) {env env' : Env} {r : Ref} (h : Agree r.names env env') :
     getRef call env r = getRef call env' r := by
   cases r with
   | name x => exact readVar_agree (h.vars x (by simp [Ref.names]))
   | frozen x => exact readVar_agree (h.vars x (by simp [Ref.names]))
-  | prop base key => rfl
+  | prop base key | superProp home parent receiver key => rfl
 
 theorem putRef_agree (call : Call W) {env env' : Env} {r : Ref} (h : Agree r.names env env')
     (v : Val) : putRef call env r v = putRef call env' r v := by
   cases r with
   | name x => exact writeVar_agree (h.vars x (by simp [Ref.names])) v
   | frozen x => rfl
-  | prop base key => rfl
+  | prop base key | superProp home parent receiver key => rfl
 
 /-- What an assignment target evaluates to names only names of the target. -/
 theorem evalTarget_names {n : Nat} {env : Env} {t : Target} {s s' : State W} {r : Ref}
@@ -159,6 +159,16 @@ theorem evalTarget_names {n : Nat} {env : Env} {t : Target} {s s' : State W} {r 
       obtain ⟨key, t2, _, h⟩ := bind_ok h
       cases h
       simp [Ref.names]
+    | superMember k =>
+      unfold evalTarget at h
+      obtain ⟨key, t1, _, h⟩ := bind_ok h
+      cases home : env.home with
+      | none => simp [home, unknown] at h
+      | some home' =>
+        simp only [home] at h
+        obtain ⟨obj, t2, _, h⟩ := bind_ok h
+        cases h
+        simp [Ref.names]
 
 /-! ## Entering a scope -/
 
@@ -714,7 +724,12 @@ theorem Same.args_succ (env env' : Env) (es : List Expr) (hN : Agree (freeExprs 
 
 theorem Same.target_succ (env env' : Env) (t : Target) (hN : Agree t.free env env') :
     (evalTarget (n + 1) env t : M W _) = evalTarget (n + 1) env' t := by
-  cases t <;> unfold evalTarget <;> same ih hN
+  cases t with
+  | superMember k =>
+    unfold evalTarget
+    rw [hN.home, hN.this]
+    same ih hN
+  | _ => unfold evalTarget; same ih hN
 
 theorem Same.props_succ (env env' : Env) (a : Addr) (ps : List PropDef)
     (hN : Agree (freeProps ps) env env') :

@@ -128,6 +128,88 @@ export const inheritanceCases = [
       try { const Invalid = class extends Later {}; } catch (e) { console.log("undefined base"); }
     `,
   },
+  {
+    name: "super assignment calls an inherited setter with the subclass receiver",
+    source: `
+      class Base {
+        set value(v) { this.stored = v; }
+        static set total(v) { this.seen = v; }
+      }
+      class Derived extends Base {
+        write(v) { super.value = v; return this; }
+        writeArrow(v) { return ((x) => { super["value"] = x; return this; })(v); }
+        static write(v) { super.total = v; }
+      }
+      const d = new Derived().write(3);
+      console.log(d.stored, Base.prototype.stored, new Derived().writeArrow(4).stored);
+      Derived.write(5);
+      console.log(Derived.seen, Base.seen);
+    `,
+  },
+  {
+    name: "super assignment creates or updates a data property on the receiver, not the parent",
+    source: `
+      class Base {}
+      Base.prototype.count = 1;
+      class Derived extends Base {
+        bump() { super.count = 5; return this.count; }
+        keep() { this.own = 1; super.own = 2; return this.own; }
+        static mark() { super.tag = "derived"; }
+      }
+      const d = new Derived();
+      console.log(d.bump(), Base.prototype.count, new Derived().count, d.keep());
+      Derived.mark();
+      console.log(Derived.tag, Base.tag);
+      Object.defineProperty(Derived.prototype, "hidden", { value: 1, writable: true, enumerable: false });
+      class Leaf extends Derived { write() { super.hidden = 7; return this.hidden; } }
+      console.log(new Leaf().write(), Derived.prototype.hidden);
+    `,
+  },
+  {
+    name: "super assignment rejects read-only, getter-only and receiver-accessor properties",
+    source: `
+      class Base { get computed() { return 1; } }
+      Object.defineProperty(Base.prototype, "fixed", { value: 1 });
+      class Derived extends Base {
+        fixed() { super.fixed = 2; }
+        computed() { super.computed = 2; }
+        receiverFixed() { Object.defineProperty(this, "own", { value: 1 }); super.own = 2; }
+        receiverAccessor() {
+          Object.defineProperty(this, "own", { get() { return 1; }, set(v) { this.other = v; } });
+          super.own = 2;
+        }
+      }
+      for (const name of ["fixed", "computed", "receiverFixed", "receiverAccessor"]) {
+        try { new Derived()[name](); console.log(name, "assigned"); } catch (e) { console.log(name, e instanceof TypeError); }
+      }
+      console.log(Base.prototype.fixed);
+    `,
+  },
+  {
+    name: "compound and update super assignment read through the parent and write to the receiver",
+    source: `
+      let reads = 0;
+      class Base {
+        get score() { reads++; return this.bonus ?? 10; }
+        set score(v) { this.saved = v; }
+      }
+      Base.prototype.count = 1;
+      Base.prototype.label = null;
+      const key = "count";
+      class Derived extends Base {
+        run() {
+          super.count += 1;
+          const old = super[key]++;
+          super.label ??= "set";
+          super.label ||= "unused";
+          this.bonus = 3;
+          super.score *= 2;
+          return [old, this.count, Base.prototype.count, this.label, this.saved, reads].join(",");
+        }
+      }
+      console.log(new Derived().run());
+    `,
+  },
 ];
 
 const heritageSplit = {
@@ -724,6 +806,28 @@ export const cases = [
     source: `console.log("before"); const r = JSON.stringify(4); console.log("after", r);`,
     allowHost: true,
     end: "unknown",
+  },
+  {
+    // The specification fixes the base before the right-hand side; V8 reads it again on the write.
+    name: "a right-hand side that changes the super base stops the model",
+    source: `
+      class Base { set value(v) { this.base = v; } }
+      class Other { set value(v) { this.other = v; } }
+      class Derived extends Base {
+        write() {
+          super.value = (Object.setPrototypeOf(Derived.prototype, Other.prototype), 1);
+          return [this.base, this.other].join(",");
+        }
+      }
+      console.log("before");
+      console.log(new Derived().write());
+    `,
+    end: "unknown",
+    expectedStop: {
+      detail: "the right-hand side changed the super base",
+      left: 0,
+      out: ["before"],
+    },
   },
   {
     name: "indirect eval stops replay after evaluating its argument",

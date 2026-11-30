@@ -250,7 +250,7 @@ private theorem exprBindingFootprintAt {W : World} (fuel : Nat) :
           rw [evalExpr_assignVar (W := W)]
           simpa [BindingSummary.seq, BindingSummary.readCells, BindingSummary.writeCells] using hc
       | frozen _ => simp [Expr.bindingSummary] at hs
-      | member _ _ => simp [Expr.bindingSummary] at hs
+      | member _ _ | superMember _ => simp [Expr.bindingSummary] at hs
     | unary op operand =>
       by_cases ht : op = .typeof
       · subst op; simp [Expr.bindingSummary] at hs

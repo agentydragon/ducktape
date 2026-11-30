@@ -81,8 +81,8 @@ theorem movedWrite (stack : String) (left right : Nat → M W Val) (hl : SharedR
     funext site state
     exact hr site state
   rw [leftEq, rightEq]
-  simp [original, moved, write, bind, pure, setCell, marker, setProp, stringKey, registry, lift,
-    lookupProp, getState, State.objectCount, findProp, State.objAt, getObj, defineOwn,
+  simp [original, moved, write, bind, pure, setCell, marker, setProp, setFrom, setOnReceiver,
+    stringKey, registry, lift, lookupProp, getState, State.objectCount, findProp, State.objAt, getObj, defineOwn,
     ownIndexWrite, applyDesc, modifyObj, defineOwnProps, setOwn, initial, final, Except.pure]
 
 /-- Reading back the written own data property exposes the changed value. -/

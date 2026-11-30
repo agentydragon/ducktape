@@ -244,6 +244,8 @@ inductive Target where
     /-- A name that an `import` binds: it can be read and not assigned. -/
   | frozen (x : Name)
   | member (o k : Expr)
+    /-- `super[k]`: the home object's prototype, read when the target is evaluated, with the active receiver. -/
+  | superMember (k : Expr)
 inductive PropDef where
   | init (k v : Expr)
   | method (k : Expr) (f : Func)
@@ -517,6 +519,7 @@ def Expr.free : Expr → List Name
 def Target.free : Target → List Name
   | .var x | .frozen x => [x]
   | .member o k => o.free ++ k.free
+  | .superMember k => k.free
 def PropDef.free : PropDef → List Name
   | .init k v => k.free ++ v.free
   | .method k f | .getter k f | .setter k f => k.free ++ f.free

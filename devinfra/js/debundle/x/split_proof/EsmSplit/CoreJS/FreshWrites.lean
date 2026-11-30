@@ -18,8 +18,8 @@ theorem setProp_fresh_data {s : State W} {a : Addr} {o : Obj} {key : String}
         (fun obj => { obj with props := setOwn obj.props (.str key) (.data value true true true) })
         s := by
   have converted : (toKey (.str key) : M W PropertyKey) = pure (.str key) := rfl
-  simp [setProp, converted, lift, lookupProp, getState, bind, pure, Except.pure, absent, getObj,
-    obj, defineOwn, ownIndexWrite, defineOwnProps, ordinary, extensible, own, applyDesc]
+  simp [setProp, setFrom, setOnReceiver, converted, lift, lookupProp, getState, bind, pure,
+    Except.pure, absent, getObj, obj, defineOwn, ownIndexWrite, defineOwnProps, ordinary, extensible, own, applyDesc]
 
 private theorem key_absent (props : List (PropertyKey × Property)) (key : PropertyKey)
     (h : key ∉ props.map Prod.fst) : props.lookup key = none ∧ props.any (·.1 == key) = false := by

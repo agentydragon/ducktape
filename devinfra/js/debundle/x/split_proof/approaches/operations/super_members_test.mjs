@@ -27,12 +27,13 @@ function splitAndObserve(operations) {
 const original = observeModule(path.join(fixture, "consumer.mjs"));
 const operations = JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8"));
 
-test("super members read the parent's current prototype in instance, static and getter methods", () => {
+test("super members read and assign through the parent's current prototype", () => {
   assert.deepEqual(original, {
     output:
-      "square(shape 6 cm) shape/square base/square\n" +
+      "square(shape 6 cm) shape/square base/square 2cm!square\n" +
       "true 6 shape 6*2,shape 6*3\n" +
-      "square(patched 3 mm) relabelled/square patched 3*4 renamed/square\n",
+      "true cm false undefined\n" +
+      "square(patched 3 mm) relabelled/square patched 3*4 renamed/square 3mm!square\n",
     exports: {},
   });
 });

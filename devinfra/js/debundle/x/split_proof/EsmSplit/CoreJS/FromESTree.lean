@@ -604,6 +604,8 @@ private def linkedTarget (profile : HostProfile) (imports : List Name) (scope : 
       return .frozen name
     return .var name
   | "MemberExpression" =>
+    if isSuperMember j then
+      return .superMember (← memberKey lower j)
     let (base, key) ← linkedMember lower j
     return .member base key
   | kind =>

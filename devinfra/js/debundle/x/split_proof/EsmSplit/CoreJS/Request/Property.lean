@@ -590,23 +590,57 @@ theorem reachFrame_defineOwn {r R cells A} (away : Away r R A) {a : Addr} (ha : 
         reachFrame_modifyObj away a ha _ fun o node edge =>
           (defineOwnProps_nodes _ o key p node edge).imp id (guard p rfl node)
 
-private theorem reachFrame_setValue {r R cells A} (away : Away r R A) {a : Addr} (ha : A (.obj a))
-    (key : PropertyKey) (value : Val) (safe : SafeVal A value) :
-    ReachFrame r R cells A (fun _ => True)
-      (do
-        defineOwn a key
-            (if ((← getObj a).props.lookup key).isSome then { value := some value }
-            else
-              { value := some value, writable := some true, enumerable := some true,
-                configurable := some true }) :
-        M W Unit) := by
-  apply (reachFrame_getObj away ha).bind
-  intro o _
+theorem reachFrame_setOnReceiver {r R cells A} (away : Away r R A) (receiver : Val)
+    (safeReceiver : SafeVal A receiver) (k : PropertyKey) (value : Val)
+    (safeValue : SafeVal A value) :
+    ReachFrame r R cells A (fun _ => True) (setOnReceiver receiver k value : M W Unit) := by
   have opt (v : Val) (hv : v ∈ some value) : SafeVal A v := by
     cases hv
-    exact safe
+    exact safeValue
   have empty (v : Val) (hv : v ∈ (none : Option Val)) : SafeVal A v := by cases hv
-  split <;> exact reachFrame_defineOwn away ha key _ ⟨opt, empty, empty⟩
+  cases receiver <;> simp only [setOnReceiver] <;>
+    try exact reachFrame_unknown r R cells A _ _
+  case obj target =>
+    have ht := safeVal_obj.1 safeReceiver
+    apply (reachFrame_getObj away ht).bind
+    intro o _
+    split
+    · exact reachFrame_throwErr r R cells A _ _ _
+    · exact reachFrame_throwErr r R cells A _ _ _
+    · exact reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩
+    · exact reachFrame_defineOwn away ht k _ ⟨opt, empty, empty⟩
+
+theorem reachFrame_setFrom {r R cells A} (away : Away r R A) (call : Call W)
+    (framed :
+      ∀ f base v,
+        SafeVal A f →
+          SafeVal A base → SafeVal A v → ReachFrame r R cells A (SafeVal A) (call f base [v]))
+    {a : Addr} (ha : A (.obj a)) (receiver : Val) (safeReceiver : SafeVal A receiver)
+    (k : PropertyKey) (value : Val) (safeValue : SafeVal A value) :
+    ReachFrame r R cells A (fun _ => True) (setFrom call a receiver k value) := by
+  have define : ReachFrame r R cells A (fun _ => True) (setOnReceiver receiver k value : M W Unit) :=
+    reachFrame_setOnReceiver away receiver safeReceiver k value safeValue
+  unfold setFrom
+  apply (reachFrame_lookupProp away ha k).bind
+  intro result accessible
+  cases result with
+  | none => exact define
+  | some p =>
+    have hp := accessible p rfl
+    cases p with
+    | data _ writable =>
+      cases writable
+      · exact reachFrame_throwErr r R cells A _ _ _
+      · exact define
+    | accessor getter
+      setter =>
+      have hs : SafeVal A setter := fun n hn => hp n (List.mem_append_right _ hn)
+      cases setter
+      case undef => exact reachFrame_throwErr r R cells A _ _ _
+      all_goals
+        exact
+          (framed _ _ _ hs safeReceiver safeValue).bind fun _ _ =>
+            reachFrame_pure r R cells A () trivial
 
 theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
     (framed :
@@ -621,29 +655,9 @@ theorem reachFrame_setProp {r R cells A} (away : Away r R A) (call : Call W)
       | exact reachFrame_throwErr r R cells A _ _ _
       | exact reachFrame_unknown r R cells A _ _
   case obj a =>
-    have ha := safeVal_obj.1 safeBase
     apply (reachFrame_toKey r R cells A key).bind
     intro k _
-    apply (reachFrame_lookupProp away ha k).bind
-    intro result accessible
-    cases result with
-    | none => exact reachFrame_setValue away ha k value safeValue
-    | some p =>
-      have hp := accessible p rfl
-      cases p with
-      | data _ writable =>
-        cases writable
-        · exact reachFrame_throwErr r R cells A _ _ _
-        · exact reachFrame_setValue away ha k value safeValue
-      | accessor getter
-        setter =>
-        have hs : SafeVal A setter := fun n hn => hp n (List.mem_append_right _ hn)
-        cases setter
-        case undef => exact reachFrame_throwErr r R cells A _ _ _
-        all_goals
-          exact
-            (framed _ _ _ hs safeBase safeValue).bind fun _ _ =>
-              reachFrame_pure r R cells A () trivial
+    exact reachFrame_setFrom away call framed (safeVal_obj.1 safeBase) _ safeBase k value safeValue
   case str =>
     apply (reachFrame_toKey r R cells A key).bind
     intro k _

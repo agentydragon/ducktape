@@ -216,17 +216,21 @@ consumer checks `instanceof`, `constructor`, statics, accessors and the inner
 class-name binding. It also runs the first move alone, with the patch still
 in the entry.
 
-Methods, accessors and arrows inside them may read and call `super.x` and
-`super[k]`. Concrete CoreJS gives each class and object-literal method its
-home object, the prototype for instance members and the class for static
-ones. A lookup starts at the home object's current prototype and keeps
-`this` as the receiver. A moved class keeps its exact syntax, so its methods
-keep their home objects. A body that assigns to `super.x` does not lower and
-stays opaque like other deferred bodies. The [super fixture](fixtures/super_members/) uses `super` in an
-instance method, a getter, an arrow, a static method and a static getter.
-It moves the parent, then its patches, then the subclass, and also runs with
-the subclass left in the entry. Its consumer then patches the parent's
-prototype and statics and checks that the subclass sees the new members.
+Methods, accessors and arrows inside them may read, call and assign
+`super.x` and `super[k]`. Concrete CoreJS gives each class and object-literal
+method its home object, the prototype for instance members and the class for
+static ones. A lookup starts at the home object's current prototype and keeps
+`this` as the receiver. An assignment, compound assignment or update finds an
+inherited setter or read-only property the same way. Otherwise it writes the
+property on `this`, never on the parent. The model stops if the right-hand
+side changes the home object's prototype, where V8 and the specification
+disagree. A moved class keeps its exact syntax, so its methods keep their
+home objects. The [super fixture](fixtures/super_members/) uses `super` in an
+instance method, a getter, an arrow, a static method and a static getter,
+and assigns through it in a method the entry calls. It moves the parent, then
+its patches, then the subclass, and also runs with the subclass left in the
+entry. Its consumer then patches the parent's prototype and statics and checks
+that the subclass sees the new members.
 
 Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property

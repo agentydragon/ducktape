@@ -66,6 +66,8 @@ theorem reachFrame_unop {r R cells A} (away : Away r R A) (op : UnOp) (v : Val)
 def RefSafe (A : HeapNode → Prop) : Ref → Prop
   | .name _ | .frozen _ => True
   | .prop o k => SafeVal A o ∧ SafeVal A k
+  | .superProp home parent receiver k =>
+    A (.obj home) ∧ (∀ p ∈ parent, A (.obj p)) ∧ SafeVal A receiver ∧ SafeVal A k
 
 theorem reachFrame_getRef {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed r R cells A call) (root : A (.obj objectProto)) (env : Env)
@@ -75,6 +77,13 @@ theorem reachFrame_getRef {r R cells A} (away : Away r R A) (call : Call W)
   | name x
   | frozen x => exact reachFrame_readVar away env x safe
   | prop o k => exact reachFrame_getProp away call framed.getter root o k hr.1
+  | superProp home parent receiver k =>
+    cases parent with
+    | none => exact reachFrame_typeError "cannot read properties of null super base"
+    | some parent =>
+      exact
+        (reachFrame_toKey r R cells A k).bind fun key _ =>
+          reachFrame_getFrom away call framed.getter (hr.2.1 parent rfl) receiver hr.2.2.1 key
 
 theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
     (framed : CallFramed r R cells A call) (env : Env) (safe : ∀ node ∈ env.nodes, A node)
@@ -84,6 +93,18 @@ theorem reachFrame_putRef {r R cells A} (away : Away r R A) (call : Call W)
   | name x => exact reachFrame_writeVar away env x v safe hv
   | frozen _ => exact reachFrame_typeError "assignment to constant variable"
   | prop o k => exact reachFrame_setProp away call framed.setter o k v hr.1 hv
+  | superProp home parent receiver k =>
+    apply (reachFrame_getObj away hr.1).bind
+    intro obj _
+    split
+    · exact reachFrame_unknown r R cells A _ _
+    · cases parent with
+      | none => exact reachFrame_typeError "cannot set properties of null super base"
+      | some parent =>
+        exact
+          (reachFrame_toKey r R cells A k).bind fun key _ =>
+            reachFrame_setFrom away call framed.setter (hr.2.1 parent rfl) receiver hr.2.2.1 key v
+              hv
 
 theorem evalArgs_reachFrame_step {r R cells A n} {env : Env}
     (eval : ∀ e, ReachFrame r R cells A (SafeVal A) (evalExpr n env e : M W Val))
@@ -116,7 +137,8 @@ theorem evalArgs_reachFrame_step {r R cells A n} {env : Env}
           reachFrame_pure r R cells A (vs ++ rest) fun x h =>
             (List.mem_append.mp h).elim (hs x) (hr x)
 
-theorem evalTarget_reachFrame_step {r R cells A n} {env : Env}
+theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : Env}
+    (safe : ∀ node ∈ env.nodes, A node)
     (eval : ∀ e, ReachFrame r R cells A (SafeVal A) (evalExpr n env e : M W Val))
     (target : Target) :
     ReachFrame r R cells A (RefSafe A) (evalTarget (n + 1) env target : M W Ref) := by
@@ -127,6 +149,19 @@ theorem evalTarget_reachFrame_step {r R cells A n} {env : Env}
     exact
       (eval o).bind fun base hb =>
         (eval k).bind fun key hk => reachFrame_pure r R cells A (Ref.prop base key) ⟨hb, hk⟩
+  | superMember k =>
+    unfold evalTarget
+    apply (eval k).bind
+    intro key hk
+    split
+    · rename_i home found
+      apply (reachFrame_getObj away (Env.nodes_home safe found)).bind
+      intro obj safeObj
+      exact
+        reachFrame_pure r R cells A (Ref.superProp home obj.proto env.this key)
+          ⟨Env.nodes_home safe found, fun p hp => safeObj _ (by simp [Obj.nodes, Option.mem_def.1 hp]),
+            Env.nodes_this safe, hk⟩
+    · exact reachFrame_unknown r R cells A _ _
 
 private theorem reachFrame_shortCircuits {r R cells A} (op : LogOp) (v : Val) :
     ReachFrame r R cells A (fun _ => True) (lift (shortCircuits op v) : M W Bool) :=
