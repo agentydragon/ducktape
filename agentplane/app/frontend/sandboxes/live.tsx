@@ -1,5 +1,5 @@
 import { fromJson } from "@bufbuild/protobuf";
-import { createContext, type JSX, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type JSX, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   WatchEnvironmentsResponseSchema,
@@ -7,7 +7,12 @@ import {
   type EnvironmentChunk,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
-import { WatchCollection } from "../transport/watch_collection";
+import {
+  useWatchCollection,
+  type CollectionConfig,
+  type CollectionFrame,
+  type CollectionWatchHandlers,
+} from "../transport/watch_collection";
 import { followWatch } from "../transport/watch_stream";
 import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
@@ -18,44 +23,56 @@ export function liveSandboxesUrl(): string {
   return "/upstream/environments/v1/environments:watch";
 }
 
+type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentTarget>;
+
+function targetKey(target: EnvironmentTarget | undefined): string | undefined {
+  return target?.uid && target.namespace && target.name ? `${target.namespace}\0${target.name}` : undefined;
+}
+
+const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentTarget> = {
+  kind: "Environment inventory",
+  key: (sandbox) => targetKey(sandbox.target),
+  removal: { key: targetKey, matches: (held, target) => held.target?.uid === target.uid },
+};
+
+const environmentItems = (chunk: EnvironmentChunk): readonly EnvironmentDescriptor[] => chunk.environments;
+
 const SandboxesLiveContext = createContext<Live<EnvironmentDescriptor[]> | null>(null);
 
 /** One caller-scoped EnvironmentService stream shared by all inventory consumers. */
 export function SandboxesLiveProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [snapshot, setSnapshot] = useState<EnvironmentDescriptor[] | null>(null);
   const [ready, setReady] = useState(false);
-  const [connection, setConnection] = useState<StreamConnection>({ phase: "connecting", since: Date.now() });
-  useEffect(() => {
-    const targetKey = (target: EnvironmentTarget | undefined): string | undefined =>
-      target?.uid && target.namespace && target.name ? `${target.namespace}\0${target.name}` : undefined;
-    const collection = new WatchCollection<EnvironmentDescriptor, EnvironmentTarget>({
-      kind: "Environment inventory",
-      key: (sandbox) => targetKey(sandbox.target),
-      removal: { key: targetKey, matches: (held, target) => held.target?.uid === target.uid },
-    });
-    return followWatch(liveSandboxesUrl(), {
-      onOpen: () => {
-        collection.beginSnapshot();
-        setReady(false);
-      },
-      onFrame: (result) => {
-        const { frame } = fromJson(WatchEnvironmentsResponseSchema, result);
-        if (!collection.apply<EnvironmentChunk>(frame, (chunk) => chunk.environments)) return;
-        const sandboxes = collection
-          .snapshotValues()
-          .sort(
+  const follow = useMemo(
+    () => (handlers: CollectionWatchHandlers<EnvironmentFrame>) =>
+      followWatch(liveSandboxesUrl(), {
+        ...handlers,
+        onOpen: () => {
+          setReady(false);
+          handlers.onOpen();
+        },
+        onFrame: (result) => {
+          const { frame } = fromJson(WatchEnvironmentsResponseSchema, result);
+          handlers.onFrame(frame);
+          if (frame.case === "snapshotComplete") setReady(true);
+        },
+        onConnection: (next) => {
+          if (next.phase !== "live") setReady(false);
+          handlers.onConnection(next);
+        },
+      }),
+    []
+  );
+  const { items, connection } = useWatchCollection(ENVIRONMENTS, follow, environmentItems);
+  const snapshot = useMemo(
+    () =>
+      items === null
+        ? null
+        : [...items].sort(
             (a, b) =>
               a.target!.namespace.localeCompare(b.target!.namespace) || a.target!.name.localeCompare(b.target!.name)
-          );
-        setSnapshot(sandboxes);
-        if (frame.case === "snapshotComplete") setReady(true);
-      },
-      onConnection: (next) => {
-        setConnection(next);
-        if (next.phase !== "live") setReady(false);
-      },
-    });
-  }, []);
+          ),
+    [items]
+  );
   const stalled = !ready
     ? connection.phase === "reconnecting"
       ? (connection.lastError ?? "Inventory watch disconnected")
