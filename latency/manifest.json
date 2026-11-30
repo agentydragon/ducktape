@@ -3,5 +3,7 @@
   "window_start_utc": "2026-11-22T00:00:00Z",
   "window_end_utc": "2026-11-29T00:00:00Z",
   "published_at_utc": "2026-11-30T01:33:40.514966+00:00",
-  "attribution": "not collected"
+  "attribution": "not collected",
+  "evidence_sha256": "afcd469c8b594685735db655c313daed2c84a94e7fc8ee511f8c9e2a83fe4ed0",
+  "report_sha256": "555714139a041b97baf182c11e47b6316fc8fc5fdf6e57c270baaa9d6d88c008"
 }
