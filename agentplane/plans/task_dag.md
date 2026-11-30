@@ -219,8 +219,8 @@ flowchart LR
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history]
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
-    DISPATCHER_INBOX_CUTOVER[In progress: switch inbox storage and API to Dispatcher without backfill]
-    DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
+    DISPATCHER_INBOX_CUTOVER[Shipped, cleanups pending: switch inbox storage and API to Dispatcher without backfill]
+    DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
     NOTIFICATION_INBOX_TABLES_DROP[Ready: rename the inbox names the table drop left in Notification Service]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
     SESSION_ADMISSION_CLOSE_REOPEN[Ready: Session admission close and reopen]
@@ -467,28 +467,31 @@ webhook, observation and mergeability sources appending through the Dispatcher (
 the removal of the Notification Service's inbox and message RPCs (#21023); subscriptions keyed by Session
 ID, with every existing one deleted (#21026, migration `00028`); the removal of its notice worker,
 notice store, delivery claims, debounce and the inbox entry reads and writes (#21033); and source work
-leased and fenced on the subscription instead of the Session's inbox row (migration `00029`).
+leased and fenced on the subscription instead of the Session's inbox row (#21038, migration `00029`);
+the retired settings no longer emitted by the Python settings and generated ConfigMap (#21058); and the
+old inbox tables dropped (#21059, migration `00030`).
+
+**Released.** Flux image automation deployed the switch to `agentplane-staging` as image `3693d1a` on
+2026-11-30, with the operator's approval. Checked read-only afterwards: the `notifications`, `sessions` and
+`app` Deployments ran it, the notification database had 0 subscriptions (`00028`), and the Dispatcher had
+a mailbox for each of its 155 Sessions (#20993). The table drop (`00030`) was merged after that check
+and had not yet reached a Deployment when last looked at.
 
 Pending:
 
-1. **The cutover release: shipped.** Flux image automation deployed it to `agentplane-staging` as image
-   `3693d1a` on 2026-11-30 (operator approved the cutover). Checked read-only afterwards: the
-   `notifications`, `sessions` and `app` Deployments run it, the notification database has 0
-   subscriptions (`00028`), and the Dispatcher has a mailbox for each of its 155 Sessions (#20993). The
-   old inbox rows and entries remain unread until `NOTIFICATION_INBOX_TABLES_DROP`.
-2. **Settings cleanup.** The Python settings and the generated ConfigMap no longer carry `notice_debounce`,
-   `unavailable_destination_retry_s`, `history_service` or `quotas.entries_per_inbox`; the other two
-   retired settings were already gone from them. Remove the `CLEANUP(added 2026-11-30)` tombstones from
-   the Go config (`cmd/config.go`: `message_body_limit_bytes`, `notice_debounce`,
-   `unavailable_destination_retry_s`, `history_service`; `internal/inbox/store.go`:
-   `entries_per_inbox`, `unacknowledged_messages_per_sender`) once the deployed `notifications-settings`
-   ConfigMap lacks all six keys and no replica runs an image older than that ConfigMap. The tombstones
-   keep an old ConfigMap from crashing a new image.
+1. **Remove the Go settings tombstones.** The six `CLEANUP(added 2026-11-30)` tombstones stay in
+   `cmd/config.go` (`message_body_limit_bytes`, `notice_debounce`, `unavailable_destination_retry_s`,
+   `history_service`) and `internal/inbox/store.go` (`entries_per_inbox`,
+   `unacknowledged_messages_per_sender`). The gate was met on 2026-11-30: the deployed
+   `notifications-settings` ConfigMap carries none of the six keys, and the running image accepts their
+   absence. A PR for this was dispatched; delete this item when it merges.
+2. **Confirm the table drop deployed.** Read-only: `to_regclass('inbox')` and `to_regclass('entry')` are
+   null in the staging `notifications` database, and the `notifications` Deployment runs an image built
+   after `730d9af83b`. Delete this item once checked.
+3. **The renames** in `NOTIFICATION_INBOX_TABLES_DROP`.
 
-Cleanups:
+Cleanups and followups:
 
-- The old inbox tables are dropped (migration `00030`); `NOTIFICATION_INBOX_TABLES_DROP` now holds the
-  renames left behind.
 - The notification service's egress rule to History (`self.history.egress()` in
   `cluster/cdk8s/agentplane/notifications.py`, with the `history` constructor parameter) is dead: the
   service stopped calling History when the notice worker went. Remove the rule and parameter, and check
@@ -496,13 +499,16 @@ Cleanups:
 - Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
 - Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
   before its rebase; read its log if it fails in CI.
+- Close and reopen (`SESSION_ADMISSION_CLOSE_REOPEN`, #21046 while open) carry their own followups: the
+  queue-bypassing close interrupt, stopping the host on close, and untested Sandbox pause/resume and host
+  restart.
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.
 
 ### `NOTIFICATION_INBOX_TABLES_DROP` — rename the inbox names the table drop left in Notification Service
 
-**Tables dropped; operator, 2026-11-30: any time is fine.** Migration `00030` drops `inbox`, `entry`,
+**Tables dropped (#21059); operator, 2026-11-30: any time is fine.** Migration `00030` drops `inbox`, `entry`,
 `message`, `notice` and `subscription_match` and the `notify_session_inbox_change` function. The
 archived-inbox cleanup (`--migrate-archived-inboxes`), the data-migration tests of landed migrations
 18–25 and the inbox-table tests went with them. The release discards whatever the tables held.
@@ -520,7 +526,7 @@ except in a tombstone.
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**Blocked on `DISPATCHER_INBOX_CUTOVER`.** Initially preserve two explicit internal operations
+**Unscheduled; the cutover it waited on has shipped.** Initially preserve two explicit internal operations
 because their contracts differ. `AppendInboxEvent` accepts a provider identity, source event key,
 matched subscription identities and immutable provider payload. `AppendInboxMessage` accepts sender
 identity, sender idempotency key and message body, applying sender access and per-sender quota.
