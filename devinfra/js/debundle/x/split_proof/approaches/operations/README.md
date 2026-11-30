@@ -142,6 +142,11 @@ worker's extracted helper calls the counter through an aliased import. The
 consumer and API both import the same startup dependency. The unchanged consumer observes
 the counter at 0, 3 and 6 and records startup order.
 
+The [initializer graph fixture](fixtures/graph_exchange/) moves one arithmetic
+initializer across two others. The same operation works on the provider alone
+and on its importing entry. Lean checks each crossing in the full linked
+schedule, including the modules that execute before the provider.
+
 ## Sequential placement
 
 At each step Lean derives the cumulative placement from the current graph,

@@ -147,7 +147,7 @@ def checkedGraph (entry : String) (files : List GraphModule)
       let after := together next
       checkGraph after
       let pair ← checkProbePair before after
-      let _ ← checkLinkedMove pair
+      let _ ← checkLinkedMove pair (allowInitializerSwap := true)
       for original in before.modules do
         let a ← EntryExports.resolve original.name pair.before.linked
         let b ← EntryExports.resolve original.name pair.after.linked
