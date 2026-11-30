@@ -99,3 +99,35 @@ test("refuse an installation whose callback would write through a worker import"
   );
   assert.equal(existsSync(out), false);
 });
+
+test("refuse a callback registration that would run with the previous receiver", async () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "registration-receiver-"));
+  const source = path.join(root, "entry.mjs");
+  const request = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    source,
+    `
+    export const first = {
+      register(cb) { this.callback = cb; },
+      configure(select) { this.current = select(); }
+    };
+    export const second = { register(cb) { this.callback = cb; } };
+    first.configure(() => first);
+    first.current = second;
+    first.current.register(function () { return this; });
+  `
+  );
+  const { first, second } = await import(pathToFileURL(source).href);
+  assert.equal(first.callback, undefined);
+  assert.equal(second.callback(), second);
+  writeFileSync(
+    request,
+    JSON.stringify([
+      { source: "entry.mjs", target: "tables.mjs", units: [0, 1, 2] },
+      { source: "entry.mjs", target: "registration.mjs", units: [4], importOrder: ["tables.mjs"] },
+    ])
+  );
+  assert.match(split(source, request, out, 1).reason, /operation 2: .*source order/);
+  assert.equal(existsSync(out), false);
+});
