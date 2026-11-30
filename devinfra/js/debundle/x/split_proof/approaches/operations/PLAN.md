@@ -34,6 +34,19 @@ this CLI's gates) refuses 101 units (0.2%) across all chunks.
 
 Handling ideas below are untested sketches, not decisions.
 
+Stub loop after computed class keys (one move of entry unit 0, stubbing each
+refused unit and retrying): the entry chunk decodes except one subclass whose
+constructor calls `super(…)` (`opaque unit requires source-module or method
+context`) and its 13 units with tagged templates, which refuse the whole
+module (`checked construction does not install template objects`). The vendor
+chunk adds two `Error` subclasses (`closure unit requires …`), one polyfill
+IIFE (`opaque unit requires …`) and one tagged template. With those stubbed
+the whole graph decodes. The move then refuses `const`/`let` declarations
+that are neither movable nor retained (`unsupported source unit N: expected a
+supported declaration or retained statement`): 60 of the first 845 entry
+units, with `new` expressions, objects with computed or spread members, async
+arrows and template literals as initializers.
+
 ### Basic features, in priority order
 
 - [ ] **Classes outside the allocation-only definition.** Allocation-only
