@@ -38,6 +38,10 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, postgres.NoMigrations, &integrationDatabase))
 }
 
+var claimOwnerServices = map[string]ClaimOwnerKind{
+	peertls.EnvironmentsURI: ClaimOwnerSandbox, peertls.SessionsURI: ClaimOwnerSession, peertls.MCPEdgeURI: ClaimOwnerConnection,
+}
+
 const (
 	appURI      = peertls.AppURI
 	providerURI = peertls.CentralSamplerURI
@@ -51,9 +55,11 @@ type backendFixture struct {
 	service  *Service
 	// app reads and writes; provider only declares; unlisted holds no role.
 	app, provider, unlisted policypb.PolicyServiceClient
-	kube                    client.WithWatch
-	store                   *identitystore.Store
-	url                     string
+	// owners are the claim owners by kind.
+	owners map[ClaimOwnerKind]policypb.PolicyServiceClient
+	kube   client.WithWatch
+	store  *identitystore.Store
+	url    string
 }
 
 func newKubeClient(t *testing.T, objects ...client.Object) client.WithWatch {
@@ -91,7 +97,7 @@ func newBackendFixture(t *testing.T, kube client.WithWatch, database bool, url s
 		}
 		f.store, records = store, store
 	}
-	service, err := New(policyNS, nil, kube, []string{appURI}, []string{appURI}, []string{providerURI}, nil, records)
+	service, err := New(policyNS, nil, kube, []string{appURI}, []string{appURI}, []string{providerURI}, claimOwnerServices, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,8 +111,12 @@ func newBackendFixture(t *testing.T, kube client.WithWatch, database bool, url s
 	}
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
-	}, appURI, providerURI, peertls.NotificationsURI)
+	}, appURI, providerURI, peertls.NotificationsURI, peertls.EnvironmentsURI, peertls.SessionsURI, peertls.MCPEdgeURI)
 	f.service = service
+	f.owners = map[ClaimOwnerKind]policypb.PolicyServiceClient{}
+	for uri, kind := range claimOwnerServices {
+		f.owners[kind] = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, uri))
+	}
 	f.app = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, appURI))
 	f.provider = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, providerURI))
 	f.unlisted = policypb.NewPolicyServiceClient(grpcmethods.AsCaller(connection, peertls.NotificationsURI))

@@ -91,13 +91,16 @@ func (*databaseIdentities) protected(record identityRecord) error {
 	return nil
 }
 
-func (d *databaseIdentities) remove(ctx context.Context, record identityRecord) (*int64, error) {
+func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error) {
 	uid, err := uuid.Parse(record.UID)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "Identity UID is invalid")
 	}
-	revision, err := d.store.Delete(ctx, record.Name, uid)
+	revision, err := d.store.Delete(ctx, record.Name, uid, validateOnly)
+	var claimed *identitystore.ClaimedError
 	switch {
+	case errors.As(err, &claimed):
+		return nil, claimedRefusal(claimed)
 	case errors.Is(err, identitystore.ErrNotFound):
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	case errors.Is(err, identitystore.ErrChanged):
@@ -106,6 +109,8 @@ func (d *databaseIdentities) remove(ctx context.Context, record identityRecord) 
 		return nil, status.Error(codes.FailedPrecondition, "Identity is declared; its declaration deletes it")
 	case err != nil:
 		return nil, unavailableIdentity(ctx, "deleted", err)
+	case validateOnly:
+		return nil, nil
 	}
 	return &revision, nil
 }
@@ -136,7 +141,10 @@ func (d *databaseIdentities) withdraw(ctx context.Context, name, uid, declaratio
 		return nil, status.Error(codes.InvalidArgument, "Identity UID must be a UUID")
 	}
 	revision, err := d.store.Withdraw(ctx, name, parsed, declaration)
+	var claimed *identitystore.ClaimedError
 	switch {
+	case errors.As(err, &claimed):
+		return nil, claimedRefusal(claimed)
 	case errors.Is(err, identitystore.ErrChanged):
 		return nil, status.Error(codes.FailedPrecondition, "Identity is another incarnation than the one named")
 	case errors.Is(err, identitystore.ErrNotDeclaredBy):

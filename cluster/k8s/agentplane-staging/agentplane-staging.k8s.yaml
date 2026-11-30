@@ -12722,6 +12722,10 @@ data:
     writer_services:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
+    claim_owners:
+      spiffe://agentplane/sandbox-controller: sandbox
+      spiffe://agentplane/sessions: session
+      spiffe://agentplane/mcp-edge: connection
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging

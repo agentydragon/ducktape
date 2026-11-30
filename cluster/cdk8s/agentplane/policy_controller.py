@@ -27,7 +27,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     ServerTLSListener,
 )
-from agentplane.policy_controller.settings import IdentityStore, Settings
+from agentplane.policy_controller.settings import ClaimOwnerKind, IdentityStore, Settings
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -128,6 +128,13 @@ class PolicyController(Construct):
             # The Action Service's orchestration_v1 launcher creates, binds and rolls back launch
             # Identities through PolicyService.
             writer_services=frozenset({ACTIONS_URI, APP_URI}),
+            # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
+            # The methods answer UNIMPLEMENTED until identity_store is database.
+            claim_owners={
+                SANDBOX_CONTROLLER_URI: ClaimOwnerKind.SANDBOX,
+                GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
+                MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
+            },
             identity_store=IdentityStore.KUBERNETES,
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,

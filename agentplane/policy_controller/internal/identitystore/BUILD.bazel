@@ -3,6 +3,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "identitystore",
     srcs = [
+        "claims.go",
         "identities.go",
         "migrations.go",
         "singleton.go",
@@ -29,6 +30,7 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
+        "claims_integration_test.go",
         "identities_integration_test.go",
         "integration_testmain_test.go",
         "singleton_integration_test.go",

@@ -117,7 +117,10 @@ func (*kubernetesIdentities) protected(record identityRecord) error {
 	return nil
 }
 
-func (k *kubernetesIdentities) remove(ctx context.Context, record identityRecord) (*int64, error) {
+func (k *kubernetesIdentities) remove(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error) {
+	if validateOnly {
+		return nil, nil
+	}
 	if record.resourceVersion == "" {
 		return nil, status.Error(codes.Aborted, "Identity changed; refresh the identities view")
 	}
@@ -142,6 +145,20 @@ func (*kubernetesIdentities) declare(context.Context, string, string, string) (i
 
 func (*kubernetesIdentities) withdraw(context.Context, string, string, string) (*int64, error) {
 	return nil, status.Error(codes.Unimplemented, "declared Identities need identity_store: database")
+}
+
+var errClaimsNeedDatabase = status.Error(codes.Unimplemented, "Identity claims need identity_store: database")
+
+func (*kubernetesIdentities) registerClaim(context.Context, ClaimOwnerKind, *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error) {
+	return nil, errClaimsNeedDatabase
+}
+
+func (*kubernetesIdentities) releaseClaim(context.Context, ClaimOwnerKind, *policypb.ReleaseIdentityClaimRequest) error {
+	return errClaimsNeedDatabase
+}
+
+func (*kubernetesIdentities) syncClaims(ClaimOwnerKind, grpc.ClientStreamingServer[policypb.SyncIdentityClaimsRequest, policypb.SyncIdentityClaimsResponse]) error {
+	return errClaimsNeedDatabase
 }
 
 func (k *kubernetesIdentities) liveUIDs(ctx context.Context) (sets.Set[string], error) {

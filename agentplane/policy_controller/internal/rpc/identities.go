@@ -111,12 +111,12 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 		}
 		return nil, refusal.Err()
 	}
-	if request.GetValidateOnly() {
-		return &policypb.DeleteIdentityResponse{}, nil
-	}
-	revision, err := s.identities.remove(ctx, identity)
+	revision, err := s.identities.remove(ctx, identity, request.GetValidateOnly())
 	if err != nil {
 		return nil, err
+	}
+	if request.GetValidateOnly() {
+		return &policypb.DeleteIdentityResponse{}, nil
 	}
 	// The Identity is gone for good; a failure here leaves bindings that no live Identity owns, which are inert
 	// and which the sweeper removes.

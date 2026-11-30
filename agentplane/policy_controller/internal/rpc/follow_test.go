@@ -82,7 +82,7 @@ func (s *storeSource) remove(name string) {
 	s.t.Helper()
 	record, err := s.store.Get(s.t.Context(), name)
 	if err == nil {
-		_, err = s.store.Delete(s.t.Context(), name, record.UID)
+		_, err = s.store.Delete(s.t.Context(), name, record.UID, false)
 	}
 	if err != nil {
 		s.t.Fatal(err)

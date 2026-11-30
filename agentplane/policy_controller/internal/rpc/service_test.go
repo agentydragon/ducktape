@@ -24,7 +24,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -809,18 +808,6 @@ func TestDeleteIdentityIgnoresCredentialsActingAsAnotherIdentity(t *testing.T) {
 	if err := kube.Get(context.Background(), client.ObjectKey{Namespace: "policies", Name: "unreferenced-identity"}, &policyapi.Identity{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("deleted Identity remains: %v", err)
 	}
-}
-
-func refusalViolations(err error) []string {
-	var named []string
-	for _, detail := range status.Convert(err).Details() {
-		if failure, ok := detail.(*errdetails.PreconditionFailure); ok {
-			for _, violation := range failure.GetViolations() {
-				named = append(named, violation.GetType()+"/"+violation.GetSubject())
-			}
-		}
-	}
-	return named
 }
 
 func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {

@@ -103,6 +103,6 @@ leader election. `reader_services` admits exact service SPIFFE IDs to read metho
 `writer_services` admits exact service SPIFFE IDs to write methods. Both require
 `grpc_tls.client_ca_file`, and a service must be explicitly listed for each role it needs.
 `claim_owners` (service ID to `sandbox|session|connection`) and `declaration_services` select the callers of the
-[Identity record methods](SPEC.md#policy-resource-watches), which answer `UNIMPLEMENTED` for now.
+[Identity record methods](SPEC.md#policy-resource-watches), which answer `UNIMPLEMENTED` while Kubernetes holds the record.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).

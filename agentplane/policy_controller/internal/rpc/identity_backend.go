@@ -44,10 +44,15 @@ type identityBackend interface {
 	create(ctx context.Context, name, description string, keyed *identityKeyed) (identityRecord, error)
 	// protected is the refusal for a record that DeleteIdentity may not delete, nil when it may.
 	protected(record identityRecord) error
-	// remove deletes exactly the incarnation record and returns the deletion's revision, nil without one.
-	remove(ctx context.Context, record identityRecord) (*int64, error)
+	// remove deletes exactly the incarnation record and returns the deletion's revision, nil without one. With
+	// validateOnly it makes the checks the deletion makes and deletes nothing.
+	remove(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error)
 	declare(ctx context.Context, name, description, declaration string) (identityRecord, error)
 	withdraw(ctx context.Context, name, uid, declaration string) (*int64, error)
+	// registerClaim, releaseClaim and syncClaims are the claim methods; owner is the caller's kind. Database store only.
+	registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error)
+	releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error
+	syncClaims(owner ClaimOwnerKind, stream grpc.ClientStreamingServer[policypb.SyncIdentityClaimsRequest, policypb.SyncIdentityClaimsResponse]) error
 	// liveUIDs are the UIDs of the Identities that exist.
 	liveUIDs(ctx context.Context) (sets.Set[string], error)
 	watch(stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error

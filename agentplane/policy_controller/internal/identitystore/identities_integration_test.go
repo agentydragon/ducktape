@@ -89,7 +89,7 @@ func TestIdempotentCreateReturnsTheFirstIdentityAndRefusesAnotherRequest(t *test
 	if _, err := store.Create(t.Context(), "keyed", "test", &Keyed{Key: "launch-2", Digest: "digest-a"}); !errors.Is(err, ErrNameTaken) {
 		t.Fatalf("other key, taken name: %v", err)
 	}
-	if _, err := store.Delete(t.Context(), "keyed", first.UID); err != nil {
+	if _, err := store.Delete(t.Context(), "keyed", first.UID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Create(t.Context(), "keyed", "test", keyed); !errors.Is(err, ErrKeyDeleted) {
@@ -130,14 +130,14 @@ func TestDeleteLeavesATombstoneAndRevisionsSurviveARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	record := create(t, first, "gone")
-	deletedAt, err := first.Delete(t.Context(), "gone", record.UID)
+	deletedAt, err := first.Delete(t.Context(), "gone", record.UID, false)
 	if err != nil || deletedAt != 2 {
 		t.Fatalf("Delete = %d, %v; want revision 2", deletedAt, err)
 	}
 	if _, err := first.Get(t.Context(), "gone"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Get of a deleted Identity: %v", err)
 	}
-	if _, err := first.Delete(t.Context(), "gone", record.UID); !errors.Is(err, ErrNotFound) {
+	if _, err := first.Delete(t.Context(), "gone", record.UID, false); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second Delete: %v", err)
 	}
 	successor := create(t, first, "gone")
@@ -169,14 +169,14 @@ func TestDeleteLeavesATombstoneAndRevisionsSurviveARestart(t *testing.T) {
 func TestDeleteRefusesAnotherIncarnationAndADeclaredIdentity(t *testing.T) {
 	store, _ := openMigrated(t)
 	plain := create(t, store, "plain")
-	if _, err := store.Delete(t.Context(), "plain", uuid.New()); !errors.Is(err, ErrChanged) {
+	if _, err := store.Delete(t.Context(), "plain", uuid.New(), false); !errors.Is(err, ErrChanged) {
 		t.Fatalf("Delete of another incarnation: %v", err)
 	}
 	declared, err := store.Declare(t.Context(), "declared", "test", "declaration-a")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Delete(t.Context(), "declared", declared.UID); !errors.Is(err, ErrDeclared) {
+	if _, err := store.Delete(t.Context(), "declared", declared.UID, false); !errors.Is(err, ErrDeclared) {
 		t.Fatalf("Delete of a declared Identity: %v", err)
 	}
 	if revisionOf(t, store) != 2 {
