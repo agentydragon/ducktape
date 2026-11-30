@@ -86,8 +86,8 @@ class Settings(BaseModel):
 
     identity_store: IdentityStore = Field(
         description=(
-            "Where the Identity record lives. The Policy Controller refuses to start with `database` until "
-            "database-backed records exist."
+            "Where the Identity record lives: the Kubernetes API (`kubernetes`) or the Policy Controller's own "
+            "database (`database`)."
         )
     )
     database_max_connections: int = Field(

@@ -20,7 +20,6 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
-	"google.golang.org/protobuf/types/known/timestamppb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -84,21 +83,7 @@ func (s *Service) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return serveWatch(stream, s.informers.identities, every, identityMessage, "invalid identity",
-		watchFrames[*policypb.Identity, policypb.WatchIdentitiesResponse]{
-			snapshot: func(items []*policypb.Identity) *policypb.WatchIdentitiesResponse {
-				return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: items}}}
-			},
-			complete: func() *policypb.WatchIdentitiesResponse {
-				return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
-			},
-			upsert: func(item *policypb.Identity) *policypb.WatchIdentitiesResponse {
-				return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Upsert{Upsert: item}}
-			},
-			removed: func(id *policypb.PolicyResourceIdentity) *policypb.WatchIdentitiesResponse {
-				return &policypb.WatchIdentitiesResponse{Frame: &policypb.WatchIdentitiesResponse_Removed{Removed: id}}
-			},
-		})
+	return s.identities.watch(stream)
 }
 
 func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grpc.ServerStreamingServer[policypb.WatchPolicySetsResponse]) error {
@@ -220,18 +205,6 @@ func bindingMessage(obj *policyapi.PolicyBinding) (*policypb.PolicyBinding, erro
 		}
 	}
 	return result, nil
-}
-
-func identityMessage(obj *policyapi.Identity) (*policypb.Identity, error) {
-	spec := &resourcepb.IdentitySpec{}
-	if err := convert(obj.Spec, spec); err != nil {
-		return nil, err
-	}
-	message := &policypb.Identity{Identity: identity(obj.ObjectMeta), Generation: obj.Generation, Labels: obj.Labels, Spec: spec}
-	if obj.DeletionTimestamp != nil {
-		message.DeletionTimestamp = timestamppb.New(obj.DeletionTimestamp.Time)
-	}
-	return message, nil
 }
 
 func policySetMessage(obj *policyapi.PolicySet) (*policypb.PolicySet, error) {

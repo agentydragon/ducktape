@@ -152,7 +152,15 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.DeclarationServices, c.ClaimOwners)
+	// The database serves the Identity record only in `identity_store: database`; then its change listener must be up.
+	var records *identitystore.Store
+	if c.IdentityStore == identityStoreDatabase {
+		if err := store.Listen(ctx); err != nil {
+			return err
+		}
+		records = store
+	}
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.DeclarationServices, c.ClaimOwners, records)
 	if err != nil {
 		return err
 	}

@@ -615,9 +615,11 @@ PolicyService creates, reads, deletes (no claims yet), declares and watches Iden
   interface with the existing Kubernetes implementation, `informers.go` (identity informer only in
   `kubernetes` mode), `service.go` (`Ready`, `Readyz`, `WaitCurrent` include the store). The record UID is a
   UUID assigned at insert; `idempotency_key` is a unique key and the digest a column (the comment in
-  `identities.go` anticipates it). `DeclareIdentity` upserts with the `declared` marker (name, declaration key);
-  `WithdrawDeclaredIdentity` clears the marker (recommended default, see
-  [decisions](#decisions-needed)).
+  `identities.go` anticipates it). `DeclareIdentity` upserts with the `declared` marker (name, declaration key)
+  and refuses a record of another declaration or one made by `CreateIdentity`; `WithdrawDeclaredIdentity`
+  deletes the record (tombstone, revision bump) when the declaration key matches, per the
+  [operator's decision](#2-where-the-identity-record-lives) that deleting a declaration deletes the Identity if
+  it is deletable (slice 4.5 makes it fail while claims exist). `DeleteIdentity` refuses a declared record.
 - Prerequisites: 4.1, 4.2. Parallel with 4.3, 4.6 (provider development), 4.8.
 - Staging risk: dark behind the flag; the PR states the flag stays `kubernetes` on staging, and that the
   database mode has no system test beyond the ones added here.
