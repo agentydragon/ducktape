@@ -39,6 +39,7 @@ async def runner(
         gateway_service.environment_service,
         sandbox_control,
         api=history_service.api,
+        policy_controller=gateway_service.policy_controller,
         directory=tmp_path,
     ) as started:
         yield started

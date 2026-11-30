@@ -37,7 +37,7 @@ from agentplane.net.peertls.config import (
     ClientTLS,
     PolicyServicePeer,
 )
-from agentplane.policy_controller.testing.policy_controller_process import policy_controller
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.go_process import GoProcess, GrpcHealth, go_process
@@ -360,27 +360,22 @@ async def go_history_service(
     database_url: str,
     *,
     api: KubernetesApiServer,
+    policy_controller: PolicyController,
     directory: Path,
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
     watch_lease_s: float = 300,
     sampler_service_actor: str | None = None,
     svid_ca: CertificateAuthority | None = None,
-    policy_namespace: str = WRITER.namespace,
 ) -> AsyncIterator[GoHistoryService]:
-    """The Go History Service on `database_url`, using service SVID reads and workload SVID writes."""
+    """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
+
+    It resolves Identities through `policy_controller`, whose namespace holds the writers' Identities.
+    """
     async with AsyncExitStack() as services:
         listeners = services.enter_context(ExitStack())
         reader_listener = listeners.enter_context(listen_tcp())
         svid_ca = svid_ca or make_ca("history test services")
-        policy_service = await services.enter_async_context(
-            policy_controller(
-                api.kubeconfig,
-                policy_namespace=policy_namespace,
-                ca=svid_ca,
-                directory=directory / "policy-tls",
-                client_uri=HISTORY_SERVICE_URI,
-            )
-        )
+        policy_service = policy_controller.peer(HISTORY_SERVICE_URI)
         config = directory / "history-service.yaml"
         reader_fd = reader_listener.socket.fileno()
         tls_directory = directory / "history-tls"
@@ -462,7 +457,7 @@ async def go_history_service(
                 ),
                 svid_ca=svid_ca,
                 directory=directory,
-                policy_namespace=policy_namespace,
+                policy_namespace=policy_controller.namespace,
             )
             async with service.reader:
                 yield service

@@ -7,6 +7,8 @@ import pytest
 
 from agentplane.env.config import EnvironmentRuntimeControl
 from agentplane.net.peertls.config import MTLS, SANDBOX_CONTROLLER_URI
+from agentplane.policy_controller.testing.fixtures import policy_controllers
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
@@ -33,6 +35,7 @@ __all__ = [
     "dispatcher_database_url",
     "gateway_service",
     "kubeconfig",
+    "policy_controllers",
     "postgres_admin_url",
     "postgres_container",
     "postgres_image",
@@ -55,12 +58,16 @@ def controller_enabled() -> bool:
 
 @pytest.fixture
 async def gateway_service(
-    api_server: KubernetesApiServer, sandbox: SandboxCluster, dispatcher_database_url: str, controller_enabled: bool
+    api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    sandbox: SandboxCluster,
+    dispatcher_database_url: str,
+    controller_enabled: bool,
 ) -> AsyncIterator[GatewayProcess]:
     async with run_gateway(
         api_server.kubeconfig,
         database_url=dispatcher_database_url,
-        namespace=sandbox.namespace,
+        policy_controller=await policy_controllers.serving(sandbox.namespace),
         runtime_proxy_controller_callers=(SANDBOX_CONTROLLER_URI,) if controller_enabled else (),
     ) as service:
         yield service

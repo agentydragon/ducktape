@@ -9,6 +9,7 @@ import pytest
 
 from agentplane.grpc.calls import dial
 from agentplane.history_service.testing.go_service import WRITER
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
@@ -43,10 +44,15 @@ def dispatcher_database_url(postgres_admin_url: str, database_names: DatabaseNam
 
 @pytest.fixture
 async def gateway_service(
-    api_server: KubernetesApiServer, sandbox: SandboxCluster, dispatcher_database_url: str
+    api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    sandbox: SandboxCluster,
+    dispatcher_database_url: str,
 ) -> AsyncIterator[GatewayProcess]:
     async with run_gateway(
-        api_server.kubeconfig, database_url=dispatcher_database_url, namespace=sandbox.namespace
+        api_server.kubeconfig,
+        database_url=dispatcher_database_url,
+        policy_controller=await policy_controllers.serving(sandbox.namespace),
     ) as service:
         yield service
 

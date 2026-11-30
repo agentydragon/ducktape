@@ -26,6 +26,7 @@ from agentplane.history_service.testing.fixtures import (
 )
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
 from agentplane.history_service.testing.history import History
+from agentplane.policy_controller.testing.fixtures import policy_controllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
 from agentplane.session_dispatcher.testing.gateway_process import GatewayProcess
@@ -55,6 +56,7 @@ __all__ = [
     "history_on",
     "history_service",
     "kubeconfig",
+    "policy_controllers",
     "postgres_admin_url",
     "postgres_container",
     "postgres_image",
@@ -156,7 +158,12 @@ def app_config() -> dict[str, object]:
 
 @pytest.fixture
 def gateway_access(gateway_service: GatewayProcess) -> GatewayAccess:
-    return GatewayAccess(gateway_service.target, gateway_service.client_tls, gateway_service.environment_service.ca)
+    return GatewayAccess(
+        gateway_service.target,
+        policy_controller=gateway_service.policy_controller,
+        tls=gateway_service.client_tls,
+        environment_runtime_ca=gateway_service.environment_service.ca,
+    )
 
 
 @pytest.fixture

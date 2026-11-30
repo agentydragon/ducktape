@@ -59,6 +59,7 @@ py_library(
     deps = [
         ":go_service",
         ":history",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/testing:electric_role",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
@@ -78,6 +79,7 @@ py_library(
         "//agentplane/history_service:channels",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/history_service/fold:models",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/testing:kubernetes_apiserver",

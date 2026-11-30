@@ -21,3 +21,13 @@ py_library(
         "@rules_python//python/runfiles",
     ],
 )
+
+py_library(
+    name = "fixtures",
+    srcs = ["fixtures.py"],
+    deps = [
+        ":policy_controller_process",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//pytest",
+    ],
+)

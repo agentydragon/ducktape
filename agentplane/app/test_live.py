@@ -26,6 +26,7 @@ from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.grpc.serving import serving
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
@@ -97,10 +98,15 @@ async def app_config(
 
 @pytest.fixture
 async def gateway_service(
-    namespace: SandboxNamespace, api_server: KubernetesApiServer, dispatcher_database_url: str
+    namespace: SandboxNamespace,
+    api_server: KubernetesApiServer,
+    policy_controllers: PolicyControllers,
+    dispatcher_database_url: str,
 ) -> AsyncIterator[GatewayProcess]:
     async with run_gateway(
-        api_server.kubeconfig, database_url=dispatcher_database_url, namespace=namespace.name
+        api_server.kubeconfig,
+        database_url=dispatcher_database_url,
+        policy_controller=await policy_controllers.serving(namespace.name),
     ) as service:
         yield service
 

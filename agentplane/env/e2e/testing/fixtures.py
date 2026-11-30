@@ -23,6 +23,7 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.native.claude.testing.messages import AnthropicMessages
 from agentplane.native.codex.testing.responses import OpenAIResponses
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.claude_model import ClaudeModel
@@ -81,15 +82,16 @@ async def history_service(
     api_server: KubernetesApiServer,
     history_writer_namespaces: Sequence[str],
     runner_gateway: Gateway,
+    policy_controllers: PolicyControllers,
     tmp_path: Path,
 ) -> AsyncIterator[GoHistoryService]:
     async with go_history_service(
         service_history_db_url,
         api=api_server,
+        policy_controller=await policy_controllers.serving(runner_gateway.sandbox.namespace),
         directory=tmp_path,
         writer_namespaces=history_writer_namespaces,
         svid_ca=runner_gateway.ca,
-        policy_namespace=runner_gateway.sandbox.namespace,
     ) as service:
         yield service
 

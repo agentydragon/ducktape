@@ -26,6 +26,7 @@ from agentplane.environments.testing.environment_service_process import (
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -52,15 +53,16 @@ async def history_service(
     api_server: KubernetesApiServer,
     sandbox: SandboxCluster,
     runner_gateway: Gateway,
+    policy_controllers: PolicyControllers,
     tmp_path: Path,
 ) -> AsyncIterator[GoHistoryService]:
     async with go_history_service(
         service_history_db_url,
         api=api_server,
+        policy_controller=await policy_controllers.serving(sandbox.namespace),
         directory=tmp_path,
         writer_namespaces=(sandbox.namespace, WRITER.namespace),
         svid_ca=runner_gateway.ca,
-        policy_namespace=runner_gateway.sandbox.namespace,
     ) as service:
         yield service
 
@@ -89,6 +91,7 @@ async def runner(
         gateway_service.environment_service,
         sandbox_control,
         api=api_server,
+        policy_controller=gateway_service.policy_controller,
         directory=tmp_path,
     ) as started:
         yield started
@@ -102,12 +105,17 @@ class TestGatewayContinuity:
 
     @pytest.fixture
     async def gateway_service(
-        self, api_server: KubernetesApiServer, sandbox: SandboxCluster, dispatcher_database_url: str, tmp_path: Path
+        self,
+        api_server: KubernetesApiServer,
+        policy_controllers: PolicyControllers,
+        sandbox: SandboxCluster,
+        dispatcher_database_url: str,
+        tmp_path: Path,
     ) -> AsyncIterator[GatewayProcess]:
         async with run_gateway(
             api_server.kubeconfig,
             database_url=dispatcher_database_url,
-            namespace=sandbox.namespace,
+            policy_controller=await policy_controllers.serving(sandbox.namespace),
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
         ) as gateway:
             yield gateway
@@ -124,7 +132,7 @@ class TestGatewayContinuity:
         assert runner.process.exit_code is None
         async with run_environment_service(
             api_server.kubeconfig,
-            namespace=sandbox.namespace,
+            gateway_service.policy_controller,
             caller_uri=APP_URI,
             environment_runtime_ca=gateway_service.environment_service.ca,
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),

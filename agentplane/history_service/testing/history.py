@@ -22,6 +22,7 @@ from agentplane.history_service.channels import Channel
 from agentplane.history_service.fold.models import ThreadCheckpoint, ThreadEntity
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService, go_history_service
 from agentplane.history_service.testing.protojson import thread_entity_from_record, thread_entity_state_json
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -226,7 +227,17 @@ class History:
 
 
 @asynccontextmanager
-async def scripted_history(database_url: str, *, api: KubernetesApiServer, directory: Path) -> AsyncIterator[History]:
+async def scripted_history(
+    database_url: str, *, api: KubernetesApiServer, policy_controllers: PolicyControllers, directory: Path
+) -> AsyncIterator[History]:
     """The Go History Service on `database_url`, which the Go migrator has built, and a `History` scripting it."""
-    async with go_history_service(database_url, api=api, directory=directory) as service, History(service) as history:
+    async with (
+        go_history_service(
+            database_url,
+            api=api,
+            policy_controller=await policy_controllers.serving(WRITER.namespace),
+            directory=directory,
+        ) as service,
+        History(service) as history,
+    ):
         yield history

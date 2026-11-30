@@ -286,6 +286,7 @@ py_test(
         "//agentplane/grpc:serving",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/testing:sandbox_namespace",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
