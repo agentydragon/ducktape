@@ -119,7 +119,7 @@ func serveNotifications(t *testing.T, servicer *notificationsServer) string {
 
 func pullRequestSubscription(version int64, cancelled bool) *notificationspb.Subscription {
 	return &notificationspb.Subscription{
-		Id: subscriptionID, InboxId: "00000000-0000-0000-0000-0000000000b2", IdempotencyKey: proto.String("k"), Version: proto.Int64(version),
+		Id: subscriptionID, SessionId: "00000000-0000-4000-8000-0000000000b2", IdempotencyKey: proto.String("k"), Version: proto.Int64(version),
 		Cancelled: cancelled, ExpiresAt: timestamppb.New(time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC)),
 		Source: &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: &notificationspb.GitHubSource{
 			Repository: "owner/repo",
@@ -417,7 +417,7 @@ func TestSubscriptionsFollowPagesOf128(t *testing.T) {
 		want int
 	}{{[]string{"--limit", "0"}, total}, {nil, 50}, {[]string{"--limit", "130"}, 130}, {[]string{"--after", ids[99], "--limit", "0"}, total - 100}} {
 		code, stdout, _ := invoke(env, append([]string{"notifications", "subscriptions", "--json"}, tc.args...)...)
-		if got := jsonLines(t, stdout); code != 0 || len(got) != tc.want || got[0]["inboxId"] == nil {
+		if got := jsonLines(t, stdout); code != 0 || len(got) != tc.want || got[0]["sessionId"] == nil {
 			t.Errorf("%v: exit %d with %d subscriptions, want %d", tc.args, code, len(got), tc.want)
 		}
 	}

@@ -36,7 +36,7 @@ func (f fixture) addEvents(t *testing.T, subscription Subscription, first, last 
 	request := subscription.Source.(sourceadapter.ActionsSource).RequestID
 	for sequence := first; sequence <= last; sequence++ {
 		event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: request, Sequence: sequence})
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
 	}
 }
 
@@ -148,15 +148,15 @@ func TestClaimTakesTheDueInboxThatHasWaitedLongest(t *testing.T) {
 	older := f.subscribe(t, sessionBody("older", "older"))
 	later := f.subscribe(t, sessionBody("later", "later"))
 	retired := f.subscribe(t, sessionBody("retired", "retired"))
-	if err := f.Retire(t.Context(), f.incarnation(), retired.InboxID); err != nil {
+	if err := f.Retire(t.Context(), f.incarnation(), f.inboxID(t, retired.SessionID)); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `UPDATE inbox SET next_attempt = now() - interval '10 seconds' WHERE id = $1`, newer.InboxID)
-	f.exec(t, `UPDATE inbox SET next_attempt = now() - interval '20 seconds' WHERE id = $1`, older.InboxID)
-	f.exec(t, `UPDATE inbox SET next_attempt = now() + interval '1 hour' WHERE id = $1`, later.InboxID)
+	f.exec(t, `UPDATE inbox SET next_attempt = now() - interval '10 seconds' WHERE id = $1`, f.inboxID(t, newer.SessionID))
+	f.exec(t, `UPDATE inbox SET next_attempt = now() - interval '20 seconds' WHERE id = $1`, f.inboxID(t, older.SessionID))
+	f.exec(t, `UPDATE inbox SET next_attempt = now() + interval '1 hour' WHERE id = $1`, f.inboxID(t, later.SessionID))
 
-	requireEqual(t, f.claim(t).ID, older.InboxID)
-	requireEqual(t, f.claim(t).ID, newer.InboxID)
+	requireEqual(t, f.claim(t).ID, f.inboxID(t, older.SessionID))
+	requireEqual(t, f.claim(t).ID, f.inboxID(t, newer.SessionID))
 	f.requireNoneDue(t)
 }
 
@@ -167,7 +167,7 @@ func TestClaimHoldsTheInboxForTheLease(t *testing.T) {
 	before := time.Now()
 	claim := f.claim(t)
 	after := time.Now()
-	requireEqual(t, claim.ID, subscription.InboxID)
+	requireEqual(t, claim.ID, f.inboxID(t, subscription.SessionID))
 	requireEqual(t, claim.Holder(), Owner{Identity: f.identity})
 	requireEqual(t, claim.SessionID, f.sessionID)
 
@@ -190,7 +190,7 @@ func testConcurrentClaims(t *testing.T, claimDue func(*Store, context.Context) (
 	const inboxes, workers = 6, 12
 	want := map[uuid.UUID]bool{}
 	for i := range inboxes {
-		want[f.subscribe(t, sessionBody("first", fmt.Sprintf("session-%d", i))).InboxID] = true
+		want[f.inboxID(t, f.subscribe(t, sessionBody("first", fmt.Sprintf("session-%d", i))).SessionID)] = true
 	}
 
 	var (
@@ -297,7 +297,7 @@ func TestInboxesWithNothingToWatchAreNotWorkedAgain(t *testing.T) {
 	t.Run("retired", func(t *testing.T) {
 		f := newClaimFixture(t)
 		subscription := f.subscribe(t, f.body("first"))
-		if err := f.Retire(t.Context(), f.incarnation(), subscription.InboxID); err != nil {
+		if err := f.Retire(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID)); err != nil {
 			t.Fatal(err)
 		}
 		f.requireNoneDue(t)
@@ -405,15 +405,15 @@ func TestReleaseShowsItsDeliveryErrorUntilTheNextRelease(t *testing.T) {
 	if err := f.Release(t.Context(), claim, &failure, nil); err != nil {
 		t.Fatal(err)
 	}
-	requireEqual(t, f.read(t, subscription.InboxID, 0).Inbox.DeliveryError, &failure)
+	requireEqual(t, f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.DeliveryError, &failure)
 
-	f.makeDue(t, subscription.InboxID)
+	f.makeDue(t, f.inboxID(t, subscription.SessionID))
 	claim = f.claim(t)
-	requireEqual(t, f.read(t, subscription.InboxID, 0).Inbox.DeliveryError, &failure)
+	requireEqual(t, f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.DeliveryError, &failure)
 	if err := f.Release(t.Context(), claim, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	requireEqual(t, f.read(t, subscription.InboxID, 0).Inbox.DeliveryError, (*string)(nil))
+	requireEqual(t, f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.DeliveryError, (*string)(nil))
 }
 
 func TestSourceIsTheDueSubscriptionThatHasWaitedLongest(t *testing.T) {
@@ -497,7 +497,7 @@ func TestSourceFailureIsShownOnTheSubscriptionAndRetried(t *testing.T) {
 		t.Errorf("a failure changed the version from %d to %d", subscription.Version, first.Version)
 	}
 	// The failure does not touch what the inbox holds, and the source is not due before the retry.
-	requireEqual(t, len(f.read(t, subscription.InboxID, 0).Entries), 2)
+	requireEqual(t, len(f.read(t, f.inboxID(t, subscription.SessionID), 0).Entries), 2)
 	if due := f.source(t, claim); due != nil {
 		t.Fatalf("subscription %s was due before its retry", due.ID)
 	}
@@ -615,7 +615,7 @@ func TestDeliveryFailureBackoffDoesNotDelaySourceWorkAndSourceReleasePreservesIt
 	if got := f.nextWorkAt(t); got == nil || !got.Equal(*backoff) {
 		t.Errorf("delivery deadline after ReleaseSource = %v, want unchanged %v", got, backoff)
 	}
-	requireEqual(t, f.read(t, subscription.InboxID, 0).Inbox.DeliveryError, &failure)
+	requireEqual(t, f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.DeliveryError, &failure)
 }
 
 func TestPendingEntryTimesBoundTheEntriesNoNoticeCoversAndNoAgentAcknowledged(t *testing.T) {
@@ -631,7 +631,7 @@ func TestPendingEntryTimesBoundTheEntriesNoNoticeCoversAndNoAgentAcknowledged(t 
 	base := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
 	for cursor := int64(1); cursor <= 4; cursor++ {
 		f.exec(t, `UPDATE entry SET created_at = $3 WHERE inbox_id = $1 AND cursor = $2`,
-			subscription.InboxID, cursor, base.Add(time.Duration(cursor)*time.Minute))
+			f.inboxID(t, subscription.SessionID), cursor, base.Add(time.Duration(cursor)*time.Minute))
 	}
 	pending := func(wantFirst, wantLast int64) {
 		t.Helper()
@@ -644,13 +644,13 @@ func TestPendingEntryTimesBoundTheEntriesNoNoticeCoversAndNoAgentAcknowledged(t 
 		}
 	}
 	pending(1, 4)
-	f.acknowledge(t, subscription.InboxID, 1)
+	f.acknowledge(t, f.inboxID(t, subscription.SessionID), 1)
 	pending(2, 4)
-	f.exec(t, `UPDATE inbox SET covered = 2 WHERE id = $1`, subscription.InboxID)
+	f.exec(t, `UPDATE inbox SET covered = 2 WHERE id = $1`, f.inboxID(t, subscription.SessionID))
 	pending(3, 4)
-	f.exec(t, `UPDATE inbox SET expired_through = 3 WHERE id = $1`, subscription.InboxID)
+	f.exec(t, `UPDATE inbox SET expired_through = 3 WHERE id = $1`, f.inboxID(t, subscription.SessionID))
 	pending(4, 4)
-	f.exec(t, `UPDATE inbox SET covered = 4 WHERE id = $1`, subscription.InboxID)
+	f.exec(t, `UPDATE inbox SET covered = 4 WHERE id = $1`, f.inboxID(t, subscription.SessionID))
 	if times, err := f.PendingEntryTimes(t.Context(), claim); err != nil || times != nil {
 		t.Fatalf("PendingEntryTimes of a covered inbox = %+v, %v", times, err)
 	}

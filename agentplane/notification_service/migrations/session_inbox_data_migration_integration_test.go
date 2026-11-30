@@ -55,6 +55,32 @@ func prepareSessionReaderSchema(t *testing.T, db *sql.DB) {
 	assertApplied(t, db, 20)
 }
 
+// legacySubscription is a subscription seeded into a schema that still keys subscriptions by inbox ID.
+type legacySubscription struct{ ID, InboxID uuid.UUID }
+
+// seedLegacySubscription writes an inbox for the Session and one Actions subscription in it with the schema's own
+// columns: the current store keys subscriptions by Session ID, which these schemas predate.
+func seedLegacySubscription(t *testing.T, db *sql.DB, sessionID string) legacySubscription {
+	t.Helper()
+	seeded := legacySubscription{ID: uuid.New(), InboxID: uuid.New()}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (
+		id, owner_namespace, owner_name, destination_key, session_id,
+		last_cursor, acknowledged, covered, expired_through, retired, updated_at, next_attempt, claim_until,
+		destination_namespace, destination_name, destination_uid, owner_identity_name, owner_identity_uid)
+		VALUES ($1, 'legacy-namespace', 'legacy-account', $2, $2, 0, 0, 0, 0,
+		false, now(), now(), now(), 'sandbox-namespace', 'sandbox-name', 'sandbox-uid', 'baseline-identity', 'baseline-identity-uid')`,
+		seeded.InboxID, sessionID); err != nil {
+		t.Fatal("seed legacy inbox:", err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO subscription (
+		id, inbox_id, idempotency_key, version, cancelled, expires_at, generation, creation_proto, source_provider, actions_after_sequence)
+		VALUES ($1, $2, 'adoption-subscription', 1, false, now() + interval '7 days', 0, '\x'::bytea, 'actions', 0)`,
+		seeded.ID, seeded.InboxID); err != nil {
+		t.Fatal("seed legacy subscription:", err)
+	}
+	return seeded
+}
+
 func insertUnkeyedInbox(t *testing.T, db *sql.DB, id uuid.UUID) {
 	t.Helper()
 	_, err := db.ExecContext(t.Context(), `INSERT INTO inbox (
@@ -72,7 +98,7 @@ func insertUnkeyedInbox(t *testing.T, db *sql.DB, id uuid.UUID) {
 func TestSessionInboxDataMigrationRekeysWithoutChangingMailboxState(t *testing.T) {
 	db := cloneDatabase(t)
 	prepareSessionReaderSchema(t, db)
-	_, subscription := seedSubscription(t, db, "session-key-migration")
+	subscription := seedLegacySubscription(t, db, "session-key-migration")
 	if _, err := db.ExecContext(t.Context(), `UPDATE inbox SET owner_namespace = 'sandbox-namespace', owner_name = 'sandbox-name',
 		destination_key = 'session-key-migration-legacy-sha',
 		destination_namespace = 'sandbox-namespace', destination_name = 'sandbox-name', destination_uid = 'sandbox-uid'
@@ -166,7 +192,7 @@ func TestSessionInboxDataMigrationRekeysWithoutChangingMailboxState(t *testing.T
 func TestSessionInboxDataMigrationReportsUnkeyedRowsAndChangesNothing(t *testing.T) {
 	db := cloneDatabase(t)
 	prepareSessionReaderSchema(t, db)
-	_, validSubscription := seedSubscription(t, db, "session-key-migration-valid")
+	validSubscription := seedLegacySubscription(t, db, "session-key-migration-valid")
 	invalidID := uuid.New()
 	insertUnkeyedInbox(t, db, invalidID)
 
@@ -214,7 +240,7 @@ func TestContractMigrationRekeysAWriterThatOutranTheCutover(t *testing.T) {
 	resetSchema(t, db)
 	applyUpTo(t.Context(), t, db, "00022_")
 	assertApplied(t, db, 21)
-	_, subscription := seedSubscription(t, db, "contract-migration")
+	subscription := seedLegacySubscription(t, db, "contract-migration")
 	if _, err := db.ExecContext(t.Context(), `UPDATE inbox SET destination_key = 'pre-cutover-derived-key',
 		owner_namespace = 'agentplane', owner_name = 'pre-cutover-worker',
 		destination_namespace = 'agentplane', destination_name = 'pre-cutover-worker', destination_uid = 'pre-cutover-sandbox-uid'
@@ -225,9 +251,7 @@ func TestContractMigrationRekeysAWriterThatOutranTheCutover(t *testing.T) {
 		t.Fatal("set the retained unread cursor:", err)
 	}
 
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal("contract migration over a pre-cutover writer's key:", err)
-	}
+	applyUpTo(t.Context(), t, db, "00023_")
 	assertApplied(t, db, 22)
 
 	var sessionID string

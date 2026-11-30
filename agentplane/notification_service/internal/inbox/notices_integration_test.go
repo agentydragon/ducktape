@@ -109,18 +109,18 @@ func TestPrepareNoticeNamesEveryEntryOnceAndRepeatsAsTheSameCommand(t *testing.T
 	}
 
 	f.addEvents(t, subscription, 1, 3)
-	f.acknowledge(t, subscription.InboxID, 1)
+	f.acknowledge(t, f.inboxID(t, subscription.SessionID), 1)
 	notice := f.prepareNotice(t, claim)
 	if notice.CommandID == uuid.Nil {
 		t.Error("the notice has no command ID")
 	}
-	requireEqual(t, notice, Notice{CommandID: notice.CommandID, ThroughCursor: 3, Text: noticeText(subscription.InboxID, 1, 3)})
-	requireEqual(t, f.read(t, subscription.InboxID, 0).Inbox.Covered, int64(3))
+	requireEqual(t, notice, Notice{CommandID: notice.CommandID, ThroughCursor: 3, Text: noticeText(f.inboxID(t, subscription.SessionID), 1, 3)})
+	requireEqual(t, f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.Covered, int64(3))
 
 	// A notice in flight is returned as it is, however many entries have come since.
 	f.addEvents(t, subscription, 4, 4)
 	requireEqual(t, f.prepareNotice(t, claim), notice)
-	requireEqual(t, f.read(t, subscription.InboxID, 0).Inbox.Covered, int64(3))
+	requireEqual(t, f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.Covered, int64(3))
 }
 
 // end ends the notice the way the runner or the sender does: "failed" with a terminal outcome of the sender's,
@@ -167,10 +167,10 @@ func TestANoticeThatEndedIsFollowedByAnotherOnlyForNewEntries(t *testing.T) {
 			if second.CommandID == f.notice.CommandID {
 				t.Error("the new entries were given to the old notice")
 			}
-			requireEqual(t, second, Notice{CommandID: second.CommandID, ThroughCursor: 3, Text: noticeText(f.subscription.InboxID, 0, 3)})
+			requireEqual(t, second, Notice{CommandID: second.CommandID, ThroughCursor: 3, Text: noticeText(f.inboxID(t, f.subscription.SessionID), 0, 3)})
 			// Only the latest notice is kept.
-			requireEqual(t, f.count(t, `SELECT count(*) FROM notice WHERE inbox_id = $1`, f.subscription.InboxID), 1)
-			requireEqual(t, f.read(t, f.subscription.InboxID, 0).Notice, &second)
+			requireEqual(t, f.count(t, `SELECT count(*) FROM notice WHERE inbox_id = $1`, f.inboxID(t, f.subscription.SessionID)), 1)
+			requireEqual(t, f.read(t, f.inboxID(t, f.subscription.SessionID), 0).Notice, &second)
 		})
 	}
 }
@@ -182,11 +182,11 @@ func TestNoNoticeIsPreparedForEntriesNobodyNeedsToBeTold(t *testing.T) {
 			subscription := f.subscribe(t, f.body("first"))
 			f.addEvents(t, subscription, 1, 2)
 			claim := f.claim(t)
-			f.settle(t, subscription.InboxID, how, 2)
+			f.settle(t, f.inboxID(t, subscription.SessionID), how, 2)
 			if notice, err := f.PrepareNotice(t.Context(), claim); err != nil || notice != nil {
 				t.Fatalf("PrepareNotice = %+v, %v", notice, err)
 			}
-			requireEqual(t, f.count(t, `SELECT count(*) FROM notice WHERE inbox_id = $1`, subscription.InboxID), 0)
+			requireEqual(t, f.count(t, `SELECT count(*) FROM notice WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID)), 0)
 		})
 	}
 }
@@ -202,7 +202,7 @@ func TestAttemptMarksTheNoticeAsAboutToBeSubmitted(t *testing.T) {
 
 	// Once attempted, the notice may have reached the runner, so the retry is not suppressed by what the agent
 	// has done since.
-	f.acknowledge(t, f.subscription.InboxID, 2)
+	f.acknowledge(t, f.inboxID(t, f.subscription.SessionID), 2)
 	attempt, err = f.Attempt(t.Context(), f.held, attempted)
 	if err != nil || !attempt {
 		t.Fatalf("a retry after acknowledgement = %v, %v", attempt, err)
@@ -214,7 +214,7 @@ func TestAttemptIsSuppressedWhenTheEntriesAreSettledBeforeIt(t *testing.T) {
 	for _, how := range []string{"acknowledged", "expired"} {
 		t.Run(how, func(t *testing.T) {
 			f := newNoticeFixture(t, 2)
-			f.settle(t, f.subscription.InboxID, how, 2)
+			f.settle(t, f.inboxID(t, f.subscription.SessionID), how, 2)
 			attempt, err := f.Attempt(t.Context(), f.held, f.notice)
 			if err != nil || attempt {
 				t.Fatalf("Attempt = %v, %v; want it suppressed", attempt, err)
@@ -301,11 +301,11 @@ func TestReceiptsRefuseHistoryThatContradictsTheNotice(t *testing.T) {
 			f := newNoticeFixture(t, 2)
 			f.receipt(t, f.held, f.notice, unrelatedEntry(5), 0)
 			committed := f.currentNotice(t, f.held)
-			storedBefore := f.storedRunnerEntry(t, f.subscription.InboxID)
+			storedBefore := f.storedRunnerEntry(t, f.inboxID(t, f.subscription.SessionID))
 
 			requireInvalidHistory(t, f.Receipt(t.Context(), f.held, f.notice, c.entry(f.notice.CommandID.String()), c.after))
 			requireEqual(t, f.currentNotice(t, f.held), committed)
-			if !bytes.Equal(f.storedRunnerEntry(t, f.subscription.InboxID), storedBefore) {
+			if !bytes.Equal(f.storedRunnerEntry(t, f.inboxID(t, f.subscription.SessionID)), storedBefore) {
 				t.Error("the committed boundary entry changed")
 			}
 		})
@@ -315,12 +315,12 @@ func TestReceiptsRefuseHistoryThatContradictsTheNotice(t *testing.T) {
 func TestReceiptsAcceptReplaysAndRereadsOfCommittedHistory(t *testing.T) {
 	f := newNoticeFixture(t, 2)
 	f.receipt(t, f.held, f.notice, unrelatedEntry(5), 0)
-	boundary := f.storedRunnerEntry(t, f.subscription.InboxID)
+	boundary := f.storedRunnerEntry(t, f.inboxID(t, f.subscription.SessionID))
 
 	// The boundary read again after a restart.
 	f.receipt(t, f.held, f.notice, unrelatedEntry(5), 4)
 	requireEqual(t, f.currentNotice(t, f.held).HistoryCursor, int64(5))
-	if !bytes.Equal(f.storedRunnerEntry(t, f.subscription.InboxID), boundary) {
+	if !bytes.Equal(f.storedRunnerEntry(t, f.inboxID(t, f.subscription.SessionID)), boundary) {
 		t.Error("a replay changed the boundary entry")
 	}
 
@@ -341,7 +341,7 @@ func TestCheckpointSkipsRunnerHistoryOnlyBeforeTheFirstAttempt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(f.storedRunnerEntry(t, f.subscription.InboxID), wire) {
+		if !bytes.Equal(f.storedRunnerEntry(t, f.inboxID(t, f.subscription.SessionID)), wire) {
 			t.Error("the checkpoint did not keep the entry it stopped at")
 		}
 

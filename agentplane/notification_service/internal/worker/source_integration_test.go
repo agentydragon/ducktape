@@ -54,7 +54,7 @@ func TestProviderFailuresAreShownOnTheSubscriptionAndRetried(t *testing.T) {
 			requireEqual(t, [2]any{shown.Failure.Kind, shown.Failure.Message}, [2]any{c.kind, c.message})
 			requireWithin(t, "retry", shown.RetryAt, before.Add(c.retry), after.Add(c.retry))
 			// The destination is fine, so the inbox shows nothing wrong, and the source waits for its retry.
-			requireEqual(t, h.row(t, subscription.InboxID).deliveryError, (*string)(nil))
+			requireEqual(t, h.row(t, h.inboxID(t, subscription.SessionID)).deliveryError, (*string)(nil))
 			h.requireNoSourceDue(t)
 		})
 	}
@@ -95,7 +95,7 @@ func TestAProviderBreakingItsContractIsReturnedAfterTheInboxIsReleased(t *testin
 	}
 	// It is not shown as a source failure, and the inbox is not held until its lease runs out.
 	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
-	requireEqual(t, h.sourceClaim(t).ID, subscription.InboxID)
+	requireEqual(t, h.sourceClaim(t).ID, h.inboxID(t, subscription.SessionID))
 }
 
 func TestAProviderWhoseClaimWasLostLeavesTheInboxToItsNewOwner(t *testing.T) {
@@ -184,7 +184,7 @@ func TestShuttingDownGivesTheInboxBackWithoutShowingTheInterruption(t *testing.T
 					t.Fatal(err)
 				}
 			}
-			requireEqual(t, h.row(t, subscription.InboxID).deliveryError, (*string)(nil))
+			requireEqual(t, h.row(t, h.inboxID(t, subscription.SessionID)).deliveryError, (*string)(nil))
 			requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
 		})
 	}
@@ -218,7 +218,7 @@ func TestAStopWhileTheInboxIsBeingGivenBackDoesNotKeepTheLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer holder.Rollback()
-	if _, err := holder.ExecContext(t.Context(), `SELECT 1 FROM inbox WHERE id = $1 FOR UPDATE`, subscription.InboxID); err != nil {
+	if _, err := holder.ExecContext(t.Context(), `SELECT 1 FROM inbox WHERE id = $1 FOR UPDATE`, h.inboxID(t, subscription.SessionID)); err != nil {
 		t.Fatal(err)
 	}
 	close(rowHeld)
@@ -265,7 +265,7 @@ func TestAReleaseThatFailsWhileStoppingIsLoggedByItsType(t *testing.T) {
 	delete(record, "time")
 	delete(record, "level")
 	delete(record, "msg")
-	requireEqual(t, record, map[string]any{"inbox": subscription.InboxID.String(), "error_type": "*pq.Error"})
+	requireEqual(t, record, map[string]any{"inbox": h.inboxID(t, subscription.SessionID).String(), "error_type": "*pq.Error"})
 }
 
 // awaitQueryWaitingForARow returns once a query waits for a row lock another transaction holds.

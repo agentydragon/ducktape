@@ -498,14 +498,10 @@ func (s testServer) exec(t *testing.T, query string, args ...any) {
 // sequence, as a worker holding the inbox's claim does, and returns the inbox to the queue.
 func (s testServer) record(t *testing.T, subscription *notificationspb.Subscription, through int64) {
 	t.Helper()
-	id, err := uuid.Parse(subscription.GetInboxId())
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Only this inbox and subscription are due, whatever else the test made.
-	s.exec(t, `UPDATE inbox SET next_attempt = now() + interval '1 hour' WHERE id <> $1`, id)
-	s.exec(t, `UPDATE inbox SET next_attempt = now(), claim_until = now() WHERE id = $1`, id)
-	s.exec(t, `UPDATE subscription SET next_attempt = now() WHERE inbox_id = $1`, id)
+	s.exec(t, `UPDATE inbox SET next_attempt = now() + interval '1 hour' WHERE session_id <> $1`, subscription.GetSessionId())
+	s.exec(t, `UPDATE inbox SET next_attempt = now(), claim_until = now() WHERE session_id = $1`, subscription.GetSessionId())
+	s.exec(t, `UPDATE subscription SET next_attempt = now() WHERE session_id = $1`, subscription.GetSessionId())
 	claim, err := s.store.Claim(t.Context())
 	if err != nil || claim == nil {
 		t.Fatalf("claim = %v, %v", claim, err)

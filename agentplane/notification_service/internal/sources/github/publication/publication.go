@@ -25,8 +25,8 @@ func (Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64) erro
 func wakeApp(ctx context.Context, tx transaction.Tx, appID int64) error {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT id FROM inbox
-		WHERE NOT retired AND id IN (
-			SELECT inbox_id FROM subscription WHERE github_app_id = $1 AND NOT cancelled AND expires_at > now())
+		WHERE NOT retired AND session_id IN (
+			SELECT session_id FROM subscription WHERE github_app_id = $1 AND NOT cancelled AND expires_at > now())
 		ORDER BY id FOR UPDATE`, appID)
 	if err != nil {
 		return err
@@ -52,7 +52,8 @@ func wakeApp(ctx context.Context, tx transaction.Tx, appID int64) error {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE subscription SET generation = generation + 1,
 			next_attempt = COALESCE(CASE WHEN error IS NOT NULL THEN next_attempt END, $3::timestamptz)
-		WHERE github_app_id = $1 AND NOT cancelled AND expires_at > now() AND inbox_id = ANY($2::uuid[])`,
+		WHERE github_app_id = $1 AND NOT cancelled AND expires_at > now()
+			AND session_id IN (SELECT session_id FROM inbox WHERE id = ANY($2::uuid[]))`,
 		appID, ids, at); err != nil {
 		return err
 	}

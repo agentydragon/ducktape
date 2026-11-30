@@ -92,8 +92,8 @@ func TestInfiniteGitHubRetentionStillCleansUpInboxPayloads(t *testing.T) {
 	) VALUES (
 		$1, 1, '{}', 'github', $2, $3, $4, 'issue_comment',
 		now() - interval '31 days'
-	)`, sub.InboxID, 43, "00000000-0000-0000-0000-000000000003", repositoryID)
-	h.exec(`UPDATE inbox SET last_cursor = 1, acknowledged = 1, next_attempt = now() + interval '1 hour' WHERE id = $1`, sub.InboxID)
+	)`, h.inboxID(sub.SessionID), 43, "00000000-0000-0000-0000-000000000003", repositoryID)
+	h.exec(`UPDATE inbox SET last_cursor = 1, acknowledged = 1, next_attempt = now() + interval '1 hour' WHERE id = $1`, h.inboxID(sub.SessionID))
 	h.exec(`INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, received_at)
 		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', now() - interval '4000 days')`)
@@ -110,7 +110,7 @@ func TestInfiniteGitHubRetentionStillCleansUpInboxPayloads(t *testing.T) {
 		t.Fatalf("retained %d mergeability transitions with infinite retention, want 1", count)
 	}
 	var expired bool
-	if err := h.db.QueryRowContext(t.Context(), `SELECT payload IS NULL FROM entry WHERE inbox_id = $1 AND cursor = 1`, sub.InboxID).Scan(&expired); err != nil {
+	if err := h.db.QueryRowContext(t.Context(), `SELECT payload IS NULL FROM entry WHERE inbox_id = $1 AND cursor = 1`, h.inboxID(sub.SessionID)).Scan(&expired); err != nil {
 		t.Fatal(err)
 	}
 	if !expired {

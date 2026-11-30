@@ -380,7 +380,7 @@ func (g githubFixture) wakeState(t *testing.T, sub githubSubscription) wakeState
 	t.Helper()
 	var state wakeState
 	if err := g.db.QueryRowContext(t.Context(), `
-		SELECT s.generation, s.next_attempt, i.next_attempt FROM subscription s JOIN inbox i ON i.id = s.inbox_id WHERE s.id = $1`, sub.ID).
+		SELECT s.generation, s.next_attempt, i.next_attempt FROM subscription s JOIN inbox i ON i.session_id = s.session_id WHERE s.id = $1`, sub.ID).
 		Scan(&state.generation, &state.nextAttempt, &state.inboxNext); err != nil {
 		t.Fatal(err)
 	}

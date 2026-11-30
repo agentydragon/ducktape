@@ -124,8 +124,8 @@ func TestRunKeepsGenericInboxRetentionScheduled(t *testing.T) {
 	subscription := h.subscribe(t, "first")
 	h.postponeSources(t)
 	h.addEvents(t, subscription, 1, 1)
-	h.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1 AND cursor = 1`, subscription.InboxID)
-	h.exec(t, `UPDATE inbox SET acknowledged = 1, next_attempt = now() + interval '1 hour' WHERE id = $1`, subscription.InboxID)
+	h.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1 AND cursor = 1`, h.inboxID(t, subscription.SessionID))
+	h.exec(t, `UPDATE inbox SET acknowledged = 1, next_attempt = now() + interval '1 hour' WHERE id = $1`, h.inboxID(t, subscription.SessionID))
 
 	stop := startRun(t, h.worker, nil)
 	defer stop()
@@ -136,7 +136,7 @@ func TestRunKeepsGenericInboxRetentionScheduled(t *testing.T) {
 	defer timer.Stop()
 	for {
 		var expired bool
-		if err := h.db.QueryRowContext(t.Context(), `SELECT payload IS NULL FROM entry WHERE inbox_id = $1 AND cursor = 1`, subscription.InboxID).Scan(&expired); err != nil {
+		if err := h.db.QueryRowContext(t.Context(), `SELECT payload IS NULL FROM entry WHERE inbox_id = $1 AND cursor = 1`, h.inboxID(t, subscription.SessionID)).Scan(&expired); err != nil {
 			t.Fatal(err)
 		}
 		if expired {

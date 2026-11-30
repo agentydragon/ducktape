@@ -45,44 +45,9 @@ func newStore(db *sql.DB) *inboxstore.Store {
 	return inboxstore.New(db, transaction.New(db), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
 }
 
-// legacyInboxKeyWriter supplies the key a pre-contract writer stored when a test seeds an inbox into
-// a schema that still requires it. The current store keys an inbox on its Session ID alone, so the
-// NOT NULL Sandbox-derived column is filled from that Session ID, as the previous writer filled it.
-// It is a no-op once the contract migration retired the column, so the same seeding helper serves both
-// the migrated template and a schema its predecessor left.
-func legacyInboxKeyWriter(t *testing.T, db *sql.DB) func() {
-	t.Helper()
-	var required bool
-	if err := db.QueryRowContext(t.Context(), `SELECT EXISTS (
-		SELECT 1 FROM information_schema.columns
-		WHERE table_name = 'inbox' AND column_name = 'destination_key')`).Scan(&required); err != nil {
-		t.Fatal("inspect legacy inbox key column:", err)
-	}
-	if !required {
-		return func() {}
-	}
-	if _, err := db.ExecContext(t.Context(), `
-		CREATE FUNCTION seed_legacy_inbox_key() RETURNS trigger LANGUAGE plpgsql AS $legacy$
-	BEGIN
-		IF NEW.destination_key IS NULL THEN NEW.destination_key := NEW.session_id; END IF;
-		RETURN NEW;
-	END
-	$legacy$;
-	CREATE TRIGGER seed_legacy_inbox_key BEFORE INSERT ON inbox
-		FOR EACH ROW EXECUTE FUNCTION seed_legacy_inbox_key()`); err != nil {
-		t.Fatal("install legacy inbox key writer:", err)
-	}
-	return func() {
-		if _, err := db.ExecContext(t.Context(), `DROP TRIGGER seed_legacy_inbox_key ON inbox; DROP FUNCTION seed_legacy_inbox_key()`); err != nil {
-			t.Fatal("remove legacy inbox key writer:", err)
-		}
-	}
-}
-
 func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (inboxstore.Owner, inboxstore.Subscription) {
 	t.Helper()
 	owner := inboxstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
-	defer legacyInboxKeyWriter(t, db)()
 	subscription, err := newStore(db).Subscribe(t.Context(), owner, sourceadapter.Subscribe{
 		SessionID: sessionID, IdempotencyKey: "adoption-subscription",
 		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7,
@@ -97,7 +62,7 @@ func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	db := cloneDatabase(t)
 	owner, subscription := seedSubscription(t, db, "fresh-session")
 	inboxes, err := newStore(db).ListInboxes(t.Context(), owner)
-	if err != nil || len(inboxes) != 1 || inboxes[0].ID != subscription.InboxID {
+	if err != nil || len(inboxes) != 1 || inboxes[0].SessionID != subscription.SessionID {
 		t.Fatalf("fresh inboxes = %+v, error %v", inboxes, err)
 	}
 	assertApplied(t, db, 15)

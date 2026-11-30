@@ -38,7 +38,7 @@ func TestNotFoundFromADependencyKeepsInboxAndUsesLongRetry(t *testing.T) {
 			h.step(t)
 
 			after := time.Now()
-			row := h.row(t, subscription.InboxID)
+			row := h.row(t, h.inboxID(t, subscription.SessionID))
 			requireEqual(t, row.deliveryError, ptr(c.wantError))
 			if row.retired || row.acknowledged != 0 || row.lastCursor != 1 {
 				t.Fatalf("inbox state = retired %t, acknowledged %d, last cursor %d; want retained data", row.retired, row.acknowledged, row.lastCursor)
@@ -47,7 +47,7 @@ func TestNotFoundFromADependencyKeepsInboxAndUsesLongRetry(t *testing.T) {
 			requireWithin(t, "retry", row.nextAttempt, before.Add(retry), after.Add(retry))
 			var submitted []*dispatcherpb.SubmitInputRequest
 			if c.wantAttempted != nil {
-				notice := h.notice(t, subscription.InboxID)
+				notice := h.notice(t, h.inboxID(t, subscription.SessionID))
 				if notice.Attempted != *c.wantAttempted || notice.Confirmed || notice.Error != nil {
 					t.Fatalf("notice = %+v, want pending and unconfirmed, attempted %t", notice, *c.wantAttempted)
 				}

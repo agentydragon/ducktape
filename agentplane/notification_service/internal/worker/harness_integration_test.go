@@ -280,7 +280,7 @@ func (h *harness) addEvents(t *testing.T, subscription inboxstore.Subscription, 
 	request := subscription.Source.(sourceadapter.ActionsSource).RequestID
 	for sequence := first; sequence <= last; sequence++ {
 		if err := h.runner.Run(t.Context(), func(tx transaction.Tx) error {
-			if _, err := tx.ExecContext(t.Context(), `SELECT 1 FROM inbox WHERE id = $1 FOR UPDATE`, subscription.InboxID); err != nil {
+			if _, err := tx.ExecContext(t.Context(), `SELECT 1 FROM inbox WHERE id = $1 FOR UPDATE`, h.inboxID(t, subscription.SessionID)); err != nil {
 				return err
 			}
 			payload := json.RawMessage(fmt.Sprintf(`{"sequence": %d, "state": "running", "at": "2026-01-01T00:00:00Z", "actor": null}`, sequence))
@@ -288,7 +288,7 @@ func (h *harness) addEvents(t *testing.T, subscription inboxstore.Subscription, 
 			if err != nil {
 				return err
 			}
-			return h.store.AppendTx(t.Context(), tx, subscription.InboxID, subscription.ID, input)
+			return h.store.AppendTx(t.Context(), tx, h.inboxID(t, subscription.SessionID), subscription.ID, input)
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -529,4 +529,14 @@ func (d *fakeDispatcher) GetSession(_ context.Context, request *dispatcherpb.Get
 		Placement: d.placement,
 	}
 	return &dispatcherpb.GetSessionResponse{Session: session}, nil
+}
+
+// inboxID is the ID of the inbox row the Session's subscriptions lease through.
+func (h *harness) inboxID(t *testing.T, sessionID string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := h.db.QueryRowContext(t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, sessionID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

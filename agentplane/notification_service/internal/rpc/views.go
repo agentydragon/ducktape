@@ -258,7 +258,7 @@ func subscriptionView(subscription inboxstore.Subscription) (*notificationspb.Su
 		return nil, fmt.Errorf("subscription %s: unknown source status %T", subscription.ID, status)
 	}
 	return &notificationspb.Subscription{
-		Id: subscription.ID.String(), InboxId: subscription.InboxID.String(), Source: source,
+		Id: subscription.ID.String(), SessionId: subscription.SessionID, Source: source,
 		IdempotencyKey: proto.String(subscription.IdempotencyKey), Version: proto.Int64(subscription.Version), Cancelled: subscription.Cancelled,
 		ExpiresAt: timestamppb.New(subscription.ExpiresAt), LastSuccessAt: seen.lastSuccessAt,
 		ErrorKind: seen.errorKind, Error: seen.errorMessage, ErrorSince: seen.errorSince, ErrorObservedAt: seen.errorObserved,

@@ -203,7 +203,7 @@ func (g githubFixture) followIn(t *testing.T, label string, source githubmodel.S
 	if err != nil {
 		t.Fatal(err)
 	}
-	return githubSubscription{ID: subscription.ID, InboxID: subscription.InboxID, Source: source, Subject: subject}
+	return githubSubscription{ID: subscription.ID, InboxID: g.inboxID(t, subscription.SessionID), Source: source, Subject: subject}
 }
 
 // sessionForLabel gives each label its own distinct Session identity.
@@ -218,7 +218,7 @@ func (g githubFixture) sessionForLabel(label string) string {
 func (g *githubFixture) claimInbox(t *testing.T, inboxID uuid.UUID) inboxstore.Claim {
 	t.Helper()
 	g.exec(t, `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`, inboxID)
-	g.exec(t, `UPDATE subscription SET next_attempt = now() - interval '1 hour' WHERE inbox_id = $1`, inboxID)
+	g.exec(t, `UPDATE subscription SET next_attempt = now() - interval '1 hour' WHERE session_id = (SELECT session_id FROM inbox WHERE id = $1)`, inboxID)
 	claim, err := g.Store.ClaimSource(t.Context())
 	if err != nil {
 		t.Fatal(err)

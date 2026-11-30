@@ -249,8 +249,8 @@ message GitHubEventFilter {
 message Subscription {
   // UUID.
   string id = 1;
-  // UUID of the inbox its events land in.
-  string inbox_id = 2;
+  reserved 2;
+  reserved "inbox_id";
   Source source = 3;
   // Only the owner may read the creation key and mutation version.
   optional string idempotency_key = 4;
@@ -278,6 +278,8 @@ message Subscription {
   google.protobuf.Timestamp next_source_check_at = 15;
   // Computed at the time of the read and updated when expiry passes.
   bool expired = 16;
+  // The Session whose mailbox its events are appended to.
+  string session_id = 17;
 }
 
 // Why a source could not be processed.

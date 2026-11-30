@@ -305,7 +305,7 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	_, replayed := agentGRPC(t, identityToken, func(ctx context.Context) (proto.Message, error) {
 		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
 	})
-	if at(t, replayed, "subscription", "id") != subscription["id"] || at(t, replayed, "subscription", "inboxId") != subscription["inboxId"] {
+	if at(t, replayed, "subscription", "id") != subscription["id"] || at(t, replayed, "subscription", "sessionId") != subscription["sessionId"] {
 		t.Errorf("an identical retry = %v, want the subscription %v", replayed, subscription)
 	}
 

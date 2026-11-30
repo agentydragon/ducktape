@@ -31,9 +31,9 @@ func (s *Store) RecordActionProgress(ctx context.Context, claim Claim, due DueSu
 		err := tx.QueryRowContext(ctx, `
 			UPDATE subscription SET next_attempt = $3, last_success_at = $4,
 				error = NULL, error_kind = NULL, error_since = NULL, error_observed_at = NULL
-			WHERE id = $1 AND inbox_id = $2 AND NOT cancelled AND version = $5 AND expires_at > $4
+			WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $5 AND expires_at > $4
 			RETURNING actions_after_sequence`,
-			due.ID, held.ID, recorded.Add(actionsReadInterval), recorded, due.Version).Scan(&after)
+			due.ID, held.SessionID, recorded.Add(actionsReadInterval), recorded, due.Version).Scan(&after)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}

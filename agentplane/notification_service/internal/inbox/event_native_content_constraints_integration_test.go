@@ -13,7 +13,7 @@ func TestFinalSchemaStoresNativeContentWithoutLegacyColumns(t *testing.T) {
 	f := newIsolatedFixture(t, defaultQuotas())
 	subscription := f.subscribe(t, f.body("native-content-final-schema"))
 	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: uuid.New(), Sequence: 1})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, entryPayloadForTest(t, event))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, entryPayloadForTest(t, event))
 	// The last six are the Sandbox-derived key, destination and owner columns migration 22 retired: an
 	// inbox is keyed by its Session ID alone, so nothing stores what they carried.
 	for _, column := range []struct{ table, name string }{
@@ -38,7 +38,7 @@ func TestFinalSchemaStoresNativeContentWithoutLegacyColumns(t *testing.T) {
 	var payloadIsNull, actionStatePresent, actionAtPresent bool
 	var actorKind string
 	if err := f.db.QueryRowContext(t.Context(), `SELECT identity_provider, payload IS NULL, action_state IS NOT NULL,
-		action_at IS NOT NULL, action_actor_kind FROM entry WHERE inbox_id = $1 AND cursor = 1`, subscription.InboxID).
+		action_at IS NOT NULL, action_actor_kind FROM entry WHERE inbox_id = $1 AND cursor = 1`, f.inboxID(t, subscription.SessionID)).
 		Scan(&provider, &payloadIsNull, &actionStatePresent, &actionAtPresent, &actorKind); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestFinalSchemaStoresNativeContentWithoutLegacyColumns(t *testing.T) {
 		t.Fatalf("native Action row = provider %q, payload NULL %t, state present %t, time present %t, actor %q",
 			provider, payloadIsNull, actionStatePresent, actionAtPresent, actorKind)
 	}
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if len(page.Entries) != 1 || page.Entries[0].Event != event {
 		t.Fatalf("read final-schema event = %+v, want %+v", page.Entries, event)
 	}

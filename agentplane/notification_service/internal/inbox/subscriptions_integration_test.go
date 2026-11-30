@@ -58,7 +58,7 @@ func TestOnlyActiveSubscriptionsConsumeInboxQuota(t *testing.T) {
 				// The quota is per inbox, not shared across an account's Sessions.
 				otherSession := extra
 				otherSession.SessionID = uuid.NewString()
-				if other := f.subscribe(t, otherSession); other.InboxID == subscriptions[0].InboxID {
+				if other := f.subscribe(t, otherSession); other.SessionID == subscriptions[0].SessionID {
 					t.Fatal("another Session shares the inbox")
 				}
 
@@ -68,7 +68,7 @@ func TestOnlyActiveSubscriptionsConsumeInboxQuota(t *testing.T) {
 					f.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE id = $1`, renewed.ID)
 				}
 				replacement := f.subscribe(t, extra)
-				if replacement.InboxID != renewed.InboxID {
+				if f.inboxID(t, replacement.SessionID) != f.inboxID(t, renewed.SessionID) {
 					t.Fatal("the replacement landed in another inbox")
 				}
 				// The inactive subscription keeps its idempotency key, and a replay does not revive it.
@@ -93,7 +93,7 @@ func TestOnlyActiveSubscriptionsConsumeInboxQuota(t *testing.T) {
 						t.Fatalf("revived = %+v", revived)
 					}
 				}
-				if got := f.count(t, `SELECT count(*) FROM subscription WHERE inbox_id = $1`, renewed.InboxID); got != limit+1 {
+				if got := f.count(t, `SELECT count(*) FROM subscription WHERE session_id = $1`, renewed.SessionID); got != limit+1 {
 					t.Fatalf("%d subscriptions, want %d", got, limit+1)
 				}
 			})
@@ -138,7 +138,7 @@ func TestCreationAndExpiredRenewalShareTheLastActiveSlot(t *testing.T) {
 	if failures != 1 {
 		t.Fatalf("%d of the two calls failed, want exactly one: %v", failures, results)
 	}
-	if got := f.count(t, `SELECT count(*) FROM subscription WHERE inbox_id = $1 AND NOT cancelled AND expires_at > now()`, expired.InboxID); got != 64 {
+	if got := f.count(t, `SELECT count(*) FROM subscription WHERE session_id = $1 AND NOT cancelled AND expires_at > now()`, expired.SessionID); got != 64 {
 		t.Fatalf("%d active subscriptions, want 64", got)
 	}
 }
@@ -166,12 +166,12 @@ func TestConfiguredInboxAndEntryQuotas(t *testing.T) {
 	event := func(sequence int64) sourceadapter.EventIdentity {
 		return sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: request, Sequence: sequence})
 	}
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event(1), entryPayloadForTest(t, event(1)))
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event(2), entryPayloadForTest(t, event(2)))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event(1), entryPayloadForTest(t, event(1)))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event(2), entryPayloadForTest(t, event(2)))
 	// A replay of events the inbox holds needs no capacity.
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event(2), entryPayloadForTest(t, event(2)))
-	requireQuota(t, f.appendEvent(subscription.InboxID, subscription.ID, event(3), entryPayloadForTest(t, event(3))), EntriesPerInbox, 2)
-	page := f.read(t, subscription.InboxID, 0)
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event(2), entryPayloadForTest(t, event(2)))
+	requireQuota(t, f.appendEvent(f.inboxID(t, subscription.SessionID), subscription.ID, event(3), entryPayloadForTest(t, event(3))), EntriesPerInbox, 2)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.LastCursor != 2 || len(page.Entries) != 2 {
 		t.Fatalf("last cursor %d with %d entries, want 2 and 2", page.Inbox.LastCursor, len(page.Entries))
 	}
@@ -200,7 +200,7 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 		t.Fatalf("subscription = %+v", subscription)
 	}
 	requireEqual(t, subscription.Source, first.Source)
-	if got := f.count(t, `SELECT count(*) FROM subscription WHERE inbox_id = $1`, subscription.InboxID); got != 1 {
+	if got := f.count(t, `SELECT count(*) FROM subscription WHERE session_id = $1`, subscription.SessionID); got != 1 {
 		t.Fatalf("%d subscriptions, want 1", got)
 	}
 
@@ -208,7 +208,7 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 	otherSession := first
 	otherSession.SessionID = uuid.NewString()
 	other := f.subscribe(t, otherSession)
-	if other.InboxID == subscription.InboxID || other.ID == subscription.ID || other.IdempotencyKey != subscription.IdempotencyKey {
+	if f.inboxID(t, other.SessionID) == f.inboxID(t, subscription.SessionID) || other.ID == subscription.ID || other.IdempotencyKey != subscription.IdempotencyKey {
 		t.Fatalf("other = %+v", other)
 	}
 	otherRequest := first
@@ -220,7 +220,7 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 			t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
 		}
 	}
-	if _, err := f.Read(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, subscription.InboxID, 0, 128); !errors.Is(err, ErrNotFound) {
+	if _, err := f.Read(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, f.inboxID(t, subscription.SessionID), 0, 128); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another account read the inbox: %v", err)
 	}
 	if _, err := f.GetSubscription(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, subscription.ID); !errors.Is(err, ErrNotFound) {

@@ -68,13 +68,13 @@ func requireInvalidHistory(t *testing.T, err error) {
 func TestAcknowledgementBeforeDispatchSuppressesTheNotice(t *testing.T) {
 	h := newHarness(t, debounce(3600, 3600))
 	claim, subscription, notice := h.prepared(t, 1)
-	if _, err := h.store.Acknowledge(t.Context(), testIncarnation, subscription.InboxID, notice.ThroughCursor); err != nil {
+	if _, err := h.store.Acknowledge(t.Context(), testIncarnation, h.inboxID(t, subscription.SessionID), notice.ThroughCursor); err != nil {
 		t.Fatal(err)
 	}
 
 	h.mustDeliver(t, claim, notice)
 
-	suppressed := h.notice(t, subscription.InboxID)
+	suppressed := h.notice(t, h.inboxID(t, subscription.SessionID))
 	if suppressed.Attempted || suppressed.Error == nil {
 		t.Errorf("notice = %+v, want an ended notice that was never attempted", suppressed)
 	}
@@ -89,7 +89,7 @@ func TestDispatcherRetriesKeepTheCommandAndQueuedIsNotAnAdmission(t *testing.T) 
 	h.mustDeliver(t, claim, notice)
 
 	requireSubmitted(t, h, submissionOf(notice), submissionOf(notice))
-	current := h.notice(t, subscription.InboxID)
+	current := h.notice(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, [4]bool{current.Attempted, current.Admitted, current.Confirmed, current.Error != nil}, [4]bool{true, false, false, false})
 }
 
@@ -118,7 +118,7 @@ func TestDispatcherOutcomesAreEitherTerminalOrWaitedFor(t *testing.T) {
 
 			h.mustDeliver(t, claim, notice)
 
-			current := h.notice(t, subscription.InboxID)
+			current := h.notice(t, h.inboxID(t, subscription.SessionID))
 			requireEqual(t, current.Error, c.want)
 			// Only History's receipts say what the runner did with it.
 			requireEqual(t, [3]bool{current.Attempted, current.Admitted, current.Confirmed}, [3]bool{true, false, false})
@@ -137,18 +137,18 @@ func TestADispatcherFailureIsRetriedAndShownAsAServiceError(t *testing.T) {
 
 	h.step(t)
 
-	row := h.row(t, subscription.InboxID)
+	row := h.row(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, row.deliveryError, ptr("ServiceError: Unauthenticated"))
-	notice := h.notice(t, subscription.InboxID)
+	notice := h.notice(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, [2]bool{notice.Attempted, notice.Error != nil}, [2]bool{true, false})
 	h.requireNoneDue(t)
 
 	// The next claim submits the same command again.
 	h.dispatcher.respond = nil
-	h.makeDue(t, subscription.InboxID)
+	h.makeDue(t, h.inboxID(t, subscription.SessionID))
 	h.step(t)
 	requireSubmitted(t, h, submissionOf(notice), submissionOf(notice))
-	requireEqual(t, h.row(t, subscription.InboxID).deliveryError, (*string)(nil))
+	requireEqual(t, h.row(t, h.inboxID(t, subscription.SessionID)).deliveryError, (*string)(nil))
 }
 
 func TestDeliveryNeverSendsTheNoticeToAHistoryThatCannotBeFollowed(t *testing.T) {
@@ -162,11 +162,11 @@ func TestDeliveryNeverSendsTheNoticeToAHistoryThatCannotBeFollowed(t *testing.T)
 		t.Fatal(err)
 	}
 	h.history.add(unrelatedEntry(3))
-	h.makeDue(t, subscription.InboxID)
+	h.makeDue(t, h.inboxID(t, subscription.SessionID))
 
 	h.step(t)
 
-	invalid := h.row(t, subscription.InboxID).deliveryError
+	invalid := h.row(t, h.inboxID(t, subscription.SessionID)).deliveryError
 	if invalid == nil || !strings.HasPrefix(*invalid, inboxstore.InvalidHistoryPrefix) {
 		t.Fatalf("delivery error = %v, want one that starts with %q", invalid, inboxstore.InvalidHistoryPrefix)
 	}
@@ -174,9 +174,9 @@ func TestDeliveryNeverSendsTheNoticeToAHistoryThatCannotBeFollowed(t *testing.T)
 
 	// The inbox stays so, even when History looks sound again.
 	h.history.add(unrelatedEntry(10))
-	h.makeDue(t, subscription.InboxID)
+	h.makeDue(t, h.inboxID(t, subscription.SessionID))
 	h.step(t)
-	requireEqual(t, h.row(t, subscription.InboxID).deliveryError, invalid)
+	requireEqual(t, h.row(t, h.inboxID(t, subscription.SessionID)).deliveryError, invalid)
 	requireSubmitted(t, h)
 }
 
@@ -189,7 +189,7 @@ func TestHistoryBeforeTheFirstAttemptIsSkippedWithoutReadingIt(t *testing.T) {
 
 	h.mustDeliver(t, claim, notice)
 
-	current := h.notice(t, subscription.InboxID)
+	current := h.notice(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, [2]any{current.Attempted, current.HistoryCursor}, [2]any{true, int64(10)})
 	requireSubmitted(t, h, submissionOf(notice))
 	for _, request := range h.history.readRequests() {
@@ -209,13 +209,13 @@ func TestHistoryAfterAnAttemptIsNeverSkipped(t *testing.T) {
 	h.mustDeliver(t, claim, notice)
 
 	// The admission was found in history, so the notice is not submitted again.
-	current := h.notice(t, subscription.InboxID)
+	current := h.notice(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, [3]any{current.HistoryCursor, current.Admitted, current.Confirmed}, [3]any{int64(6), true, false})
 	requireSubmitted(t, h)
 
 	h.history.add(confirmedEntry(7, command))
 	h.mustDeliver(t, claim, current)
-	requireEqual(t, h.notice(t, subscription.InboxID).Confirmed, true)
+	requireEqual(t, h.notice(t, h.inboxID(t, subscription.SessionID)).Confirmed, true)
 	requireSubmitted(t, h)
 }
 
@@ -228,13 +228,13 @@ func TestCatchUpIsBoundedPerClaimAndTheNoticeWaitsForTheWholeHistory(t *testing.
 	}
 
 	h.mustDeliver(t, claim, notice)
-	partial := h.notice(t, subscription.InboxID)
+	partial := h.notice(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, partial.HistoryCursor, int64(historyPage))
 	// A resubmission could precede an admission History has not shown yet.
 	requireSubmitted(t, h)
 
 	h.mustDeliver(t, claim, partial)
-	requireEqual(t, h.notice(t, subscription.InboxID).HistoryCursor, int64(130))
+	requireEqual(t, h.notice(t, h.inboxID(t, subscription.SessionID)).HistoryCursor, int64(130))
 	requireSubmitted(t, h, submissionOf(notice))
 }
 
@@ -271,7 +271,7 @@ func TestOnlyCursorsHistoryDroppedMayBeMissingFromTheRunnerEntries(t *testing.T)
 
 			err := h.deliver(t, claim, notice)
 
-			current := h.notice(t, subscription.InboxID)
+			current := h.notice(t, h.inboxID(t, subscription.SessionID))
 			if c.invalid {
 				requireInvalidHistory(t, err)
 				requireEqual(t, current.HistoryCursor, int64(0))
@@ -295,7 +295,7 @@ func TestHistoryThatChangedAtTheCommittedBoundaryIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.history.add(unrelatedEntry(5))
-	committed := h.notice(t, subscription.InboxID)
+	committed := h.notice(t, h.inboxID(t, subscription.SessionID))
 
 	// After a restart the boundary is verified against History, and found as it was.
 	h.mustDeliver(t, claim, committed)
@@ -311,7 +311,7 @@ func TestANoticeIsFollowedToConfirmationAndNewEntriesGetAnother(t *testing.T) {
 	subscription := h.subscribe(t, "first")
 	h.postponeSources(t)
 	h.addEvents(t, subscription, 1, 2)
-	inbox := subscription.InboxID
+	inbox := h.inboxID(t, subscription.SessionID)
 
 	h.step(t)
 	first := h.notice(t, inbox)
