@@ -62,8 +62,8 @@ build --nolegacy_external_runfiles
 # Git: devinfra/ci/bazel_ci.py restores and saves it under ${XDG_CACHE_HOME:-~/.cache}/ducktape/bazel/,
 # because BuildBuddy runs `git clean -xfd` between checkouts. It is a performance cache, not a dependency
 # lock, so keep Bazel's own input validation (no revision-only key, no hand-edited repository specs). A
-# maintained 13.9 MB lockfile, mostly APT metadata, was rejected: about 16 s gained, against regeneration
-# and parallel-PR conflicts.
+# committed lockfile (19.3 MB, mostly APT metadata) saved 6-10 s of cold bazel-diff and nothing on warm
+# CI runners: devinfra/ci/debug/bazel_diff_selection_latency.md.
 common --lockfile_mode=update
 
 # Bazel cancels in-flight Skyframe computations when the heap is under pressure
