@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime/pprof"
 	"strings"
 	"testing"
 	"time"
@@ -793,30 +794,29 @@ func advanceWithFakeOperation(
 	respond func(int64),
 ) (sessionstore.TurnResult, error) {
 	t.Helper()
-	done := make(chan struct {
+	type outcome struct {
 		result sessionstore.TurnResult
 		err    error
-	}, 1)
+	}
+	done := make(chan outcome, 1)
 	session, err := runtime.store.GetSessionForConversation(t.Context(), code.owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
 		result, err := runtime.advance(t.Context(), code.owner, live, session)
-		done <- struct {
-			result sessionstore.TurnResult
-			err    error
-		}{result: result, err: err}
+		done <- outcome{result: result, err: err}
 	}()
-	request := runtimetesting.ReceiveCodeOperationRequest(t, peer, code.ID(), wantMethod)
-	respond(request.ID)
-	select {
-	case result := <-done:
-		return result.result, result.err
-	case <-time.After(3 * time.Second):
-		t.Fatal("advance did not return after the host response")
-		return "", nil
+	// advance has no deadline for issuing the operation; its durable writes before the request can
+	// take seconds on a loaded executor. Wait for the request or for advance itself. A wedge ends at the
+	// test timeout, whose goroutine dump shows where advance is blocked.
+	request, issued := runtimetesting.ReceiveCodeOperationRequestBefore(t, peer, code.ID(), wantMethod, done)
+	if !issued {
+		t.Fatalf("advance returned before issuing %s", wantMethod)
 	}
+	respond(request.ID)
+	finished := <-done
+	return finished.result, finished.err
 }
 
 // runtimetesting.ReceiveCodeOperationRequest returns the next request for method; an empty sessionID matches
@@ -1055,7 +1055,11 @@ func TestCodeModeObservationBudgetsBoundWedgedHostWithoutExpiringCaller(t *testi
 					t.Fatalf("caller expired: %v", ctx.Err())
 				}
 			case <-ctx.Done():
-				t.Fatal("request did not respect phase budget")
+				// The phase budgets bound this request at about 3x rpcTimeout plus journal writes; show
+				// where it is still blocked.
+				var stacks strings.Builder
+				_ = pprof.Lookup("goroutine").WriteTo(&stacks, 2)
+				t.Fatalf("request did not respect phase budget; goroutines:\n%s", stacks.String())
 			}
 			if phase != "execute_ack" {
 				state, err := store.ExecutionState(t.Context(), owner)

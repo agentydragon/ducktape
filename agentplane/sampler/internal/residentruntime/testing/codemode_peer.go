@@ -203,7 +203,18 @@ type CodeOperationRequest struct {
 
 func ReceiveCodeOperationRequest(t *testing.T, peer *CodeModePeer, sessionID, method string) CodeOperationRequest {
 	t.Helper()
-	deadline := time.After(3 * time.Second)
+	request, ok := ReceiveCodeOperationRequestBefore(t, peer, sessionID, method, time.After(3*time.Second))
+	if !ok {
+		t.Fatalf("session %q did not issue %s", sessionID, method)
+	}
+	return request
+}
+
+// ReceiveCodeOperationRequestBefore returns the next request for method, or false once abandon is
+// ready. A caller that also owns the producer passes its completion, so a slow producer is waited
+// for and one that returned without issuing the request is reported at once.
+func ReceiveCodeOperationRequestBefore[T any](t *testing.T, peer *CodeModePeer, sessionID, method string, abandon <-chan T) (CodeOperationRequest, bool) {
+	t.Helper()
 	for {
 		select {
 		case fields := <-peer.Frames:
@@ -226,11 +237,10 @@ func ReceiveCodeOperationRequest(t *testing.T, peer *CodeModePeer, sessionID, me
 				t.Fatal(err)
 			}
 			if request.Method == method && (sessionID == "" || request.SessionID == sessionID) {
-				return CodeOperationRequest{ID: envelope.ID, Method: request.Method, SessionID: request.SessionID, Request: envelope.Request}
+				return CodeOperationRequest{ID: envelope.ID, Method: request.Method, SessionID: request.SessionID, Request: envelope.Request}, true
 			}
-		case <-deadline:
-			t.Fatalf("session %q did not issue %s", sessionID, method)
-			return CodeOperationRequest{}
+		case <-abandon:
+			return CodeOperationRequest{}, false
 		}
 	}
 }
