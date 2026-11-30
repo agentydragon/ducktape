@@ -68,6 +68,7 @@ type Resolved struct {
 	ExecutionBackend                 *backend.Config
 	CodexAppServerReadiness          codexappserver.Readiness
 	CodexTurnDiffNotifications       bool
+	CodexConfig                      map[string]any
 	WorkspaceRoot, InitializationCwd string
 	DebugCheckpoint                  *session.DebugCheckpointConfig
 }

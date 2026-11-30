@@ -148,7 +148,12 @@ func validateEnvironmentName(name string) error {
 
 type CodexConfiguration struct {
 	HarnessConfiguration
+	// TODO: Consider folding this into `Config`. It is not a Codex config key but an `initialize` handshake
+	// capability (`optOutNotificationMethods`), so `Config` would need Agentplane-owned keys for it.
 	TurnDiffNotifications bool `json:"turn_diff_notifications"`
+	// Config holds Codex config keys, dotted paths to scalars or arrays of scalars, passed to the shared
+	// app-server as `-c` overrides. Keys Agentplane sets itself are rejected.
+	Config map[string]any `json:"config"`
 }
 
 type HarnessConfiguration struct {
@@ -465,11 +470,16 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 	}
 	var codex *harness.LaunchConfig
 	var turnDiffNotifications bool
+	var codexConfig map[string]any
 	if f.Codex != nil {
 		codex, err = f.Codex.HarnessConfiguration.resolve(environ)
 		if err != nil {
 			return Resolved{}, nil, err
 		}
+		if err := codexappserver.ValidateConfig(f.Codex.Config); err != nil {
+			return Resolved{}, nil, err
+		}
+		codexConfig = f.Codex.Config
 		turnDiffNotifications = f.Codex.TurnDiffNotifications
 	}
 	launcher, executor, _, supervisionMode, err := f.resolveEnvironment()
@@ -507,6 +517,7 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		Claude:                      claude,
 		Codex:                       codex,
 		CodexTurnDiffNotifications:  turnDiffNotifications,
+		CodexConfig:                 codexConfig,
 		SystemdLauncher:             launcher,
 		Supervision:                 supervisionMode,
 		ExecutionBackend:            executor,

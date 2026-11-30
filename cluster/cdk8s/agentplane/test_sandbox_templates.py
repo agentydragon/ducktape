@@ -17,6 +17,7 @@ from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE, CodexReadiness, EnvironmentVariables
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import llm_ingress, sandbox_pod, staging
+from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment_sandbox import EnvironmentSandboxTemplate
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.pod_policy import workload_kind
@@ -55,6 +56,7 @@ def _runner_pod(
         image="example.invalid/runner",
         environment_runtime_resources=environment_runtime_resources,
         executor_resources=executor_resources,
+        codex_config_values=PRODUCTION_CONFIG,
     )
     return cast(dict[str, Any], template.spec.pod["spec"])
 
@@ -194,6 +196,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
             exec_server_probe_timeout_ms=5_000,
             exec_server_dependency_timeout_ms=120_000,
         ),
+        codex_config_values=PRODUCTION_CONFIG,
     )
     runtime_config = one(
         construct

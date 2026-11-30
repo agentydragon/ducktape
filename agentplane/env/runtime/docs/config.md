@@ -59,6 +59,7 @@ Environment Runtime environment changes or state ownership begins.
 | `debug_checkpoint`                | Optional test-only object containing nonempty `name` and `command_id`.                                                                                                                                                                      |
 
 `codex.turn_diff_notifications` is an optional boolean, disabled when omitted or `false`.
+`codex.config` is an optional map from dotted Codex config keys to scalars or arrays of scalars. Runtime passes each as a `-c key=value` override to the shared app-server. Overrides are Codex's highest-precedence layer, above `$CODEX_HOME/config.toml` and a workspace's `.codex/config.toml`. Examples: `model_providers.agentplane.request_max_retries` and `.stream_max_retries` (Codex's defaults are 4 and 5; it caps each at 100) and `.stream_idle_timeout_ms`. Startup rejects keys Agentplane sets itself (provider wiring, approval and sandbox policy, feature flags) and their ancestors. **Gotcha:** Codex ignores unknown keys silently and rejects a wrongly typed value only when the app-server starts; check a new key against `codex-rs/core/config.schema.json`.
 Set it to `true` to receive and retain Codex's aggregate `turn/diff/updated` notifications
 for debugging. The setting applies to the shared app-server connection and every Codex
 Session hosted by this Environment Runtime. It takes effect at app-server initialization;

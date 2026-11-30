@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env import config as configuration
 from agentplane.env.config import (
     CA_BUNDLE,
     JAVA_TRUST_STORE,
-    Codex,
+    CodexConfigValue,
     CodexReadiness,
     Configuration,
     Endpoint,
@@ -22,6 +22,7 @@ from agentplane.net.peertls.config import HISTORY_SERVICE_URI, MTLS, TLS
 from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s.agentplane import history_service, llm_ingress, platform_routes, sandbox_pod, telemetry
+from cluster.cdk8s.agentplane.codex_config import codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
 from cluster.cdk8s.cert_manager import cluster_ca
@@ -43,6 +44,7 @@ def guest_config_data(
     block_devices: Sequence[str],
     session_reconcile_concurrency: int | None = None,
     codex_readiness: CodexReadiness | None = None,
+    codex_config_values: Mapping[str, CodexConfigValue],
 ) -> dict[str, str]:
     resources = env.vm_resources
     if resources is None:
@@ -105,7 +107,7 @@ def guest_config_data(
             }
         ),
         claude=Harness(binary="/run/current-system/sw/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
-        codex=Codex(binary="/run/current-system/sw/bin/codex", base_url=f"{llm_url}/v1", token_env="OPENAI_API_KEY"),
+        codex=codex_config(binary="/run/current-system/sw/bin/codex", llm_url=llm_url, config=codex_config_values),
         environment=SystemdEnvironment(
             supervision="systemd",
             resources=resources,

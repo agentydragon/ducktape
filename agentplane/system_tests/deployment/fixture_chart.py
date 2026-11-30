@@ -852,6 +852,13 @@ def add_mcp_edge(chart: Chart, env: Environment) -> Construct:
     )
 
 
+# The scripted model fails a turn with one HTTP error; Codex must not retry it.
+_CODEX_CONFIG = {
+    "model_providers.agentplane.request_max_retries": 0,
+    "model_providers.agentplane.stream_max_retries": 2,
+}
+
+
 def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.EnvironmentSandboxTemplate:
     sandbox_sidecar_resources = k8s.ResourceRequirements(
         requests={
@@ -891,6 +898,7 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.
         sidecar_resources=sandbox_sidecar_resources,
         image_pull_secret_name=None,
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
+        codex_config_values=_CODEX_CONFIG,
     )
 
 
@@ -931,6 +939,7 @@ def add_vm_templates(
         gateway=launcher_relay.GUEST_GATEWAY,
         block_devices=("/dev/disk/by-id/virtio-workspace",),
         codex_readiness=_VM_CODEX_READINESS,
+        codex_config_values=_CODEX_CONFIG,
     )
     config = ConfigMap(
         scope,
@@ -999,6 +1008,7 @@ def add_firecracker_template(
         runner_image=environment_vm.RUNNER_DISK_IMAGE,
         image_pull_secret_name=None,
         codex_readiness=_VM_CODEX_READINESS,
+        codex_config_values=_CODEX_CONFIG,
     )
 
 

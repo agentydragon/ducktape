@@ -17,7 +17,7 @@ from constructs import Construct
 
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
-from agentplane.env.config import CodexReadiness
+from agentplane.env.config import CodexConfigValue, CodexReadiness
 from agentplane.firecracker.config import Config
 from cluster.cdk8s.agentplane import platform_routes, sandbox_pod, template_storage, workload_routes
 from cluster.cdk8s.agentplane.environment import Environment
@@ -46,6 +46,7 @@ class EnvironmentFirecrackerTemplate(Construct):
         image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: CodexReadiness | None = None,
+        codex_config_values: Mapping[str, CodexConfigValue],
     ) -> None:
         super().__init__(scope, id)
         resources = env.vm_resources
@@ -63,6 +64,7 @@ class EnvironmentFirecrackerTemplate(Construct):
                 block_devices=("/dev/vdd",),
                 session_reconcile_concurrency=session_reconcile_concurrency,
                 codex_readiness=codex_readiness,
+                codex_config_values=codex_config_values,
             ),
         )
         relay = sandbox_pod.add_sidecar_settings(
