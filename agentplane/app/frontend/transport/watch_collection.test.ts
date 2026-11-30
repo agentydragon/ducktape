@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { WatchCollection, type CollectionFrame } from "./watch_collection";
+import { WatchCollection, WatchDeltaCollection, type CollectionFrame } from "./watch_collection";
 
 type Item = { name: string; uid: string; version: number };
 type Frame = CollectionFrame<Item, Item[], Pick<Item, "name" | "uid">>;
@@ -51,4 +51,27 @@ it("replaces only a held item, with a newer version, once the snapshot completed
   expect(watched.replace(item("test-a", "uid-a", 3))).toBe(true);
   expect(watched.apply<Item[]>({ case: "upsert", value: item("test-a", "uid-a", 2) }, (chunk) => chunk)).toBe(false);
   expect(watched.snapshotValues()).toEqual([item("test-a", "uid-a", 3)]);
+});
+
+it("applies strict delta windows only after a complete snapshot", () => {
+  const watched = new WatchDeltaCollection({ kind: "Test item", key: (value: Item) => value.name });
+  expect(() => watched.apply({ case: "heartbeat" })).toThrow("heartbeat before snapshot");
+  expect(() => watched.apply({ case: "delta", value: { added: [item("test-a", "uid-a", 1)], removed: [] } })).toThrow(
+    "delta before snapshot"
+  );
+  expect(() =>
+    watched.apply({ case: "snapshot", value: [item("test-a", "uid-a", 1), item("test-a", "uid-b", 1)] })
+  ).toThrow("Duplicate Test item snapshot key test-a");
+  expect(watched.apply({ case: "snapshot", value: [item("test-a", "uid-a", 1)] })).toBe(true);
+  expect(() => watched.apply({ case: "delta", value: { added: [], removed: ["missing"] } })).toThrow(
+    "removed an unknown key missing"
+  );
+  expect(() => watched.apply({ case: "delta", value: { added: [item("test-a", "uid-b", 2)], removed: [] } })).toThrow(
+    "Duplicate Test item delta key test-a"
+  );
+  expect(watched.apply({ case: "delta", value: { added: [item("test-b", "uid-b", 1)], removed: ["test-a"] } })).toBe(
+    true
+  );
+  expect(watched.apply({ case: "heartbeat" })).toBe(false);
+  expect(watched.snapshotValues()).toEqual([item("test-b", "uid-b", 1)]);
 });
