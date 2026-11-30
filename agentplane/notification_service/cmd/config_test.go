@@ -28,9 +28,6 @@ namespace: test-agentplane
 actions:
   url: http://test-actions.invalid:8080
   token_file: /test/tokens/actions
-history_service:
-  target: test-history.invalid:8080
-  token_file: /test/tokens/history
 session_dispatcher:
   target: test-dispatcher.invalid:8080
   token_file: /test/tokens/dispatcher
@@ -55,21 +52,12 @@ const deploymentFile = `rpc:
     key_file: /test/tls.key
 namespace: test-agentplane
 operator_reader_services: [spiffe://agentplane/app]
-notice_debounce:
-  quiet_seconds: 60
-  max_wait_seconds: 120
 actions:
   url: http://test-actions.invalid:8080
   token_file: /test/tokens/actions
   tls:
     ca_file: /test/ca.pem
     server_uri: spiffe://agentplane/actions
-history_service:
-  target: test-history.invalid:8080
-  token_file: /test/tokens/history
-  tls:
-    ca_file: /test/ca.pem
-    server_uri: spiffe://agentplane/history-ingress
 session_dispatcher:
   target: test-dispatcher.invalid:8080
   token_file: /test/tokens/dispatcher

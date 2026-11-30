@@ -468,7 +468,8 @@ the removal of the Notification Service's inbox and message RPCs (#21023); subsc
 ID, with every existing one deleted (#21026, migration `00028`); the removal of its notice worker,
 notice store, delivery claims, debounce and the inbox entry reads and writes (#21033); and source work
 leased and fenced on the subscription instead of the Session's inbox row (#21038, migration `00029`);
-the retired settings no longer emitted by the Python settings and generated ConfigMap (#21058); and the
+the retired settings no longer emitted by the Python settings and generated ConfigMap (#21058) nor decoded
+by the Go config (#21065); and the
 old inbox tables dropped (#21059, migration `00030`).
 
 **Released.** Flux image automation deployed the switch to `agentplane-staging` as image `3693d1a` on
@@ -477,18 +478,12 @@ old inbox tables dropped (#21059, migration `00030`).
 a mailbox for each of its 155 Sessions (#20993). The table drop (`00030`) was merged after that check
 and had not yet reached a Deployment when last looked at.
 
-Pending:
+Pending: nothing for the cutover itself; the cleanups below remain.
 
-1. **Remove the Go settings tombstones.** The six `CLEANUP(added 2026-11-30)` tombstones stay in
-   `cmd/config.go` (`message_body_limit_bytes`, `notice_debounce`, `unavailable_destination_retry_s`,
-   `history_service`) and `internal/inbox/store.go` (`entries_per_inbox`,
-   `unacknowledged_messages_per_sender`). The gate was met on 2026-11-30: the deployed
-   `notifications-settings` ConfigMap carries none of the six keys, and the running image accepts their
-   absence. A PR for this was dispatched; delete this item when it merges.
-2. **Confirm the table drop deployed.** Read-only: `to_regclass('inbox')` and `to_regclass('entry')` are
+1. **Confirm the table drop deployed.** Read-only: `to_regclass('inbox')` and `to_regclass('entry')` are
    null in the staging `notifications` database, and the `notifications` Deployment runs an image built
    after `730d9af83b`. Delete this item once checked.
-3. **The renames** in `NOTIFICATION_INBOX_TABLES_DROP`.
+2. **The renames** in `NOTIFICATION_INBOX_TABLES_DROP`.
 
 Cleanups and followups:
 
