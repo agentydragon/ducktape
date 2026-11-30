@@ -55,6 +55,8 @@ type Mailbox struct {
 	LastCursor   int64
 	Acknowledged int64
 	Covered      int64
+	// Closed is whether the Session's admission is closed: the mailbox stays readable but takes no appends or acknowledgements.
+	Closed bool
 }
 
 // MailboxContent is a MailboxEvent or a MailboxMessage.
@@ -129,16 +131,16 @@ func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error
 // has none: its ID stays uuid.Nil.
 func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Caller) (*Mailbox, error) {
 	scope, args := OwnerScope(caller, "", 2)
-	var visible bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM session WHERE session_id = $1 AND "+scope+")",
-		append([]any{sessionID}, args...)...).Scan(&visible); err != nil {
-		return nil, err
-	}
-	if !visible {
+	mailbox := &Mailbox{SessionID: sessionID}
+	err := tx.QueryRowContext(ctx, "SELECT closed_at IS NOT NULL FROM session WHERE session_id = $1 AND "+scope,
+		append([]any{sessionID}, args...)...).Scan(&mailbox.Closed)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	mailbox := &Mailbox{SessionID: sessionID}
-	err := tx.QueryRowContext(ctx, "SELECT mailbox_id, last_cursor, acknowledged, covered FROM session_mailbox WHERE session_id = $1 FOR UPDATE", sessionID).
+	if err != nil {
+		return nil, err
+	}
+	err = tx.QueryRowContext(ctx, "SELECT mailbox_id, last_cursor, acknowledged, covered FROM session_mailbox WHERE session_id = $1 FOR UPDATE", sessionID).
 		Scan(&mailbox.ID, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -149,10 +151,10 @@ func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Calle
 func (s *Store) GetMailbox(ctx context.Context, sessionID string, caller Caller) (*Mailbox, error) {
 	scope, args := OwnerScope(caller, "s.", 2)
 	mailbox := &Mailbox{SessionID: sessionID}
-	err := s.DB.QueryRowContext(ctx, `SELECT m.mailbox_id, coalesce(m.last_cursor, 0), coalesce(m.acknowledged, 0), coalesce(m.covered, 0)
+	err := s.DB.QueryRowContext(ctx, `SELECT m.mailbox_id, coalesce(m.last_cursor, 0), coalesce(m.acknowledged, 0), coalesce(m.covered, 0), s.closed_at IS NOT NULL
 		FROM session s LEFT JOIN session_mailbox m ON m.session_id = s.session_id
 		WHERE s.session_id = $1 AND `+scope, append([]any{sessionID}, args...)...).
-		Scan(nullUUID{&mailbox.ID}, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered)
+		Scan(nullUUID{&mailbox.ID}, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered, &mailbox.Closed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -198,6 +200,9 @@ func (s *Store) AcknowledgeMailbox(ctx context.Context, sessionID string, throug
 		}
 		if mailbox.ID == uuid.Nil {
 			return ErrNoMailbox
+		}
+		if mailbox.Closed {
+			return ErrSessionClosed
 		}
 		if through > mailbox.LastCursor {
 			return ErrMailboxAcknowledgeTooFar
@@ -323,6 +328,9 @@ func (s *Store) appendMailboxEntry(ctx context.Context, sessionID string, caller
 		}
 		if mailbox.ID == uuid.Nil {
 			return ErrNoMailbox
+		}
+		if mailbox.Closed {
+			return ErrSessionClosed
 		}
 		entry, err = build(ctx, tx, mailbox)
 		return err

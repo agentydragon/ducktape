@@ -223,7 +223,7 @@ flowchart LR
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Unscheduled: unify Dispatcher inbox event/message append]
     NOTIFICATION_INBOX_TABLES_DROP[Ready: rename the inbox names the table drop left in Notification Service]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
-    SESSION_ADMISSION_CLOSE_REOPEN[Ready: Session admission close and reopen]
+    SESSION_ADMISSION_CLOSE_REOPEN[Unscheduled: stop the host when a Session closes]
     DISPATCHER_INBOX_CUTOVER --> DISPATCHER_INBOX_APPEND_CONVERGENCE
     DISPATCHER_INBOX_CUTOVER --> NOTIFICATION_INBOX_TABLES_DROP
     DISPATCHER_MAILBOX_LIMITS -. before unbounded growth matters .-> DISPATCHER_INBOX_CUTOVER
@@ -557,24 +557,18 @@ unacknowledged-message limit applies, and the old per-inbox cap of 10,000 entrie
 `DISPATCHER_INBOX_CUTOVER`. Consider an entry cap, retention of acknowledged entries and what a
 sender sees when a mailbox is full. Decide from observed mailbox growth.
 
-### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
+### `SESSION_ADMISSION_CLOSE_REOPEN` — host stop on close
 
-**Mailboxes landed (#20834); decisions made, operator, 2026-11-30:** only the app may close or reopen
-(the Dispatcher refuses every other caller, by an explicit allowlist of the app's service identity at
-the callsite); closing aborts the Session's in-progress turn; reopening resumes delivery of queued
-mailbox entries and of every command enqueued for the Session. Add the Dispatcher-owned `OPEN`/`CLOSED`
-admission state. Closing atomically rejects new Session commands and inbox appends, suppresses
-automatic wake and asks the selected host to interrupt and stop. Queued commands are held, not
-cancelled (operator, 2026-11-30): delivery skips a closed Session with a closed-Session blocker on
-the receipt, and resumes in order on reopen. Commands already attempted resolve as today, and the
-stop covers anything that reached the harness. A frozen mailbox stays readable but refuses
-acknowledgements (`FAILED_PRECONDITION`; operator, 2026-11-30). Reopening restores admission and
-asks Notification Service to reconcile saved subscription intents, reporting source gaps and failures to the Session.
-Sandbox pause and resume preserve the Session's admission state. Test races with command and inbox
-appends, provider delivery, acknowledgement, Sandbox pause, wake-on-send, host restart and
-subscription reconciliation. This node follows mailbox ownership so the close transition has one
-durable admission authority. Append convergence may proceed independently once mailbox ownership
-is available.
+**Close and reopen landed** (operator decisions, 2026-11-30: only the app may close or reopen; closing
+aborts the current turn; reopening resumes queued mailbox entries and every enqueued command). The
+contract is in the Dispatcher's [SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state);
+the app's Session menu has the controls.
+
+Left: closing interrupts only the turn the Session's live activity shows. It does not stop the host or
+the harness, so a turn that starts after the close, or one the activity did not show, runs on. Decide
+whether close should ask the selected host to stop the Session, and what a Session whose Sandbox is not
+Ready should do when it wakes. Reopen does not ask the Notification Service to reconcile subscriptions:
+a closed Session keeps them, and sources retry their appends until it reopens.
 
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
