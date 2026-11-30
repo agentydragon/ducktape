@@ -109,6 +109,7 @@ class CentralSampler(Construct):
             event_block_profile=props.event_block_profile,
             rpc_timeout_seconds=props.rpc_timeout_seconds,
             executor_initialize_timeout_seconds=props.executor_initialize_timeout_seconds,
+            executor_reconnect_timeout_seconds=props.executor_reconnect_timeout_seconds,
             lease_seconds=props.lease_seconds,
             turn_timeout_seconds=props.turn_timeout_seconds,
         )
