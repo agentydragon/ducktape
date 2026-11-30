@@ -90,8 +90,9 @@ class GoProcess:
         raise AssertionError("health retry exhausted")
 
     async def _http_ready(self, url: str) -> None:
-        # Never route the loopback probe through a proxy a test configured in the environment.
-        async with httpx.AsyncClient(timeout=0.5, trust_env=False) as client:
+        # Never route the loopback probe through a proxy a test configured in the environment. The probe is plain
+        # HTTP: verify=False skips loading the CA bundle, which blocked the event loop for seconds on busy executors.
+        async with httpx.AsyncClient(timeout=0.5, trust_env=False, verify=False) as client:
             async for attempt in AsyncRetrying(
                 stop=stop_after_delay(_READY_SECONDS),
                 wait=wait_fixed(0.05),

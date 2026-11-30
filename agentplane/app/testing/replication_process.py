@@ -328,13 +328,14 @@ async def oidc_provider(
     directory: Path, *, client_id: str = "test-agentplane", options: OIDCProviderOptions | None = None
 ) -> AsyncIterator[tuple[str, Path, str]]:
     provider_options = options or OIDCProviderOptions()
-    certificate = browser_certificate(directory)
+    # RSA key generation takes seconds on a loaded executor; other in-loop servers keep serving meanwhile.
+    certificate = await asyncio.to_thread(browser_certificate, directory)
     certificate.port_reservation.close()
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         issuer_path = "/application/o/agentplane/" if provider_options.authentik_compatible else ""
         url = f"https://127.0.0.1:{listener.getsockname()[1]}{issuer_path}"
-        private, public = generate_rsa_keypair()
+        private, public = await asyncio.to_thread(generate_rsa_keypair)
         subject = "test-operator"
         app = build_mock_oidc_app(
             issuer_url=url,
