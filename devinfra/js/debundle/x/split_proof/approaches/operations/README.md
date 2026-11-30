@@ -237,6 +237,14 @@ its patches, then the subclass, and also runs with the subclass left in the
 entry. Its consumer then patches the parent's prototype and statics and checks
 that the subclass sees the new members.
 
+The [object-literal super fixture](fixtures/object_super/) moves the prototype
+object, then an object literal whose methods and nested arrow use `super`,
+while the entry keeps the `Object.setPrototypeOf` call. Its consumer borrows a
+method onto another receiver, patches the prototype object and replaces the
+literal's prototype, and checks that lookups follow the home object. An object
+literal with a getter, setter or `__proto__: …` entry lowers but is not yet a
+supported unit (`unsupported source unit N`).
+
 Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property
 lookups, arguments and nested functions. The checker compares the linked

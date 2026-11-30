@@ -277,6 +277,19 @@ js_test(
 )
 
 js_test(
+    name = "object_super_test",
+    data = [
+        "fixtures/object_super/consumer.mjs",
+        "fixtures/object_super/entry.mjs",
+        "fixtures/object_super/operations.json",
+        "//devinfra/js/debundle/x/split_proof:observe_module",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "object_super_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "super_members_test",
     data = [
         "fixtures/super_members/consumer.mjs",
