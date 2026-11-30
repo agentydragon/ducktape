@@ -16,6 +16,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
@@ -153,9 +154,9 @@ type samplerExportFixture struct {
 	tls       *transport.ClientTLS
 	// identity is a live Identity the sampler may act for; ingress records how each push was admitted.
 	identity workloadauthtesting.IdentityWorkload
-	// identities is the Identity view the ingress resolves through; it follows the API server asynchronously.
-	identities auth.IdentityUIDReader
-	ingress    *samplerExportIngressServer
+	// policy serves the Identity view the ingress resolves through.
+	policy  *policyservice.Fixture
+	ingress *samplerExportIngressServer
 }
 
 const samplerExportPolicyNamespace = "test-sampler-export-policies"
@@ -199,7 +200,8 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 	// Push as deployed: runners use live workload SVIDs and the central sampler is an exact service
 	// SVID that may delegate the live Identity a Session executes as.
 	named := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "test-export-identity-"+uuid.NewString()[:8], samplerExportPolicyNamespace)
-	identities := workloadauthtesting.IdentityUIDsFromConfig(t, kube.Config, samplerExportPolicyNamespace)
+	policy := policyservice.NewFromConfig(t, kube.Config, samplerExportPolicyNamespace, transport.SessionsURI)
+	identities := policy.View()
 	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, identities)
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +222,7 @@ func newSamplerExportFixture(t *testing.T, plans ...*samplerExportPlan) samplerE
 
 	return samplerExportFixture{
 		history: history, historyDB: historyDB, source: samplerSource, target: address, tls: exportTLS,
-		identity: named, identities: identities, ingress: ingressServer,
+		identity: named, policy: policy, ingress: ingressServer,
 	}
 }
 

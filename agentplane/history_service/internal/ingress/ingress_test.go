@@ -67,7 +67,7 @@ func serveIngress(t *testing.T, service *Service) testIngress {
 	if defaultRunner.Record == nil {
 		defaultRunner = workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "history-default-runner", testPolicyNamespace)
 	}
-	connect := serveSVIDIngress(t, service, testNamespace)
+	connect, _ := serveSVIDIngress(t, service, testNamespace)
 	return connect(defaultRunner.URI)
 }
 
@@ -416,7 +416,7 @@ func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 
 func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
 	service, _ := newService(t, testTiming)
-	connect := serveSVIDIngress(t, service, testNamespace)
+	connect, _ := serveSVIDIngress(t, service, testNamespace)
 	firstWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "first-writer-"+uuid.NewString()[:8], testPolicyNamespace)
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "other-writer-"+uuid.NewString()[:8], testPolicyNamespace)
 	ingress, sessionID := connect(firstWorkload.URI), uuid.New()

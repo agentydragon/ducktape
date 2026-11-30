@@ -17,8 +17,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -73,7 +73,7 @@ func newServer(t *testing.T, lease time.Duration) testServer {
 // newSVIDResolver admits the workload callers of the test API server.
 func newSVIDResolver(t *testing.T) *auth.SVIDResolver {
 	t.Helper()
-	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, workloadauthtesting.IdentityUIDsFromConfig(t, kube.Config, testPolicyNamespace))
+	svids, err := auth.NewKubernetesSVIDResolver(kube.Config, []string{testNamespace}, policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
