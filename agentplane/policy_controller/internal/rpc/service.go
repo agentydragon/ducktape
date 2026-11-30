@@ -4,6 +4,7 @@ package rpc
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"time"
 
@@ -77,13 +78,26 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
+// Ready reports whether the initial snapshots for all watch-backed policy resources are current.
+func (s *Service) Ready() bool {
+	return s.informers.identities.HasSynced() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()
+}
+
+// Readyz is the controller-runtime health check for the policy watch snapshot.
+func (s *Service) Readyz(_ *http.Request) error {
+	if !s.Ready() {
+		return errors.New("policy informers have not completed their initial snapshot")
+	}
+	return nil
+}
+
 // WaitCurrent waits until every informer needed by watch RPCs has completed its initial snapshot.
 // It is used by in-process test servers before exposing their client endpoint.
 func (s *Service) WaitCurrent(ctx context.Context) error {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if s.informers.identities.HasSynced() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced() {
+		if s.Ready() {
 			return nil
 		}
 		select {
