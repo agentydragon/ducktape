@@ -50,3 +50,21 @@ py_test(
         "@pypi//sqlalchemy",
     ],
 )
+
+py_test(
+    name = "test_database_identities",
+    size = "medium",
+    srcs = ["test_database_identities.py"],
+    requires_docker = True,
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//agentplane/history_service/testing:history",
+        "//agentplane/policy_controller/testing:policy_controller_process",
+        "//agentplane/proto:event_log_pb2",
+        "//agentplane/proto:event_pb2",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//protobuf",
+        "@pypi//pytest_bazel",
+    ],
+)

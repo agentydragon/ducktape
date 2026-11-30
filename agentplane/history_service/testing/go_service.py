@@ -129,7 +129,7 @@ class GoHistoryService:
     reader_tls: ClientTLS
     svid_ca: CertificateAuthority
     directory: Path
-    policy_namespace: str
+    policy_controller: PolicyController
     _writer_credentials: dict[tuple[ServiceAccountRef, str | None, str | None], grpc.ChannelCredentials] = field(
         default_factory=dict, init=False
     )
@@ -149,7 +149,7 @@ class GoHistoryService:
         pod_uid = str(uuid4())
         custom = k8s_client.CustomObjectsApi(self.api.api)
         core = k8s_client.CoreV1Api(self.api.api)
-        for namespace in {writer.namespace, self.policy_namespace}:
+        for namespace in {writer.namespace, self.policy_controller.namespace}:
             try:
                 await core.create_namespace(k8s_client.V1Namespace(metadata=k8s_client.V1ObjectMeta(name=namespace)))
             except k8s_client.ApiException as error:
@@ -168,26 +168,14 @@ class GoHistoryService:
             sandbox_uid = sandbox["metadata"]["uid"]
 
         api_version = "agentplane.allegedly.works/v1alpha1"
-        try:
-            identity = await custom.get_namespaced_custom_object(
-                "agentplane.allegedly.works", "v1alpha1", self.policy_namespace, "identities", identity_name
+        identity = await self.policy_controller.get_identity(identity_name)
+        if identity is None:
+            if identity_uid is not None:
+                raise ValueError(f"History writer Identity {identity_name!r} does not exist")
+            identity = await self.policy_controller.create_identity(
+                identity_name, f"History test writer {writer.namespace}/{writer.name}"
             )
-        except k8s_client.ApiException as error:
-            if error.status != 404 or identity_uid is not None:
-                raise
-            identity = await custom.create_namespaced_custom_object(
-                "agentplane.allegedly.works",
-                "v1alpha1",
-                self.policy_namespace,
-                "identities",
-                {
-                    "apiVersion": api_version,
-                    "kind": "Identity",
-                    "metadata": {"name": identity_name},
-                    "spec": {"description": f"History test writer {writer.namespace}/{writer.name}"},
-                },
-            )
-        if identity_uid is not None and identity["metadata"]["uid"] != identity_uid:
+        if identity_uid is not None and identity.identity.uid != identity_uid:
             raise ValueError(f"History writer Identity {identity_name!r} is not the attached incarnation")
         uri = workload_uri(writer.namespace, workload_name, credential_id)
         binding = {"podUID": pod_uid}
@@ -212,7 +200,7 @@ class GoHistoryService:
                     ],
                 },
                 "spec": {
-                    "subject": {"identity": {"name": identity_name, "uid": identity["metadata"]["uid"]}},
+                    "subject": {"identity": {"name": identity_name, "uid": identity.identity.uid}},
                     "binding": binding,
                     "pod": {"name": f"history-{writer_id[:12]}", "uid": pod_uid},
                 },
@@ -457,7 +445,7 @@ async def go_history_service(
                 ),
                 svid_ca=svid_ca,
                 directory=directory,
-                policy_namespace=policy_controller.namespace,
+                policy_controller=policy_controller,
             )
             async with service.reader:
                 yield service

@@ -112,7 +112,8 @@ Only `testing/` packages with importers outside the owning service (checked by i
     proxy over mTLS.
 - `sandboxes/testing/`
   - [`kubernetes.py`](../sandboxes/testing/kubernetes.py): `sandbox_cluster`, a Sandbox + runner Pod recorded as the
-    Controller would; statuses are what the test writes.
+    Controller would; statuses are what the test writes. Its execution Identity is created through PolicyService
+    (`PolicyController.create_identity`), so it works under either `identity_store`.
   - [`sandbox_namespace.py`](../sandboxes/testing/sandbox_namespace.py): one test's namespace and the objects Sandbox
     readers find there.
   - [`identity.py`](../sandboxes/testing/identity.py): `SandboxIdentity` (namespace, name, UID).

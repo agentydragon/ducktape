@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+import grpc
 import yaml
 from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
@@ -32,6 +33,7 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
     ServiceSPIFFEID,
 )
+from agentplane.policy.v1 import policy_service_pb2, policy_service_pb2_grpc
 from agentplane.policy_controller.settings import IdentityStore, Settings
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -50,6 +52,10 @@ LAUNCHED_SERVICE_URIS: frozenset[ServiceSPIFFEID] = frozenset(
 )
 
 
+# The launched service that writes Identities, as the App does in production.
+WRITER_URI: ServiceSPIFFEID = APP_URI
+
+
 @dataclass(frozen=True)
 class PolicyController:
     """A running Policy Controller and the mutual-TLS peers it admits."""
@@ -61,6 +67,42 @@ class PolicyController:
         """PolicyService as `client_uri` reaches it."""
         return self._peers[client_uri]
 
+    @asynccontextmanager
+    async def _service(self) -> AsyncIterator[policy_service_pb2_grpc.PolicyServiceStub]:
+        peer = self.peer(WRITER_URI)
+        tls = peer.tls
+        assert tls.key_file is not None
+        assert tls.cert_file is not None
+        credentials = grpc.ssl_channel_credentials(
+            root_certificates=tls.ca_file.read_bytes(),
+            private_key=tls.key_file.read_bytes(),
+            certificate_chain=tls.cert_file.read_bytes(),
+        )
+        async with grpc.aio.secure_channel(peer.target, credentials) as channel:
+            yield policy_service_pb2_grpc.PolicyServiceStub(channel)
+
+    async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
+        """Create an Identity through PolicyService, as the App does, and return the record it assigned.
+
+        Its UID is whatever the store assigns (a UUID in database mode, the API server's in Kubernetes mode).
+        """
+        async with self._service() as service:
+            response = await service.CreateIdentity(
+                policy_service_pb2.CreateIdentityRequest(name=name, description=description), timeout=10
+            )
+        return response.identity
+
+    async def get_identity(self, name: str) -> policy_service_pb2.Identity | None:
+        """The Identity `name`, or None when there is none."""
+        async with self._service() as service:
+            try:
+                response = await service.GetIdentity(policy_service_pb2.GetIdentityRequest(name=name), timeout=10)
+            except grpc.aio.AioRpcError as error:
+                if error.code() == grpc.StatusCode.NOT_FOUND:
+                    return None
+                raise
+        return response.identity
+
 
 class PolicyControllers:
     """One test's Policy Controllers: at most one per policy namespace of its API server.
@@ -68,8 +110,17 @@ class PolicyControllers:
     The owning fixture creates it; launchers receive the `PolicyController` it serves, never the registry.
     """
 
-    def __init__(self, kubeconfig: Path, directory: Path, stack: AsyncExitStack, *, database_url: str) -> None:
+    def __init__(
+        self,
+        kubeconfig: Path,
+        directory: Path,
+        stack: AsyncExitStack,
+        *,
+        database_url: str,
+        identity_store: IdentityStore,
+    ) -> None:
         self._kubeconfig = kubeconfig
+        self._identity_store = identity_store
         self._database_url = database_url
         self._directory = directory
         self._stack = stack
@@ -85,6 +136,7 @@ class PolicyControllers:
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
                     database_url=self._database_url,
+                    identity_store=self._identity_store,
                 )
             )
         return self._serving[namespace]
@@ -92,14 +144,20 @@ class PolicyControllers:
 
 @asynccontextmanager
 async def policy_controller(
-    kubeconfig: Path, *, policy_namespace: str, directory: Path, client_uris: Set[ServiceSPIFFEID], database_url: str
+    kubeconfig: Path,
+    *,
+    policy_namespace: str,
+    directory: Path,
+    client_uris: Set[ServiceSPIFFEID],
+    database_url: str,
+    identity_store: IdentityStore,
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
     It reads the Identities and policy objects in `policy_namespace` of the API server `kubeconfig` reaches, and
     admits exactly `client_uris`, each with a certificate from the controller's own CA. `directory` is created here
     and holds the certificates and config. `database_url` is the controller's own PostgreSQL database (lib/pq
-    syntax), which it migrates at startup. Start it through `PolicyControllers`, which keeps it to one per namespace.
+    syntax), which it migrates at startup. `identity_store` is where the Identity record lives. Start it through `PolicyControllers`, which keeps it to one per namespace.
     """
     await _ensure_namespace(kubeconfig, policy_namespace)
     ca = make_ca("policy controller test services")
@@ -122,7 +180,8 @@ async def policy_controller(
                 client_ca_file=ca_file,
             ),
             reader_services=frozenset(client_uris),
-            identity_store=IdentityStore.KUBERNETES,
+            writer_services=frozenset({WRITER_URI}),
+            identity_store=identity_store,
             database_max_connections=4,
             binding_sweep_interval_seconds=60,
         )

@@ -25,8 +25,10 @@ APP = ServiceAccountRef(namespace="test-app-namespace", name="test-app")
 
 
 @pytest.fixture
-async def sandbox(api_server: KubernetesApiServer) -> AsyncIterator[SandboxCluster]:
-    async with sandbox_cluster(api_server) as started:
+async def sandbox(
+    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
+) -> AsyncIterator[SandboxCluster]:
+    async with sandbox_cluster(api_server, policy_controllers) as started:
         yield started
 
 
