@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
@@ -47,31 +47,77 @@ test("accept unary, logical and conditional initializers without a retained expr
   assert.equal(checkMove(source, [0, 1, 2], 0).status, "accepted");
 });
 
-test("extract a literal across an independent arithmetic initializer", () => {
-  const exchange = path.join(import.meta.dirname, "fixtures", "initializer_exchange");
-  const source = path.join(exchange, "entry.mjs");
-  const host = path.join(fixture, "host.mjs");
-  const out = path.join(process.env.TEST_TMPDIR, "initializer-exchange");
-  const verdict = JSON.parse(
-    execFileSync(process.env.OPERATIONS, [source, path.join(exchange, "operations.json"), out])
-  );
-  assert.deepEqual(verdict.modules.toSorted(), ["code.mjs", "entry.mjs", "scale.mjs"]);
-  const entry = path.join(out, "entry.mjs");
-  assert.deepEqual(importsOf(entry), [
-    ["./scale.mjs", ["scale"]],
-    ["./code.mjs", ["code"]],
-  ]);
-  const original = observeModule(source, host);
-  assert.deepEqual(original, { output: "[42,1]\n", exports: { result: 43 } });
-  assert.deepEqual(observeModule(entry, host), original);
+test("keep an initialized numeric operand across a long prefix", () => {
+  const padding = Array.from({ length: 40 }, (_, i) => `const pad${i} = ${i};`);
+  const source = [
+    "const seed = 6;",
+    ...padding,
+    "const answer = seed * 7;",
+    "const code = 1;",
+    "export const result = answer + code;",
+  ].join("\n");
+  const prefix = Array.from({ length: padding.length + 1 }, (_, i) => i);
+  assert.equal(checkMove(source, [...prefix, prefix.length + 1], 0).status, "accepted");
 });
 
-test("refuse to move an initializer before the const it reads", () => {
+const exchange = path.join(import.meta.dirname, "fixtures", "initializer_exchange");
+const host = path.join(fixture, "host.mjs");
+
+function declarationsInEvaluationOrder(entry) {
+  const seen = new Set();
+  function visit(file) {
+    if (seen.has(file)) return [];
+    seen.add(file);
+    const body = dump(readFileSync(file, "utf8")).body;
+    return [
+      ...body
+        .filter((stmt) => stmt.type === "ImportDeclaration")
+        .flatMap((stmt) => visit(path.resolve(path.dirname(file), stmt.source.value))),
+      ...body.flatMap((stmt) => (stmt.declaration ?? stmt).declarations?.map((decl) => decl.id.name) ?? []),
+    ];
+  }
+  return visit(entry);
+}
+
+function runExchange(source, log, out, expectedStatus) {
+  const run = spawnSync(process.env.OPERATIONS, [path.join(exchange, source), path.join(exchange, log), out], {
+    encoding: "utf8",
+  });
+  assert.ifError(run.error);
+  assert.equal(run.status, expectedStatus, run.stdout + run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+for (const log of ["operations", "successive"]) {
+  test(`check numeric and literal exchanges in the ${log} log`, () => {
+    const out = path.join(process.env.TEST_TMPDIR, log);
+    const verdict = runExchange("entry.mjs", log + ".json", out, 0);
+    assert.equal(verdict.status, "accepted");
+    const entry = path.join(out, "entry.mjs");
+    assert.deepEqual(declarationsInEvaluationOrder(entry), ["scale", "third", "code", "first", "second", "result"]);
+    const consumer = path.join(exchange, "consumer.mjs");
+    const original = observeModule(consumer, host);
+    assert.deepEqual(original, { output: "[42,5,8,1]\nresult 56\n", exports: { bindings: { result: 56 } } });
+    const emittedConsumer = path.join(out, "consumer.mjs");
+    copyFileSync(consumer, emittedConsumer);
+    assert.deepEqual(observeModule(emittedConsumer, host), original);
+  });
+}
+
+for (const [name, refusedPair] of [
+  ["tdz", /units 0 and 2/],
+  ["calls", /units 0 and 1/],
+  ["coercion", /units 1 and 2/],
+]) {
+  test(`refuse the ${name} exchange before publishing files`, () => {
+    const out = path.join(process.env.TEST_TMPDIR, name);
+    const verdict = runExchange(name + ".mjs", name + ".json", out, 1);
+    assert.match(verdict.reason, refusedPair);
+    assert.equal(existsSync(out), false);
+  });
+}
+
+test("refuse to repair a read that throws in the original temporal dead zone", () => {
   const source = "const n = later * 7; const later = 6; export const result = n;";
-  assert.match(checkMove(source, [1], 1).reason, /operation 1: .*source order/);
-});
-
-test("refuse to exchange independent host calls", () => {
-  const source = "const first = make(1); const second = make(2); export const result = first + second;";
   assert.match(checkMove(source, [1], 1).reason, /operation 1: .*source order/);
 });

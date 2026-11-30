@@ -69,11 +69,14 @@ See [Uncaught exceptions](#uncaught-exceptions).
 
 When the source contains a computed or opaque initializer, a closure, or
 a retained expression, `if`, block, or `try` statement, each move checks
-the linked evaluation order. A literal declaration can exchange positions
-with one adjacent numeric arithmetic initializer whose operands the checker
-can prove are numbers from literals or initialized bindings. The checker
-proves the exchange in the original prefix and suffix, including any retained
-host calls. The remaining executable order must match.
+the linked evaluation order. Lean brings each requested unit forward across
+its intervening neighbors. It can exchange two `const` initializers when both
+write distinct linked cells and each is a primitive literal or numeric
+arithmetic on proved numbers. Each exchange checks the reads in the prefix
+where they would execute, then passes the same state to the remaining units.
+The [initializer exchange fixture](fixtures/initializer_exchange/) reaches the
+same order in one move and in two successive moves. Its Node consumer observes
+the same startup call and exported result in both layouts.
 
 This path supports inline exports and standalone named export lists. A move
 must keep assignments with their binding declarations, including assignments

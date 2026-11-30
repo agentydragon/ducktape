@@ -4,7 +4,6 @@ import EsmSplit.CoreJS.CheckedMoveSplit
 import EsmSplit.CoreJS.CheckedSplit
 import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.LiteralSwapCheck
 import EsmSplit.CoreJS.PrimitiveRhs
 import EsmSplit.Lower
 import EsmSplit.ModulePath
@@ -63,10 +62,6 @@ def initial (program : Program) : ProvenCoreJS :=
       intro world _ final
       rfl }
 
-private def literalConst : CoreJS.Stmt → Bool
-  | .decl .const _ value => (LiteralSwapCheck.literal value).isSome
-  | _ => false
-
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | _ => false
@@ -99,7 +94,7 @@ def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) 
     lazy := if hoisted then summary.eager else summary.lazy
     assigns := (assigned.filter stmt.free.contains).eraseDups
     hoisted := hoisted
-    effect := !stmt.inert && !literalConst stmt }
+    effect := !stmt.inert }
 
 def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do
   unless decoded.source.imports.isEmpty do
@@ -161,21 +156,15 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
   let originalOrder := indexed.source.source.body.filterMap significant
   let candidateOrder := plan.execOrder.filter fun id => originalOrder.contains id
   let orderChanged := candidateOrder != originalOrder
-  if orderChanged then
-    let firstChange := ((originalOrder.zip candidateOrder).find? fun (a, b) => a != b)
-    unless firstChange.any (fun (a, b) =>
-        [a, b].any fun id => (indexed.source.source.body.lookup id).any literalConst) do
-      throw s!"move changes executable source order: expected {originalOrder}, got {candidateOrder}"
   -- The operation fixes the target's import order. Evaluate that graph to
   -- obtain the module order, then check the placement against the original rows.
   let spec := { spec with sequential := true, order := plan.evalOrder.filter (· != spec.entry) }
   if orderChanged || hasHoists || !indexed.source.localExports.isEmpty then
     EsmSplit.validateModulePaths (plan.mods.map (·.name))
-    unless EsmSplit.Valid indexed.bundle spec plan do
-      if orderChanged then
-        throw "move changes executable source order and fails placement, linkage, or dependency checks"
-      else
-        throw "plan failed the placement, linkage or scope checks"
+    -- The actual linked schedule below discharges ordering, including effects
+    -- and eager reads. The planner still checks placement, scope and coverage.
+    unless EsmSplit.ValidWithOrder indexed.bundle spec plan True do
+      throw "plan failed the placement, linkage or scope checks"
     let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
     let ⟨_, runs⟩ ← checkHoistedMove indexed.source.program output (allowInitializerSwap := orderChanged)
     return {

@@ -1610,7 +1610,6 @@ lean_library(
         ":corejs_indexed_inline_constructor",
         ":corejs_linked_input",
         ":corejs_primitive_rhs",
-        ":literal_swap_check",
         ":lower_module",
         ":module_path",
         ":operations_hoisted",

@@ -1,4 +1,1 @@
-[
-  { "source": "entry.mjs", "target": "scale.mjs", "units": [0] },
-  { "source": "entry.mjs", "target": "code.mjs", "units": [2] }
-]
+{ "source": "entry.mjs", "target": "early.mjs", "units": [0, 3, 4] }

@@ -2,35 +2,6 @@
 
 Use a checked-in JavaScript input, operation log and Node consumer for each new runtime behavior. The pinned [Retrier integration test](../../integration/library_splits/retrier/README.md) now exercises an operations split against the real package consumer.
 
-## Prove a requested evaluation order by composing exchanges
-
-On the computed-initializer path, Lean finds the first difference between the
-original and candidate schedules and tries one adjacent exchange. One of the
-two declarations must be a literal `const`. The rest of the executable order
-must match. Each move compares its cumulative placement with the original
-program, so two individually valid crossings can still fail on the second
-move. The literal-and-alias-only path already checks multiple reordered pairs.
-[Move checker](../../EsmSplit/Approaches/Operations/Move.lean) ·
-[Adjacent exchange proof](../../EsmSplit/CoreJS/ExactProjectedSwap.lean)
-
-- [ ] Given the two linked schedules, use their stable unit IDs to bring each
-      requested unit forward across its intervening neighbors. Check each exchange
-      in the prefix where it would actually run. Compose the proofs by induction
-      on the list of exchanges, with an empty list for unchanged order. Check every
-      intermediate operation in a log before accepting the next.
-- [ ] Make eligibility depend on what the two initializers read and write and
-      what evaluation can observe. Start with independent primitive computations
-      whose operands are proved initialized and whose writes target distinct cells.
-      Two computed initializers should be eligible when those facts hold. An
-      unproved dependency, coercion, or host effect must still block a crossing.
-- [ ] Extend the [initializer exchange fixture](fixtures/initializer_exchange/).
-      Move a literal past several independent computations in one request, then
-      reach the same order by accumulating exchanges across requests. Include a
-      computed/computed exchange. In a negative case, make an early crossing safe
-      and a later one read a binding before initialization. Also try reversing two
-      observable calls. Compare exports and the call trace in Node for accepted
-      logs, and check that a refusal publishes no files.
-
 ## Apply the same proof across an existing ESM graph
 
 The whole-graph check currently requires identical non-inert execution order,
