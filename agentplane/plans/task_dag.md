@@ -3806,6 +3806,10 @@ flowchart LR
     POLICYBINDING_DB[PolicyBinding moves into the database, with a provider kind]
     POLICYSET_DB[PolicySet moves into the database, with a provider kind]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
+    SANDBOX_RECORD_DB[Unscheduled direction: the Sandbox record lives in Agentplane's database; a reconciler realizes it in Kubernetes]
+    IDENTITY_DB_CUTOVER --> SANDBOX_RECORD_DB
+    SANDBOX_RECORD_DB -. Sandbox claim becomes a reference .-> IDENTITY_CLAIMS_RETIRE
+    KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     IDENTITY_CLAIM_OWNERS --> IDENTITY_CLAIMS_RETIRE
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     POLICYBINDING_DB -. grant references .-> IDENTITY_CLAIMS_RETIRE
@@ -3928,6 +3932,20 @@ Blocked on `RECORD_COLOCATION_DESIGN` (which owners move) and `POLICYBINDING_DB`
 per owner as each moves; the last owner's move removes the claims table, the three claim RPCs, `claim_owners`,
 the `identity_claims` settings and `agentplane/policy/identityclaims`. **Exit:** no claim table, RPC,
 client, setting or fixture remains, and `DeleteIdentity` still refuses while anything references the record.
+
+### `SANDBOX_RECORD_DB` — the Sandbox record lives in Agentplane's database
+
+**Unscheduled direction, operator 2026-11-30.** Eventually the Sandbox (environment) record lives in
+Agentplane's database, and Agentplane realizes it by creating the Kubernetes objects it needs (Pods, KubeVirt
+VMs and so on) itself. The `Sandbox` CRD goes away; what the Sandbox Controller reconciles today becomes a
+database record plus a reconciler, the same Crossplane-style shape as `Identity` for anyone who wants to
+declare one from Kubernetes. Effects to design for: `Sandbox.spec.identity` becomes a reference in the shared
+database and the Sandbox claim goes with it (`IDENTITY_CLAIMS_RETIRE`); `WorkloadCredential` issuance follows the
+Sandbox; the controller, the Runner Gateway's `EnvironmentService`, `status` conditions, suspend and resume, and
+anything reading Sandbox objects (the app, the history readers, `agent-sandbox` interop, PVC ownership and
+garbage collection) change their source of truth. Not scheduled: this reverses the earlier "`Sandbox.spec.identity`
+stays in Kubernetes for now" for the long run only. Needs a trace of one Sandbox from create to teardown and an
+inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECOUPLING_DESIGN`.
 
 ### `GRANT_OBJECTS_DB_DESIGN` — which Identity-naming objects move into Agentplane's database
 
