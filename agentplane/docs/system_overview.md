@@ -52,6 +52,7 @@ flowchart LR
         electric[Electric]
         sampler[Central sampler TLS gRPC :8083]
         samplerdb[(Sampler PostgreSQL)]
+        policydb[(Policy Controller PostgreSQL)]
     end
     subgraph runtimes[Sandbox environments]
       direction LR
@@ -138,6 +139,7 @@ flowchart LR
     notif -->|live workload credentials, Identities, Sandboxes and send grants| k8s
     actions -->|Action Pods, launched Sandboxes and their launcher grants| k8s
     policy --> k8s
+    policy -->|migrated at startup; unused until identity_store: database| policydb
     sandboxctl --> k8s
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
     gw -->|HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
@@ -256,7 +258,8 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 
 Each service owns a database on one shared CNPG cluster: `app`, `sandbox_service`
 (Session history, owned by the History Service), `actions`, `egress`, `notifications` and
-`session_dispatcher` (including the Sessions queue). The
+`session_dispatcher` (including the Sessions queue), and `policy` (the Policy Controller's, unused
+until Identity records move into it). The
 optional central sampler owns its separate continuation database and uses PostgreSQL notifications
 for resident Session work and History export wakeups.
 

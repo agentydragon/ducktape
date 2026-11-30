@@ -46,12 +46,22 @@ grpc_tls:
   client_ca_file: /run/agentplane/workload-trust/ca.pem
 reader_services: [spiffe://agentplane/app]
 writer_services: [spiffe://agentplane/app]
+identity_store: kubernetes
+database_max_connections: 8
 ```
 
 ```bash
 AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE="$PWD/config.yaml" \
+AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL="postgresql://user:password@host/policy" \
   bb run //agentplane/policy_controller/cmd:policy-controller
 ```
+
+The controller owns a PostgreSQL database (`Database.POLICY`; URL from the runtime Secret input above).
+Startup runs its embedded Goose migrations ([`internal/identitystore`](internal/identitystore)) before the
+manager starts; `--migrate-only` applies them and exits. `identity_store` is required: `kubernetes`
+serves every Identity from the Kubernetes API (the database tables are unused); `database` is
+recognized but the controller refuses to start with it until database-backed records land
+([plan](../plans/identity_ownership.md#slices), slice 4.4).
 
 It uses the in-cluster config or `KUBECONFIG`. Its ServiceAccount needs to list and watch
 PolicySets, PolicyBindings, KubernetesRoleSets, ServiceAccountGrants, ManagedServiceAccounts and
