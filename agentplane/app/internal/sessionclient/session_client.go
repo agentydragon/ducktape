@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -41,16 +42,18 @@ func New(dispatcher SessionDispatcher) (*SessionClient, error) {
 // reconciles or retries with that same ID. Dispatcher errors are returned as
 // their gRPC status.
 func (c *SessionClient) CreateSession(
-	ctx context.Context, sandbox, sandboxUID string, sessionID uuid.UUID, spec *sessionpb.SessionSpec, setupScript *string,
+	ctx context.Context, sandbox, sandboxUID string, identity *identitypb.Identity, sessionID uuid.UUID, spec *sessionpb.SessionSpec,
+	setupScript *string,
 ) (*dispatcherpb.Session, error) {
-	if sandbox == "" || sandboxUID == "" || spec == nil {
-		return nil, errors.New("Sandbox name, UID and Session spec are required")
+	if sandbox == "" || sandboxUID == "" || identity.GetName() == "" || identity.GetUid() == "" || spec == nil {
+		return nil, errors.New("Sandbox name, UID, Identity name, UID and Session spec are required")
 	}
 	if setupScript != nil && utf8.RuneCountInString(*setupScript) > MaxSetupScriptCharacters {
 		return nil, fmt.Errorf("setup script exceeds %d characters", MaxSetupScriptCharacters)
 	}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: sessionID.String(), Spec: proto.Clone(spec).(*sessionpb.SessionSpec),
+		Identity: proto.Clone(identity).(*identitypb.Identity),
 	}
 	target := sessionplacement.Target(spec.GetPlacement())
 	if target.GetName() != sandbox || target.GetUid() != sandboxUID {

@@ -216,6 +216,7 @@ class Client:
         *,
         dispatcher: SessionDispatcherClient,
         sandbox_uid: str,
+        identity_name: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
     ) -> None:
@@ -224,7 +225,12 @@ class Client:
         Retrying with the same Session ID and overrides answers the same Session.
         """
         session = await self.create_session(
-            name, session_id, sandbox_uid=sandbox_uid, overrides=overrides, setup_script=setup_script
+            name,
+            session_id,
+            sandbox_uid=sandbox_uid,
+            identity_name=identity_name,
+            overrides=overrides,
+            setup_script=setup_script,
         )
         await self.wait_for_session_acceptance(dispatcher, session_id, session=session)
 
@@ -234,12 +240,13 @@ class Client:
         session_id: UUID,
         *,
         sandbox_uid: str,
+        identity_name: str,
         overrides: dict[str, object] | None = None,
         setup_script: str | None = None,
     ) -> session_dispatcher_pb2.Session:
         """Create once and return its first durable materialization state."""
         body = app_service_pb2.CreateSessionRequest(
-            session_id=str(session_id), sandbox_uid=sandbox_uid, spec=overrides or {}
+            session_id=str(session_id), sandbox_uid=sandbox_uid, identity_name=identity_name, spec=overrides or {}
         )
         if setup_script is not None:
             body.setup_script.string_value = setup_script

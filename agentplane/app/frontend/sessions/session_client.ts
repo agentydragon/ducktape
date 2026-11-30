@@ -17,6 +17,7 @@ import { facadeBody } from "./facade_body";
 /** Submit once; an uncertain response is reconciled by the caller-minted Session ID. */
 export async function createSession(
   target: EnvironmentTarget,
+  identityName: string,
   sessionId: string,
   spec: SessionSpec,
   setupScript?: string | null
@@ -25,6 +26,8 @@ export async function createSession(
     name: target.name,
     sessionId,
     sandboxUid: target.uid,
+    // The app resolves this Identity's live UID itself and rejects a name the Sandbox no longer runs as.
+    identityName,
     // The app overlays omitted fields from the Sandbox preset; the form owns every field.
     spec: toJson(SessionSpecSchema, spec, { alwaysEmitImplicit: true }) as JsonObject,
     setupScript: setupScript === undefined ? undefined : fromJson(ValueSchema, setupScript),

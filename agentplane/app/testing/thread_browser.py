@@ -41,7 +41,7 @@ from agentplane.history_service.testing.electric_service import (
 )
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.proto import event_log_pb2, event_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -375,7 +375,13 @@ def thread_browser_session(
             exact_spec.CopyFrom(thread_source.attached.spec)
             await session_dispatcher.unary(
                 session_dispatcher.stub.CreateSession,
-                session_dispatcher_pb2.CreateSessionRequest(session_id=str(thread_id), spec=exact_spec),
+                session_dispatcher_pb2.CreateSessionRequest(
+                    session_id=str(thread_id),
+                    spec=exact_spec,
+                    identity=identity_pb2.Identity(
+                        name=sandbox.execution_identity_name, uid=sandbox.execution_identity_uid
+                    ),
+                ),
             )
             await accepted_session(session_dispatcher, thread_id)
             # The operator session the app's relay of the Dispatcher's watch requires.

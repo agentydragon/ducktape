@@ -14,6 +14,7 @@ go_library(
         "//agentplane/grpc/bearer",
         "//agentplane/net/peertls",
         "//agentplane/observability",
+        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/proto/sessionplacement",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
@@ -33,6 +34,7 @@ go_test(
     deps = [
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
+        "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/testing/grpcserver",
