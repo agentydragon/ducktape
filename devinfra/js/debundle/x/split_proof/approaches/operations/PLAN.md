@@ -56,12 +56,13 @@ Handling ideas below are untested sketches, not decisions.
       unit 0 failed on unrelated unit 1004. Sketch: an unsupported unmoved unit
       becomes a retained opaque unit with a conservative footprint (all cells,
       effects) that orders but doesn't block.
-- [ ] **`movableDeclaration` in `Move.lean` refuses common declaration
-      shapes.** A `const` whose initializer is an array of object literals (a
-      static data table) is refused
-      (`expected a supported declaration or retained statement`). Sketch:
-      accept any concrete initializer that only allocates (no calls, getters
-      or reads of mutable cells), instead of the hand-listed shapes.
+- [ ] **Allocation-only declarations cannot cross effects.** A `const` whose
+      initializer is `allocOnly` now moves, but only in order: moving one ahead
+      of an earlier statement with effects is refused
+      (`cannot exchange units i and j`). In the probed app 83/84 chunks start
+      with a Sentry debug-ID IIFE, so moving one table alone crosses it.
+      Sketch: exchange an allocation-only initializer with a unit that does
+      not touch the declared cell and writes no cell the initializer reads.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`. The
       surrogate case is confirmed to refuse an operations move; the others are
       unverified against this CLI:
