@@ -2722,7 +2722,7 @@ a feature such as driver-hosted tools crosses the common set.
 
 Electric replicates two History tables, `thread_entity` and `thread_payload_chunk`, per Thread and
 projection epoch, through the app's authorizing [proxy](../app/internal/electricproxy/electric.go), for
-the thread view alone ([`electric_sync.tsx`](../app/frontend/sessions/electric_sync.tsx)). Every
+the thread view alone ([`electric/sync.tsx`](../app/frontend/sessions/electric/sync.tsx)). Every
 other live browser view already follows gRPC watches through the app facade
 ([`watch_stream.ts`](../app/frontend/transport/watch_stream.ts)). Its costs are:
 
@@ -2750,7 +2750,7 @@ after the History representation decision, over journal records?
 ### `SESSION_SUMMARY_WATCH_503` — the unfiltered summary watch returns 503 at page load
 
 **Observed 2026-11-26; cause not diagnosed.** The notification-mode `session-summaries:watch` (no
-selection; `sessions/electric_sync.tsx`) returned 503 on three staging page loads and showed no retry
+selection; `sessions/electric/sync.tsx`) returned 503 on three staging page loads and showed no retry
 within about 8 s. Fetched by hand afterwards, the same URL streamed normally, and History's logs showed
 nothing, so the 503 may come from the app gateway or from load-time state. That watch is what triggers
 `#scopeChanged` to re-resolve the Thread scope. Check whether `followWatch` retries it and what produced
@@ -4058,7 +4058,7 @@ has no gate, or a gate met on devel; **Blocked** names the node, PR or merge it 
 the gate and the source; a removal a track's own node lists is linked, not copied, and feature or
 design nodes stay in their sections. Not cleanups: fakes kept to inject faults the real API server
 cannot produce (named at the fake); the delta settlement flag (operator, 2026-10-13 PDT);
-upstream-gated tombstones with a verifiable condition in code (`keepingOffset` in `electric_sync.tsx`
+upstream-gated tombstones with a verifiable condition in code (`keepingOffset` in `electric/shape.ts`
 against `@electric-sql/client` 1.5.28, the jsdom pragma in `markdown.test.tsx`). Doing one still
 needs the gate observed on devel and every reader found. The service-SVID authentication cutover is complete. Method-specific component authority uses exact
 service SVID admission; Kubernetes API credentials and historical account attribution remain separate.

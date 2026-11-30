@@ -1,23 +1,23 @@
 /** The rows and bodies a reader holds of one thread epoch, and how it moves through them. */
 import { FetchError, isChangeMessage, type Message, type Row } from "@electric-sql/client";
 import { fromJson, toJson } from "@bufbuild/protobuf";
-import { displayableError } from "../transport/client";
-import type { ThreadCache, SavedWindow } from "./thread_cache";
-import { backoff, type StreamConnection } from "../transport/stream_reader";
-import { Listeners } from "../transport/listeners";
+import { displayableError } from "../../transport/client";
+import type { ThreadCache, SavedWindow } from "../thread_cache";
+import { backoff, type StreamConnection } from "../../transport/stream_reader";
+import { Listeners } from "../../transport/listeners";
 import {
   ThreadEntitySchema,
   type ReadThreadEntitiesResponse,
   type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
-import { threadEntityPayloadReferences } from "./thread_entity";
+} from "../../../../history_service/api/history/history_service_pb";
+import { threadEntityPayloadReferences } from "../thread_entity";
 import {
   decimalBigInt,
   type PayloadField,
   payloadFieldPaths,
   InvalidThreadEntityError,
   electricThreadEntity,
-} from "./electric_entity";
+} from "./entity";
 import {
   PAGE,
   INITIAL_ROWS,
@@ -27,8 +27,8 @@ import {
   PENDING_COMMANDS,
   batches,
   commandsById,
-} from "./electric_subsets";
-import { type ShapePosition, Shape, PayloadShape } from "./electric_shape";
+} from "./subsets";
+import { type ShapePosition, Shape, PayloadShape } from "./shape";
 
 interface WindowState {
   /** Every row the reader holds. */

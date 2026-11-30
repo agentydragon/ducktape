@@ -9,11 +9,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { create, fromJson, toJson, type JsonValue, type MessageInitShape } from "@bufbuild/protobuf";
 
-import { createElectricThreadSync, electricThreadSync } from "./electric_sync";
-import { ELECTRIC_SCHEMAS, electricEntityVariant } from "./testing/electric_entity";
-import { Operation } from "../../../proto/command_pb";
-import { ItemKind } from "../../../proto/event_pb";
-import { type ThreadSync, type ThreadWindow } from "./thread_sync";
+import { createElectricThreadSync, electricThreadSync } from "./sync";
+import { ELECTRIC_SCHEMAS, electricEntityVariant } from "../testing/electric_entity";
+import { Operation } from "../../../../proto/command_pb";
+import { ItemKind } from "../../../../proto/event_pb";
+import { type ThreadSync, type ThreadWindow } from "../thread_sync";
 import {
   ReadThreadEntitiesRequestSchema,
   ReadThreadEntitiesResponseSchema,
@@ -27,7 +27,7 @@ import {
   type ReadThreadEntitiesRequest,
   type ThreadEntity,
   type ThreadPayloadReference,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../../history_service/api/history/history_service_pb";
 
 type Json = Record<string, unknown>;
 

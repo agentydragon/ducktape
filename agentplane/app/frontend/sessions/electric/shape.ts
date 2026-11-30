@@ -9,13 +9,13 @@ import {
   type SubsetParams,
 } from "@electric-sql/client";
 import { z } from "zod";
-import { displayableError, fetchWithLogin } from "../transport/client";
-import type { ThreadCache } from "./thread_cache";
-import { backoff } from "../transport/stream_reader";
-import { Listeners } from "../transport/listeners";
-import type { ThreadPayloadReference } from "../../../history_service/api/history/history_service_pb";
-import { decimal } from "./electric_entity";
-import { SUBSET_BODIES, AHEAD_BODIES, columns, batches, type BodyId, bodyKey, bodySubset } from "./electric_subsets";
+import { displayableError, fetchWithLogin } from "../../transport/client";
+import type { ThreadCache } from "../thread_cache";
+import { backoff } from "../../transport/stream_reader";
+import { Listeners } from "../../transport/listeners";
+import type { ThreadPayloadReference } from "../../../../history_service/api/history/history_service_pb";
+import { decimal } from "./entity";
+import { SUBSET_BODIES, AHEAD_BODIES, columns, batches, type BodyId, bodyKey, bodySubset } from "./subsets";
 
 const chunkSchema = z.object({
   ownerId: z.string(),

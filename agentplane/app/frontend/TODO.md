@@ -40,7 +40,7 @@ tool's JSON); decide whether they also need inline markers or an approval-card w
 
 ## Bound reading thread bodies ahead by size
 
-A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric_sync.tsx`), but a
+A window reads the bodies of every row it holds (`PayloadShape.readAhead` in `sessions/electric/shape.ts`), but a
 payload reference carries `chunk_count` and no byte size, so the only bound on a read ahead is 20 bodies per
 read. A large tool output is read, and kept in memory with its thread's retained window, whether or not it is
 ever opened. Consider putting `content_bytes`, which the payload manifest already stores, on the reference so the

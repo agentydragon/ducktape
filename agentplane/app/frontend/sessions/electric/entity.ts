@@ -1,7 +1,7 @@
 /** Decoding Electric rows into thread entities. */
 import { create, fromJson, type JsonValue } from "@bufbuild/protobuf";
 import { z } from "zod";
-import { displayableError } from "../transport/client";
+import { displayableError } from "../../transport/client";
 import {
   ThreadCommandOutcome,
   ThreadCommandSchema,
@@ -14,7 +14,7 @@ import {
   ThreadFeedStatus,
   type ThreadPayloadReference,
   type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
+} from "../../../../history_service/api/history/history_service_pb";
 
 type Decimal = string | bigint;
 

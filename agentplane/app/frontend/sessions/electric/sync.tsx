@@ -17,20 +17,20 @@
  */
 import { createContext, type JSX, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { fromJson } from "@bufbuild/protobuf";
-import { displayableError, HttpError } from "../transport/client";
-import { ThreadCache } from "./thread_cache";
-import { threadScope } from "./client";
-import { backoff } from "../transport/stream_reader";
-import { followWatch } from "../transport/watch_stream";
-import { Listeners } from "../transport/listeners";
+import { displayableError, HttpError } from "../../transport/client";
+import { ThreadCache } from "../thread_cache";
+import { threadScope } from "../client";
+import { backoff } from "../../transport/stream_reader";
+import { followWatch } from "../../transport/watch_stream";
+import { Listeners } from "../../transport/listeners";
 import {
   ThreadCommandOutcome,
   WatchSessionSummariesResponseSchema,
   type ThreadPayloadReference,
   type ThreadEntity,
-} from "../../../history_service/api/history/history_service_pb";
-import { type Payload, type ThreadState, type ThreadSync } from "./thread_sync";
-import { NO_WINDOW, EpochWindow } from "./electric_window";
+} from "../../../../history_service/api/history/history_service_pb";
+import { type Payload, type ThreadState, type ThreadSync } from "../thread_sync";
+import { NO_WINDOW, EpochWindow } from "./window";
 
 interface SyncState {
   /** The window on screen. A replacement stays off screen until it has caught up. */
