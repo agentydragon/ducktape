@@ -159,11 +159,11 @@ Giving an inline function its own worker export would add an ESM cell and
 change the closure's allocation region. The operations guarantee compares
 the full CoreJS heap and binding state.
 
-For a standalone input, the entry retains its existing module requests as
-successive moves change which names it uses. A request with no remaining
-named imports becomes a side-effect import at its original position. This
-keeps a later worker's dependency from becoming the first path to a provider
-whose initializer already has a place in the checked schedule.
+For a standalone input, losing an entry import can change when a provider
+evaluates even if another worker still imports it. If the first plan fails
+and retaining the old entry requests gives a different schedule, the checker
+tries that schedule too. A request with no remaining named imports becomes a
+side-effect import at its previous position.
 
 ## Existing ESM graphs
 
