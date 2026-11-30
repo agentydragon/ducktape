@@ -140,7 +140,13 @@ private def planMove (program : Program) (operation : MoveOperation) (spec : Esm
   let plan := EsmSplit.mkPlan bundle spec
   { plan with mods := plan.mods.map fun m =>
       let priority := operation.importPriority program m.name
-      { m with imports := EsmSplit.sortBy (fun entry => priority.idxOf entry.1) m.imports } }
+      -- Moving the last reference to a provider can leave it reachable only
+      -- through a later request. Keep its place in the entry's evaluation order.
+      let retained := if m.name == program.entry then
+        priority.filterMap fun source =>
+          if m.imports.any (·.1 == source) then none else some (source, [])
+      else []
+      { m with imports := EsmSplit.sortBy (fun entry => priority.idxOf entry.1) (m.imports ++ retained) } }
 
 private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline baseline)
     (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :

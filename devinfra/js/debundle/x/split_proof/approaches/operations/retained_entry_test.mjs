@@ -169,3 +169,22 @@ test("a retained class cannot use direct eval to find an extracted name", () => 
   assert.match(JSON.parse(run.stdout).reason, /direct .*eval/);
   assert.equal(existsSync(out), false);
 });
+
+test("keep evaluating a provider in entry order after moving its last entry reference", () => {
+  const { source, out, verdict } = move("retained_entry_import", 0);
+  assert.equal(verdict.status, "accepted");
+  const entry = path.join(out, "entry.mjs");
+  const imports = dump(readFileSync(entry, "utf8")).body.filter((s) => s.type === "ImportDeclaration");
+  assert.deepEqual(
+    imports.map((s) => [s.source.value, s.specifiers.map((spec) => spec.local.name)]),
+    [
+      ["./log.mjs", ["log"]],
+      ["./first.mjs", []],
+      ["./second.mjs", ["second"]],
+      ["./use-first.mjs", ["useFirst"]],
+    ]
+  );
+  const original = observeModule(source);
+  assert.deepEqual(original, { output: "", exports: { default: [1, 2, "first,second"] } });
+  assert.deepEqual(observeModule(entry), original);
+});
