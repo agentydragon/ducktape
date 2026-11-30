@@ -3,6 +3,7 @@ package sandboxcontroller
 import (
 	"context"
 	"fmt"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"testing"
 	"time"
 
@@ -122,7 +123,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
 	policy := policyservicetesting.New(t, c, "sandboxes", peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
-	r := &Reconciler{Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+	r := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, Credentials: testRequester(t, c), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now}
 	registerIdentities(t, r, policy, identity)
 	return r, c
 }
@@ -627,7 +628,7 @@ func TestVMChildWriteSurvivesCredentialStatusConflict(t *testing.T) {
 				t.Fatalf("VMI acceptance did not survive: %v", vm.Annotations)
 			}
 			// Fresh API objects and a new Reconciler model a leader restart after the conflict.
-			recovered := &Reconciler{Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now}
+			recovered := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: testRequester(t, c), Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

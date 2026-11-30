@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -58,6 +60,7 @@ func TestEnvironmentServiceServiceRolesStayMethodScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, lifecycleManager, Options{
+		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(readerID), ServiceManagers: sets.New(managerID), ServiceLaunchers: sets.New(launcherID),
 	})
 	if err != nil {
@@ -169,6 +172,7 @@ func TestEnvironmentServiceActionDelegationKeepsIdentityScopeAndNoLifecycleAutho
 		t.Fatal(err)
 	}
 	service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, lifecycleManager, Options{
+		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(actionsID),
 	})
 	if err != nil {

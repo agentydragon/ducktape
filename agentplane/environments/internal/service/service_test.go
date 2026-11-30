@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"maps"
 	"testing"
 	"time"
@@ -115,6 +116,7 @@ func serveDiscoveryWithOptions(t *testing.T, policy *policyservicetesting.Fixtur
 	}
 	identities := policy.View()
 	service, err := New(discoveryNamespace, objects, identities, catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), Options{
+		Claims:          sandboxclaims.Disabled(),
 		ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
 	})
 	if err != nil {
@@ -134,6 +136,7 @@ func serveDiscoveryWithComponentReader(t *testing.T, objects client.WithWatch, c
 	t.Helper()
 	policy := newPolicy(t, objects)
 	service, err := New(discoveryNamespace, objects, policy.View(), catalog, discoveryLifecycle(t, policy, objects, wakeServiceCallers), Options{
+		Claims:         sandboxclaims.Disabled(),
 		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
 	})
 	if err != nil {
@@ -295,7 +298,7 @@ func serveIdentityDiscoveryWithLifecycle(
 ) environmentpb.EnvironmentServiceClient {
 	t.Helper()
 	identities := policy.View()
-	service, err := New(discoveryNamespace, objects, identities, catalog, manager, Options{ServiceReaders: readers})
+	service, err := New(discoveryNamespace, objects, identities, catalog, manager, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: readers})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +395,7 @@ func TestWorkloadSVIDInventoryAllowsZeroAndMultipleSandboxAttachments(t *testing
 				}
 			}
 			identities := policyFixture.View()
-			service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, policyFixture, objects, nil), Options{})
+			service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, policyFixture, objects, nil), Options{Claims: sandboxclaims.Disabled()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -553,7 +556,7 @@ func TestDirectComponentReaderListAndGetReturnTheExecutionAccountIdentity(t *tes
 
 func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 	objects := baseReader(t)
-	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{})
+	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
 	descriptor := &environmentpb.EnvironmentDescriptor{
 		Target:       &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
 		IdentityName: proto.String("old-agent"),
@@ -1113,7 +1116,7 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 	terminating.Finalizers = []string{"test.example/retain"}
 	terminating.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID), other, terminating)
-	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{ServiceReaders: sets.New(peertls.ActionsURI)})
+	service := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
 	connection := serveFixture(t, fixtureMethods(t), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, service) })
 	rpc := environmentpb.NewEnvironmentServiceClient(connection)
 	own, err := rpc.ListEnvironments(serviceContext(t, peertls.NotificationsURI), &environmentpb.ListEnvironmentsRequest{Limit: 10})
@@ -1152,7 +1155,7 @@ func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	ownedIdentity := policy.CreateIdentityAndWait(t, "owned-identity")
 	policy.CreateIdentityAndWait(t, "other-identity")
 	identities := policy.View()
-	service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), Options{ServiceReaders: sets.New(peertls.ActionsURI)})
+	service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.ActionsURI)})
 	if err != nil {
 		t.Fatal(err)
 	}

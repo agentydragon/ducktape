@@ -678,6 +678,8 @@ managed kind that declares a record through PolicyService, with the record UID i
 - **a. Sandbox Controller** (`environments`): `access.go` (`SetIdentity`, create path with `spec.identity`),
   `internal/controller` reconcile (register for observed Sandboxes, release on unbind and delete, periodic
   sync), settings for the claim client, cdk8s allowlist, `environments/SPEC.md`.
+  **Landed in a (PR pending):** create claims after the Sandbox is created (its UID is part of the key, so
+  "register before" is impossible there), `SetIdentity` registers before the patch; `identity_claims` setting (staging `disabled`).
 - **b. Dispatcher** (`session_dispatcher/dispatcher/api.go` `CreateSession`, resume, stop; claims only for open
   Sessions per decision 4, so stop releases; periodic sync from its database; its settings, `SPEC.md`).
 - **c. MCP edge** (`mcp_edge/internal/connections/{store,service}.go`: register before create and rebind,

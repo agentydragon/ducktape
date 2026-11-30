@@ -1,6 +1,7 @@
 package service
 
 import (
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"testing"
 	"time"
 
@@ -105,7 +106,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			service, err := New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, Options{})
+			service, err := New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, Options{Claims: sandboxclaims.Disabled()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -184,6 +185,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	service, err := New(namespace, objects, policy.View(), runtimeconfig.Catalog{}, manager, Options{
+		Claims:          sandboxclaims.Disabled(),
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {

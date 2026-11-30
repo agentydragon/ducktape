@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -219,6 +221,7 @@ func TestIdleSuspendDeadlineRestartsWithControllerMemoryTimer(t *testing.T) {
 
 	*now = now.Add(3 * time.Minute)
 	restarted := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: r.Client, Objects: r.Objects, KubeVirt: r.KubeVirt,
 		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
 		States: NewRuntimeStates(nil, r.Now),

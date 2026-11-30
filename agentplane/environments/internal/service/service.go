@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -42,6 +43,7 @@ type Service struct {
 	namespace              string
 	objects                client.WithWatch
 	identities             auth.IdentityUIDReader
+	claims                 *sandboxclaims.Owner
 	sandboxes              *sandboxreader.Reader
 	runtime                runtimeconfig.Catalog
 	lifecycle              *resume.Manager
@@ -61,15 +63,15 @@ func New(
 	lifecycleManager *resume.Manager,
 	options Options,
 ) (*Service, error) {
-	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil {
-		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader and lifecycle manager are required")
+	if namespace == "" || objects == nil || identities == nil || lifecycleManager == nil || options.Claims == nil {
+		return nil, errors.New("Sandbox namespace, uncached Kubernetes watch client, Identity reader, lifecycle manager and Identity claims are required")
 	}
 	sandboxes, err := sandboxreader.New(namespace, objects, identities)
 	if err != nil {
 		return nil, err
 	}
 	return &Service{
-		namespace: namespace, objects: objects, identities: identities, sandboxes: sandboxes, runtime: runtime,
+		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
 		serviceReaders:         options.ServiceReaders,
@@ -81,6 +83,8 @@ func New(
 
 // Options supplies independent component roles and the optional replica-local Runtime transport.
 type Options struct {
+	// Claims holds the Identity claims of the Sandboxes the service binds; required.
+	Claims             *sandboxclaims.Owner
 	RuntimeDiagnostics RuntimeDiagnostics
 	ServiceReaders     sets.Set[string]
 	ServiceManagers    sets.Set[string]

@@ -22,7 +22,7 @@ from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.crd_group import GROUP
-from agentplane.environments.settings import EnvironmentService, RuntimeProxy, Settings
+from agentplane.environments.settings import EnvironmentService, IdentityClaimsDisabled, RuntimeProxy, Settings
 from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -256,6 +256,8 @@ class SandboxController(Construct):
             ),
             runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
             runner_security=MTLS(tls=client),
+            # Enabled by the cutover slice (4.9), when PolicyService serves the claim RPCs.
+            identity_claims=IdentityClaimsDisabled(mode="disabled"),
             namespace=namespace,
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",

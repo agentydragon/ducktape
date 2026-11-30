@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
-	rpc := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{RuntimeDiagnostics: runtime})
+	rpc := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled(), RuntimeDiagnostics: runtime})
 	// Even granting every other role to Notifications cannot grant diagnostics.
 	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.NotificationsURI}, nil, nil)
 	if err != nil {
@@ -115,7 +116,7 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 	sandbox.Spec.Running = false
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	objects := readerWithObjects(t, sandbox)
-	rpc := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{})
+	rpc := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{Claims: sandboxclaims.Disabled()})
 	rpcClient := environmentpb.NewEnvironmentServiceClient(serveFixture(t, Methods(nil), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, rpc) }))
 	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("no Runtime = %v", err)

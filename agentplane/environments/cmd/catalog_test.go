@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -79,7 +81,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 	}
 	service, err := environmentservice.New(
 		"agentplane", objects, identities, config.RuntimeCatalog, lifecycleManager,
-		environmentservice.Options{ServiceReaders: sets.New(config.ServiceReaders...)},
+		environmentservice.Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(config.ServiceReaders...)},
 	)
 	if err != nil {
 		t.Fatal(err)

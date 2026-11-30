@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"os"
 	"slices"
 	"strings"
@@ -106,7 +107,7 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 		}}).Build()
 	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
-	r := &Reconciler{
+	r := &Reconciler{Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: testRequester(t, c), Identities: policy.View(), Now: func() time.Time { return testNow },
@@ -1177,7 +1178,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 
 	// A controller restart and the status event from the attempt write both see the persisted deadline.
 	afterRestart := &fakeQuiescer{result: QuiesceResult{Quiescing: true}}
-	restarted := &Reconciler{
+	restarted := &Reconciler{Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: afterRestart,
 		States:      NewRuntimeStates(nil, func() time.Time { return now }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
@@ -1434,7 +1435,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	r, c := runningWithRuntime(t)
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = errors.New("Environment Runtime unavailable after controller takeover")
-	restarted := &Reconciler{
+	restarted := &Reconciler{Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },
