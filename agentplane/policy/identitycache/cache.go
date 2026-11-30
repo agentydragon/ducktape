@@ -218,9 +218,10 @@ func (c *Cache) Lookup(name string) (auth.Identity, bool, error) {
 // Hits never leave the process, and the view still decides revocation: a deleted Identity the view holds stays
 // resolvable until its removal arrives, as before.
 //
-// TODO: the read-through exists because Identities live in the API server, whose writes reach WatchIdentities
-// asynchronously. If Identity ownership moves into Agentplane's database, make CreateIdentity return only once its
-// transaction has committed and readers' views reflect it, then delete the read-through and GetIdentity.
+// The read-through exists because a write reaches WatchIdentities asynchronously, and the writer cannot wait for
+// another process's view. Moving Identity ownership into Agentplane's database does not remove that need: a writer can
+// wait on its own views (Cache.WaitFor), but a create in one service used in another still needs either this
+// read-through or a revision that downstream requests carry (see Identity ownership § Readers behind PolicyService).
 func (c *Cache) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
 	identity, ok, err := c.Lookup(name)
 	if err != nil || ok {

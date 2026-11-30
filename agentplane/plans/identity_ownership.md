@@ -265,9 +265,7 @@ Readers behind PolicyService (below) keep the move internal to PolicyService: no
 ### Readers behind PolicyService
 
 Approved by the operator, 2026-11-26, as the step that pays off on either store: only PolicyService
-reads or writes Identity CRs, so a later store change is internal to it. Done; the view's remaining
-work is the DAG node
-[`IDENTITY_VIEW_CONSISTENCY`](task_dag.md#identity_view_consistency--versioned-identity-view-read-your-writes-and-one-fixture).
+reads or writes Identity CRs, so a later store change is internal to it. Done.
 
 Operator choice, 2026-11-26: a shared client keeps one `WatchIdentities` stream per process and answers
 lookups locally (name to UID, deleting counts as gone), refusing when its stream is not current.
@@ -279,9 +277,12 @@ all authentication and adds a hop. Consequence: while its view is stale past the
 Read-your-writes: a watch view misses an Identity created moments ago, so a launcher's `CreateIdentity`
 then `CreateEnvironment` was refused (#20273 system tests). Interim fix (#20298, operator-approved
 2026-11-26): on a miss in a current view, the cache reads through a reader-only `GetIdentity` that reads
-the API server. Hits stay local; a stale view still refuses. With the record in Agentplane's database,
-writes return a revision and readers can wait for it, and the read-through and `GetIdentity` go (`TODO`
-in `policy/identitycache/cache.go`); see [the view-consistency plan](identity_view_consistency.md).
+the API server. Hits stay local; a stale view still refuses. A writer waits for its own views with
+`Cache.WaitFor`, which needs no store revision (a Kubernetes `resourceVersion` is only comparable for equality).
+With the record in Agentplane's database a monotonic revision can ride on write responses and watch frames,
+but that does not let a writer wait for another process's view: a create in one service used in another still
+needs the read-through or a `min_revision` on downstream requests. Open; lean: keep the read-through, which
+needs no new wire field (`TODO` in `policy/identitycache/cache.go`).
 Stale view: every verifier stays fail-closed after the grace; the Sandbox Controller
 gates only starts (operator, 2026-11-30; #20889).
 
@@ -372,7 +373,6 @@ that Identity's grants.
 ## Follow-ups
 
 - Readers behind PolicyService (section 2): in flight; remaining steps listed there.
-- Versioned Identity view, read-your-writes and one test fixture: [plan](identity_view_consistency.md).
 - Sandbox delete dialog: use the dry run for "delete identity too" (decision 3); retire the
   name-matched Session check.
 - File nodes for rule enforcement, the Session stop state, the bind/unbind operations, the use-time

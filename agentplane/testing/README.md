@@ -62,7 +62,9 @@ here or in the owning service's `testing/`.
   `DeleteOutOfBandAndWait` (what PolicyService refuses: Flux-managed, named by an unowned PolicyBinding, acted as by
   a WorkloadCredential) return once every view has observed the write, so no `Eventually`. A direct Identity write
   through `Client()` fails the test; `policy_controller/internal/rpc` tests, which use no views, are exempt.
-  `Serve`/`ServeObjects` still give a bare peer.
+  `Serve`/`ServeObjects` still give a bare peer. A replacement is a delete and a create at the API server, so an
+  open stream can see the name missing between them: across one, assert either denial code (`Unauthenticated` for
+  missing, `PermissionDenied` for a UID mismatch) or wait on the view first.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
