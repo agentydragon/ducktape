@@ -60,19 +60,26 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 // startWithSVIDs serves History with workload certificates from ca enabled on its listener.
 func startWithSVIDs(t *testing.T, ca *peertlstesting.CA, tune func(*config)) running {
 	t.Helper()
-	return startWithIdentities(t, ca, testIdentities(t), tune)
+	runner := newRunner(t)
+	return startWithIdentities(t, ca, runner, testIdentities(t), tune)
 }
 
-// startWithIdentities is startWithSVIDs resolving Identities through identities.
-func startWithIdentities(t *testing.T, ca *peertlstesting.CA, identities identityView, tune func(*config)) running {
+// newRunner creates the Identity workload that pushes to History. Create it before the Identity view it is resolved
+// through: a view lags writes made after it starts.
+func newRunner(t *testing.T) workloadauthtesting.IdentityWorkload {
+	t.Helper()
+	return workloadauthtesting.NewIdentityWorkload(
+		t, kube, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8], testPolicyNamespace,
+	)
+}
+
+// startWithIdentities is startWithSVIDs resolving Identities through identities, which must start after runner exists.
+func startWithIdentities(t *testing.T, ca *peertlstesting.CA, workload workloadauthtesting.IdentityWorkload, identities identityView, tune func(*config)) running {
 	t.Helper()
 	c := svidConfig(t, ca)
 	if tune != nil {
 		tune(&c)
 	}
-	workload := workloadauthtesting.NewIdentityWorkload(
-		t, kube, "test-sandbox-namespace", "history-runner-"+uuid.NewString()[:8], testPolicyNamespace,
-	)
 	rpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +249,8 @@ func (g gatedIdentities) WaitCurrent(ctx context.Context) error {
 // reports NOT_SERVING until the view is.
 func TestTheServiceIsNotServingUntilItsIdentityViewIsCurrent(t *testing.T) {
 	current := make(chan struct{})
-	service := startWithIdentities(t, peertlstesting.NewCA(t), gatedIdentities{testIdentities(t), current}, nil)
+	runner := newRunner(t)
+	service := startWithIdentities(t, peertlstesting.NewCA(t), runner, gatedIdentities{testIdentities(t), current}, nil)
 	ctx, cancel := context.WithCancel(callContext(t))
 	defer cancel()
 	watch := watchHealth(ctx, t, service, "")
@@ -259,8 +267,9 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	first := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-first-"+uuid.NewString()[:8], testPolicyNamespace)
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, "test-sandbox-namespace", "test-other-"+uuid.NewString()[:8], testPolicyNamespace)
+	runner := newRunner(t)
 	policy := newPolicyFixture(t)
-	service := startWithIdentities(t, ca, policy.View(), nil)
+	service := startWithIdentities(t, ca, runner, policy.View(), nil)
 	firstConnection := svidConnection(t, ca, service, first.URI)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
