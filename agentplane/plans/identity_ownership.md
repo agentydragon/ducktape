@@ -290,13 +290,15 @@ carried over; recreate the ones still wanted. Before the flip, check: Connection
 Identity (the MCP connection for `claude-ai` pins its UID) must be rebound; check that a Sandbox naming an
 Identity by name gets a fresh credential for the new incarnation on its next start (not yet verified).
 
+**Decided, operator 2026-11-30: no rollback plan for the cutover.** The flip is one way. Recovery
+from a bad flip is to fix forward and recreate Identities, which is cheap here because nothing is
+imported and no Session is live.
+
 Open:
 
 - **What deleting a declaration does.** Crossplane's deletion policy would delete the record, which
   the claims table can refuse, leaving the object held by its finalizer until the claims release. A
   Flux prune of a declaration would then hang instead of failing fast.
-- **Rollback.** Proposed: the old CRs stay until the flip is verified, so flipping back is possible
-  until the first new claim or Identity is written.
 
 Readers behind PolicyService (below) keep the move internal to PolicyService: no caller reads the CRs.
 
