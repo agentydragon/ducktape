@@ -125,8 +125,8 @@ bound test caller. History outage adds the central sampler, App and MCP edge. Th
 live beside [their test entrypoints](../suites/mcp/).
 The recipes use typed component APIs for the SVID command-box template and VM templates, guest
 ConfigMaps and boot firmware. The shared finalizer synthesizes the charts, applies bare-k3s edits and
-derives runtime metadata from the environment and constructed services. One multi-output Bazel action
-renders all eleven manifests.
+derives runtime metadata from the environment and constructed services. Each manifest renders in its own
+Bazel action, so a suite waits only for the fixture it reads.
 
 Direct native fixture clients reuse the fixture's `app-workload-tls` certificate with the existing
 `APP_URI` service role, which the Controller, History and Gateway already authorize. These calls use mTLS
