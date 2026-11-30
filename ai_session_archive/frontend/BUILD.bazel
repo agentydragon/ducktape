@@ -22,6 +22,7 @@ filegroup(
     srcs = glob([
         "*.ts",
         "*.tsx",
+        "testing/*.tsx",
     ]),
 )
 
@@ -267,6 +268,23 @@ vitest_config(
     setup_files = ["//util/frontend:test_setup.js"],
 )
 
+ts_library(
+    name = "viewer_test_utils",
+    testonly = True,
+    srcs = ["testing/viewer.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":api",
+        ":app",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
 vitest_test(
     name = "session_viewer_test",
     srcs = ["session-viewer.test.tsx"],
@@ -276,6 +294,64 @@ vitest_test(
     deps = [
         ":app",
         ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_import_test",
+    srcs = ["session-viewer-import.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_parents_test",
+    srcs = ["session-viewer-parents.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//:node_modules/react-router",
+        "//:node_modules/vitest",
+        "//util/frontend:deferred_test_utils",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+vitest_test(
+    name = "session_viewer_records_test",
+    srcs = ["session-viewer-records.test.tsx"],
+    config = ":vitest_config",
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":app",
+        ":session_fixture",
+        ":viewer_test_utils",
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
