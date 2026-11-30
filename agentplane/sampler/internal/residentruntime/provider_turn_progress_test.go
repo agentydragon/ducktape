@@ -100,8 +100,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int) {
 	lastDeltaSent := make(chan time.Time, 1)
 	streamDuration := make(chan time.Duration, 1)
 	streamStopped := make(chan struct{})
-	// Each delta resets the idle budget only once it is durably recorded, so the budget must
-	// exceed a delta interval plus a Postgres write under the race detector. With a turn limit,
+	// The idle budget measures provider silence and excludes evidence writes, so it only has to
+	// exceed the delta interval, however slow Postgres is under the race detector. With a turn limit,
 	// the stream runs until turn expiry cancels it, and the idle budget outlasts the turn limit
 	// so expiry, not idleness, ends the attempt however long dispatch took.
 	idleSeconds, deltaInterval, deltaCount := 2, 700*time.Millisecond, 8

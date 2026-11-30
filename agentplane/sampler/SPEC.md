@@ -155,8 +155,12 @@ Provider requests have independent `provider_response_header_timeout_seconds` an
 covers request transmission through response headers; each model route may override this budget with
 `response_header_timeout_seconds`. The selected budget also extends that attempt's initial lease. The
 header budget preserves the connection's configured
-transport and TLS behavior. The semantic-idle budget starts after the response head is durably
-recorded. Only a validated semantic event that is durably recorded resets it: nonempty content,
+transport and TLS behavior. The semantic-idle budget bounds provider silence: time the sampler
+waits on the stream for the next semantic event. It starts after the response head is durably
+recorded and stops while any provider evidence is being written, so a slow store never counts as a
+silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
+store's operation timeout (`rpc_timeout_seconds`) instead. Recording a validated semantic event
+starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
 events, empty deltas, duplicate item transitions and unknown event types do not. Sampling and
@@ -1007,7 +1011,10 @@ after the model-visible reset uses a fresh prepared request in the runtime recov
 sampling evidence remains retained, while observed response items are reconciled `ABSENT`; no
 partial tool call is committed or dispatched before Finish. Semantic progress renews the attempt
 lease in the transaction that records the event and its projected observations. The local idle
-timer resets after that transaction commits. Initial leases cover response-head and semantic-idle
+timer is paused during that transaction and starts a fresh window after it commits; time spent
+writing other evidence is likewise excluded. Because the idle clock excludes store time, slow
+non-semantic writes can outlast a progress lease; the next evidence append then fails its live-lease
+check rather than duplicating the attempt. Initial leases cover response-head and semantic-idle
 budgets plus three bounded database operations. On semantic progress, the sampler adds the idle
 budget and two operation budgets to the PostgreSQL time and rounds the expiry up to the next
 `provider_progress_lease_coalescing_seconds` boundary (default 30). It writes the attempt row only when that deadline changes. Every evidence

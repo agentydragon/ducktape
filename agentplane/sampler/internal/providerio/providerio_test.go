@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -195,7 +196,7 @@ func TestProviderResponseHeaderTimeoutPreservesCallerCancellationCause(t *testin
 	}
 }
 
-func TestProviderIdleTimeoutStartsAtDurableHeadAndResetsOnProgress(t *testing.T) {
+func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 	t.Run("timeout starts when head is recorded", func(t *testing.T) {
 		ctx, hooks, stop := WithProviderIdleTimeout(context.Background(), 30*time.Millisecond)
 		defer stop()
@@ -234,6 +235,72 @@ func TestProviderIdleTimeoutStartsAtDurableHeadAndResetsOnProgress(t *testing.T)
 			t.Fatalf("provider idle context ended despite progress: %v", cause)
 		}
 	})
+
+	t.Run("a slow evidence write is not provider silence", func(t *testing.T) {
+		ctx, hooks, stop := WithProviderIdleTimeout(context.Background(), 40*time.Millisecond)
+		defer stop()
+		store := &blockingEvidenceSink{entered: make(chan struct{}), release: make(chan struct{})}
+		sink := IdleClockPausedSink(store, hooks)
+		hooks.ResponseHeadRecorded()
+		written := make(chan error, 1)
+		go func() { written <- sink.Record(ctx, protocol.WireBytes{Bytes: []byte("delta")}, true) }()
+		<-store.entered
+		// The write outlasts several idle budgets; neither the stream nor the write may be cancelled.
+		select {
+		case <-ctx.Done():
+			t.Fatalf("a blocked evidence write cancelled the provider context: %v", context.Cause(ctx))
+		case <-time.After(200 * time.Millisecond):
+		}
+		close(store.release)
+		if err := <-written; err != nil {
+			t.Fatalf("evidence write failed after the store released it: %v", err)
+		}
+		if err := hooks.Progress(); err != nil {
+			t.Fatalf("progress after a slow write: %v", err)
+		}
+		if store.ctxErr != nil {
+			t.Fatalf("the evidence write saw a cancelled context: %v", store.ctxErr)
+		}
+	})
+
+	t.Run("silence after a non-semantic write still expires", func(t *testing.T) {
+		ctx, hooks, stop := WithProviderIdleTimeout(context.Background(), 40*time.Millisecond)
+		defer stop()
+		sink := IdleClockPausedSink(&blockingEvidenceSink{entered: make(chan struct{}, 1), release: closedChannel()}, hooks)
+		hooks.ResponseHeadRecorded()
+		if err := sink.Record(ctx, protocol.WireBytes{Bytes: []byte(": keep-alive")}, false); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			var timeout *protocol.ProviderPhaseTimeoutError
+			if !errors.As(context.Cause(ctx), &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
+				t.Fatalf("idle cancellation cause=%v, want typed semantic-idle timeout", context.Cause(ctx))
+			}
+		case <-time.After(time.Second):
+			t.Fatal("a non-semantic write reset the semantic-idle budget")
+		}
+	})
+}
+
+// blockingEvidenceSink is a store whose writes wait for release, as a slow database would.
+type blockingEvidenceSink struct {
+	entered chan struct{}
+	release chan struct{}
+	ctxErr  error
+}
+
+func (s *blockingEvidenceSink) Record(ctx context.Context, _ protocol.ProviderEvidence, _ bool, _ ...*eventpb.Event) error {
+	s.entered <- struct{}{}
+	<-s.release
+	s.ctxErr = ctx.Err()
+	return nil
+}
+
+func closedChannel() chan struct{} {
+	release := make(chan struct{})
+	close(release)
+	return release
 }
 
 func TestProviderTransportClassificationAndRetryAfter(t *testing.T) {
