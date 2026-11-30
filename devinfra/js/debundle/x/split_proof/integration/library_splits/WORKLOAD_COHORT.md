@@ -15,6 +15,8 @@ run do not establish an ordinary CLI certificate.
 
 ## What is pinned
 
+The [original source-file counts](COMPLEXITY_LADDER.md#original-source-files-by-package) show the size of each upstream package and how much of it the corresponding fixture exercises.
+
 - [Library generation](prepare.mjs) uses esbuild 0.28.2 on Acorn 8.19.0,
   lodash-es 4.18.1, semver 7.8.6 and Zod 4.6.7. Each has a readable and a
   minified output. The current cohort runs the readable outputs to count each
