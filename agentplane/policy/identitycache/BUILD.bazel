@@ -28,6 +28,7 @@ go_test(
     srcs = [
         "cache_test.go",
         "health_test.go",
+        "version_test.go",
     ],
     embed = [":identitycache"],
     deps = [
