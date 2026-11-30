@@ -29,7 +29,6 @@ type InputOptions struct {
 type Input[T any] struct {
 	name       string
 	definition ActionDefinition
-	validator  *CompiledSchema
 }
 
 // NewInput reflects T as a closed JSON object, applies binding constraints, and compiles the
@@ -76,10 +75,10 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 			Description:           options.Description,
 			InputSchema:           document,
 			InputSchemaValidation: &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED},
+			Arguments:             compiled,
 			Title:                 options.Title,
 			Annotations:           options.Annotations,
 		},
-		validator: compiled,
 	}, nil
 }
 
@@ -92,7 +91,7 @@ func (input Input[T]) Definition() ActionDefinition { return input.definition }
 // pattern evaluation failures return ErrPatternEvaluation; ctx ending while waiting returns ctx's error.
 func (input Input[T]) Decode(ctx context.Context, arguments json.RawMessage) (T, error) {
 	var value T
-	if err := DecodeArguments(ctx, input.validator, arguments, &value); err != nil {
+	if err := DecodeArguments(ctx, input.definition.Arguments, arguments, &value); err != nil {
 		return value, err
 	}
 	return value, nil

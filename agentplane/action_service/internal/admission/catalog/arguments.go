@@ -153,13 +153,15 @@ func (a ActionDefinition) CheckArguments(ctx context.Context, arguments any) err
 	if a.InputSchemaValidation.GetStatus() == action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		return nil
 	}
-	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(a.InputSchema))
-	if err != nil {
-		return fmt.Errorf("input schema is not JSON: %w", err)
-	}
-	schema, err := CompileSchema(document)
-	if err != nil {
-		return fmt.Errorf("input schema: %w", err)
+	schema := a.Arguments
+	if schema == nil {
+		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(a.InputSchema))
+		if err != nil {
+			return fmt.Errorf("input schema is not JSON: %w", err)
+		}
+		if schema, err = CompileSchema(document); err != nil {
+			return fmt.Errorf("input schema: %w", err)
+		}
 	}
 	if err := schema.Validate(ctx, arguments); err != nil {
 		if errors.Is(err, ErrPatternEvaluation) || ctx.Err() != nil {
@@ -170,16 +172,18 @@ func (a ActionDefinition) CheckArguments(ctx context.Context, arguments any) err
 	return nil
 }
 
-// InspectSchema reports enforcement only after the schema compiles; failure is unknown for configured Actions.
-func InspectSchema(raw json.RawMessage) *action_servicepb.InputSchemaValidation {
+// inspectSchema reports enforcement only after the schema compiles, returning the compiled schema with it; failure
+// is unknown for configured Actions.
+func inspectSchema(raw json.RawMessage) (*action_servicepb.InputSchemaValidation, *CompiledSchema) {
 	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	if _, err = CompileSchema(document); err != nil {
-		return nil
+	compiled, err := CompileSchema(document)
+	if err != nil {
+		return nil, nil
 	}
-	return &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED}
+	return &action_servicepb.InputSchemaValidation{Status: action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED}, compiled
 }
 
 // DecodeArguments reads arguments into args once they satisfy schema. It returns ErrInvalidArguments for malformed

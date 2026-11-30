@@ -57,7 +57,7 @@ func TestAToolTheCatalogCannotHoldDoesNotTakeTheOthersWithIt(t *testing.T) {
 		t.Errorf("skipped %v, want test_twice", skip)
 	}
 	badTool := tools["test_bad"]
-	if badTool.definition.InputSchemaValidation.GetStatus() != action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED || badTool.arguments != nil {
+	if badTool.definition.InputSchemaValidation.GetStatus() != action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED || badTool.definition.Arguments != nil {
 		t.Fatal("bad schema did not receive an unvalidated warning")
 	}
 	if !badTool.matches(t.Context(), json.RawMessage(`{"test": 42}`)) || badTool.matches(t.Context(), json.RawMessage(`null`)) {

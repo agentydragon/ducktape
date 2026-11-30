@@ -36,6 +36,9 @@ type ActionDefinition struct {
 	InputSchema json.RawMessage
 	// InputSchemaValidation is the established status of the tool-schema check; nil means unknown.
 	InputSchemaValidation *action_servicepb.InputSchemaValidation
+	// Arguments is InputSchema compiled once, shared by every check of this Action; nil when it has not compiled, and
+	// CheckArguments then compiles InputSchema itself.
+	Arguments *CompiledSchema
 	// Title is the Action's display name; nil when it has none.
 	Title *string
 	// Annotations are the MCP tool's behavior hints; nil when it gives none. They shape how a client presents the
@@ -463,7 +466,10 @@ func newAction(s actionSettings) (ActionDefinition, error) {
 	if err != nil {
 		return ActionDefinition{}, fmt.Errorf("input_schema %w", err)
 	}
-	action := ActionDefinition{Description: s.Description, InputSchema: schema, Title: s.Title, InputSchemaValidation: InspectSchema(schema)}
+	validation, compiled := inspectSchema(schema)
+	action := ActionDefinition{
+		Description: s.Description, InputSchema: schema, Title: s.Title, InputSchemaValidation: validation, Arguments: compiled,
+	}
 	if a := s.Annotations; a != nil {
 		action.Annotations = &ToolAnnotations{
 			Title:           a.Title,
