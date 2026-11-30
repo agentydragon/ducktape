@@ -70,6 +70,7 @@ py_library(
     srcs = ["supervision.py"],
     deps = [
         ":configuration",
+        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:native_platform",
         "//agentplane/system_tests/driver:session",

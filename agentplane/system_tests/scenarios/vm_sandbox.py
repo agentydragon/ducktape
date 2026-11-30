@@ -26,6 +26,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.agent import TURN_SECONDS, Agent, Turn
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
 from agentplane.system_tests.driver.sandbox import VM_WORKING_DIRECTORY, Sandboxes
 from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
@@ -211,7 +212,12 @@ async def vm_sandbox_turn(
                 )
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
     session = await session_setup_is_supervised(
-        platform, view.target.name, view.target.uid, harness, LOCAL_MODEL_MODELS[harness].id
+        platform,
+        view.target.name,
+        view.target.uid,
+        await sandbox_identity(cluster, view),
+        harness,
+        LOCAL_MODEL_MODELS[harness].id,
     )
     with (
         tracer.start_as_current_span("system_test.turn"),
@@ -309,6 +315,7 @@ async def codex_tool_oom(
                 dispatcher,
                 sandbox=view.target.name,
                 sandbox_uid=view.target.uid,
+                identity_name=view.identity_name,
                 harness=session_pb2.HARNESS_CODEX,
                 model=offered_model,
                 cwd=VM_WORKING_DIRECTORY,

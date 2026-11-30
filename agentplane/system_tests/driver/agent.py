@@ -90,6 +90,7 @@ class Agent:
         *,
         sandbox: str,
         sandbox_uid: str,
+        identity_name: str,
         harness: session_pb2.Harness,
         model: str,
         instructions: str = "",
@@ -119,6 +120,7 @@ class Agent:
                         session_id,
                         dispatcher=dispatcher,
                         sandbox_uid=sandbox_uid,
+                        identity_name=identity_name,
                         overrides=MessageToDict(spec),
                     )
                     thread = await client.wait_for_thread_projection(session_id, timeout_s=RUNNER_ANSWERS_SECONDS)

@@ -244,7 +244,13 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
 ) -> None:
     view = await sandbox(f"systest-latency-{harness}")
     agent = await Agent.create(
-        client, dispatcher, sandbox=view.target.name, sandbox_uid=view.target.uid, harness=harness, model=model
+        client,
+        dispatcher,
+        sandbox=view.target.name,
+        sandbox_uid=view.target.uid,
+        identity_name=view.identity_name,
+        harness=harness,
+        model=model,
     )
     turn = await agent.run(PING)
     turn_seconds = time.monotonic() - turn.accepted

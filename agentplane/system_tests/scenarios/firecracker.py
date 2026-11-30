@@ -22,6 +22,7 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import RUNNER_READY_SECONDS, NativePlatformClients
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, VM_WORKING_DIRECTORY, Sandboxes
@@ -174,6 +175,7 @@ async def preserves_live_guest(
         platform.dispatcher,
         platform.history,
         session_id=uuid4(),
+        identity=await sandbox_identity(cluster, view),
         spec=environment_session_spec(
             view.target.name,
             view.target.uid,
