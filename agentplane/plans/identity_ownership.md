@@ -216,8 +216,9 @@ not implemented. Resume after a lost incarnation is unchanged: an explicit rebin
   not one transaction (the controller mints the `WorkloadCredential` from the CR field;
   [`crd-sandboxes.yaml`](../crds/manifests/crd-sandboxes.yaml)).
 - Whether hosted `CreateSession` names the Identity explicitly (Dispatcher checks it equals the host's)
-  or keeps recording it from the Sandbox. Lean, not decided: name it, so bind is one uniform operation
-  and a caller cannot believe it created a Session as P when the Sandbox is Q.
+  or keeps recording it from the Sandbox. Operator, 2026-11-30: "i'd be fine with either with slight
+  preference on naming the identity". A stated preference, not a decision. Reason to name it: bind is one
+  uniform operation and a caller cannot believe it created a Session as P when the Sandbox is Q.
 - Whether a hosted native Session may also have extra attachments.
 - Whether Sandbox-side bindings need an incarnation or generation field.
 
