@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
@@ -86,7 +87,7 @@ type Informer struct{ watches *reader.Watches }
 
 // New returns an Informer of the Index that is idle until Run. policyNamespace holds the PolicySets and PolicyBindings;
 // identities is where the Index follows their subjects' Identities.
-func New(base *rest.Config, index *Index, policyNamespace string, identities reader.IdentitySource) (*Informer, error) {
+func New(base *rest.Config, index *Index, policyNamespace string, identities *identitycache.Cache) (*Informer, error) {
 	watches := reader.NewWatches(base, index.Health)
 	if err := reader.WatchRules(watches, index.Rules, policyNamespace, ActionsReady, identities); err != nil {
 		return nil, err

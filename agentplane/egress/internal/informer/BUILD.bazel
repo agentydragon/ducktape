@@ -11,6 +11,7 @@ go_library(
         "//agentplane/egress/client:informer_version",
         "//agentplane/egress/internal/policy",
         "//agentplane/egress/resources",
+        "//agentplane/policy/identitycache",
         "//agentplane/policy/reader",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_client_go//informers/core/v1:core",

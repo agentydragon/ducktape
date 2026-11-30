@@ -53,7 +53,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
@@ -327,7 +326,7 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 // identitySources are the one source every Identity reader of this service uses.
 type identitySources struct {
 	uids   auth.IdentityUIDReader
-	policy reader.IdentitySource
+	policy *identitycache.Cache
 }
 
 // startIdentities follows Identities through PolicyService; stop ends that view.
@@ -336,7 +335,7 @@ func startIdentities(ctx context.Context, c config) (identitySources, func(), er
 	if err != nil {
 		return identitySources{}, nil, fmt.Errorf("start the PolicyService Identity view: %w", err)
 	}
-	return identitySources{uids: cache, policy: reader.CachedIdentities{View: cache}}, stop, nil
+	return identitySources{uids: cache, policy: cache}, stop, nil
 }
 
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.

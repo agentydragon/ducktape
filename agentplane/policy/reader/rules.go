@@ -9,6 +9,7 @@ import (
 	policytyped "github.com/agentydragon/ducktape/agentplane/policy/client/clientset/versioned/typed/api/v1alpha1"
 	policyinformers "github.com/agentydragon/ducktape/agentplane/policy/client/informers/api/v1alpha1"
 	policylisters "github.com/agentydragon/ducktape/agentplane/policy/client/listers/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/tools/cache"
 	"k8s.io/client-go/util/workqueue"
@@ -27,15 +28,15 @@ type rules[R any] struct {
 }
 
 // WatchRules keeps index equal to the PolicySets and PolicyBindings in namespace, the policy
-// namespace, and to the Identities identities reports there, and keeps the condition on each binding
+// namespace, and to the Identities the view lists there, and keeps the condition on each binding
 // once all have listed: before then a set not yet seen would read as missing. The Health of w covers
 // PolicySets, PolicyBindings and Identities.
-func WatchRules[R any](w *Watches, index *Index[R], namespace string, condition Condition, identities IdentitySource) error {
+func WatchRules[R any](w *Watches, index *Index[R], namespace string, condition Condition, identities *identitycache.Cache) error {
 	_, err := watchRules(w, index, namespace, condition, identities)
 	return err
 }
 
-func watchRules[R any](w *Watches, index *Index[R], namespace string, condition Condition, identities IdentitySource) (*rules[R], error) {
+func watchRules[R any](w *Watches, index *Index[R], namespace string, condition Condition, identities *identitycache.Cache) (*rules[R], error) {
 	policies, err := policyclient.NewForConfig(w.Config())
 	if err != nil {
 		return nil, err
@@ -56,7 +57,7 @@ func watchRules[R any](w *Watches, index *Index[R], namespace string, condition 
 	if err := errors.Join(
 		Watch(w, PolicyBindings, bindings, r.putBinding, index.DeleteBinding),
 		Watch(w, PolicySets, policyinformers.NewTypedFilteredPolicySetInformer(policies, namespace, 0, nil, nil), r.putSet, r.deleteSet),
-		watchIdentities(w, index, policies, namespace, identities),
+		watchIdentities(w, index, identities),
 	); err != nil {
 		return nil, err
 	}

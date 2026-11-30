@@ -69,7 +69,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	policyHealth := watchhealth.New()
 	watches := reader.NewWatches(apiConfig, policyHealth)
 	rules := access.NewIndex()
-	if err := reader.WatchRules(watches, rules, c.PolicyNamespace, access.Ready, reader.CachedIdentities{View: identities}); err != nil {
+	if err := reader.WatchRules(watches, rules, c.PolicyNamespace, access.Ready, identities); err != nil {
 		return nil, err
 	}
 	manager, err := resume.NewManager(lifecycle.Options{

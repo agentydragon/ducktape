@@ -52,11 +52,7 @@ func New(
 	if err := auth.ValidateServiceCallers(writerServices); err != nil {
 		return nil, errors.New("invalid PolicyService writer service allowlist")
 	}
-	identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
-	if err != nil {
-		return nil, err
-	}
-	sandboxes, err := sandboxreader.New(namespace, objects, identities)
+	sandboxes, err := sandboxreader.New(namespace, objects, identityUIDs{objects: objects, namespace: namespace})
 	if err != nil {
 		return nil, err
 	}
