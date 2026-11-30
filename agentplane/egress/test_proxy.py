@@ -825,14 +825,17 @@ async def test_a_bound_record_still_needs_its_pod(egress: Egress) -> None:
 
 
 async def test_svid_certificate_expiry_denies_requests_inside_an_open_connect_tunnel(egress: Egress) -> None:
-    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client", valid_for=datetime.timedelta(seconds=10))
+    certificate = issue_runner_svid(egress, egress.tmp_path / "svid-client", valid_for=datetime.timedelta(seconds=3))
     proxy_tls = proxy_svid_client_context(egress, certificate)
+    expires = x509.load_pem_x509_certificate(certificate[0].read_bytes()).not_valid_after_utc
     async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=1)) as client:
         status, _ = await svid_request(
             client, egress, proxy_tls, "/public/before-expiry", target_url=egress.url("/public/before-expiry")
         )
         assert status == 200
-        await asyncio.sleep(10.1)
+        remaining = expires - datetime.datetime.now(datetime.UTC)
+        if remaining >= datetime.timedelta(0):
+            await asyncio.sleep(remaining.total_seconds() + 0.01)
         status, headers = await svid_request(
             client, egress, proxy_tls, "/public/after-expiry", target_url=egress.url("/public/after-expiry")
         )
