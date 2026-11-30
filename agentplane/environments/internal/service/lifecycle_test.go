@@ -1075,5 +1075,5 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 // policyIdentities is the PolicyService view of namespace's Identities in objects, as the service reads them.
 func policyIdentities(t *testing.T, objects client.WithWatch, namespace string) *identitycache.Cache {
 	t.Helper()
-	return policyservicetesting.IdentityView(t, objects, namespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
 }

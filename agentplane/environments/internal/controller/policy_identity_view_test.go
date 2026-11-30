@@ -12,5 +12,5 @@ import (
 // Identity changes asynchronously, as in production.
 func identityView(t *testing.T, objects client.WithWatch, namespace string) IdentityView {
 	t.Helper()
-	return policyservicetesting.IdentityView(t, objects, namespace, peertls.SandboxControllerURI)
+	return policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
 }

@@ -1,0 +1,206 @@
+package policyservice
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/google/uuid"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
+)
+
+// waitTimeout bounds a wait for a view to observe a write; a view that has not caught up by then is wedged.
+const waitTimeout = 30 * time.Second
+
+// Fixture is the production PolicyService over a test API server, plus every Identity view tests read through it.
+// Once a view runs, tests change Identities only through its helpers, which write and then wait until every view
+// the Fixture handed out has observed the write; a direct Identity write through Client fails the test.
+type Fixture struct {
+	t         *testing.T
+	namespace string
+	peer      identitycache.Peer
+	policy    policypb.PolicyServiceClient
+	// objects reaches the API server for PolicyService and out-of-band writes; it assigns UIDs to created Identities.
+	objects client.WithWatch
+	// guarded is what tests get: objects, refusing Identity writes once a view runs.
+	guarded client.WithWatch
+	started atomic.Bool
+	// fail reports a refused direct write; it is t.Error except in the Fixture's own tests.
+	fail func(message string)
+
+	mu    sync.Mutex
+	views []*identitycache.Cache
+}
+
+var errDirectIdentityWrite = errors.New("direct Identity write after an Identity view started: use the policyservice Fixture's " +
+	"CreateIdentityAndWait, DeleteIdentityAndWait, ReplaceIdentityAndWait or DeleteOutOfBandAndWait, which wait until every view observes it")
+
+// New serves PolicyService over objects, which may be the fake client or a kubefault client (see PassPolicyResources).
+// clientURI reads and writes through PolicyService. Seed Identities through Client before the first View.
+func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
+	t.Helper()
+	assigning := interceptor.NewClient(objects, interceptor.Funcs{
+		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
+			if _, ok := object.(*policyapi.Identity); ok && object.GetUID() == "" {
+				object.SetUID(types.UID(uuid.NewString()))
+			}
+			return source.Create(ctx, object, options...)
+		},
+	})
+	peer := ServeObjects(t, assigning, namespace, clientURI)
+	connection, err := peer.Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	f := &Fixture{
+		t: t, namespace: namespace, peer: peer, policy: policypb.NewPolicyServiceClient(connection), objects: assigning,
+		fail: func(message string) { t.Error(message) },
+	}
+	f.guarded = interceptor.NewClient(assigning, interceptor.Funcs{
+		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
+			if err := f.refuseIdentityWrite(object); err != nil {
+				return err
+			}
+			return source.Create(ctx, object, options...)
+		},
+		Update: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.UpdateOption) error {
+			if err := f.refuseIdentityWrite(object); err != nil {
+				return err
+			}
+			return source.Update(ctx, object, options...)
+		},
+		Patch: func(ctx context.Context, source client.WithWatch, object client.Object, patch client.Patch, options ...client.PatchOption) error {
+			if err := f.refuseIdentityWrite(object); err != nil {
+				return err
+			}
+			return source.Patch(ctx, object, patch, options...)
+		},
+		Delete: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.DeleteOption) error {
+			if err := f.refuseIdentityWrite(object); err != nil {
+				return err
+			}
+			return source.Delete(ctx, object, options...)
+		},
+		DeleteAllOf: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.DeleteAllOfOption) error {
+			if err := f.refuseIdentityWrite(object); err != nil {
+				return err
+			}
+			return source.DeleteAllOf(ctx, object, options...)
+		},
+	})
+	return f
+}
+
+// Client is the API client tests seed with: Identity creates get a UID, as the API server assigns one, and once a view
+// runs an Identity create, update, patch or delete through it fails the test.
+func (f *Fixture) Client() client.WithWatch { return f.guarded }
+
+func (f *Fixture) refuseIdentityWrite(object client.Object) error {
+	if _, ok := object.(*policyapi.Identity); !ok || !f.started.Load() {
+		return nil
+	}
+	f.fail(errDirectIdentityWrite.Error())
+	return errDirectIdentityWrite
+}
+
+// View starts an Identity view of PolicyService, current on return, and tracks it: every write helper waits for it.
+func (f *Fixture) View() *identitycache.Cache {
+	f.t.Helper()
+	view, stop, err := identitycache.Start(f.t.Context(), f.peer, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(stop)
+	if err := view.WaitCurrent(f.t.Context()); err != nil {
+		f.t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.views = append(f.views, view)
+	f.started.Store(true)
+	return view
+}
+
+// CreateIdentityAndWait creates an Identity through PolicyService and returns once every view has it.
+func (f *Fixture) CreateIdentityAndWait(t *testing.T, name string) auth.Identity {
+	t.Helper()
+	response, err := f.policy.CreateIdentity(t.Context(), &policypb.CreateIdentityRequest{Name: name, Description: "test Identity " + name})
+	if err != nil {
+		t.Fatalf("create Identity %q: %v", name, err)
+	}
+	f.waitAll(t, identitycache.Created(response.GetIdentity()))
+	return auth.Identity{Name: name, UID: response.GetIdentity().GetIdentity().GetUid()}
+}
+
+// DeleteIdentityAndWait deletes identity through PolicyService and returns once every view has dropped it. It fails
+// where PolicyService refuses: a Flux-managed Identity, one named by a PolicyBinding it does not own, or one a
+// WorkloadCredential acts as. DeleteOutOfBandAndWait deletes those.
+func (f *Fixture) DeleteIdentityAndWait(t *testing.T, identity auth.Identity) {
+	t.Helper()
+	if _, err := f.policy.DeleteIdentity(t.Context(), &policypb.DeleteIdentityRequest{Namespace: f.namespace, Name: identity.Name, Uid: identity.UID}); err != nil {
+		t.Fatalf("delete Identity %+v: %v", identity, err)
+	}
+	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+}
+
+// DeleteOutOfBandAndWait deletes identity at the API server, as Flux pruning or kubectl would, and returns once every
+// view has dropped it. The fixture's PolicyService names no WorkloadCredential namespaces, so it would not refuse
+// every deletion production refuses; use this where production does.
+func (f *Fixture) DeleteOutOfBandAndWait(t *testing.T, identity auth.Identity) {
+	t.Helper()
+	f.deleteOutOfBand(t, identity)
+	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+}
+
+// ReplaceIdentityAndWait deletes identity at the API server and creates a same-named successor, as a re-applied
+// manifest would, and returns the successor once every view has it. The API server sees two events, so a reader may
+// see the name absent in between.
+func (f *Fixture) ReplaceIdentityAndWait(t *testing.T, identity auth.Identity) auth.Identity {
+	t.Helper()
+	f.deleteOutOfBand(t, identity)
+	successor := &policyapi.Identity{
+		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: identity.Name},
+		Spec:       policyapi.IdentitySpec{Description: "replacement Identity " + identity.Name},
+	}
+	if err := f.objects.Create(t.Context(), successor); err != nil {
+		t.Fatalf("create successor of Identity %+v: %v", identity, err)
+	}
+	created := auth.Identity{Name: successor.Name, UID: string(successor.UID)}
+	f.waitAll(t, identitycache.Gone(identity.Name, identity.UID))
+	f.waitAll(t, identitycache.Created(&policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: created.Name, Uid: created.UID}}))
+	return created
+}
+
+func (f *Fixture) deleteOutOfBand(t *testing.T, identity auth.Identity) {
+	t.Helper()
+	uid := types.UID(identity.UID)
+	object := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: identity.Name}}
+	if err := f.objects.Delete(t.Context(), object, client.Preconditions{UID: &uid}); err != nil {
+		t.Fatalf("delete Identity %+v at the API server: %v", identity, err)
+	}
+}
+
+func (f *Fixture) waitAll(t *testing.T, observation identitycache.Observation) {
+	t.Helper()
+	f.mu.Lock()
+	views := append([]*identitycache.Cache(nil), f.views...)
+	f.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), waitTimeout)
+	defer cancel()
+	for i, view := range views {
+		if err := view.WaitFor(ctx, observation); err != nil {
+			t.Fatalf("view %d of %d did not observe %+v: %v", i+1, len(views), observation, err)
+		}
+	}
+}

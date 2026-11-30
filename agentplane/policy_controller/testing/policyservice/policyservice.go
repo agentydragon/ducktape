@@ -36,10 +36,11 @@ func Serve(t *testing.T, config *rest.Config, namespace, clientURI string) ident
 }
 
 // ServeObjects is Serve for tests that already own a controller-runtime client, including the
-// fake client. It still runs the production PolicyService implementation and its informers.
+// fake client. It still runs the production PolicyService implementation and its informers. clientURI may read and
+// write.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, nil)
+	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,34 +72,6 @@ func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI s
 			CertFile: clientSVID.CertFile, KeyFile: clientSVID.KeyFile, ClientURI: clientURI,
 		},
 	}
-}
-
-// ServeClient adapts a static fake client for tests that only need the initial PolicyService
-// snapshot. Its watch stream remains open but does not synthesize change events.
-func ServeClient(t *testing.T, objects client.Client, namespace, clientURI string) identitycache.Peer {
-	t.Helper()
-	return ServeObjects(t, staticWatchClient{Client: objects}, namespace, clientURI)
-}
-
-type staticWatchClient struct{ client.Client }
-
-func (staticWatchClient) Watch(context.Context, client.ObjectList, ...client.ListOption) (watch.Interface, error) {
-	return watch.NewRaceFreeFake(), nil
-}
-
-// IdentityView is ServeObjects plus the identitycache view a service under test reads, current on return. The view
-// follows later Identity changes asynchronously, as in production.
-func IdentityView(t *testing.T, objects client.WithWatch, namespace, clientURI string) *identitycache.Cache {
-	t.Helper()
-	identities, stop, err := identitycache.Start(t.Context(), ServeObjects(t, objects, namespace, clientURI), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	if err := identities.WaitCurrent(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	return identities
 }
 
 // PassPolicyResources wraps fault-injecting funcs so reads of the resources PolicyService serves (Identities,

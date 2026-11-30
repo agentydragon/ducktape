@@ -55,6 +55,14 @@ here or in the owning service's `testing/`.
 - [`postgres`](postgres/): real PostgreSQL container migrated by the service's Goose code; `RunIntegrationTests`
   (`…WithCloneTemplate` for pristine clones), `Open`, `Count`, lock-wait helpers (`BackendPID`, `WaitForBlocker`),
   `EnsureElectricRole`.
+- [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService over
+  a test API server and the only way a test gets an Identity view. `New(t, objects, ns, uri)`; `View()` hands out a
+  tracked, current `identitycache.Cache`; `Client()` seeds. **Rule:** once a view runs, tests never write Identity
+  CRs; `CreateIdentityAndWait`, `DeleteIdentityAndWait`, `ReplaceIdentityAndWait` (a same-name successor) and
+  `DeleteOutOfBandAndWait` (what PolicyService refuses: Flux-managed, named by an unowned PolicyBinding, acted as by
+  a WorkloadCredential) return once every view has observed the write, so no `Eventually`. A direct Identity write
+  through `Client()` fails the test; `policy_controller/internal/rpc` tests, which use no views, are exempt.
+  `Serve`/`ServeObjects` still give a bare peer.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller
