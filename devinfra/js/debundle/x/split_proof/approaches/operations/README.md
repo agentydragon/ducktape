@@ -1,38 +1,126 @@
 # Operation-driven debundling approach
 
-This is the starting point for a second workflow. It will accept a sequence of
-requested transformations, such as:
+This approach starts from requests for individual transformations rather than
+from a complete placement specification and certificate. A first request could
+look like:
 
 ```text
-move units [bundle:0:431, bundle:0:432] into module "elements.mjs"
+move units [bundle:0:431, bundle:0:432]
+into module "elements.mjs"
+with import order [bundle:0, bundle:1, "runtime"]
 ```
 
-The caller supplies intent rather than a complete placement and proof. The
-workflow will maintain a candidate source/target graph, apply each operation,
-construct the required module boundaries, and try to discharge the resulting
-semantic obligations using the shared CoreJS model and generic proof rules.
+The caller supplies intent. The approach resolves the selected units against
+the current bundle, constructs the target module, infers its imports and
+exports, and checks whether the requested boundary preserves the modeled
+behavior.
 
-An operation that cannot be justified should be refused with the affected
-binding, schedule, effect, loader, or deployment obligation. A successful
-operation should produce a checked derivation step. The operation log is a
-replayable construction script; it is not trusted as a proof by itself.
+## Checked state transitions
 
-The first version should remain small:
+The fundamental object is a CoreJS state that is already known to preserve the
+baseline program semantics. Conceptually, it has this shape:
 
-1. create a target module;
-2. move selected source units into it;
-3. infer imports and exports;
-4. check binding and evaluation-order obligations;
-5. emit a candidate graph and a structured refusal or checked result.
+```text
+ProvenCoreJS {
+  state: CoreJS,
+  preservesBaseline: SemanticallyEquivalent(baseline, state)
+}
+```
+
+An operation consumes one proven state and can only produce another proven
+state:
+
+```text
+applyChecked : ProvenCoreJS -> Operation -> CheckResult ProvenCoreJS
+```
+
+The checker must establish the preservation result for every accepted
+transition. It must refuse an operation that changes a binding, live cell,
+effect, loader behavior, or evaluation order in a way the model cannot prove
+safe. A later operation cannot repair an earlier accepted state, because an
+invalid intermediate state never enters the operation sequence.
+
+The operation log is a replayable construction script. Each step still needs
+to be checked against the current state; the log alone is not a proof.
+
+The state may eventually carry the correspondence facts that later operations
+need, including public exports, live cells, observable effects, loaders, and
+module evaluation facts. These facts are part of the proof state rather than
+an implicit assumption of the operation implementation.
+
+## Import order
+
+An operation may include the desired order of the target module's dependency
+entries. The checker should distinguish:
+
+- the order of static import entries emitted in the target module; and
+- the resulting dependency and evaluation order in the CoreJS model.
+
+The first is part of the requested construction. The second is the semantic
+property that must be proved. If the requested order changes observable
+initialization behavior, the operation is refused unless the checker proves
+that the change is harmless. The operation can name dependency groups while
+the checker derives the individual binding names; later forms can request
+exact imported names when that matters.
+
+## Certificates for expensive transitions
+
+The checker should first handle small operations by deriving their transition
+evidence directly. If planning or proof construction becomes expensive, the
+same operation can carry a certificate that supplies the expensive result.
+
+The certificate belongs to the transition:
+
+```text
+current proven CoreJS
+  + operation
+  + optional certificate
+  -> next proven CoreJS
+```
+
+The certificate is checked against the actual current CoreJS state and the
+requested operation. It does not need to contain a bundle digest. The bundle
+is an explicit checker input, and a certificate is accepted only when its
+witnesses validate against that input. Certificates can therefore avoid
+repeating expensive search or proof construction while preserving the same
+acceptance theorem as the direct path.
+
+The intended composition rule is:
+
+```text
+baseline ≃ current
+current  ≃ next
+----------------
+baseline ≃ next
+```
+
+Because every accepted transition produces a proven state, a sequence of
+accepted operations yields a proven final state by transitivity. Checks that
+span the existing graph, such as cycle formation or an early read exposed by
+combining moves, become preconditions of the transition that would introduce
+them. A final audit may still be useful as a defensive check, but semantic
+acceptance does not depend on postponing all checking until the end.
+
+## Initial implementation plan
+
+The first implementation should remain small:
+
+1. represent stable source-unit identities and a proven CoreJS state;
+2. create a new target module from selected units;
+3. accept an explicit dependency/import order and infer boundary names;
+4. check bindings, live cells, effects, and evaluation order;
+5. return the next proven state or a structured refusal;
+6. compose a short sequence of accepted moves in memory.
+
+Initial fixtures should cover:
+
+- moving a self-contained declaration into a new module;
+- moving a declaration whose value must be imported back by the original module;
+- moving several declarations with dependencies between them; and
+- refusing a move that changes initialization order or crosses an unsafe read.
 
 Later operations may cover reordering, re-exports, dynamic imports, lazy
-boundaries, loaders, and caches. The workflow should eventually compose many
-successful operations into a complete debundle, while running a global check
-after composition so individually valid moves cannot hide a cycle or early
-read introduced by their combination.
-
-This approach owns its operation syntax, state machine, diagnostics, and any
-future operation-log serialization. It may accept structured evidence hints in
-the future, but the checker must validate those hints. It should share CoreJS
-semantics and genuinely generic graph or proof rules with other approaches
-without importing the ordered-plan certificate format.
+boundaries, loaders, and caches. This approach owns its operation syntax,
+state machine, diagnostics, and future operation-log serialization. It should
+share CoreJS semantics and genuinely generic graph or proof rules with other
+approaches without importing the ordered-plan certificate format.
