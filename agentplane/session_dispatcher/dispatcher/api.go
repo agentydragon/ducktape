@@ -378,7 +378,7 @@ func (s *Service) ResumeSession(ctx context.Context, request *dispatcherpb.Resum
 	if err != nil {
 		return nil, err
 	}
-	row, err := s.Store.TransitionLifecycle(ctx, request.GetSessionId(), caller, store.SessionRunningLifecycle, "")
+	row, err := s.Store.TransitionLifecycle(ctx, request.GetSessionId(), caller, store.SessionOpenLifecycle, "")
 	if err != nil {
 		return nil, apiError(err)
 	}

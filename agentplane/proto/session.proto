@@ -105,7 +105,7 @@ enum HarnessState {
 // consume it through their Session watch.
 enum SessionLifecycle {
   SESSION_LIFECYCLE_UNSPECIFIED = 0;
-  SESSION_LIFECYCLE_RUNNING = 1;
+  SESSION_LIFECYCLE_OPEN = 1;
   SESSION_LIFECYCLE_STOPPING = 2;
   SESSION_LIFECYCLE_STOPPED = 3;
 }

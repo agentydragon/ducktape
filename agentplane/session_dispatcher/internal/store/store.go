@@ -37,7 +37,7 @@ const (
 	SessionAcceptedState     = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED
 	SessionFailedState       = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED
 	SessionUnknownState      = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_UNKNOWN
-	SessionRunningLifecycle  = sessionpb.SessionLifecycle_SESSION_LIFECYCLE_RUNNING
+	SessionOpenLifecycle     = sessionpb.SessionLifecycle_SESSION_LIFECYCLE_OPEN
 	SessionStoppingLifecycle = sessionpb.SessionLifecycle_SESSION_LIFECYCLE_STOPPING
 	SessionStoppedLifecycle  = sessionpb.SessionLifecycle_SESSION_LIFECYCLE_STOPPED
 	WakeLimit                = 10
@@ -466,7 +466,7 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 		if session.State == SessionFailedState || session.State == SessionUnknownState {
 			return ErrSessionUnconfirmed
 		}
-		if session.Lifecycle != SessionRunningLifecycle {
+		if session.Lifecycle != SessionOpenLifecycle {
 			return ErrSessionStopped
 		}
 		var count int
@@ -827,7 +827,7 @@ func (s *Store) GetSessionForCaller(ctx context.Context, id string, caller Calle
 // when stopping. Command admission uses the same Session lock, so no command can commit after the
 // stop transition.
 func (s *Store) TransitionLifecycle(ctx context.Context, id string, caller Caller, lifecycle sessionpb.SessionLifecycle, reason string) (*Session, error) {
-	if lifecycle != SessionRunningLifecycle && lifecycle != SessionStoppingLifecycle && lifecycle != SessionStoppedLifecycle {
+	if lifecycle != SessionOpenLifecycle && lifecycle != SessionStoppingLifecycle && lifecycle != SessionStoppedLifecycle {
 		return nil, errors.New("invalid Session lifecycle")
 	}
 	var result *Session
@@ -847,10 +847,10 @@ func (s *Store) TransitionLifecycle(ctx context.Context, id string, caller Calle
 			result = current
 			return nil
 		}
-		if lifecycle == SessionRunningLifecycle && current.Lifecycle != SessionStoppedLifecycle {
+		if lifecycle == SessionOpenLifecycle && current.Lifecycle != SessionStoppedLifecycle {
 			return fmt.Errorf("cannot resume Session from lifecycle %s", current.Lifecycle)
 		}
-		if lifecycle == SessionStoppingLifecycle && current.Lifecycle != SessionRunningLifecycle {
+		if lifecycle == SessionStoppingLifecycle && current.Lifecycle != SessionOpenLifecycle {
 			return fmt.Errorf("cannot stop Session from lifecycle %s", current.Lifecycle)
 		}
 		if lifecycle == SessionStoppedLifecycle && current.Lifecycle != SessionStoppingLifecycle {

@@ -63,6 +63,23 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ## Session binding
 
+### Session admission state
+
+The Dispatcher owns a durable `SessionAdmissionState` independently of materialization and Sandbox
+availability. `OPEN` permits commands to enter the durable queue. It does not imply an active turn,
+an attached harness, or a running Sandbox. `CLOSED` rejects new commands, suppresses automatic wake,
+and closes queued-work admission while the host stop operation converges.
+
+Closing a Session requests host termination for both environment-hosted and central-sampler
+placements. Host observation may remain in a stopping state after Dispatcher admission is closed.
+Reopening is explicit and does not happen through App unarchive or Sandbox resume.
+
+Pausing a Sandbox does not change Session admission. An open Session can retain queued work while
+the Sandbox is paused. `wakeOnSend` controls whether delivery may request a guarded Sandbox wake.
+With wake disabled, delivery remains blocked until an explicit Sandbox resume. Closed Sessions do
+not wake under any policy. This preserves the same open/closed Session partition across a Sandbox
+pause and later resume.
+
 - The committed Session is Dispatcher's live Session reservation and placement authority. Its
   immutable `SessionSpec.placement` is a shared `SessionPlacement` message whose oneof is the
   single source of backend and placement. The
