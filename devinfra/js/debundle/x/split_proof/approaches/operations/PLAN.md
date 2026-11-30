@@ -63,17 +63,6 @@ Handling ideas below are untested sketches, not decisions.
       statement wrappers, a class pinned for its `import()` (see dynamic-import
       step 2), and 3 worker scripts (see classic scripts). #21055 admitted
       `super` on the concrete path only.
-- [ ] **Classes outside the allocation-only definition.** Allocation-only
-      class declarations move; with the other blockers stubbed, all 21 in
-      the leaf move and the leaf peels completely. Still refused: static
-      blocks, static initializers that call code, computed or private keys
-      (`unsupported class at unit N`). Classes with computed keys, including
-      well-known symbols and static computed fields, now decode and stay in
-      their module. Sketch: in schedule order the exact linked-schedule check
-      already covers effectful definitions, so the gate could admit them.
-      Allocation-only symbol keys (`[Symbol.iterator]`) read the `Symbol`
-      binding, so admitting them needs that read to commute with the units the
-      class crosses.
 - [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
@@ -173,6 +162,8 @@ Handling ideas below are untested sketches, not decisions.
       (`unit N may throw ahead of units it follows in the source`). A read
       may throw in its TDZ, which would suppress the crossed effects: also
       prove the read cell initialized, e.g. its declarer is in the prefix.
+      Classes refuse the same way when their definition reads a binding: a
+      subclass of a local class or of `Error`, and `[Symbol.iterator]` keys.
       Sketch: generalize the pivot's read set `R` to foreign cells.
       `evaluatorFrames` requires `R` inside the pivot's region (`notRead`),
       because a crossed unit may allocate fresh cells anywhere outside it.

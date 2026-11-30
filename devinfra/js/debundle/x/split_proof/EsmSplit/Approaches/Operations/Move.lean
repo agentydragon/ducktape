@@ -75,20 +75,15 @@ private def hoistedDeclarationKind : FuncKind → Bool
   | _ => false
 
 private def movableDeclaration : CoreJS.Stmt → Bool
-  | .varDecl _ | .decl .var _ _ => true
-  -- A class definition may only allocate: fixed keys, no static blocks, static
-  -- initializers that only allocate or read bindings, and a heritage that does
-  -- so or reads a global. The checked linked schedule proves each move.
-  | .decl .let_ _ value@(.cls ..) => value.allocOnly
-  | .decl .let_ _ (.derived _ _ parent members _) =>
-    (parent.allocOnly || parent matches .prim (.globalRef _) []) && allocOnlyClassMembers members
-  | .decl _ _ (.cls ..) | .decl _ _ (.derived ..) => false
-  -- Any other declaration that lowers concretely is one unit of the linked
-  -- schedule, whatever its initializer calls or constructs. The schedule check
-  -- keeps it in source order relative to every non-inert unit or proves each
-  -- exchange, so an effectful initializer (`new C()`, an object literal that
-  -- calls) moves only where its order is kept. Destructuring (`.bind`) stays:
-  -- the planner cannot yet extract a pattern declaration.
+  | .varDecl _ => true
+  -- A declaration that lowers concretely is one unit of the linked schedule,
+  -- whatever its initializer calls or constructs. Class declarations and class
+  -- expressions alike: heritage, computed keys, static fields and blocks run
+  -- while the unit runs. The schedule check keeps it in source order relative
+  -- to every non-inert unit or proves each exchange, so an effectful
+  -- initializer (`new C()`, an object literal that calls, a static block)
+  -- moves only where its order is kept. Destructuring (`.bind`) stays: the
+  -- planner cannot yet extract a pattern declaration.
   | .decl _ _ _ => true
   | .funDecl fn => hoistedDeclarationKind fn.kind
   | .opaque _ [(_, .const)] [] _ .world => true
@@ -266,8 +261,6 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt
     unless movable do
-      if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.typ · == "ClassDeclaration")) then
-        throw s!"unsupported class at unit {unit}: its definition must only allocate (fixed keys, no static blocks, static initializers that only allocate or read bindings, and a heritage that does so or reads a global)"
       throw s!"unsupported unit {unit}: expected a supported declaration or top-level expression statement"
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :

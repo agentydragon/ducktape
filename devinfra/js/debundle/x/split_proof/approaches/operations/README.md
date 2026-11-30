@@ -64,8 +64,9 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 prevents publication of the output directory.
 
 A move extracts single-name `const` and `let` declarations, function
-declarations (including async and generator functions), class declarations and
-whole top-level expression statements from an import-free input. A `let` moves
+declarations (including async and generator functions), class declarations,
+class expressions bound by `const`, `let` or `var`, and whole top-level
+expression statements from an import-free input. A `let` moves
 with its writers.
 
 Top-level `var` declarations use the module's mutable binding, initialized to
@@ -216,15 +217,20 @@ index, and regular expression state. Such a declaration can cross earlier
 statements with effects under the rule above, unless its initializer reads
 a binding.
 
-A class declaration can move when its definition only allocates. Its keys
-must be fixed names, with no static blocks or private names. Static field
-initializers follow the allocation-only rule above. A heritage expression
-must follow the same rule or read a global such as `Error`. Method,
-accessor and constructor bodies run later and may use any lowered syntax,
-including bodies Lean keeps opaque. Like any binding, the class must move
-with its writers. A class without heritage can cross earlier effects under
-the allocation-only rule above. A subclass cannot move ahead of its parent
-class if the parent stays behind.
+A class declaration and a class expression bound by `const`, `let` or `var`
+move alike: the definition is one unit of the linked schedule. Its heritage,
+computed keys, static fields and static blocks run while that unit runs, so a
+definition that calls code moves only where its order relative to other
+effects is kept. Method, accessor and constructor bodies run later and may use
+any lowered syntax, including bodies Lean keeps opaque. Like any binding, the
+class must move with its writers. A class without heritage whose definition
+only allocates (fixed keys, static initializers under the allocation-only rule
+above) can cross earlier effects. A subclass cannot move ahead of its parent
+class if the parent stays behind. The
+[class definitions test](class_definitions_test.mjs) runs each shape (a
+self-reference through the class's own name, `super`, static fields and
+blocks, a heritage call, a computed key) as a declaration and as `const`,
+`let` and `var` class expressions.
 The [class fixture](fixtures/classes/) peels the entry front to back. It
 moves an error class, then the statement that patches its prototype, then a
 class with a static factory and a getter. A subclass that calls `super`
@@ -275,7 +281,8 @@ its well-known members follow from ECMA-262 without a further premise
 [symbol-keys fixture](fixtures/symbol_keys/) moves a data table and an empty
 object around a class with a generator `[Symbol.iterator]`, a
 `[Symbol.toStringTag]` getter and a static computed field. Its consumer
-iterates the class. A move of the class itself is refused.
+iterates the class. The class itself moves with the constants its keys read,
+never ahead of them.
 
 Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property
