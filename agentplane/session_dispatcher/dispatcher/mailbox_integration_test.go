@@ -36,7 +36,7 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", "test-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
+	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour}, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +97,17 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	acknowledged, err := client.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: session, ThroughCursor: 2})
 	if err != nil || acknowledged.GetMailbox().GetAcknowledged() != 2 {
 		t.Fatalf("acknowledge: %v %v", acknowledged, err)
+	}
+	current, err := client.GetMailboxStatus(ctx, &dispatcherpb.GetMailboxStatusRequest{SessionId: session})
+	if err != nil || current.GetStatus().GetMailbox().GetAcknowledged() != 2 || current.GetStatus().GetUnacknowledgedCount() != 0 {
+		t.Fatalf("mailbox status: %v %v", current, err)
+	}
+	sentMessage, err := client.GetMailboxMessage(ctx, &dispatcherpb.GetMailboxMessageRequest{MessageId: sent.GetEntry().GetMessage().GetMessageId()})
+	if err != nil || !sentMessage.GetMessage().GetAcknowledged() || sentMessage.GetMessage().GetSessionId() != session {
+		t.Fatalf("sent message status: %v %v", sentMessage, err)
+	}
+	if _, err := client.GetMailboxMessage(ctx, &dispatcherpb.GetMailboxMessageRequest{MessageId: "not-a-uuid"}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("malformed message ID: %v", err)
 	}
 	if _, err := client.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: session, ThroughCursor: 3}); status.Code(err) != codes.OutOfRange {
 		t.Fatalf("acknowledge beyond last: %v", err)

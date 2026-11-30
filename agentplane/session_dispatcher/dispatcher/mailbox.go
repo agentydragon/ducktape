@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -391,4 +392,38 @@ func (s *Service) WatchMailboxStatus(request *dispatcherpb.WatchMailboxStatusReq
 		case <-commandChanged:
 		}
 	}
+}
+
+func (s *Service) GetMailboxStatus(ctx context.Context, request *dispatcherpb.GetMailboxStatusRequest) (*dispatcherpb.GetMailboxStatusResponse, error) {
+	if err := required(request.GetSessionId()); err != nil {
+		return nil, err
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	current, err := s.Store.GetMailboxStatus(ctx, request.GetSessionId(), time.Now(), s.MailboxNoticeDebounce, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.GetMailboxStatusResponse{Status: describeMailboxStatus(current)}, nil
+}
+
+func (s *Service) GetMailboxMessage(ctx context.Context, request *dispatcherpb.GetMailboxMessageRequest) (*dispatcherpb.GetMailboxMessageResponse, error) {
+	id, err := uuid.Parse(request.GetMessageId())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "message_id is not a UUID")
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sent, err := s.Store.GetSentMailboxMessage(ctx, id, caller)
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.GetMailboxMessageResponse{Message: &dispatcherpb.MailboxSentMessage{
+		MessageId: sent.ID.String(), SessionId: sent.SessionID, IdempotencyKey: sent.IdempotencyKey,
+		AcceptedAt: timestamppb.New(sent.AcceptedAt), Covered: sent.Covered, Acknowledged: sent.Acknowledged,
+	}}, nil
 }

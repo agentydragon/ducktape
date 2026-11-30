@@ -2,10 +2,14 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/google/uuid"
 )
 
 var testNoticeDebounce = NoticeDebounce{Quiet: 10 * time.Second, MaxWait: time.Minute}
@@ -164,5 +168,43 @@ func TestMailboxStatusReportsCountersAndWhyNoNoticeYet(t *testing.T) {
 	}
 	if done := status(time.Now()); done.Wait != NoticeWaitNone || done.Unannounced != 0 || done.Unacknowledged != 0 {
 		t.Fatalf("all acknowledged: %+v", done)
+	}
+}
+
+func TestSentMailboxMessageShowsOnlyTheSenderHowFarItWent(t *testing.T) {
+	ctx := t.Context()
+	store := mailboxFixture(t, "session-sent")
+	entry, err := store.AppendMailboxMessage(ctx, "session-sent", testMailboxMessage("k", "x"), testMailboxLimits, testStoreCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := entry.Content.(MailboxMessage).ID
+	sender := IdentityCaller{Identity: &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b001"}, Proof: IdentitySVID{}}
+	read := func(caller Caller) (*SentMailboxMessage, error) { return store.GetSentMailboxMessage(ctx, id, caller) }
+	sent, err := read(sender)
+	if err != nil || sent.SessionID != "session-sent" || sent.IdempotencyKey != "k" || sent.Covered || sent.Acknowledged {
+		t.Fatalf("fresh message: %+v %v", sent, err)
+	}
+	prepareAfter(t, store)
+	if sent, err := read(sender); err != nil || !sent.Covered || sent.Acknowledged {
+		t.Fatalf("after a notice: %+v %v", sent, err)
+	}
+	if _, err := store.AcknowledgeMailbox(ctx, "session-sent", 1, ownerCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := read(sender); err != nil || !sent.Acknowledged {
+		t.Fatalf("after the acknowledgement: %+v %v", sent, err)
+	}
+	if _, err := read(IdentityCaller{Identity: &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b002"}, Proof: IdentitySVID{}}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("another incarnation of the sender: %v", err)
+	}
+	if _, err := read(ownerCaller()); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the recipient: %v", err)
+	}
+	if _, err := read(testStoreCaller()); err != nil {
+		t.Fatalf("a Dispatcher service: %v", err)
+	}
+	if _, err := store.GetSentMailboxMessage(ctx, uuid.New(), sender); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown message: %v", err)
 	}
 }

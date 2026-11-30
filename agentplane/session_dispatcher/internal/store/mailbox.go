@@ -366,3 +366,40 @@ func (n nullUUID) Scan(value any) error {
 	}
 	return n.target.Scan(value)
 }
+
+// SentMailboxMessage is a message as its sender sees it.
+type SentMailboxMessage struct {
+	ID             uuid.UUID
+	SessionID      string
+	IdempotencyKey string
+	AcceptedAt     time.Time
+	Covered        bool
+	Acknowledged   bool
+}
+
+// GetSentMailboxMessage returns a message to the Identity that sent it, or to a Dispatcher service. Another
+// caller, an unknown ID and a message whose mailbox is gone are all ErrNotFound.
+func (s *Store) GetSentMailboxMessage(ctx context.Context, id uuid.UUID, caller Caller) (*SentMailboxMessage, error) {
+	query := `SELECT e.session_id, e.idempotency_key, e.created_at, e.cursor <= m.covered, e.cursor <= m.acknowledged
+		FROM mailbox_entry e JOIN session_mailbox m ON m.session_id = e.session_id
+		WHERE e.kind = $1 AND e.message_id = $2`
+	arguments := []any{mailboxMessageKind, id}
+	switch c := caller.(type) {
+	case ServiceCaller:
+	case IdentityCaller:
+		query += " AND e.sender_identity_name = $3 AND e.sender_identity_uid = $4"
+		arguments = append(arguments, c.Identity.GetName(), c.Identity.GetUid())
+	default:
+		return nil, ErrNotFound
+	}
+	sent := &SentMailboxMessage{ID: id}
+	err := s.DB.QueryRowContext(ctx, query, arguments...).Scan(&sent.SessionID, &sent.IdempotencyKey, &sent.AcceptedAt, &sent.Covered, &sent.Acknowledged)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	sent.AcceptedAt = sent.AcceptedAt.UTC()
+	return sent, nil
+}
