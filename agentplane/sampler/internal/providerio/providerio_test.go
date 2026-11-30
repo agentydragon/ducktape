@@ -45,13 +45,22 @@ func TestProviderResponseHeaderTimeoutBoundsBlockedRequestBody(t *testing.T) {
 	}))
 	defer server.Close()
 
+	// The timeout starts with the round trip. Reuse a pooled connection so the transport reaches the
+	// body before the deadline instead of spending it on the dial: a slow dial times out before the
+	// body is read, which is not the blocked-body case this test covers.
+	warm, err := server.Client().Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, warm.Body)
+	_ = warm.Body.Close()
 	body := &blockedRequestBody{started: make(chan struct{}), closed: make(chan struct{})}
 	request, err := http.NewRequest(http.MethodPost, server.URL, body)
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.ContentLength = -1
-	response, err := WithProviderResponseHeaderTimeout(server.Client(), 25*time.Millisecond).Do(request)
+	response, err := WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond).Do(request)
 	if response != nil {
 		_ = response.Body.Close()
 		t.Fatal("received response headers while the request body was blocked")
