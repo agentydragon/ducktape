@@ -266,23 +266,27 @@ private def BodyFormat.scripts : BodyFormat → Std.HashSet (Nat × Nat)
   | .recorded scripts => scripts
   | _ => {}
 
-private def checksClosureSyntax (j : Json) : Bool :=
-  ["FunctionDeclaration", "ClassDeclaration"].contains (Lower.typ j) ||
-    (Lower.typ j == "VariableDeclaration" &&
-      (Lower.items (Lower.fld j "declarations")).any fun decl =>
-        ["ArrowFunctionExpression", "ObjectExpression"].contains (Lower.typ (Lower.fld decl "init")))
+private def checkedDeclarationSyntax (j : Json) : Option String :=
+  if Lower.typ j == "VariableDeclaration" && Lower.str (Lower.fld j "kind") == "var" then
+    some "var declaration"
+  else if ["FunctionDeclaration", "ClassDeclaration"].contains (Lower.typ j) ||
+      (Lower.typ j == "VariableDeclaration" &&
+        (Lower.items (Lower.fld j "declarations")).any fun decl =>
+          ["ArrowFunctionExpression", "ObjectExpression"].contains (Lower.typ (Lower.fld decl "init"))) then
+    some "closure unit"
+  else none
 
 private def unwrapExportedDeclaration (j : Json) : Json :=
   if ["ExportNamedDeclaration", "ExportDefaultDeclaration"].contains (Lower.typ j) then
     Lower.fld j "declaration"
   else j
 
-private def checkOperationsClosureContext (j : Json) : Except StructuralRefusal Unit := do
-  if checksClosureSyntax j then
+private def checkOperationsDeclarationContext (j : Json) : Except StructuralRefusal Unit := do
+  if let some kind := checkedDeclarationSyntax j then
     if let some why := Lower.outsideModel false j then
       throw (.unclassified why)
     if FromESTree.needsOpaqueContext j (wholeUnit := true) then
-      throw (.unclassified "closure requires source-module or method context")
+      throw (.unclassified s!"{kind} requires source-module or method context")
 
 private def opaqueConstInitializer (j : Json) : Bool :=
   Lower.typ j == "VariableDeclaration" && Lower.str (Lower.fld j "kind") == "const" &&
@@ -334,7 +338,7 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
     if (!exported && ["IfStatement", "BlockStatement", "TryStatement"].contains (Lower.typ j)) ||
         opaqueConstInitializer j then
       return ← retain none
-    checkOperationsClosureContext j
+    checkOperationsDeclarationContext j
   | .linked | .deferredClass _ =>
     pure ()
   let (ast, sites) := numberSites origin format.scripts j
@@ -372,7 +376,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
   if format.scripts.contains (origin, 0) then
     throw (.unclassified "unsupported opaque default export")
   if let .operations := format then
-    checkOperationsClosureContext j
+    checkOperationsDeclarationContext j
   let (ast, sites) := numberSites origin format.scripts j
   let (name, s) ←
     (FromESTree.linkedDefaultExport imports ast profile).mapError StructuralRefusal.unclassified
@@ -533,7 +537,7 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
       let checkedKind := match stmt with
         | .opaque .. => some "opaque unit"
         | _ => if Lower.typ actual == "ExpressionStatement" then some "expression statement"
-          else if checksClosureSyntax actual then some "closure unit" else none
+          else checkedDeclarationSyntax actual
       if let some kind := checkedKind then
         let some expected := original[id]? | throw s!"source unit {id} is missing"
         unless

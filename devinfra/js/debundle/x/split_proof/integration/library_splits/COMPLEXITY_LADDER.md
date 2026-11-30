@@ -39,6 +39,8 @@ The source-file column counts JS, JSX, and TypeScript files (including TSX) in t
 
 ## Operations CLI on two full package entries
 
+### Before top-level `var` support
+
 At `4b6b4fce91`, both unsplit entries passed their Node API checks.
 The operations CLI rejected both while constructing the initial state,
 before applying a move or writing any modules. **Upstream files recovered: 0 in each package.**
@@ -80,6 +82,27 @@ All 24 timed runs returned `accepted` and published the expected files.
 measures from CLI launch through parsing, checking, and publishing JavaScript.
 Bazel builds, input preparation, and separate Node consumer checks run outside
 that interval. Larger successful splits will need their own measurements.
+
+### With top-level `var` support
+
+Replaying the same requests at `2fbeb790bd` gets past both packages’ initial
+`var` declarations. Acorn first refuses unit 41, the function declaration
+`getOptions(opts)`. semver first refuses unit 49, `export default require_index();`,
+the final unit. Both full entries still recover zero upstream files.
+
+To isolate what now works, take the original declarations from the start of
+each pinned input, append the named export below, and use the same operations
+file as for the full package. No initializer or declaration kind changes.
+
+| Original declarations retained                              | Export added for the consumer       |  Input size | Moves | Emitted files | Median wall time |    Min–max |
+| ----------------------------------------------------------- | ----------------------------------- | ----------: | ----: | ------------: | ---------------: | ---------: |
+| Acorn unit 0, the generated Unicode table                   | `export { astralIdentifierCodes };` | 1,286 bytes |     1 |             2 |           303 ms | 285–317 ms |
+| semver units 0–2, the bundler helpers and constants wrapper | `export { require_constants };`     | 1,510 bytes |     2 |             3 |           299 ms | 283–395 ms |
+
+Using the same 12-run timing procedure above, all 24 splits succeeded. Node
+compared the full Unicode table with the original and verified that entry and
+worker shared one array. For semver, the emitted wrapper returned the same
+constants as the original and returned the same object on repeated calls.
 
 ## Historical placement results
 

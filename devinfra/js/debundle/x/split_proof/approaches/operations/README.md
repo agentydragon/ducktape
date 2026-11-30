@@ -66,6 +66,17 @@ prevents publication of the output directory.
 A move extracts single-name `const` declarations, synchronous function
 declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
 a primitive initializer and its writers.
+
+Top-level `var` declarations use the module's mutable binding, initialized to
+`undefined` at link time. The initializer executes at the declaration's
+original point in the checked schedule. A bare `var x;` leaves any previous
+write to `x` intact. A move can include a supported initializer such as an
+array, a property read, or a call, and must keep writers with their binding.
+For an import-free input, the planner still requires one declaring unit per name.
+A public `var` can move behind an entry-level `export { name }` list.
+The [var fixture](fixtures/var_binding/) exercises early reads, an early
+assignment, and a live array shared with the consumer.
+
 Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
 optional chains, can be opaque initializers. If every initializer is a literal
