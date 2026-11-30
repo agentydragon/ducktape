@@ -88,7 +88,6 @@ class PolicyController(Construct):
         workload_namespaces: Set[str],
         database_url: EnvValue,
         identity_store: IdentityStore,
-        identity_provider: Pods | None,
         crossplane_provider_agentplane: Pods | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",

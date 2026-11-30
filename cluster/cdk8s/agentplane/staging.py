@@ -899,7 +899,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         identity_store=IdentityStore.KUBERNETES,
-        identity_provider=identity_provider.PODS,
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
