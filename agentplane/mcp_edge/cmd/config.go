@@ -33,11 +33,42 @@ type config struct {
 	Host              string            `yaml:"host"`
 	HTTPPort          int               `yaml:"http_port"`
 	OperatorOIDC      operator.Settings `yaml:"operator_oidc"`
+	IdentityClaims    identityClaims    `yaml:"identity_claims"`
 	OperatorServices  []string          `yaml:"operator_services,omitempty"`
 	OAuthFile         string            `yaml:"oauth_file,omitempty"`
 	OAuth             *oauthSettings    `yaml:"oauth,omitempty"`
 	MaxWaitSeconds    float64           `yaml:"max_wait_seconds"`
 	DirectWaitSeconds float64           `yaml:"direct_wait_seconds"`
+}
+
+// identityClaims is whether Connections claim the Identity incarnation they are bound to with PolicyService, so it
+// refuses to delete that Identity. `off` makes no claim call at all (PolicyService answers them UNIMPLEMENTED until its
+// Identity store is the database). Every field is required, whatever the mode.
+type identityClaims struct {
+	Mode string `yaml:"mode"`
+	// CallTimeoutSeconds ends each claim call, and a whole sync, so an unresponsive PolicyService fails a bind closed.
+	CallTimeoutSeconds float64 `yaml:"call_timeout_seconds"`
+	// SyncPeriodSeconds is the time between syncs that repair a stray or missing claim.
+	SyncPeriodSeconds float64 `yaml:"sync_period_seconds"`
+}
+
+const (
+	identityClaimsOff = "off"
+	identityClaimsOn  = "on"
+)
+
+func (i identityClaims) enabled() bool { return i.Mode == identityClaimsOn }
+
+func (i identityClaims) validate() error {
+	if i.Mode != identityClaimsOff && i.Mode != identityClaimsOn {
+		return fmt.Errorf("identity_claims.mode must be %q or %q", identityClaimsOff, identityClaimsOn)
+	}
+	for name, seconds := range map[string]float64{"call_timeout_seconds": i.CallTimeoutSeconds, "sync_period_seconds": i.SyncPeriodSeconds} {
+		if seconds <= 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
+			return fmt.Errorf("identity_claims.%s must be finite and positive", name)
+		}
+	}
+	return nil
 }
 
 type oauthSettings struct {
@@ -101,6 +132,9 @@ func (c config) validate() error {
 		if seconds < 0 || math.IsNaN(seconds) || math.IsInf(seconds, 0) {
 			return errors.New("MCP wait seconds must be finite and nonnegative")
 		}
+	}
+	if err := c.IdentityClaims.validate(); err != nil {
+		return err
 	}
 	if err := c.OperatorOIDC.Validate(); err != nil {
 		return err
