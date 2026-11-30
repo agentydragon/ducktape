@@ -191,7 +191,7 @@ py_test(
 
 mcp_recovery_test(
     name = "test_gateway_budget",
-    fixture_manifest = "//agentplane/system_tests/suites:recovery_manifests.json",
+    fixture_manifest = "//agentplane/system_tests/suites:gateway_budget_manifests.json",
     image_manifest = ":central_native_image_manifest",
 )
 

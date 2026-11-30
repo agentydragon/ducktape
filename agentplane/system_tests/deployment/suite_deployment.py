@@ -22,6 +22,7 @@ def render(
     include_mcp_edge: bool = False,
     include_central_sampler: bool = False,
     guest_root_host_disk: bool = False,
+    executor_reconnect_timeout_seconds: int | None = None,
 ) -> RenderedFixture:
     models = MODEL_PLACEHOLDERS[backend]
     if include_central_sampler:
@@ -44,7 +45,13 @@ def render(
         if include_app
         else None
     )
-    sampler_props = fixture_chart.central_sampler_props(routes.central_sampler) if include_central_sampler else None
+    sampler_props = (
+        fixture_chart.central_sampler_props(
+            routes.central_sampler, executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds
+        )
+        if include_central_sampler
+        else None
+    )
     env = fixture_chart.environment(
         runtime=runtime,
         routes=routes,

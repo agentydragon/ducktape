@@ -677,6 +677,7 @@ genrule(
     name = "suite_manifests",
     outs = [
         "firecracker_manifests.json",
+        "gateway_budget_manifests.json",
         "history_manifests.json",
         "mcp_manifests.json",
         "mcp_services_manifests.json",

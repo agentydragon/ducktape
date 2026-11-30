@@ -345,7 +345,9 @@ def app_props(
     )
 
 
-def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
+def central_sampler_props(
+    models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None
+) -> CentralSamplerProps:
     return CentralSamplerProps(
         admin_service_callers=(GATEWAY_SESSIONS_URI,),
         actions=ActionsConfig(
@@ -379,6 +381,7 @@ def central_sampler_props(models: Sequence[Route]) -> CentralSamplerProps:
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
         rpc_timeout_seconds=10,
         executor_initialize_timeout_seconds=30,
+        executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds,
         lease_seconds=60,
     )
 
