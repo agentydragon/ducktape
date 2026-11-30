@@ -21,7 +21,6 @@ from agentplane.crd_group import GROUP
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
-    HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -30,7 +29,6 @@ from agentplane.net.peertls.config import (
 from agentplane.notification_service.settings import (
     ActionsSettings,
     GitHubSettings,
-    HistoryServiceSettings,
     SessionDispatcherSettings,
     Settings,
 )
@@ -131,14 +129,9 @@ class Notifications(Construct):
         settings_model = Settings(
             namespace=env.namespace,
             operator_reader_services=[APP_URI],
-            notice_debounce=env.notifications_debounce,
             actions=ActionsSettings(
                 url=AnyHttpUrl(f"https://{actions.authority}"),
                 tls=workload_tls.service_client_tls(ACTIONS_URI, client_uri=NOTIFICATIONS_URI),
-            ),
-            history_service=HistoryServiceSettings(
-                target=history.authority,
-                tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=NOTIFICATIONS_URI),
             ),
             session_dispatcher=SessionDispatcherSettings(
                 target=dispatcher.authority,

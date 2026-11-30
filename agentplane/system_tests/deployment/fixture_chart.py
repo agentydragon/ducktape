@@ -87,7 +87,6 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     TLS,
 )
-from agentplane.notification_service.settings import NoticeDebounceSettings
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
@@ -440,7 +439,6 @@ def environment(
         replicas=_ONE_REPLICA,
         # These scenarios check delivery and acknowledgement; worker integration tests cover
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
-        notifications_debounce=NoticeDebounceSettings(quiet_seconds=1, max_wait_seconds=2),
         runtime_catalog=runtime_catalog(routes),
         settle_deltas=True,
         central_sampler=central_sampler,

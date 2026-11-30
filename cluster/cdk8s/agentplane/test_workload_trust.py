@@ -261,11 +261,7 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
 def test_notifications_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "notifications")
     settings = config_map_yaml(staging_manifests, "notifications-settings", "settings.yaml")
-    for peer, server_uri in {
-        "actions": ACTIONS_URI,
-        "history_service": HISTORY_SERVICE_URI,
-        "session_dispatcher": SESSION_DISPATCHER_URI,
-    }.items():
+    for peer, server_uri in {"actions": ACTIONS_URI, "session_dispatcher": SESSION_DISPATCHER_URI}.items():
         assert "token_file" not in settings[peer]
         tls = settings[peer]["tls"]
         assert tls["server_uri"] == server_uri

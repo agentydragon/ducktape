@@ -29,7 +29,6 @@ from agentplane.env.config import Executor, GuestResources, ResourceLimits, Syst
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
 from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, LLM_INGRESS_URI, TLS
-from agentplane.notification_service.settings import NoticeDebounceSettings
 from agentplane.sampler.settings import (
     ActionsConfig,
     AnthropicBlockBindingConfig,
@@ -609,7 +608,6 @@ def environment(*, identity_catalog: bool) -> Environment:
         ),
         settle_deltas=True,
         history_event_block_writes=True,
-        notifications_debounce=NoticeDebounceSettings(quiet_seconds=60, max_wait_seconds=120),
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),
         kubernetes_binding_cleanup_namespaces=frozenset(agent_access_profiles.cleanup_namespaces()),
         llm_ingress=LlmIngressProps(
