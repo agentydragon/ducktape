@@ -57,19 +57,9 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
 				t.Fatal(err)
 			}
-			identity := &policyapi.Identity{
-				ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-owner"},
-				Spec:       policyapi.IdentitySpec{Description: "Delegated resume test owner"},
-			}
-			other := &policyapi.Identity{
-				ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-other"},
-				Spec:       policyapi.IdentitySpec{Description: "Delegated resume test other Identity"},
-			}
-			for _, object := range []client.Object{identity, other} {
-				if err := objects.Create(t.Context(), object); err != nil {
-					t.Fatal(err)
-				}
-			}
+			policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+			identity := policy.CreateIdentityAndWait(t, "test-owner")
+			other := policy.CreateIdentityAndWait(t, "test-other")
 			sandbox := sandboxObject("")
 			sandbox.Namespace = namespace
 			sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}
@@ -92,7 +82,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if tc.other {
 				caller = other
 			}
-			rules.PutIdentity(caller)
+			rules.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: caller.Name, UID: types.UID(caller.UID)}})
 			if tc.grant {
 				rules.PutPolicySet(&policyapi.PolicySet{
 					ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-resume"},
@@ -106,7 +96,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 					Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{"test-resume"}},
 				})
 			}
-			identities := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
+			identities := policy.View()
 			manager, err := resume.NewManager(lifecycle.Options{
 				Namespace: namespace, Objects: objects, Identities: identities,
 				EnvironmentRules: rules, PolicyReady: func() error { return nil },
@@ -134,7 +124,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			// Automatic wake has a separate policy: matching execution Identity plus opt-in.
 			// Explicit resume below continues to require its current environment grant.
 			wake, err := manager.AssessAutomaticWake(t.Context(), target, lifecycle.IdentityWakeCaller{
-				Identity: &identitypb.Identity{Name: caller.Name, Uid: string(caller.UID)},
+				Identity: &identitypb.Identity{Name: caller.Name, Uid: caller.UID},
 			})
 			wantWakeState := environmentlifecyclepb.WakeState_WAKE_STATE_ELIGIBLE
 			wantWakeReason := environmentlifecyclepb.WakeReason_WAKE_REASON_UNSPECIFIED
@@ -153,7 +143,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 				request.ResumeToken = lifecycle.NewResumeToken(target, 3)
 			}
 			response, err := environmentpb.NewEnvironmentServiceClient(grpcmethods.AsCaller(connection, peertls.ActionsURI)).ResumeEnvironment(
-				grpcmethods.WithActionDelegation(t, t.Context(), auth.Identity{Name: caller.Name, UID: string(caller.UID)}), request,
+				grpcmethods.WithActionDelegation(t, t.Context(), caller), request,
 			)
 			if status.Code(err) != tc.wantCode {
 				t.Fatalf("ResumeEnvironment = %v, %v; want %v", response, err, tc.wantCode)
@@ -184,17 +174,16 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	namespace := "test-manager-create-" + uuid.NewString()
-	identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "owner"}, Spec: policyapi.IdentitySpec{Description: "Service manager create test"}}
-	for _, object := range []client.Object{&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}, identity} {
-		if err := objects.Create(t.Context(), object); err != nil {
-			t.Fatal(err)
-		}
+	if err := objects.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}); err != nil {
+		t.Fatal(err)
 	}
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()})
+	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	identity := policy.CreateIdentityAndWait(t, "owner")
+	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: policy.View()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, objects, policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, manager, Options{
+	service, err := New(namespace, objects, policy.View(), runtimeconfig.Catalog{}, manager, Options{
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {
@@ -226,7 +215,7 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			request := &environmentpb.CreateEnvironmentRequest{Name: tc.name, Template: "test", Identity: identity.Name}
 			if tc.origin {
-				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}, ActionGroup: "test"}
+				request.LaunchOrigin = &environmentpb.EnvironmentLaunchOrigin{CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}, ActionGroup: "test"}
 			}
 			rpc := dial(tc.actor)
 			created, err := rpc.CreateEnvironment(t.Context(), request)

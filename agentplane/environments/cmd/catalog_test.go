@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
@@ -21,6 +22,8 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
+
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
 func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
 	t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings+`environment_service:

@@ -44,12 +44,14 @@ go_binary(
 
 go_test(
     name = "config_test",
+    size = "medium",
     srcs = [
         "catalog_test.go",
         "config_test.go",
         "delegation_test.go",
     ],
     embed = [":cmd_lib"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/service",

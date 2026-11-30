@@ -54,6 +54,7 @@ go_library(
 
 go_test(
     name = "server_test",
+    size = "medium",
     srcs = [
         "diagnostics_test.go",
         "fixture_test.go",
@@ -64,6 +65,7 @@ go_test(
         "server_testmain_test.go",
     ],
     embed = [":runtimeproxy"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/env/runtime/control",
         "//agentplane/env/runtime/control:environment_runtime_go_proto",

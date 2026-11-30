@@ -134,6 +134,8 @@ func runFakeCertificateSigner(ctx context.Context, objects client.Client, namesp
 	}
 }
 
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
+
 func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	const ns = "sandbox-controller-watch-contract"
 	kube := kubeapiserver.StartForTest(t, kubeapiserver.WithAPIServerFlag("authorization-mode", "RBAC"))

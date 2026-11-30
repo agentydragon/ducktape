@@ -8,7 +8,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -45,10 +44,7 @@ func TestRuntimeDiagnosticsPeerAndIncarnation(t *testing.T) {
 	target := &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}
 	snapshot := &sessionpb.EnvironmentRuntimeStatus{EnvironmentRuntimeBootId: "boot-id", Processes: []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-a"}}}}
 	runtime := &diagnosticRuntime{t: t, target: target, read: func() (*sessionpb.EnvironmentRuntimeStatus, error) { return snapshot, nil }}
-	rpc, err := New(discoveryNamespace, objects, policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{RuntimeDiagnostics: runtime})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rpc := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{RuntimeDiagnostics: runtime})
 	// Even granting every other role to Notifications cannot grant diagnostics.
 	methods, err := WithServiceCallers(Methods(nil), []string{peertls.NotificationsURI}, []string{peertls.NotificationsURI}, nil, nil)
 	if err != nil {
@@ -119,10 +115,7 @@ func TestRuntimeDiagnosticsUnavailableDoesNotResume(t *testing.T) {
 	sandbox.Spec.Running = false
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	objects := readerWithObjects(t, sandbox)
-	rpc, err := New(discoveryNamespace, objects, policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rpc := newService(t, newPolicy(t, objects), objects, runtimeconfig.Catalog{}, Options{})
 	rpcClient := environmentpb.NewEnvironmentServiceClient(serveFixture(t, Methods(nil), func(server *grpc.Server) { environmentpb.RegisterEnvironmentServiceServer(server, rpc) }))
 	if _, err := rpcClient.GetRuntimeDiagnostics(serviceContext(t, peertls.AppURI), &environmentpb.GetRuntimeDiagnosticsRequest{Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID}}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("no Runtime = %v", err)

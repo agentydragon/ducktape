@@ -15,7 +15,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -44,9 +43,11 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
-		watchAPI = server
-		return nil
+	os.Exit(policyservicetesting.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) error {
+			watchAPI = server
+			return nil
+		})
 	}))
 }
 
@@ -98,10 +99,10 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 			return watch.NewRaceFreeFake(), nil
 		},
 	}))
-	rpc := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
+	rpc, delegated := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 	})
-	ctx, cancel := context.WithCancel(delegatedServiceContext(t, peertls.ActionsURI, auth.Identity{Name: delegatedIdentityName, UID: delegatedIdentityUID}))
+	ctx, cancel := context.WithCancel(delegatedServiceContext(t, peertls.ActionsURI, delegated))
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
 		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
@@ -157,14 +158,7 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	}
 	sandbox := sandboxObject("")
 	sandbox.Namespace = namespace
-	identity := &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "watch-identity"},
-		Spec:       policyapi.IdentitySpec{Description: "Environment watch test identity"},
-	}
-	if err := objects.Create(ctx, identity); err != nil {
-		t.Fatal(err)
-	}
-	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.Name}
+	sandbox.Spec.Identity = &sandboxapi.IdentityRef{Name: "watch-identity"}
 	if err := objects.Create(ctx, sandbox); err != nil {
 		t.Fatal(err)
 	}
@@ -190,6 +184,7 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 		},
 	}))
 	policy = policyservicetesting.New(t, observedObjects, namespace, peertls.SandboxControllerURI)
+	identity := policy.CreateIdentityAndWait(t, "watch-identity")
 	identities = policy.View()
 	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: observedObjects, Identities: identities})
 	if err != nil {
@@ -222,8 +217,8 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 		readerCtx: grpcmethods.Caller(ctx, peertls.CentralSamplerURI),
 		objects:   objects, rpc: environmentpb.NewEnvironmentServiceClient(connection),
 		target:       &identitypb.EnvironmentTarget{Namespace: namespace, Name: sandboxName, Uid: string(sandbox.UID)},
-		identityName: identity.Name, identityUID: string(identity.UID),
-		ctx:          grpcmethods.WithActionDelegation(t, grpcmethods.Caller(ctx, peertls.ActionsURI), auth.Identity{Name: identity.Name, UID: string(identity.UID)}),
+		identityName: identity.Name, identityUID: identity.UID,
+		ctx:          grpcmethods.WithActionDelegation(t, grpcmethods.Caller(ctx, peertls.ActionsURI), identity),
 		metadataRead: metadataRead,
 	}
 }
@@ -452,10 +447,9 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 }
 
 func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
-	rpc := serveDiscoveryWithDelegation(t, baseReader(t), runtimeconfig.Catalog{}, []string{
+	rpc, effective := serveDiscoveryWithDelegation(t, baseReader(t), runtimeconfig.Catalog{}, []string{
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 	})
-	effective := auth.Identity{Name: delegatedIdentityName, UID: delegatedIdentityUID}
 	ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, effective), 5*time.Second)
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
@@ -472,7 +466,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 		name, actor, uid string
 		want             codes.Code
 	}{
-		{name: "untrusted actor", actor: peertls.AppURI, uid: delegatedIdentityUID, want: codes.PermissionDenied},
+		{name: "untrusted actor", actor: peertls.AppURI, uid: effective.UID, want: codes.PermissionDenied},
 		{name: "recreated caller", actor: peertls.ActionsURI, uid: "replaced-uid", want: codes.PermissionDenied},
 	} {
 		t.Run(denied.name, func(t *testing.T) {
@@ -506,10 +500,10 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 					return source, nil
 				},
 			}))
-			rpc := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
+			rpc, delegated := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
 				environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 			})
-			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, auth.Identity{Name: delegatedIdentityName, UID: delegatedIdentityUID}), 5*time.Second)
+			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, delegated), 5*time.Second)
 			defer cancel()
 			stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
 				Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},

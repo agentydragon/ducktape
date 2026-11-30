@@ -65,6 +65,7 @@ go_library(
 
 go_test(
     name = "controller_test",
+    size = "medium",
     srcs = [
         "controller_test.go",
         "environment_runtime_credential_test.go",
@@ -84,6 +85,7 @@ go_test(
     ],
     data = ["//agentplane/env/images:vm_guest_contract.json"],
     embed = [":controller"],
+    tags = ["requires_docker"],
     x_defs = {"github.com/agentydragon/ducktape/agentplane/environments/internal/controller.vmGuestContractRlocation": "$(rlocationpath //agentplane/env/images:vm_guest_contract.json)"},
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
@@ -138,6 +140,7 @@ go_test(
     size = "medium",
     srcs = ["children_integration_test.go"],
     embed = [":controller"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/credentials/issuer",
         "//agentplane/identity/credentials/requester",

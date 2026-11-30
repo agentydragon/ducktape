@@ -30,13 +30,15 @@ go_library(
 
 go_test(
     name = "unit_test",
+    size = "medium",
     srcs = ["access_test.go"],
     embed = [":management"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/internal/service/view",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/net/peertls",
-        "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/identitycache",
         "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/sandboxes/api",
