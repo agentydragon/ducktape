@@ -40,8 +40,20 @@ Handling ideas below are untested sketches, not decisions.
       class declarations move; with the other blockers stubbed, all 21 in
       the leaf move and the leaf peels completely. Still refused: static
       blocks, static initializers that call code, computed or private keys
-      (`unsupported class at unit N`). Sketch: in schedule order the exact linked-schedule check
+      (`unsupported class at unit N`). Classes with computed keys, including
+      well-known symbols and static computed fields, now decode and stay in
+      their module. Sketch: in schedule order the exact linked-schedule check
       already covers effectful definitions, so the gate could admit them.
+      Allocation-only symbol keys (`[Symbol.iterator]`) read the `Symbol`
+      binding, so admitting them needs that read to commute with the units the
+      class crosses.
+- [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
+      ([CoreJS well-known symbols](../../model/README.md)). Across the
+      probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
+      mostly React-style `const x = Symbol.for("…")`) and `Symbol(` 152 times.
+      `Symbol.for` consts decode as opaque initializers today, so a realm
+      registry (`Symbol.for`/`keyFor`) would pay off only for the move gate.
+      `.description` and non-literal `Symbol(desc)` are not modeled.
 
 ### Larger items
 

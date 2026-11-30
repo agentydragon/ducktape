@@ -245,6 +245,18 @@ literal's prototype, and checks that lookups follow the home object. An object
 literal with a getter, setter or `__proto__: …` entry lowers but is not yet a
 supported unit (`unsupported source unit N`).
 
+A class whose definition evaluates computed keys stays in its module, while
+the units around it move. Each key is evaluated once, in source order, with
+ToPropertyKey, while the class is defined; static field initializers run
+afterwards, in order. `[Symbol.iterator]` reads the ambient `Symbol` binding
+from the world like any other global. When that read returns the intrinsic,
+its well-known members follow from ECMA-262 without a further premise
+([CoreJS well-known symbols](../../model/README.md)). The
+[symbol-keys fixture](fixtures/symbol_keys/) moves a data table and an empty
+object around a class with a generator `[Symbol.iterator]`, a
+`[Symbol.toStringTag]` getter and a static computed field. Its consumer
+iterates the class. A move of the class itself is refused.
+
 Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property
 lookups, arguments and nested functions. The checker compares the linked
