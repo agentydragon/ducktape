@@ -22,7 +22,9 @@ from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolPara
 from python.runfiles import Runfiles
 
 from tana.litellm_proxy import custom_handler
-from tana.litellm_proxy.provider import TanaChatResult, TanaLiteLLM, TanaProxyClient, TanaProxyConfig
+from tana.litellm_proxy.config import TanaProxyConfig
+from tana.litellm_proxy.provider import TanaLiteLLM, TanaProxyClient
+from tana.litellm_proxy.response import TanaChatResult
 from tana.litellm_proxy.testing.client import StubTanaClient
 from testing.asgi import serve_app_in_loop
 

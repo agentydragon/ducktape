@@ -80,6 +80,10 @@ py_library(
     srcs = ["provider.py"],
     visibility = ["//visibility:public"],
     deps = [
+        ":config",
+        ":credentials",
+        ":request",
+        ":response",
         "@pypi_tana_litellm_proxy//httpx",
         "@pypi_tana_litellm_proxy//litellm",
     ],
@@ -140,8 +144,11 @@ py_test(
     name = "test_provider",
     srcs = ["test_provider.py"],
     deps = [
+        ":config",
         ":conftest",
+        ":credentials",
         ":provider",
+        ":response",
         "//:conftest",
         "//tana/litellm_proxy/testing:client",
         "@pypi//pytest",
@@ -164,9 +171,11 @@ py_test(
         ":server_bin",
     ],
     deps = [
+        ":config",
         ":conftest",
         ":custom_handler",
         ":provider",
+        ":response",
         "//:conftest",
         "//tana/litellm_proxy/testing:client",
         "//testing:asgi",
@@ -221,6 +230,42 @@ py_library(
     srcs = ["conftest.py"],
     deps = [
         "@pypi//pytest",
+        "@pypi_tana_litellm_proxy//litellm",
+    ],
+)
+
+py_library(
+    name = "config",
+    srcs = ["config.py"],
+    visibility = ["//visibility:public"],
+)
+
+py_library(
+    name = "credentials",
+    srcs = ["credentials.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
+        "@pypi_tana_litellm_proxy//httpx",
+    ],
+)
+
+py_library(
+    name = "request",
+    srcs = ["request.py"],
+    visibility = ["//visibility:public"],
+    deps = [":config"],
+)
+
+py_library(
+    name = "response",
+    srcs = ["response.py"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
+        ":credentials",
+        ":request",
+        "@pypi_tana_litellm_proxy//httpx",
         "@pypi_tana_litellm_proxy//litellm",
     ],
 )

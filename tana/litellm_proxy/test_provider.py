@@ -13,15 +13,15 @@ import pytest
 import pytest_bazel
 from litellm.types.utils import ChatCompletionMessageToolCall, Choices, GenericStreamingChunk, Usage
 
+from tana.litellm_proxy.config import TanaProxyConfig
+from tana.litellm_proxy.credentials import read_refresh_token_from_config
 from tana.litellm_proxy.provider import (
-    TanaChatResult,
     TanaLiteLLM,
     TanaProxyClient,
-    TanaProxyConfig,
     _CredentialAwareChatClient,
-    read_refresh_token_from_config,
     register_litellm_provider,
 )
+from tana.litellm_proxy.response import TanaChatResult
 from tana.litellm_proxy.testing.client import StubTanaClient
 
 
