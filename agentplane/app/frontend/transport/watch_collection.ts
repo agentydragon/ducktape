@@ -12,6 +12,12 @@ export type CollectionFrame<T, S, R> =
   | { case: "reconnectRequired" }
   | { case: undefined };
 
+/** A whole-window snapshot followed by strict changes and keepalive frames. */
+export type DeltaCollectionFrame<T> =
+  | { case: "snapshot"; value: readonly T[] }
+  | { case: "delta"; value: { added: readonly T[]; removed: readonly string[] } }
+  | { case: "heartbeat" };
+
 /** How a watched collection keys its items. */
 export type CollectionConfig<T, R> = {
   kind: string;
@@ -122,6 +128,59 @@ export class WatchCollection<T, R = never> {
   }
 }
 
+/** Assemble a whole-window snapshot followed by strict add/remove deltas. */
+export class WatchDeltaCollection<T> {
+  private readonly items = new Map<string, T>();
+  private complete = false;
+
+  constructor(private readonly config: Pick<CollectionConfig<T, never>, "kind" | "key">) {}
+
+  beginSnapshot(): void {
+    this.items.clear();
+    this.complete = false;
+  }
+
+  apply(frame: DeltaCollectionFrame<T>): boolean {
+    const { kind } = this.config;
+    switch (frame.case) {
+      case "snapshot":
+        if (this.complete) throw new Error(`Unexpected ${kind} snapshot`);
+        this.items.clear();
+        for (const item of frame.value) {
+          const key = this.keyOf(item);
+          if (this.items.has(key)) throw new Error(`Duplicate ${kind} snapshot key ${key}`);
+          this.items.set(key, item);
+        }
+        this.complete = true;
+        return true;
+      case "delta":
+        if (!this.complete) throw new Error(`${kind} delta before snapshot`);
+        for (const key of frame.value.removed) {
+          if (!this.items.delete(key)) throw new Error(`${kind} removed an unknown key ${key}`);
+        }
+        for (const item of frame.value.added) {
+          const key = this.keyOf(item);
+          if (this.items.has(key)) throw new Error(`Duplicate ${kind} delta key ${key}`);
+          this.items.set(key, item);
+        }
+        return true;
+      case "heartbeat":
+        if (!this.complete) throw new Error(`${kind} heartbeat before snapshot`);
+        return false;
+    }
+  }
+
+  snapshotValues(): T[] {
+    return [...this.items.values()];
+  }
+
+  private keyOf(item: T): string {
+    const key = this.config.key(item);
+    if (!key) throw new Error(`${this.config.kind} missing identity`);
+    return key;
+  }
+}
+
 export type CollectionWatchHandlers<F> = {
   onOpen: () => void;
   onFrame: (frame: F) => void;
@@ -213,4 +272,46 @@ export function useWatchCollection<T, S, R = never>(
     setItems(watched?.reset(next) ? watched.snapshotValues() : [...next]);
   }, []);
   return { items, connection, replace, reset };
+}
+
+export type DeltaCollectionWatch<T> = {
+  items: T[] | null;
+  connection: StreamConnection;
+};
+
+/** Follow a whole-window snapshot, strict deltas and heartbeats for a component's lifetime. */
+export function useWatchDeltaCollection<T>(
+  config: Pick<CollectionConfig<T, never>, "kind" | "key">,
+  follow: ((handlers: CollectionWatchHandlers<DeltaCollectionFrame<T>>) => () => void) | null,
+  clearOnReconnect = false
+): DeltaCollectionWatch<T> {
+  const [items, setItems] = useState<T[] | null>(null);
+  const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
+  useEffect(() => {
+    if (follow === null) {
+      setItems(null);
+      return;
+    }
+    const watched = new WatchDeltaCollection(config);
+    if (clearOnReconnect) {
+      setItems(null);
+      setConnection({ phase: "connecting", since: Date.now() });
+    }
+    const stop = follow({
+      onOpen: () => {
+        watched.beginSnapshot();
+        setItems(null);
+        setConnection({ phase: "connecting", since: Date.now() });
+      },
+      onFrame: (frame) => {
+        if (watched.apply(frame)) setItems(watched.snapshotValues());
+      },
+      onConnection: (next) => {
+        if (clearOnReconnect && next.phase !== "live") setItems(null);
+        setConnection(next);
+      },
+    });
+    return () => stop();
+  }, [clearOnReconnect, config, follow]);
+  return { items, connection };
 }
