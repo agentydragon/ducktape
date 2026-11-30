@@ -192,7 +192,7 @@ func (f fixture) identityGrant(t *testing.T, identity *policyapi.Identity) polic
 		t.Fatal(err)
 	}
 	owned := slices.DeleteFunc(bindings.Items, func(binding policyapi.PolicyBinding) bool {
-		return !slices.ContainsFunc(binding.OwnerReferences, func(owner metav1.OwnerReference) bool { return owner.UID == identity.UID })
+		return !binding.OwnedByIdentity(identity.UID)
 	})
 	if len(owned) != 1 {
 		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))

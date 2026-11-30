@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -308,11 +307,10 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 		if bound.Identity == nil || bound.Identity.Name != subject.Name || !ok || live != subject.UID {
 			return false
 		}
-		// An Identity owner pins this binding while garbage collection is pending, including
-		// bindings also owned by a Sandbox. Declarative unowned bindings still follow the name.
-		return !slices.ContainsFunc(binding.OwnerReferences, func(owner metav1.OwnerReference) bool {
-			return strings.HasPrefix(owner.APIVersion, policyapi.SchemeGroupVersion.Group+"/") &&
-				owner.Kind == "Identity" && owner.Name == subject.Name && owner.UID != subject.UID
+		// An Identity owner pins this binding to its incarnation until PolicyService's cascade or sweeper
+		// removes it, including bindings also owned by a Sandbox. Declarative unowned bindings still follow the name.
+		return !slices.ContainsFunc(binding.IdentityOwners(), func(owner metav1.OwnerReference) bool {
+			return owner.Name == subject.Name && owner.UID != subject.UID
 		})
 	default:
 		panic(fmt.Sprintf("unknown subject %T", subject))
