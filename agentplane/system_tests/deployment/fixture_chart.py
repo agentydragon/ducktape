@@ -261,6 +261,7 @@ BACKEND_DATABASES = (
     Database.NOTIFICATIONS,
     Database.HISTORY,
     Database.SESSION_DISPATCHER,
+    Database.POLICY,
 )
 
 
@@ -1037,6 +1038,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         env,
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
+        database_url=Database.POLICY.url(chart, namespace=env.namespace),
         placement=None,
         registry_secret_name=None,
         memory_request=Size.mebibytes(32),

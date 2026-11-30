@@ -13,7 +13,7 @@ import (
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts",
+		"accounts_namespace": "accounts", "identity_store": "kubernetes", "database_max_connections": 8,
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
@@ -27,6 +27,7 @@ func writeSettings(t *testing.T, settings map[string]any) {
 		t.Fatal(err)
 	}
 	t.Setenv(configFileEnv, configtest.WriteSettings(t, string(content)))
+	t.Setenv(databaseURLEnv, "postgresql://test-user:test-password@db.test.invalid/policy")
 }
 
 func TestSettingsComeFromTheFile(t *testing.T) {
@@ -239,7 +240,6 @@ func TestMissingOrUnreadableFileIsRefused(t *testing.T) {
 func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	for name, content := range map[string]string{
 		"empty":              "",
-		"unknown key":        "policy_namespace: policies\nsubject_namespaces: [agents]\naccounts_namespace: accounts\nunknown: value\n",
 		"multiple documents": "policy_namespace: policies\n---\naccounts_namespace: accounts\n",
 		"scalar list":        "policy_namespace: policies\nsubject_namespaces: agents,tools\naccounts_namespace: accounts\n",
 	} {
@@ -249,5 +249,55 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 				t.Fatal("started with invalid settings file")
 			}
 		})
+	}
+}
+
+func TestUnknownSettingIsRefused(t *testing.T) {
+	settings := requiredSettings()
+	settings["unknown"] = "value"
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started with an unknown settings key")
+	}
+}
+
+func TestIdentityStoreIsRequiredAndKnown(t *testing.T) {
+	settings := requiredSettings()
+	settings["identity_store"] = "etcd"
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started with an unknown identity_store")
+	}
+}
+
+// The database store is recognized but refused loudly, never served from Kubernetes in its place.
+func TestDatabaseIdentityStoreIsRefusedUntilImplemented(t *testing.T) {
+	settings := requiredSettings()
+	settings["identity_store"] = "database"
+	writeSettings(t, settings)
+	_, err := loadConfig()
+	if err == nil || !strings.Contains(err.Error(), "identity_store: database") {
+		t.Fatalf("error = %v, want the database store refused by name", err)
+	}
+}
+
+func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
+	for _, connections := range []int{0, -1, maxDatabaseConnections + 1} {
+		settings := requiredSettings()
+		settings["database_max_connections"] = connections
+		writeSettings(t, settings)
+		if _, err := loadConfig(); err == nil {
+			t.Fatalf("started with database_max_connections %d", connections)
+		}
+	}
+	writeSettings(t, requiredSettings())
+	t.Setenv(databaseURLEnv, "")
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("started without the database URL")
+	}
+	writeSettings(t, requiredSettings())
+	c, err := loadConfig()
+	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 || c.IdentityStore != "kubernetes" {
+		t.Fatalf("database settings = %+v, error %v", c, err)
 	}
 }

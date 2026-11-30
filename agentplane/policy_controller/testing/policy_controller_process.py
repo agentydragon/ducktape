@@ -32,7 +32,7 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
     ServiceSPIFFEID,
 )
-from agentplane.policy_controller.settings import Settings
+from agentplane.policy_controller.settings import IdentityStore, Settings
 from agentplane.testing.go_process import HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -68,8 +68,9 @@ class PolicyControllers:
     The owning fixture creates it; launchers receive the `PolicyController` it serves, never the registry.
     """
 
-    def __init__(self, kubeconfig: Path, directory: Path, stack: AsyncExitStack) -> None:
+    def __init__(self, kubeconfig: Path, directory: Path, stack: AsyncExitStack, *, database_url: str) -> None:
         self._kubeconfig = kubeconfig
+        self._database_url = database_url
         self._directory = directory
         self._stack = stack
         self._serving: dict[str, PolicyController] = {}
@@ -83,6 +84,7 @@ class PolicyControllers:
                     policy_namespace=namespace,
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
+                    database_url=self._database_url,
                 )
             )
         return self._serving[namespace]
@@ -90,13 +92,14 @@ class PolicyControllers:
 
 @asynccontextmanager
 async def policy_controller(
-    kubeconfig: Path, *, policy_namespace: str, directory: Path, client_uris: Set[ServiceSPIFFEID]
+    kubeconfig: Path, *, policy_namespace: str, directory: Path, client_uris: Set[ServiceSPIFFEID], database_url: str
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
     It reads the Identities and policy objects in `policy_namespace` of the API server `kubeconfig` reaches, and
     admits exactly `client_uris`, each with a certificate from the controller's own CA. `directory` is created here
-    and holds the certificates and config. Start it through `PolicyControllers`, which keeps it to one per namespace.
+    and holds the certificates and config. `database_url` is the controller's own PostgreSQL database (lib/pq
+    syntax), which it migrates at startup. Start it through `PolicyControllers`, which keeps it to one per namespace.
     """
     await _ensure_namespace(kubeconfig, policy_namespace)
     ca = make_ca("policy controller test services")
@@ -119,12 +122,18 @@ async def policy_controller(
                 client_ca_file=ca_file,
             ),
             reader_services=frozenset(client_uris),
+            identity_store=IdentityStore.KUBERNETES,
+            database_max_connections=4,
         )
         config = directory / "policy-controller.yaml"
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
         async with go_process(
             _BINARY,
-            env={Settings.config_file_env: str(config), "KUBECONFIG": str(kubeconfig)},
+            env={
+                Settings.config_file_env: str(config),
+                Settings.database_url_env: database_url,
+                "KUBECONFIG": str(kubeconfig),
+            },
             stderr=undeclared_outputs_dir() / f"policy-controller-{uuid4().hex}.log",
             readiness=HttpReadiness(url=f"http://127.0.0.1:{probe.port}/readyz"),
             grace_s=_GRACE_SECONDS,

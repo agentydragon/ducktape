@@ -158,10 +158,11 @@ class Db(Construct):
                 cluster=postgres_cluster,
                 name=role,
                 owner=role,
-                # Disabling the optional sampler must preserve its authored conversations.
+                # Disabling the optional sampler must preserve its authored conversations; the Policy
+                # Controller's database will hold the Identity records.
                 database_reclaim_policy=(
                     DatabaseSpecDatabaseReclaimPolicy.RETAIN
-                    if role == Database.CENTRAL_SAMPLER
+                    if role in {Database.CENTRAL_SAMPLER, Database.POLICY}
                     else DatabaseSpecDatabaseReclaimPolicy.DELETE
                 ),
                 extensions=[

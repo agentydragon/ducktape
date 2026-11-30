@@ -1,0 +1,131 @@
+package identitystore
+
+import (
+	"database/sql"
+	"errors"
+	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/lib/pq"
+)
+
+const (
+	firstUID  = "00000000-0000-0000-0000-000000000001"
+	secondUID = "00000000-0000-0000-0000-000000000002"
+)
+
+func openMigrated(t *testing.T) (*Store, *sql.DB) {
+	t.Helper()
+	url := integrationDatabase.Clone(t)
+	store, err := Open(t.Context(), url, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := store.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return store, postgres.Open(t, url)
+}
+
+func exec(t *testing.T, db *sql.DB, query string, args ...any) error {
+	t.Helper()
+	_, err := db.ExecContext(t.Context(), query, args...)
+	return err
+}
+
+func constraintViolation(t *testing.T, err error, code string) {
+	t.Helper()
+	var pqErr *pq.Error
+	if !errors.As(err, &pqErr) || string(pqErr.Code) != code {
+		t.Fatalf("error = %v, want PostgreSQL code %s", err, code)
+	}
+}
+
+func insertIdentity(t *testing.T, db *sql.DB, uid, name string, deleted bool, key any) error {
+	t.Helper()
+	digest := any(nil)
+	if key != nil {
+		digest = "digest"
+	}
+	var deletedAt any
+	if deleted {
+		deletedAt = "2026-01-01T00:00:00Z"
+	}
+	return exec(t, db, `INSERT INTO identity (uid, name, description, idempotency_key, request_digest, revision, created_at, deleted_at)
+		VALUES ($1, $2, 'test', $3, $4, 1, now(), $5)`, uid, name, key, digest, deletedAt)
+}
+
+func TestOpenMigratesAndServesConnections(t *testing.T) {
+	store, db := openMigrated(t)
+	if err := store.db.PingContext(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var revision int64
+	if err := db.QueryRowContext(t.Context(), `SELECT revision FROM identity_revision`).Scan(&revision); err != nil || revision != 0 {
+		t.Fatalf("initial revision = %d, error %v", revision, err)
+	}
+}
+
+func TestOpenAgainKeepsMigratedData(t *testing.T) {
+	url := integrationDatabase.Clone(t)
+	first, err := Open(t.Context(), url, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := postgres.Open(t, url)
+	if err := insertIdentity(t, db, firstUID, "agent", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := Open(t.Context(), url, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	var count int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM identity`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("identity rows after restart = %d, error %v", count, err)
+	}
+}
+
+func TestIdentityNameIsUniqueAmongLiveRowsOnly(t *testing.T) {
+	_, db := openMigrated(t)
+	if err := insertIdentity(t, db, firstUID, "agent", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	constraintViolation(t, insertIdentity(t, db, secondUID, "agent", false, nil), "23505")
+	if err := exec(t, db, `UPDATE identity SET deleted_at = now() WHERE uid = $1`, firstUID); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertIdentity(t, db, secondUID, "agent", false, nil); err != nil {
+		t.Fatalf("successor of a tombstoned name: %v", err)
+	}
+}
+
+func TestIdempotencyKeyIsUniqueAndNeedsDigest(t *testing.T) {
+	_, db := openMigrated(t)
+	if err := insertIdentity(t, db, firstUID, "one", false, "key"); err != nil {
+		t.Fatal(err)
+	}
+	constraintViolation(t, insertIdentity(t, db, secondUID, "two", false, "key"), "23505")
+	constraintViolation(t, exec(t, db, `INSERT INTO identity (uid, name, description, idempotency_key, revision, created_at)
+		VALUES ($1, 'three', 'test', 'other', 1, now())`, secondUID), "23514")
+}
+
+func TestClaimsNeedAnIdentityAndAKnownOwnerKind(t *testing.T) {
+	_, db := openMigrated(t)
+	claim := `INSERT INTO identity_claim (identity_uid, owner_kind, claim_key, registered_at) VALUES ($1, $2, 'k', now())`
+	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23503")
+	if err := insertIdentity(t, db, firstUID, "agent", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	constraintViolation(t, exec(t, db, claim, firstUID, "other"), "23514")
+	if err := exec(t, db, claim, firstUID, "sandbox"); err != nil {
+		t.Fatal(err)
+	}
+	constraintViolation(t, exec(t, db, claim, firstUID, "sandbox"), "23505")
+}

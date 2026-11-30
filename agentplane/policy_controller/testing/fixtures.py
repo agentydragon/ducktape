@@ -11,9 +11,20 @@ import pytest
 
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
+from testing.postgres import DatabaseNames, create_temporary_database
+from util.db_url import render_postgresql_url
 
 
 @pytest.fixture
-async def policy_controllers(api_server: KubernetesApiServer, tmp_path: Path) -> AsyncIterator[PolicyControllers]:
+async def policy_controllers(
+    api_server: KubernetesApiServer, tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
+) -> AsyncIterator[PolicyControllers]:
+    """Needs the suite's `postgres_admin_url` and `database_names` fixtures: each controller migrates the test's own database."""
     async with AsyncExitStack() as stack:
-        yield PolicyControllers(api_server.kubeconfig, tmp_path, stack)
+        url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names()))
+        yield PolicyControllers(
+            api_server.kubeconfig,
+            tmp_path,
+            stack,
+            database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+        )

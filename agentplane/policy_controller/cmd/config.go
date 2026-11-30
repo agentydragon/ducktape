@@ -13,7 +13,16 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
-const configFileEnv = "AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE"
+const (
+	configFileEnv = "AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE"
+	// databaseURLEnv is the runtime Secret input holding the Policy Controller database's URL.
+	databaseURLEnv = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
+
+	identityStoreKubernetes = "kubernetes"
+	identityStoreDatabase   = "database"
+
+	maxDatabaseConnections = 100
+)
 
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
@@ -30,6 +39,12 @@ type config struct {
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
+	// IdentityStore is where the Identity record lives: "kubernetes" or "database". Required.
+	IdentityStore string `yaml:"identity_store"`
+	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
+	DatabaseMaxConnections int `yaml:"database_max_connections"`
+	// DatabaseURL is the runtime Secret input; it is never in the settings file.
+	DatabaseURL string `yaml:"-"`
 }
 
 func defaultConfig() config {
@@ -53,10 +68,28 @@ func loadConfig() (config, error) {
 			return config{}, errors.New("invalid Policy Controller settings")
 		}
 	}
+	c.DatabaseURL = os.Getenv(databaseURLEnv)
 	return c, c.validate()
 }
 
 func (c config) validate() error {
+	switch c.IdentityStore {
+	case identityStoreKubernetes:
+	case identityStoreDatabase:
+		// CLEANUP(added 2026-11-30): Remove this refusal when slice 4.4 (IDENTITY_DB_RECORDS) lands database-backed
+		//   Identity records (plans/identity_ownership.md).
+		return errors.New("identity_store: database is recognized but not implemented yet; use kubernetes")
+	case "":
+		return errors.New("identity_store is required (kubernetes or database)")
+	default:
+		return errors.New("identity_store must be kubernetes or database")
+	}
+	if c.DatabaseURL == "" {
+		return fmt.Errorf("%s is required", databaseURLEnv)
+	}
+	if c.DatabaseMaxConnections < 1 || c.DatabaseMaxConnections > maxDatabaseConnections {
+		return fmt.Errorf("database_max_connections must be between 1 and %d", maxDatabaseConnections)
+	}
 	if c.GRPCTLS == nil {
 		return errors.New("grpc_tls is required")
 	}
