@@ -1,11 +1,384 @@
 [
-  { "source": "entry.mjs", "target": "runtime.mjs", "units": [0, 1] },
-  { "source": "entry.mjs", "target": "internal/constants.mjs", "units": [2], "importOrder": ["runtime.mjs"] },
-  { "source": "entry.mjs", "target": "internal/debug.mjs", "units": [3], "importOrder": ["runtime.mjs"] },
+  {
+    "source": "entry.mjs",
+    "target": "runtime.mjs",
+    "units": [0, 1]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "internal/constants.mjs",
+    "units": [2],
+    "importOrder": ["runtime.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "internal/debug.mjs",
+    "units": [3],
+    "importOrder": ["runtime.mjs"]
+  },
   {
     "source": "entry.mjs",
     "target": "internal/re.mjs",
     "units": [4],
     "importOrder": ["runtime.mjs", "internal/constants.mjs", "internal/debug.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "internal/parse-options.mjs",
+    "units": [5],
+    "importOrder": ["runtime.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "internal/identifiers.mjs",
+    "units": [6],
+    "importOrder": ["runtime.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "classes/semver.mjs",
+    "units": [7],
+    "importOrder": [
+      "runtime.mjs",
+      "internal/constants.mjs",
+      "internal/debug.mjs",
+      "internal/re.mjs",
+      "internal/parse-options.mjs",
+      "internal/identifiers.mjs"
+    ]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/parse.mjs",
+    "units": [8],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/valid.mjs",
+    "units": [9],
+    "importOrder": ["runtime.mjs", "functions/parse.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/clean.mjs",
+    "units": [10],
+    "importOrder": ["runtime.mjs", "functions/parse.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/inc.mjs",
+    "units": [11],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/diff.mjs",
+    "units": [12],
+    "importOrder": ["runtime.mjs", "functions/parse.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/major.mjs",
+    "units": [13],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/minor.mjs",
+    "units": [14],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/patch.mjs",
+    "units": [15],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/prerelease.mjs",
+    "units": [16],
+    "importOrder": ["runtime.mjs", "functions/parse.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/compare.mjs",
+    "units": [17],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/rcompare.mjs",
+    "units": [18],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/compare-loose.mjs",
+    "units": [19],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/compare-build.mjs",
+    "units": [20],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/sort.mjs",
+    "units": [21],
+    "importOrder": ["runtime.mjs", "functions/compare-build.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/rsort.mjs",
+    "units": [22],
+    "importOrder": ["runtime.mjs", "functions/compare-build.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/gt.mjs",
+    "units": [23],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/lt.mjs",
+    "units": [24],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/eq.mjs",
+    "units": [25],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/neq.mjs",
+    "units": [26],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/gte.mjs",
+    "units": [27],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/lte.mjs",
+    "units": [28],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/cmp.mjs",
+    "units": [29],
+    "importOrder": [
+      "runtime.mjs",
+      "functions/gt.mjs",
+      "functions/lt.mjs",
+      "functions/eq.mjs",
+      "functions/neq.mjs",
+      "functions/gte.mjs",
+      "functions/lte.mjs"
+    ]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/coerce.mjs",
+    "units": [30],
+    "importOrder": ["runtime.mjs", "internal/re.mjs", "classes/semver.mjs", "functions/parse.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/truncate.mjs",
+    "units": [31],
+    "importOrder": ["runtime.mjs", "internal/constants.mjs", "classes/semver.mjs", "functions/parse.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "internal/lrucache.mjs",
+    "units": [32],
+    "importOrder": ["runtime.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "internal/trim-comparator-whitespace.mjs",
+    "units": [33],
+    "importOrder": ["runtime.mjs", "internal/constants.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "classes/comparator.mjs",
+    "units": [34, 35],
+    "importOrder": [
+      "runtime.mjs",
+      "internal/constants.mjs",
+      "internal/debug.mjs",
+      "internal/re.mjs",
+      "internal/parse-options.mjs",
+      "classes/semver.mjs",
+      "functions/cmp.mjs",
+      "internal/lrucache.mjs",
+      "internal/trim-comparator-whitespace.mjs"
+    ]
+  },
+  {
+    "source": "classes/comparator.mjs",
+    "target": "classes/range.mjs",
+    "units": [34],
+    "importOrder": [
+      "runtime.mjs",
+      "internal/constants.mjs",
+      "internal/debug.mjs",
+      "internal/re.mjs",
+      "internal/parse-options.mjs",
+      "classes/semver.mjs",
+      "internal/lrucache.mjs",
+      "internal/trim-comparator-whitespace.mjs",
+      "classes/comparator.mjs"
+    ]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "functions/satisfies.mjs",
+    "units": [36],
+    "importOrder": ["runtime.mjs", "classes/range.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/to-comparators.mjs",
+    "units": [37],
+    "importOrder": ["runtime.mjs", "classes/range.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/max-satisfying.mjs",
+    "units": [38],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs", "classes/range.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/min-satisfying.mjs",
+    "units": [39],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs", "classes/range.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/min-version.mjs",
+    "units": [40],
+    "importOrder": ["runtime.mjs", "classes/semver.mjs", "functions/gt.mjs", "classes/range.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/valid.mjs",
+    "units": [41],
+    "importOrder": ["runtime.mjs", "classes/range.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/outside.mjs",
+    "units": [42],
+    "importOrder": [
+      "runtime.mjs",
+      "classes/semver.mjs",
+      "functions/gt.mjs",
+      "functions/lt.mjs",
+      "functions/gte.mjs",
+      "functions/lte.mjs",
+      "classes/range.mjs",
+      "classes/comparator.mjs",
+      "functions/satisfies.mjs"
+    ]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/gtr.mjs",
+    "units": [43],
+    "importOrder": ["runtime.mjs", "ranges/outside.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/ltr.mjs",
+    "units": [44],
+    "importOrder": ["runtime.mjs", "ranges/outside.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/intersects.mjs",
+    "units": [45],
+    "importOrder": ["runtime.mjs", "classes/range.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/simplify.mjs",
+    "units": [46],
+    "importOrder": ["runtime.mjs", "functions/compare.mjs", "functions/satisfies.mjs"]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "ranges/subset.mjs",
+    "units": [47],
+    "importOrder": [
+      "runtime.mjs",
+      "functions/compare.mjs",
+      "classes/range.mjs",
+      "classes/comparator.mjs",
+      "functions/satisfies.mjs"
+    ]
+  },
+  {
+    "source": "entry.mjs",
+    "target": "index.mjs",
+    "units": [48],
+    "importOrder": [
+      "runtime.mjs",
+      "internal/constants.mjs",
+      "internal/re.mjs",
+      "internal/identifiers.mjs",
+      "classes/semver.mjs",
+      "functions/parse.mjs",
+      "functions/valid.mjs",
+      "functions/clean.mjs",
+      "functions/inc.mjs",
+      "functions/diff.mjs",
+      "functions/major.mjs",
+      "functions/minor.mjs",
+      "functions/patch.mjs",
+      "functions/prerelease.mjs",
+      "functions/compare.mjs",
+      "functions/rcompare.mjs",
+      "functions/compare-loose.mjs",
+      "functions/compare-build.mjs",
+      "functions/sort.mjs",
+      "functions/rsort.mjs",
+      "functions/gt.mjs",
+      "functions/lt.mjs",
+      "functions/eq.mjs",
+      "functions/neq.mjs",
+      "functions/gte.mjs",
+      "functions/lte.mjs",
+      "functions/cmp.mjs",
+      "functions/coerce.mjs",
+      "functions/truncate.mjs",
+      "classes/range.mjs",
+      "classes/comparator.mjs",
+      "functions/satisfies.mjs",
+      "ranges/to-comparators.mjs",
+      "ranges/max-satisfying.mjs",
+      "ranges/min-satisfying.mjs",
+      "ranges/min-version.mjs",
+      "ranges/valid.mjs",
+      "ranges/outside.mjs",
+      "ranges/gtr.mjs",
+      "ranges/ltr.mjs",
+      "ranges/intersects.mjs",
+      "ranges/simplify.mjs",
+      "ranges/subset.mjs"
+    ]
   }
 ]

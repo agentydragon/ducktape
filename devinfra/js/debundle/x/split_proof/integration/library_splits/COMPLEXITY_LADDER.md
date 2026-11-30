@@ -130,7 +130,7 @@ constants as the original and returned the same object on repeated calls.
 ### Full semver split
 
 With default-export expressions supported, the unchanged full semver entry
-accepts [four moves](operations_ladder/semver.json). Units 0–1 become the shared
+accepted [four moves](https://github.com/agentydragon/ducktape/blob/c2900a608f/devinfra/js/debundle/x/split_proof/integration/library_splits/operations_ladder/semver.json). Units 0–1 become the shared
 bundler runtime. Units 2–4 recover [`internal/constants.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js),
 [`internal/debug.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/debug.js),
 and [`internal/re.js`](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/re.js).
@@ -150,6 +150,33 @@ All 24 timed runs passed the Node checks. Measurements use the same host and
 | ----: | -------------------------------------------------------------- | ------------: | ---------------: | -----------: |
 |     2 | `internal/constants.js`                                        |             3 |           888 ms |   795–998 ms |
 |     4 | `internal/constants.js`, `internal/debug.js`, `internal/re.js` |             5 |           953 ms | 774–1,080 ms |
+
+### Recovering all 47 bundled semver files
+
+The [48-move request](operations_ladder/semver.json) places each bundled upstream file
+in its own module at the corresponding `.mjs` path, including `index.mjs`.
+Two generated helpers go into `runtime.mjs`. The public `entry.mjs` imports the
+workers in evaluation order and calls `require_index()` once for its default
+export. The output keeps esbuild's CommonJS wrappers. The published package
+also contains `bin/semver.js`, `classes/index.js`, and `preload.js`, which the
+bundler never includes in this entry.
+
+`classes/range.js` and `classes/comparator.js` require each other inside their
+wrappers. Move both units into `classes/comparator.mjs` first, then move the
+range unit from there into `classes/range.mjs`. Both intermediate moves preserve
+the public entry's exports. Keeping a side-effect import when the last named
+reference moves preserves the registration order.
+
+The [Node test](operations_ladder/semver.mjs) obtains the expected upstream paths
+from esbuild's input metafile. It compares the full declaration syntax of each
+emitted wrapper with the bundle's wrapper for that path, as well as the helpers
+and entry call. It also exercises the Range–Comparator cycle and checks that
+the public API exposes the class objects from the reconstructed files.
+
+At planner commit `9046f1de2c`, the full 48-move CLI run took **2,117 ms median**
+(1,323–2,964 ms across 12 runs after one warm-up). Each run read the
+unchanged 70,852-byte bundle and published 49 modules to a fresh directory.
+All 12 outputs passed the separate Node ownership and behavior checks.
 
 ## Historical placement results
 
