@@ -41,22 +41,11 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
   split : CheckedSplit.Construction source spec requested
   ordered : split.program.evalOrder = spec.order ++ [spec.entry]
 
-/-- A checked placement derived by a caller-selected planner. -/
-structure PlannedConstruction (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
-    (makePlan : EsmSplit.Bundle → EsmSplit.Plan) where
-  bundle : EsmSplit.Bundle
-  plan : EsmSplit.Plan
-  program : Program
-  sound : CheckedSplit.Sound source spec requested program
-  footprints : FootprintsOfSyntax (CheckedSplit.sourceStatements source) bundle
-  planned : plan = makePlan bundle
-  constructed : program = splitProgram (CheckedSplit.sourceStatements source) bundle plan
-
 /-- Check a planner's proposed dense placement and linked schedule. The move
 theorem establishes exactly normal-completion equivalence. -/
 def checkPlannedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
     (makePlan : EsmSplit.Bundle → EsmSplit.Plan) :
-    Except String (PlannedConstruction source spec requested makePlan) := do
+    Except String (CheckedSplit.Construction source spec requested makePlan) := do
   let .isTrue requestedNormal :=
     (inferInstance :
       Decidable
@@ -130,8 +119,7 @@ def checkedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guar
   let .isTrue ordered :=
     (inferInstance : Decidable (built.program.evalOrder = spec.order ++ [spec.entry]))
     | throw "the constructed modules do not follow the requested order"
-  return ⟨⟨built.bundle, built.plan, built.program, built.sound,
-    built.footprints, built.planned, built.constructed⟩, ordered⟩
+  return ⟨built, ordered⟩
 
 theorem checkedMoveSplit_sound {source spec requested} {result : Construction source spec requested}
     (_accepted : checkedMoveSplit source spec requested = .ok result) :

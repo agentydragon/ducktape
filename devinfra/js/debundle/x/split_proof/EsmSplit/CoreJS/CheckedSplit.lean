@@ -62,13 +62,14 @@ def sourceStatements (source : Program) : List Stmt :=
 
 /-- The layout used to construct the program is also available to an artifact
 writer. The guarantee is tied to the CoreJS program. -/
-structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) where
+structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
+    (makePlan : EsmSplit.Bundle → EsmSplit.Plan := (EsmSplit.mkPlan · spec)) where
   bundle : EsmSplit.Bundle
   plan : EsmSplit.Plan
   program : Program
   sound : Sound source spec requested program
   footprints : FootprintsOfSyntax (sourceStatements source) bundle
-  planned : plan = EsmSplit.mkPlan bundle spec
+  planned : plan = makePlan bundle
   constructed : program = splitProgram (sourceStatements source) bundle plan
 
 private theorem forRequest {source output : Program} (requested : Guarantee)
