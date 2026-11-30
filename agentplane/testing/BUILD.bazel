@@ -153,6 +153,8 @@ py_library(
         ":sandbox_fixtures",
         "//agentplane/env:config",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher:testing_client",

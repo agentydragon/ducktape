@@ -188,6 +188,8 @@ py_test(
         "//agentplane/history_service/testing:go_service",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/net/peertls:config",
+        "//agentplane/policy_controller/testing:fixtures",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler/api:sampler_admin_pb2",

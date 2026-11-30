@@ -22,6 +22,7 @@ py_library(
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/history_service/testing:history",
+        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//testing:postgres_fixtures",
         "@pypi//pytest",

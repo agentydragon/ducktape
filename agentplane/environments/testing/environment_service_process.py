@@ -23,7 +23,7 @@ from agentplane.net.peertls.config import (
     TLS,
     ClientTLS,
 )
-from agentplane.policy_controller.testing.policy_controller_process import policy_controller
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto.identity_pb2 import SandboxDestination
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.go_process import (
@@ -110,7 +110,7 @@ class EnvironmentServiceProcess:
 @asynccontextmanager
 async def run_environment_service(
     kubeconfig: Path,
-    namespace: str,
+    policy_controller: PolicyController,
     *,
     caller_uri: str,
     environment_runtime_ca: CertificateAuthority | None = None,
@@ -118,6 +118,8 @@ async def run_environment_service(
     runtime_proxy_executor_callers: Sequence[str] = (),
 ) -> AsyncIterator[EnvironmentServiceProcess]:
     """Serve production methods and auth over a supplied Kubernetes API server.
+
+    Identities are read through `policy_controller`, whose namespace is the Sandbox namespace.
 
     The Runtime proxy uses its dedicated service SVID to connect to each Sandbox Runtime.
     Its method grants are configurable so tests can opt into Controller or Executor operations.
@@ -159,20 +161,12 @@ async def run_environment_service(
             service_certificates[uri] = issue_workload_leaf(ca, uri, client_dir)
 
         runtime_proxy_cert, runtime_proxy_key = service_certificates[GATEWAY_RUNTIME_PROXY_URI]
-        policy_service = await stack.enter_async_context(
-            policy_controller(
-                kubeconfig,
-                policy_namespace=namespace,
-                ca=ca,
-                directory=directory / "policy-controller",
-                client_uri=SANDBOX_CONTROLLER_URI,
-            )
-        )
+        policy_service = policy_controller.peer(SANDBOX_CONTROLLER_URI)
         credentials = grpc.ssl_channel_credentials(root_certificates=ca.cert_pem)
         environment = {
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
-            "ENVIRONMENTS_TEST_NAMESPACE": namespace,
+            "ENVIRONMENTS_TEST_NAMESPACE": policy_controller.namespace,
             "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
             "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
             "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),

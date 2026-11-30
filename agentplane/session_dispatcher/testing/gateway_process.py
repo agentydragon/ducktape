@@ -22,7 +22,7 @@ from agentplane.environments.testing.environment_service_process import (
 )
 from agentplane.identity.auth import listener as workload_listener
 from agentplane.net.peertls import config as runtime_transport
-from agentplane.policy_controller.testing.policy_controller_process import policy_controller
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.settings import Settings
 from agentplane.testing.go_process import (
@@ -74,6 +74,7 @@ class GatewayProcess:
     process: asyncio.subprocess.Process
     target: str
     environment_service: EnvironmentServiceProcess
+    policy_controller: PolicyController
     service_certificates: dict[str, tuple[Path, Path]]
     _restart: RestartGoProcess
     _close_listener: Callable[[], None]
@@ -138,12 +139,15 @@ async def run_gateway(
     kubeconfig: Path,
     *,
     database_url: str,
-    namespace: str,
+    policy_controller: PolicyController,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
     environment_runtime_ca: CertificateAuthority | None = None,
 ) -> AsyncIterator[GatewayProcess]:
-    """Run the Dispatcher and an independent production Environments Runtime proxy peer."""
+    """Run the Dispatcher and an independent production Environments Runtime proxy peer.
+
+    Both read Identities through `policy_controller`, whose namespace is the Sandbox namespace.
+    """
     binary = Runfiles.CreateOrRaise().root() / _SESSIONS_BINARY
     migration_log = undeclared_outputs_dir() / f"go-sessions-migration-{uuid4().hex}.log"
     await asyncio.to_thread(_migrate, binary, database_url, migration_log)
@@ -156,7 +160,7 @@ async def run_gateway(
     async with (
         run_environment_service(
             kubeconfig,
-            namespace,
+            policy_controller,
             caller_uri=runtime_transport.APP_URI,
             environment_runtime_ca=environment_runtime_ca,
             runtime_proxy_controller_callers=runtime_proxy_controller_callers,
@@ -185,19 +189,10 @@ async def run_gateway(
                 directory = settings_directory / service.rsplit("/", 1)[-1]
                 directory.mkdir()
                 service_certificates[service] = issue_workload_leaf(environment_runtime_ca, service, directory)
-            policy_service = await listeners.enter_async_context(
-                policy_controller(
-                    kubeconfig,
-                    policy_namespace=namespace,
-                    ca=environment_runtime_ca,
-                    directory=settings_directory / "policy-controller",
-                    client_uri=runtime_transport.GATEWAY_SESSIONS_URI,
-                )
-            )
             effective_settings = Settings(
-                sandbox_namespace=namespace,
-                policy_namespace=namespace,
-                policy_service=policy_service,
+                sandbox_namespace=policy_controller.namespace,
+                policy_namespace=policy_controller.namespace,
+                policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
                 kubeconfig=kubeconfig,
                 rpc=rpc_settings,
                 gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
@@ -230,6 +225,7 @@ async def run_gateway(
                     process=started.process,
                     target=f"localhost:{rpc_listener.port}",
                     environment_service=environment_service,
+                    policy_controller=policy_controller,
                     service_certificates=service_certificates,
                     _restart=restart_process,
                     _close_listener=rpc_listener.socket.close,

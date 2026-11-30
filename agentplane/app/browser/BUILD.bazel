@@ -121,6 +121,7 @@ py_library(
         "//agentplane/app/testing:thread_browser",
         "//agentplane/app/testing:thread_browser_backends",
         "//agentplane/history_service/testing:fixtures",
+        "//agentplane/policy_controller/testing:fixtures",
         "//agentplane/testing:kubernetes_apiserver_fixtures",
         "//testing:postgres_fixtures",
     ],

@@ -41,6 +41,7 @@ from agentplane.app.testing.thread_browser import (
 )
 from agentplane.app.testing.thread_browser_backends import review_view, sandbox, service_history_db_url
 from agentplane.history_service.testing.fixtures import history_on, history_service, service_database_template
+from agentplane.policy_controller.testing.fixtures import policy_controllers
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
 from testing.postgres_fixtures import (
     database_clones,

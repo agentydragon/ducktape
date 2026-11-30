@@ -13,6 +13,7 @@ from agentplane.env.e2e.testing.process import RunningRunner
 from agentplane.environments.testing.environment_service_process import EnvironmentServiceProcess
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service
 from agentplane.net.peertls.config import MTLS, SANDBOX_CONTROLLER_URI
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
@@ -28,6 +29,7 @@ async def run_runtime_with_history(
     sandbox_control: SandboxControlClient,
     *,
     api: KubernetesApiServer,
+    policy_controller: PolicyController,
     directory: Path,
 ) -> AsyncIterator[RunningRunner]:
     control = EnvironmentRuntimeControl(
@@ -48,9 +50,9 @@ async def run_runtime_with_history(
             history_service.database_url,
             api=api,
             directory=ingress_directory,
+            policy_controller=policy_controller,
             writer_namespaces=(sandbox.namespace,),
             svid_ca=environment_service.ca,
-            policy_namespace=sandbox.namespace,
         ) as ingress_service,
         history_ingress(ingress_service.ingress_target) as ingress,
         RunningRunner(

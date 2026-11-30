@@ -39,6 +39,7 @@ from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
 from agentplane.notification_service.api.notifications import notifications_pb2_grpc
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -59,6 +60,7 @@ class SandboxesAccess:
 @dataclass(frozen=True)
 class GatewayAccess:
     target: str
+    policy_controller: PolicyController
     tls: ClientTLS | None = None
     environment_runtime_ca: CertificateAuthority | None = None
 
@@ -602,7 +604,7 @@ async def app_process(
                 environments = await backends.enter_async_context(
                     run_environment_service(
                         sandboxes.kubeconfig,
-                        sandboxes.namespace,
+                        gateway.policy_controller,
                         caller_uri=APP_URI,
                         environment_runtime_ca=gateway.environment_runtime_ca,
                     )
