@@ -60,6 +60,7 @@ go_test(
         "//agentplane/sampler/providers/responses",
         "//agentplane/sampler/testing/exporttest",
         "//agentplane/sandboxes/api",
+        "//agentplane/testing/eventually",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/kubeapiserver",
         "//agentplane/testing/postgres",

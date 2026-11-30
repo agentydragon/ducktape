@@ -6,6 +6,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -50,6 +51,10 @@ func TestTheExporterActsForTheIdentityASessionExecutesAs(t *testing.T) {
 	if err := fixture.identity.Objects.Delete(t.Context(), fixture.identity.Identity); err != nil {
 		t.Fatal(err)
 	}
+	eventually.Eventually(t, "the Identity view to observe the deletion", func() bool {
+		_, found, err := fixture.identities.GetIdentityUID(t.Context(), identity.Name)
+		return err == nil && !found
+	})
 	if err := fixture.source.ChangeModels(t.Context(), delegated, 1, "test-model-after-deletion"); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -171,6 +173,18 @@ func requireRefused(t *testing.T, resolves *resolver.Resolver, leaf *x509.Certif
 	}
 }
 
+// awaitRefused waits for the Identity view, which follows the API server asynchronously, to observe a
+// revocation: until then the credential still resolves.
+func awaitRefused(t *testing.T, resolves *resolver.Resolver, leaf *x509.Certificate) {
+	t.Helper()
+	var resolved resolver.Peer
+	var err error
+	eventually.Eventually(t, "revoked Identity credential to be refused", func() bool {
+		resolved, err = resolves.Resolve(t.Context(), leaf)
+		return errors.Is(err, resolver.ErrRefused)
+	}, func() string { return fmt.Sprintf("resolved %+v, %v; want refused", resolved, err) })
+}
+
 func TestAnAcceptedIncarnationResolvesToItsIdentity(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	pod := types.UID("11111111-1111-4111-8111-111111111111")
@@ -253,7 +267,7 @@ func TestADeletedIdentityRevokesItsCredentials(t *testing.T) {
 	if err := objects.Delete(ctx, identity); err != nil {
 		t.Fatal(err)
 	}
-	requireRefused(t, resolves, record.leaf)
+	awaitRefused(t, resolves, record.leaf)
 	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: identity.Name}, Spec: identity.Spec}
 	if err := objects.Create(ctx, successor); err != nil {
 		t.Fatal(err)
@@ -284,14 +298,15 @@ func TestARecordNamingNoUIDFollowsTheLiveIdentity(t *testing.T) {
 	if err := objects.Delete(ctx, identity); err != nil {
 		t.Fatal(err)
 	}
-	requireRefused(t, resolves, standing.leaf)
+	awaitRefused(t, resolves, standing.leaf)
 	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: identity.Name}, Spec: identity.Spec}
 	if err := objects.Create(ctx, successor); err != nil {
 		t.Fatal(err)
 	}
-	if peer, err := resolves.Resolve(ctx, standing.leaf); err != nil || peer.Subject != (resolver.Identity{Name: successor.Name, UID: successor.UID}) {
-		t.Fatalf("resolved %+v, %v", peer, err)
-	}
+	eventually.Eventually(t, "successor Identity to be followed", func() bool {
+		peer, err = resolves.Resolve(ctx, standing.leaf)
+		return err == nil && peer.Subject == (resolver.Identity{Name: successor.Name, UID: successor.UID})
+	}, func() string { return fmt.Sprintf("resolved %+v, %v", peer, err) })
 	pod := types.UID("14141414-1414-4141-8141-141414141414")
 	bound := issue(t, ca, servedNamespace, "test-bound-unpinned-identity", nil, identityPodSpec(pod, ""), &workloadapi.Binding{PodUID: pod}, credentialIDs[1])
 	if peer, err := resolves.Resolve(ctx, bound.leaf); err != nil || peer.Subject != (resolver.Identity{Name: subjectIdentity, UID: identityUID(t, policyNamespace)}) || peer.Pod == nil || peer.Pod.UID != pod {

@@ -20,6 +20,7 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -314,8 +315,16 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 		t.Fatal(err)
 	}
 	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
-	if err := read(svidConnection(t, ca, service, successorWorkload.URI)); status.Code(err) != codes.NotFound {
-		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", err)
+	// The Identity view follows the API server asynchronously: until it has the successor, the successor's
+	// credential is refused as unauthenticated.
+	successorConnection := svidConnection(t, ca, service, successorWorkload.URI)
+	var readErr error
+	eventually.Eventually(t, "the Identity view to observe the successor", func() bool {
+		readErr = read(successorConnection)
+		return status.Code(readErr) != codes.Unauthenticated
+	})
+	if status.Code(readErr) != codes.NotFound {
+		t.Fatalf("a same-named successor Identity read its predecessor's Session: %v", readErr)
 	}
 }
 
