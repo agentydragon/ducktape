@@ -163,14 +163,23 @@ const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "str
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
-// Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it.
-const wellKnownSymbols = Object.fromEntries(WELL_KNOWN_SYMBOLS.map((key) => [key, Symbol[key]]));
+// Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it. Only the well-known symbol counts: Node 22
+// defines `Symbol.dispose` and `Symbol.asyncDispose` as its own `nodejs.dispose` and `nodejs.asyncDispose` symbols.
+const wellKnownSymbols = Object.fromEntries(
+  WELL_KNOWN_SYMBOLS.filter((key) => Symbol[key]?.description === `Symbol.${key}`).map((key) => [key, Symbol[key]])
+);
 
 function symbolObservations() {
   const binding = Object.getOwnPropertyDescriptor(globalThis, "Symbol");
   const stableSymbol = (key, expected) => {
     const member = Object.getOwnPropertyDescriptor(symbolConstructor, key);
-    return stableConstructor && member?.value === expected && !member.writable && !member.configurable;
+    return (
+      stableConstructor &&
+      expected !== undefined &&
+      member?.value === expected &&
+      !member.writable &&
+      !member.configurable
+    );
   };
   const stableConstructor = binding?.value === symbolConstructor;
   return {
