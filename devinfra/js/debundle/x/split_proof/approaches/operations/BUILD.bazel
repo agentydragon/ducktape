@@ -55,6 +55,9 @@ js_test(
 js_test(
     name = "static_graph_test",
     data = [
+        "fixtures/js_graph/entry.js",
+        "fixtures/js_graph/operations.json",
+        "fixtures/js_graph/provider.js",
         "fixtures/static_graph/before.mjs",
         "fixtures/static_graph/consumer.mjs",
         "fixtures/static_graph/lib/api.mjs",
@@ -210,7 +213,10 @@ js_test(
 
 js_library(
     name = "lint_sources",
-    srcs = glob(["**/*.mjs"]),
+    srcs = glob([
+        "**/*.js",
+        "**/*.mjs",
+    ]),
 )
 
 eslint_test(

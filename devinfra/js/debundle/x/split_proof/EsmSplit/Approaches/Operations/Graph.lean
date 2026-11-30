@@ -23,7 +23,8 @@ def GraphModule.fromAST (name : String) (ast : Lean.Json) : Except String GraphM
   return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source }
 
 /-- Resolve only ordinary static requests from the parsed source, with the same
-URL rules the linker will use. Reject unsupported paths before opening them. -/
+URL rules the linker will use. The host must load the source and emitted files
+as ES modules. Reject unsupported paths before opening them. -/
 def GraphModule.dependencies (file : GraphModule) : Except String (List String) := do
   let mut deps := #[]
   for node in file.nodes do
@@ -31,7 +32,8 @@ def GraphModule.dependencies (file : GraphModule) : Except String (List String) 
     | "ImportDeclaration" =>
       let req ← ModuleInput.importDecl file.name node
       validateModulePaths [req.source]
-      unless req.source.endsWith ".mjs" do throw s!"expected a local .mjs dependency: {req.source}"
+      unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
+        throw s!"expected a local .mjs or .js dependency: {req.source}"
       deps := deps.push req.source
     | "ExportAllDeclaration" => throw "unsupported re-export from another module"
     | "ExportNamedDeclaration" =>
