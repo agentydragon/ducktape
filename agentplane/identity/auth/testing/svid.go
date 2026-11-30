@@ -8,10 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/google/uuid"
@@ -20,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -201,36 +197,4 @@ func identitySubject(workload Workload, identity *policyapi.Identity) auth.Ident
 		}},
 		PodName: workload.Principal.PodName, PodUID: workload.Principal.PodUID,
 	}
-}
-
-// policyReaderURI is the service identity the PolicyService fixture admits for Identity reads; its
-// value does not matter to the tests that resolve Identities.
-const policyReaderURI = peertls.SessionsURI
-
-// IdentityUIDs serves the real PolicyService over objects and returns the Identity UID source a
-// service built on identitycache has: a cache following that service's Identity watch. An Identity
-// created, replaced or deleted through objects reaches it after the watch event, so a test that
-// asserts on such a change waits for it.
-func IdentityUIDs(t *testing.T, objects client.WithWatch, policyNamespace string) auth.IdentityUIDReader {
-	t.Helper()
-	return identityUIDs(t, policyservice.ServeObjects(t, objects, policyNamespace, policyReaderURI))
-}
-
-// IdentityUIDsFromConfig is IdentityUIDs over a new client of config.
-func IdentityUIDsFromConfig(t *testing.T, config *rest.Config, policyNamespace string) auth.IdentityUIDReader {
-	t.Helper()
-	return identityUIDs(t, policyservice.Serve(t, config, policyNamespace, policyReaderURI))
-}
-
-func identityUIDs(t *testing.T, peer identitycache.Peer) auth.IdentityUIDReader {
-	t.Helper()
-	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	if err := identities.WaitCurrent(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	return identities
 }

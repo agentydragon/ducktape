@@ -3725,7 +3725,6 @@ flowchart LR
     STANDING_WORKLOAD_IDENTITY[Standing workloads run as Identities; proxy observation remains]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity database owner, binding model details and agent teardown]
-    IDENTITY_VIEW_CONSISTENCY[In flight: versioned Identity view, read-your-writes and one fixture]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
     POLICY_SUBJECTS_IDENTITY_ONLY[Unscheduled decision: retire Sandbox-scoped grants and ServiceAccount subjects]
     IDENTITY_OWNERSHIP_DESIGN -. binding shape .-> POLICY_SUBJECTS_IDENTITY_ONLY
@@ -3773,17 +3772,6 @@ and the migration and cutover. Shares the Session-release question with
 question with
 [`KUBERNETES_DECOUPLING_DESIGN`](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
 **Exit:** the operator decides the open items; follow-ups become nodes.
-
-### `IDENTITY_VIEW_CONSISTENCY` — versioned Identity view, read-your-writes and one fixture
-
-**In flight, 2026-11-30 (this agent session).** Every service reads Identities through the PolicyService
-view; only the Policy Controller reads the CRs, and the verifier contract documents watch-propagated
-revocation. [The plan](identity_view_consistency.md) gives the view versioned snapshots and tests
-write-and-wait helpers so they stop racing it, and emits one `upsert` for a same-pass replacement.
-Merged: the versioned view (#20916), the server's upsert-only replacement (#20928), the policy reader
-(#20929) and the Sandbox Controller (#20930) on `WaitAfter`, and the shared fixture (#20931). The view's
-`Changed()` and the duplicated `identitySources` fields are deleted. Open: converting the remaining
-fixture users. **Exit:** the plan's acceptance holds.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 
