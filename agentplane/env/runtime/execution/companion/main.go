@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	controlpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/companion/control/controlpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -106,6 +108,11 @@ func serve(ctx context.Context, config Config, supervisor *supervision.Superviso
 		return err
 	}
 	defer healthListener.Close()
+	executor, err := openExecutorEndpoint(config.Listen)
+	if err != nil {
+		return err
+	}
+	defer executor.close()
 	lifetime, cancel := context.WithCancel(ctx)
 	defer cancel()
 	state := &companionOwnership{
@@ -116,6 +123,7 @@ func serve(ctx context.Context, config Config, supervisor *supervision.Superviso
 	controlServer := grpc.NewServer(grpc.MaxRecvMsgSize(1 << 20))
 	controlpb.RegisterCompanionControlServer(controlServer, &companionControl{
 		lifetime: lifetime, cancel: cancel, state: state, config: config, supervisor: supervisor,
+		executor: executor, healthAddress: healthListener.Addr().String(),
 	})
 	healthServerGRPC := health.NewServer()
 	healthServerGRPC.SetServingStatus(controlpb.CompanionControl_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
@@ -160,12 +168,52 @@ type companionControl struct {
 	state      *companionOwnership
 	config     Config
 	supervisor *supervision.Supervisor
+	executor   executorEndpoint
+	// healthAddress is where the HTTP health endpoint listens, with its port resolved.
+	healthAddress string
+}
+
+// executorEndpoint is the address the executor serves on. A fixed URL is bound by the backend itself. A URL
+// with port 0 is opened here and kept open for the companion's life, so no other process can take its port,
+// and each native backend inherits it.
+type executorEndpoint struct {
+	url      string
+	listener *net.TCPListener
+}
+
+func openExecutorEndpoint(listen string) (executorEndpoint, error) {
+	endpoint, err := url.Parse(listen)
+	if err != nil {
+		return executorEndpoint{}, err
+	}
+	if endpoint.Port() != "0" {
+		return executorEndpoint{url: listen}, nil
+	}
+	opened, err := listener.Open(endpoint.Host)
+	if err != nil {
+		return executorEndpoint{}, err
+	}
+	tcp, ok := opened.(*net.TCPListener)
+	if !ok {
+		opened.Close()
+		return executorEndpoint{}, errors.New("executor listener is not a TCP listener")
+	}
+	return executorEndpoint{url: "ws://" + tcp.Addr().String(), listener: tcp}, nil
+}
+
+func (e executorEndpoint) close() {
+	if e.listener != nil {
+		_ = e.listener.Close()
+	}
 }
 
 func (s *companionControl) Inspect(_ context.Context, _ *controlpb.InspectRequest) (*controlpb.InspectResponse, error) {
 	s.state.mu.Lock()
 	defer s.state.mu.Unlock()
-	return &controlpb.InspectResponse{Generation: s.state.status.Generation, Owned: s.state.status.Owned}, nil
+	return &controlpb.InspectResponse{
+		Generation: s.state.status.Generation, Owned: s.state.status.Owned,
+		ListenUrl: s.executor.url, HealthAddress: s.healthAddress,
+	}, nil
 }
 
 func (s *companionControl) Fence(_ context.Context, request *controlpb.FenceRequest) (*controlpb.FenceResponse, error) {
@@ -177,10 +225,16 @@ func (s *companionControl) Fence(_ context.Context, request *controlpb.FenceRequ
 }
 
 func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.ServerStreamingServer[controlpb.ClaimResponse]) error {
-	command, err := s.command(request)
+	command, files, err := s.command(request)
 	if err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
+	// The backend has its own copies once it starts; ours must not outlive this claim.
+	defer func() {
+		for _, file := range files {
+			_ = file.Close()
+		}
+	}()
 	s.state.mu.Lock()
 	if s.state.status.Owned || s.state.fencing {
 		s.state.mu.Unlock()
@@ -188,9 +242,10 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 		return status.Error(codes.Aborted, "executor companion already owned or fencing")
 	}
 	process, err := s.supervisor.NewProcess(supervision.ProcessConfig{
-		Command:   command,
-		Env:       request.GetEnvironment(),
-		StopGrace: 5 * time.Second,
+		Command:    command,
+		Env:        request.GetEnvironment(),
+		StopGrace:  5 * time.Second,
+		ExtraFiles: files,
 	})
 	if err != nil {
 		s.state.mu.Unlock()
@@ -235,12 +290,32 @@ func (s *companionControl) Claim(request *controlpb.ClaimRequest, stream grpc.Se
 	}
 }
 
-func (s *companionControl) command(request *controlpb.ClaimRequest) ([]string, error) {
-	binary := s.config.Binary
+// command is the backend's command line and the descriptors it inherits. Only the native backend can inherit
+// the held listener of an ephemeral executor port.
+func (s *companionControl) command(request *controlpb.ClaimRequest) ([]string, []*os.File, error) {
+	binary, endpoint := s.config.Binary, s.executor.url
+	var files []*os.File
+	if s.executor.listener != nil {
+		if request.GetImplementation() == backend.ImplementationCodex {
+			return nil, nil, errors.New("an executor started on port 0 serves only the native backend")
+		}
+		file, err := s.executor.listener.File()
+		if err != nil {
+			return nil, nil, fmt.Errorf("duplicate the executor listener: %w", err)
+		}
+		files, endpoint = []*os.File{file}, backend.InheritedListener
+	}
 	if request.GetImplementation() == backend.ImplementationCodex {
 		binary = s.config.CodexBinary
 	}
-	return backend.Command(request.GetImplementation(), binary, s.config.Listen, request.GetLimitsJson())
+	command, err := backend.Command(request.GetImplementation(), binary, endpoint, request.GetLimitsJson())
+	if err != nil {
+		for _, file := range files {
+			_ = file.Close()
+		}
+		return nil, nil, err
+	}
+	return command, files, nil
 }
 
 type companionOwnership struct {

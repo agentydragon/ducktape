@@ -21,6 +21,12 @@ agentplane-execution-service companion --socket /run/agentplane/executor/control
   --listen ws://127.0.0.1:4501 --binary /run/agentplane/environment/bin/agentplane-execution-service --health-listen 0.0.0.0:4502
 ```
 
+Tests start the companion with `--listen ws://127.0.0.1:0` and `--health-listen 127.0.0.1:0`. The companion then
+opens both listeners itself, keeps the executor's open for its whole life and reports both addresses in `Inspect`
+(`listen_url`, `health_address`), so no other process can take either port between choosing and binding it. The
+native backend inherits the executor listener as `--listen fd:3`; the Codex backend takes only a URL, so a claim
+for it on port 0 is refused. Pods keep a fixed port.
+
 `EnvironmentSandboxTemplate.executor_resources` overrides only the companion's Kubernetes
 requests and limits. Runtime's overrides apply to its own container. Both run as UID and GID 1000
 and share writable Sandbox state, workspace, home and temporary paths. They also mount the same
