@@ -165,18 +165,26 @@ cases.push({
     "decoded output units differ from the planned placement",
   ],
 });
-// Both observed statements retain unit 1 and capture seed. Only the first
-// preserves the opaque request's original JavaScript.
-const opaqueSource = parse("const seed=7; host[method](seed);");
-for (const [body, expected] of [
-  ["host[method](seed);", true],
-  ["host[method](seed + 1);", /emitted syntax differs from original opaque unit 1/],
+// Changing a concrete or retained expression while keeping its ordinal and captures must fail.
+for (const [original, changed, refusal] of [
+  ["host[method](seed);", "host[method](seed + 1);", /emitted syntax differs from original expression statement 1/],
+  [
+    "({ value: host.copied } = seed);",
+    "({ other: host.copied } = seed);",
+    /emitted syntax differs from original opaque unit 1/,
+  ],
 ]) {
-  cases.push({
-    kind: "opaqueExpressionReadback",
-    input: { source: opaqueSource, observed: parse(`const seed = 7;\n${body}`) },
-    expected,
-  });
+  const source = parse(`const seed=7; ${original}`);
+  for (const [body, expected] of [
+    [original, true],
+    [changed, refusal],
+  ]) {
+    cases.push({
+      kind: "expressionReadback",
+      input: { source, observed: parse(`const seed = 7;\n${body}`) },
+      expected,
+    });
+  }
 }
 for (const [controls, reason] of [
   [{ maker: "export const wrong = 0;" }, /original linker: the module providers\/maker\.mjs does not export build/],

@@ -323,9 +323,16 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
     if scripts.contains (origin, 0) then
       return ← retain none
   | .operations =>
-    if (!exported &&
-        ["ExpressionStatement", "IfStatement", "BlockStatement", "TryStatement"].contains
-          (Lower.typ j)) || opaqueConstInitializer j then
+    if !exported && Lower.typ j == "ExpressionStatement" then
+      -- Retention checks source context and captures even when this unit lowers concretely.
+      let retained ← retain none
+      let (ast, sites) := numberSites origin format.scripts j
+      if sites.templates.isEmpty then
+        if let .ok stmt := FromESTree.linkedUnit imports ast profile then
+          return (stmt, [], [])
+      return retained
+    if (!exported && ["IfStatement", "BlockStatement", "TryStatement"].contains (Lower.typ j)) ||
+        opaqueConstInitializer j then
       return ← retain none
     checkOperationsClosureContext j
   | .linked | .deferredClass _ =>
@@ -525,7 +532,8 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
       let actual := unwrapExportedDeclaration ast
       let checkedKind := match stmt with
         | .opaque .. => some "opaque unit"
-        | _ => if checksClosureSyntax actual then some "closure unit" else none
+        | _ => if Lower.typ actual == "ExpressionStatement" then some "expression statement"
+          else if checksClosureSyntax actual then some "closure unit" else none
       if let some kind := checkedKind then
         let some expected := original[id]? | throw s!"source unit {id} is missing"
         unless

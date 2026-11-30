@@ -77,12 +77,14 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | .opaque _ [(_, .const)] [] _ .world => true
   | stmt => primitiveConst stmt
 
+private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
+  nodes[id]?.any fun node => Lower.typ node == "ExpressionStatement"
 
 def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) (stmt : CoreJS.Stmt) :
     Except String EsmSplit.Stmt := do
   let retained := match stmt with
     | .opaque _ [] [] _ .world => true
-    | _ => Lower.typ node == "ClassDeclaration"
+    | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
   unless movableDeclaration stmt || retained do
     throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement or class"
   let summary := CheckedSplit.summarizeStmt exports stmt
@@ -159,7 +161,10 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
   -- The operation fixes the target's import order. Evaluate that graph to
   -- obtain the module order, then check the placement against the original rows.
   let spec := { spec with sequential := true, order := plan.evalOrder.filter (· != spec.entry) }
-  if orderChanged || hasHoists || !indexed.source.localExports.isEmpty then
+  -- The inline-declaration proof retains every nondeclaration in the entry.
+  let movedExpression := plan.mods.any fun m =>
+    m.name != plan.entry && m.stmts.any (expressionStatement indexed.source.nodes)
+  if orderChanged || hasHoists || movedExpression || !indexed.source.localExports.isEmpty then
     EsmSplit.validateModulePaths (plan.mods.map (·.name))
     -- The actual linked schedule below discharges ordering, including effects
     -- and eager reads. The planner still checks placement, scope and coverage.
@@ -184,7 +189,7 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
         have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
 
-def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (indexed : Bool) :
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (sourceNodes : Option (Array Lean.Json)) :
     Except String Unit := do
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
@@ -199,8 +204,11 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    unless (if indexed then movableDeclaration stmt else primitiveConst stmt) do
-      throw s!"unsupported unit {unit}: expected a supported lexical declaration or synchronous function"
+    let movable := match sourceNodes with
+      | some nodes => movableDeclaration stmt || expressionStatement nodes unit
+      | none => primitiveConst stmt
+    unless movable do
+      throw s!"unsupported unit {unit}: expected a supported declaration or top-level expression statement"
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
     Except String Unit := do
@@ -210,7 +218,7 @@ def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.
 
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String (Transition state.program) := do
-  operation.checkSelection state.program state.indexed.isSome
+  operation.checkSelection state.program (state.indexed.map (·.source.nodes))
   let spec := placement state.program operation
   let denseMove (_ : Unit) : Except String (Transition state.baseline) := do
     let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion

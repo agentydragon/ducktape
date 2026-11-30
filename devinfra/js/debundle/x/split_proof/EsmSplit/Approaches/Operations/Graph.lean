@@ -63,7 +63,7 @@ structure GraphPart where
 private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except String GraphPart := do
   let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
   let current : Program := ⟨part.file.name, part.modules.map fun m => { m with body := localRows m }⟩
-  request.checkSelection current true
+  request.checkSelection current (some part.file.nodes)
 
   -- Plan inside the original lexical scope. The extra planner row keeps the
   -- public interface in the original module, even for moved inline exports.

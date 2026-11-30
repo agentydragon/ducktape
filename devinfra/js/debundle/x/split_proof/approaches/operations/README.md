@@ -57,8 +57,8 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
-A move extracts single-name `const` declarations and synchronous function
-declarations from an import-free input. A single-name `let` can move with
+A move extracts single-name `const` declarations, synchronous function
+declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
 a primitive initializer and its writers.
 Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
@@ -105,7 +105,29 @@ string keys can move as one unit. Each method must lower to a concrete CoreJS
 body. The [lazy factory fixture](fixtures/lazy_factory/) moves a factory table
 and imports it into the entry, where registration, invocation and the cache
 remain. Calling a method through the table preserves its receiver. A factory
-passed inline to a registration call has no separate unit to select.
+passed inline to a registration call can move with the call.
+
+Select a top-level expression statement by its original ordinal in `units`.
+The worker evaluates the whole expression, including its receiver, property
+lookups, arguments and nested functions. The checker compares the linked
+order and captured cells and checks the reparsed statement against its
+original syntax. Expressions outside concrete CoreJS lowering use the same
+opaque unit and checked captures in both programs. The
+[expression fixture](fixtures/expression_statements/) moves an ambient call,
+a setter invocation and a destructuring assignment; its host records the
+getter and setter order in Node.
+
+The [registration fixture](fixtures/factory_registration/) moves
+`table.build = function (...) { ... }` and `table.register(key, function (...) { ... })`.
+Its unchanged consumer checks callback identity, a rebound receiver, and the
+entry's call count and cache identity after two requests. Moving the
+registration across a change of receiver, or moving the callback away from
+a binding it writes, fails before publication.
+
+Individual methods of one object literal share the table's source unit.
+Giving an inline function its own worker export would add an ESM cell and
+change the closure's allocation region. The operations guarantee compares
+the full CoreJS heap and binding state.
 
 ## Existing ESM graphs
 
@@ -169,6 +191,12 @@ The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
 to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
 observes the two worker exports referencing the object allocated by the factory.
+
+A standalone move that extracts `export const first = …` and `export const second = …`
+together with `first.current = first` can be refused when the generated entry
+cannot resolve both public names to their original cells. Declaring `first`
+and `second` locally and writing `export { first, second }` gives the checker
+an export list to keep in the entry.
 
 The [named-export fixture](fixtures/named_exports/) moves a closure with two
 public aliases. The unchanged consumer calls both and checks their identity. The entry imports the helper and publishes each alias from the

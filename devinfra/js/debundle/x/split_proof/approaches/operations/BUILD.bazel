@@ -158,6 +158,24 @@ js_test(
 )
 
 js_test(
+    name = "expression_statement_test",
+    data = [
+        "fixtures/expression_statements/consumer.mjs",
+        "fixtures/expression_statements/entry.mjs",
+        "fixtures/expression_statements/host.mjs",
+        "fixtures/expression_statements/operations.json",
+        "fixtures/factory_registration/consumer.mjs",
+        "fixtures/factory_registration/entry.mjs",
+        "fixtures/factory_registration/operations.json",
+        "//devinfra/js/debundle/x/split_proof:observe_module",
+        "//devinfra/js/debundle/x/split_proof:operations",
+        "//devinfra/js/debundle/x/split_proof/translation:parser",
+    ],
+    entry_point = "expression_statement_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "lazy_factory_test",
     data = [
         "fixtures/lazy_factory/entry.mjs",
