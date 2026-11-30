@@ -22,7 +22,6 @@ from agentplane.env.config import Executor, GuestResources
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, ModelConfig, default_attribution
-from agentplane.notification_service.settings import NoticeDebounceSettings
 from agentplane.sampler import settings
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
 from cluster.cdk8s.secret_ref import SecretKey
@@ -221,7 +220,6 @@ class Environment:
     app: AppProps | None
     actions: ActionsProps
     mcp_edge: McpEdgeProps
-    notifications_debounce: NoticeDebounceSettings
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool

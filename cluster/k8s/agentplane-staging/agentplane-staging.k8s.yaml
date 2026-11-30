@@ -10295,25 +10295,11 @@ data:
         client_uri: spiffe://agentplane/notifications
       target: sessions.agentplane-staging.svc.cluster.local:8080
       request_timeout_s: 15
-    history_service:
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/history-ingress
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/notifications
-      target: history-service.agentplane-staging.svc.cluster.local:8080
-      request_timeout_s: 20
     operator_reader_services:
       - spiffe://agentplane/app
     quotas:
       inboxes_per_account: 64
       active_subscriptions_per_inbox: 64
-      entries_per_inbox: 10000
-    notice_debounce:
-      quiet_seconds: 60
-      max_wait_seconds: 120
-    unavailable_destination_retry_s: 30
     request_timeout_s: 15
     host: 0.0.0.0
     rpc:

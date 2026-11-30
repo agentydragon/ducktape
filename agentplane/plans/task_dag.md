@@ -474,11 +474,14 @@ Pending:
 1. **The cutover release.** Operator approval needed: deploy with every Session that existed before it
    stopped, no backfill, and old inbox content dropped. Existing Sessions already have mailboxes
    (#20993) and every existing subscription is deleted by migration `00028`.
-2. **Settings cleanup, after step 1 has rolled out.** Remove the retired settings from the Python
-   settings and cdk8s environment, then from the Go config. They are `CLEANUP(added 2026-11-30)`
-   tombstoned and still decode so an old ConfigMap does not crash the new image: `notice_debounce`,
-   `unavailable_destination_retry_s`, `history_service`, `quotas.entries_per_inbox`,
-   `quotas.unacknowledged_messages_per_sender`, `message_body_limit_bytes`.
+2. **Settings cleanup.** The Python settings and the generated ConfigMap no longer carry `notice_debounce`,
+   `unavailable_destination_retry_s`, `history_service` or `quotas.entries_per_inbox`; the other two
+   retired settings were already gone from them. Remove the `CLEANUP(added 2026-11-30)` tombstones from
+   the Go config (`cmd/config.go`: `message_body_limit_bytes`, `notice_debounce`,
+   `unavailable_destination_retry_s`, `history_service`; `internal/inbox/store.go`:
+   `entries_per_inbox`, `unacknowledged_messages_per_sender`) once the deployed `notifications-settings`
+   ConfigMap lacks all six keys and no replica runs an image older than that ConfigMap. The tombstones
+   keep an old ConfigMap from crashing a new image.
 
 Cleanups:
 
