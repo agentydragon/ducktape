@@ -7,10 +7,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -206,15 +208,15 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 		t.Errorf("a lookup naming no UID found %v", grantedBindings(got))
 	}
 
-	f.Delete(agent)
+	// PolicyService refuses to delete an Identity a PolicyBinding it does not own names; Flux pruning or kubectl would not.
+	f.policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: agent.Name, UID: string(agent.UID)})
 	f.eventually("the deleted Identity to grant nothing", func() bool { return len(f.index.Grants(live)) == 0 })
 
 	// A same-named Identity is another incarnation: what the deleted one's UID could do, it still
 	// cannot, while the new one's UID holds the binding that names the name.
-	recreated := f.identity(agent.Name)
-	f.Create(recreated)
+	recreated := f.policy.CreateIdentityAndWait(t, agent.Name)
 	f.eventually("the recreated Identity to grant", func() bool {
-		return slices.Equal(grantedBindings(f.index.Grants(Identity{Name: recreated.Name, UID: recreated.UID})), []string{"test-identity-grant"})
+		return slices.Equal(grantedBindings(f.index.Grants(Identity{Name: recreated.Name, UID: types.UID(recreated.UID)})), []string{"test-identity-grant"})
 	})
 	if got := f.index.Grants(live); len(got) != 0 {
 		t.Errorf("the deleted incarnation inherited %v from the recreated one", grantedBindings(got))

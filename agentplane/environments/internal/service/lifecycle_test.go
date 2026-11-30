@@ -24,7 +24,6 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
-	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
@@ -87,7 +86,8 @@ type lifecycleHarness struct {
 	wake    *wake.Manager
 	budget  *testWakeBudget
 	conn    grpc.ClientConnInterface
-	// identities is the PolicyService view the service under test reads.
+	// policy is the PolicyService the service under test reads Identities through; identities is its view.
+	policy     *policyservicetesting.Fixture
 	identities *identitycache.Cache
 }
 
@@ -115,7 +115,8 @@ func newConfiguredHarness(
 ) lifecycleHarness {
 	t.Helper()
 	budget := &testWakeBudget{}
-	identities := policyIdentities(t, object, testNamespace)
+	policy := policyservicetesting.New(t, object, testNamespace, peertls.SandboxControllerURI)
+	identities := policy.View()
 	service, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: object, Identities: identities,
 		WakeServiceCallers:     []string{peertls.NotificationsURI},
@@ -133,7 +134,7 @@ func newConfiguredHarness(
 		t.Fatal(err)
 	}
 	connection := serveEnvironmentService(t, object, service, identities, identityDelegation)
-	return lifecycleHarness{client: object, service: service, wake: automatic, budget: budget, conn: connection, identities: identities}
+	return lifecycleHarness{client: object, service: service, wake: automatic, budget: budget, conn: connection, policy: policy, identities: identities}
 }
 
 func serveEnvironmentService(
@@ -259,16 +260,6 @@ func delegatedContextFor(t *testing.T, identity auth.Identity) context.Context {
 
 func resumeRequest(uid string, generation int64) *environmentpb.ResumeEnvironmentRequest {
 	return &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(uid), ResumeToken: targetToken(uid, generation)}
-}
-
-// awaitIdentityRemoved returns once the PolicyService view the service reads no longer holds name, so a revocation made
-// mid-request is visible to the service's next read as it was when Identities were read directly.
-func (h lifecycleHarness) awaitIdentityRemoved(t *testing.T, name string) {
-	t.Helper()
-	eventually.Eventually(t, "PolicyService view to drop Identity "+name, func() bool {
-		_, present, err := h.identities.Lookup(name)
-		return err == nil && !present
-	})
 }
 
 // delegatedResume has the Actions service resume the Sandbox on behalf of the execution Identity.
@@ -447,10 +438,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		var h lifecycleHarness
 		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
-			if err := objects.Delete(ctx, targetIdentity); err != nil {
-				t.Fatal(err)
-			}
-			h.awaitIdentityRemoved(t, targetIdentity.Name)
+			h.policy.DeleteIdentityAndWait(t, auth.Identity{Name: targetIdentity.Name, UID: string(targetIdentity.UID)})
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("target Identity changed during resume"))
 		}}
 		h = newIdentityHarness(t, object, nil, rules, func() error { return nil })
@@ -501,10 +489,7 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		var h lifecycleHarness
 		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
-			if err := objects.Delete(ctx, executionIdentity()); err != nil {
-				t.Fatal(err)
-			}
-			h.awaitIdentityRemoved(t, executionIdentityName)
+			h.policy.DeleteIdentityAndWait(t, auth.Identity{Name: executionIdentityName, UID: executionIdentityUID})
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("caller Identity changed during resume"))
 		}}
 		h = newIdentityHarness(t, object, nil, rules, func() error { return nil })
@@ -634,7 +619,7 @@ func TestExplicitResumeDoesNotReserveWakeBudget(t *testing.T) {
 func TestNewManagerRequiresWakeBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
 	if _, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: policyIdentities(t, objects, testNamespace),
+		Namespace: testNamespace, Objects: objects, Identities: policyservicetesting.New(t, objects, testNamespace, peertls.SandboxControllerURI).View(),
 	}); err == nil {
 		t.Fatal("automatic-wake manager was constructed without a shared wake budget")
 	}
@@ -642,7 +627,7 @@ func TestNewManagerRequiresWakeBudget(t *testing.T) {
 
 func TestEnvironmentServiceManagerResumesWithoutWakeBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
-	identities := policyIdentities(t, objects, testNamespace)
+	identities := policyservicetesting.New(t, objects, testNamespace, peertls.SandboxControllerURI).View()
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: testNamespace, Objects: objects, Identities: identities,
 		WakeServiceCallers:     []string{peertls.NotificationsURI},
@@ -881,7 +866,7 @@ func TestConfiguredServiceWakeUsesItsSPIFFEIDBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 7), executionUID)
 	budget := &testWakeBudget{}
 	manager, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: policyIdentities(t, objects, testNamespace),
+		Namespace: testNamespace, Objects: objects, Identities: policyservicetesting.New(t, objects, testNamespace, peertls.SandboxControllerURI).View(),
 		WakeBudget: budget, WakeServiceCallers: []string{serviceID},
 	})
 	if err != nil {
@@ -1070,10 +1055,4 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	if patches != 1 || len(h.budget.calls) != 1 || current.Spec.WakeGeneration != 10 {
 		t.Fatalf("patches=%d budget=%+v generation=%d, want one attempt with committed generation 10", patches, h.budget.calls, current.Spec.WakeGeneration)
 	}
-}
-
-// policyIdentities is the PolicyService view of namespace's Identities in objects, as the service reads them.
-func policyIdentities(t *testing.T, objects client.WithWatch, namespace string) *identitycache.Cache {
-	t.Helper()
-	return policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
 }

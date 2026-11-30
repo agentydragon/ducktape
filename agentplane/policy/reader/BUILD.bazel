@@ -44,6 +44,7 @@ go_test(
     ],
     embed = [":reader"],
     deps = [
+        "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/identitycache",

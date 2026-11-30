@@ -15,7 +15,6 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -51,16 +50,10 @@ const (
 	delegatedIdentityUID  = "delegated-identity-uid"
 )
 
-// policyIdentities is the PolicyService view of namespace's Identities in objects, as the service reads them.
-func policyIdentities(t *testing.T, objects client.WithWatch, namespace string) *identitycache.Cache {
-	t.Helper()
-	return policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI).View()
-}
-
 func discoveryLifecycle(t *testing.T, objects client.WithWatch, wakeServiceCallers []string) *resume.Manager {
 	t.Helper()
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: discoveryNamespace, Objects: objects, Identities: policyIdentities(t, objects, discoveryNamespace), WakeServiceCallers: wakeServiceCallers,
+		Namespace: discoveryNamespace, Objects: objects, Identities: policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), WakeServiceCallers: wakeServiceCallers,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +94,7 @@ func serveDiscoveryWithOptions(t *testing.T, objects client.WithWatch, catalog r
 	if delegatedMethods != nil {
 		configureDelegatedIdentity(t, objects, sandboxName, delegatedIdentityName, delegatedIdentityUID)
 	}
-	identities := policyIdentities(t, objects, discoveryNamespace)
+	identities := policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View()
 	service, err := New(discoveryNamespace, objects, identities, catalog, discoveryLifecycle(t, objects, wakeServiceCallers), Options{
 		ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
 	})
@@ -120,7 +113,7 @@ func serveDiscoveryWithOptions(t *testing.T, objects client.WithWatch, catalog r
 
 func serveDiscoveryWithComponentReader(t *testing.T, objects client.WithWatch, catalog runtimeconfig.Catalog, wakeServiceCallers []string) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	service, err := New(discoveryNamespace, objects, policyIdentities(t, objects, discoveryNamespace), catalog, discoveryLifecycle(t, objects, wakeServiceCallers), Options{
+	service, err := New(discoveryNamespace, objects, policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), catalog, discoveryLifecycle(t, objects, wakeServiceCallers), Options{
 		ServiceReaders: sets.New(peertls.ActionsURI), ServiceManagers: sets.New(peertls.ActionsURI), ServiceLaunchers: sets.New(peertls.RuntimeProxyURI),
 	})
 	if err != nil {
@@ -283,7 +276,7 @@ func serveIdentityDiscoveryWithLifecycle(
 	readers sets.Set[string], manager *resume.Manager,
 ) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	identities := policyIdentities(t, objects, discoveryNamespace)
+	identities := policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View()
 	service, err := New(discoveryNamespace, objects, identities, catalog, manager, Options{ServiceReaders: readers})
 	if err != nil {
 		t.Fatal(err)
@@ -540,7 +533,7 @@ func TestDirectComponentReaderListAndGetReturnTheExecutionAccountIdentity(t *tes
 
 func TestRevalidateDescriptorRefreshesIdentityAfterSameUIDChange(t *testing.T) {
 	objects := baseReader(t)
-	service, err := New(discoveryNamespace, objects, policyIdentities(t, objects, discoveryNamespace), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{})
+	service, err := New(discoveryNamespace, objects, policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1105,7 +1098,7 @@ func TestServiceInventoryRequiresHandlerReaderRole(t *testing.T) {
 	terminating.Finalizers = []string{"test.example/retain"}
 	terminating.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	objects := readerWithObjects(t, sandboxObject(sandboxUID), executionAccountObject(sandboxUID), other, terminating)
-	service, err := New(discoveryNamespace, objects, policyIdentities(t, objects, discoveryNamespace), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{ServiceReaders: sets.New(peertls.ActionsURI)})
+	service, err := New(discoveryNamespace, objects, policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{ServiceReaders: sets.New(peertls.ActionsURI)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1146,7 +1139,7 @@ func TestDelegatedActorDoesNotLendInventoryReaderGrant(t *testing.T) {
 	other.Name = "other"
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: "other-identity"}
 	objects := readerWithObjects(t, first, executionAccountObject(first.UID), ownedRecord, other, otherIdentity)
-	identities := policyIdentities(t, objects, discoveryNamespace)
+	identities := policyservicetesting.New(t, objects, discoveryNamespace, peertls.SandboxControllerURI).View()
 	service, err := New(discoveryNamespace, objects, identities, runtimeconfig.Catalog{}, discoveryLifecycle(t, objects, nil), Options{ServiceReaders: sets.New(peertls.ActionsURI)})
 	if err != nil {
 		t.Fatal(err)

@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
@@ -25,14 +24,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var (
 	namespaces atomic.Int32
-	apiClient  client.Client
-	apiConfig  *rest.Config
+	apiClient  client.WithWatch
 )
 
 // TestMain runs one API server for every test; each test works in a namespace of its own.
@@ -44,8 +41,7 @@ func TestMain(m *testing.M) {
 				return err
 			}
 		}
-		apiConfig = server.Config
-		apiClient, err = client.New(server.Config, client.Options{Scheme: scheme})
+		apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme})
 		return err
 	}))
 }
@@ -82,16 +78,7 @@ func (f fixture) reader() *sandboxreader.Reader {
 
 func (f fixture) identities() auth.IdentityUIDReader {
 	f.t.Helper()
-	peer := policyservicetesting.Serve(f.t, apiConfig, f.namespace, peertls.SandboxControllerURI)
-	identities, stop, err := identitycache.Start(f.t.Context(), peer, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	f.t.Cleanup(stop)
-	if err := identities.WaitCurrent(f.t.Context()); err != nil {
-		f.t.Fatal(err)
-	}
-	return identities
+	return policyservicetesting.New(f.t, apiClient, f.namespace, peertls.SandboxControllerURI).View()
 }
 
 func (f fixture) sandbox(name string) *sandboxapi.Sandbox {

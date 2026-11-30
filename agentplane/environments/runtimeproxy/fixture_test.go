@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	tlstest "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -65,7 +64,7 @@ type sandboxFixture struct {
 	namespace                                              string
 	sandbox                                                *sandboxapi.Sandbox
 	pod                                                    *corev1.Pod
-	objects                                                client.Client
+	objects                                                client.WithWatch
 	runtimeToken, appToken, executorToken, controllerToken string
 	dispatcherToken, unboundDispatcherToken                string
 	ca                                                     *tlstest.CA
@@ -77,7 +76,7 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 	ctx := t.Context()
 	f := &sandboxFixture{namespace: fmt.Sprintf("test-sandboxes-%d", namespaces.Add(1))}
 	var err error
-	if f.objects, err = client.New(api.Config, client.Options{Scheme: testscheme.New(t)}); err != nil {
+	if f.objects, err = client.NewWithWatch(api.Config, client.Options{Scheme: testscheme.New(t)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := api.ServiceAccount(ctx, auth.Account{Namespace: f.namespace, Name: "default"}); err != nil {
@@ -171,26 +170,17 @@ func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, h
 		RuntimeReaders: []string{peertls.AppURI}, SessionServices: []string{peertls.SessionsURI},
 		ExecutorServices: executorCallers, ControllerServices: []string{peertls.SandboxControllerURI},
 		ControlTiming: ControlTiming{LivenessTimeout: 10 * time.Second},
-	}, objects, health, f.identities(t, objects))
+	}, objects, health, f.identities(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return server
 }
 
-// identities reads the fixture's Identities through objects, as the Kubernetes-backed production wiring does.
-func (f *sandboxFixture) identities(t *testing.T, objects client.Reader) auth.IdentityUIDReader {
+// identities reads the fixture's Identities through PolicyService, as the Kubernetes-backed production wiring does.
+func (f *sandboxFixture) identities(t *testing.T) auth.IdentityUIDReader {
 	t.Helper()
-	peer := policyservicetesting.Serve(t, api.Config, f.namespace, peertls.RuntimeProxyURI)
-	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	if err := identities.WaitCurrent(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	return identities
+	return policyservicetesting.New(t, f.objects, f.namespace, peertls.RuntimeProxyURI).View()
 }
 
 func (f *sandboxFixture) callerContext(service string) context.Context {

@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -69,7 +71,7 @@ func testTemplate(image string) *sandboxapi.SandboxTemplate {
 	}
 }
 
-func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Reconciler, client.Client) {
+func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Reconciler, client.WithWatch) {
 	t.Helper()
 	scheme := testscheme.New(t)
 	addCertificateKind(scheme)
@@ -112,20 +114,17 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 	return &Reconciler{
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
-		Credentials: testRequester(t, c), Identities: identityView(t, c, namespace), Now: func() time.Time { return testNow },
+		Credentials: testRequester(t, c), Identities: policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI).View(), Now: func() time.Time { return testNow },
 	}, c
 }
 
-// deleteIdentity deletes identity and returns once r's view no longer holds it.
-func deleteIdentity(t *testing.T, r *Reconciler, c client.Client, identity *policyapi.Identity) {
+// deleteIdentity deletes identity as Flux pruning would and returns once r's view no longer holds it. It swaps r's view
+// for one the PolicyService fixture tracks, so the wait covers the view r reads afterwards.
+func deleteIdentity(t *testing.T, r *Reconciler, c client.WithWatch, identity *policyapi.Identity) {
 	t.Helper()
-	if err := c.Delete(context.Background(), identity); err != nil {
-		t.Fatal(err)
-	}
-	eventually.Eventually(t, "the PolicyService view to drop Identity "+identity.Name, func() bool {
-		_, found, err := r.Identities.Lookup(identity.Name)
-		return err == nil && !found
-	})
+	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
+	r.Identities = policy.View()
+	policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: identity.Name, UID: string(identity.UID)})
 }
 
 func reconcileOnce(t *testing.T, r *Reconciler) {

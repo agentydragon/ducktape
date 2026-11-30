@@ -44,7 +44,7 @@ var (
 	bindingSubject = policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}
 
 	apiConfig *rest.Config
-	apiClient client.Client
+	apiClient client.WithWatch
 	apiScheme = runtime.NewScheme()
 )
 
@@ -57,7 +57,7 @@ func TestMain(m *testing.M) {
 				return err
 			}
 		}
-		apiClient, err = client.New(apiConfig, client.Options{Scheme: apiScheme})
+		apiClient, err = client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
 		return err
 	}))
 }
@@ -190,6 +190,8 @@ type fixture struct {
 	index     *Index[[]string]
 	reader    *rules[[]string]
 	namespace string
+	// policy is the PolicyService start reads Identities through; nil before start.
+	policy *policyservicetesting.Fixture
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -203,12 +205,8 @@ func newFixture(t *testing.T) *fixture {
 // namespace, until the test ends.
 func (f *fixture) start() {
 	f.t.Helper()
-	peer := policyservicetesting.Serve(f.t, apiConfig, f.namespace, peertls.ActionsURI)
-	view, stop, err := identitycache.Start(f.t.Context(), peer, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	f.t.Cleanup(stop)
+	f.policy = policyservicetesting.New(f.t, apiClient, f.namespace, peertls.ActionsURI)
+	view := f.policy.View()
 	f.startWith(view)
 }
 
