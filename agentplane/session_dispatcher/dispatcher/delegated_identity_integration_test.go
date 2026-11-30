@@ -13,6 +13,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -49,8 +51,13 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	var policyError error
 
 	const actor = peertls.ActionsURI
-	identities, err := auth.KubernetesIdentityUIDs(owner.Objects, policyNamespace)
+	peer := policyservicetesting.Serve(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
+	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
 	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	if err := identities.WaitCurrent(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	var delegated []string
