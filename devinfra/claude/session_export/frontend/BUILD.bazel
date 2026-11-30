@@ -135,7 +135,28 @@ ts_library(
     deps = [
         ":narration",
         ":schema",
+        ":transcript_items",
+        ":transcript_parsing",
     ],
+)
+
+ts_library(
+    name = "transcript_parsing",
+    srcs = ["transcript-parsing.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":schema",
+        ":transcript_items",
+    ],
+)
+
+ts_library(
+    name = "transcript_items",
+    srcs = ["transcript-items.ts"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [":schema"],
 )
 
 ts_library(
@@ -152,7 +173,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":schema",
-        ":transcript",
+        ":transcript_items",
     ],
 )
 
@@ -222,6 +243,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":transcript",
+        ":transcript_items",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -243,6 +265,7 @@ ts_library(
         ":tool_groups",
         ":tool_run",
         ":transcript",
+        ":transcript_items",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
@@ -403,6 +426,7 @@ session_export_vitest_test(
     deps = [
         ":tool_groups",
         ":transcript",
+        ":transcript_items",
         "//:node_modules/vitest",
         "//devinfra/claude/session_export/frontend/testing:noisy_session",
     ],

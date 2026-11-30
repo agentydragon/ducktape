@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 
 import { narrationSessionEvents, noisySessionEvents } from "./testing/noisy-session";
-import { foldSessionEvents, type TranscriptItem, type TranscriptToolRun } from "./transcript";
+import { foldSessionEvents } from "./transcript";
+import type { TranscriptItem, TranscriptToolRun } from "./transcript-items";
 import { groupToolActivity, toolGroupSummary } from "./tool-groups";
 
 const transcript = foldSessionEvents(noisySessionEvents);

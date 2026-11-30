@@ -1,5 +1,5 @@
 import type { Event } from "./schema";
-import type { TranscriptItem, TranscriptThinking, TranscriptToolRun } from "./transcript";
+import type { TranscriptItem, TranscriptThinking, TranscriptToolRun } from "./transcript-items";
 
 export type ToolGroup = {
   kind: "tool-group";

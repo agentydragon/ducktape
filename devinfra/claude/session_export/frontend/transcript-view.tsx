@@ -24,7 +24,8 @@ import { EventInspector } from "./event-inspector";
 import { groupToolActivity, toolGroupSummary, type ToolGroup } from "./tool-groups";
 import { buildEventTimeline, EventTimelineStrip } from "./event-timeline";
 import { isRoutineSession, sessionSubtitle, statusColor } from "./session-info";
-import { foldSessionEvents, transcriptEventTime, type TranscriptItem } from "./transcript";
+import { foldSessionEvents, transcriptEventTime } from "./transcript";
+import type { TranscriptItem } from "./transcript-items";
 import {
   CompactToolRun,
   FoldableDetail,

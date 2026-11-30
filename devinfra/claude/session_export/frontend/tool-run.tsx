@@ -2,7 +2,8 @@ import { createContext, useContext, useState, type CSSProperties, type JSX, type
 import { Accordion, Badge, Code, Group, Image, Paper, ScrollArea, Stack, Text, UnstyledButton } from "@mantine/core";
 import { StepLine } from "../../../../util/frontend/transcript/step_line";
 import { TextBlock } from "../../../../util/frontend/transcript/text_block";
-import { transcriptEventTime, type TranscriptToolCall, type TranscriptToolRun } from "./transcript";
+import { transcriptEventTime } from "./transcript";
+import type { TranscriptToolCall, TranscriptToolRun } from "./transcript-items";
 
 export function inputRecord(input: unknown): Record<string, unknown> | null {
   return typeof input === "object" && input !== null && !Array.isArray(input)
