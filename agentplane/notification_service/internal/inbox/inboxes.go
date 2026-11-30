@@ -3,15 +3,10 @@ package inbox
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-
 	entrystorage "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox/internal/entry"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
@@ -35,16 +30,6 @@ type Inbox struct {
 	DeliveryError  *string
 }
 
-// Entry is one event delivered to an inbox.
-type Entry struct {
-	Cursor int64
-	Event  sourceadapter.EventIdentity
-	// Payload is the provider's JSON object for the event.
-	Payload json.RawMessage
-	// SubscriptionIDs are the subscriptions the event matched, in ID order.
-	SubscriptionIDs []uuid.UUID
-}
-
 // Notice is the latest message sent to an inbox's Session naming the entries that await the agent.
 type Notice struct {
 	// CommandID is the durable command ID the notice is submitted under, so a retry is the same command.
@@ -58,13 +43,6 @@ type Notice struct {
 	Error     *string
 	// HistoryCursor is the History cursor through which receipts have been copied.
 	HistoryCursor int64
-}
-
-// InboxPage is entries after a cursor with the inbox they belong to and its latest notice.
-type InboxPage struct {
-	Inbox   Inbox
-	Entries []Entry
-	Notice  *Notice
 }
 
 const inboxColumns = `id, session_id, last_cursor, acknowledged, covered, expired_through, retired,
@@ -98,17 +76,6 @@ func owned(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID, owner Owne
 		return Inbox{}, ErrNotFound
 	}
 	return inbox, err
-}
-
-// InboxIDForSession resolves an inbox owned by the caller's exact execution Identity.
-func (s *Store) InboxIDForSession(ctx context.Context, owner Owner, sessionID string) (uuid.UUID, error) {
-	var id uuid.UUID
-	predicate, args := ownerPredicate(owner, "", 2)
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM inbox WHERE session_id = $1 AND `+predicate, append([]any{sessionID}, args...)...).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return uuid.Nil, ErrNotFound
-	}
-	return id, err
 }
 
 // ensureInbox creates a Session-keyed inbox or locks that Session's inbox for its exact execution Identity.
@@ -165,136 +132,6 @@ func (s *Store) ensureInbox(ctx context.Context, tx transaction.Tx, owner Owner,
 	return inbox, nil
 }
 
-// ListInboxes lists the owner's inboxes in ID order, retired ones included, at most 1000.
-func (s *Store) ListInboxes(ctx context.Context, owner Owner) ([]Inbox, error) {
-	predicate, args := ownerPredicate(owner, "", 1)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+inboxColumns+` FROM inbox WHERE `+predicate+` ORDER BY id LIMIT 1000`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var inboxes []Inbox
-	for rows.Next() {
-		inbox, err := scanInbox(rows)
-		if err != nil {
-			return nil, err
-		}
-		inboxes = append(inboxes, inbox)
-	}
-	return inboxes, rows.Err()
-}
-
-// Read returns up to limit entries with a cursor after both `after` and the inbox's expired prefix, oldest
-// first, with the latest notice. The inbox is locked for the read, so entries and prefix metadata are one
-// snapshot. Reading acknowledges nothing.
-func (s *Store) Read(ctx context.Context, owner Owner, inboxID uuid.UUID, after int64, limit int) (InboxPage, error) {
-	return s.read(ctx, after, limit, func(tx transaction.Tx) (Inbox, error) {
-		return owned(ctx, tx, inboxID, owner)
-	})
-}
-
-// ReadSession gives the operator a non-destructive view of a retained inbox. The caller's database is
-// already scoped to its Notification Service namespace, so the Session ID is the only row key needed.
-// It does not depend on the current Sandbox or the continued existence of its ServiceAccount.
-func (s *Store) ReadSession(ctx context.Context, sessionID string, after int64, limit int) (InboxPage, error) {
-	return s.read(ctx, after, limit, func(tx transaction.Tx) (Inbox, error) {
-		inbox, err := scanInbox(tx.QueryRowContext(ctx, `SELECT `+inboxColumns+` FROM inbox
-			WHERE session_id = $1 FOR UPDATE`, sessionID))
-		if errors.Is(err, sql.ErrNoRows) {
-			return Inbox{}, ErrNotFound
-		}
-		return inbox, err
-	})
-}
-
-func (s *Store) read(ctx context.Context, after int64, limit int, inboxForRead func(transaction.Tx) (Inbox, error)) (InboxPage, error) {
-	if after < 0 {
-		return InboxPage{}, model.Invalid("after_cursor must not be negative")
-	}
-	if limit < 1 || limit > 128 {
-		return InboxPage{}, model.Invalid("limit must be 1 to 128")
-	}
-	var page InboxPage
-	err := s.transaction(ctx, func(tx transaction.Tx) error {
-		inbox, err := inboxForRead(tx)
-		if err != nil {
-			return err
-		}
-		page.Inbox = inbox
-		entries, err := entriesAfter(ctx, tx, inbox, max(after, inbox.ExpiredThrough), limit)
-		if err != nil {
-			return err
-		}
-		page.Entries = entries
-		notice, err := latestNotice(ctx, tx, inbox.ID)
-		page.Notice = notice
-		return err
-	})
-	return page, err
-}
-
-func entriesAfter(ctx context.Context, tx transaction.Tx, inbox Inbox, after int64, limit int) ([]Entry, error) {
-	rows, err := tx.QueryContext(ctx,
-		`SELECT cursor, `+storagecodec.EntryIdentityReadColumns+`,
-			payload, `+storagecodec.EntryContentReadColumns+` FROM entry
-			WHERE inbox_id = $1 AND cursor > $2 ORDER BY cursor LIMIT $3`,
-		inbox.ID, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var entries []Entry
-	for rows.Next() {
-		var entry Entry
-		var identity storagecodec.EntryIdentityStorage
-		var payload []byte
-		var content model.EntryContentStorage
-		destinations := append([]any{&entry.Cursor}, storagecodec.EntryIdentityDestinations(&identity)...)
-		destinations = append(destinations, &payload)
-		destinations = append(destinations, storagecodec.EntryContentDestinations(&content)...)
-		if err := rows.Scan(destinations...); err != nil {
-			return nil, err
-		}
-		if entry.Event, err = sourceadapter.EventIdentityFromStorage(identity); err != nil {
-			return nil, fmt.Errorf("inbox %s entry %d event: %w", inbox.ID, entry.Cursor, err)
-		}
-		entry.Payload, err = sourceadapter.EntryPayloadFromRead(entry.Event, payload, content)
-		if err != nil {
-			return nil, fmt.Errorf("inbox %s entry %d: %w", inbox.ID, entry.Cursor, err)
-		}
-		entries = append(entries, entry)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(entries) == 0 {
-		return nil, nil
-	}
-	matches, err := tx.QueryContext(ctx, `
-		SELECT m.cursor, m.subscription_id FROM subscription_match m
-		JOIN subscription s ON s.id = m.subscription_id
-		WHERE s.inbox_id = $1 AND m.cursor BETWEEN $2 AND $3
-		ORDER BY m.cursor, m.subscription_id`,
-		inbox.ID, entries[0].Cursor, entries[len(entries)-1].Cursor)
-	if err != nil {
-		return nil, err
-	}
-	defer matches.Close()
-	byCursor := make(map[int64][]uuid.UUID, len(entries))
-	for matches.Next() {
-		var cursor int64
-		var subscriptionID uuid.UUID
-		if err := matches.Scan(&cursor, &subscriptionID); err != nil {
-			return nil, err
-		}
-		byCursor[cursor] = append(byCursor[cursor], subscriptionID)
-	}
-	for i := range entries {
-		entries[i].SubscriptionIDs = byCursor[entries[i].Cursor]
-	}
-	return entries, matches.Err()
-}
-
 func latestNotice(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID) (*Notice, error) {
 	var notice Notice
 	var noticeError sql.NullString
@@ -312,54 +149,6 @@ func latestNotice(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID) (*N
 		notice.Error = &noticeError.String
 	}
 	return &notice, nil
-}
-
-// Acknowledge marks the inbox handled through a cursor. It never moves backwards, and a cursor beyond the
-// inbox's last entry fails with ErrCursorOutOfRange.
-func (s *Store) Acknowledge(ctx context.Context, owner Owner, inboxID uuid.UUID, through int64) (Inbox, error) {
-	if through < 0 {
-		return Inbox{}, model.Invalid("through_cursor must not be negative")
-	}
-	var acknowledged Inbox
-	err := s.transaction(ctx, func(tx transaction.Tx) error {
-		inbox, err := owned(ctx, tx, inboxID, owner)
-		if err != nil {
-			return err
-		}
-		if through > inbox.LastCursor {
-			return ErrCursorOutOfRange
-		}
-		acknowledged, err = scanInbox(tx.QueryRowContext(ctx,
-			`UPDATE inbox SET acknowledged = GREATEST(acknowledged, $2), updated_at = $3 WHERE id = $1 RETURNING `+inboxColumns,
-			inboxID, through, now()))
-		if err != nil {
-			return err
-		}
-		return notify(ctx, tx)
-	})
-	return acknowledged, err
-}
-
-// Retire cancels the inbox's subscriptions and stops all work for it. Entries and payloads stay readable.
-// Retiring a retired inbox changes nothing.
-func (s *Store) Retire(ctx context.Context, owner Owner, inboxID uuid.UUID) error {
-	return s.transaction(ctx, func(tx transaction.Tx) error {
-		inbox, err := owned(ctx, tx, inboxID, owner)
-		if err != nil || inbox.Retired {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE inbox SET retired = true, updated_at = $2, claim = NULL, next_attempt = NULL WHERE id = $1`,
-			inboxID, now()); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET cancelled = true, version = version + 1 WHERE inbox_id = $1 AND NOT cancelled`,
-			inboxID); err != nil {
-			return err
-		}
-		return notify(ctx, tx)
-	})
 }
 
 // AppendTx records a prepared event of a subscription in its inbox: the inbox's entry for the event, appended at

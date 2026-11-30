@@ -9,8 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sessionidentity"
 
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -57,33 +55,4 @@ func (s *Notifications) subscribe(ctx context.Context, caller identityActor, bod
 		return inboxstore.Subscription{}, errors.New("a validated source is an Action request or a GitHub subject")
 	}
 	return s.store.Subscribe(ctx, owner, body, authorization)
-}
-
-// sandboxRunsAs resolves the live execution Identity for the exact Sandbox incarnation and compares
-// both name and UID. A same-name replacement cannot inherit a retained Session's authority.
-func (s *Notifications) sandboxRunsAs(ctx context.Context, view sandboxreader.View, owner inboxstore.Owner) (bool, error) {
-	identity, found, err := s.sandboxes.ExecutionIdentity(ctx, view.Identity)
-	if err != nil {
-		return false, unavailable("sandbox execution Identity", err)
-	}
-	return found && identity != nil && owner.Identity.Name != "" && owner.Identity.UID != "" &&
-		identity.Name == owner.Identity.Name && identity.Uid == owner.Identity.UID, nil
-}
-
-// sandbox reads the Sandbox the reference names, which must be in the service's namespace and, when the reference
-// gives a UID, that incarnation; else it is not found.
-func (s *Notifications) sandbox(ctx context.Context, ref model.DestinationRef) (sandboxreader.View, error) {
-	if ref.Namespace != s.namespace {
-		return sandboxreader.View{}, errSandboxMissing
-	}
-	view, err := s.sandboxes.Get(ctx, ref.Name)
-	switch {
-	case status.Code(err) == codes.NotFound:
-		return sandboxreader.View{}, errSandboxMissing
-	case err != nil:
-		return sandboxreader.View{}, unavailable("sandbox lookup", err)
-	case ref.UID != "" && view.Identity.Uid != ref.UID:
-		return sandboxreader.View{}, errSandboxMissing
-	}
-	return view, nil
 }

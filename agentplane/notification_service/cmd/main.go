@@ -43,23 +43,16 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
-
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -77,11 +70,9 @@ const (
 	historyReceiveBytes = 32 * 1024 * 1024
 )
 
-// kubeDeps is what the service reads from Kubernetes: live workload credentials, Sandboxes, and
-// the API server its send grants are watched on. Identities come from PolicyService.
+// kubeDeps is what the service reads from Kubernetes: live workload credentials. Identities come from PolicyService.
 type kubeDeps struct {
-	Sandboxes client.Reader
-	Policies  *rest.Config
+	Policies *rest.Config
 }
 
 func inClusterDeps() (kubeDeps, error) {
@@ -89,17 +80,7 @@ func inClusterDeps() (kubeDeps, error) {
 	if err != nil {
 		return kubeDeps{}, err
 	}
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return kubeDeps{}, err
-		}
-	}
-	sandboxes, err := client.New(kubeConfig, client.Options{Scheme: scheme})
-	if err != nil {
-		return kubeDeps{}, err
-	}
-	return kubeDeps{Sandboxes: sandboxes, Policies: kubeConfig}, nil
+	return kubeDeps{Policies: kubeConfig}, nil
 }
 
 // run serves on the configured address, authenticating workload and service SVIDs.
@@ -152,10 +133,6 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	if err != nil {
 		return err
 	}
-	sandboxes, err := sandboxreader.New(c.Namespace, deps.Sandboxes, identities)
-	if err != nil {
-		return err
-	}
 	db, err := openDatabase(ctx, c.DatabaseURL)
 	if err != nil {
 		return err
@@ -192,22 +169,6 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		return err
 	}
 	defer actionsConnection.Close()
-	sendPolicy := inboxaccess.NewPolicy()
-	policyWatches, err := sendPolicy.Watch(deps.Policies, c.Namespace, identities)
-	if err != nil {
-		return err
-	}
-	// Until the watches have listed, every send is refused as unavailable; nothing else waits for them.
-	watchContext, stopWatching := context.WithCancel(ctx)
-	watching := make(chan struct{})
-	go func() {
-		defer close(watching)
-		policyWatches.Run(watchContext)
-	}()
-	defer func() {
-		stopWatching()
-		<-watching
-	}()
 	history := historypb.NewHistoryServiceClient(historyConnection)
 
 	runner := transaction.New(db)
@@ -233,13 +194,11 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	}
 
 	options := rpc.Options{
-		Store: inboxes, Wakeups: hub, Namespace: c.Namespace, Sandboxes: sandboxes,
+		Store: inboxes, Wakeups: hub,
 		// The Action Service source authorizes a subscription the same way it reads one.
-		Actions: actionsSource, GitHub: githubAPI, SendPolicy: sendPolicy, History: history,
+		Actions: actionsSource, GitHub: githubAPI,
 		Sessions:               dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
-		MessageBodyLimit:       c.MessageBodyLimitBytes,
 		OperatorReaderServices: c.OperatorReaderServices,
-		Debounce:               c.NoticeDebounce.Debounce(),
 		RequestTimeout:         seconds(c.RequestTimeoutSeconds),
 	}
 	// A worker that stops ends the process, so a ready replica's workers are running.

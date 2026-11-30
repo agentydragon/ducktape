@@ -42,7 +42,7 @@ type config struct {
 	GitHub githubConfig `mapstructure:"github"`
 	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
 	RequestTimeoutSeconds float64 `mapstructure:"request_timeout_s"`
-	// MessageBodyLimitBytes is the most UTF-8 bytes a message body may hold, at most inboxstore.MessageBodyCeiling.
+	// CLEANUP(added 2026-11-30): Remove once the cdk8s manifests that no longer set it have rolled out; nothing reads it.
 	MessageBodyLimitBytes int    `mapstructure:"message_body_limit_bytes"`
 	Host                  string `mapstructure:"host"`
 	// HTTPPort is reserved for the signed GitHub webhook.
@@ -117,7 +117,7 @@ type githubConfig struct {
 func defaultConfig() config {
 	return config{
 		Quotas: inboxstore.Quotas{
-			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000, UnacknowledgedMessagesPerSender: 128,
+			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000,
 		},
 		Settings: worker.DefaultSettings(),
 		Actions:  actionPeer{RequestTimeoutSeconds: 5},
@@ -126,7 +126,6 @@ func defaultConfig() config {
 		SessionDispatcher:     peer{RequestTimeoutSeconds: 15},
 		GitHub:                githubConfig{Settings: settings.DefaultSettings(), Retention: settings.DefaultRetention()},
 		RequestTimeoutSeconds: 15,
-		MessageBodyLimitBytes: 32 * 1024,
 		Host:                  "0.0.0.0",
 		RPC:                   listener.Config{ListenAddress: "0.0.0.0:8080"},
 		HTTPPort:              8081,
@@ -222,7 +221,6 @@ func (c *config) validate() error {
 		{"quotas.inboxes_per_account", c.Quotas.InboxesPerAccount},
 		{"quotas.active_subscriptions_per_inbox", c.Quotas.ActiveSubscriptionsPerInbox},
 		{"quotas.entries_per_inbox", c.Quotas.EntriesPerInbox},
-		{"quotas.unacknowledged_messages_per_sender", c.Quotas.UnacknowledgedMessagesPerSender},
 	} {
 		if quota.value < 1 {
 			return fmt.Errorf("%s must be at least 1", quota.name)
@@ -241,9 +239,6 @@ func (c *config) validate() error {
 		if !(timeout.value > 0) || math.IsInf(timeout.value, 0) {
 			return fmt.Errorf("%s must be a finite number above 0", timeout.name)
 		}
-	}
-	if c.MessageBodyLimitBytes < 1 || c.MessageBodyLimitBytes > inboxstore.MessageBodyCeiling {
-		return fmt.Errorf("message_body_limit_bytes must be 1 to %d", inboxstore.MessageBodyCeiling)
 	}
 	if err := c.Settings.Validate(); err != nil {
 		return err

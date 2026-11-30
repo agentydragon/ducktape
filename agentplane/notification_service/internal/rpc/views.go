@@ -13,10 +13,7 @@ import (
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -268,97 +265,4 @@ func subscriptionView(subscription inboxstore.Subscription) (*notificationspb.Su
 		RetryAt: timestamp(subscription.RetryAt), Github: github,
 		NextSourceCheckAt: timestamp(subscription.NextSourceCheckAt), Expired: subscription.Expired,
 	}, nil
-}
-
-func inboxView(inbox inboxstore.Inbox) *notificationspb.Inbox {
-	return &notificationspb.Inbox{
-		Id: inbox.ID.String(), SessionId: inbox.SessionID,
-		LastCursor: inbox.LastCursor, Acknowledged: inbox.Acknowledged, Covered: inbox.Covered,
-		ExpiredThrough: inbox.ExpiredThrough, Retired: inbox.Retired, DeliveryError: inbox.DeliveryError,
-	}
-}
-
-func noticeView(notice *inboxstore.Notice) *notificationspb.Notice {
-	if notice == nil {
-		return nil
-	}
-	return &notificationspb.Notice{
-		CommandId: notice.CommandID.String(), ThroughCursor: notice.ThroughCursor,
-		Attempted: notice.Attempted, Admitted: notice.Admitted, Confirmed: notice.Confirmed, Error: notice.Error,
-	}
-}
-
-func eventIdentityView(event sourceadapter.EventIdentity) (*notificationspb.EventIdentity, error) {
-	switch event := event.(type) {
-	case sourceadapter.ActionsEvent:
-		sequence, err := toInt32("event sequence", event.Sequence)
-		return &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_Actions{Actions: &notificationspb.ActionsEvent{
-			RequestId: event.RequestID.String(), Sequence: sequence,
-		}}}, err
-	case sourceadapter.GitHubEvent:
-		name, err := eventNameView(event.Event)
-		if err != nil {
-			return nil, err
-		}
-		return &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_Github{Github: &notificationspb.GitHubEvent{
-			AppId: event.AppID, DeliveryId: event.DeliveryID.String(), RepositoryId: event.RepositoryID,
-			Event: name, Action: event.Action,
-		}}}, nil
-	case sourceadapter.GitHubObservationEvent:
-		if event.Event != githubmodel.EventCheckRun && event.Event != githubmodel.EventStatus && event.Event != githubmodel.EventPullRequestReview && event.Event != githubmodel.EventPullRequest {
-			return nil, fmt.Errorf("stored GitHub observation event %q is unknown", event.Event)
-		}
-		name, err := eventNameView(event.Event)
-		if err != nil {
-			return nil, err
-		}
-		return &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubObservation{
-			GithubObservation: &notificationspb.GitHubObservationEvent{
-				AppId: event.AppID, RepositoryId: event.RepositoryID, Event: name, Sequence: event.Sequence,
-			},
-		}}, nil
-	case sourceadapter.GitHubMergeabilityEvent:
-		return &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubMergeability{
-			GithubMergeability: &notificationspb.GitHubMergeabilityEvent{
-				AppId: event.AppID, RepositoryId: event.RepositoryID,
-				PullRequestNumber: event.PullRequestNumber,
-				Observation:       &notificationspb.GitHubMergeabilityEvent_Sequence{Sequence: event.Sequence},
-			},
-		}}, nil
-	case sourceadapter.GitHubMergeabilitySnapshotEvent:
-		return &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_GithubMergeability{
-			GithubMergeability: &notificationspb.GitHubMergeabilityEvent{
-				AppId: event.AppID, RepositoryId: event.RepositoryID,
-				PullRequestNumber: event.PullRequestNumber,
-				Observation:       &notificationspb.GitHubMergeabilityEvent_SnapshotVersion{SnapshotVersion: event.Version},
-			},
-		}}, nil
-	case sourceadapter.MessageEvent:
-		message := &notificationspb.MessageEvent{
-			MessageId: event.MessageID.String(),
-			Sender:    &identitypb.ServiceAccount{Namespace: event.Sender.Namespace, Name: event.Sender.Name},
-		}
-		if event.SenderIdentity != nil {
-			message.SenderIdentity = &identitypb.Identity{Name: event.SenderIdentity.Name, Uid: event.SenderIdentity.UID}
-		}
-		return &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_Message{Message: message}}, nil
-	default:
-		return nil, fmt.Errorf("stored event identity %T is unknown", event)
-	}
-}
-
-func entryView(entry inboxstore.Entry) (*notificationspb.InboxEntry, error) {
-	event, err := eventIdentityView(entry.Event)
-	if err != nil {
-		return nil, err
-	}
-	payload := &structpb.Struct{}
-	if err := protojson.Unmarshal(entry.Payload, payload); err != nil {
-		return nil, fmt.Errorf("stored payload of entry %d is not a JSON object: %w", entry.Cursor, err)
-	}
-	view := &notificationspb.InboxEntry{Cursor: entry.Cursor, Event: event, Payload: payload}
-	for _, id := range entry.SubscriptionIDs {
-		view.SubscriptionIds = append(view.SubscriptionIds, id.String())
-	}
-	return view, nil
 }

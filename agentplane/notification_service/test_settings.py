@@ -55,7 +55,6 @@ def test_settings_are_typed_and_include_nested_defaults() -> None:
     )
     assert settings.unavailable_destination_retry_s == 30
     assert settings.request_timeout_s == 15
-    assert settings.message_body_limit_bytes == 32 * 1024
     assert settings.github is None
     assert "operator_reader_services" not in settings.model_dump()
 

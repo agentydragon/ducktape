@@ -170,12 +170,7 @@ class QuotaSettings(BaseModel):
         default=64, ge=1, description="Maximum non-cancelled, unexpired subscriptions per inbox."
     )
     entries_per_inbox: int = Field(
-        default=10_000,
-        ge=1,
-        description="Maximum distinct source-event identities over an inbox's lifetime; messages are not counted.",
-    )
-    unacknowledged_messages_per_sender: int = Field(
-        default=128, ge=1, description="Maximum messages one sender may have past an inbox's acknowledged cursor."
+        default=10_000, ge=1, description="Maximum distinct source-event identities over an inbox's lifetime."
     )
 
 
@@ -198,12 +193,6 @@ class Settings(BaseModel):
     )
     request_timeout_s: PositiveSeconds = Field(
         default=15, description="Bounds a call's backend work and each write to a watch stream."
-    )
-    message_body_limit_bytes: int = Field(
-        default=32 * 1024,
-        ge=1,
-        le=256 * 1024,
-        description="Maximum UTF-8 bytes in a message body; the database enforces the same ceiling.",
     )
     host: str = "0.0.0.0"
     rpc: Listener
