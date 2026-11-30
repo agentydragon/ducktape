@@ -221,16 +221,15 @@ bb run "$p:operations_ladder" -- "$PWD/d3-ladder-output" d3-shape
 
 ## Excalidraw v0.18.1
 
-| Input                                                                                                             | Operations CLI result                                                                                                                                                                                                                    |
-| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Published font-subsetting entry, `dist/prod/subset-shared.chunk.js`                                               | Seven moves recovered all seven TypeScript implementation files bundled into its shared chunk. The four original graph files keep their names.                                                                                           |
-| [Math entry](https://github.com/excalidraw/excalidraw/blob/v0.18.1/packages/math/index.ts), bundled from upstream | Eighteen moves recovered all 11 math implementation files contributing runtime code. The public index still exposes 63 names.                                                                                                            |
-| Published editor entry, `dist/prod/index.js`                                                                      | Moving the four declarations from `editor-jotai.ts` produced no files. Static graph discovery reached the bare import from `react` and requires a relative module request.                                                               |
-| [Ducktape browser demo](../../../../excalidraw/app/main.js) bundling the published editor                         | Moving the renderer's `strokeEllipseWithRotation` helper (unit 1486) produced no files. The graph checker refused the 802,981-byte entry because it contains dynamic imports or `import.meta`. The first metadata use occurs in unit 23. |
+| Input                                                                                     | Operations CLI result                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Published font-subsetting entry, `dist/prod/subset-shared.chunk.js`                       | Seven moves recovered all seven TypeScript implementation files bundled into its shared chunk. The four original graph files keep their names.                                                                                           |
+| Published editor entry, `dist/prod/index.js`                                              | Moving the four declarations from `editor-jotai.ts` produced no files. Static graph discovery reached the bare import from `react` and requires a relative module request.                                                               |
+| [Ducktape browser demo](../../../../excalidraw/app/main.js) bundling the published editor | Moving the renderer's `strokeEllipseWithRotation` helper (unit 1486) produced no files. The graph checker refused the 802,981-byte entry because it contains dynamic imports or `import.meta`. The first metadata use occurs in unit 23. |
 
-The [math replay](https://github.com/agentydragon/ducktape/pull/21031) took
-596 ms median from CLI launch to publication across five local runs
-(545–678 ms). The [browser demo replay](https://github.com/agentydragon/ducktape/pull/21029)
+Use the existing `//devinfra/js/debundle/excalidraw:bundle` target for the
+browser workload and compare recovered paths against v0.18.1 upstream source.
+The [browser demo replay](https://github.com/agentydragon/ducktape/pull/21029)
 checks the unchanged nine-module static graph. Its first metadata expression
 is `import.meta.env`; the selected renderer helper contains no metadata read.
 
