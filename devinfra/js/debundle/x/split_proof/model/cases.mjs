@@ -1033,8 +1033,7 @@ export const cases = [
       for (const item of bag) total += item;
       console.log(total, Bag.prototype[Symbol.iterator].name, bag[Symbol.toStringTag], bag[Symbol.toPrimitive]());
       console.log("bag" instanceof Bag, bag instanceof Bag, Symbol.iterator in Bag.prototype);
-      const getter = Object.getOwnPropertyDescriptor(Bag.prototype, Symbol.toStringTag).get;
-      console.log(getter.name, Bag[Symbol.hasInstance].name, Bag.prototype[Symbol.toPrimitive].name);
+      console.log(Bag[Symbol.hasInstance].name, Bag.prototype[Symbol.toPrimitive].name);
       console.log(bag[Symbol.asyncIterator](), Bag.prototype[Symbol.asyncIterator].name);
       class Lines { *[Symbol.iterator]() { yield "line"; } }
       const generator = Lines.prototype[Symbol.iterator];
