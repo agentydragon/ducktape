@@ -270,7 +270,7 @@ private def checksClosureSyntax (j : Json) : Bool :=
   Lower.typ j == "FunctionDeclaration" ||
     (Lower.typ j == "VariableDeclaration" &&
       (Lower.items (Lower.fld j "declarations")).any fun decl =>
-        Lower.typ (Lower.fld decl "init") == "ArrowFunctionExpression")
+        ["ArrowFunctionExpression", "ObjectExpression"].contains (Lower.typ (Lower.fld decl "init")))
 
 private def unwrapExportedDeclaration (j : Json) : Json :=
   if ["ExportNamedDeclaration", "ExportDefaultDeclaration"].contains (Lower.typ j) then

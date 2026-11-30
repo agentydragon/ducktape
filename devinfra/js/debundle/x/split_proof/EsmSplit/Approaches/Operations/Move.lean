@@ -68,6 +68,10 @@ private def primitiveConst : CoreJS.Stmt → Bool
 
 private def movableDeclaration : CoreJS.Stmt → Bool
   | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
+  | .decl .const _ (.obj methods) =>
+    !methods.isEmpty && methods.all fun
+      | .method (.str _) fn => fn.kind == .method && fn.opaqueBody.isNone
+      | _ => false
   | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isNone
   | .opaque _ [(_, .const)] [] _ .world => true
   | stmt => primitiveConst stmt

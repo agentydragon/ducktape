@@ -86,6 +86,13 @@ and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
 function after initialization. The hoisted fixture also calls the function
 before its declaration in the original source.
 
+A `const` object literal whose properties are synchronous methods with literal
+string keys can move as one unit. Each method must lower to a concrete CoreJS
+body. The [lazy factory fixture](fixtures/lazy_factory/) moves a factory table
+and imports it into the entry, where registration, invocation and the cache
+remain. Calling a method through the table preserves its receiver. A factory
+passed inline to a registration call has no separate unit to select.
+
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion
 equivalence between the current and next programs. Only the final graph is
