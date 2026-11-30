@@ -40,10 +40,11 @@ type Store struct {
 	db           *sql.DB
 	identities   IdentityCatalog
 	identityUIDs auth.IdentityUIDReader
+	claims       *Claimer
 }
 
-func NewStore(db *sql.DB, identities IdentityCatalog, identityUIDs auth.IdentityUIDReader) *Store {
-	return &Store{db: db, identities: identities, identityUIDs: identityUIDs}
+func NewStore(db *sql.DB, identities IdentityCatalog, identityUIDs auth.IdentityUIDReader, claims *Claimer) *Store {
+	return &Store{db: db, identities: identities, identityUIDs: identityUIDs, claims: claims}
 }
 
 func (s *Store) liveIdentity(ctx context.Context, identity auth.Identity) (bool, error) {
@@ -374,8 +375,11 @@ func (s *Store) rename(ctx context.Context, id uuid.UUID, expectedVersion int64,
 }
 
 // rebind retargets the Connection's active grant to an exact live Identity. The grants keep the original consent facts.
+// The new incarnation is claimed before the row commits; the one the Connection left is released after.
 func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64, identity auth.Identity) (connection, error) {
-	return s.change(ctx, id, func(_ *sql.Tx, c *connection) (bool, error) {
+	defer s.claims.bind()()
+	var registered, replaced *auth.Identity
+	c, err := s.change(ctx, id, func(_ *sql.Tx, c *connection) (bool, error) {
 		if err := requireVersion(c, expectedVersion); err != nil {
 			return false, err
 		}
@@ -392,15 +396,31 @@ func (s *Store) rebind(ctx context.Context, id uuid.UUID, expectedVersion int64,
 		if c.boundIdentity != nil && *c.boundIdentity == identity {
 			return false, nil
 		}
+		if err := s.claims.register(ctx, id, identity); err != nil {
+			if errors.Is(err, refusedCaller) {
+				return false, status.Error(codes.FailedPrecondition, refusedCaller.Error())
+			}
+			return false, err
+		}
+		registered, replaced = &identity, c.boundIdentity
 		c.boundIdentity = &identity
 		return true, nil
 	})
+	switch {
+	case err != nil && registered != nil:
+		s.claims.release(ctx, id, *registered)
+	case err == nil && replaced != nil:
+		s.claims.release(ctx, id, *replaced)
+	}
+	return c, err
 }
 
 // unbind revokes every grant of the Connection and clears its bound caller. A Connection whose grants are all
 // revoked already is answered as it is, whatever version was expected.
 func (s *Store) unbind(ctx context.Context, id uuid.UUID, expectedVersion int64) (connection, error) {
-	return s.change(ctx, id, func(tx *sql.Tx, c *connection) (bool, error) {
+	defer s.claims.bind()()
+	var released *auth.Identity
+	c, err := s.change(ctx, id, func(tx *sql.Tx, c *connection) (bool, error) {
 		if !slices.ContainsFunc(c.grants, func(g grant) bool { return g.status != grantRevoked }) {
 			return false, nil
 		}
@@ -413,10 +433,14 @@ func (s *Store) unbind(ctx context.Context, id uuid.UUID, expectedVersion int64)
 				c.grants[i].status, c.grants[i].revokedAt = grantRevoked, &revokedAt
 			}
 		}
-		c.boundIdentity = nil
+		released, c.boundIdentity = c.boundIdentity, nil
 		_, err := tx.ExecContext(ctx, `
 			UPDATE external_connection_grant SET status = $2, revoked_at = $3 WHERE connection_id = $1 AND status <> $2`,
 			c.id, grantRevoked, revokedAt)
 		return true, err
 	})
+	if err == nil && released != nil {
+		s.claims.release(ctx, id, *released)
+	}
+	return c, err
 }

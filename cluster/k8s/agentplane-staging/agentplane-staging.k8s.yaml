@@ -9839,6 +9839,10 @@ data:
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
       token_profile: authentik
+    identity_claims:
+      mode: "off"
+      call_timeout_seconds: 5
+      sync_period_seconds: 60
     max_wait_seconds: 30
     direct_wait_seconds: 30
 immutable: false

@@ -136,7 +136,9 @@ type served struct {
 	url string
 }
 
-func serve(t *testing.T) *served {
+func serve(t *testing.T) *served { return serveWithClaims(t, ClaimsOff()) }
+
+func serveWithClaims(t *testing.T, claims *Claimer) *served {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
@@ -157,7 +159,7 @@ func serve(t *testing.T) *served {
 			uids:       map[string]string{callerIdentity.Name: callerIdentity.UID, otherIdentity.Name: otherIdentity.UID},
 		},
 	}
-	s.store = NewStore(db, s.identities, s.identities)
+	s.store = NewStore(db, s.identities, s.identities, claims)
 	server := grpc.NewServer()
 	pb.RegisterConnectionServiceServer(server, NewService(s.store, s.gate, updates))
 	grpcAddr := grpcserver.Serve(t, server)

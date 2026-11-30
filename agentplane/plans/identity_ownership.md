@@ -668,7 +668,11 @@ managed kind that declares a record through PolicyService, with the record UID i
 - **b. Dispatcher** (`session_dispatcher/dispatcher/api.go` `CreateSession`, resume, stop; claims only for open
   Sessions per decision 4, so stop releases; periodic sync from its database; its settings, `SPEC.md`).
 - **c. MCP edge** (`mcp_edge/internal/connections/{store,service}.go`: register before create and rebind,
-  release on delete and rebind; sync; settings).
+  release on delete and rebind; sync; settings). **Landed in the 4.7c PR** (`identity-db-4-7c-mcpedge-claims`):
+  only `bound_identity` is claimed, keyed by Connection ID (grant `original_identity` and enrollment
+  `caller_identity` pin no live incarnation and are not claimed); `Activate` (create and reconnect), rebind and
+  unbind; `identity_claims` setting, off in staging. There is no Connection delete, so "release on delete" is
+  release on unbind.
 - Staging risk: each is dark until the claims RPCs are implemented and the store is `database`; a claim failure
   refuses the bind. Each PR states the rollback (revert; claims are advisory until 4.9).
 - Acceptance per owner: register-before-commit and release-after on success and on failure; a crash between
