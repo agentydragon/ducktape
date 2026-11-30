@@ -3751,6 +3751,29 @@ flowchart LR
     ACTION_POLICY_IDENTITY_SUBJECT -. Policies tab Action section .-> SANDBOX_IDENTITY_SURFACES
     IDENTITY_VIEW_READINESS[Unscheduled: check every Identity-view service reports ready only once the view is current]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
+    IDENTITY_DB_WIRE[Proto contract for claims, declared records and revision]
+    IDENTITY_DB_FOUNDATION[PolicyService gets its own database and migrations]
+    IDENTITY_BINDING_LABEL_OWNERSHIP[Identity-owned bindings use a label, a cascade and a sweeper]
+    IDENTITY_DB_RECORDS[PolicyService serves Identities from its database behind a flag]
+    IDENTITY_CLAIMS[Claims table, claim RPCs and transactional DeleteIdentity]
+    IDENTITY_CROSSPLANE_PROVIDER[Crossplane provider reconciles declared Identities]
+    IDENTITY_CLAIM_OWNERS[Sandbox Controller, Dispatcher and MCP edge register claims]
+    IDENTITY_DB_TEST_FIXTURES[Tests create Identities through PolicyService]
+    IDENTITY_DB_CUTOVER[Operator-driven one-way flip to the database]
+    IDENTITY_DB_CLEANUP[Remove the Kubernetes Identity backend]
+    IDENTITY_OWNERSHIP_DESIGN -. open decisions D1 to D3 .-> IDENTITY_DB_CUTOVER
+    IDENTITY_DB_WIRE --> IDENTITY_DB_RECORDS
+    IDENTITY_DB_FOUNDATION --> IDENTITY_DB_RECORDS
+    IDENTITY_DB_WIRE --> IDENTITY_CROSSPLANE_PROVIDER
+    IDENTITY_DB_RECORDS -. provider acceptance test needs the declared RPCs .-> IDENTITY_CROSSPLANE_PROVIDER
+    IDENTITY_DB_RECORDS --> IDENTITY_CLAIMS
+    IDENTITY_DB_RECORDS --> IDENTITY_DB_TEST_FIXTURES
+    IDENTITY_CLAIMS --> IDENTITY_CLAIM_OWNERS
+    IDENTITY_BINDING_LABEL_OWNERSHIP --> IDENTITY_DB_CUTOVER
+    IDENTITY_CROSSPLANE_PROVIDER --> IDENTITY_DB_CUTOVER
+    IDENTITY_CLAIM_OWNERS --> IDENTITY_DB_CUTOVER
+    IDENTITY_DB_TEST_FIXTURES --> IDENTITY_DB_CUTOVER
+    IDENTITY_DB_CUTOVER --> IDENTITY_DB_CLEANUP
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
     SESSION_IDENTITY_AUTHZ --> SESSION_CROSS_IDENTITY_AUTHORITY[Deferred: acting on another Identity's Sessions]
@@ -3780,14 +3803,78 @@ an Identity is blocked while a Sandbox, an open Session or a Connection names it
 drops its claim, and a resume after the Identity is gone needs an explicit rebind; verifiers stay
 fail-closed once the view is stale past its grace. The binding model (a Sandbox hosts 0..N Sessions, a
 Session attaches 0..N Sandboxes, both need the same Identity, checked at use where possible) is
-recorded with its open parts. **Open:** which service owns the Identity database
-([`RECORD_COLOCATION_DESIGN`](#record_colocation_design--which-records-share-a-database-or-service)),
-who runs agent teardown, whether `CreateSession` names the Identity, changing a Session's own Identity,
-and the migration and cutover. Shares the Session-release question with
+recorded with its open parts. **Settled 2026-11-30:** PolicyService owns the record in its own PostgreSQL database; a claims table
+enforces the delete rule; a Crossplane provider reconciles the declared `Identity` kind; the cutover
+starts anew, with no rollback. The slices are the nodes below, planned in
+[Phase 4 slices](identity_ownership.md#phase-4-slices). **Open:** who runs agent teardown, whether
+`CreateSession` names the Identity, changing a Session's own Identity, and decisions D1 to D3 of the slice
+plan (provider API group, what deleting a declaration does, the cutover window). Shares the Session-release question with
 [`SESSION_ARCHIVE_CONTRACT`](#session_archive_contract--what-archiving-a-session-means) and the store
 question with
 [`KUBERNETES_DECOUPLING_DESIGN`](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
 **Exit:** the operator decides the open items; follow-ups become nodes.
+
+Implementation nodes for the database move
+([slices](identity_ownership.md#phase-4-slices)). Each is one PR or one small group of parallel PRs; the
+graph edges are technical prerequisites. `IDENTITY_DB_WIRE`, `IDENTITY_DB_FOUNDATION` and
+`IDENTITY_BINDING_LABEL_OWNERSHIP` start together; after the records node, claims, the provider's acceptance
+test and the test-support migration run in parallel, and the three claim owners run in parallel after claims.
+
+### `IDENTITY_DB_WIRE` — proto contract for claims, declared records and revision
+
+Slice 4.1. Additive `policy_service.proto` messages and `Unimplemented` handlers, plus the method
+authorization table. **Exit:** protos build, generated clients compile, the authorization table test
+covers the new methods.
+
+### `IDENTITY_DB_FOUNDATION` — PolicyService gets its own database and migrations
+
+Slice 4.2. New database, Goose migrations, `identity_store` required setting (`kubernetes` stays), cdk8s role
+and wiring. Staging risk: a failing migration blocks the Policy Controller rollout; the PR states the
+rollback. **Exit:** migration and settings tests pass; staging serves unchanged with the database connected.
+
+### `IDENTITY_BINDING_LABEL_OWNERSHIP` — Identity-owned bindings use a label, a cascade and a sweeper
+
+Slice 4.3. Kubernetes garbage collection cannot own bindings by a database UID. **Exit:** delete cascades,
+a crash between commit and cascade and a grant racing a delete are repaired, a same-name successor inherits
+nothing.
+
+### `IDENTITY_DB_RECORDS` — PolicyService serves Identities from its database behind a flag
+
+Slice 4.4. Store, wire revision, NOTIFY-woken watch, idempotency, declared-record RPCs. **Prerequisites:**
+`IDENTITY_DB_WIRE`, `IDENTITY_DB_FOUNDATION`. **Exit:** the existing watch-semantics tests pass against both
+backends; revision monotonic across a restart.
+
+### `IDENTITY_CLAIMS` — claims table, claim RPCs and transactional DeleteIdentity
+
+Slice 4.5. **Exit:** concurrent register versus delete, stale-incarnation register, sync of strays, owner-kind
+by SPIFFE ID, and `validate_only` all covered.
+
+### `IDENTITY_CROSSPLANE_PROVIDER` — Crossplane provider reconciles declared Identities
+
+Slice 4.6. A crossplane-runtime Go provider modeled on `cluster/providers/buildbuddy`. Not installed on
+staging until the group collision is resolved (decision D1). **Exit:** unit tests against a fake
+PolicyService and a k3s system test with the real service.
+
+### `IDENTITY_CLAIM_OWNERS` — Sandbox Controller, Dispatcher and MCP edge register claims
+
+Slice 4.7, three parallel PRs. **Exit per owner:** register before commit and release after, repair by
+sync, fail-closed bind when PolicyService is unavailable.
+
+### `IDENTITY_DB_TEST_FIXTURES` — tests create Identities through PolicyService
+
+Slice 4.8, four parallel areas. **Exit:** the suites that write Identity CRs directly pass against the
+database backend.
+
+### `IDENTITY_DB_CUTOVER` — operator-driven one-way flip to the database
+
+Slice 4.9. Starts anew: no import, no dual read, no rollback; the five declared Identities return through the
+provider. Staging loss is stated in the plan. **Exit:** the checks in the plan observed on staging, including
+the rebound `claude-ai` Connection and a fresh Sandbox credential under the new UID.
+
+### `IDENTITY_DB_CLEANUP` — remove the Kubernetes Identity backend
+
+Slice 4.10. **Exit:** no Identity CR type, informer, CRD, RBAC rule, fixture mode or stale doc remains;
+tombstones removed.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
 
