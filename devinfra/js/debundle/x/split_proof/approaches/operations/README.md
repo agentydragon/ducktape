@@ -43,6 +43,20 @@ invalid intermediate state never enters the operation sequence.
 The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
+The first implementation is `EsmSplit.Approaches.Operations.Move`. It accepts
+one move of simple constant declarations from an import-free entry module. The
+checker derives the placement internally, runs the CoreJS binding, scope,
+export, and order checks, and returns a transition carrying
+`NormalEquivalent` for every modeled world. `applyChecked` composes that proof
+with the proof already stored in `ProvenCoreJS`, so accepted transitions retain
+the baseline guarantee.
+
+The JavaScript fixture in this package has its own operation emitter. It runs
+the Lean checker on the annotated ESTree for `simple_bundle.mjs`, emits the two
+ES modules from the accepted request, and imports the result with Node. The
+fixture shares the parser and CoreJS model, while its operation request and
+artifact path remain independent of the ordered-plan approach.
+
 The state may eventually carry the correspondence facts that later operations
 need, including public exports, live cells, observable effects, loaders, and
 module evaluation facts. These facts are part of the proof state rather than
