@@ -19,6 +19,7 @@ _TEST_VISIBILITY = [
     "//agentplane/x/runner_layering:__pkg__",
     "//cluster/cdk8s/agentplane:__pkg__",
     "//cluster/providers/buildbuddy/apis/v1alpha1:__pkg__",
+    "//cluster/providers/identity/apis/v1alpha1:__pkg__",
 ]
 
 package(

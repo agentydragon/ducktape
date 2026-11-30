@@ -64,6 +64,7 @@ IMAGES = (
     "cpap-gateway",
     "cpap-sync",
     "crossplane-provider-buildbuddy",
+    "crossplane-provider-identity",
     "environment-tools",
     "forgejo-token-rotation",
     "github-graphql-rate-exporter",

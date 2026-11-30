@@ -48,6 +48,7 @@ from cluster.cdk8s import (
     ha_mcp,
     headlamp,
     hubble_ui,
+    identity_provider,
     keda,
     kube_api_proxy,
     kube_system,
@@ -2329,6 +2330,15 @@ def generate_manifests(root: Path) -> None:
         litellm_kustomization,
         cert_manager_environment_kustomization,
     )
+    identity_provider_artifact = artifact(
+        identity_provider.NAME, identity_provider.OUTPUT_DIR, identity_provider.PINS_DIR
+    )
+    identity_provider.resources(
+        flux_chart,
+        write_directory(root, identity_provider_artifact, identity_provider.chart, include_copied_components=True),
+        crossplane_provider_kustomization,
+        cert_manager_environment_kustomization,
+    )
     litellm_buildbuddy_crossplane_artifact = artifact(
         litellm_buildbuddy_crossplane.NAME, litellm_buildbuddy_crossplane.OUTPUT_DIR
     )
@@ -2496,6 +2506,7 @@ def generate_manifests(root: Path) -> None:
             litellm_keys_tf_artifact,
             litellm_crossplane_keys_artifact,
             buildbuddy_provider_artifact,
+            identity_provider_artifact,
             litellm_buildbuddy_crossplane_artifact,
             reflector_artifact,
             seaweedfs_cluster_artifact,

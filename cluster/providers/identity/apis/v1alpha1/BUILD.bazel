@@ -1,0 +1,76 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_path")
+load("//cluster/providers/identity:codegen.bzl", "provider_codegen")
+load("//devinfra/go:controller_gen.bzl", "controller_crds")
+load("//devinfra/python:defs.bzl", "py_test")
+
+go_library(
+    name = "inputs",
+    srcs = [
+        "doc.go",
+        "identity_types.go",
+        "register.go",
+    ],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1",
+    deps = [
+        "@identity_provider_controller_runtime//pkg/scheme",
+        "@identity_provider_crossplane_apis//core/v2:core",
+        "@identity_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@identity_provider_k8s_apimachinery//pkg/runtime/schema",
+    ],
+)
+
+go_path(
+    name = "gopath",
+    mode = "copy",
+    deps = [":inputs"],
+)
+
+provider_codegen(
+    name = "generated",
+    gopath = ":gopath",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1",
+)
+
+controller_crds(
+    name = "crds",
+    gopath = ":gopath",
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/identity/apis/v1alpha1",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+py_test(
+    name = "test_crds",
+    srcs = ["test_crds.py"],
+    data = [":crds"],
+    deps = [
+        "//:conftest",
+        "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//kubernetes_asyncio",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+genrule(
+    name = "identity_crd",
+    srcs = [":crds"],
+    outs = ["identities.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_identities.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+go_library(
+    name = "v1alpha1",
+    srcs = [
+        "scheme.go",
+        ":generated",
+    ],
+    embed = [":inputs"],
+    visibility = ["//cluster/providers/identity:__subpackages__"],
+    deps = [
+        "@identity_provider_crossplane_runtime//pkg/resource",
+        "@identity_provider_k8s_apimachinery//pkg/runtime",
+    ],
+)

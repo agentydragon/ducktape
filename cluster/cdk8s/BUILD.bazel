@@ -73,6 +73,30 @@ py_library(
 )
 
 py_library(
+    name = "identity_provider",
+    srcs = ["identity_provider.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":config_format",
+        ":crossplane",
+        ":flux",
+        ":manifest_roots",
+        ":service_ref",
+        ":settings_file",
+        "//agentplane/net/peertls:config",
+        "//cluster/cdk8s/agentplane:namespaces",
+        "//cluster/cdk8s/agentplane:policy_controller",
+        "//cluster/cdk8s/agentplane:workload_tls",
+        "//cluster/cdk8s/cert_manager:cluster_ca",
+        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
+        "//cluster/cdk8s/providers/crossplane:provider",
+        "//cluster/providers/identity:settings",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
     name = "buildbuddy_executor",
     srcs = ["buildbuddy_executor.py"],
     deps = [
@@ -1692,6 +1716,7 @@ py_library(
         ":ha_mcp",
         ":headlamp",
         ":hubble_ui",
+        ":identity_provider",
         ":keda",
         ":kube_api_proxy",
         ":kube_system",

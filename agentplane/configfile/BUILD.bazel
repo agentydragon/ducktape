@@ -4,7 +4,10 @@ go_library(
     name = "configfile",
     srcs = ["config.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/configfile",
-    visibility = ["//agentplane:__subpackages__"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/identity:__subpackages__",
+    ],
     deps = [
         "@com_github_go_viper_mapstructure_v2//:mapstructure",
         "@in_gopkg_yaml_v3//:yaml_v3",

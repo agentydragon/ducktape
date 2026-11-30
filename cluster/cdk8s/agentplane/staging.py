@@ -51,6 +51,7 @@ from cluster.cdk8s import (
     external_creds,
     google_mcp,
     ha_mcp,
+    identity_provider,
     kubectl_passthrough_mcp,
     node_scheduling,
     piraeus_storage,
@@ -898,6 +899,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         identity_store=IdentityStore.KUBERNETES,
+        identity_provider=identity_provider.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )
