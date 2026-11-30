@@ -86,7 +86,7 @@ delivery ID. A check-run or commit-status payload mirrors the native fact and do
 optional `appId` for the check's owning App, `name`, `status`, optional `conclusion`, `detailsUrl`, optional
 `startedAt` and `completedAt`, and `observedAt`. Check-run statuses are `queued`, `waiting`, `pending`, `requested`,
 `in_progress` and `completed`. A commit-status payload contains `repositoryId`, `sha`, `id`, `context`, `state`,
-`targetUrl`, optional `updatedAt` and `observedAt`; its states are `error`, `failure`, `pending` and `success`.
+`targetUrl`, optional `description` (the poster's summary, e.g. the first failing target) and `updatedAt` and `observedAt`; its states are `error`, `failure`, `pending` and `success`.
 The same generated identity deduplicates a normalized fact whether a webhook or targeted catch-up observes it first.
 
 Retained observations from before the native-resource split keep their original payload: commit statuses used

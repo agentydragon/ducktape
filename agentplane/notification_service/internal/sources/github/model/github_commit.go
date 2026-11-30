@@ -78,7 +78,9 @@ type CommitStatus struct {
 	Context      string            `json:"context"`
 	State        CommitStatusState `json:"state"`
 	TargetURL    string            `json:"targetUrl"`
-	UpdatedAt    *time.Time        `json:"updatedAt,omitempty"`
+	// Description is the poster's short summary of the state; nil when GitHub has none.
+	Description *string    `json:"description,omitempty"`
+	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
 }
 
 // NormalizeCheckRun validates and normalizes one native check-run fact.
@@ -130,6 +132,11 @@ func NormalizeCommitStatus(status CommitStatus) (CommitStatus, error) {
 	}
 	if err := model.CheckText("commit status target URL", status.TargetURL, 0, 4096); err != nil {
 		return CommitStatus{}, err
+	}
+	if status.Description != nil {
+		if err := model.CheckText("commit status description", *status.Description, 1, 1024); err != nil {
+			return CommitStatus{}, err
+		}
 	}
 	if !status.State.Valid() {
 		return CommitStatus{}, model.Invalid("commit status state is invalid")
