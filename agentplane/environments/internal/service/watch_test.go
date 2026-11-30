@@ -16,9 +16,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
@@ -34,7 +37,6 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/apimachinery/pkg/watch"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 var (
@@ -84,7 +86,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	var reads atomic.Int32
 	pods := watch.NewRaceFreeFake()
 	selected := make(chan struct{}, 2)
-	objects := interceptor.NewClient(baseReader(t), interceptor.Funcs{
+	objects := kubefault.New(baseReader(t), policyservicetesting.PassPolicyResources(kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			reads.Add(1)
 			return source.Get(ctx, key, object, options...)
@@ -95,7 +97,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 			}
 			return watch.NewRaceFreeFake(), nil
 		},
-	})
+	}))
 	rpc := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 	})
@@ -140,7 +142,7 @@ func newWatchFixture(t *testing.T) watchFixture {
 	return newWatchFixtureWithReadHook(t, nil)
 }
 
-func newWatchFixtureWithReadHook(t *testing.T, afterRead func(context.Context, client.WithWatch, client.Object) error) watchFixture {
+func newWatchFixtureWithReadHook(t *testing.T, afterRead func(context.Context, client.WithWatch, client.Object, *identitycache.Cache) error) watchFixture {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	t.Cleanup(cancel)
@@ -172,31 +174,30 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(context.Context, c
 	}
 	metadataRead := make(chan struct{})
 	var metadataOnce sync.Once
-	observedObjects := interceptor.NewClient(objects, interceptor.Funcs{
+	// The PolicyService view is built after the Identity exists and before reads can reach afterRead.
+	var identities *identitycache.Cache
+	observedObjects := kubefault.New(objects, policyservicetesting.PassPolicyResources(kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			err := source.Get(ctx, key, object, options...)
 			if err == nil && afterRead != nil {
-				err = afterRead(ctx, source, object)
+				err = afterRead(ctx, source, object, identities)
 			}
 			if err == nil && object.GetAnnotations()["test.example/ignored"] == "changed" {
 				metadataOnce.Do(func() { close(metadataRead) })
 			}
 			return err
 		},
-	})
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: observedObjects, Identities: kubernetesIdentities(t, observedObjects, namespace)})
+	}))
+	identities = policyIdentities(t, observedObjects, namespace)
+	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: observedObjects, Identities: identities})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, observedObjects, kubernetesIdentities(t, observedObjects, namespace), runtimeconfig.Catalog{}, manager, Options{ServiceReaders: sets.New(peertls.CentralSamplerURI)})
+	service, err := New(namespace, observedObjects, identities, runtimeconfig.Catalog{}, manager, Options{ServiceReaders: sets.New(peertls.CentralSamplerURI)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	service.collectionAuthInterval = 50 * time.Millisecond
-	identities, err := auth.KubernetesIdentityUIDs(observedObjects, namespace)
-	if err != nil {
-		t.Fatal(err)
-	}
 	revalidation := &switchableIdentities{inner: identities}
 	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil)
 	if err != nil {
@@ -412,7 +413,7 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 	for _, replace := range []bool{false, true} {
 		t.Run(fmt.Sprintf("replace=%t", replace), func(t *testing.T) {
 			var armed atomic.Bool
-			f := newWatchFixtureWithReadHook(t, func(ctx context.Context, source client.WithWatch, object client.Object) error {
+			f := newWatchFixtureWithReadHook(t, func(ctx context.Context, source client.WithWatch, object client.Object, identities *identitycache.Cache) error {
 				sandbox, ok := object.(*sandboxapi.Sandbox)
 				if !ok || !armed.CompareAndSwap(true, false) {
 					return nil
@@ -422,13 +423,25 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 				identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{
 					Namespace: sandbox.Namespace, Name: sandbox.Spec.Identity.Name,
 				}}
+				admitted, _, err := identities.Lookup(identity.Name)
+				if err != nil {
+					return err
+				}
 				if err := source.Delete(ctx, identity); err != nil {
 					return err
 				}
 				if replace {
 					identity.Spec.Description = "Replacement during descriptor read"
-					return source.Create(ctx, identity)
+					if err := source.Create(ctx, identity); err != nil {
+						return err
+					}
 				}
+				// The PolicyService view follows the API server asynchronously; the revocation must be
+				// visible to it before this read returns, as it was when Identities were read directly.
+				eventually.Eventually(t, "PolicyService view observes the revocation", func() bool {
+					current, _, err := identities.Lookup(identity.Name)
+					return err == nil && current != admitted
+				})
 				return nil
 			})
 			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
@@ -494,7 +507,7 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 	for _, failure := range []string{"closed", "expired", "opening second watch"} {
 		t.Run(failure, func(t *testing.T) {
 			sources := make(chan *watch.RaceFreeFakeWatcher, 3)
-			objects := kubefault.New(baseReader(t), kubefault.Hooks{
+			objects := kubefault.New(baseReader(t), policyservicetesting.PassPolicyResources(kubefault.Hooks{
 				Watch: func(_ context.Context, _ client.WithWatch, object client.ObjectList, _ ...client.ListOption) (watch.Interface, error) {
 					if _, second := object.(*corev1.PodList); second && failure == "opening second watch" {
 						return nil, errors.New("injected source failure")
@@ -503,7 +516,7 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 					sources <- source
 					return source, nil
 				},
-			})
+			}))
 			rpc := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
 				environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 			})

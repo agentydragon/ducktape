@@ -7,8 +7,8 @@ import (
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -67,10 +67,7 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 		}},
 	}}
 	objects := clientfake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(sandbox, executionAccount).Build()
-	identities, err := auth.KubernetesIdentityUIDs(objects, "agentplane")
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := policyservicetesting.IdentityView(t, objects, "agentplane", peertls.SandboxControllerURI)
 	lifecycleManager, err := resume.NewManager(lifecycle.Options{
 		Namespace: "agentplane", Objects: objects, Identities: identities,
 	})

@@ -8,8 +8,8 @@ import (
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"google.golang.org/grpc"
@@ -20,10 +20,7 @@ import (
 // Launcher serves production launch handlers over TLS to the exact Actions service SVID.
 func Launcher(t *testing.T, namespace string, objects client.WithWatch) environmentpb.EnvironmentServiceClient {
 	t.Helper()
-	identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
-	if err != nil {
-		t.Fatal(err)
-	}
+	identities := policyservicetesting.IdentityView(t, objects, namespace, peertls.SandboxControllerURI)
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities,
 	})

@@ -105,19 +105,16 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 					Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: caller.Name}}, PolicySets: []string{"test-resume"}},
 				})
 			}
+			identities := policyIdentities(t, objects, namespace)
 			manager, err := resume.NewManager(lifecycle.Options{
-				Namespace: namespace, Objects: objects, Identities: kubernetesIdentities(t, objects, namespace),
+				Namespace: namespace, Objects: objects, Identities: identities,
 				EnvironmentRules: rules, PolicyReady: func() error { return nil },
 				OperatorServiceCallers: []string{peertls.ActionsURI},
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
-			service, err := New(namespace, objects, kubernetesIdentities(t, objects, namespace), runtimeconfig.Catalog{}, manager, Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
+			service, err := New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -192,11 +189,11 @@ func TestServiceManagerCreateAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: kubernetesIdentities(t, objects, namespace)})
+	manager, err := resume.NewManager(lifecycle.Options{Namespace: namespace, Objects: objects, Identities: policyIdentities(t, objects, namespace)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, objects, kubernetesIdentities(t, objects, namespace), runtimeconfig.Catalog{}, manager, Options{
+	service, err := New(namespace, objects, policyIdentities(t, objects, namespace), runtimeconfig.Catalog{}, manager, Options{
 		ServiceManagers: sets.New(peertls.AppURI), ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {
