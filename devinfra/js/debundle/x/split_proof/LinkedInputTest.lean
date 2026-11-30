@@ -94,7 +94,7 @@ private def singletonPlacement (input : Json) : Except String Json := do
     | throw "accepted a unit assigned to a different module"
   return toJson (decoded.assignment, reason)
 
-private def opaqueExpressionReadback (input : Json) : Except String Json := do
+private def expressionReadback (input : Json) : Except String Json := do
   let source ← input.getObjVal? "source"
   let nodes ← ESTreeUnits.checkedNodes source (← source.getObjValAs? String "sourceText")
   let decoded ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs"
@@ -574,8 +574,8 @@ private def fixtures (input : Json) : Except String Json := do
                 pure (check (← fixture.getObjVal? "input"))
               | "singletonPlacement" =>
                 pure (singletonPlacement (← fixture.getObjVal? "input"))
-              | "opaqueExpressionReadback" =>
-                pure (opaqueExpressionReadback (← fixture.getObjVal? "input"))
+              | "expressionReadback" =>
+                pure (expressionReadback (← fixture.getObjVal? "input"))
               | "structural" =>
                 pure (structural (← fixture.getObjVal? "input"))
               | "structuralSparseHole" =>
