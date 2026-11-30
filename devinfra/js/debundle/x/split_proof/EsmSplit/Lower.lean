@@ -44,6 +44,11 @@ def typ (j : Json) : String :=
 def fld (j : Json) (k : String) : Json :=
   j.getObjValD k
 
+/-- An expression default export initializes its own unnameable binding in source order. -/
+def isDefaultExpression (j : Json) : Bool :=
+  typ j == "ExportDefaultDeclaration" &&
+    !["FunctionDeclaration", "ClassDeclaration"].contains (typ (fld j "declaration"))
+
 def items (j : Json) : Array Json :=
   j.getArr?.toOption.getD #[]
 

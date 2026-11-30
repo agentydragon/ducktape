@@ -87,7 +87,7 @@ def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) 
     | .opaque _ [] [] _ .world => true
     | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isSome
     | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
-  unless movableDeclaration stmt || retained do
+  unless movableDeclaration stmt || retained || Lower.isDefaultExpression node do
     throw s!"unsupported source unit {id}: expected a supported declaration or retained statement"
   let summary := CheckedSplit.summarizeStmt exports stmt
   let writes := Lower.analyzeTop node
@@ -106,7 +106,8 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
   unless !decoded.hasTemplates do
     throw "checked construction does not install template objects"
   -- Only literal and alias declarations use the commuting-move proof.
-  if decoded.localExports.isEmpty && decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
+  if decoded.localExports.isEmpty && !decoded.nodes.any Lower.isDefaultExpression &&
+      decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
     return initial decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
   let listed := source.localExports.flatMap (·.names)
@@ -206,6 +207,8 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
+    if sourceNodes.any (fun nodes => nodes[unit]?.any Lower.isDefaultExpression) then
+      throw s!"default export expression at unit {unit} must stay in its original module"
     let movable := match sourceNodes with
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt
