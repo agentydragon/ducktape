@@ -3761,7 +3761,7 @@ flowchart LR
     IDENTITY_DB_TEST_FIXTURES[Tests create Identities through PolicyService]
     IDENTITY_DB_CUTOVER[Operator-driven one-way flip to the database]
     IDENTITY_DB_CLEANUP[Remove the Kubernetes Identity backend]
-    IDENTITY_OWNERSHIP_DESIGN -. open decisions D1 to D3 .-> IDENTITY_DB_CUTOVER
+    IDENTITY_OWNERSHIP_DESIGN -. open decision D3 .-> IDENTITY_DB_CUTOVER
     IDENTITY_DB_WIRE --> IDENTITY_DB_RECORDS
     IDENTITY_DB_FOUNDATION --> IDENTITY_DB_RECORDS
     IDENTITY_DB_WIRE --> IDENTITY_CROSSPLANE_PROVIDER
@@ -3807,7 +3807,7 @@ recorded with its open parts. **Settled 2026-11-30:** PolicyService owns the rec
 enforces the delete rule; a Crossplane provider reconciles the declared `Identity` kind; the cutover
 starts anew, with no rollback. The slices are the nodes below, planned in
 [Phase 4 slices](identity_ownership.md#phase-4-slices). **Open:** who runs agent teardown, whether
-`CreateSession` names the Identity, changing a Session's own Identity, and decisions D1 to D3 of the slice
+`CreateSession` names the Identity, changing a Session's own Identity, and decision D3 of the slice
 plan (provider API group, what deleting a declaration does, the cutover window). Shares the Session-release question with
 [`SESSION_ARCHIVE_CONTRACT`](#session_archive_contract--what-archiving-a-session-means) and the store
 question with
@@ -3851,8 +3851,8 @@ by SPIFFE ID, and `validate_only` all covered.
 
 ### `IDENTITY_CROSSPLANE_PROVIDER` — Crossplane provider reconciles declared Identities
 
-Slice 4.6. A crossplane-runtime Go provider modeled on `cluster/providers/buildbuddy`. Not installed on
-staging until the group collision is resolved (decision D1). **Exit:** unit tests against a fake
+Slice 4.6. A crossplane-runtime Go provider modeled on `cluster/providers/buildbuddy`. Installable and
+rehearsable on staging before the flip (the group is `agentplane.m.allegedly.works`, so there is no CRD collision). **Exit:** unit tests against a fake
 PolicyService and a k3s system test with the real service.
 
 ### `IDENTITY_CLAIM_OWNERS` — Sandbox Controller, Dispatcher and MCP edge register claims
