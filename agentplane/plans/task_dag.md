@@ -4005,8 +4005,13 @@ every other caller is refused. An orchestrator that wants to submit input to, re
 environments to or detach them from Sessions of another Identity (worker Sessions it did not create
 itself) needs a rule naming that Identity. The likely shape is a `session` rule targeting Sessions by
 their Identity (`identities: [{name: worker}]`), never by creator, with no operation that changes a
-Session's Identity. Picked up when an orchestration use needs it. **Exit:** a decided design and the
-PRs it implies.
+Session's Identity. Picked up when an orchestration use needs it. The
+[`session_delegation`](../action_service/session_delegation/README.md) Action group is same-principal
+until then (operator, 2026-11-30): every Session operation, including `sessions/create` (which names
+the caller's own Identity to the Dispatcher), works only on Sessions and Sandboxes of the caller's own
+Identity. Creating on a Sandbox that runs as another Identity also needs a source for that Identity's
+UID in the executor (a PolicyService `GetIdentity` read, or the UID in the Environment descriptor).
+**Exit:** a decided design and the PRs it implies.
 
 ### `WAKE_ON_DELIVERY_DESIGN` — whether delivering Session work wakes its environment
 
