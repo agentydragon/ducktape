@@ -29,13 +29,7 @@ def _configuration() -> dict[str, object]:
         "ingress": {"target": "history.test:8081", "bearer": "ingress-placeholder"},
         "platform_instructions": "Test guidance.",
         "harness_environment": {"inherit": ["PATH"], "values": {"HOME": "/test/home"}},
-        "codex": {
-            "binary": "/test/codex",
-            "base_url": "http://models.test/v1",
-            "token_env": "TEST_PROVIDER_TOKEN",
-            "request_max_retries": 0,
-            "stream_max_retries": 2,
-        },
+        "codex": {"binary": "/test/codex", "base_url": "http://models.test/v1", "token_env": "TEST_PROVIDER_TOKEN"},
     }
 
 
@@ -45,8 +39,6 @@ def test_codex_config_takes_scalars_and_scalar_arrays_only() -> None:
         "binary": "/test/codex",
         "base_url": "http://models.test/v1",
         "token_env": "TEST_PROVIDER_TOKEN",
-        "request_max_retries": 0,
-        "stream_max_retries": 2,
     }
     good = {"web_search": "live", "a.b": [1, 2.5, True, "x"]}
     parsed = Configuration.model_validate({**values, "codex": {**codex, "config": good}}).codex
@@ -64,8 +56,6 @@ def test_codex_turn_diff_notifications_are_optional_and_codex_only(enabled: bool
         "binary": "/test/codex",
         "base_url": "http://models.test/v1",
         "token_env": "TEST_PROVIDER_TOKEN",
-        "request_max_retries": 0,
-        "stream_max_retries": 2,
     }
     if enabled is not None:
         codex["turn_diff_notifications"] = enabled

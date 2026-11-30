@@ -9,7 +9,9 @@ def codex_config(*, binary: str, llm_url: str) -> Codex:
         binary=binary,
         base_url=f"{llm_url}/v1",
         token_env="OPENAI_API_KEY",
-        # Upstream "Our servers are currently overloaded" fails turns; see `features.unbounded_connection_retries`.
-        request_max_retries=10,
-        stream_max_retries=10,
+        config={
+            # Upstream "Our servers are currently overloaded" fails turns; see `features.unbounded_connection_retries`.
+            "model_providers.agentplane.request_max_retries": 10,
+            "model_providers.agentplane.stream_max_retries": 10,
+        },
     )

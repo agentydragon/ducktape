@@ -149,20 +149,9 @@ func validateEnvironmentName(name string) error {
 type CodexConfiguration struct {
 	HarnessConfiguration
 	TurnDiffNotifications bool `json:"turn_diff_notifications"`
-	RequestMaxRetries     *int `json:"request_max_retries"`
-	StreamMaxRetries      *int `json:"stream_max_retries"`
-	// Config holds further Codex config keys; see harness.CodexSettings.Config.
+	// Config holds Codex config keys, dotted paths to scalars or arrays of scalars, passed to the shared
+	// app-server as `-c` overrides. Keys Agentplane sets itself are rejected.
 	Config map[string]any `json:"config"`
-}
-
-func (c *CodexConfiguration) settings() (harness.CodexSettings, error) {
-	if c.RequestMaxRetries == nil || c.StreamMaxRetries == nil || *c.RequestMaxRetries < 0 || *c.StreamMaxRetries < 0 {
-		return harness.CodexSettings{}, errors.New("codex request_max_retries and stream_max_retries are required and must not be negative")
-	}
-	if err := codexappserver.ValidateConfig(c.Config); err != nil {
-		return harness.CodexSettings{}, err
-	}
-	return harness.CodexSettings{RequestMaxRetries: *c.RequestMaxRetries, StreamMaxRetries: *c.StreamMaxRetries, Config: c.Config}, nil
 }
 
 type HarnessConfiguration struct {
@@ -479,15 +468,16 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 	}
 	var codex *harness.LaunchConfig
 	var turnDiffNotifications bool
-	var codexSettings harness.CodexSettings
+	var codexConfig map[string]any
 	if f.Codex != nil {
 		codex, err = f.Codex.HarnessConfiguration.resolve(environ)
 		if err != nil {
 			return Resolved{}, nil, err
 		}
-		if codexSettings, err = f.Codex.settings(); err != nil {
+		if err := codexappserver.ValidateConfig(f.Codex.Config); err != nil {
 			return Resolved{}, nil, err
 		}
+		codexConfig = f.Codex.Config
 		turnDiffNotifications = f.Codex.TurnDiffNotifications
 	}
 	launcher, executor, _, supervisionMode, err := f.resolveEnvironment()
@@ -525,7 +515,7 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		Claude:                      claude,
 		Codex:                       codex,
 		CodexTurnDiffNotifications:  turnDiffNotifications,
-		CodexSettings:               codexSettings,
+		CodexConfig:                 codexConfig,
 		SystemdLauncher:             launcher,
 		Supervision:                 supervisionMode,
 		ExecutionBackend:            executor,

@@ -7,13 +7,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 )
 
-func TestServerCommandAppliesRetriesAndConfigOverrides(t *testing.T) {
+func TestServerCommandAppliesConfigOverrides(t *testing.T) {
 	command, err := ServerCommand(
 		harness.LaunchConfig{Binary: "/bin/codex", BaseURL: "http://models.test/v1"},
-		harness.CodexSettings{RequestMaxRetries: 7, StreamMaxRetries: 9, Config: map[string]any{
+		map[string]any{
+			"model_providers.agentplane.request_max_retries":    float64(7),
+			"model_providers.agentplane.stream_max_retries":     float64(9),
 			"model_providers.agentplane.stream_idle_timeout_ms": float64(600000),
 			"projects_note": []any{"a", true},
-		}},
+		},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +34,7 @@ func TestServerCommandAppliesRetriesAndConfigOverrides(t *testing.T) {
 }
 
 func TestValidateConfig(t *testing.T) {
-	if err := ValidateConfig(map[string]any{"web_search_x": "live", "a.b": []any{1.0, "x"}}); err != nil {
+	if err := ValidateConfig(map[string]any{"model_providers.agentplane.stream_max_retries": 10.0, "a.b": []any{1.0, "x"}}); err != nil {
 		t.Fatal(err)
 	}
 	for name, config := range map[string]map[string]any{
@@ -40,7 +42,6 @@ func TestValidateConfig(t *testing.T) {
 		"fixed provider field":      {"model_providers.agentplane.base_url": "http://elsewhere.test"},
 		"ancestor of fixed keys":    {"features": true},
 		"ancestor of fixed section": {"model_providers.agentplane": "x"},
-		"typed retries":             {"model_providers.agentplane.stream_max_retries": 1.0},
 		"empty segment":             {"a..b": 1.0},
 		"equals sign":               {"a=b": 1.0},
 		"object value":              {"a": map[string]any{"b": 1.0}},

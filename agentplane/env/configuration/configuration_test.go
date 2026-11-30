@@ -12,7 +12,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
-	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"go.uber.org/zap/zapcore"
 )
@@ -32,7 +31,7 @@ func configurationFixture(t *testing.T) (map[string]any, string, string) {
 		"platform_instructions":           "Test guidance.",
 		"environment_runtime_environment": map[string]any{"values": map[string]string{"TOOL_ROUTE": "http://tools.test"}},
 		"harness_environment":             map[string]any{"inherit": []string{"PATH", "TOOL_ROUTE"}, "values": map[string]string{"HOME": directory}},
-		"codex":                           map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN", "request_max_retries": 3, "stream_max_retries": 4},
+		"codex":                           map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"},
 	}
 	return value, configPath, launchPath
 }
@@ -356,18 +355,15 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 			v["model_config_target"] = "host:notaport"
 		}},
 		{"partial provider", func(v map[string]any) {
-			v["codex"] = map[string]any{"binary": "/opt/codex", "request_max_retries": 3, "stream_max_retries": 4}
+			v["codex"] = map[string]any{"binary": "/opt/codex"}
 		}},
 		{"missing provider token", func(v map[string]any) { v["codex"].(map[string]any)["token_env"] = "ABSENT_PROVIDER_TOKEN" }},
-		{"missing request retries", func(v map[string]any) { delete(v["codex"].(map[string]any), "request_max_retries") }},
-		{"missing stream retries", func(v map[string]any) { delete(v["codex"].(map[string]any), "stream_max_retries") }},
 		{"reserved codex config key", func(v map[string]any) {
 			v["codex"].(map[string]any)["config"] = map[string]any{"approval_policy": "on-request"}
 		}},
 		{"nested codex config value", func(v map[string]any) {
 			v["codex"].(map[string]any)["config"] = map[string]any{"a": map[string]any{"b": 1}}
 		}},
-		{"negative stream retries", func(v map[string]any) { v["codex"].(map[string]any)["stream_max_retries"] = -1 }},
 		{"missing environment", func(v map[string]any) { delete(v, "environment") }},
 		{"missing environment supervision", func(v map[string]any) { v["environment"] = map[string]any{} }},
 		{"unknown environment supervision", func(v map[string]any) { v["environment"] = map[string]any{"supervision": "unknown"} }},
@@ -456,7 +452,7 @@ func TestConfigurationResolvesCodexTurnDiffNotifications(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launch := configurationFixture(t)
-			codex := map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN", "request_max_retries": 0, "stream_max_retries": 0}
+			codex := map[string]any{"binary": "/opt/tools/codex", "base_url": "http://models.test/v1", "token_env": "RUNNER_TEST_PROVIDER_TOKEN"}
 			if test.value != nil {
 				codex["turn_diff_notifications"] = test.value
 			}
@@ -473,18 +469,18 @@ func TestConfigurationResolvesCodexTurnDiffNotifications(t *testing.T) {
 	}
 }
 
-func TestConfigurationResolvesCodexSettings(t *testing.T) {
+func TestConfigurationResolvesCodexConfig(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launch := configurationFixture(t)
-	value["codex"].(map[string]any)["config"] = map[string]any{"model_providers.agentplane.stream_idle_timeout_ms": 600000}
+	value["codex"].(map[string]any)["config"] = map[string]any{"model_providers.agentplane.stream_max_retries": 10, "model_providers.agentplane.request_max_retries": 10}
 	writeJSONFixture(t, path, value)
 	resolved, _, _, err := load(path, launch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := harness.CodexSettings{RequestMaxRetries: 3, StreamMaxRetries: 4, Config: map[string]any{"model_providers.agentplane.stream_idle_timeout_ms": float64(600000)}}
-	if !reflect.DeepEqual(resolved.CodexSettings, want) {
-		t.Fatalf("codex settings = %+v, want %+v", resolved.CodexSettings, want)
+	want := map[string]any{"model_providers.agentplane.stream_max_retries": float64(10), "model_providers.agentplane.request_max_retries": float64(10)}
+	if !reflect.DeepEqual(resolved.CodexConfig, want) {
+		t.Fatalf("codex config = %+v, want %+v", resolved.CodexConfig, want)
 	}
 }
 

@@ -38,7 +38,7 @@ func (r *Runtime) initializeSessions() error {
 			RequestAdmission: r.admitCodexRequest, Admission: r.admitLifecycleEffect,
 			ExecServerURL: execURL, ExecutionReady: r.executionReady,
 			TurnDiffNotifications: r.config.CodexTurnDiffNotifications,
-			Settings:              r.config.CodexSettings,
+			Config:                r.config.CodexConfig,
 			Readiness:             r.config.CodexAppServerReadiness, OnError: r.fail, OnChange: r.changed,
 		})
 		if err != nil {

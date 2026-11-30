@@ -19,7 +19,7 @@ const InitializeRequestID = "agentplane-initialize"
 // fixedOverrides are the `-c` settings Agentplane owns: provider wiring and the Sandbox, approval and feature
 // policy its design depends on. `-c` is Codex's highest-precedence config layer, above the user and project
 // `config.toml` files, so a Session's workspace cannot change them.
-func fixedOverrides(baseURL, catalogURL string, settings harness.CodexSettings) []codexOverride {
+func fixedOverrides(baseURL, catalogURL string) []codexOverride {
 	return []codexOverride{
 		// TODO: Consider exporting native Codex OpenTelemetry to an Agentplane collector.
 		{"analytics.enabled", false},
@@ -31,8 +31,6 @@ func fixedOverrides(baseURL, catalogURL string, settings harness.CodexSettings) 
 		{"model_providers.agentplane.env_key", "OPENAI_API_KEY"},
 		{"model_providers.agentplane.wire_api", "responses"},
 		{"model_providers.agentplane.model_catalog_url", catalogURL},
-		{"model_providers.agentplane.request_max_retries", settings.RequestMaxRetries},
-		{"model_providers.agentplane.stream_max_retries", settings.StreamMaxRetries},
 		{"approval_policy", "never"},
 		{"sandbox_mode", "danger-full-access"},
 		{"skills.bundled.enabled", false},
@@ -50,7 +48,7 @@ func fixedOverrides(baseURL, catalogURL string, settings harness.CodexSettings) 
 		{"features.multi_agent", true},
 		{"features.view_image", true},
 		// TODO: Consider enabling unbounded connection retries, so upstream overload ("Our servers are currently
-		// overloaded") never fails a turn after the bounded retries above are spent.
+		// overloaded") never fails a turn after the bounded retries in `codex.config` are spent.
 		{"features.unbounded_connection_retries", false},
 	}
 }
@@ -60,11 +58,11 @@ type codexOverride struct {
 	value any
 }
 
-// ValidateConfig rejects `settings.Config` keys that Agentplane owns, or whose value is not a scalar or an array
+// ValidateConfig rejects `config` keys that Agentplane owns, or whose value is not a scalar or an array
 // of scalars. Codex ignores unknown keys silently and fails a bad value only when it starts, so this is the one
 // place a mistake in the overrides is caught early.
 func ValidateConfig(config map[string]any) error {
-	reserved := fixedOverrides("", "", harness.CodexSettings{})
+	reserved := fixedOverrides("", "")
 	for key, value := range config {
 		if key == "" || strings.ContainsAny(key, "= \t\n\x00") || slices.Contains(strings.Split(key, "."), "") {
 			return fmt.Errorf("Codex config key %q must be a dotted path of nonempty segments", key)
@@ -99,17 +97,17 @@ func isScalarOrScalarArray(value any) bool {
 
 // ServerCommand is the command line of the Environment Runtime's shared app-server. Every option in it applies to
 // every hosted Session; per-Session settings go in each thread's own parameters.
-func ServerCommand(launch harness.LaunchConfig, settings harness.CodexSettings) ([]string, error) {
+func ServerCommand(launch harness.LaunchConfig, config map[string]any) ([]string, error) {
 	catalogURL, err := launch.PlatformURL(codexCatalogPath)
 	if err != nil {
 		return nil, err
 	}
-	if err := ValidateConfig(settings.Config); err != nil {
+	if err := ValidateConfig(config); err != nil {
 		return nil, err
 	}
-	overrides := fixedOverrides(launch.BaseURL, catalogURL.String(), settings)
-	for _, key := range slices.Sorted(maps.Keys(settings.Config)) {
-		overrides = append(overrides, codexOverride{key, settings.Config[key]})
+	overrides := fixedOverrides(launch.BaseURL, catalogURL.String())
+	for _, key := range slices.Sorted(maps.Keys(config)) {
+		overrides = append(overrides, codexOverride{key, config[key]})
 	}
 	args := []string{launch.Binary}
 	for _, override := range overrides {

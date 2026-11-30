@@ -195,14 +195,10 @@ CodexConfigValue = CodexScalar | list[CodexScalar]
 
 
 class Codex(Harness):
-    request_max_retries: int = Field(
-        ge=0, description="Times Codex retries a failed model request before its stream starts."
-    )
-    stream_max_retries: int = Field(ge=0, description="Times Codex reconnects a model stream that dropped.")
     config: Mapping[str, CodexConfigValue] | None = Field(
         default=None,
         description=(
-            "Further Codex config keys, as dotted paths to scalars or arrays of scalars, passed as `-c` overrides to the "
+            "Codex config keys, as dotted paths to scalars or arrays of scalars, passed as `-c` overrides to the "
             "shared app-server. Keys Agentplane sets itself are rejected at startup."
         ),
     )
