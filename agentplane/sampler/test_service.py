@@ -812,6 +812,9 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
                 command = {
                     "cmd": f"while [ ! -f {shlex.quote(str(release))} ]; do sleep 0.01; done; printf retained-output",
                     "yield_time_ms": 1,
+                    # Open stdin lets the sibling reach the process with a short write. An empty
+                    # write_stdin poll waits at least 5 s (Codex parity): half of next()'s 10 s.
+                    "tty": True,
                 }
                 source = (
                     'store("unknown-tool-state", "kept"); '
@@ -831,7 +834,7 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
                 assert process.status == "running"
                 source = (
                     'if (load("unknown-tool-state") !== "kept") throw new Error("JavaScript state was lost"); '
-                    'const process = await tools.write_stdin({session_id: Number(load("unknown-tool-process")), yield_time_ms: 1}); '
+                    'const process = await tools.write_stdin({session_id: Number(load("unknown-tool-process")), chars: "\\n", yield_time_ms: 1}); '
                     'text(JSON.stringify({state: load("unknown-tool-state"), process}));'
                 )
                 await exchange.send(
@@ -857,6 +860,8 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
                 sibling = dict(tool_outputs(exchange.request.body))["known-sibling"]
                 sibling_result = json.loads(sibling[-1])
                 assert sibling_result["state"] == "kept"
+                assert sibling_result["process"]["session_id"] == process_id
+                assert "exit_code" not in sibling_result["process"]
                 process = await store.process(process_id)
                 assert process is not None
                 assert process.status == "running"
