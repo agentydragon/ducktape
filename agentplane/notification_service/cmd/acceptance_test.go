@@ -199,12 +199,12 @@ func at(t *testing.T, document any, path ...any) any {
 	return document
 }
 
-// wake makes the inbox due now, as the passing of its retry delay does. An inbox a worker holds stays its own until
-// it releases it.
+// wake makes the subscriptions due now, as the passing of their retry delay does. A subscription a worker holds stays
+// its own until it releases it.
 func wake(t *testing.T, service running) {
 	t.Helper()
 	for _, query := range []string{
-		`UPDATE inbox SET next_attempt = now()`,
+		`UPDATE subscription SET next_attempt = now()`,
 		`SELECT pg_notify('agentplane_notification_work', '')`,
 	} {
 		if _, err := service.db.ExecContext(t.Context(), query); err != nil {

@@ -369,10 +369,8 @@ func TestAWorkerThatStopsEndsTheServiceWithoutSayingWhy(t *testing.T) {
 	if err := os.Remove(service.actionsToken); err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{`UPDATE inbox SET next_attempt = now()`, `UPDATE subscription SET next_attempt = now()`} {
-		if _, err := service.db.ExecContext(t.Context(), query); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := service.db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now()`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := service.db.ExecContext(t.Context(), `SELECT pg_notify('agentplane_notification_work', '')`); err != nil {
 		t.Fatal(err)

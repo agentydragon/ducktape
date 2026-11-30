@@ -3,7 +3,6 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "migrations",
     srcs = [
-        "archived_inboxes.go",
         "migrations.go",
     ],
     embedsrcs = glob([
@@ -21,10 +20,7 @@ go_test(
     name = "baseline_integration_test",
     size = "medium",
     srcs = [
-        "archived_inboxes_integration_test.go",
         "baseline_integration_test.go",
-        "retired_columns_integration_test.go",
-        "session_inbox_data_migration_integration_test.go",
         "subscription_session_key_integration_test.go",
     ],
     embed = [":migrations"],

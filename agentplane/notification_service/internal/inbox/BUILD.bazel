@@ -33,7 +33,6 @@ go_test(
         "constraints_integration_test.go",
         "creation_contract_integration_test.go",
         "integration_testmain_test.go",
-        "session_inbox_key_contract_integration_test.go",
         "status_integration_test.go",
         "subscriptions_integration_test.go",
         "wakeups_integration_test.go",
