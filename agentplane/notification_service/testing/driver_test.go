@@ -30,6 +30,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -50,14 +51,15 @@ const (
 
 // processConfig is the explicit test-only boundary between the owning fixture and the child service process.
 type processConfig struct {
-	DatabaseURL      string            `json:"database_url"`
-	KubeconfigPath   string            `json:"kubeconfig_path"`
-	Namespace        string            `json:"namespace"`
-	ServerCertFile   string            `json:"server_cert_file"`
-	ServerKeyFile    string            `json:"server_key_file"`
-	ClientCAFile     string            `json:"client_ca_file"`
-	PeerTokenFile    string            `json:"peer_token_file"`
-	SeedSubscription *subscriptionSeed `json:"seed_subscription,omitempty"`
+	DatabaseURL      string             `json:"database_url"`
+	KubeconfigPath   string             `json:"kubeconfig_path"`
+	Namespace        string             `json:"namespace"`
+	PolicyService    identitycache.Peer `json:"policy_service"`
+	ServerCertFile   string             `json:"server_cert_file"`
+	ServerKeyFile    string             `json:"server_key_file"`
+	ClientCAFile     string             `json:"client_ca_file"`
+	PeerTokenFile    string             `json:"peer_token_file"`
+	SeedSubscription *subscriptionSeed  `json:"seed_subscription,omitempty"`
 }
 
 type subscriptionSeed struct {
@@ -92,7 +94,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 
 	apiServer := kubeapiserver.StartForTest(t)
 
-	// Identities stay in Kubernetes here: the service under test and the notification process run their own PolicyService.
+	// The notification process reads Identities through this PolicyService (the Python fixture passes its Policy Controller instead).
 	policy := policyservice.NewFromConfig(t, apiServer.Config, testNamespace, peertls.NotificationsURI)
 	workload := workloadauthtesting.NewIdentityWorkload(t, apiServer, policy, testNamespace, "notification-owner")
 	sandbox := workload.Sandbox.DeepCopy()
@@ -119,6 +121,7 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 		DatabaseURL:    databaseURL,
 		KubeconfigPath: kubeconfigPath,
 		Namespace:      testNamespace,
+		PolicyService:  policy.Peer(),
 		ServerCertFile: serverTLS.CertFile,
 		ServerKeyFile:  serverTLS.KeyFile,
 		ClientCAFile:   ca.RootFile,
@@ -268,11 +271,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 	}
 	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	kubeConfig, err := clientcmd.BuildConfigFromFlags("", input.KubeconfigPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.PolicyService = policyservice.NewFromConfig(t, kubeConfig, input.Namespace, peertls.NotificationsURI).Peer()
+	c.PolicyService = input.PolicyService
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}

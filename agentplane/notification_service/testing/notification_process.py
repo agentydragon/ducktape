@@ -18,6 +18,7 @@ from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import NOTIFICATIONS_URI
 from agentplane.notification_service.api.notifications import notifications_pb2, notifications_pb2_grpc
+from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
@@ -49,7 +50,13 @@ class NotificationProcess:
 
 @asynccontextmanager
 async def notification_process(
-    *, database_url: str, api: KubernetesApiServer, sandbox: SandboxCluster, ca: CertificateAuthority, directory: Path
+    *,
+    database_url: str,
+    api: KubernetesApiServer,
+    policy_controller: PolicyController,
+    sandbox: SandboxCluster,
+    ca: CertificateAuthority,
+    directory: Path,
 ) -> AsyncIterator[NotificationProcess]:
     """Serve Notifications using the supplied API, CA and migrated caller-owned database.
 
@@ -91,6 +98,7 @@ async def notification_process(
                 "database_url": go_database_url,
                 "kubeconfig_path": str(api.kubeconfig),
                 "namespace": sandbox.namespace,
+                "policy_service": policy_controller.peer(NOTIFICATIONS_URI).model_dump(mode="json", exclude_none=True),
                 "server_cert_file": str(server_cert),
                 "server_key_file": str(server_key),
                 "client_ca_file": str(client_ca),
