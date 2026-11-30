@@ -37,6 +37,7 @@ go_library(
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/observability",
+        "//agentplane/policy/inboxaccess",
         "//agentplane/policy/reader",
         "//agentplane/postgres/lease",
         "//agentplane/postgres/wakeups",

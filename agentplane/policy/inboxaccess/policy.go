@@ -69,7 +69,7 @@ type Policy struct {
 // NewPolicy returns an empty Policy that is unavailable until Watch fills it, and while a watched kind fails to list
 // or watch.
 func NewPolicy() *Policy {
-	return &Policy{Rules: reader.NewIndex(ruleType, ParseRule), Health: watchhealth.New()}
+	return &Policy{Rules: NewRules(), Health: watchhealth.New()}
 }
 
 // Watch returns the watches that keep the policy equal to the namespace's PolicySets and PolicyBindings, and Ready
@@ -83,7 +83,12 @@ func (p *Policy) Watch(base *rest.Config, namespace string, identities *identity
 // that allows sending to the Sandbox as the caller read it. It says nothing of availability, which the caller
 // checks first.
 func (p *Policy) PermitsSend(sender reader.Subject, sandbox *sandboxapi.Sandbox) bool {
-	for _, grant := range p.Rules.Grants(sender) {
+	return Permits(p.Rules, sender, sandbox)
+}
+
+// Permits is PermitsSend over rules a caller watches itself.
+func Permits(rules *reader.Index[Rule], sender reader.Subject, sandbox *sandboxapi.Sandbox) bool {
+	for _, grant := range rules.Grants(sender) {
 		for _, set := range grant.Sets {
 			for _, rule := range set.Rules {
 				if rule.Rule.covers(sandbox) {
@@ -94,3 +99,6 @@ func (p *Policy) PermitsSend(sender reader.Subject, sandbox *sandboxapi.Sandbox)
 	}
 	return false
 }
+
+// NewRules returns an empty index of send rules, for a caller that watches them itself.
+func NewRules() *reader.Index[Rule] { return reader.NewIndex(ruleType, ParseRule) }

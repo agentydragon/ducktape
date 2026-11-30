@@ -66,6 +66,7 @@ func serveIdentitySVIDsWithPolicy(
 	inventory *authorityInventory,
 	rules *reader.Index[access.Rule],
 	policyReady func() error,
+	configure ...func(*Service),
 ) (*store.Store, func(uri string) dispatcherpb.SessionDispatcherClient) {
 	t.Helper()
 	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, workloadauthtesting.IdentityUIDs(t, objects, policyNamespace))
@@ -89,6 +90,9 @@ func serveIdentitySVIDsWithPolicy(
 	service := &Service{
 		Store:     queueStore,
 		Sandboxes: inventory, EnvironmentRules: rules, PolicyReady: policyReady, Hub: hub, WatchLease: 10 * time.Second,
+	}
+	for _, change := range configure {
+		change(service)
 	}
 	server := grpc.NewServer(append(Methods(auth.AnySubject(svids)).ServerOptions(time.Second),
 		grpc.Creds(credentials.NewTLS(serverTLS)))...)

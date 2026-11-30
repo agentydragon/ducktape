@@ -6,7 +6,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -16,6 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const mailboxReadPage = 100
@@ -121,19 +127,19 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 
 func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.AppendMailboxMessageResponse, error) {
 	message := request.GetMessage()
-	if err := required(request.GetSessionId(), message.GetSender().GetName(), message.GetSender().GetUid(),
-		message.GetSenderSandbox(), message.GetIdempotencyKey()); err != nil {
+	if err := required(request.GetSessionId(), message.GetIdempotencyKey()); err != nil {
 		return nil, err
 	}
-	caller, err := s.caller(ctx)
+	admitted, err := auth.Admitted(ctx)
 	if err != nil {
 		return nil, err
 	}
-	entry, err := s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
-		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
-		SenderSandbox: message.GetSenderSandbox(), IdempotencyKey: message.GetIdempotencyKey(),
-		Body: message.GetBody(), FromSession: message.FromSession,
-	}, s.MailboxLimits, caller)
+	var entry *store.MailboxEntry
+	if identity, ok := admitted.(auth.IdentityAdmission); ok {
+		entry, err = s.appendIdentityMessage(ctx, identity.Caller, request)
+	} else {
+		entry, err = s.appendServiceMessage(ctx, request)
+	}
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -142,6 +148,84 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 		return nil, apiError(err)
 	}
 	return &dispatcherpb.AppendMailboxMessageResponse{Entry: described}, nil
+}
+
+// appendServiceMessage appends for a Dispatcher service that names its already verified sender.
+func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
+	message := request.GetMessage()
+	if err := required(message.GetSender().GetName(), message.GetSender().GetUid(), message.GetSenderSandbox()); err != nil {
+		return nil, err
+	}
+	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
+		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
+		SenderSandbox: message.GetSenderSandbox(), IdempotencyKey: message.GetIdempotencyKey(),
+		Body: message.GetBody(), FromSession: message.FromSession,
+	}, s.MailboxLimits, caller)
+}
+
+// appendIdentityMessage appends a message its Identity workload sends as itself. The sender and its Sandbox
+// come from the credential, never from the request. A Session takes messages from its own Identity without a
+// grant, as it could learn the same itself; any other sender needs a `session_inbox_access` rule that allows
+// `send_message` to the Session's exact Sandbox. A refused sender cannot tell a missing Session from a
+// Sandbox it has no grant for.
+func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
+	message := request.GetMessage()
+	if message.GetSender() != nil || message.GetSenderSandbox() != "" {
+		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
+	}
+	owner, ok := sender.Workload.Owner.(auth.ControllerOwner)
+	if !ok || owner.APIVersion != sandboxapi.GroupVersion.String() || owner.Kind != sandboxapi.SandboxKind || owner.Name == "" {
+		return nil, status.Error(codes.PermissionDenied, "sender is not a Sandbox workload")
+	}
+	session, err := s.Store.GetSession(ctx, request.GetSessionId())
+	if err != nil {
+		return nil, err
+	}
+	senderIdentity := &identitypb.Identity{Name: sender.Identity.Name, Uid: string(sender.Identity.UID)}
+	if !store.SameIdentity(session.ExecutionIdentity, senderIdentity) {
+		if err := s.authorizeSend(ctx, senderIdentity, session); err != nil {
+			return nil, err
+		}
+	}
+	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
+		SenderIdentityName: senderIdentity.GetName(), SenderIdentityUID: senderIdentity.GetUid(),
+		SenderSandbox: owner.Name, IdempotencyKey: message.GetIdempotencyKey(),
+		Body: message.GetBody(), FromSession: message.FromSession,
+	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
+}
+
+// authorizeSend checks the sender's grant against the Session's Sandbox as it is now.
+func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity, session *store.Session) error {
+	if s.SendRules == nil || s.PolicyReady == nil {
+		return status.Error(codes.Unavailable, "message grants are unavailable")
+	}
+	if err := s.PolicyReady(); err != nil {
+		return status.Error(codes.Unavailable, "message grants are unavailable")
+	}
+	environmentReader, ok := s.Sandboxes.(EnvironmentReader)
+	if !ok {
+		return status.Error(codes.Unavailable, "sandbox environment reader unavailable")
+	}
+	snapshot, err := s.sandbox(ctx, session.SandboxName)
+	if err != nil {
+		return err
+	}
+	environment, found, err := environmentReader.GetEnvironment(ctx, snapshot)
+	if err != nil {
+		return status.Error(codes.Unavailable, "sandbox environment unavailable")
+	}
+	if !found || snapshot.UID != session.SandboxUID || string(environment.UID) != session.SandboxUID {
+		return store.ErrNotFound
+	}
+	grantee := reader.Identity{Name: sender.GetName(), UID: types.UID(sender.GetUid())}
+	if !inboxaccess.Permits(s.SendRules, grantee, environment) {
+		return status.Error(codes.PermissionDenied, "caller may not message this Session")
+	}
+	return nil
 }
 
 func (s *Service) WatchMailbox(request *dispatcherpb.WatchMailboxRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchMailboxResponse]) error {

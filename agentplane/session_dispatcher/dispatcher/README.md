@@ -103,6 +103,11 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   `mailbox_message_body_limit_bytes`, and one sender Identity may hold at most
   `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`). A Session
   created before mailboxes has none and fails `FAILED_PRECONDITION` until backfilled.
+- **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Sandbox
+  taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
+  needs a `session_inbox_access` rule allowing `send_message` to the Session's Sandbox, which the Dispatcher
+  watches and reports as `SessionMailboxAccessReady` on each binding. Revoking a grant never withdraws an
+  accepted message.
 - **Inbox notices**: after `mailbox_notice_quiet_seconds` without a new entry, or at most
   `mailbox_notice_max_wait_seconds` after the oldest, the Dispatcher queues one `SubmitInput` naming the
   unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the

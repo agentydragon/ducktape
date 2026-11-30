@@ -82,7 +82,7 @@ service SessionDispatcher {
     option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
   }
   // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
-  // Appends are for Dispatcher service callers (the Notification Service) and carry the provenance
+  // Event appends are for Dispatcher service callers (the Notification Service) and carry the provenance
   // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
   rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
@@ -91,17 +91,23 @@ service SessionDispatcher {
   // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
   // last entry fails `OUT_OF_RANGE`.
   rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
-  // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
-  // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
-  // payload under that key fails `ALREADY_EXISTS`.
   // Current mailbox counters and notice delivery state, resent when they change. Operator
   // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
   // its lease expires.
   rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {}
+  // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
+  // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
+  // payload under that key fails `ALREADY_EXISTS`. For Dispatcher service callers.
   rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
   // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
   // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
+  //
+  // An Identity workload sends as itself: its credential names the sender and its Sandbox, and the
+  // request names neither (`INVALID_ARGUMENT` if it does). A Session takes messages from its own
+  // Identity without a grant; any other Identity needs a `session_inbox_access` rule allowing
+  // `send_message` to the Session's Sandbox, else `PERMISSION_DENIED`. A Dispatcher service caller
+  // names an already verified sender instead.
   rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
 }
 
