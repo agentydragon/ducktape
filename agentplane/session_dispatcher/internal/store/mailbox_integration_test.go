@@ -87,6 +87,15 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 	}
 }
 
+func TestMailboxEventWithoutSubscriptionsIsStored(t *testing.T) {
+	store := mailboxFixture(t, "session-no-subscriptions")
+	entry, err := store.AppendMailboxEvent(t.Context(), "session-no-subscriptions",
+		MailboxEvent{Provider: "github", SourceEventKey: "k", Payload: []byte("x")}, testStoreCaller())
+	if err != nil || len(entry.Content.(MailboxEvent).SubscriptionIDs) != 0 {
+		t.Fatalf("event without subscriptions: %+v %v", entry, err)
+	}
+}
+
 func TestMailboxAcknowledgementIsMonotoneAndBounded(t *testing.T) {
 	ctx := t.Context()
 	store := mailboxFixture(t, "session-ack")

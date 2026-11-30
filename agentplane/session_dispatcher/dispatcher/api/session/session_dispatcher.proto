@@ -87,14 +87,18 @@ service SessionDispatcher {
   rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
   // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
   // `reconnect_required` when its lease expires. Reconnect from the last cursor received.
-  rpc WatchMailbox(WatchMailboxRequest) returns (stream WatchMailboxResponse) {}
+  rpc WatchMailbox(WatchMailboxRequest) returns (stream WatchMailboxResponse) {
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/mailbox/entries:watch"};
+  }
   // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
   // last entry fails `OUT_OF_RANGE`.
   rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
   // Current mailbox counters and notice delivery state, resent when they change. Operator
   // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
   // its lease expires.
-  rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {}
+  rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/mailbox/status:watch"};
+  }
   // The mailbox's current status, as `WatchMailboxStatus` sends it. Session owner scope.
   rpc GetMailboxStatus(GetMailboxStatusRequest) returns (GetMailboxStatusResponse) {}
   // A message as its sender sees it: where it went and how far the recipient has moved past it, never

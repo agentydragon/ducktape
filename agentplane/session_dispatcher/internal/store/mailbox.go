@@ -227,6 +227,10 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	subscriptions := slices.Clone(event.SubscriptionIDs)
 	slices.Sort(subscriptions)
 	subscriptions = slices.Compact(subscriptions)
+	if subscriptions == nil {
+		// The column is never NULL: an event no subscription named stores an empty list.
+		subscriptions = []string{}
+	}
 	payload := event.Payload
 	if payload == nil {
 		payload = []byte{}
