@@ -3,12 +3,13 @@ import EsmSplit.CoreJS.CheckedMoveSplit
 import EsmSplit.CoreJS.CheckedSplit
 import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.PrimitiveRhs
 import EsmSplit.Lower
 
 /-!
 # Operation-driven CoreJS moves
 
-Moves extract simple constant declarations into new modules. Unit identities
+Moves extract constant declarations with primitive initializers into new modules. Unit identities
 are the original statement ordinals. Each move changes ownership in the
 current graph, then checks the resulting cumulative placement against the
 original import-free module. The target's imports follow the requested order.
@@ -60,16 +61,21 @@ def initial (program : Program) : ProvenCoreJS :=
       intro world _ final
       rfl }
 
+private def primitiveConst : CoreJS.Stmt → Bool
+  | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
+  | _ => false
+
 def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do
   unless decoded.source.imports.isEmpty do
     throw "checked construction requires an import-free original"
   unless !decoded.hasTemplates do
     throw "checked construction does not install template objects"
+  -- Only literal and alias declarations use the commuting-move proof.
   if decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
     return initial decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
   unless source.localExports.isEmpty do
-    throw "retained-entry moves require inline exports"
+    throw "order-preserving moves require inline exports"
   let mut retainedWrites := []
   for (id, stmt) in source.source.body do
     match stmt with
@@ -81,8 +87,8 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
       let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
       retainedWrites := assigned.filter captures.contains ++ retainedWrites
     | _ =>
-      unless CheckedMoveSplit.simpleConst stmt do
-        throw s!"unsupported retained unit {id}: expected a simple const or an expression statement"
+      unless primitiveConst stmt do
+        throw s!"unsupported source unit {id}: expected a const with a primitive initializer or an expression statement"
   return { initial source.program with
     indexed := some ⟨source, rfl, CheckedSplit.summarize source.program, retainedWrites.eraseDups⟩ }
 
@@ -137,8 +143,8 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       match state.program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    unless CheckedMoveSplit.simpleConst stmt do
-      throw s!"unsupported unit {unit}: expected a simple const"
+    unless primitiveConst stmt do
+      throw s!"unsupported unit {unit}: expected a const with a primitive initializer"
     if let some indexed := state.indexed then
       if let .decl .const name _ := stmt then
         if indexed.retainedWrites.contains name then
