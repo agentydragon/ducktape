@@ -99,7 +99,7 @@ private def testRetainedOpaque : IO Unit := do
     [.executable 0 (.decl .const "seed" (.bool true)),
       .executable 1 (.opaque 1 [] [] ["seed"] .world),
       .executable 2 (.decl .const "result" (.bool true))]
-  let entry : Module :=
+  let entry : CoreJS.Module :=
     ⟨"entry.mjs", [], items.filterMap LinkedInput.SourceItem.executable?, [("result", "result")]⟩
   let baseline : Program := ⟨entry.name, [entry]⟩
   let decoded : LinkedInput.DecodedSource :=
@@ -132,13 +132,13 @@ private def testRetainedOpaque : IO Unit := do
       throw (IO.userError "retained opaque code changed the result export cell")
     let .ok () normal := runProgram (opaqueWorld false) 16 program
       | throw (IO.userError "the opaque expression did not return normally")
-    unless normal.world.state == 2 && (normal.cellAt resultCell).bind Binding.value == some (.bool true) do
+    unless Nat.beq normal.world.state 2 && (normal.cellAt resultCell).bind Binding.value == some (.bool true) do
       throw (IO.userError "the opaque expression did not read the capture and continue")
     let .throw (.str "opaque failure") abrupt := runProgram (opaqueWorld true) 16 program
       | throw (IO.userError "the opaque expression did not propagate its throw")
     let some uninitialized := abrupt.cellAt resultCell
       | throw (IO.userError "abrupt evaluation lost the allocated result cell")
-    unless abrupt.world.state == 2 && uninitialized.value.isNone do
+    unless Nat.beq abrupt.world.state 2 && uninitialized.value.isNone do
       throw (IO.userError "the opaque throw lost its world state or ran the continuation")
 
 def test : IO Unit := do

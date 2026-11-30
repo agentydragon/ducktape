@@ -81,6 +81,13 @@ private def linkedHoistCheck (W : World) (kind : OpaqueHoistKind) (free : List N
   | .ok _ s => some (accessOk s [] outsidePivot)
   | _ => none
 
+@[local cbv_eval] private theorem initFunction_opaqueCons {W : World} (id code : Nat)
+    (decls : List (Name × DeclKind)) (hoist : OpaqueHoist) (rest : List OpaqueHoist)
+    (free : List Name) (run : OpaqueRun) (env : Env) :
+    (initFunction (id, .opaque code decls (hoist :: rest) free run, env) : M W Unit) =
+      inRegion id (initOpaque code (opaqueCells env decls (hoist :: rest) free) env (hoist :: rest) 1) :=
+  rfl
+
 /-- The actual linker creates a constructible opaque callback in its own region,
 including its prototype cycle. Adding a capture of the pivot binding breaks separation. -/
 theorem hoisted_capture_check (W : World) :
