@@ -173,6 +173,14 @@ emitted wrapper with the bundle's wrapper for that path, as well as the helpers
 and entry call. It also exercises the Range–Comparator cycle and checks that
 the public API exposes the class objects from the reconstructed files.
 
+The first initializer reads `Object.getOwnPropertyNames` and saves the function.
+The CommonJS helper later invokes it as `__getOwnPropNames(cb)`. The split
+preserves the initial read in execution order and the later call through the
+same binding with the same argument. This move requires no assumption about
+which names the function returns. In a CoreJS probe that supplies an opaque
+identity for `Object`, evaluation returns `unknown` at the property read,
+before the call. The Node test exercises the helper with the real built-in.
+
 At planner commit `9046f1de2c`, the full 48-move CLI run took **2,117 ms median**
 (1,323–2,964 ms across 12 runs after one warm-up). Each run read the
 unchanged 70,852-byte bundle and published 49 modules to a fresh directory.
