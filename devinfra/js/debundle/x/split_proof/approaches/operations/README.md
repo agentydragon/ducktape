@@ -192,6 +192,12 @@ to `registry.make(seed)` and a read of `registry.current`. The host records
 the method lookup, receiver, argument and getter order. A retained block
 observes the two worker exports referencing the object allocated by the factory.
 
+A standalone move that extracts `export const first = …` and `export const second = …`
+together with `first.current = first` can be refused when the generated entry
+cannot resolve both public names to their original cells. Declaring `first`
+and `second` locally and writing `export { first, second }` gives the checker
+an export list to keep in the entry.
+
 The [named-export fixture](fixtures/named_exports/) moves a closure with two
 public aliases. The unchanged consumer calls both and checks their identity. The entry imports the helper and publishes each alias from the
 same binding. Export lists occupy original source ordinals, including empty
