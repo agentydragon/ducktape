@@ -1,5 +1,5 @@
 import { fromJson } from "@bufbuild/protobuf";
-import { createContext, type JSX, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, type JSX, type ReactNode, useContext, useMemo, useState } from "react";
 import { type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   WatchEnvironmentsResponseSchema,
@@ -13,6 +13,7 @@ import {
   type CollectionFrame,
   type CollectionWatchHandlers,
 } from "../transport/watch_collection";
+import { useWatchValue, type ValueWatchHandlers } from "../transport/watch_value";
 import { followWatch } from "../transport/watch_stream";
 import { type StreamConnection } from "../transport/stream_reader";
 import { useStreamStatus } from "../transport/stream_status";
@@ -109,40 +110,31 @@ export function useEnvironmentWatch(target: EnvironmentTarget | undefined): {
   const name = target?.name;
   const uid = target?.uid;
   const identity = namespace && name && uid ? `${namespace}\0${name}\0${uid}` : null;
-  const [observed, setObserved] = useState<{ identity: string; environment: EnvironmentDescriptor } | null>(null);
-  const [connection, setConnection] = useState<StreamConnection>({ phase: "connecting", since: Date.now() });
-  useEffect(() => {
-    if (!namespace || !name || !uid || identity === null) return;
-    let active = true;
-    setObserved(null);
-    const stop = followWatch(
-      `/upstream/environments/v1/environments/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}:watch?target.uid=${encodeURIComponent(uid)}`,
-      {
-        onOpen: () => {
-          if (active) setObserved(null);
-        },
+  const follow = useMemo(() => {
+    if (identity === null) return null;
+    const url =
+      `/upstream/environments/v1/environments/${encodeURIComponent(namespace!)}/${encodeURIComponent(name!)}:watch` +
+      `?target.uid=${encodeURIComponent(uid!)}`;
+    return (handlers: ValueWatchHandlers<EnvironmentDescriptor>) =>
+      followWatch(url, {
+        onOpen: handlers.onOpen,
         onFrame: (result) => {
-          if (!active) return;
           const environment = fromJson(WatchEnvironmentResponseSchema, result).environment;
+          const observedTarget = environment?.target;
           if (
-            environment?.target?.namespace !== namespace ||
-            environment.target.name !== name ||
-            environment.target.uid !== uid
+            !environment ||
+            !observedTarget ||
+            observedTarget.namespace !== namespace ||
+            observedTarget.name !== name ||
+            observedTarget.uid !== uid
           )
             throw new Error("EnvironmentService returned a different target");
-          setObserved({ identity, environment });
+          handlers.onValue(environment);
         },
-        onConnection: (next) => {
-          if (active) setConnection(next);
-        },
-      }
-    );
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [namespace, name, uid, identity]);
-  const environment = observed?.identity === identity ? observed.environment : null;
+        onConnection: handlers.onConnection,
+      });
+  }, [identity, name, namespace, uid]);
+  const { value: environment, connection } = useWatchValue(follow, false, identity);
   const stream = useStreamStatus(
     "Environment",
     identity === null ? DISABLED_ENVIRONMENT_CONNECTION : connection,

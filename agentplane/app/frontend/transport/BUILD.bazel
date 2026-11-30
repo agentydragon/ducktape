@@ -122,6 +122,17 @@ ts_library(
     ],
 )
 
+ts_library(
+    name = "watch_value",
+    srcs = ["watch_value.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        ":stream_reader",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+    ],
+)
+
 agentplane_vitest_test(
     name = "watch_collection_test",
     srcs = ["watch_collection.test.ts"],
