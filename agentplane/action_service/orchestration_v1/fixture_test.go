@@ -109,7 +109,7 @@ func newFixture(t *testing.T) fixture {
 		Presets: json.RawMessage(testPresets),
 	}, kube, policyfixture.PolicyService(t, namespace, objects), environment,
 		dispatcherpb.NewSessionDispatcherClient(serve(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })),
-		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second)
+		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/invopop/jsonschema"
@@ -22,6 +23,8 @@ type InputOptions struct {
 	Title       *string
 	Annotations *ToolAnnotations
 	Configure   func(*jsonschema.Schema) error
+	// PatternBudget bounds the schema's regex matches, as CompileSchema takes it.
+	PatternBudget time.Duration
 }
 
 // Input binds an Action's advertised schema and argument decoder to the same Go wire type.
@@ -65,7 +68,7 @@ func NewInput[T any](options InputOptions) (Input[T], error) {
 	if err != nil {
 		return empty, fmt.Errorf("Action %s input schema: %w", options.Name, err)
 	}
-	compiled, err := CompileSchema(parsed)
+	compiled, err := CompileSchema(parsed, options.PatternBudget)
 	if err != nil {
 		return empty, fmt.Errorf("Action %s input schema: %w", options.Name, err)
 	}

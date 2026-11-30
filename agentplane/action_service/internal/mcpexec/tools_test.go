@@ -4,16 +4,21 @@ import (
 	"bytes"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
+func testMirror(listed []*mcp.Tool) (map[string]tool, skipped, error) {
+	return mirror(listed, time.Second)
+}
+
 // Execution checks the arguments again against the live schema; a check stricter than admission's would fail a
 // request admission let through.
 func TestExecutionChecksArgumentsAsAdmissionDoes(t *testing.T) {
-	tools, _, err := mirror([]*mcp.Tool{{Name: "test_tool", InputSchema: json.RawMessage(`{
+	tools, _, err := testMirror([]*mcp.Tool{{Name: "test_tool", InputSchema: json.RawMessage(`{
 		"$schema": "http://json-schema.org/draft-07/schema#",
 		"type": "object",
 		"properties": {"address": {"type": "string", "format": "email"}}
@@ -41,7 +46,7 @@ func TestExecutionChecksArgumentsAsAdmissionDoes(t *testing.T) {
 func TestAToolTheCatalogCannotHoldDoesNotTakeTheOthersWithIt(t *testing.T) {
 	good := json.RawMessage(`{"type": "object"}`)
 	bad := json.RawMessage(`{"type": "object", "properties": {"test": {"type": 1}}}`)
-	tools, skip, err := mirror([]*mcp.Tool{
+	tools, skip, err := testMirror([]*mcp.Tool{
 		{Name: "test_good", InputSchema: good},
 		{Name: "test_bad", InputSchema: bad},
 		{Name: "test_twice", InputSchema: good},
@@ -70,7 +75,7 @@ func TestAToolTheCatalogCannotHoldDoesNotTakeTheOthersWithIt(t *testing.T) {
 
 func TestAListOfOnlyToolsWithUnusableSchemasIsOffered(t *testing.T) {
 	bad := json.RawMessage(`{"type":"object","properties":{"test":{"pattern":"["}}}`)
-	if tools, _, err := mirror([]*mcp.Tool{{Name: "test_bad", InputSchema: bad}}); err != nil || tools["test_bad"].definition.InputSchemaValidation.GetStatus() != action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
+	if tools, _, err := testMirror([]*mcp.Tool{{Name: "test_bad", InputSchema: bad}}); err != nil || tools["test_bad"].definition.InputSchemaValidation.GetStatus() != action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		t.Errorf("schema fallback = %v, %v", tools, err)
 	}
 }
@@ -78,7 +83,7 @@ func TestAListOfOnlyToolsWithUnusableSchemasIsOffered(t *testing.T) {
 // The pattern is from Tana search_nodes' published schema. Addresses here are synthetic.
 func TestSearchNodesPatternIsOfferedAndChecked(t *testing.T) {
 	const schema = `{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"query":{"type":"object","properties":{"edited":{"type":"object","properties":{"by":{"type":"string","pattern":"^(?!\\.)(?!.*\\.\\.)([A-Za-z0-9_'+\\-\\.]*)[A-Za-z0-9_+-]@([A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"}}}}}}}`
-	tools, skipped, err := mirror([]*mcp.Tool{{Name: "search_nodes", InputSchema: json.RawMessage(schema)}})
+	tools, skipped, err := testMirror([]*mcp.Tool{{Name: "search_nodes", InputSchema: json.RawMessage(schema)}})
 	if err != nil {
 		t.Fatal(err)
 	}

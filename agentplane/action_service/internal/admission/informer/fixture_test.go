@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
@@ -77,7 +78,7 @@ func newFixture(t *testing.T) *fixture {
 // start runs an Informer over the fixture's policy namespace until the test ends.
 func (f *fixture) start() {
 	f.t.Helper()
-	f.index = NewIndex()
+	f.index = NewIndex(time.Second)
 	base := rest.CopyConfig(server.Config)
 	base.Wrap(f.faults.wrap)
 	peer := policyservicetesting.Serve(f.t, server.Config, f.policy, peertls.ActionsURI)

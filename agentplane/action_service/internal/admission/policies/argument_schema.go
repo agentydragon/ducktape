@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -27,7 +28,7 @@ type ArgumentSchema struct {
 func (ArgumentSchema) Type() store.PolicyKind { return store.PolicyArgumentSchema }
 
 // parseArgumentSchema compiles the schema as catalog.CompileSchema does.
-func parseArgumentSchema(spec policyapi.ActionPolicy) (ArgumentSchema, error) {
+func parseArgumentSchema(spec policyapi.ActionPolicy, patternBudget time.Duration) (ArgumentSchema, error) {
 	if spec.Schema == nil {
 		return ArgumentSchema{}, errors.New("an argument_schema policy needs a schema")
 	}
@@ -35,7 +36,7 @@ func parseArgumentSchema(spec policyapi.ActionPolicy) (ArgumentSchema, error) {
 	if err != nil {
 		return ArgumentSchema{}, fmt.Errorf("schema is not JSON: %w", err)
 	}
-	compiled, err := catalog.CompileSchema(document)
+	compiled, err := catalog.CompileSchema(document, patternBudget)
 	if err != nil {
 		return ArgumentSchema{}, fmt.Errorf("schema is not a valid JSON Schema: %w", err)
 	}

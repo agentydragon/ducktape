@@ -250,7 +250,7 @@ func newDelegatedExecutorForGroup(t *testing.T, backend *delegatedBackend, group
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	executor, err := NewExecutor(group, environmentpb.NewEnvironmentServiceClient(connection),
-		dispatcherpb.NewSessionDispatcherClient(connection), historypb.NewHistoryServiceClient(connection))
+		dispatcherpb.NewSessionDispatcherClient(connection), historypb.NewHistoryServiceClient(connection), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestEachExecutorOffersOnlyItsOwnActionGroup(t *testing.T) {
 		{group: "sessions", want: []string{"cancel_input", "create", "get", "interrupt_turn", "observe_input", "read_turns", "submit_input"}},
 	} {
 		t.Run(test.group, func(t *testing.T) {
-			executor, err := NewExecutor(test.group, nil, nil, nil)
+			executor, err := NewExecutor(test.group, nil, nil, nil, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
@@ -54,6 +55,8 @@ type config struct {
 	MCPClientMetadata linkage.ClientMetadata `mapstructure:"mcp_client_metadata"`
 	// DirectWaitSeconds bounds orchestration_v1 Session operations.
 	DirectWaitSeconds float64 `mapstructure:"direct_wait_seconds"`
+	// ArgumentPatternBudgetSeconds bounds the regex matches of one Action argument-schema validation.
+	ArgumentPatternBudgetSeconds float64 `mapstructure:"argument_pattern_budget_seconds"`
 	// SessionDispatcher is where the orchestration_v1 groups send Session commands, and HistoryService where they read
 	// Sessions; both are set exactly when one is configured.
 	SessionDispatcher *peer `mapstructure:"session_dispatcher"`
@@ -78,6 +81,7 @@ type peer struct {
 func defaultConfig() config {
 	return config{
 		OperatorOIDC: operator.DefaultSettings(), ActionGroups: &catalog.Catalog{}, DirectWaitSeconds: 30,
+		ArgumentPatternBudgetSeconds: 1,
 	}
 }
 
@@ -91,15 +95,19 @@ func loadConfig() (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	if c.ActionGroups, err = catalog.New(file.ActionGroups); err != nil {
-		return config{}, fmt.Errorf("action_groups: %w", err)
-	}
 	// The errors name no value: a setting can be a Secret.
 	// Keep Viper's weak scalar conversions for compatibility with existing settings files.
 	if err := configfile.DecodeMapstructure(file.Others, &c, configfile.MapstructureOptions{
 		WeaklyTypedInput: true,
 	}); err != nil {
 		return config{}, errors.New("invalid Action Service settings")
+	}
+	if !(c.ArgumentPatternBudgetSeconds > 0) || math.IsInf(c.ArgumentPatternBudgetSeconds, 0) {
+		return config{}, errors.New("argument_pattern_budget_seconds must be finite and positive")
+	}
+	// The catalog compiles its Action input schemas within the pattern budget the settings give.
+	if c.ActionGroups, err = catalog.New(file.ActionGroups, c.argumentPatternBudget()); err != nil {
+		return config{}, fmt.Errorf("action_groups: %w", err)
 	}
 	c.DatabaseURL = os.Getenv(databaseURLSecretEnv)
 	c.WebPush.PrivateKeyPEM = os.Getenv(webPushPrivateKeyEnv)
@@ -122,6 +130,11 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	return c, nil
+}
+
+// argumentPatternBudget is ArgumentPatternBudgetSeconds as a duration.
+func (c *config) argumentPatternBudget() time.Duration {
+	return time.Duration(c.ArgumentPatternBudgetSeconds * float64(time.Second))
 }
 
 // operatorsEnabled is whether any operator OIDC setting differs from its default.

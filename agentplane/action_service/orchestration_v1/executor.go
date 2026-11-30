@@ -41,13 +41,13 @@ type Executor struct {
 func NewExecutor(
 	group string, binding catalog.OrchestrationBinding, kube client.Client, policy policypb.PolicyServiceClient,
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
-	history historypb.HistoryServiceClient, directWait time.Duration,
+	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (*Executor, error) {
 	presets, err := parsePresets(binding.Presets)
 	if err != nil {
 		return nil, err
 	}
-	inputs, err := contract.NewInputs()
+	inputs, err := contract.NewInputs(patternBudget)
 	if err != nil {
 		return nil, err
 	}

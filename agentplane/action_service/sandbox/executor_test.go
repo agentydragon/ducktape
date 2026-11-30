@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -26,7 +27,7 @@ type attempted struct {
 // makes, once the caller is one a box can be given.
 func (f fixture) attempt(t *testing.T, caller Identity, action, arguments string) attempted {
 	t.Helper()
-	executor, err := NewExecutor(f.binding, f.inventory())
+	executor, err := NewExecutor(f.binding, f.inventory(), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +103,7 @@ func TestAnAccountNamedInArgumentsIsNotRead(t *testing.T) {
 // box. A caller of a kind this release does not know has none to name.
 func TestACallerThatIsNoIdentityIsRefused(t *testing.T) {
 	f := newFixture(t, nil)
-	executor, err := NewExecutor(f.binding, f.inventory())
+	executor, err := NewExecutor(f.binding, f.inventory(), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

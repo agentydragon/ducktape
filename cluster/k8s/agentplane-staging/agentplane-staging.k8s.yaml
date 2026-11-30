@@ -8152,6 +8152,7 @@ data:
       - agentplane-staging
       - haku-sandbox
     direct_wait_seconds: 30
+    argument_pattern_budget_seconds: 1
     operator_oidc:
       issuer: https://auth.allegedly.works/application/o/agentplane-staging-actions/
       audience: agentplane-staging-actions

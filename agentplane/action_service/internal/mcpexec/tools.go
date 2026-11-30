@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -52,7 +53,7 @@ func (s skipped) String() string {
 // mirror reads the server's tools as the group's Actions. A tool whose name is not a key is left out silently. A tool
 // the catalog cannot hold is left out and reported in skipped, so one bad tool does not take the others with it; the
 // list is invalid only when every tool in it is skipped.
-func mirror(listed []*mcp.Tool) (map[string]tool, skipped, error) {
+func mirror(listed []*mcp.Tool, patternBudget time.Duration) (map[string]tool, skipped, error) {
 	tools := map[string]tool{}
 	skip := skipped{}
 	for _, listed := range listed {
@@ -69,7 +70,7 @@ func mirror(listed []*mcp.Tool) (map[string]tool, skipped, error) {
 		if _, dropped := skip[listed.Name]; dropped {
 			continue
 		}
-		definition, err := mirrorOne(listed)
+		definition, err := mirrorOne(listed, patternBudget)
 		if err != nil {
 			skip[listed.Name] = err.Error()
 			continue
@@ -83,7 +84,7 @@ func mirror(listed []*mcp.Tool) (map[string]tool, skipped, error) {
 }
 
 // mirrorOne is one listed tool as an ActionDefinition, with its input schema compiled when it compiles.
-func mirrorOne(listed *mcp.Tool) (catalog.ActionDefinition, error) {
+func mirrorOne(listed *mcp.Tool, patternBudget time.Duration) (catalog.ActionDefinition, error) {
 	schema, err := json.Marshal(listed.InputSchema)
 	if err != nil {
 		return catalog.ActionDefinition{}, fmt.Errorf("input schema: %w", err)
@@ -100,7 +101,7 @@ func mirrorOne(listed *mcp.Tool) (catalog.ActionDefinition, error) {
 	if utf8.RuneCountInString(description) > maxDescription {
 		return catalog.ActionDefinition{}, fmt.Errorf("description is longer than %d characters", maxDescription)
 	}
-	arguments, err := catalog.CompileSchema(document)
+	arguments, err := catalog.CompileSchema(document, patternBudget)
 	if errors.Is(err, catalog.ErrPatternEvaluation) {
 		// An indeterminate evaluation must never enable the unvalidated fallback.
 		return catalog.ActionDefinition{}, err

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
@@ -336,6 +337,23 @@ func TestInvalidDirectWaitsAreRefused(t *testing.T) {
 		if _, err := loadTestConfig(t, requiredFile+file); err == nil {
 			t.Fatalf("accepted %s", file)
 		}
+	}
+}
+
+func TestInvalidArgumentPatternBudgetsAreRefused(t *testing.T) {
+	for _, file := range []string{
+		"argument_pattern_budget_seconds: 0\n",
+		"argument_pattern_budget_seconds: -1\n",
+		"argument_pattern_budget_seconds: .inf\n",
+		"argument_pattern_budget_seconds: .nan\n",
+	} {
+		if _, err := loadTestConfig(t, requiredFile+file); err == nil {
+			t.Fatalf("accepted %s", file)
+		}
+	}
+	c, err := loadTestConfig(t, requiredFile+"argument_pattern_budget_seconds: 0.5\n")
+	if err != nil || c.argumentPatternBudget() != 500*time.Millisecond {
+		t.Fatalf("loadTestConfig() = %v, %v; want a 500 ms pattern budget", c.argumentPatternBudget(), err)
 	}
 }
 

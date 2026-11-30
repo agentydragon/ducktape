@@ -7,6 +7,7 @@ import (
 	"maps"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox/contract"
 
@@ -72,7 +73,7 @@ func TestActionRoster(t *testing.T) {
 				Title       *string      `json:"title"`
 				Annotations *annotations `json:"annotations"`
 			}
-			executor, err := NewExecutor(catalog.PodBinding(roster.Binding), nil)
+			executor, err := NewExecutor(catalog.PodBinding(roster.Binding), nil, time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,7 +101,7 @@ func TestArgumentValidation(t *testing.T) {
 	executor, err := NewExecutor(catalog.PodBinding{
 		MaxTimeoutSeconds: 3600,
 		MaxOutputBytes:    1_000_000,
-	}, nil)
+	}, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,11 +148,11 @@ func decodeContractInput(ctx context.Context, executor *Executor, action string,
 }
 
 func TestBoundExecSchemaKeepsAdmissionCapsSeparateFromStoredDecode(t *testing.T) {
-	lower, err := NewExecutor(catalog.PodBinding{MaxTimeoutSeconds: 1, MaxOutputBytes: 4}, nil)
+	lower, err := NewExecutor(catalog.PodBinding{MaxTimeoutSeconds: 1, MaxOutputBytes: 4}, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	higher, err := NewExecutor(catalog.PodBinding{MaxTimeoutSeconds: 20, MaxOutputBytes: 40}, nil)
+	higher, err := NewExecutor(catalog.PodBinding{MaxTimeoutSeconds: 20, MaxOutputBytes: 40}, nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

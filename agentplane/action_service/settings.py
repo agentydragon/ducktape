@@ -24,6 +24,7 @@ from agentplane.net.peertls.config import (
 )
 
 DEFAULT_DIRECT_WAIT_SECONDS = 30.0
+DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS = 1.0
 
 
 class ServicePeer(BaseModel):
@@ -104,6 +105,13 @@ class Settings(BaseModel):
         ge=0,
         allow_inf_nan=False,
         description="Maximum duration for orchestration_v1 Session operations.",
+    )
+    argument_pattern_budget_seconds: float = Field(
+        default=DEFAULT_ARGUMENT_PATTERN_BUDGET_SECONDS,
+        gt=0,
+        allow_inf_nan=False,
+        description="Bound on the regular-expression matches of one Action argument-schema validation; "
+        "waiting behind other validations of the same schema is not counted.",
     )
     operator_oidc: OperatorOidcSettings | None = None
     action_groups: dict[Key, ActionGroup] = Field(

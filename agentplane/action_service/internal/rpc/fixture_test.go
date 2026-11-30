@@ -145,7 +145,7 @@ func newPolicyNamespace(t *testing.T) policyNamespace {
 // watch runs a policy informer of the namespace until the test ends, and returns its index once the index is available.
 func (n policyNamespace) watch(t *testing.T) *informer.Index {
 	t.Helper()
-	index := informer.NewIndex()
+	index := informer.NewIndex(time.Second)
 	peer := policyservicetesting.Serve(t, kube.Config, string(n), peertls.ActionsURI)
 	view, stop, err := identitycache.Start(t.Context(), peer, 0)
 	if err != nil {
