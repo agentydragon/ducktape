@@ -29,7 +29,9 @@ class Settings(BaseModel):
     )
     metrics_bind_address: str = Field(default=":8080", min_length=1, description="Where Prometheus metrics are served.")
     health_probe_bind_address: str = Field(
-        default=":8081", min_length=1, description="Where /healthz and /readyz are served."
+        default=":8081",
+        min_length=1,
+        description='Where /healthz and /readyz are served: a TCP address, or "fd:N" for an inherited listener.',
     )
     grpc_tls: ServerTLSListener = Field(description="Server-authenticated TLS listener for PolicyService.")
     reader_services: Set[ServiceSPIFFEID] = Field(

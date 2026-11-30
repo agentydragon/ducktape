@@ -102,16 +102,14 @@ async def policy_controller(
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
     client_files = await asyncio.to_thread(_issue_clients, ca, client_uris, directory / "client")
     ca_file, _ = write_ca(ca, directory, "ca")
-    # The health server binds an address, not a descriptor, so reserve a port and release it just before it starts.
-    with listen_tcp() as probe:
-        probe_port = probe.port
-    with listen_tcp() as grpc_listener:
+    # Both listeners are inherited: a port released before the child binds can be taken by a parallel test.
+    with listen_tcp() as probe, listen_tcp() as grpc_listener:
         settings = Settings(
             policy_namespace=policy_namespace,
             subject_namespaces=frozenset({policy_namespace}),
             accounts_namespace=f"{policy_namespace}-accounts",
             metrics_bind_address="0",
-            health_probe_bind_address=f"127.0.0.1:{probe_port}",
+            health_probe_bind_address=f"fd:{probe.socket.fileno()}",
             grpc_tls=ServerTLSListener(
                 listen=f"fd:{grpc_listener.socket.fileno()}",
                 cert_file=server_cert,
@@ -126,9 +124,9 @@ async def policy_controller(
             _BINARY,
             env={Settings.config_file_env: str(config), "KUBECONFIG": str(kubeconfig)},
             stderr=undeclared_outputs_dir() / f"policy-controller-{uuid4().hex}.log",
-            readiness=HttpReadiness(url=f"http://127.0.0.1:{probe_port}/readyz"),
+            readiness=HttpReadiness(url=f"http://127.0.0.1:{probe.port}/readyz"),
             grace_s=_GRACE_SECONDS,
-            pass_fds=(grpc_listener.socket.fileno(),),
+            pass_fds=(probe.socket.fileno(), grpc_listener.socket.fileno()),
         ):
             yield PolicyController(
                 namespace=policy_namespace,
