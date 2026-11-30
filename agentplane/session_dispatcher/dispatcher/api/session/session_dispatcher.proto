@@ -36,8 +36,8 @@ service SessionDispatcher {
   // Stores the request and answers with the Session in waiting materialization; creation is delivered once the Sandbox is `Ready`, before any
   // command for the Session. The selected placement must include its exact Sandbox UID; a missing Sandbox fails
   // `NOT_FOUND`, and a different current UID fails `FAILED_PRECONDITION` before recording. `session_id` must be a
-  // canonical lowercase UUID and is the idempotency key: a retry with the same placement, exact execution target and request answers
-  // with the same Session;
+  // canonical lowercase UUID and is the idempotency key: a retry with the same placement, exact execution target, named
+  // Identity and request answers with the same Session;
   // conflicting requests under that ID fail `ALREADY_EXISTS`.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (google.api.http) = {post: "/v1/sessions" body: "*"};
@@ -362,6 +362,11 @@ message CreateSessionRequest {
   optional string setup_script = 4;  // selected only at creation
   reserved 6, 7, 8;
   reserved "environment_hosted", "central_sampler", "initial_executor";
+  // The exact Identity incarnation (name and UID, both required) the Session is created with. Dispatcher checks it
+  // equals the Identity the Session will run as: the Identity the placement's Sandbox names now. A different
+  // Identity fails `FAILED_PRECONDITION`; a retry under the same `session_id` naming another Identity fails
+  // `ALREADY_EXISTS`. The caller still needs authority to create a Session as that Identity.
+  agentplane.proto.Identity identity = 9;
 }
 
 // The current materialization of a Session by its placement owner. Acceptance is durable owner
