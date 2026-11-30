@@ -23,6 +23,13 @@ func (r *Reconciler) identityGate(ctx context.Context, sandbox *sandboxapi.Sandb
 	}
 	_, gate := runtimecredentials.Identity(sandbox, lookup)
 	blocked := credentialGate(gate)
+	claimGate, err := r.holdClaim(ctx, sandbox, lookup)
+	if err != nil {
+		return nil, err
+	}
+	if blocked == nil {
+		blocked = claimGate
+	}
 	if blocked != nil && w.pod == nil && w.vm == nil && w.vmi == nil {
 		blocked.stage = sandboxapi.StopStageStopped
 	}

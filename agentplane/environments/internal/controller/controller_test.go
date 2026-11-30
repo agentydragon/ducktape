@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
@@ -107,6 +109,7 @@ func newReconciler(t *testing.T, running bool, objects ...client.Object) (*Recon
 	policy := policyservicetesting.New(t, c, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	r := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: testRequester(t, c), Identities: policy.View(), Now: func() time.Time { return testNow },
@@ -1178,6 +1181,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 	// A controller restart and the status event from the attempt write both see the persisted deadline.
 	afterRestart := &fakeQuiescer{result: QuiesceResult{Quiescing: true}}
 	restarted := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: afterRestart,
 		States:      NewRuntimeStates(nil, func() time.Time { return now }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
@@ -1435,6 +1439,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	quiescer := r.Quiescer.(*fakeQuiescer)
 	quiescer.err = errors.New("Environment Runtime unavailable after controller takeover")
 	restarted := &Reconciler{
+		Claims: sandboxclaims.Disabled(),
 		Client: c, Objects: c, KubeVirt: true, Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },

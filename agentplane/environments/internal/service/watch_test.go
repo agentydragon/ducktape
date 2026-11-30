@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -190,7 +192,7 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(namespace, observedObjects, identities, runtimeconfig.Catalog{}, manager, Options{ServiceReaders: sets.New(peertls.CentralSamplerURI)})
+	service, err := New(namespace, observedObjects, identities, runtimeconfig.Catalog{}, manager, Options{Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(peertls.CentralSamplerURI)})
 	if err != nil {
 		t.Fatal(err)
 	}

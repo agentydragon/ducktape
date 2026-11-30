@@ -7602,6 +7602,8 @@ data:
         cert_file: /run/agentplane/environments-client-tls/tls.crt
         key_file: /run/agentplane/environments-client-tls/tls.key
         client_uri: spiffe://agentplane/sandbox-controller
+    identity_claims:
+      mode: disabled
     namespace: agentplane-staging
     metrics_bind_address: :8080
     health_probe_bind_address: :8081

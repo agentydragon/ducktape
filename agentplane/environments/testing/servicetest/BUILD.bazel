@@ -8,6 +8,7 @@ go_library(
     visibility = ["//agentplane/action_service/orchestration_v1:__pkg__"],
     deps = [
         "//agentplane/environments/internal/resume",
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",
         "//agentplane/environments/lifecycle",
         "//agentplane/environments/v1:environment_service_go_proto",

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
@@ -47,7 +49,7 @@ type Server struct {
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities *identitycache.Cache) (*Server, error) {
+func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities *identitycache.Cache, claims *sandboxclaims.Owner) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
 	}
@@ -94,6 +96,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 		}
 	}
 	serviceOptions := environmentservice.Options{
+		Claims:         claims,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
 		ServiceLaunchers: sets.New(c.ServiceLaunchers...),
 	}

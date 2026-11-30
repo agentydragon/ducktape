@@ -315,6 +315,16 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   (`RunnerCredentialMismatch`), never resumed as the new identity; discarding the checkpoint for a
   cold start is not implemented yet.
 - A deleted Sandbox that must run once more to seal waits for a live Identity.
+- With `identity_claims.mode: enabled`, a Sandbox claims the Identity incarnation `spec.identity` names
+  (claim key `namespace/name/uid`), for as long as it names it, whether or not it runs. PolicyService
+  refuses to delete a claimed Identity. `CreateEnvironment` claims right after the Sandbox is created
+  (the UID does not exist earlier) and deletes the Sandbox if the claim fails; `SetEnvironmentIdentity`
+  claims before the patch, releases it if the patch fails and releases the former claim after it commits.
+  The controller's reconcile claims what it observes (a Sandbox written by Flux or `kubectl`), releases
+  when the Sandbox names no live Identity, and releases after the Sandbox is gone, i.e. after the
+  finalizer. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
+  running workload. The leader syncs all claims at startup and every `sync_interval_s`. With `disabled`
+  no claim call is made. `identity_claims` is required and stays `disabled` until the cutover.
 
 ## Runtime lifecycle calls
 
@@ -369,7 +379,7 @@ runs (`PodRunning`) or the VMI runs (`VMRunning`). Otherwise it is False, with r
 (`Requested`, `RecordConflict`, `PredecessorDeleting`, or the Policy Controller's `Ready`
 reason such as `CertificatePending`),
 `VMIStopping`, `IncarnationUnpublished`,
-`IdentityMissing`, `IdentityChanged`,
+`IdentityMissing`, `IdentityChanged`, `IdentityClaimUnavailable`,
 `FirecrackerPending`, `FirecrackerLauncherLost`, `FirecrackerStatusUnavailable`,
 `FirecrackerStatusMismatch`, `FirecrackerFailed`,
 `PodConflict` or `VMConflict`

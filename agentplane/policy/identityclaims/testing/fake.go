@@ -44,6 +44,13 @@ func (f *Fake) CreateIdentity(name string) auth.Identity {
 	return identity
 }
 
+// AddIdentity makes an incarnation that exists elsewhere (a test's Identity view) live in the Fake, with its UID.
+func (f *Fake) AddIdentity(identity auth.Identity) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.live[identity.UID] = identity
+}
+
 // DeleteIdentity kills the incarnation, as PolicyService does unless a claim names it: then it fails with ErrClaimed
 // and deletes nothing.
 func (f *Fake) DeleteIdentity(identity auth.Identity) error {

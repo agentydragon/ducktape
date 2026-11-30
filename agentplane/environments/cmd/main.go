@@ -29,6 +29,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -116,9 +118,20 @@ func run(c config) error {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
+	claims, err := c.IdentityClaims.owner(func() (identityclaims.Claims, error) {
+		connection, err := c.PolicyService.Dial()
+		if err != nil {
+			return nil, fmt.Errorf("PolicyService claim connection: %w", err)
+		}
+		// Open for the process lifetime, like the Identity view's.
+		return identityclaims.NewClient(policypb.NewPolicyServiceClient(connection)), nil
+	})
+	if err != nil {
+		return err
+	}
 	reconciler := &sandboxcontroller.Reconciler{
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: kubeVirt,
-		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Now: time.Now,
+		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
 	}
@@ -130,7 +143,7 @@ func run(c config) error {
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, identities)
+		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, identities, claims)
 		if err != nil {
 			return err
 		}

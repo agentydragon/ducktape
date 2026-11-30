@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -184,7 +186,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	startReplica := func() *replica {
 		t.Helper()
 		identities := policyFixture.View()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme, identities)
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, identities, sandboxclaims.Disabled())
 		if err != nil {
 			t.Fatal(err)
 		}

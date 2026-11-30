@@ -14,6 +14,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/service",
     deps = [
         "//agentplane/environments/internal/resume",
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service/management",
         "//agentplane/environments/internal/service/view",
         "//agentplane/environments/lifecycle",
@@ -61,6 +62,7 @@ go_test(
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/resume",
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/lifecycle",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
@@ -106,6 +108,7 @@ go_test(
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/internal/resume",
+        "//agentplane/environments/internal/sandboxclaims",
         "//agentplane/environments/internal/service",
         "//agentplane/environments/lifecycle",
         "//agentplane/environments/v1:environment_service_go_proto",

@@ -4,6 +4,8 @@ package servicetest
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
@@ -29,6 +31,7 @@ func Launcher(t *testing.T, namespace string, objects client.WithWatch, policy *
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(namespace, objects, identities, runtimeconfig.Catalog{}, manager, environmentservice.Options{
+		Claims:           sandboxclaims.Disabled(),
 		ServiceLaunchers: sets.New(peertls.ActionsURI),
 	})
 	if err != nil {
