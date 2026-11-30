@@ -263,11 +263,12 @@ ordinary references in one transaction and the table shrinks. Rejected: a two-ph
 `deleting`, ask each owner), because it needs every owner reachable and cannot answer for a deleted
 and recreated owner.
 
+**Decided, operator 2026-11-30: `Sandbox.spec.identity` stays part of the Sandbox spec in Kubernetes
+for the time being; it may move later.** The Sandbox Controller registers and releases the claim when
+a Sandbox binds or unbinds.
+
 Open:
 
-- **`Sandbox.spec.identity`.** Proposed default: it stays a Kubernetes field, and the Sandbox
-  Controller registers and releases the claim when a Sandbox binds or unbinds. Moving the binding
-  into the database is not needed yet.
 - **Name of the intent kind** and its reconciler's home. Proposed default: keep `Identity` as the
   declared kind, with a `declared` marker on the record naming the Kubernetes declaration that owns it.
 - **Migration and cutover:** existing Sessions and grants keep their UIDs
