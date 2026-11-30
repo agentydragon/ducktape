@@ -12,6 +12,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
 	"google.golang.org/grpc"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/watch"
@@ -83,4 +84,60 @@ type staticWatchClient struct{ client.Client }
 
 func (staticWatchClient) Watch(context.Context, client.ObjectList, ...client.ListOption) (watch.Interface, error) {
 	return watch.NewRaceFreeFake(), nil
+}
+
+// IdentityView is ServeObjects plus the identitycache view a service under test reads, current on return. The view
+// follows later Identity changes asynchronously, as in production.
+func IdentityView(t *testing.T, objects client.WithWatch, namespace, clientURI string) *identitycache.Cache {
+	t.Helper()
+	identities, stop, err := identitycache.Start(t.Context(), ServeObjects(t, objects, namespace, clientURI), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(stop)
+	if err := identities.WaitCurrent(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return identities
+}
+
+// PassPolicyResources wraps fault-injecting funcs so reads of the resources PolicyService serves (Identities,
+// PolicyBindings, PolicySets) reach the wrapped client untouched. Hand the result to kubefault.New for a client
+// that ServeObjects can serve: the injected faults keep hitting every other kind's reads and watches, and the
+// production PolicyService still sees its resources.
+func PassPolicyResources(funcs kubefault.Hooks) kubefault.Hooks {
+	if get := funcs.Get; get != nil {
+		funcs.Get = func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
+			switch object.(type) {
+			case *policyapi.Identity, *policyapi.PolicyBinding, *policyapi.PolicySet:
+				return source.Get(ctx, key, object, options...)
+			}
+			return get(ctx, source, key, object, options...)
+		}
+	}
+	if list := funcs.List; list != nil {
+		funcs.List = func(ctx context.Context, source client.WithWatch, objects client.ObjectList, options ...client.ListOption) error {
+			if servedByPolicyService(objects) {
+				return source.List(ctx, objects, options...)
+			}
+			return list(ctx, source, objects, options...)
+		}
+	}
+	if watcher := funcs.Watch; watcher != nil {
+		funcs.Watch = func(ctx context.Context, source client.WithWatch, objects client.ObjectList, options ...client.ListOption) (watch.Interface, error) {
+			if servedByPolicyService(objects) {
+				return source.Watch(ctx, objects, options...)
+			}
+			return watcher(ctx, source, objects, options...)
+		}
+	}
+	return funcs
+}
+
+func servedByPolicyService(objects client.ObjectList) bool {
+	switch objects.(type) {
+	case *policyapi.IdentityList, *policyapi.PolicyBindingList, *policyapi.PolicySetList:
+		return true
+	}
+	return false
 }

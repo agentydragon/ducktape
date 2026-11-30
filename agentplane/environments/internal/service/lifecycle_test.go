@@ -16,12 +16,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/wake"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/testscheme"
 	"google.golang.org/grpc"
@@ -84,6 +87,8 @@ type lifecycleHarness struct {
 	wake    *wake.Manager
 	budget  *testWakeBudget
 	conn    grpc.ClientConnInterface
+	// identities is the PolicyService view the service under test reads.
+	identities *identitycache.Cache
 }
 
 func newHarness(t *testing.T, object client.WithWatch, operatorServiceCallers []string) lifecycleHarness {
@@ -110,8 +115,9 @@ func newConfiguredHarness(
 ) lifecycleHarness {
 	t.Helper()
 	budget := &testWakeBudget{}
+	identities := policyIdentities(t, object, testNamespace)
 	service, err := resume.NewManager(lifecycle.Options{
-		Namespace: testNamespace, Objects: object, Identities: kubernetesIdentities(t, object, testNamespace),
+		Namespace: testNamespace, Objects: object, Identities: identities,
 		WakeServiceCallers:     []string{peertls.NotificationsURI},
 		OperatorServiceCallers: operatorServiceCallers,
 		EnvironmentRules:       rules, PolicyReady: policyReady,
@@ -120,20 +126,21 @@ func newConfiguredHarness(
 		t.Fatal(err)
 	}
 	automatic, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: object, Identities: kubernetesIdentities(t, object, testNamespace), WakeBudget: budget,
+		Namespace: testNamespace, Objects: object, Identities: identities, WakeBudget: budget,
 		WakeServiceCallers: []string{peertls.NotificationsURI},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	connection := serveEnvironmentService(t, object, service, identityDelegation)
-	return lifecycleHarness{client: object, service: service, wake: automatic, budget: budget, conn: connection}
+	connection := serveEnvironmentService(t, object, service, identities, identityDelegation)
+	return lifecycleHarness{client: object, service: service, wake: automatic, budget: budget, conn: connection, identities: identities}
 }
 
 func serveEnvironmentService(
 	t *testing.T,
 	object client.WithWatch,
 	lifecycleManager *resume.Manager,
+	identities *identitycache.Cache,
 	identityDelegation bool,
 ) grpc.ClientConnInterface {
 	t.Helper()
@@ -142,10 +149,6 @@ func serveEnvironmentService(
 		t.Fatal(err)
 	}
 	if identityDelegation {
-		identities, err := auth.KubernetesIdentityUIDs(object, testNamespace)
-		if err != nil {
-			t.Fatal(err)
-		}
 		methods, err = methods.WithServiceDelegation(
 			[]string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
 			[]auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}}, identities,
@@ -154,7 +157,7 @@ func serveEnvironmentService(
 			t.Fatal(err)
 		}
 	}
-	apiService, err := environmentservice.New(testNamespace, object, kubernetesIdentities(t, object, testNamespace), runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{})
+	apiService, err := environmentservice.New(testNamespace, object, identities, runtimeconfig.Catalog{}, lifecycleManager, environmentservice.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +259,16 @@ func delegatedContextFor(t *testing.T, identity auth.Identity) context.Context {
 
 func resumeRequest(uid string, generation int64) *environmentpb.ResumeEnvironmentRequest {
 	return &environmentpb.ResumeEnvironmentRequest{Target: targetHandle(uid), ResumeToken: targetToken(uid, generation)}
+}
+
+// awaitIdentityRemoved returns once the PolicyService view the service reads no longer holds name, so a revocation made
+// mid-request is visible to the service's next read as it was when Identities were read directly.
+func (h lifecycleHarness) awaitIdentityRemoved(t *testing.T, name string) {
+	t.Helper()
+	eventually.Eventually(t, "PolicyService view to drop Identity "+name, func() bool {
+		_, present, err := h.identities.Lookup(name)
+		return err == nil && !present
+	})
 }
 
 // delegatedResume has the Actions service resume the Sandbox on behalf of the execution Identity.
@@ -431,14 +444,16 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		}
 		rules := identityResumeRules(callerIdentity, []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Name: "target-agent"}}}, nil)
 		patches := 0
+		var h lifecycleHarness
 		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
 			if err := objects.Delete(ctx, targetIdentity); err != nil {
 				t.Fatal(err)
 			}
+			h.awaitIdentityRemoved(t, targetIdentity.Name)
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("target Identity changed during resume"))
 		}}
-		h := newIdentityHarness(t, object, nil, rules, func() error { return nil })
+		h = newIdentityHarness(t, object, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("stale target Identity resume = %v after %d patches, want NotFound after one attempt", err, patches)
@@ -483,14 +498,16 @@ func TestIdentityResumeRechecksPolicyAndTargetIdentityAfterConflict(t *testing.T
 		objects := testIdentityObjects(t, sandbox, executionUID)
 		rules := selfResumeRules(nil)
 		patches := 0
+		var h lifecycleHarness
 		object := testPatchClient{WithWatch: objects, patch: func(ctx context.Context, object client.Object, _ client.Patch, _ ...client.PatchOption) error {
 			patches++
 			if err := objects.Delete(ctx, executionIdentity()); err != nil {
 				t.Fatal(err)
 			}
+			h.awaitIdentityRemoved(t, executionIdentityName)
 			return apierrors.NewConflict(schema.GroupResource{Resource: "sandboxes"}, object.GetName(), errors.New("caller Identity changed during resume"))
 		}}
-		h := newIdentityHarness(t, object, nil, rules, func() error { return nil })
+		h = newIdentityHarness(t, object, nil, rules, func() error { return nil })
 		err := h.delegatedResume(t, 5)
 		if status.Code(err) != codes.NotFound || patches != 1 {
 			t.Fatalf("deleted caller Identity resume = %v after %d patches, want NotFound after one attempt", err, patches)
@@ -617,7 +634,7 @@ func TestExplicitResumeDoesNotReserveWakeBudget(t *testing.T) {
 func TestNewManagerRequiresWakeBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
 	if _, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: kubernetesIdentities(t, objects, testNamespace),
+		Namespace: testNamespace, Objects: objects, Identities: policyIdentities(t, objects, testNamespace),
 	}); err == nil {
 		t.Fatal("automatic-wake manager was constructed without a shared wake budget")
 	}
@@ -625,8 +642,9 @@ func TestNewManagerRequiresWakeBudget(t *testing.T) {
 
 func TestEnvironmentServiceManagerResumesWithoutWakeBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 4), executionUID)
+	identities := policyIdentities(t, objects, testNamespace)
 	manager, err := resume.NewManager(lifecycle.Options{
-		Namespace: testNamespace, Objects: objects, Identities: kubernetesIdentities(t, objects, testNamespace),
+		Namespace: testNamespace, Objects: objects, Identities: identities,
 		WakeServiceCallers:     []string{peertls.NotificationsURI},
 		OperatorServiceCallers: []string{peertls.AppURI},
 	})
@@ -639,7 +657,7 @@ func TestEnvironmentServiceManagerResumesWithoutWakeBudget(t *testing.T) {
 		t.Fatalf("budgetless manager automatic-wake assessment = %+v, %v", assessment, err)
 	}
 
-	connection := serveEnvironmentService(t, objects, manager, false)
+	connection := serveEnvironmentService(t, objects, manager, identities, false)
 	response, err := environmentpb.NewEnvironmentServiceClient(connection).ResumeEnvironment(
 		directContext(t, peertls.AppURI), resumeRequest(testSandboxUID, 4),
 	)
@@ -863,7 +881,7 @@ func TestConfiguredServiceWakeUsesItsSPIFFEIDBudget(t *testing.T) {
 	objects := testObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{}, true, sandboxapi.SuspendedByIdle, 7), executionUID)
 	budget := &testWakeBudget{}
 	manager, err := wake.NewManager(wake.Options{
-		Namespace: testNamespace, Objects: objects, Identities: kubernetesIdentities(t, objects, testNamespace),
+		Namespace: testNamespace, Objects: objects, Identities: policyIdentities(t, objects, testNamespace),
 		WakeBudget: budget, WakeServiceCallers: []string{serviceID},
 	})
 	if err != nil {
@@ -1054,12 +1072,8 @@ func TestAutomaticWakeLostPatchReplyIsUnknownAndNeverReplayed(t *testing.T) {
 	}
 }
 
-// kubernetesIdentities reads namespace's Identities through objects, as the Kubernetes-backed production wiring does.
-func kubernetesIdentities(t *testing.T, objects client.Reader, namespace string) auth.IdentityUIDReader {
+// policyIdentities is the PolicyService view of namespace's Identities in objects, as the service reads them.
+func policyIdentities(t *testing.T, objects client.WithWatch, namespace string) *identitycache.Cache {
 	t.Helper()
-	identities, err := auth.KubernetesIdentityUIDs(objects, namespace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return identities
+	return policyservicetesting.IdentityView(t, objects, namespace, peertls.SandboxControllerURI)
 }
