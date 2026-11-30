@@ -40,6 +40,9 @@ from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, ma
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import listen_tcp
 
+# The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
+# gazelle:include_dep @pypi//protobuf
+
 _BINARY = (
     Runfiles.CreateOrRaise().root() / "ducktape/agentplane/policy_controller/cmd/policy-controller_/policy-controller"
 )
@@ -68,7 +71,7 @@ class PolicyController:
         return self._peers[client_uri]
 
     @asynccontextmanager
-    async def _service(self) -> AsyncIterator[policy_service_pb2_grpc.PolicyServiceStub]:
+    async def _service(self) -> AsyncIterator[policy_service_pb2_grpc.PolicyServiceAsyncStub]:
         peer = self.peer(WRITER_URI)
         tls = peer.tls
         assert tls.key_file is not None
@@ -79,7 +82,8 @@ class PolicyController:
             certificate_chain=tls.cert_file.read_bytes(),
         )
         async with grpc.aio.secure_channel(peer.target, credentials) as channel:
-            yield policy_service_pb2_grpc.PolicyServiceStub(channel)
+            service: policy_service_pb2_grpc.PolicyServiceAsyncStub = policy_service_pb2_grpc.PolicyServiceStub(channel)
+            yield service
 
     async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
         """Create an Identity through PolicyService, as the App does, and return the record it assigned.
