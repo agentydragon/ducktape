@@ -21,7 +21,6 @@ when the checks in step 8 are recorded and `IDENTITY_DB_CLEANUP` starts.
       `agentplane.m.allegedly.works` does not collide with the old CRD). The CRD installing beside the old one
       is **UNVERIFIED** until observed.
 - [ ] No Session running; every Sandbox Suspended (a running one would be replaced).
-- [ ] Backups of the other databases exist (none is touched; the flip only invalidates UID pins in them).
 - [ ] The flip PR is reviewed, green and **not merged**.
 
 ## 1. Pause writers

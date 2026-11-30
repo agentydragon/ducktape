@@ -715,8 +715,8 @@ PolicyService (database mode), not through the Kubernetes API, so the flip's def
 
 1. Preconditions (checked, not assumed): 4.1 to 4.8 merged and deployed with `identity_store: kubernetes`; the
    operator confirms no Session is running and none from before is revived; every Sandbox is Suspended
-   (a running one would be replaced, see above); backups of the other databases exist (this move touches none,
-   but the flip invalidates UID pins in them).
+   (a running one would be replaced, see above). Backups of the other databases are not a gate (operator,
+   2026-11-30); the flip touches none of them but invalidates UID pins in them.
 2. Record the "before" list: `kubectl get identities`, Connections and their `bound_identity`, Sandboxes naming
    an Identity.
 3. Provider first: it is already installed and rehearsed on staging (a PR after 4.6).
