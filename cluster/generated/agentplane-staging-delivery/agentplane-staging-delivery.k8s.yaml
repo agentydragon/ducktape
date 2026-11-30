@@ -357,6 +357,8 @@ data:
       - spiffe://agentplane/notifications
     max_queued_per_session: 1000
     dispatcher_watch_lease_seconds: 300
+    mailbox_message_body_limit_bytes: 32768
+    unacknowledged_mailbox_messages_per_sender: 128
     runner_request_timeout_seconds: 10
     central_sampler:
       target: central-sampler.agentplane-staging.svc.cluster.local:8083

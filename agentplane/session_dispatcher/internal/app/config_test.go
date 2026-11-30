@@ -219,6 +219,8 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 func TestSettingsAreRefusedWithoutEchoingRuntimeSecretValues(t *testing.T) {
 	for _, file := range []string{
 		requiredFile + "max_queued_per_session: 0\n",
+		requiredFile + "mailbox_message_body_limit_bytes: 0\n",
+		requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
 		requiredFile + "unknown_setting: 1\n",
 		requiredFile + "dispatcher_database_url: postgres://file.invalid/dispatcher\n",
 		requiredFile + "delegation: {actor: agentplane/actions, identity_callers: true, caller_namespaces: [agentplane], methods: [x]}\n",

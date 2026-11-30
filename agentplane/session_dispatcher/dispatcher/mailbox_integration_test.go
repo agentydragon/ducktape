@@ -1,0 +1,99 @@
+package dispatcher
+
+import (
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"k8s.io/apimachinery/pkg/util/sets"
+)
+
+func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
+	queueStore, databaseURL := testStoreWithURL(t, 5)
+	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hub.Close() })
+	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", "test-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
+	rule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	}, peertls.AppURI)
+	client := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
+	ctx := t.Context()
+	const session = "test-mailbox-session"
+
+	stream, err := client.WatchMailbox(ctx, &dispatcherpb.WatchMailboxRequest{SessionId: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); err != nil || frame.GetCaughtUp() == nil {
+		t.Fatalf("empty mailbox first frame: %v %v", frame, err)
+	}
+	appended, err := client.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{SessionId: session, Event: &dispatcherpb.MailboxEvent{
+		Provider: "github", SourceEventKey: "delivery-1", SubscriptionIds: []string{"sub-1"}, Payload: []byte("payload"),
+	}})
+	if err != nil || appended.GetEntry().GetCursor() != 1 {
+		t.Fatalf("append event: %v %v", appended, err)
+	}
+	// CaughtUp checkpoints repeat after each batch; skip them to the next entry.
+	nextEntry := func() *dispatcherpb.MailboxEntry {
+		t.Helper()
+		for {
+			frame, err := stream.Recv()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if entry := frame.GetEntry(); entry != nil {
+				return entry
+			}
+		}
+	}
+	if entry := nextEntry(); entry.GetEvent().GetSourceEventKey() != "delivery-1" {
+		t.Fatalf("live event frame: %v", entry)
+	}
+	label := "sender-session"
+	sent, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{SessionId: session, Message: &dispatcherpb.MailboxMessage{
+		Sender:         &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b001"},
+		SenderSandbox:  "sender-sandbox",
+		IdempotencyKey: "k1", Body: "hello", FromSession: &label,
+	}})
+	if err != nil || sent.GetEntry().GetCursor() != 2 || sent.GetEntry().GetMessage().GetMessageId() == "" {
+		t.Fatalf("append message: %v %v", sent, err)
+	}
+	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label {
+		t.Fatalf("live message frame: %v", entry)
+	}
+
+	read, err := client.ReadMailbox(ctx, &dispatcherpb.ReadMailboxRequest{SessionId: session, AfterCursor: 1})
+	if err != nil || len(read.GetEntries()) != 1 || read.GetMailbox().GetLastCursor() != 2 {
+		t.Fatalf("read after 1: %v %v", read, err)
+	}
+	acknowledged, err := client.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: session, ThroughCursor: 2})
+	if err != nil || acknowledged.GetMailbox().GetAcknowledged() != 2 {
+		t.Fatalf("acknowledge: %v %v", acknowledged, err)
+	}
+	if _, err := client.AcknowledgeMailbox(ctx, &dispatcherpb.AcknowledgeMailboxRequest{SessionId: session, ThroughCursor: 3}); status.Code(err) != codes.OutOfRange {
+		t.Fatalf("acknowledge beyond last: %v", err)
+	}
+	if _, err := client.ReadMailbox(ctx, &dispatcherpb.ReadMailboxRequest{SessionId: "test-no-such-session"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("read unknown Session: %v", err)
+	}
+}

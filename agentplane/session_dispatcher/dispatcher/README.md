@@ -97,6 +97,12 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   receiver retirement does not adopt unowned rows or change attachment cardinality.
 - **Queue**: no TTL; at most `max_queued_per_session` queued commands per Session, then
   `RESOURCE_EXHAUSTED`. A command for a Sandbox that does not exist is refused `NOT_FOUND` and stores nothing.
+- **Mailbox**: each Session has one mailbox, created with it, holding provider events and direct
+  messages under one gapless cursor. Appends are for Dispatcher service callers; reads, watches and
+  acknowledgements follow Session owner scope. A direct message is limited to
+  `mailbox_message_body_limit_bytes`, and one sender Identity may hold at most
+  `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`). A Session
+  created before mailboxes has none and fails `FAILED_PRECONDITION` until backfilled.
 - **Sandbox deleted** (seen on the Sandbox watch): commands proven unsent end `FAILED` (`sandbox_deleted`).
   Possibly forwarded commands and admitted inputs end `UNKNOWN`; admission evidence and other terminal
   outcomes are preserved. `GetDispatch`, `ListDispatches` and `WatchDispatches` continue to serve the

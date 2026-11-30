@@ -45,6 +45,8 @@ type config struct {
 	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
 	QueueCap                    int                           `mapstructure:"max_queued_per_session"`
 	WatchLeaseSeconds           int                           `mapstructure:"dispatcher_watch_lease_seconds"`
+	MailboxMessageBodyBytes     int                           `mapstructure:"mailbox_message_body_limit_bytes"`
+	MailboxMessagesPerSender    int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
 	RunnerTimeoutSeconds        int                           `mapstructure:"runner_request_timeout_seconds"`
 
 	CentralSampler *dispatcher.CentralTarget `mapstructure:"central_sampler"`
@@ -54,6 +56,7 @@ func defaultConfig() config {
 	return config{
 		RunnerControlTargetTemplate: sandboxapi.RuntimeProxyTargetTemplate(),
 		QueueCap:                    1000, WatchLeaseSeconds: 300, RunnerTimeoutSeconds: 10,
+		MailboxMessageBodyBytes: 32 * 1024, MailboxMessagesPerSender: 128,
 	}
 }
 
@@ -147,6 +150,8 @@ func (c *config) validate() error {
 	}{
 		{"max_queued_per_session", c.QueueCap},
 		{"dispatcher_watch_lease_seconds", c.WatchLeaseSeconds},
+		{"mailbox_message_body_limit_bytes", c.MailboxMessageBodyBytes},
+		{"unacknowledged_mailbox_messages_per_sender", c.MailboxMessagesPerSender},
 		{"runner_request_timeout_seconds", c.RunnerTimeoutSeconds},
 	} {
 		if positive.value < 1 {
