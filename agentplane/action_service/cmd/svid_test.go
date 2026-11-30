@@ -456,8 +456,9 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 	}
 }
 
-// workloadCaller connects with a live Identity SVID and an empty PolicyBinding grant.
-func (r running) workloadCaller(t *testing.T) (action_servicepb.ActionServiceClient, auth.Identity) {
+// newWorkloadCaller creates a live Identity SVID workload and an empty PolicyBinding grant. Create it before the
+// service starts: the service follows Identities through PolicyService and a test cannot wait on that view.
+func newWorkloadCaller(t *testing.T) workloadauthtesting.IdentityWorkload {
 	t.Helper()
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyNamespace, "caller-"+uuid.NewString(), policyNamespace)
 	set := "caller-set-" + uuid.NewString()
@@ -469,5 +470,11 @@ func (r running) workloadCaller(t *testing.T) (action_servicepb.ActionServiceCli
 			t.Fatal(err)
 		}
 	}
-	return action_servicepb.NewActionServiceClient(dialServiceAs(t, r.address, r.ca, workload.URI)), workload.Subject.Identity
+	return workload
+}
+
+// connectAs connects to the service with workload's Identity SVID.
+func (r running) connectAs(t *testing.T, workload workloadauthtesting.IdentityWorkload) action_servicepb.ActionServiceClient {
+	t.Helper()
+	return action_servicepb.NewActionServiceClient(dialServiceAs(t, r.address, r.ca, workload.URI))
 }

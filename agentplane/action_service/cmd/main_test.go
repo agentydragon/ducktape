@@ -29,6 +29,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -108,7 +109,8 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	c.ServiceReaders = []string{peertls.NotificationsURI}
 	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
 	c.PolicyNamespace = policyNamespace
-	c.PolicyService = servePolicyService(t, ca, serving)
+	// PolicyService reads the real API server even when kubeConfig is one the service itself cannot reach.
+	c.PolicyService = policyservice.Serve(t, kube.Config, policyNamespace, peertls.ActionsURI)
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
 	db := postgres.Open(t, c.DatabaseURL)
@@ -598,8 +600,9 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 			})
 	}
 
+	workload := newWorkloadCaller(t)
 	service := start(t, kube.Config, groups)
-	service.actions, _ = service.workloadCaller(t)
+	service.actions = service.connectAs(t, workload)
 	waitReady(t, service)
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool {
 		return h.GetState() == action_servicepb.McpLifecycle_MCP_LIFECYCLE_AVAILABLE
@@ -625,8 +628,9 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 	}
 
 	// The policy index never lists, so it admits no caller.
+	unindexedWorkload := newWorkloadCaller(t)
 	unindexed := start(t, refusingAPIServer(t), &catalog.Catalog{})
-	unindexed.actions, _ = unindexed.workloadCaller(t)
+	unindexed.actions = unindexed.connectAs(t, unindexedWorkload)
 	if _, err := submit(unindexed, "test-mcp", "test-unindexed"); status.Code(err) != codes.Unavailable {
 		t.Errorf("without the live API server, over gRPC: %v, want UNAVAILABLE", err)
 	}
@@ -635,9 +639,10 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
+	workload := newWorkloadCaller(t)
+	caller := workload.Subject.Identity
 	service := start(t, kube.Config, &catalog.Catalog{})
-	callerClient, caller := service.workloadCaller(t)
-	service.actions = callerClient
+	service.actions = service.connectAs(t, workload)
 	scheme := runtime.NewScheme()
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)

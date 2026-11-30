@@ -128,7 +128,9 @@ type lab struct {
 	proxyClientTLS *tls.Config
 	proxyCA        *transporttesting.CA
 	workload       workloadauthtesting.Workload
-	upstreamCA     tls.Certificate
+	// policy owns the Identity view the proxy's SVID resolver reads; an Identity created after the lab starts goes through it.
+	policy     *policyservice.Fixture
+	upstreamCA tls.Certificate
 	// lookup answers the proxy's DNS lookups; replace it before sending traffic.
 	lookup      func(host string) []netip.Addr
 	resolutions atomic.Int64
@@ -178,7 +180,8 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		t.Fatal(err)
 	}
 	proxyClientTLS.NextProtos = []string{"http/1.1"}
-	var identities auth.IdentityUIDReader = policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionsURI).View()
+	identityPolicy := policyservice.New(t, workload.Objects, policyNamespace, peertls.SessionsURI)
+	var identities auth.IdentityUIDReader = identityPolicy.View()
 	if wrap != nil {
 		identities = wrap(identities)
 	}
@@ -193,6 +196,7 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		proxyClientTLS: proxyClientTLS,
 		proxyCA:        proxyCA,
 		workload:       workload,
+		policy:         identityPolicy,
 		upstreamCA:     upstreamCA,
 		lookup:         func(string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} },
 	}
