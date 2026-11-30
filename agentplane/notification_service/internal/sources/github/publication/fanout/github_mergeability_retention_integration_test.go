@@ -74,10 +74,10 @@ func TestCleanupGitHubDeliveriesRetainsSnapshotsAndInboxCopies(t *testing.T) {
 	// The current conflict remains available for an initial notice after every transition row has expired.
 	late := g.followIn(t, "after-retention", g.source(githubmodel.PullRequestSubject{Number: 7}), "after-retention")
 	g.reconcileSubscription(t, late)
-	if got := len(g.read(t, late.InboxID, 0).Entries); got != 2 {
+	if got := len(g.entries(t, late.InboxID)); got != 2 {
 		t.Fatalf("late subscriber received %d total entries after retention, want current conflict and lifecycle snapshots", got)
 	}
-	lifecycle := prStateObservationEntries(t, g.read(t, late.InboxID, 0).Entries)
+	lifecycle := prStateObservationEntries(t, g.entries(t, late.InboxID))
 	if len(lifecycle) != 1 {
 		t.Fatalf("lifecycle snapshots = %d, want one", len(lifecycle))
 	}

@@ -35,6 +35,12 @@ type ObservationEvent struct {
 	Sequence     int64
 }
 
+// SourceEventKey names the observation within a Session's mailbox. The event name is part of the key because
+// commit and pull-request-state observations number their sequences separately.
+func (e ObservationEvent) SourceEventKey() string {
+	return fmt.Sprintf("observation:%d:%d:%s:%d", e.AppID, e.RepositoryID, e.Event, e.Sequence)
+}
+
 // MergeabilityEvent identifies one generated pull-request mergeability observation.
 // Sequence is a durable, globally increasing generated-event sequence, not a GitHub delivery ID.
 type MergeabilityEvent struct {
@@ -44,6 +50,11 @@ type MergeabilityEvent struct {
 	Sequence          int64
 }
 
+// SourceEventKey names the transition within a Session's mailbox.
+func (e MergeabilityEvent) SourceEventKey() string {
+	return fmt.Sprintf("mergeability:%d:%d:%d:%d", e.AppID, e.RepositoryID, e.PullRequestNumber, e.Sequence)
+}
+
 // MergeabilitySnapshotEvent identifies a current conflicted snapshot sent to a joining subscriber.
 // Version changes when the snapshot's relevant state changes.
 type MergeabilitySnapshotEvent struct {
@@ -51,6 +62,11 @@ type MergeabilitySnapshotEvent struct {
 	RepositoryID      int64
 	PullRequestNumber int64
 	Version           int64
+}
+
+// SourceEventKey names the snapshot within a Session's mailbox.
+func (e MergeabilitySnapshotEvent) SourceEventKey() string {
+	return fmt.Sprintf("mergeability_snapshot:%d:%d:%d:%d", e.AppID, e.RepositoryID, e.PullRequestNumber, e.Version)
 }
 
 // EventIdentity is the closed set of GitHub-owned notification identities.
