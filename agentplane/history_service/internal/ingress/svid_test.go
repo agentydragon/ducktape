@@ -43,7 +43,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: auth.AnySubject(svids)}
 	var pushHandlers atomic.Int32
 	server := grpc.NewServer(
-		grpc.ChainStreamInterceptor(methods.StreamInterceptor(time.Second), func(server any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		grpc.ChainStreamInterceptor(methods.StreamInterceptor(admissionTimeout), func(server any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 			if info.FullMethod == session_ingresspb.SessionJournalIngress_Push_FullMethodName {
 				pushHandlers.Add(1)
 			}
@@ -54,7 +54,7 @@ func TestSVIDKeepsTheFirstWriterIdentityGate(t *testing.T) {
 	session_ingresspb.RegisterSessionJournalIngressServer(server, service)
 	serverAddr := grpcserver.Serve(t, server)
 	idleService := &Service{History: service.History, Timing: Timing{IdleAck: testTiming.IdleAck, SilenceLimit: time.Hour}}
-	idleServer := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	idleServer := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	session_ingresspb.RegisterSessionJournalIngressServer(idleServer, idleService)
 	idleAddr := grpcserver.Serve(t, idleServer)
 	connectAt := func(address string, workload workloadauthtesting.Workload) testIngress {
@@ -193,7 +193,7 @@ func serveSVIDIngress(t *testing.T, service *Service, namespace string) func(uri
 		t.Fatal(err)
 	}
 	methods := auth.Methods{session_ingresspb.SessionJournalIngress_Push_FullMethodName: auth.AnySubject(svids)}
-	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(credentials.NewTLS(serverTLS)))...)
+	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	session_ingresspb.RegisterSessionJournalIngressServer(server, service)
 	address := grpcserver.Serve(t, server)
 	return func(uri string) testIngress {
