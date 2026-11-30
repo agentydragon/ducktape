@@ -8,7 +8,7 @@ import { mountWithMantine } from "../../util/frontend/testing/react";
 import type { SessionBrowserApi } from "./api";
 import type { SessionSummary, SessionVersion } from "./openapi_schema";
 import { App } from "./app";
-import { createSessionSummary, sessionFixtureApi } from "./fixtures/session-data";
+import { createSessionSummary, sessionFixtureApi } from "./testing/fixtures/session-data";
 import {
   cleanupViewer,
   findControl,

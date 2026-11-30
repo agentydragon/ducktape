@@ -1,4 +1,4 @@
-import type { EventRecord } from "../schema";
+import type { EventRecord } from "../../schema";
 
 // Observed Claude tool fields, with synthetic multi-block and mixed-message cases.
 const sourceRecords: unknown[] = [

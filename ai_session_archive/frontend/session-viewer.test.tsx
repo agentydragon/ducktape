@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError, type SessionBrowserApi, httpApi } from "./api";
 import { App } from "./app";
-import { sessionFixtureApi } from "./fixtures/session-data";
+import { sessionFixtureApi } from "./testing/fixtures/session-data";
 import {
   cleanupViewer,
   findControl,

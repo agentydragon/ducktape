@@ -1,4 +1,4 @@
-import type { EventRecord } from "../schema";
+import type { EventRecord } from "../../schema";
 
 // Sanitized record shapes from the transcript UI extraction session. No source paths,
 // credentials, encrypted bodies or actual command output are copied from that session.
