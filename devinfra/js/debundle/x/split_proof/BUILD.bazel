@@ -11,6 +11,16 @@ load(":splitter_launcher.bzl", "splitter_binary")
 npm_link_all_packages(name = "node_modules")
 
 js_library(
+    name = "observe_module",
+    testonly = True,
+    srcs = ["TestSupport/observe_module.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/operations:__pkg__",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
+    ],
+)
+
+js_library(
     name = "seeded_random",
     srcs = ["seeded_random.mjs"],
     visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
@@ -28,6 +38,7 @@ js_library(
 eslint_test(
     name = "eslint_test",
     srcs = [
+        ":observe_module",
         ":reporting",
         ":seeded_random",
         "//devinfra/js/debundle/x/split_proof/lowering:lint_sources",
