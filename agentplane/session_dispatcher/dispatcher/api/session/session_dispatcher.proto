@@ -92,7 +92,8 @@ service SessionDispatcher {
   // last entry fails `OUT_OF_RANGE`.
   rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
   // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
-  // content answers with the existing entry; other content under that key fails `ALREADY_EXISTS`.
+  // payload answers with the existing entry, its `subscription_ids` united with the replay's; another
+  // payload under that key fails `ALREADY_EXISTS`.
   // Current mailbox counters and notice delivery state, resent when they change. Operator
   // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
   // its lease expires.

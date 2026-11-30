@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -49,6 +50,17 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 	if again, err := store.AppendMailboxEvent(ctx, "session-mailbox", event, service); err != nil || again.Cursor != 1 {
 		t.Fatalf("event retry: %+v %v", again, err)
 	}
+	// Another subscription matching the same event joins the stored entry without a new cursor.
+	event.SubscriptionIDs = []string{"c"}
+	joined, err := store.AppendMailboxEvent(ctx, "session-mailbox", event, service)
+	if err != nil || joined.Cursor != 1 || !slices.Equal(joined.Content.(MailboxEvent).SubscriptionIDs, []string{"a", "b", "c"}) {
+		t.Fatalf("event joined by another subscription: %+v %v", joined, err)
+	}
+	if _, entries, err := store.MailboxEntriesAfter(ctx, "session-mailbox", 0, 1, service); err != nil ||
+		!slices.Equal(entries[0].Content.(MailboxEvent).SubscriptionIDs, []string{"a", "b", "c"}) {
+		t.Fatalf("stored subscriptions: %+v %v", entries, err)
+	}
+	event.SubscriptionIDs = []string{"b", "a"}
 	if again, err := store.AppendMailboxMessage(ctx, "session-mailbox", testMailboxMessage("k1", "hello"), testMailboxLimits, service); err != nil ||
 		again.Cursor != 2 || again.Content.(MailboxMessage).ID != message.Content.(MailboxMessage).ID {
 		t.Fatalf("message retry: %+v %v", again, err)
