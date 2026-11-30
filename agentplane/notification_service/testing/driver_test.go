@@ -30,7 +30,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -39,11 +38,9 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -340,17 +337,7 @@ func explicitKubeDeps(path string) (kubeDeps, error) {
 		return kubeDeps{}, err
 	}
 	kubeConfig.QPS = -1
-	scheme := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
-		if err := add(scheme); err != nil {
-			return kubeDeps{}, err
-		}
-	}
-	sandboxes, err := client.New(kubeConfig, client.Options{Scheme: scheme})
-	if err != nil {
-		return kubeDeps{}, err
-	}
-	return kubeDeps{Sandboxes: sandboxes, Policies: kubeConfig}, nil
+	return kubeDeps{Policies: kubeConfig}, nil
 }
 
 func writeKubeconfig(t *testing.T, config *rest.Config) string {

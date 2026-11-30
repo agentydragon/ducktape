@@ -70,7 +70,6 @@ go_test(
         "runner_compatibility_integration_test.go",
         "session_inbox_key_contract_integration_test.go",
         "status_integration_test.go",
-        "status_test.go",
         "storage_test.go",
         "subscriptions_integration_test.go",
         "wakeups_integration_test.go",

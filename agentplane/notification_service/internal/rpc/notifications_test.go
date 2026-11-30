@@ -24,7 +24,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func TestCreateSubscriptionFollowsAnActionRequestAndAnAgentFindsItsInbox(t *testing.T) {
+func TestCreateSubscriptionFollowsAnActionRequest(t *testing.T) {
 	server := newServer(t)
 	request := createRequest("create")
 	response, err := server.client.CreateSubscription(bearing(t, identityCaller), request)
@@ -50,17 +50,8 @@ func TestCreateSubscriptionFollowsAnActionRequestAndAnAgentFindsItsInbox(t *test
 		t.Errorf("Action Service asked %v, want %v's request %s", got, owner, source.GetRequestId())
 	}
 
-	inboxes, err := server.client.ListInboxes(bearing(t, identityCaller), &notificationspb.ListInboxesRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(inboxes.GetInboxes()) != 1 {
-		t.Fatalf("inboxes = %v", inboxes)
-	}
-	inbox := inboxes.GetInboxes()[0]
-	if inbox.GetId() != subscription.GetInboxId() || inbox.GetSessionId() != testSession ||
-		inbox.GetLastCursor() != 0 || inbox.GetRetired() {
-		t.Errorf("inbox = %v", inbox)
+	if subscription.GetInboxId() == "" {
+		t.Errorf("subscription = %v names no inbox", subscription)
 	}
 }
 
@@ -102,15 +93,12 @@ func TestSessionAddressedCreationRetainsAnExistingSubscriptionAndInbox(t *testin
 		t.Fatal(err)
 	}
 	s.record(t, stored, 2)
-	if _, err := s.client.AcknowledgeInbox(bearing(t, identityCaller), &notificationspb.AcknowledgeInboxRequest{SessionId: testSession, ThroughCursor: 1}); err != nil {
-		t.Fatal(err)
-	}
 	retried, err := s.client.CreateSubscription(bearing(t, identityCaller), request)
 	if err != nil || retried.GetSubscription().GetId() != stored.GetId() || retried.GetSubscription().GetInboxId() != stored.GetInboxId() {
 		t.Fatalf("retained subscription = %v, %v", retried, err)
 	}
-	page, err := s.client.ReadInbox(bearing(t, identityCaller), &notificationspb.ReadInboxRequest{SessionId: testSession})
-	if err != nil || page.GetInbox().GetAcknowledged() != 1 || page.GetInbox().GetLastCursor() != 2 || len(page.GetEntries()) != 2 {
+	page, err := s.store.Read(t.Context(), inboxstore.Owner{Identity: identity}, uuid.MustParse(stored.GetInboxId()), 0, 128)
+	if err != nil || page.Inbox.LastCursor != 2 || len(page.Entries) != 2 {
 		t.Fatalf("retained inbox = %v, %v", page, err)
 	}
 }
@@ -215,22 +203,6 @@ func TestSubscriptionCreationAuthorizesTheRecordedSessionIdentity(t *testing.T) 
 				t.Fatal("rejected Session reached source authorization")
 			}
 		})
-	}
-}
-
-func TestSessionWithoutPlacementCanSubscribeReadAndAcknowledge(t *testing.T) {
-	server := newServer(t)
-	server.openings.sessions[testSession].Placement = nil
-	created, err := server.client.CreateSubscription(bearing(t, identityCaller), createRequest("unplaced-session"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := server.client.ReadInbox(bearing(t, identityCaller), &notificationspb.ReadInboxRequest{SessionId: testSession})
-	if err != nil || page.GetInbox().GetId() != created.GetSubscription().GetInboxId() {
-		t.Fatalf("unplaced Session inbox = %v, %v", page, err)
-	}
-	if _, err := server.client.AcknowledgeInbox(bearing(t, identityCaller), &notificationspb.AcknowledgeInboxRequest{SessionId: testSession}); err != nil {
-		t.Fatalf("acknowledge unplaced Session inbox: %v", err)
 	}
 }
 
@@ -427,7 +399,7 @@ func TestListSubscriptionsContinuesAfterTheLastIDOfAPage(t *testing.T) {
 	requireCode(t, err, codes.InvalidArgument)
 }
 
-// ownedCalls are the calls about a subscription and its inbox, each of which only their owner may make.
+// ownedCalls are the calls about a subscription, each of which only their owner may make.
 func ownedCalls(server testServer, subscription *notificationspb.Subscription) map[string]func(context.Context) error {
 	return map[string]func(context.Context) error{
 		"GetSubscription": func(ctx context.Context) error {
@@ -442,22 +414,10 @@ func ownedCalls(server testServer, subscription *notificationspb.Subscription) m
 			_, err := server.client.CancelSubscription(ctx, &notificationspb.CancelSubscriptionRequest{SubscriptionId: subscription.GetId()})
 			return err
 		},
-		"ReadInbox": func(ctx context.Context) error {
-			_, err := server.client.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: testSession})
-			return err
-		},
-		"AcknowledgeInbox": func(ctx context.Context) error {
-			_, err := server.client.AcknowledgeInbox(ctx, &notificationspb.AcknowledgeInboxRequest{SessionId: testSession, ThroughCursor: 1})
-			return err
-		},
-		"RetireInbox": func(ctx context.Context) error {
-			_, err := server.client.RetireInbox(ctx, &notificationspb.RetireInboxRequest{SessionId: testSession})
-			return err
-		},
 	}
 }
 
-func TestAnotherIdentitySeesNoSubscriptionOrInboxOfTheCaller(t *testing.T) {
+func TestAnotherIdentitySeesNoSubscriptionOfTheCaller(t *testing.T) {
 	server := newServer(t)
 	subscription := server.subscribe(t, "private")
 	server.record(t, subscription, 1)
@@ -468,22 +428,16 @@ func TestAnotherIdentitySeesNoSubscriptionOrInboxOfTheCaller(t *testing.T) {
 	if err == nil && len(subscriptions.GetSubscriptions()) != 0 {
 		t.Errorf("listed %v, %v", subscriptions, err)
 	}
-	inboxes, err := server.client.ListInboxes(stranger(t), &notificationspb.ListInboxesRequest{})
-	requireCode(t, err, codes.OK)
-	if err == nil && len(inboxes.GetInboxes()) != 0 {
-		t.Errorf("listed %v, %v", inboxes, err)
-	}
 	for name, call := range ownedCalls(server, subscription) {
 		t.Run(name, func(t *testing.T) { requireCode(t, call(stranger(t)), codes.NotFound) })
 	}
 	// None of it touched the owner's.
-	read, err := server.client.ReadInbox(bearing(t, identityCaller), &notificationspb.ReadInboxRequest{SessionId: testSession})
-	if err != nil || len(read.GetEntries()) != 1 || read.GetInbox().GetAcknowledged() != 0 || read.GetInbox().GetRetired() {
-		t.Errorf("read = %v, %v", read, err)
+	if got, err := server.client.GetSubscription(bearing(t, identityCaller), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil || got.GetSubscription().GetCancelled() {
+		t.Errorf("owner's subscription = %v, %v", got, err)
 	}
 }
 
-func TestSameIdentityInRecreatedSandboxCanReadAndAcknowledgeSessionInbox(t *testing.T) {
+func TestSameIdentityInRecreatedSandboxStillOwnsItsSessionSubscriptions(t *testing.T) {
 	server := newServer(t)
 	subscription := server.subscribe(t, "predecessor")
 	server.record(t, subscription, 1)
@@ -493,135 +447,8 @@ func TestSameIdentityInRecreatedSandboxCanReadAndAcknowledgeSessionInbox(t *test
 	if err != nil || len(subscriptions.GetSubscriptions()) != 1 || subscriptions.GetSubscriptions()[0].GetId() != subscription.GetId() {
 		t.Errorf("listed %v, %v; want the Session subscription", subscriptions, err)
 	}
-	inboxes, err := server.client.ListInboxes(bearing(t, identityCaller), &notificationspb.ListInboxesRequest{})
-	if err != nil || len(inboxes.GetInboxes()) != 1 || inboxes.GetInboxes()[0].GetSessionId() != testSession {
-		t.Errorf("listed %v, %v; want the Session inbox", inboxes, err)
-	}
-	read, err := server.client.ReadInbox(bearing(t, identityCaller), &notificationspb.ReadInboxRequest{SessionId: testSession})
-	if err != nil || len(read.GetEntries()) != 1 {
-		t.Fatalf("read = %v, %v; want the stored entry", read, err)
-	}
-	acknowledged, err := server.client.AcknowledgeInbox(bearing(t, identityCaller), &notificationspb.AcknowledgeInboxRequest{
-		SessionId: testSession, ThroughCursor: 1,
-	})
-	if err != nil || acknowledged.GetInbox().GetAcknowledged() != 1 {
-		t.Fatalf("acknowledge = %v, %v; want cursor 1", acknowledged, err)
-	}
 	if _, err := server.client.GetSubscription(bearing(t, identityCaller), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()}); err != nil {
 		t.Fatalf("get subscription = %v", err)
-	}
-}
-
-func TestAnAgentReadsAcknowledgesAndRetiresItsInbox(t *testing.T) {
-	server := newServer(t)
-	subscription := server.subscribe(t, "inbox")
-	server.record(t, subscription, 3)
-	read := func(request *notificationspb.ReadInboxRequest) (*notificationspb.ReadInboxResponse, error) {
-		request.SessionId = testSession
-		return server.client.ReadInbox(bearing(t, identityCaller), request)
-	}
-
-	page, err := read(&notificationspb.ReadInboxRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(page.GetEntries()) != 3 || page.GetInbox().GetLastCursor() != 3 || page.GetNotice() != nil {
-		t.Fatalf("page = %v", page)
-	}
-	first := page.GetEntries()[0]
-	wantEvent := &notificationspb.EventIdentity{Provider: &notificationspb.EventIdentity_Actions{Actions: &notificationspb.ActionsEvent{
-		RequestId: subscription.GetSource().GetActions().GetRequestId(), Sequence: 1,
-	}}}
-	if first.GetCursor() != 1 || !proto.Equal(first.GetEvent(), wantEvent) || first.GetPayload().GetFields()["state"].GetStringValue() != "decision_pending" ||
-		len(first.GetSubscriptionIds()) != 1 || first.GetSubscriptionIds()[0] != subscription.GetId() {
-		t.Errorf("first entry = %v", first)
-	}
-
-	limited, err := read(&notificationspb.ReadInboxRequest{Limit: proto.Int32(2)})
-	if err != nil || len(limited.GetEntries()) != 2 {
-		t.Fatalf("limited = %v, %v", limited, err)
-	}
-	rest, err := read(&notificationspb.ReadInboxRequest{AfterCursor: 2})
-	if err != nil || len(rest.GetEntries()) != 1 || rest.GetEntries()[0].GetCursor() != 3 {
-		t.Fatalf("rest = %v, %v", rest, err)
-	}
-	for name, request := range map[string]*notificationspb.ReadInboxRequest{
-		"no limit":       {Limit: proto.Int32(0)},
-		"too many":       {Limit: proto.Int32(129)},
-		"negative start": {AfterCursor: -1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, err := read(request)
-			requireCode(t, err, codes.InvalidArgument)
-		})
-	}
-	_, err = server.client.ReadInbox(bearing(t, identityCaller), &notificationspb.ReadInboxRequest{})
-	requireCode(t, err, codes.InvalidArgument)
-	if again, err := read(&notificationspb.ReadInboxRequest{}); err != nil || again.GetInbox().GetAcknowledged() != 0 {
-		t.Errorf("reading acknowledged: %v, %v", again, err)
-	}
-
-	acknowledge := func(through int64) (*notificationspb.AcknowledgeInboxResponse, error) {
-		return server.client.AcknowledgeInbox(bearing(t, identityCaller), &notificationspb.AcknowledgeInboxRequest{SessionId: testSession, ThroughCursor: through})
-	}
-	if acknowledged, err := acknowledge(2); err != nil || acknowledged.GetInbox().GetAcknowledged() != 2 {
-		t.Fatalf("acknowledged = %v, %v", acknowledged, err)
-	}
-	if lower, err := acknowledge(1); err != nil || lower.GetInbox().GetAcknowledged() != 2 {
-		t.Errorf("an acknowledgement moved backwards: %v, %v", lower, err)
-	}
-	_, err = acknowledge(4)
-	requireCode(t, err, codes.OutOfRange)
-	_, err = acknowledge(-1)
-	requireCode(t, err, codes.InvalidArgument)
-
-	retire := func() error {
-		_, err := server.client.RetireInbox(bearing(t, identityCaller), &notificationspb.RetireInboxRequest{SessionId: testSession})
-		return err
-	}
-	if err := retire(); err != nil {
-		t.Fatal(err)
-	}
-	if err := retire(); err != nil {
-		t.Errorf("retiring a retired inbox: %v", err)
-	}
-	retired, err := read(&notificationspb.ReadInboxRequest{})
-	if err != nil || !retired.GetInbox().GetRetired() || len(retired.GetEntries()) != 3 {
-		t.Errorf("a retired inbox is read: %v, %v", retired, err)
-	}
-	got, err := server.client.GetSubscription(bearing(t, identityCaller), &notificationspb.GetSubscriptionRequest{SubscriptionId: subscription.GetId()})
-	if err != nil || !got.GetSubscription().GetCancelled() {
-		t.Errorf("retiring cancels the subscriptions: %v, %v", got, err)
-	}
-	// A retired inbox takes no new subscription for its Session, and none of its subscriptions changes.
-	_, err = server.client.CreateSubscription(bearing(t, identityCaller), createRequest("after-retire"))
-	requireCode(t, err, codes.FailedPrecondition)
-	_, err = server.client.RenewSubscription(bearing(t, identityCaller), &notificationspb.RenewSubscriptionRequest{
-		SubscriptionId: subscription.GetId(), Version: got.GetSubscription().GetVersion(),
-	})
-	requireCode(t, err, codes.FailedPrecondition)
-}
-
-func TestRetiredInboxAddressIsRejectedEvenWithSessionID(t *testing.T) {
-	server := newServer(t)
-	subscription := server.subscribe(t, "old-inbox-address")
-	server.record(t, subscription, 1)
-	read := &notificationspb.ReadInboxRequest{SessionId: testSession}
-	ack := &notificationspb.AcknowledgeInboxRequest{SessionId: testSession, ThroughCursor: 1}
-	retire := &notificationspb.RetireInboxRequest{SessionId: testSession}
-	for _, request := range []proto.Message{read, ack, retire} {
-		request.ProtoReflect().SetUnknown([]byte{0x0a, 0x03, 'o', 'l', 'd'})
-	}
-	ctx := bearing(t, identityCaller)
-	_, err := server.client.ReadInbox(ctx, read)
-	requireCode(t, err, codes.InvalidArgument)
-	_, err = server.client.AcknowledgeInbox(ctx, ack)
-	requireCode(t, err, codes.InvalidArgument)
-	_, err = server.client.RetireInbox(ctx, retire)
-	requireCode(t, err, codes.InvalidArgument)
-	page, err := server.client.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: testSession})
-	if err != nil || page.GetInbox().GetAcknowledged() != 0 || page.GetInbox().GetRetired() || len(page.GetEntries()) != 1 {
-		t.Fatalf("rejected requests changed inbox: %v, %v", page, err)
 	}
 }
 
@@ -650,19 +477,15 @@ func TestASubscriptionEstablishesItsSessionsExecutionIdentityForTheInbox(t *test
 	}
 }
 
-func TestChangedSessionIdentityCannotAccessOrCreateItsInbox(t *testing.T) {
+func TestChangedSessionIdentityCannotCreateASubscription(t *testing.T) {
 	server := newServer(t)
 	subscription := server.subscribe(t, "identity-owner")
 	owner := model.Identity{Name: server.identity.Name, UID: server.identity.Uid}
 	server.record(t, subscription, 1)
 	server.openings.sessions[testSession].Identity = &identitypb.Identity{Name: owner.Name, Uid: "replacement-uid"}
 
-	_, err := server.client.ReadInbox(bearing(t, identityCaller), &notificationspb.ReadInboxRequest{SessionId: testSession})
-	requireCode(t, err, codes.NotFound)
-	_, err = server.client.AcknowledgeInbox(bearing(t, identityCaller), &notificationspb.AcknowledgeInboxRequest{SessionId: testSession, ThroughCursor: 1})
-	requireCode(t, err, codes.NotFound)
 	askedActions := len(server.actions.asked())
-	_, err = server.client.CreateSubscription(bearing(t, identityCaller), createRequest("replaced-identity"))
+	_, err := server.client.CreateSubscription(bearing(t, identityCaller), createRequest("replaced-identity"))
 	requireCode(t, err, codes.NotFound)
 	if len(server.actions.asked()) != askedActions {
 		t.Fatal("Action source was read after the Session's recorded Identity changed")
@@ -670,10 +493,5 @@ func TestChangedSessionIdentityCannotAccessOrCreateItsInbox(t *testing.T) {
 	retained, err := server.store.ListInboxes(t.Context(), inboxstore.Owner{Identity: owner})
 	if err != nil || len(retained) != 1 || retained[0].ID.String() != subscription.GetInboxId() {
 		t.Fatalf("retained former Identity inbox = %v, %v", retained, err)
-	}
-	server.openings.sessions[testSession].Identity = server.identity
-	page, err := server.client.ReadInbox(bearing(t, identityCaller), &notificationspb.ReadInboxRequest{SessionId: testSession})
-	if err != nil || page.GetInbox().GetAcknowledged() != 0 || len(page.GetEntries()) != 1 {
-		t.Fatalf("stale caller changed retained inbox: %v, %v", page, err)
 	}
 }

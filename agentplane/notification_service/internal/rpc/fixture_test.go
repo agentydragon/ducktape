@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -23,13 +22,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -40,7 +37,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
@@ -189,14 +185,6 @@ func (g *fakeGitHub) authorized() []githubmodel.Source {
 	return append([]githubmodel.Source(nil), g.sources...)
 }
 
-// fakeHistory holds the Sandbox that wrote each Session.
-type fakeHistory struct {
-	mu        sync.Mutex
-	sandboxes map[string]*historypb.SandboxRef
-	err       error
-	asked     []string
-}
-
 type fakeSessions struct {
 	sessions map[string]*dispatcherpb.Session
 	err      error
@@ -236,54 +224,22 @@ func (o *fakeSessions) GetSession(ctx context.Context, request *dispatcherpb.Get
 	return &dispatcherpb.GetSessionResponse{Session: session}, nil
 }
 
-func (h *fakeHistory) GetSessionSummary(_ context.Context, request *historypb.GetSessionSummaryRequest, _ ...grpc.CallOption) (*historypb.SessionSummary, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.asked = append(h.asked, request.GetSessionId())
-	if h.err != nil {
-		return nil, h.err
-	}
-	sandbox, ok := h.sandboxes[request.GetSessionId()]
-	if !ok {
-		return nil, status.Error(codes.NotFound, "session not found")
-	}
-	return &historypb.SessionSummary{SessionId: request.GetSessionId(), Sandbox: sandbox}, nil
-}
-
-func (h *fakeHistory) failWith(err error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.err = err
-}
-
-func (h *fakeHistory) questions() []string {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return append([]string(nil), h.asked...)
-}
-
 type serverConfig struct {
 	requestTimeout         time.Duration
-	debounce               inboxstore.Debounce
 	githubDisabled         bool
 	operatorReaderServices []string
-	// messageBodyLimit is in UTF-8 bytes.
-	messageBodyLimit int
 }
 
 type testServer struct {
-	notifications *Notifications
-	client        notificationspb.NotificationsClient
-	serviceClient notificationspb.NotificationsClient
-	clientRoutes  *routedClientConn
-	store         *inboxstore.Store
-	hub           *wakeups.Hub
-	db            *sql.DB
-	actions       *fakeActions
-	github        *fakeGitHub
-	// policy is current and grants nothing until a test grants.
-	policy          *inboxaccess.Policy
-	history         *fakeHistory
+	notifications   *Notifications
+	client          notificationspb.NotificationsClient
+	serviceClient   notificationspb.NotificationsClient
+	clientRoutes    *routedClientConn
+	store           *inboxstore.Store
+	hub             *wakeups.Hub
+	db              *sql.DB
+	actions         *fakeActions
+	github          *fakeGitHub
 	openings        *fakeSessions
 	identity        *identitypb.Identity
 	identities      auth.IdentityUIDReader
@@ -342,8 +298,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	t.Helper()
 	config := serverConfig{
 		requestTimeout:         callDeadline,
-		debounce:               inboxstore.Debounce{Quiet: time.Minute, MaxWait: 2 * time.Minute},
-		operatorReaderServices: []string{peertls.AppURI}, messageBodyLimit: 64,
+		operatorReaderServices: []string{peertls.AppURI},
 	}
 	for _, configure := range configure {
 		configure(&config)
@@ -387,22 +342,13 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	testOtherWorkload = &otherWorkload
 	sandboxUID, otherSandboxUID, successorUID = string(identityWorkload.Sandbox.UID), string(otherWorkload.Sandbox.UID), ""
 	identities := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI).View()
-	sandboxes, err := sandboxreader.New(testNamespace, kubeClient, identities)
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := testServer{
 		store: inboxstore.New(db, transaction.New(db), inboxstore.Quotas{
 			InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000,
-			UnacknowledgedMessagesPerSender: 128,
 		}),
 		hub: hub, db: db, config: config,
-		actions: &fakeActions{},
-		github:  &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
-		policy:  inboxaccess.NewPolicy(),
-		history: &fakeHistory{sandboxes: map[string]*historypb.SandboxRef{
-			testSession: {Namespace: testNamespace, Name: sandboxName, Uid: proto.String(sandboxUID)},
-		}},
+		actions:  &fakeActions{},
+		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
 		kube:     kubeClient,
 		identity: testIdentity, identities: identities,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
@@ -411,13 +357,11 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 			testSession: sessionWithIdentity(testSession, sandboxName, sandboxUID, testIdentity),
 		}},
 	}
-	server.policy.Health.MarkSynced()
 	options := Options{
-		Store: server.store, Wakeups: hub, Namespace: testNamespace, Sandboxes: sandboxes,
+		Store: server.store, Wakeups: hub,
 		Actions:                server.actions,
 		OperatorReaderServices: config.operatorReaderServices,
-		SendPolicy:             server.policy, History: server.history, Sessions: server.openings, MessageBodyLimit: config.messageBodyLimit,
-		Debounce: config.debounce, RequestTimeout: config.requestTimeout,
+		Sessions:               server.openings, RequestTimeout: config.requestTimeout,
 	}
 	if !config.githubDisabled {
 		options.GitHub = server.github
@@ -543,29 +487,6 @@ func (s testServer) recreateSandbox(t *testing.T) {
 	t.Cleanup(func() { _ = connection.Close() })
 }
 
-// grantSend binds send_message to the sender Identity, or an unrelated account for denial checks.
-// The binding is named after the account.
-func (s testServer) grantSend(account string, targets policyapi.SandboxTargets) {
-	s.policy.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: account + "-send"},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-			{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &targets},
-		}},
-	})
-	subject := policyapi.Subject{Namespace: testNamespace, Name: account}
-	if account == otherSandboxName {
-		s.policy.Rules.PutIdentity(s.otherWorkload.Identity)
-		subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: s.otherWorkload.Identity.Name}}
-	}
-	s.policy.Rules.PutBinding(&policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: account},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject:    subject,
-			PolicySets: []string{account + "-send"},
-		},
-	})
-}
-
 func (s testServer) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
 	if _, err := s.db.ExecContext(t.Context(), query, args...); err != nil {
@@ -605,8 +526,7 @@ func (s testServer) record(t *testing.T, subscription *notificationspb.Subscript
 	}
 }
 
-// appendActionEvents seeds the inbox with entries for Action events. The source no longer writes them there, but
-// the inbox read API still serves what is seeded this way until it is removed.
+// appendActionEvents seeds the inbox with entries for Action events, which the source no longer writes there.
 func (s testServer) appendActionEvents(t *testing.T, inboxID uuid.UUID, subscription inboxstore.Subscription, events []storagecodec.ActionEvent) {
 	t.Helper()
 	if len(events) == 0 {
@@ -635,4 +555,16 @@ func (s testServer) appendActionEvents(t *testing.T, inboxID uuid.UUID, subscrip
 		t.Fatal(err)
 	}
 	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.ID, events[len(events)-1].Sequence)
+}
+
+// requireNoInbox checks that the test Identity has no inbox.
+func (s testServer) requireNoInbox(t *testing.T) {
+	t.Helper()
+	inboxes, err := s.store.ListInboxes(t.Context(), inboxstore.Owner{Identity: model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inboxes) != 0 {
+		t.Fatalf("inboxes = %v, want none", inboxes)
+	}
 }

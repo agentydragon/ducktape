@@ -6,31 +6,24 @@ import (
 	"testing"
 	"time"
 
-	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
-func TestSVIDListenerPinsIdentityInboxAndRejectsDeletedSandbox(t *testing.T) {
+func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testing.T) {
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "svid-"+uuid.NewString(), testNamespace)
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "svid-"+uuid.NewString(), testNamespace)
 	setSandboxIdentity(t, &workload)
@@ -43,7 +36,10 @@ func TestSVIDListenerPinsIdentityInboxAndRejectsDeletedSandbox(t *testing.T) {
 	})
 	inboxes := inboxstore.New(service.db, transaction.New(service.db), defaultConfig().Quotas)
 	owner := inboxstore.Owner{Identity: model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}}
-	if err := inboxes.OpenInbox(t.Context(), owner, "svid-session"); err != nil {
+	if _, err := inboxes.Subscribe(t.Context(), owner, sourceadapter.Subscribe{
+		SessionID: "svid-session", IdempotencyKey: "svid", LifetimeDays: 7,
+		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}),
+	}, sourceadapter.ActionsAuthorization{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -60,12 +56,12 @@ func TestSVIDListenerPinsIdentityInboxAndRejectsDeletedSandbox(t *testing.T) {
 		t.Cleanup(func() { conn.Close() })
 		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 		defer cancel()
-		response, err := notificationspb.NewNotificationsClient(conn).ListInboxes(ctx, &notificationspb.ListInboxesRequest{})
+		response, err := notificationspb.NewNotificationsClient(conn).ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, mixedErr := notificationspb.NewNotificationsClient(conn).ListInboxes(
-			metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+sandboxToken), &notificationspb.ListInboxesRequest{},
+		_, mixedErr := notificationspb.NewNotificationsClient(conn).ListSubscriptions(
+			metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+sandboxToken), &notificationspb.ListSubscriptionsRequest{},
 		)
 		if status.Code(mixedErr) != codes.Unauthenticated {
 			t.Fatalf("SVID plus bearer authenticated: %v", mixedErr)
@@ -74,63 +70,19 @@ func TestSVIDListenerPinsIdentityInboxAndRejectsDeletedSandbox(t *testing.T) {
 		if i == 0 {
 			want = 1
 		}
-		if len(response.GetInboxes()) != want {
-			t.Fatalf("caller %s sees %d inboxes, want %d", caller.Sandbox.Name, len(response.GetInboxes()), want)
+		if len(response.GetSubscriptions()) != want {
+			t.Fatalf("caller %s sees %d subscriptions, want %d", caller.Sandbox.Name, len(response.GetSubscriptions()), want)
 		}
 		if i == 0 {
 			caller.Workload.Delete(t)
 			denied, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			_, err = notificationspb.NewNotificationsClient(conn).ListInboxes(denied, &notificationspb.ListInboxesRequest{})
+			_, err = notificationspb.NewNotificationsClient(conn).ListSubscriptions(denied, &notificationspb.ListSubscriptionsRequest{})
 			cancel()
 			if status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("deleted Sandbox authenticated on existing TLS connection: %v", err)
 			}
 		}
 	}
-}
-
-// identityRunDispatcher records testSession as executing as an Identity alone in a Sandbox.
-type identityRunDispatcher struct {
-	dispatcherpb.UnimplementedSessionDispatcherServer
-	sandbox  *sandboxapi.Sandbox
-	identity *policyapi.Identity
-}
-
-func (d identityRunDispatcher) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
-	if request.GetSessionId() != testSession {
-		return nil, status.Error(codes.NotFound, "opening not found")
-	}
-	return &dispatcherpb.GetSessionResponse{Session: &dispatcherpb.Session{
-		SessionId: testSession,
-		Identity:  &identitypb.Identity{Name: d.identity.Name, Uid: string(d.identity.UID)},
-		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: d.sandbox.Name, Uid: string(d.sandbox.UID)},
-		}}},
-	}}, nil
-}
-
-// sandboxHistory records every Session as written by one Sandbox.
-type sandboxHistory struct {
-	historypb.UnimplementedHistoryServiceServer
-	sandbox *sandboxapi.Sandbox
-}
-
-func (h sandboxHistory) GetSessionSummary(_ context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
-	return &historypb.SessionSummary{SessionId: request.GetSessionId(), Sandbox: &historypb.SandboxRef{
-		Namespace: h.sandbox.Namespace, Name: h.sandbox.Name, Uid: proto.String(string(h.sandbox.UID)),
-	}}, nil
-}
-
-// identityActions says every Action request was submitted by one Identity incarnation.
-type identityActions struct {
-	actionpb.UnimplementedActionServiceServer
-	identity *policyapi.Identity
-}
-
-func (a identityActions) GetActionRequest(context.Context, *actionpb.GetActionRequestRequest) (*actionpb.GetActionRequestResponse, error) {
-	return &actionpb.GetActionRequestResponse{ActionRequest: &actionpb.ActionRequest{
-		CallerIdentity: &identitypb.Identity{Name: a.identity.Name, Uid: string(a.identity.UID)},
-	}}, nil
 }
 
 func setSandboxIdentity(t *testing.T, workload *workloadauthtesting.IdentityWorkload) {
@@ -143,110 +95,6 @@ func setSandboxIdentity(t *testing.T, workload *workloadauthtesting.IdentityWork
 	workload.Sandbox = current
 }
 
-func (identityActions) ListActionRequestEvents(context.Context, *actionpb.ListActionRequestEventsRequest) (*actionpb.ListActionRequestEventsResponse, error) {
-	return &actionpb.ListActionRequestEventsResponse{}, nil
-}
-
-// In-Sandbox agents message a Session as Identities: a Session of the sender's own Identity takes the message
-// with no binding, another Identity's needs a binding naming the sender's Identity, the message lands in the
-// inbox the recipient Session's Identity owns naming the sending Identity, only the sender follows it, and the
-// recipient subscribes its Session to an Action request its Identity submitted.
-func TestAnIdentityMessagesAndSubscribesForAnIdentityRunSession(t *testing.T) {
-	recipient := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "svid-recipient-"+uuid.NewString()[:8], testNamespace)
-	sender := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "svid-sender-"+uuid.NewString()[:8], testNamespace)
-	stranger := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "svid-stranger-"+uuid.NewString()[:8], testNamespace)
-	setSandboxIdentity(t, &recipient)
-	setSandboxIdentity(t, &sender)
-	setSandboxIdentity(t, &stranger)
-	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
-		dispatcherpb.RegisterSessionDispatcherServer(s, identityRunDispatcher{sandbox: recipient.Sandbox, identity: recipient.Identity})
-	})
-	historyAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
-		historypb.RegisterHistoryServiceServer(s, sandboxHistory{sandbox: recipient.Sandbox})
-	})
-	actionAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
-		actionpb.RegisterActionServiceServer(s, identityActions{identity: recipient.Identity})
-	})
-	ca := peertlstesting.NewCA(t)
-	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
-	service := start(t, func(c *config) {
-		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
-		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
-		c.SessionDispatcher.Target, c.HistoryService.Target, c.Actions.URL = dispatcherAddress, historyAddress, "http://"+actionAddress
-	})
-	grantSend(t, sender.Identity.Name, recipient.Sandbox.Name)
-	connect := func(caller workloadauthtesting.Workload) notificationspb.NotificationsClient {
-		credentials, err := ca.Issue(t, caller.URI).ClientCredentials(peertls.NotificationsURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		conn, err := grpc.NewClient(service.rpcAddress, grpc.WithTransportCredentials(credentials))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { conn.Close() })
-		return notificationspb.NewNotificationsClient(conn)
-	}
-	senderClient, recipientClient, strangerClient := connect(sender.Workload), connect(recipient.Workload), connect(stranger.Workload)
-	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
-	defer cancel()
-	message := &notificationspb.SendMessageRequest{SessionId: testSession, IdempotencyKey: "review", Body: "Please review the change."}
-
-	if _, err := strangerClient.SendMessage(ctx, message); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("an Identity no binding names sent to another Identity's Session: %v", err)
-	}
-	// The recipient's own Identity sends to its Session with no binding: no binding names it.
-	own, err := recipientClient.SendMessage(ctx, &notificationspb.SendMessageRequest{SessionId: testSession, IdempotencyKey: "note", Body: "Note to self."})
-	if err != nil {
-		t.Fatalf("a send between Sessions of one Identity: %v", err)
-	}
-	sent, err := senderClient.SendMessage(ctx, message)
-	if err != nil {
-		t.Fatalf("the granted Identity's send: %v", err)
-	}
-	if _, err := senderClient.GetMessage(ctx, &notificationspb.GetMessageRequest{MessageId: sent.GetMessage().GetId()}); err != nil {
-		t.Fatalf("the sender follows its message: %v", err)
-	}
-	if _, err := recipientClient.GetMessage(ctx, &notificationspb.GetMessageRequest{MessageId: sent.GetMessage().GetId()}); status.Code(err) != codes.NotFound {
-		t.Fatalf("the recipient follows the sender's message: %v", err)
-	}
-	read, err := recipientClient.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: testSession})
-	if err != nil || len(read.GetEntries()) != 2 {
-		t.Fatalf("the recipient Identity's inbox = %v, %v; want both messages", read, err)
-	}
-	for _, entry := range read.GetEntries() {
-		got := entry.GetEvent().GetMessage()
-		from := sender
-		if got.GetMessageId() == own.GetMessage().GetId() {
-			from = recipient
-		} else if got.GetMessageId() != sent.GetMessage().GetId() {
-			t.Fatalf("inbox entry %v names neither message", entry)
-		}
-		want := &notificationspb.MessageEvent{
-			MessageId:      got.GetMessageId(),
-			Sender:         &identitypb.ServiceAccount{Namespace: testNamespace, Name: from.Sandbox.Name},
-			SenderIdentity: &identitypb.Identity{Name: from.Identity.Name, Uid: string(from.Identity.UID)},
-		}
-		if !proto.Equal(got, want) {
-			t.Fatalf("the recipient sees the message as from %v, want %v", got, want)
-		}
-	}
-	if listed, err := senderClient.ListInboxes(ctx, &notificationspb.ListInboxesRequest{}); err != nil || len(listed.GetInboxes()) != 0 {
-		t.Fatalf("the sender sees inboxes %v, %v; want none", listed, err)
-	}
-
-	subscribe := &notificationspb.CreateSubscriptionRequest{
-		SessionId: testSession, IdempotencyKey: "follow",
-		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()}}},
-	}
-	if _, err := senderClient.CreateSubscription(ctx, subscribe); status.Code(err) != codes.NotFound {
-		t.Fatalf("an Identity subscribed another Identity's Session: %v", err)
-	}
-	if _, err := recipientClient.CreateSubscription(ctx, subscribe); err != nil {
-		t.Fatalf("the recipient Identity subscribes its Session: %v", err)
-	}
-}
-
 // Start the production listener so component allowlists cannot mask a TLS admission mismatch.
 func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
@@ -256,7 +104,7 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
 		c.OperatorReaderServices = []string{peertls.AppURI}
 	})
-	_, err := service.notifications.ReadInbox(bearing(t, sandboxToken), &notificationspb.ReadInboxRequest{SessionId: uuid.NewString()})
+	_, err := service.notifications.ListSubscriptions(bearing(t, sandboxToken), &notificationspb.ListSubscriptionsRequest{})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("diagnostic reader admitted bearer: %v", err)
 	}
@@ -266,7 +114,7 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 		bearer bool
 		want   codes.Code
 	}{
-		{"granted App", peertls.AppURI, false, codes.NotFound},
+		{"granted App", peertls.AppURI, false, codes.OK},
 		{"ungranted service", peertls.ActionsURI, false, codes.PermissionDenied},
 		{"mixed bearer cannot rescue ungranted peer", peertls.ActionsURI, true, codes.Unauthenticated},
 	} {
@@ -290,12 +138,15 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 				ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+sandboxToken)
 			}
 			caller := notificationspb.NewNotificationsClient(conn)
-			_, err = caller.ReadInbox(ctx, &notificationspb.ReadInboxRequest{SessionId: uuid.NewString()})
+			stream, err := caller.WatchSubscriptions(ctx, &notificationspb.WatchSubscriptionsRequest{SessionId: uuid.NewString()})
+			if err == nil {
+				_, err = stream.Recv()
+			}
 			if status.Code(err) != attempt.want {
 				t.Fatalf("service diagnostics: got %v, want %v", err, attempt.want)
 			}
 			if attempt.uri == peertls.AppURI {
-				_, err = caller.ListInboxes(ctx, &notificationspb.ListInboxesRequest{})
+				_, err = caller.ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
 				if status.Code(err) != codes.PermissionDenied {
 					t.Fatalf("diagnostics grant admitted owner method: %v", err)
 				}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
@@ -22,11 +23,13 @@ func TestDeleteArchivedInboxesSnapshotsAndDeletesOnlyArchivedSessions(t *testing
 	}
 	store := inboxstore.New(notificationDB, transaction.New(notificationDB), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000})
 	owner := inboxstore.Owner{Identity: model.Identity{Name: "migration-test", UID: uuid.NewString()}}
-	if err := store.OpenInbox(t.Context(), owner, archived.String()); err != nil {
-		t.Fatal("create archived inbox:", err)
-	}
-	if err := store.OpenInbox(t.Context(), owner, active.String()); err != nil {
-		t.Fatal("create active inbox:", err)
+	for _, session := range []uuid.UUID{archived, active} {
+		if _, err := store.Subscribe(t.Context(), owner, sourceadapter.Subscribe{
+			SessionID: session.String(), IdempotencyKey: "open", LifetimeDays: 7,
+			Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}),
+		}, sourceadapter.ActionsAuthorization{}); err != nil {
+			t.Fatal("create inbox:", err)
+		}
 	}
 	report, err := DeleteArchivedInboxes(t.Context(), appDB, notificationDB, false)
 	if err != nil {

@@ -55,6 +55,8 @@ var (
 	ErrVersionChanged = errors.New("subscription version changed or subscription cancelled")
 	// ErrInboxRetired is a change to an inbox that was retired.
 	ErrInboxRetired = errors.New("inbox is retired")
+	// ErrCursorOutOfRange is an acknowledgement beyond the inbox's last committed entry.
+	ErrCursorOutOfRange = errors.New("cursor is beyond the committed prefix")
 )
 
 // Quota names a limit in Quotas.
