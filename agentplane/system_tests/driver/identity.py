@@ -16,6 +16,7 @@ from agentplane.crd_group import GROUP
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError, call_unary
 from agentplane.policy.v1 import policy_service_pb2
+from agentplane.policy_sets import POLICY_BINDINGS_PLURAL
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.policy_service import REQUEST_TIMEOUT_SECONDS, policy_service
@@ -108,6 +109,18 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
             if sandbox.get("spec", {}).get("identity", {}).get("name") == identity["name"]:
                 raise ScenarioIdentityReferencedError(
                     f"Sandbox/{sandbox['metadata']['namespace']}/{sandbox['metadata']['name']} references Identity"
+                )
+
+        # DeleteIdentity refuses while a PolicyBinding the Identity does not own names it. A scenario's own
+        # `PolicyObjects` bindings are such, and their scope can outlive the Sandbox that ends this Identity.
+        bindings = json.loads(await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, namespace, "-o", "json"))["items"]
+        for binding in bindings:
+            owners = binding["metadata"].get("ownerReferences", [])
+            if binding["spec"]["subject"].get("identity", {}).get("name") == identity["name"] and not any(
+                owner["uid"] == identity["uid"] for owner in owners
+            ):
+                await cluster.kubectl(
+                    "delete", POLICY_BINDINGS_PLURAL, binding["metadata"]["name"], namespace, "--ignore-not-found"
                 )
 
         try:

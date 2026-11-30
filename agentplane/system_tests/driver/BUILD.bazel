@@ -626,6 +626,7 @@ py_library(
         ":cluster",
         ":policy_service",
         "//agentplane:crd_group",
+        "//agentplane:policy_sets",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/policy/v1:policy_service_pb2",
