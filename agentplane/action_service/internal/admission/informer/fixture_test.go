@@ -23,7 +23,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -33,7 +32,7 @@ var (
 	fixtures atomic.Int32
 
 	server    *kubeapiserver.Server
-	apiClient client.Client
+	apiClient client.WithWatch
 	apiScheme = runtime.NewScheme()
 )
 
@@ -46,7 +45,7 @@ func TestMain(m *testing.M) {
 				return err
 			}
 		}
-		apiClient, err = client.New(server.Config, client.Options{Scheme: apiScheme})
+		apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: apiScheme})
 		return err
 	}))
 }
@@ -81,13 +80,7 @@ func (f *fixture) start() {
 	f.index = NewIndex(time.Second)
 	base := rest.CopyConfig(server.Config)
 	base.Wrap(f.faults.wrap)
-	peer := policyservicetesting.Serve(f.t, server.Config, f.policy, peertls.ActionsURI)
-	view, stop, err := identitycache.Start(f.t.Context(), peer, 0)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	f.t.Cleanup(stop)
-	informer, err := New(base, f.index, f.policy, view)
+	informer, err := New(base, f.index, f.policy, policyservicetesting.New(f.t, apiClient, f.policy, peertls.ActionsURI).View())
 	if err != nil {
 		f.t.Fatal(err)
 	}

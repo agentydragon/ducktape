@@ -177,7 +177,7 @@ func create(t *testing.T, object client.Object) {
 func (n policyNamespace) policySet(t *testing.T, name string, rules ...policyapi.Rule) *policyapi.PolicySet {
 	t.Helper()
 	set := &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: string(n), Name: name}, Spec: policyapi.PolicySetSpec{Rules: rules},
+		ObjectMeta: metav1.ObjectMeta{Namespace: n.name, Name: name}, Spec: policyapi.PolicySetSpec{Rules: rules},
 	}
 	create(t, set)
 	return set
@@ -186,7 +186,7 @@ func (n policyNamespace) policySet(t *testing.T, name string, rules ...policyapi
 func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account, sets ...string) *policyapi.PolicyBinding {
 	t.Helper()
 	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: string(n), Name: name},
+		ObjectMeta: metav1.ObjectMeta{Namespace: n.name, Name: name},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets,
 		},
@@ -309,7 +309,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	set := namespace.policySet(t, "test-set", exactActions(testGroup, testAction))
 	refused := namespace.policySet(t, "test-refused-set", refusedSchema())
 	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: string(namespace), Name: "test-binding", Labels: map[string]string{"test-label": "test-value"}},
+		ObjectMeta: metav1.ObjectMeta{Namespace: namespace.name, Name: "test-binding", Labels: map[string]string{"test-label": "test-value"}},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject:    policyapi.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
 			PolicySets: []string{"test-set", "test-refused-set", "test-missing-set"},

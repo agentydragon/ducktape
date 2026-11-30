@@ -28,7 +28,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -92,7 +91,9 @@ type served struct {
 	issuer *testissuer.Issuer
 	// policy is the namespace whose PolicySets and PolicyBindings the policy index reads, this API's alone.
 	policy string
-	index  *informer.Index
+	// namespace is the policy namespace; its identities fixture changes the Identities.
+	namespace policyNamespace
+	index     *informer.Index
 	// routes are the Executors submissions are admitted against, and the ones runWorker runs.
 	routes routes
 	// databaseURL reaches the database.
@@ -129,8 +130,12 @@ func serveWith(t *testing.T, groups *catalog.Catalog, servers ...linkage.Server)
 	return serveWithPolicy(t, groups, namespace, index, servers...)
 }
 
-// policyNamespace is a namespace of one test's own, for its PolicySets and PolicyBindings.
-type policyNamespace string
+// policyNamespace is a namespace of one test's own, for its PolicySets, PolicyBindings and Identities.
+type policyNamespace struct {
+	name string
+	// identities serves the namespace's Identities; tests change them only through its helpers.
+	identities *policyservicetesting.Fixture
+}
 
 func newPolicyNamespace(t *testing.T) policyNamespace {
 	t.Helper()
@@ -139,20 +144,14 @@ func newPolicyNamespace(t *testing.T) policyNamespace {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return policyNamespace(name)
+	return policyNamespace{name: name, identities: policyservicetesting.New(t, policyObjects, name, peertls.ActionsURI)}
 }
 
 // watch runs a policy informer of the namespace until the test ends, and returns its index once the index is available.
 func (n policyNamespace) watch(t *testing.T) *informer.Index {
 	t.Helper()
 	index := informer.NewIndex(time.Second)
-	peer := policyservicetesting.Serve(t, kube.Config, string(n), peertls.ActionsURI)
-	view, stop, err := identitycache.Start(t.Context(), peer, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	policyInformer, err := informer.New(kube.Config, index, string(n), view)
+	policyInformer, err := informer.New(kube.Config, index, n.name, n.identities.View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +273,7 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 	}
 	t.Cleanup(func() { updates.Close() })
 	s := &served{
-		store: store.New(db), db: db, issuer: testissuer.New(t), policy: string(namespace), index: index, databaseURL: dsn,
+		store: store.New(db), db: db, issuer: testissuer.New(t), policy: namespace.name, namespace: namespace, index: index, databaseURL: dsn,
 	}
 	s.operatorToken = s.issuer.Token(t, nil)
 	configured := map[string]linkage.Server{}

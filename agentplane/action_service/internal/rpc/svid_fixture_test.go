@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -28,6 +27,7 @@ import (
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kuberuntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -106,17 +106,14 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		t.Fatal(err)
 	}
 	for selector, name := range map[string]string{callerCertificate: callerAccount.Name, otherCertificate: otherAccount.Name} {
-		identity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: name}, Spec: policyapi.IdentitySpec{Description: "Action integration caller"}}
-		if err := objects.Create(t.Context(), identity); err != nil {
-			t.Fatal(err)
-		}
-		owner := store.IdentityPrincipal{Identity: store.Identity{Name: name, UID: string(identity.UID)}}
+		identity := s.namespace.identities.CreateIdentityAndWait(t, name)
+		owner := store.IdentityPrincipal{Identity: store.Identity{Name: name, UID: identity.UID}}
 		if selector == callerCertificate {
 			s.caller = owner
 		} else {
 			s.otherCaller = owner
 		}
-		record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "action-" + uuid.NewString()}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: name, UID: identity.UID}}}}
+		record := &workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "action-" + uuid.NewString()}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: name, UID: types.UID(identity.UID)}}}}
 		if err := objects.Create(t.Context(), record); err != nil {
 			t.Fatal(err)
 		}
@@ -136,7 +133,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 		if err := objects.Create(t.Context(), binding); err != nil {
 			t.Fatal(err)
 		}
-		eventually.Eventually(t, "the workload Identity binding", func() bool { return s.index.AdmitsIdentity(auth.Identity{Name: name, UID: string(identity.UID)}) })
+		eventually.Eventually(t, "the workload Identity binding", func() bool { return s.index.AdmitsIdentity(identity) })
 	}
 	for selector, uri := range map[string]string{readerCertificate: peertls.NotificationsURI, secondReaderCertificate: peertls.AppURI, edgeCertificate: peertls.MCPEdgeURI, samplerCertificate: peertls.CentralSamplerURI} {
 		issued := ca.Issue(t, uri)
@@ -145,7 +142,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 			t.Fatal(err)
 		}
 	}
-	svid, err := auth.NewSVIDResolver(objects, []string{testNamespace}, workloadauthtesting.IdentityUIDs(t, objects, s.policy))
+	svid, err := auth.NewSVIDResolver(objects, []string{testNamespace}, s.namespace.identities.View())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,6 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -107,15 +106,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	sandbox := inventory[owner.Sandbox.Name].sandbox
 	foreignSandbox := inventory[other.Sandbox.Name].sandbox
-	peer := policyservicetesting.Serve(t, api.Config, policyNamespace, peertls.ActionsURI)
-	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	if err := identities.WaitCurrent(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	identities := policyservicetesting.New(t, owner.Objects, policyNamespace, peertls.ActionsURI).View()
 	var methods []string
 	for method := range dispatcher.Methods(auth.Rule{}) {
 		methods = append(methods, method)
