@@ -44,6 +44,8 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/app/frontend/transport:stream_reader",
+        "//agentplane/app/frontend/transport:watch_collection",
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/notification_service/api/notifications:notifications_pb",
     ],

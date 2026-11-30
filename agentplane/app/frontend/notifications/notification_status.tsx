@@ -2,7 +2,7 @@
 import { Accordion, Divider, Drawer, Group, Paper, ScrollArea, Select, Stack, Text } from "@mantine/core";
 import { fromJson, toJson } from "@bufbuild/protobuf";
 import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 import { ActionState } from "../../../action_service/api/contracts/action_service_pb";
 import {
   GitHubEventName,
@@ -20,10 +20,26 @@ import {
   type Subscription,
 } from "../../../notification_service/api/notifications/notifications_pb";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
+import type { StreamConnection } from "../transport/stream_reader";
+import {
+  useWatchDeltaCollection,
+  type CollectionConfig,
+  type CollectionWatchHandlers,
+  type DeltaCollectionFrame,
+} from "../transport/watch_collection";
 import { NOTIFICATION_STATUS_FIELDS } from "./inbox_fields";
 import { followInbox, followNotificationWatch } from "./inbox_watch";
 
 type SubscriptionFilter = "not-cancelled" | "active" | "expired" | "cancelled" | "all";
+
+const INBOX_ENTRIES: Pick<CollectionConfig<InboxEntrySummary, never>, "kind" | "key"> = {
+  kind: "Inbox entry",
+  key: (entry) => entry.cursor.toString(),
+};
+const SUBSCRIPTIONS: Pick<CollectionConfig<Subscription, never>, "kind" | "key"> = {
+  kind: "Notification subscription",
+  key: (subscription) => subscription.id,
+};
 
 function iso(value: Timestamp | undefined): string | undefined {
   return value ? (toJson(TimestampSchema, value) as string) : undefined;
@@ -126,94 +142,107 @@ function InboxDetails({
   requiredEnvironmentDeleted: boolean;
 }): JSX.Element {
   const [inbox, setInbox] = useState<Inbox | null>(null);
-  const [entries, setEntries] = useState<Map<bigint, InboxEntrySummary>>(new Map());
-  const [subscriptions, setSubscriptions] = useState<Map<string, Subscription>>(new Map());
   const [more, setMore] = useState(false);
-  const [live, setLive] = useState(new Set<string>());
-  const [reconnecting, setReconnecting] = useState(false);
+  const [inboxConnection, setInboxConnection] = useState<StreamConnection>(() => ({
+    phase: "connecting",
+    since: Date.now(),
+  }));
+  const entriesFollow = useMemo(
+    () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<InboxEntrySummary>>) =>
+      followNotificationWatch(sessionId, "inbox/entries", {
+        onOpen: () => {
+          setMore(false);
+          handlers.onOpen();
+        },
+        onConnection: handlers.onConnection,
+        onFrame: (json) => {
+          const response = fromJson(WatchInboxEntriesResponseSchema, json);
+          switch (response.frame.case) {
+            case "snapshot":
+              setMore(response.frame.value.more);
+              handlers.onFrame({ case: "snapshot", value: response.frame.value.entries });
+              break;
+            case "delta":
+              setMore(response.frame.value.more);
+              handlers.onFrame({
+                case: "delta",
+                value: {
+                  added: response.frame.value.upserted,
+                  removed: response.frame.value.removedCursors.map((cursor) => cursor.toString()),
+                },
+              });
+              break;
+            case "heartbeat":
+              handlers.onFrame({ case: "heartbeat" });
+              break;
+            default:
+              throw new Error("Invalid inbox entries frame");
+          }
+        },
+      }),
+    [sessionId]
+  );
+  const subscriptionsFollow = useMemo(
+    () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Subscription>>) =>
+      followNotificationWatch(sessionId, "subscriptions", {
+        onOpen: handlers.onOpen,
+        onConnection: handlers.onConnection,
+        onFrame: (json) => {
+          const response = fromJson(WatchSubscriptionsResponseSchema, json);
+          switch (response.frame.case) {
+            case "snapshot":
+              handlers.onFrame({ case: "snapshot", value: response.frame.value.subscriptions });
+              break;
+            case "delta":
+              handlers.onFrame({
+                case: "delta",
+                value: { added: response.frame.value.upserted, removed: response.frame.value.removedIds },
+              });
+              break;
+            case "heartbeat":
+              handlers.onFrame({ case: "heartbeat" });
+              break;
+            default:
+              throw new Error("Invalid subscriptions frame");
+          }
+        },
+      }),
+    [sessionId]
+  );
+  const { items: entryItems, connection: entriesConnection } = useWatchDeltaCollection(
+    INBOX_ENTRIES,
+    entriesFollow,
+    true
+  );
+  const { items: subscriptionItems, connection: subscriptionsConnection } = useWatchDeltaCollection(
+    SUBSCRIPTIONS,
+    subscriptionsFollow,
+    true
+  );
+  const entries = useMemo(
+    () => new Map((entryItems ?? []).map((entry) => [entry.cursor, entry] as const)),
+    [entryItems]
+  );
+  const subscriptions = useMemo(
+    () => new Map((subscriptionItems ?? []).map((subscription) => [subscription.id, subscription] as const)),
+    [subscriptionItems]
+  );
+  const live = [inboxConnection, entriesConnection, subscriptionsConnection].filter(
+    (connection) => connection.phase === "live"
+  ).length;
+  const reconnecting = [inboxConnection, entriesConnection, subscriptionsConnection].some(
+    (connection) => connection.phase === "reconnecting"
+  );
   useEffect(() => {
     setInbox(null);
-    setEntries(new Map());
-    setSubscriptions(new Map());
     setMore(false);
-    setLive(new Set());
-    setReconnecting(false);
-    function connection(which: string) {
-      return (status: { phase: string }): void => {
-        if (status.phase === "reconnecting") setReconnecting(true);
-        setLive((old) => {
-          const next = new Set(old);
-          if (status.phase === "live") next.add(which);
-          else next.delete(which);
-          return next;
-        });
-      };
-    }
-    let entriesReady = false;
-    let subscriptionsReady = false;
-    const inboxStop = followInbox(sessionId, NOTIFICATION_STATUS_FIELDS, setInbox, connection("inbox"));
-    const entriesStop = followNotificationWatch(sessionId, "inbox/entries", {
-      onOpen: () => {
-        entriesReady = false;
-      },
-      onConnection: connection("entries"),
-      onFrame: (json) => {
-        const response = fromJson(WatchInboxEntriesResponseSchema, json);
-        if (response.frame.case === "heartbeat") {
-          if (!entriesReady) throw new Error("Heartbeat before entries snapshot");
-          return;
-        }
-        if (response.frame.case === "snapshot") {
-          setEntries(new Map(response.frame.value.entries.map((entry) => [entry.cursor, entry])));
-          setMore(response.frame.value.more);
-          entriesReady = true;
-        } else if (response.frame.case === "delta" && entriesReady) {
-          const delta = response.frame.value;
-          setEntries((old) => {
-            const next = new Map(old);
-            for (const id of delta.removedCursors) next.delete(id);
-            for (const entry of delta.upserted) next.set(entry.cursor, entry);
-            return next;
-          });
-          setMore(delta.more);
-        } else throw new Error("Invalid inbox entries frame");
-      },
-    });
-    const subscriptionsStop = followNotificationWatch(sessionId, "subscriptions", {
-      onOpen: () => {
-        subscriptionsReady = false;
-      },
-      onConnection: connection("subscriptions"),
-      onFrame: (json) => {
-        const response = fromJson(WatchSubscriptionsResponseSchema, json);
-        if (response.frame.case === "heartbeat") {
-          if (!subscriptionsReady) throw new Error("Heartbeat before subscription snapshot");
-          return;
-        }
-        if (response.frame.case === "snapshot") {
-          setSubscriptions(new Map(response.frame.value.subscriptions.map((sub) => [sub.id, sub])));
-          subscriptionsReady = true;
-        } else if (response.frame.case === "delta" && subscriptionsReady) {
-          const delta = response.frame.value;
-          setSubscriptions((old) => {
-            const next = new Map(old);
-            for (const id of delta.removedIds) next.delete(id);
-            for (const sub of delta.upserted) next.set(sub.id, sub);
-            return next;
-          });
-        } else throw new Error("Invalid subscriptions frame");
-      },
-    });
-    return () => {
-      inboxStop();
-      entriesStop();
-      subscriptionsStop();
-    };
+    setInboxConnection({ phase: "connecting", since: Date.now() });
+    return followInbox(sessionId, NOTIFICATION_STATUS_FIELDS, setInbox, setInboxConnection);
   }, [sessionId]);
   if (!inbox)
     return (
       <Text size="sm">
-        {live.size === 3
+        {live === 3
           ? `No inbox for Session ${sessionId}.`
           : reconnecting
             ? "Reconnecting to notification status…"
@@ -238,7 +267,7 @@ function InboxDetails({
             </Text>
           )}
         </Group>
-        {live.size !== 3 && (
+        {live !== 3 && (
           <Text size="xs" c="dimmed">
             Disconnected; showing last snapshot
           </Text>
