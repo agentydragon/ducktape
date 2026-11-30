@@ -1,670 +1,734 @@
 {
-  "source_devel_commit": "bfa209746f112ed329ea7ab1f1f3b28ba5f48404",
-  "window_utc": ["2026-11-15T00:00:00Z", "2026-11-22T10:00:00Z"],
-  "previous_report_commit": "62929b186a1d70565121638ad2ad4aa187bd2ba2",
+  "source_devel_commit": "6fd0b2ab0d160d558749dda2bcaf72c357ce3169",
+  "window_start_utc": "2026-11-22T00:00:00Z",
+  "window_end_utc": "2026-11-30T04:00:00Z",
+  "previous_report": {
+    "commit": "a274f390bd",
+    "window": "2026-11-15T00:00Z/2026-11-22T10:00Z"
+  },
+  "method": "CDviz workflow_job finished events for 'bazel-ci / Test & Build' since 22 Nov 00:00 UTC. A rerun-green recovery is a failed job whose next run attempt on the same run and head SHA succeeded (same tested inputs). Failing targets parsed from each failed job's GitHub log (FAILED/TIMEOUT lines). Daily counts use the failed job's completion day; a head counts once per day. Post-retry window: Bazel jobs finishing after #20820 merged (30 Nov 01:58 UTC) through 04:00 UTC, FLAKY lines in job logs. Distinct heads per day count heads with a completed success or failure.",
   "daily": [
     {
-      "day": "2026-11-15",
-      "workflow_runs": 555,
-      "eligible_heads": 312,
-      "sampled": 24,
-      "outcomes": {
-        "green": 20,
-        "cancelled": 3,
-        "red": 1
-      },
-      "n": 20,
-      "median_s": 137.5,
-      "p90_s": 534,
-      "mean_s": 266.4
-    },
-    {
-      "day": "2026-11-16",
-      "workflow_runs": 478,
-      "eligible_heads": 351,
-      "sampled": 24,
-      "outcomes": {
-        "cancelled": 5,
-        "green": 18,
-        "red": 1
-      },
-      "n": 18,
-      "median_s": 234.5,
-      "p90_s": 413,
-      "mean_s": 265.1
-    },
-    {
-      "day": "2026-11-17",
-      "workflow_runs": 631,
-      "eligible_heads": 479,
-      "sampled": 24,
-      "outcomes": {
-        "red": 4,
-        "cancelled": 3,
-        "green": 17
-      },
-      "n": 17,
-      "median_s": 161,
-      "p90_s": 507,
-      "mean_s": 225.1
-    },
-    {
-      "day": "2026-11-18",
-      "workflow_runs": 546,
-      "eligible_heads": 523,
-      "sampled": 24,
-      "outcomes": {
-        "green": 22,
-        "cancelled": 2
-      },
-      "n": 22,
-      "median_s": 271.0,
-      "p90_s": 733,
-      "mean_s": 352.4
-    },
-    {
-      "day": "2026-11-19",
-      "workflow_runs": 115,
-      "eligible_heads": 115,
-      "sampled": 24,
-      "outcomes": {
-        "green": 20,
-        "red": 1,
-        "cancelled": 3
-      },
-      "n": 20,
-      "median_s": 200.0,
-      "p90_s": 533,
-      "mean_s": 311.6
-    },
-    {
-      "day": "2026-11-20",
-      "workflow_runs": 967,
-      "eligible_heads": 881,
-      "sampled": 24,
-      "outcomes": {
-        "red": 5,
-        "cancelled": 9,
-        "green": 10
-      },
-      "n": 10,
-      "median_s": 229.0,
-      "p90_s": 496,
-      "mean_s": 288.1
-    },
-    {
-      "day": "2026-11-21",
-      "workflow_runs": 620,
-      "eligible_heads": 573,
-      "sampled": 24,
-      "outcomes": {
-        "green": 19,
-        "cancelled": 4,
-        "red": 1
-      },
-      "n": 19,
-      "median_s": 137,
-      "p90_s": 609,
-      "mean_s": 224.5
-    },
-    {
       "day": "2026-11-22",
-      "workflow_runs": 547,
-      "eligible_heads": 236,
-      "sampled": 24,
-      "outcomes": {
-        "cancelled": 8,
-        "green": 15,
-        "red": 1
+      "bazel_heads": 784,
+      "failed_heads": 60,
+      "rerun_green_heads": 3
+    },
+    {
+      "day": "2026-11-23",
+      "bazel_heads": 657,
+      "failed_heads": 84,
+      "rerun_green_heads": 19
+    },
+    {
+      "day": "2026-11-24",
+      "bazel_heads": 550,
+      "failed_heads": 109,
+      "rerun_green_heads": 15
+    },
+    {
+      "day": "2026-11-25",
+      "bazel_heads": 341,
+      "failed_heads": 51,
+      "rerun_green_heads": 7
+    },
+    {
+      "day": "2026-11-26",
+      "bazel_heads": 641,
+      "failed_heads": 91,
+      "rerun_green_heads": 13
+    },
+    {
+      "day": "2026-11-27",
+      "bazel_heads": 471,
+      "failed_heads": 58,
+      "rerun_green_heads": 5
+    },
+    {
+      "day": "2026-11-28",
+      "bazel_heads": 212,
+      "failed_heads": 27,
+      "rerun_green_heads": 1
+    },
+    {
+      "day": "2026-11-29",
+      "bazel_heads": 114,
+      "failed_heads": 18,
+      "rerun_green_heads": 1
+    },
+    {
+      "day": "2026-11-30",
+      "bazel_heads": 112,
+      "failed_heads": 13,
+      "rerun_green_heads": 0
+    }
+  ],
+  "totals": {
+    "failed_heads": 504,
+    "rerun_green_pairs": 65,
+    "red_to_rerun_created_s": {
+      "p50": 172,
+      "p90": 1472
+    },
+    "rerun_to_green_s": {
+      "p50": 252,
+      "p90": 707
+    },
+    "red_to_rerun_total_s": 104758
+  },
+  "clusters": [
+    {
+      "name": "Split-proof Debundle timeouts and provider_runtime_test",
+      "failures": 25,
+      "dates": "23\u201325 Nov",
+      "status": "stopped",
+      "note": "About 17 distinct targets TIMEOUT plus provider_runtime_test FAILED \u00d75. No FAILED or TIMEOUT in mainline target history since 25 Nov (PR invocations are not tracked there)."
+    },
+    {
+      "name": "Agentplane sampler, runtime and History",
+      "failures": 16,
+      "dates": "22\u201329 Nov",
+      "status": "partly fixed"
+    },
+    {
+      "name": "MCP system suites",
+      "failures": 6,
+      "dates": "24\u201327 Nov",
+      "status": "one mechanism fixed in review; one under diagnosis"
+    },
+    {
+      "name": "test_thread_browser",
+      "failures": 5,
+      "dates": "24\u201327 Nov",
+      "status": "loop blocking fixed; executor starvation open"
+    },
+    {
+      "name": "Infrastructure: electric image fetch",
+      "failures": 5,
+      "dates": "23 Nov",
+      "status": "not a test flake"
+    },
+    {
+      "name": "Cancelled job reported as failure",
+      "failures": 9,
+      "dates": "22\u201326 Nov",
+      "status": "not a test flake"
+    }
+  ],
+  "post_retry": {
+    "since": "2026-11-30T01:58:33Z",
+    "until": "2026-11-30T04:00:00Z",
+    "bazel_jobs": 46,
+    "jobs_running_tests": 18,
+    "flaky": [
+      {
+        "target": "//agentplane/environments/internal/service:service_test",
+        "job": "141606165206",
+        "invocation": "fb880442-8bdf-556c-8be1-7477de2a72e6"
       },
-      "n": 15,
-      "median_s": 351,
-      "p90_s": 698,
-      "mean_s": 395.3
+      {
+        "target": "//agentplane/system_tests/suites/mcp:test_gateway_crash",
+        "job": "141600894664",
+        "invocation": "5b6f1822-5413-5bda-afbb-a9c7fe48a1e3"
+      }
+    ],
+    "pr_regression_excluded": {
+      "pr": 20827,
+      "target": "//agentplane/action_service/internal/rpc:integration_test",
+      "note": "failed both attempts on four heads of one closed PR; passes on devel"
     }
-  ],
-  "retries": [
-    {
-      "day": "2026-11-17",
-      "head": "9c932fb95f1a280f03ca26c9533e8be18d3f1974",
-      "pr": 17342,
-      "url": "https://github.com/agentydragon/ducktape/actions/runs/44084150554",
-      "run_id": 44084150554,
-      "attempts": [
-        {
-          "number": 1,
-          "conclusion": "failure",
-          "url": "https://github.com/agentydragon/ducktape/actions/runs/44084150554/job/134042055050",
-          "id": "48b61b7e-8b5f-5181-8841-5e0b2964fcbb",
-          "started_at": "2026-11-17T12:32:51Z",
-          "completed_at": "2026-11-17T12:37:26Z"
-        },
-        {
-          "number": 2,
-          "conclusion": "success",
-          "url": "https://github.com/agentydragon/ducktape/actions/runs/44084150554/job/134047032112",
-          "id": "db36fcae-0ad5-5456-a7ef-d9301378ea87",
-          "started_at": "2026-11-17T12:42:02Z",
-          "completed_at": "2026-11-17T12:44:22Z"
-        }
-      ]
-    },
-    {
-      "day": "2026-11-19",
-      "head": "0da3e2f961b106790b3fa876c1e73459d9943a2e",
-      "pr": null,
-      "url": "https://github.com/agentydragon/ducktape/actions/runs/44641924585",
-      "run_id": 44641924585,
-      "attempts": [
-        {
-          "number": 1,
-          "conclusion": "failure",
-          "url": "https://github.com/agentydragon/ducktape/actions/runs/44641924585/job/135974850153",
-          "id": "93ab1bf4-6be2-5089-b09b-9cd6bdc9ad7e",
-          "started_at": "2026-11-19T23:57:43Z",
-          "completed_at": "2026-11-19T23:58:28Z"
-        },
-        {
-          "number": 2,
-          "conclusion": "failure",
-          "url": "https://github.com/agentydragon/ducktape/actions/runs/44641924585/job/135975775274",
-          "id": "80b40653-3e60-5796-871d-974c5ade6326",
-          "started_at": "2026-11-20T00:00:23Z",
-          "completed_at": "2026-11-20T00:02:58Z"
-        },
-        {
-          "number": 3,
-          "conclusion": "success",
-          "url": "https://github.com/agentydragon/ducktape/actions/runs/44641924585/job/135985130851",
-          "id": "e61a4587-879c-528e-be10-26d31c597213",
-          "started_at": "2026-11-20T00:19:48Z",
-          "completed_at": "2026-11-20T00:24:17Z"
-        }
-      ]
-    },
-    {
-      "day": "2026-11-22",
-      "head": "ae6a2df453e61a6465832668f42fab08d833f7d4",
-      "pr": 18803,
-      "url": "https://github.com/agentydragon/ducktape/actions/runs/44976496591",
-      "run_id": 44976496591,
-      "attempts": [
-        {
-          "number": 1,
-          "conclusion": "failure",
-          "url": "https://github.com/agentydragon/ducktape/actions/runs/44976496591/job/137067466401",
-          "id": "dce10936-e622-59c2-8faf-439a6401498a",
-          "started_at": "2026-11-22T02:31:30Z",
-          "completed_at": "2026-11-22T02:36:24Z"
-        },
-        {
-          "number": 2,
-          "conclusion": "success",
-          "url": "https://github.com/agentydragon/ducktape/actions/runs/44976496591/job/137069287776",
-          "id": "681b01b0-129b-53f6-9877-448537b80e49",
-          "started_at": "2026-11-22T02:39:17Z",
-          "completed_at": "2026-11-22T02:41:36Z"
-        }
-      ]
-    }
-  ],
-  "vm": [
-    {
-      "invocation": "549e0b3d-2958-5eea-bca2-99b97d52c58e",
-      "cohort": "PR pull_request",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 0,
-          "fresh": 1,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": [
-        "/uploads/b093271a-9cc5-47be-90e6-fd2e49af0ef1/blobs/7fe5eb783c03e7038f5b75680949dfc7cd520d5c683a12844c9dacb7f2ae42d4/1989"
-      ]
-    },
-    {
-      "invocation": "e4b236c9-0724-5dd9-a9dd-e123691648a1",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "64b794dd-b941-5a07-8628-c58fcd51e619",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "2b8de3a6-4121-5d13-997d-a1621583b7f9",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "ae5c5f3c-3744-5ebe-8fae-c8d8dd0def7c",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "1a9f9116-3eed-5c99-8618-4b58e0cab0a4",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "f757df10-efc7-5303-a3c0-94c2ad2e506a",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "3dad2ead-3aab-5636-bed7-1ca48601bd44",
-      "cohort": "PR pull_request",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 0,
-          "fresh": 1,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": [
-        "/uploads/46cc48ec-a18e-4704-8fe5-61e7a64aa607/blobs/eb97cdb12ea320f126c5f7bb9d84407166343d2a4adbebbb99df314429e047c1/1989"
-      ]
-    },
-    {
-      "invocation": "ab44d0f0-d3a4-5b10-988b-205aed0099aa",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "cc6c6033-4b1f-570d-8826-f56298c29126",
-      "cohort": "PR pull_request",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 0,
-          "fresh": 1,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": [
-        "/uploads/17c3d61b-f14b-4993-976c-e2dcc788ead3/blobs/357857fa0657fc2b8d4f407577886af6b2bb74091d62239ac75282028938840c/1989"
-      ]
-    },
-    {
-      "invocation": "b6fe60b1-bd9b-5eef-9772-eddb9f073af6",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "3d2d95a9-47a2-5a48-a64f-69ac3fc13ed3",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "681b01b0-129b-53f6-9877-448537b80e49",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "9487443f-8902-508b-b6e7-f9ca21da097e",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "7edd433c-bb52-5c49-ada1-01ecad3b7ed6",
-      "cohort": "PR pull_request",
-      "targets": [],
-      "test_result_found": false,
-      "physical_executions": []
-    },
-    {
-      "invocation": "67c7d84e-6a84-570e-93e3-d6b368d03edb",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "a33a6ba9-822e-563f-b533-f021e1aaf28a",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "3ac9999b-dd90-50a2-90a9-7ead881e8abb",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "f254a631-abbd-5e66-a2b2-af92744c2c5a",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "5495d2ec-ff57-5650-ba4a-7f2d5add7f29",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "b94ebf33-9bd5-5339-88ea-388975088a39",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "3f0afd14-63c8-5f48-8bdc-c7755e0e30ab",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "8b069e91-6176-5392-94c6-d4661ce97906",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "2d98cc96-1e29-5ab1-b357-f2c1eec75dfb",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 0,
-          "fresh": 1,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": [
-        "/uploads/b7c5186a-c204-4bfe-96ee-11229c2fa950/blobs/421761b50e976e9e755d540916a34648f4c5658a8c7e7e0d6a7e2a12162ab3c4/1989"
-      ]
-    },
-    {
-      "invocation": "8d9b853d-1b62-58d5-be6e-e1ee619e0674",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "4942e548-c4fa-5fbf-afe4-f9962ace1d5a",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "213dd62f-5af2-529c-a49b-c1fb1df523b9",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "0475becb-4450-5331-84ae-c2ded91b2550",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    },
-    {
-      "invocation": "4da9e851-11a0-5d7d-9f01-7908ed6de6e7",
-      "cohort": "devel push",
-      "targets": [
-        {
-          "status": "PASSED",
-          "total": 1,
-          "cached": 1,
-          "fresh": 0,
-          "statuses": ["PASSED"],
-          "configs": [
-            "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf"
-          ]
-        }
-      ],
-      "test_result_found": true,
-      "physical_executions": []
-    }
-  ],
-  "mainline_target_index": [
-    {
-      "label": "//agentplane/system_tests/suites:test_vm",
-      "totalRuns": 153,
-      "flakyRuns": 1,
-      "likelyFlakyRuns": 13,
-      "failedRuns": 21,
-      "totalFlakeRuntimeUsec": 9300025000
-    },
-    {
-      "label": "//agentplane/app/frontend:visual_operation_presentation",
-      "totalRuns": 19,
-      "likelyFlakyRuns": 1,
-      "failedRuns": 4,
-      "totalFlakeRuntimeUsec": 34129000
-    },
-    {
-      "label": "//agentplane/env/e2e:test_pid1_container",
-      "totalRuns": 22,
-      "failedRuns": 3
-    },
-    {
-      "label": "//agentplane/system_tests/suites/mcp:test_actions",
-      "totalRuns": 155,
-      "likelyFlakyRuns": 1,
-      "failedRuns": 5,
-      "totalFlakeRuntimeUsec": 394069000
-    },
-    {
-      "label": "//devinfra/js/debundle/skills/shared/examples:peel_more_test",
-      "totalRuns": 32,
-      "likelyFlakyRuns": 1,
-      "failedRuns": 4,
-      "totalFlakeRuntimeUsec": 61162000
-    }
-  ],
-  "mainline_target_index_window": [
-    "2026-11-15T00:00:00Z",
-    "2026-11-22T00:00:00Z"
-  ],
-  "sandbox_confirmed": {
-    "pr": 18803,
-    "tested_sha": "0863fc522bccf549972eca8d107f0bd87e146f91",
-    "failure": "dce10936-e622-59c2-8faf-439a6401498a",
-    "pass": "681b01b0-129b-53f6-9877-448537b80e49",
-    "configuration": "6db6159403cda3567e8b67a225a2165d7b8757876c17baf3d6bd091d2f7387cf",
-    "target": "//agentplane/app/frontend/sandboxes:sandbox_page_test",
-    "failure_kind": "Vitest 5000ms timeout"
   },
-  "current_source_control": {
-    "invocation": "f75e77ab-c2d4-47cb-9bfe-59e58d4f61b3",
-    "tested_sha": "bfa209746f112ed329ea7ab1f1f3b28ba5f48404",
-    "target": "//agentplane/app/frontend/sandboxes:sandbox_page_test",
-    "result": "PASSED",
-    "uncached": true
-  },
-  "verified_target_recoveries_by_day": {
-    "2026-11-22": 1
-  }
+  "recoveries": [
+    {
+      "failed_at": "2026-11-22 02:36",
+      "job": "137067466401",
+      "targets": ["//agentplane/app/frontend/sandboxes:sandbox_page_test"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "44976496591"
+    },
+    {
+      "failed_at": "2026-11-22 08:08",
+      "job": "137142458998",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45001060490"
+    },
+    {
+      "failed_at": "2026-11-22 08:21",
+      "job": "137145575441",
+      "targets": ["//agentplane/env/runtime/execution/companion:executor_test"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45002043176"
+    },
+    {
+      "failed_at": "2026-11-23 18:04",
+      "job": "137897737000",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation:linked_programs_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45233142784"
+    },
+    {
+      "failed_at": "2026-11-23 18:58",
+      "job": "137929352209",
+      "targets": [
+        "//agentplane/sampler/internal/residentruntime:scheduler_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45242160120"
+    },
+    {
+      "failed_at": "2026-11-23 19:32",
+      "job": "137952540662",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation:linked_module_graph_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45248790013"
+    },
+    {
+      "failed_at": "2026-11-23 19:48",
+      "job": "137962640364",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/debundle_cases:provider_runtime_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45251669281"
+    },
+    {
+      "failed_at": "2026-11-23 20:37",
+      "job": "137988937215",
+      "targets": ["//agentplane/sampler/internal/providerio:providerio_test"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45259165685"
+    },
+    {
+      "failed_at": "2026-11-23 21:22",
+      "job": "138015912770",
+      "targets": [
+        "//agentplane/env/runtime/session:session_test",
+        "//agentplane/sampler/internal/residentruntime/session:integration_test"
+      ],
+      "verdicts": ["TIMEOUT", "FAILED"],
+      "other_signature": null,
+      "run": "45266846551"
+    },
+    {
+      "failed_at": "2026-11-23 21:32",
+      "job": "138026197730",
+      "targets": ["//finance/augur/sim:transfers_test"],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45269744236"
+    },
+    {
+      "failed_at": "2026-11-23 21:32",
+      "job": "138026781802",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45269946131"
+    },
+    {
+      "failed_at": "2026-11-23 21:43",
+      "job": "138035180718",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45272359294"
+    },
+    {
+      "failed_at": "2026-11-23 21:58",
+      "job": "138040721498",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45273946160"
+    },
+    {
+      "failed_at": "2026-11-23 22:17",
+      "job": "138051980840",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "build-fail | ERROR: /home/buildbuddy/workspace/output-base/external/rules_oci+/oci/private/pull.bzl:175:13: An error occurred during the fetch of repository '+image_pins+electric_1",
+      "run": "45277208065"
+    },
+    {
+      "failed_at": "2026-11-23 22:40",
+      "job": "138065237842",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation:linked_programs_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45281034535"
+    },
+    {
+      "failed_at": "2026-11-23 22:48",
+      "job": "138067138041",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45281589636"
+    },
+    {
+      "failed_at": "2026-11-23 22:53",
+      "job": "138073382601",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "build-fail | ERROR: /home/buildbuddy/workspace/output-base/external/rules_oci+/oci/private/pull.bzl:175:13: An error occurred during the fetch of repository '+image_pins+electric_1",
+      "run": "45281717176"
+    },
+    {
+      "failed_at": "2026-11-23 22:53",
+      "job": "138073458247",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "build-fail | ERROR: /home/buildbuddy/workspace/output-base/external/rules_oci+/oci/private/pull.bzl:175:13: An error occurred during the fetch of repository '+image_pins+electric_1",
+      "run": "45282581230"
+    },
+    {
+      "failed_at": "2026-11-23 22:55",
+      "job": "138073452291",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "build-fail | ERROR: /home/buildbuddy/workspace/output-base/external/rules_oci+/oci/private/pull.bzl:175:13: An error occurred during the fetch of repository '+image_pins+electric_1",
+      "run": "45283419706"
+    },
+    {
+      "failed_at": "2026-11-23 22:56",
+      "job": "138074972605",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "build-fail | ERROR: /home/buildbuddy/workspace/output-base/external/rules_oci+/oci/private/pull.bzl:175:13: An error occurred during the fetch of repository '+image_pins+electric_1",
+      "run": "45283034779"
+    },
+    {
+      "failed_at": "2026-11-23 23:47",
+      "job": "138098317836",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation:estree_printer_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45290680629"
+    },
+    {
+      "failed_at": "2026-11-23 23:47",
+      "job": "138098212821",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation:estree_printer_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45290650782"
+    },
+    {
+      "failed_at": "2026-11-24 01:09",
+      "job": "138136134982",
+      "targets": ["//agentplane/env/e2e:test_pid1_container"],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45301879336"
+    },
+    {
+      "failed_at": "2026-11-24 01:24",
+      "job": "138140406431",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation:estree_printer_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45303153653"
+    },
+    {
+      "failed_at": "2026-11-24 01:31",
+      "job": "138147665177",
+      "targets": ["//grocy_mcp:test_retry_safety"],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45305330635"
+    },
+    {
+      "failed_at": "2026-11-24 02:28",
+      "job": "138169275353",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/debundle_cases:provider_runtime_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45311860535"
+    },
+    {
+      "failed_at": "2026-11-24 18:57",
+      "job": "138689567756",
+      "targets": [
+        "//agentplane/app:test_bridge",
+        "//agentplane/app:test_thread_browser"
+      ],
+      "verdicts": ["FAILED", "FAILED"],
+      "other_signature": null,
+      "run": "45462749636"
+    },
+    {
+      "failed_at": "2026-11-24 18:57",
+      "job": "138689793833",
+      "targets": ["//agentplane/system_tests/suites/mcp:test_services_central"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45462804997"
+    },
+    {
+      "failed_at": "2026-11-24 19:07",
+      "job": "138695336405",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/model:corejs_differential_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45464409871"
+    },
+    {
+      "failed_at": "2026-11-24 19:25",
+      "job": "138708459073",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation/linked:host_profile_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45468133485"
+    },
+    {
+      "failed_at": "2026-11-24 19:47",
+      "job": "138723289557",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45471093367"
+    },
+    {
+      "failed_at": "2026-11-24 19:54",
+      "job": "138724025616",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation/linked:default_parameters_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45472528893"
+    },
+    {
+      "failed_at": "2026-11-24 21:37",
+      "job": "138785205631",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/integration/excalidraw:excalidraw_certified_editor_browser_smoke",
+        "//devinfra/js/debundle/x/split_proof/translation/linked:reordering_test"
+      ],
+      "verdicts": ["TIMEOUT", "TIMEOUT"],
+      "other_signature": null,
+      "run": "45489898456"
+    },
+    {
+      "failed_at": "2026-11-24 21:37",
+      "job": "138790083255",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/debundle_cases:provider_runtime_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45491311258"
+    },
+    {
+      "failed_at": "2026-11-24 21:38",
+      "job": "138789841566",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/integration/excalidraw:excalidraw_certified_editor_browser_smoke"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45491246058"
+    },
+    {
+      "failed_at": "2026-11-24 22:13",
+      "job": "138808883395",
+      "targets": [
+        "//agentplane/sampler/internal/residentruntime/session:integration_test",
+        "//agentplane/sampler/internal/residentruntime:scheduler_test"
+      ],
+      "verdicts": ["FAILED", "FAILED"],
+      "other_signature": null,
+      "run": "45496666396"
+    },
+    {
+      "failed_at": "2026-11-24 23:25",
+      "job": "138847137951",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation/linked:arrays_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45507697954"
+    },
+    {
+      "failed_at": "2026-11-25 00:37",
+      "job": "138881124305",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation/linked:mutations_test"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45517626297"
+    },
+    {
+      "failed_at": "2026-11-25 01:15",
+      "job": "138897692461",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/debundle_cases:provider_runtime_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45522526946"
+    },
+    {
+      "failed_at": "2026-11-25 01:15",
+      "job": "138897691783",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/debundle_cases:provider_runtime_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45522526876"
+    },
+    {
+      "failed_at": "2026-11-25 01:33",
+      "job": "138904270415",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation/linked:identifier_assignment_test",
+        "//devinfra/js/debundle/x/split_proof/translation/linked:literal_records_test",
+        "//devinfra/js/debundle/x/split_proof/translation/linked:loops_test",
+        "//devinfra/js/debundle/x/split_proof/translation/linked:relational_test"
+      ],
+      "verdicts": ["TIMEOUT", "TIMEOUT", "TIMEOUT", "TIMEOUT"],
+      "other_signature": null,
+      "run": "45524464783"
+    },
+    {
+      "failed_at": "2026-11-25 02:23",
+      "job": "138930481796",
+      "targets": [
+        "//agentplane/history_service/internal/ingress:integration_test",
+        "//agentplane/sampler:test_anthropic_service",
+        "//agentplane/sampler:test_gateway_integration",
+        "//agentplane/sampler:test_service",
+        "//agentplane/sampler:test_session_correctness"
+      ],
+      "verdicts": ["FAILED", "FAILED", "FAILED", "FAILED", "FAILED"],
+      "other_signature": null,
+      "run": "45532344293"
+    },
+    {
+      "failed_at": "2026-11-25 02:32",
+      "job": "138929003999",
+      "targets": ["//agentplane/sampler:test_service"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45531898984"
+    },
+    {
+      "failed_at": "2026-11-25 07:43",
+      "job": "139051181569",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/debundle_cases:pinned_certificates_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45569120415"
+    },
+    {
+      "failed_at": "2026-11-25 19:48",
+      "job": "139463126727",
+      "targets": [
+        "//devinfra/js/debundle/x/split_proof/translation:test_stack_location"
+      ],
+      "verdicts": ["TIMEOUT"],
+      "other_signature": null,
+      "run": "45687269822"
+    },
+    {
+      "failed_at": "2026-11-26 07:36",
+      "job": "139757672402",
+      "targets": ["//agentplane/app:test_thread_browser"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45775383386"
+    },
+    {
+      "failed_at": "2026-11-26 07:45",
+      "job": "139760328761",
+      "targets": [
+        "//agentplane/sampler/internal/residentruntime:scheduler_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45776198108"
+    },
+    {
+      "failed_at": "2026-11-26 08:56",
+      "job": "139792732733",
+      "targets": ["//agentplane/system_tests/suites:test_firecracker"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45785981971"
+    },
+    {
+      "failed_at": "2026-11-26 08:58",
+      "job": "139793527793",
+      "targets": ["//agentplane/system_tests/suites/mcp:test_actions"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45786207179"
+    },
+    {
+      "failed_at": "2026-11-26 10:23",
+      "job": "139838196814",
+      "targets": ["//agentplane/app:test_thread_browser"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45799353163"
+    },
+    {
+      "failed_at": "2026-11-26 10:48",
+      "job": "139849405773",
+      "targets": ["//agentplane/app:test_live"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45802598459"
+    },
+    {
+      "failed_at": "2026-11-26 11:05",
+      "job": "139865636883",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45807249875"
+    },
+    {
+      "failed_at": "2026-11-26 11:35",
+      "job": "139881494430",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": "cancel",
+      "run": "45811870216"
+    },
+    {
+      "failed_at": "2026-11-26 11:55",
+      "job": "139886581925",
+      "targets": ["//agentplane/system_tests/suites/mcp:test_delegation"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45813337078"
+    },
+    {
+      "failed_at": "2026-11-26 19:13",
+      "job": "140118106006",
+      "targets": ["//agentplane/system_tests/suites/mcp:test_sampler_roll"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45880438170"
+    },
+    {
+      "failed_at": "2026-11-26 20:16",
+      "job": "140148905648",
+      "targets": [],
+      "verdicts": [],
+      "other_signature": null,
+      "run": "45889642477"
+    },
+    {
+      "failed_at": "2026-11-26 21:04",
+      "job": "140166399447",
+      "targets": [
+        "//agentplane/action_service/orchestration_v1:orchestration_v1_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45894933574"
+    },
+    {
+      "failed_at": "2026-11-26 22:53",
+      "job": "140205715879",
+      "targets": ["//agentplane/system_tests/suites/mcp:test_services_mcp"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45906908985"
+    },
+    {
+      "failed_at": "2026-11-27 01:23",
+      "job": "140250440735",
+      "targets": ["//agentplane/sampler/internal/executor:executor_test"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45920685122"
+    },
+    {
+      "failed_at": "2026-11-27 01:31",
+      "job": "140253578850",
+      "targets": [
+        "//agentplane/sampler/internal/residentruntime:scheduler_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45921666548"
+    },
+    {
+      "failed_at": "2026-11-27 05:15",
+      "job": "140323667528",
+      "targets": ["//agentplane/system_tests/suites/mcp:test_services_central"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45943749930"
+    },
+    {
+      "failed_at": "2026-11-27 07:46",
+      "job": "140376321269",
+      "targets": ["//agentplane/app/browser:test_thread_browser"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "45960311191"
+    },
+    {
+      "failed_at": "2026-11-27 21:00",
+      "job": "140732891936",
+      "targets": ["//agentplane/app/browser:test_thread_browser"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "46066461123"
+    },
+    {
+      "failed_at": "2026-11-28 22:50",
+      "job": "141143714307",
+      "targets": [
+        "//agentplane/history_service/internal/ingress:integration_test"
+      ],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "46198052922"
+    },
+    {
+      "failed_at": "2026-11-29 09:34",
+      "job": "141296502469",
+      "targets": ["//agentplane/env/e2e:test_restart"],
+      "verdicts": ["FAILED"],
+      "other_signature": null,
+      "run": "46247058496"
+    }
+  ]
 }
