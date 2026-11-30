@@ -59,16 +59,18 @@ prevents publication of the output directory.
 
 A move extracts single-name `const` declarations from an import-free input.
 Initializers can combine primitive values and module binding reads with unary,
-binary, logical, and conditional operators. If every initializer is a literal
+binary, logical, and conditional operators. Calls and property reads, including
+optional chains, can be opaque initializers. If every initializer is a literal
 or a binding read and the source consists entirely of those declarations, Lean
 can accept a change in execution order that preserves normal completion.
 See [Uncaught exceptions](#uncaught-exceptions).
 
-When the source contains a computed initializer or retains an expression, `if`,
-block, or `try` statement, each move must preserve the exact order of executable
-source units. This path requires inline exports. The checker refuses to extract
-a binding that a retained statement assigns to, including inside a nested
-function. Retained statements can declare block-local bindings. A module-scoped
+When the source contains a computed or opaque initializer or retains an
+expression, `if`, block, or `try` statement, each move must preserve the exact
+order of executable source units. This path requires inline exports. The
+checker refuses a move that separates an assignment from its original module
+binding, including an assignment inside a nested function. Retained statements
+can declare block-local bindings. A module-scoped
 `var` inside a retained statement is outside this construction. Direct `eval`,
 top-level `await`, and expressions that require the original module location
 also prevent this construction.
@@ -83,6 +85,11 @@ The [computed-initializer fixture](fixtures/computed_initializer/) moves
 `calc.mjs`. The second move requests `"importOrder": ["base.mjs"]`. The
 entry imports `answer` from `calc.mjs`, calls `report(42)` once, and exports
 `result = 42`.
+
+The [opaque-initializer fixture](fixtures/opaque_initializer/) extracts a call
+to `registry.make(seed)` and a read of `registry.current`. The host records
+the method lookup, receiver, argument and getter order. A retained block
+observes the two worker exports referencing the object allocated by the factory.
 
 The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
 operation that moves its first declaration, `helper`, into `elements.mjs`.
@@ -108,15 +115,15 @@ exports `result`. The test compares original and split modules in fresh Node
 processes. It checks stdout and exports with Node’s usual console and checks
 lookup order, receiver, arguments, and the exception with a replacement logger.
 
-The checker gives each retained statement a stable identity from its source
+The checker gives each opaque unit a stable identity from its source
 ordinal and records the module bindings it captures. The output check reparses
-the emitted statement, compares its syntax and scope annotations with the
+the emitted unit, compares its syntax and scope annotations with the
 original, and checks its captures against the constructed module graph. In
-CoreJS the same world interprets the statement on both sides of the move.
-It can read a captured cell, return so that the next statement runs, or
-throw and stop module evaluation. The indexed linking proof covers each of
-those outcomes for every modeled world. JavaScript's internal evaluation of
-the statement is delegated to that world.
+CoreJS the same world interprets the unit on both sides of the move. It
+receives the declaration's own cell as well as any captures. A world can read
+captured cells, initialize the declaration, return, or throw and stop module
+evaluation. The indexed linking proof covers each outcome for every modeled
+world. JavaScript's internal evaluation of the unit is delegated to that world.
 
 The [computed-call fixture](fixtures/computed_call/) moves `const n = 7`
 and retains `foo[key()](n); export const result = n;`. The Node tests observe

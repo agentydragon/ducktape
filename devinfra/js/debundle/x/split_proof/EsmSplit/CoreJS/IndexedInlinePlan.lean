@@ -13,6 +13,7 @@ open AuthenticatedSource (IndexedSource)
 
 def topLevelDeclaration : Stmt → Bool
   | .decl _ _ _ => true
+  | .opaque _ [(_, .const)] [] _ .world => true
   | _ => false
 
 structure InlineSource (decoded : IndexedSource) : Type where

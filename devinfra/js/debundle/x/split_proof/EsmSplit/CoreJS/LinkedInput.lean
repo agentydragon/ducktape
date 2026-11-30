@@ -266,6 +266,15 @@ private def BodyFormat.scripts : BodyFormat → Std.HashSet (Nat × Nat)
   | .recorded scripts => scripts
   | _ => {}
 
+private def opaqueConstInitializer (j : Json) : Bool :=
+  Lower.typ j == "VariableDeclaration" && Lower.str (Lower.fld j "kind") == "const" &&
+    match Lower.items (Lower.fld j "declarations") with
+    | #[decl] =>
+      Lower.typ (Lower.fld decl "id") == "Identifier" &&
+        ["CallExpression", "MemberExpression", "ChainExpression"].contains
+          (Lower.typ (Lower.fld decl "init"))
+    | _ => false
+
 private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (origin : Nat) (providerSite : Option (String × Nat)) (j : Json) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
@@ -296,9 +305,9 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
     if scripts.contains (origin, 0) then
       return ← retain none
   | .operations =>
-    if !exported &&
+    if (!exported &&
         ["ExpressionStatement", "IfStatement", "BlockStatement", "TryStatement"].contains
-          (Lower.typ j) then
+          (Lower.typ j)) || opaqueConstInitializer j then
       return ← retain none
   | .linked | .deferredClass _ =>
     pure ()
@@ -479,8 +488,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal
 without needing template installation. When the operation checker supplies its
-original nodes, independently reparse opaque statements and verify
-their scope-annotated syntax against the original unit at each ordinal. -/
+original nodes, verify the reparsed syntax and scope of each opaque unit. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none) :
     Except String Module := do
@@ -494,6 +502,11 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
     if let some original := sourceNodes then
       if let .opaque .. := stmt then
         let some expected := original[id]? | throw s!"source unit {id} is missing"
+        -- The emitter represents inline exports as a declaration and a separate export list.
+        let expected :=
+          if Lower.typ expected == "ExportNamedDeclaration" then
+            Lower.fld expected "declaration"
+          else expected
         unless
           unitSyntax ast (keepMalformedTemplateRaw := true) ==
             unitSyntax expected (keepMalformedTemplateRaw := true) do
@@ -857,8 +870,8 @@ def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer :
     (profile : HostProfile := .empty) : Except String DecodedSource :=
   decodeSourceNodes .linked profile nodes entry importer
 
-/-- Operations retain supported top-level statements as whole world requests.
-Their declaration rows use the linked lowering. -/
+/-- Operations lower eligible retained statements and const initializers as
+whole world requests. Other declarations use the linked lowering. -/
 def decodeOperationsSourceNodes (nodes : Array Json) (entry : String) :
     Except String DecodedSource :=
   decodeSourceNodes .operations .openWorldReferences nodes entry "bundle.mjs"
