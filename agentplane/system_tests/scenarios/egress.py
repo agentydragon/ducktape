@@ -36,6 +36,7 @@ from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispa
 from agentplane.system_tests.deployment import runtime_grant
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
@@ -177,7 +178,10 @@ async def the_model_call_itself_goes_through_the_proxy(
 
     rules_command = "agentplane --json egress rules"
     rules_turn = await model.run_shell(agent.run, rules_command)
-    assert rules_turn.shell_json(rules_command).get("identity") == {"name": view.identity_name}, rules_turn.transcript
+    identity = await sandbox_identity(cluster, view)
+    assert rules_turn.shell_json(rules_command).get("identity") == {"name": identity.name, "uid": identity.uid}, (
+        rules_turn.transcript
+    )
     notifications_turn = await model.run_shell(
         agent.run, "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK"
     )
