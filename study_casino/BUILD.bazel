@@ -144,6 +144,7 @@ py_library(
         ":rng",
         ":state",
         ":stats",
+        ":stats_aggregation",
         "//util:alembic_upgrade",
         "@pypi//pydantic",
         "@pypi//sqlalchemy",
@@ -457,5 +458,16 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//starlette",
+    ],
+)
+
+py_library(
+    name = "stats_aggregation",
+    srcs = ["stats_aggregation.py"],
+    deps = [
+        ":events",
+        ":games",
+        ":models",
+        ":stats",
     ],
 )
