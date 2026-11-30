@@ -4028,6 +4028,15 @@ and owners no longer going through PolicyService for the bind checks (same-Ident
 become constraints or stay RPC checks before the commit. Amends the one-database-per-service rule in
 [service boundaries](../docs/service_boundaries.md).
 
+**Requirement (operator, 2026-11-30): keep a non-Agentplane container able to talk to the central proxy as an
+Agentplane Identity, with a SPIFFE ID.** An Identity must stay usable without any Sandbox or Session holding
+it (standing workloads such as `haku-ci-egress` already do this through an Identity-subject
+`WorkloadCredential`; see `STANDING_WORKLOAD_IDENTITY`). So the Identity record, `WorkloadCredential` issuance
+and proxy authentication must not depend on an owner row existing, and a `WorkloadCredential` is not a claim
+owner today: deleting an Identity does not check it. Decide whether a standing credential holds its Identity
+(a reference or claim) or is revoked with it. Credential issuance for a container outside the cluster is
+**UNVERIFIED**: only in-cluster Pods using a ServiceAccount and the workload CA were read from code.
+
 **Unscheduled, raised by the operator 2026-11-26.** Decide which Agentplane records live in the same
 database, and behind the same service, so that invariants spanning them can be checked in one
 transaction instead of straddling authorities. Seams seen so far:
