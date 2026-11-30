@@ -27,6 +27,7 @@ from agentplane.net.peertls.config import (
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
+    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     ClientTLS,
@@ -50,9 +51,9 @@ _BINARY = (
 _GRACE_SECONDS = 10
 
 # The services the test launchers start that read PolicyService: the App, the egress proxy, History, the Dispatcher
-# and the Environments service.
+# the Environments service and the Notification service.
 LAUNCHED_SERVICE_URIS: frozenset[ServiceSPIFFEID] = frozenset(
-    {APP_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI}
+    {APP_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI, NOTIFICATIONS_URI}
 )
 
 
