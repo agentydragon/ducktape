@@ -74,20 +74,6 @@ js_test(
 )
 
 js_test(
-    name = "corejs_differential_test",
-    size = "medium",
-    args = [
-        "--count",
-        "2",
-        "--seed",
-        "1",
-    ],
-    data = _DIFFERENTIAL_DATA,
-    entry_point = "differential.mjs",
-    env = _DIFFERENTIAL_ENV,
-)
-
-js_test(
     name = "corejs_inheritance_differential_test",
     size = "medium",
     args = [
@@ -130,7 +116,6 @@ js_test(
     data = _DIFFERENTIAL_DATA,
     entry_point = "differential.mjs",
     env = _DIFFERENTIAL_ENV,
-    tags = ["manual"],
 )
 
 test_runner(
