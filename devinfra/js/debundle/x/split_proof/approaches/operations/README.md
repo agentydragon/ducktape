@@ -95,6 +95,12 @@ The [initializer exchange fixture](fixtures/initializer_exchange/) reaches the
 same order in one move and in two successive moves. Its Node consumer observes
 the same startup call and exported result in both layouts.
 
+A supported `export default <expression>` stays in its original module and
+evaluates once, in the checked statement order. The default import sees the
+value produced at that point, including when a referenced variable changes
+later. The [snapshot fixture](fixtures/default_expression/entry.mjs) also
+exports that variable by name so the consumer can observe both values.
+
 This path supports inline exports and standalone named export lists. A move
 must keep assignments with their binding declarations, including assignments
 inside nested functions. Retained statements can declare block-local bindings.

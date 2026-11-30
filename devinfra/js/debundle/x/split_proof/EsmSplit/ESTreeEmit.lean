@@ -137,6 +137,7 @@ private def coreIdentifier (name : String) : Except String Json := do
 executable syntax from that row and publish exports from the constructed graph. -/
 private def sourceStatement (nodes : Array Json) (id : Nat) : Except String Json := do
   let some ast := nodes[id]? | throw s!"source unit {id} is missing"
+  if Lower.isDefaultExpression ast then return ast
   match ← ast.getObjValAs? String "type" with
   | "ExportNamedDeclaration" | "ExportDefaultDeclaration" =>
     let decl ← ast.getObjVal? "declaration"
@@ -158,18 +159,24 @@ private def coreModule (m : CoreJS.Module) (nodes : Array Json) (hashbang : List
             [("source", literal (relativeUrlSpecifier m.name req.source)),
               ("specifiers", toJson specs), ("attributes", .arr #[])]
   let body ← m.body.mapM fun (id, _) => sourceStatement nodes id
-  let exports ←
-    m.exports.mapM fun (published, localName) => do
-        return node "ExportSpecifier"
-            [("local", ← coreIdentifier localName), ("exported", moduleName published)]
-  let exportNodes :=
-    if exports.isEmpty then []
-    else
-      [node "ExportNamedDeclaration"
-          [("declaration", .null), ("source", .null), ("specifiers", toJson exports),
-            ("attributes", .arr #[])]]
+  let exportList (pairs : List (String × String)) : Except String (List Json) := do
+    if pairs.isEmpty then return []
+    let specs ← pairs.mapM fun (published, localName) => do
+      return node "ExportSpecifier"
+        [("local", ← coreIdentifier localName), ("exported", moduleName published)]
+    return [node "ExportNamedDeclaration"
+      [("declaration", .null), ("source", .null), ("specifiers", toJson specs),
+        ("attributes", .arr #[])]]
+  -- The expression publishes its own default binding. Keep the constructed
+  -- export-table order when named exports appear on either side of it.
+  let (before, after) ← if body.any Lower.isDefaultExpression then do
+    let (before, rest) := m.exports.span (· != ("default", "default"))
+    let _ :: after := rest | throw s!"{m.name}: default expression has no default export"
+    pure (before, after)
+  else pure ([], m.exports)
   return node "Program"
-      ([("sourceType", .str "module"), ("body", toJson (imports ++ body ++ exportNodes))] ++
+      ([("sourceType", .str "module"),
+        ("body", toJson (imports ++ (← exportList before) ++ body ++ (← exportList after)))] ++
         hashbang)
 
 /-- Adapt the constructor's actual CoreJS modules to the existing ESTree

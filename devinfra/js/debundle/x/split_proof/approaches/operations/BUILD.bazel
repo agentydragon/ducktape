@@ -132,6 +132,8 @@ js_test(
 js_test(
     name = "named_exports_test",
     data = [
+        "fixtures/default_expression/entry.mjs",
+        "fixtures/default_expression/operations.json",
         "fixtures/named_exports/consumer.mjs",
         "fixtures/named_exports/entry.mjs",
         "fixtures/named_exports/operations.json",

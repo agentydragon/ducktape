@@ -281,12 +281,11 @@ private def unwrapExportedDeclaration (j : Json) : Json :=
     Lower.fld j "declaration"
   else j
 
-private def checkOperationsDeclarationContext (j : Json) : Except StructuralRefusal Unit := do
-  if let some kind := checkedDeclarationSyntax j then
-    if let some why := Lower.outsideModel false j then
-      throw (.unclassified why)
-    if FromESTree.needsOpaqueContext j (wholeUnit := true) then
-      throw (.unclassified s!"{kind} requires source-module or method context")
+private def checkOperationsDeclarationContext (j : Json) (kind : String) : Except StructuralRefusal Unit := do
+  if let some why := Lower.outsideModel false j then
+    throw (.unclassified why)
+  if FromESTree.needsOpaqueContext j (wholeUnit := true) then
+    throw (.unclassified s!"{kind} requires source-module or method context")
 
 private def opaqueConstInitializer (j : Json) : Bool :=
   Lower.typ j == "VariableDeclaration" && Lower.str (Lower.fld j "kind") == "const" &&
@@ -338,7 +337,8 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
     if (!exported && ["IfStatement", "BlockStatement", "TryStatement"].contains (Lower.typ j)) ||
         opaqueConstInitializer j then
       return ← retain none
-    checkOperationsDeclarationContext j
+    if let some kind := checkedDeclarationSyntax j then
+      checkOperationsDeclarationContext j kind
   | .linked | .deferredClass _ =>
     pure ()
   let (ast, sites) := numberSites origin format.scripts j
@@ -376,7 +376,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
   if format.scripts.contains (origin, 0) then
     throw (.unclassified "unsupported opaque default export")
   if let .operations := format then
-    checkOperationsDeclarationContext j
+    checkOperationsDeclarationContext j ((checkedDeclarationSyntax j).getD "default export expression")
   let (ast, sites) := numberSites origin format.scripts j
   let (name, s) ←
     (FromESTree.linkedDefaultExport imports ast profile).mapError StructuralRefusal.unclassified
@@ -537,6 +537,7 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
       let checkedKind := match stmt with
         | .opaque .. => some "opaque unit"
         | _ => if Lower.typ actual == "ExpressionStatement" then some "expression statement"
+          else if Lower.isDefaultExpression ast then some "default export expression"
           else checkedDeclarationSyntax actual
       if let some kind := checkedKind then
         let some expected := original[id]? | throw s!"source unit {id} is missing"
