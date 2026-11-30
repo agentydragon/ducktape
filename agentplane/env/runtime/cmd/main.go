@@ -119,7 +119,7 @@ func runService(ctx context.Context, args []string, logLevel zap.AtomicLevel) er
 		Claude:            settings.Claude, Codex: settings.Codex,
 		CodexAppServerReadiness:    settings.CodexAppServerReadiness,
 		CodexTurnDiffNotifications: settings.CodexTurnDiffNotifications,
-		CodexRetries:               settings.CodexRetries,
+		CodexSettings:              settings.CodexSettings,
 		WorkspaceRoot:              settings.WorkspaceRoot, DebugCheckpoint: settings.DebugCheckpoint,
 	})
 	if err != nil {

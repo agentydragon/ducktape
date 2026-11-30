@@ -5,7 +5,18 @@ from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from agentplane.net.peertls.config import Security
 
@@ -179,11 +190,22 @@ class Harness(_RuntimeConfigModel):
         return value
 
 
+CodexScalar = StrictBool | StrictInt | StrictFloat | StrictStr
+CodexConfigValue = CodexScalar | list[CodexScalar]
+
+
 class Codex(Harness):
     request_max_retries: int = Field(
         ge=0, description="Times Codex retries a failed model request before its stream starts."
     )
     stream_max_retries: int = Field(ge=0, description="Times Codex reconnects a model stream that dropped.")
+    config: Mapping[str, CodexConfigValue] | None = Field(
+        default=None,
+        description=(
+            "Further Codex config keys, as dotted paths to scalars or arrays of scalars, passed as `-c` overrides to the "
+            "shared app-server. Keys Agentplane sets itself are rejected at startup."
+        ),
+    )
     turn_diff_notifications: bool | None = Field(
         default=None,
         description="Receive aggregate turn diff notifications on the shared app-server connection; omitted disables them.",

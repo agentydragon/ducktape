@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/env/jsonrpc"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
@@ -13,38 +16,23 @@ import (
 // InitializeRequestID names the handshake request the Environment Runtime sends once per shared app-server.
 const InitializeRequestID = "agentplane-initialize"
 
-// ServerCommand is the command line of the Environment Runtime's shared app-server. Every option in it applies to
-// every hosted Session; per-Session settings go in each thread's own parameters.
-func ServerCommand(launch harness.LaunchConfig, retries harness.CodexRetries) ([]string, error) {
-	catalogURL, err := launch.PlatformURL(codexCatalogPath)
-	if err != nil {
-		return nil, err
-	}
-	args := []string{launch.Binary}
-	appendOverride := func(key string, value any) error {
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
-		args = append(args, "-c", key+"="+string(encoded))
-		return nil
-	}
-	overrides := []struct {
-		key   string
-		value any
-	}{
+// fixedOverrides are the `-c` settings Agentplane owns: provider wiring and the Sandbox, approval and feature
+// policy its design depends on. `-c` is Codex's highest-precedence config layer, above the user and project
+// `config.toml` files, so a Session's workspace cannot change them.
+func fixedOverrides(baseURL, catalogURL string, settings harness.CodexSettings) []codexOverride {
+	return []codexOverride{
 		// TODO: Consider exporting native Codex OpenTelemetry to an Agentplane collector.
 		{"analytics.enabled", false},
 		{"feedback.enabled", false},
 		{"check_for_update_on_startup", false},
 		{"model_provider", "agentplane"},
 		{"model_providers.agentplane.name", "Agentplane LiteLLM"},
-		{"model_providers.agentplane.base_url", launch.BaseURL},
+		{"model_providers.agentplane.base_url", baseURL},
 		{"model_providers.agentplane.env_key", "OPENAI_API_KEY"},
 		{"model_providers.agentplane.wire_api", "responses"},
-		{"model_providers.agentplane.model_catalog_url", catalogURL.String()},
-		{"model_providers.agentplane.request_max_retries", retries.RequestMaxRetries},
-		{"model_providers.agentplane.stream_max_retries", retries.StreamMaxRetries},
+		{"model_providers.agentplane.model_catalog_url", catalogURL},
+		{"model_providers.agentplane.request_max_retries", settings.RequestMaxRetries},
+		{"model_providers.agentplane.stream_max_retries", settings.StreamMaxRetries},
 		{"approval_policy", "never"},
 		{"sandbox_mode", "danger-full-access"},
 		{"skills.bundled.enabled", false},
@@ -65,10 +53,71 @@ func ServerCommand(launch harness.LaunchConfig, retries harness.CodexRetries) ([
 		// overloaded") never fails a turn after the bounded retries above are spent.
 		{"features.unbounded_connection_retries", false},
 	}
+}
+
+type codexOverride struct {
+	key   string
+	value any
+}
+
+// ValidateConfig rejects `settings.Config` keys that Agentplane owns, or whose value is not a scalar or an array
+// of scalars. Codex ignores unknown keys silently and fails a bad value only when it starts, so this is the one
+// place a mistake in the overrides is caught early.
+func ValidateConfig(config map[string]any) error {
+	reserved := fixedOverrides("", "", harness.CodexSettings{})
+	for key, value := range config {
+		if key == "" || strings.ContainsAny(key, "= \t\n\x00") || slices.Contains(strings.Split(key, "."), "") {
+			return fmt.Errorf("Codex config key %q must be a dotted path of nonempty segments", key)
+		}
+		for _, fixed := range reserved {
+			if key == fixed.key || strings.HasPrefix(fixed.key, key+".") || strings.HasPrefix(key, fixed.key+".") {
+				return fmt.Errorf("Codex config key %q overlaps %q, which Agentplane sets", key, fixed.key)
+			}
+		}
+		if !isScalarOrScalarArray(value) {
+			return fmt.Errorf("Codex config %q must be a string, number, boolean or an array of them", key)
+		}
+	}
+	return nil
+}
+
+func isScalarOrScalarArray(value any) bool {
+	switch value := value.(type) {
+	case string, bool, float64, int:
+		return true
+	case []any:
+		return !slices.ContainsFunc(value, func(element any) bool {
+			switch element.(type) {
+			case string, bool, float64, int:
+				return false
+			}
+			return true
+		})
+	}
+	return false
+}
+
+// ServerCommand is the command line of the Environment Runtime's shared app-server. Every option in it applies to
+// every hosted Session; per-Session settings go in each thread's own parameters.
+func ServerCommand(launch harness.LaunchConfig, settings harness.CodexSettings) ([]string, error) {
+	catalogURL, err := launch.PlatformURL(codexCatalogPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := ValidateConfig(settings.Config); err != nil {
+		return nil, err
+	}
+	overrides := fixedOverrides(launch.BaseURL, catalogURL.String(), settings)
+	for _, key := range slices.Sorted(maps.Keys(settings.Config)) {
+		overrides = append(overrides, codexOverride{key, settings.Config[key]})
+	}
+	args := []string{launch.Binary}
 	for _, override := range overrides {
-		if err := appendOverride(override.key, override.value); err != nil {
+		encoded, err := json.Marshal(override.value)
+		if err != nil {
 			return nil, err
 		}
+		args = append(args, "-c", override.key+"="+string(encoded))
 	}
 	return append(args, "app-server", "--listen", "stdio://"), nil
 }

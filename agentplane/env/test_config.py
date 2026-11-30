@@ -39,6 +39,24 @@ def _configuration() -> dict[str, object]:
     }
 
 
+def test_codex_config_takes_scalars_and_scalar_arrays_only() -> None:
+    values = _configuration()
+    codex: dict[str, object] = {
+        "binary": "/test/codex",
+        "base_url": "http://models.test/v1",
+        "token_env": "TEST_PROVIDER_TOKEN",
+        "request_max_retries": 0,
+        "stream_max_retries": 2,
+    }
+    good = {"web_search": "live", "a.b": [1, 2.5, True, "x"]}
+    parsed = Configuration.model_validate({**values, "codex": {**codex, "config": good}}).codex
+    assert parsed is not None
+    assert parsed.config == good
+    for bad in ({"a": {"b": 1}}, {"a": None}, {"a": [[1]]}):
+        with pytest.raises(ValidationError):
+            Configuration.model_validate({**values, "codex": {**codex, "config": bad}})
+
+
 @pytest.mark.parametrize("enabled", [None, False, True])
 def test_codex_turn_diff_notifications_are_optional_and_codex_only(enabled: bool | None) -> None:
     values = _configuration()

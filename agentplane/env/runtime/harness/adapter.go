@@ -40,11 +40,15 @@ type LaunchConfig struct {
 	Token   string
 }
 
-// CodexRetries are Codex's model-provider retry limits: how often a failed request is retried before the stream
-// starts, and how often a dropped stream is reconnected.
-type CodexRetries struct {
+// CodexSettings are the operator's settings for the shared Codex app-server.
+type CodexSettings struct {
+	// RequestMaxRetries is how often a failed model request is retried before its stream starts.
 	RequestMaxRetries int
-	StreamMaxRetries  int
+	// StreamMaxRetries is how often a dropped model stream is reconnected.
+	StreamMaxRetries int
+	// Config holds further Codex config keys, dotted paths to scalars or arrays of scalars, passed as `-c`
+	// overrides. Keys Agentplane sets itself are rejected.
+	Config map[string]any
 }
 
 // PlatformURL is `path` on the origin of BaseURL: a route the LLM ingress serves beside the model API,

@@ -361,6 +361,12 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"missing provider token", func(v map[string]any) { v["codex"].(map[string]any)["token_env"] = "ABSENT_PROVIDER_TOKEN" }},
 		{"missing request retries", func(v map[string]any) { delete(v["codex"].(map[string]any), "request_max_retries") }},
 		{"missing stream retries", func(v map[string]any) { delete(v["codex"].(map[string]any), "stream_max_retries") }},
+		{"reserved codex config key", func(v map[string]any) {
+			v["codex"].(map[string]any)["config"] = map[string]any{"approval_policy": "on-request"}
+		}},
+		{"nested codex config value", func(v map[string]any) {
+			v["codex"].(map[string]any)["config"] = map[string]any{"a": map[string]any{"b": 1}}
+		}},
 		{"negative stream retries", func(v map[string]any) { v["codex"].(map[string]any)["stream_max_retries"] = -1 }},
 		{"missing environment", func(v map[string]any) { delete(v, "environment") }},
 		{"missing environment supervision", func(v map[string]any) { v["environment"] = map[string]any{} }},
@@ -467,16 +473,18 @@ func TestConfigurationResolvesCodexTurnDiffNotifications(t *testing.T) {
 	}
 }
 
-func TestConfigurationResolvesCodexRetriesIndependently(t *testing.T) {
+func TestConfigurationResolvesCodexSettings(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launch := configurationFixture(t)
+	value["codex"].(map[string]any)["config"] = map[string]any{"model_providers.agentplane.stream_idle_timeout_ms": 600000}
 	writeJSONFixture(t, path, value)
 	resolved, _, _, err := load(path, launch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (harness.CodexRetries{RequestMaxRetries: 3, StreamMaxRetries: 4}); resolved.CodexRetries != want {
-		t.Fatalf("codex retries = %+v, want %+v", resolved.CodexRetries, want)
+	want := harness.CodexSettings{RequestMaxRetries: 3, StreamMaxRetries: 4, Config: map[string]any{"model_providers.agentplane.stream_idle_timeout_ms": float64(600000)}}
+	if !reflect.DeepEqual(resolved.CodexSettings, want) {
+		t.Fatalf("codex settings = %+v, want %+v", resolved.CodexSettings, want)
 	}
 }
 

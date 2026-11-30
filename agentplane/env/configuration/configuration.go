@@ -151,13 +151,18 @@ type CodexConfiguration struct {
 	TurnDiffNotifications bool `json:"turn_diff_notifications"`
 	RequestMaxRetries     *int `json:"request_max_retries"`
 	StreamMaxRetries      *int `json:"stream_max_retries"`
+	// Config holds further Codex config keys; see harness.CodexSettings.Config.
+	Config map[string]any `json:"config"`
 }
 
-func (c *CodexConfiguration) retries() (harness.CodexRetries, error) {
+func (c *CodexConfiguration) settings() (harness.CodexSettings, error) {
 	if c.RequestMaxRetries == nil || c.StreamMaxRetries == nil || *c.RequestMaxRetries < 0 || *c.StreamMaxRetries < 0 {
-		return harness.CodexRetries{}, errors.New("codex request_max_retries and stream_max_retries are required and must not be negative")
+		return harness.CodexSettings{}, errors.New("codex request_max_retries and stream_max_retries are required and must not be negative")
 	}
-	return harness.CodexRetries{RequestMaxRetries: *c.RequestMaxRetries, StreamMaxRetries: *c.StreamMaxRetries}, nil
+	if err := codexappserver.ValidateConfig(c.Config); err != nil {
+		return harness.CodexSettings{}, err
+	}
+	return harness.CodexSettings{RequestMaxRetries: *c.RequestMaxRetries, StreamMaxRetries: *c.StreamMaxRetries, Config: c.Config}, nil
 }
 
 type HarnessConfiguration struct {
@@ -474,13 +479,13 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 	}
 	var codex *harness.LaunchConfig
 	var turnDiffNotifications bool
-	var codexRetries harness.CodexRetries
+	var codexSettings harness.CodexSettings
 	if f.Codex != nil {
 		codex, err = f.Codex.HarnessConfiguration.resolve(environ)
 		if err != nil {
 			return Resolved{}, nil, err
 		}
-		if codexRetries, err = f.Codex.retries(); err != nil {
+		if codexSettings, err = f.Codex.settings(); err != nil {
 			return Resolved{}, nil, err
 		}
 		turnDiffNotifications = f.Codex.TurnDiffNotifications
@@ -520,7 +525,7 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		Claude:                      claude,
 		Codex:                       codex,
 		CodexTurnDiffNotifications:  turnDiffNotifications,
-		CodexRetries:                codexRetries,
+		CodexSettings:               codexSettings,
 		SystemdLauncher:             launcher,
 		Supervision:                 supervisionMode,
 		ExecutionBackend:            executor,
