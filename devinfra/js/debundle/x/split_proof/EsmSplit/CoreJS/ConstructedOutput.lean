@@ -9,6 +9,13 @@ namespace CoreJS.ConstructedOutput
 
 open Lean (Json)
 
+/-- The independent parser also records writes inside retained JavaScript that
+can be opaque to the CoreJS decoder. -/
+def checkNoWrittenImports (files : Json) : Except String Unit := do
+  for (path, ast) in (← files.getObj?).toList do
+    if let name :: _ ← ast.getObjValAs? (List String) "writtenImports" then
+      throw s!"{path}: assignment to imported binding {name}"
+
 /-- Lower the independently parsed files using the constructor's file names
 and source ordinals. Bodies, binding names, imports and exports come from the
 reread files. The staged ESTree comparison still checks the full artifact. -/

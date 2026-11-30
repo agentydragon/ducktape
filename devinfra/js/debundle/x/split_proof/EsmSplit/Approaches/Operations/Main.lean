@@ -30,23 +30,25 @@ private def operations (json : Json) : Except String (List MoveOperation) := do
   rows.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
-private def checked (source : Json) (requests : List MoveOperation) : Except String CoreJS.Program := do
+private def checked (nodes : Array Json) (requests : List MoveOperation) : Except String CoreJS.Program := do
   let first :: _ := requests | throw "expected at least one move"
-  let program ← CoreJS.LinkedInput.decodeSingletonSource source first.source
-  let mut state := initial program
+  let source ← CoreJS.LinkedInput.decodeSingletonSourceNodes nodes first.source
+    (profile := .worldReferences)
+  let mut state ← initialDecoded source
   for (request, i) in requests.zipIdx do
     state ← (applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
   return state.program
 
-private def publish (ast : Json) (source : String) (input out work : System.FilePath)
+private def publish (nodes : Array Json) (source : String) (input out work : System.FilePath)
     (program : CoreJS.Program) : IO Unit := do
-  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms program nodes source)
   let part : OutputPart := { programs, source, input, work }
-  let result ← certifyOutput [part] out work false false fun files => pure <|
-    match CoreJS.ConstructedOutput.checkConstructedOutput files program with
-    | .ok _ => .ok ()
-    | .error why => .error { reason := why }
+  let result ← certifyOutput [part] out work false false fun files => do
+    let verified : Except String Unit := do
+      CoreJS.ConstructedOutput.checkNoWrittenImports files
+      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program
+      return ()
+    pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
 
 def main (args : List String) : IO UInt32 := do
@@ -59,15 +61,19 @@ def main (args : List String) : IO UInt32 := do
     let requests ← IO.ofExcept (operations (← readJson operationPath))
     let program ← IO.FS.withTempDir fun work => do
       match output with
-      | none => IO.ofExcept (checked (← readJson sourcePath) requests)
+      | none =>
+        let ast ← readJson sourcePath
+        let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
+        IO.ofExcept (checked nodes requests)
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         let source ← IO.FS.readFile sourcePath
         let input := work / "input.mjs"
         IO.FS.writeFile input source
         let ast ← loadProgram input work true
-        let program ← IO.ofExcept (checked ast requests)
-        publish ast source input out work program
+        let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
+        let program ← IO.ofExcept (checked nodes requests)
+        publish nodes source input out work program
         return program
     let single := match requests with
       | [request] => [("source", Json.str request.source), ("target", Json.str request.target)]
