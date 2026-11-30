@@ -143,7 +143,7 @@ func TestALaunchCreatesItsSandboxAndGrantsTheCallerWhatItNames(t *testing.T) {
 		{contract.SandboxRef{Name: "test-other", UID: sandbox.UID}, false},
 	} {
 		arguments := map[string]any{"sandbox": map[string]any{"name": request.sandbox.Name, "uid": string(request.sandbox.UID)}, "text": "hi"}
-		if matched := rule.Validate(arguments) == nil; matched != request.matches {
+		if matched := rule.Validate(t.Context(), arguments) == nil; matched != request.matches {
 			t.Errorf("the rule matches %v: %t, want %t", request.sandbox, matched, request.matches)
 		}
 	}

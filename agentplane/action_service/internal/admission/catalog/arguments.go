@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +33,7 @@ var annotatedFormats = []string{
 // mismatch: a mismatch may be negated by `not`, select a branch, or ignore a patternProperties entry.
 var ErrPatternEvaluation = errors.New("argument schema regular expression could not be evaluated")
 
-// patternBudget covers waiting for the schema and evaluating its regex matches.
+// patternBudget bounds one validation's regex matches. Waiting for the schema's gate is not part of it.
 const patternBudget = 250 * time.Millisecond
 
 type patternState struct {
@@ -49,26 +50,21 @@ type CompiledSchema struct {
 	gate   chan struct{}
 }
 
-// Validate rejects the whole validation when a regexp evaluation fails. Waiting for the schema and evaluating
-// its matches share the same deadline.
-func (s *CompiledSchema) Validate(value any) error {
+// Validate rejects the whole validation when a regexp evaluation fails. Concurrent validations of a schema with
+// patterns queue for its gate until ctx ends, which returns ctx's error; the pattern budget starts once the gate is
+// held, so queueing behind other validations never spends it.
+func (s *CompiledSchema) Validate(ctx context.Context, value any) error {
 	if s.gate == nil {
 		return s.schema.Validate(value)
 	}
-	deadline := time.Now().Add(patternBudget)
-	timer := time.NewTimer(patternBudget)
-	defer timer.Stop()
 	select {
 	case s.gate <- struct{}{}:
 		defer func() { <-s.gate }()
-	case <-timer.C:
-		return ErrPatternEvaluation
-	}
-	if time.Until(deadline) <= 0 {
-		return ErrPatternEvaluation
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 	s.state.failed = false
-	s.state.deadline = deadline
+	s.state.deadline = time.Now().Add(patternBudget)
 	err := s.schema.Validate(value)
 	if s.state.failed {
 		return ErrPatternEvaluation
@@ -151,8 +147,9 @@ func (noDocuments) Load(url string) (any, error) {
 
 // CheckArguments checks arguments, decoded as jsonschema.UnmarshalJSON decodes JSON, against the Action's input
 // schema. It returns nil when they satisfy it, ErrInvalidArguments when they do not, ErrPatternEvaluation when a
-// pattern cannot be evaluated, and another error when the schema is not one CompileSchema compiles.
-func (a ActionDefinition) CheckArguments(arguments any) error {
+// pattern cannot be evaluated, ctx's error when ctx ends while waiting, and another error when the schema is not one
+// CompileSchema compiles.
+func (a ActionDefinition) CheckArguments(ctx context.Context, arguments any) error {
 	if a.InputSchemaValidation.GetStatus() == action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED {
 		return nil
 	}
@@ -164,8 +161,8 @@ func (a ActionDefinition) CheckArguments(arguments any) error {
 	if err != nil {
 		return fmt.Errorf("input schema: %w", err)
 	}
-	if err := schema.Validate(arguments); err != nil {
-		if errors.Is(err, ErrPatternEvaluation) {
+	if err := schema.Validate(ctx, arguments); err != nil {
+		if errors.Is(err, ErrPatternEvaluation) || ctx.Err() != nil {
 			return err
 		}
 		return ErrInvalidArguments
@@ -186,16 +183,17 @@ func InspectSchema(raw json.RawMessage) *action_servicepb.InputSchemaValidation 
 }
 
 // DecodeArguments reads arguments into args once they satisfy schema. It returns ErrInvalidArguments for malformed
-// or mismatched arguments and ErrPatternEvaluation when a pattern cannot be evaluated.
-func DecodeArguments(schema *CompiledSchema, arguments json.RawMessage, args any) error {
+// or mismatched arguments, ErrPatternEvaluation when a pattern cannot be evaluated, and ctx's error when ctx ends
+// while waiting.
+func DecodeArguments(ctx context.Context, schema *CompiledSchema, arguments json.RawMessage, args any) error {
 	value, err := jsonschema.UnmarshalJSON(bytes.NewReader(arguments))
 	if err == nil {
-		err = schema.Validate(value)
+		err = schema.Validate(ctx, value)
 	}
 	if err == nil {
 		err = json.Unmarshal(arguments, args)
 	}
-	if errors.Is(err, ErrPatternEvaluation) {
+	if errors.Is(err, ErrPatternEvaluation) || (err != nil && ctx.Err() != nil) {
 		return err
 	}
 	if err != nil {

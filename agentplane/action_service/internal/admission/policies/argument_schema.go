@@ -46,12 +46,12 @@ func parseArgumentSchema(spec policyapi.ActionPolicy) (ArgumentSchema, error) {
 	return ArgumentSchema{Schema: written, compiled: compiled}, nil
 }
 
-func (k ArgumentSchema) evaluate(_ context.Context, action store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
-	err := k.compiled.Validate(arguments)
+func (k ArgumentSchema) evaluate(ctx context.Context, action store.ActionIdentity, arguments map[string]any, _ *Visibility) Outcome {
+	err := k.compiled.Validate(ctx, arguments)
 	if err == nil {
 		return Matched{Explanation: fmt.Sprintf("arguments of %s/%s satisfy the schema", action.Group, action.Name)}
 	}
-	if errors.Is(err, catalog.ErrPatternEvaluation) {
+	if errors.Is(err, catalog.ErrPatternEvaluation) || ctx.Err() != nil {
 		return Indeterminate{Reason: err.Error()}
 	}
 	reason := err.Error()

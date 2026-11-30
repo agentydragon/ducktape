@@ -30,8 +30,8 @@ func TestExecutionChecksArgumentsAsAdmissionDoes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		admitted := tools["test_tool"].definition.CheckArguments(decoded) == nil
-		if executed := tools["test_tool"].matches(json.RawMessage(arguments)); admitted != valid || executed != valid {
+		admitted := tools["test_tool"].definition.CheckArguments(t.Context(), decoded) == nil
+		if executed := tools["test_tool"].matches(t.Context(), json.RawMessage(arguments)); admitted != valid || executed != valid {
 			t.Errorf("%s: admitted %v, executed %v; want %v", arguments, admitted, executed, valid)
 		}
 	}
@@ -60,10 +60,10 @@ func TestAToolTheCatalogCannotHoldDoesNotTakeTheOthersWithIt(t *testing.T) {
 	if badTool.definition.InputSchemaValidation.GetStatus() != action_servicepb.InputSchemaValidationStatus_INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED || badTool.arguments != nil {
 		t.Fatal("bad schema did not receive an unvalidated warning")
 	}
-	if !badTool.matches(json.RawMessage(`{"test": 42}`)) || badTool.matches(json.RawMessage(`null`)) {
+	if !badTool.matches(t.Context(), json.RawMessage(`{"test": 42}`)) || badTool.matches(t.Context(), json.RawMessage(`null`)) {
 		t.Error("fallback must accept JSON object arguments only")
 	}
-	if err := badTool.definition.CheckArguments(map[string]any{"test": 42}); err != nil {
+	if err := badTool.definition.CheckArguments(t.Context(), map[string]any{"test": 42}); err != nil {
 		t.Errorf("admission rejected arguments to unvalidated tool: %v", err)
 	}
 }
@@ -103,8 +103,8 @@ func TestSearchNodesPatternIsOfferedAndChecked(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		admitted := tool.definition.CheckArguments(value) == nil
-		executed := tool.matches(raw)
+		admitted := tool.definition.CheckArguments(t.Context(), value) == nil
+		executed := tool.matches(t.Context(), raw)
 		if admitted != want || executed != want {
 			t.Errorf("%q admitted=%v executed=%v want=%v", email, admitted, executed, want)
 		}

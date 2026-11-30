@@ -55,7 +55,9 @@ func (s *Service) SubmitActionRequest(ctx context.Context, request *action_servi
 	if err != nil {
 		return nil, err
 	}
-	switch err := definition.CheckArguments(arguments); {
+	switch err := definition.CheckArguments(ctx, arguments); {
+	case err != nil && ctx.Err() != nil:
+		return nil, status.FromContextError(ctx.Err()).Err()
 	case errors.Is(err, catalog.ErrPatternEvaluation):
 		return nil, status.Error(codes.Unavailable, "the Action input schema could not be evaluated")
 	case errors.Is(err, catalog.ErrInvalidArguments):
