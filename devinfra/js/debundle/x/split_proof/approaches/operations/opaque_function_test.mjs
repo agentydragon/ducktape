@@ -51,5 +51,5 @@ test("refuse to move an opaque function away from a binding it writes", () => {
 
 test("refuse an opaque function whose capture would resolve through a new entry export", () => {
   // `total` reads `scale`, which would stay in the entry and become a cyclic import.
-  rejectUnits([4], /entry exports do not resolve to the same live cells/);
+  rejectUnits([4], /import cycle between worker\.mjs and entry\.mjs/);
 });

@@ -57,6 +57,12 @@ for (const [name, source, units, reason] of [
     [1],
     /placement, linkage or scope/,
   ],
+  [
+    "reader of a retained loop's var moved into a worker the entry imports",
+    "const n = 3; var total = 0; for (var i = 0; i < n; i++) { total += i; } const read = () => total; export { read };",
+    [3],
+    /import cycle between worker\.mjs and entry\.mjs/,
+  ],
 ]) {
   test("refuse " + name, () => {
     const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "loop-"));

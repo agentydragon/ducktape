@@ -165,13 +165,15 @@ private def retainEntryRequests (program : Program) (plan : EsmSplit.Plan) : Esm
           if m.imports.any (·.1 == source) then none else some (source, [])
         { m with imports := EsmSplit.sortBy (fun entry => priority.idxOf entry.1) (m.imports ++ retained) } }
 
-private def checkIndexedPlan {baseline : Program} (indexed : IndexedBaseline baseline)
+/-- An import of a module that has not finished evaluating when its importer
+runs: the planned graph has a cycle through that edge. -/
+private def cycleEdge? (plan : EsmSplit.Plan) : Option (String × String) :=
+  let order := plan.evalOrder
+  plan.mods.findSome? fun m =>
+    (m.imports.find? fun (dep, _) => order.idxOf m.name ≤ order.idxOf dep).map fun (dep, _) => (m.name, dep)
+
+private def checkPlanSchedule {baseline : Program} (indexed : IndexedBaseline baseline)
     (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) : Except String (Transition baseline) := do
-  for module in plan.mods do
-    for id in module.stmts do
-      for name in (indexed.bundle.stmt id).assigns do
-        unless module.declares indexed.bundle name do
-          throw s!"unit {id} would introduce an assignment to imported binding {name}"
   let hasHoists := indexed.source.source.body.any fun (_, stmt) => !stmt.unhoisted
   let significant : Nat × CoreJS.Stmt → Option Nat := fun (id, stmt) =>
     if hasHoists && stmt.inert then none else some id
@@ -202,6 +204,22 @@ private def checkIndexedPlan {baseline : Program} (indexed : IndexedBaseline bas
         intro world _ fuel final
         have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
+
+private def checkIndexedPlan {baseline : Program} (indexed : IndexedBaseline baseline)
+    (spec : EsmSplit.Spec) (plan : EsmSplit.Plan) : Except String (Transition baseline) := do
+  for module in plan.mods do
+    for id in module.stmts do
+      for name in (indexed.bundle.stmt id).assigns do
+        unless module.declares indexed.bundle name do
+          throw s!"unit {id} would introduce an assignment to imported binding {name}"
+  -- Some cyclic plans pass (a hoisted function reading an already exported
+  -- binding), so a cycle alone is not refused. A refused cyclic plan names the
+  -- cycle first: it makes the entry export a moved unit's capture or runs a
+  -- module before a dependency, which the checks below report only as effects.
+  (checkPlanSchedule indexed spec plan).mapError fun why =>
+    match cycleEdge? plan with
+    | some (importer, dep) => s!"move would create an import cycle between {importer} and {dep}; {why}"
+    | none => why
 
 private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline baseline)
     (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
