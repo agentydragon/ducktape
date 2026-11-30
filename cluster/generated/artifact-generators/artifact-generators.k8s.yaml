@@ -180,6 +180,13 @@ spec:
       name: crossplane-provider-buildbuddy
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/crossplane-provider-identity/**"
+          to: "@artifact/cluster/generated/crossplane-provider-identity/"
+        - from: "@repo/cluster/k8s/crossplane-provider-identity-image-pins/**"
+          to: "@artifact/cluster/k8s/crossplane-provider-identity-image-pins/"
+      name: crossplane-provider-identity
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/generated/litellm-buildbuddy-crossplane/**"
           to: "@artifact/cluster/generated/litellm-buildbuddy-crossplane/"
       name: litellm-buildbuddy-crossplane

@@ -261,7 +261,9 @@ func TestDeleteWithheldByClaimsLeavesTheFinalizerUntilReleased(t *testing.T) {
 	policy.records["fake-agent"].claims = 0
 	// Withdraw, then the verifying reconcile that removes the finalizer.
 	for range 2 {
-		_ = reconcileOnce(t, r, cr)
+		if err := reconcileOnce(t, r, cr); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if len(policy.records) != 0 {
 		t.Fatal("record not withdrawn after the claims were released")

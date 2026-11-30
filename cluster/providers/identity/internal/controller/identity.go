@@ -142,6 +142,8 @@ func newReconciler(mgr ctrl.Manager, policy PolicyService) *managed.Reconciler {
 		managed.WithInitializers(managed.NewNameAsExternalName(mgr.GetClient())),
 		// Declaring is idempotent on (name, declaration), so a create whose outcome was lost is safe to repeat.
 		managed.WithDeterministicExternalName(true),
+		// PolicyService answers each declaration consistently, so a missing record is not a lagging read.
+		managed.WithCreationGracePeriod(0),
 		managed.WithManagementPolicies(),
 	)
 }
