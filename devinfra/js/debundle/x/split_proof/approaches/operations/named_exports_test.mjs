@@ -35,7 +35,7 @@ test("a move cannot extract an export-list ordinal", () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "export-row-"));
   const move = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
-  writeFileSync(move, JSON.stringify({ source: "entry.mjs", target: "worker.mjs", units: [0] }));
+  writeFileSync(move, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [0] }]));
   const run = spawnSync(process.env.OPERATIONS, [source, move, out], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, 1);
@@ -49,7 +49,7 @@ test("a trailing export list preserves the existing literal-only commuting move"
   const move = path.join(tmp, "move.json");
   const out = path.join(tmp, "out");
   writeFileSync(input, "const first = 1; const next = 2; export { first };");
-  writeFileSync(move, JSON.stringify({ source: "entry.mjs", target: "worker.mjs", units: [1] }));
+  writeFileSync(move, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1] }]));
   execFileSync(process.env.OPERATIONS, [input, move, out]);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), { output: "", exports: { first: 1 } });
 });

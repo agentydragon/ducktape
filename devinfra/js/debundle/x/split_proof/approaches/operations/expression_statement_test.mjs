@@ -121,7 +121,7 @@ test("keep a worker containing only a bare call reachable through a side-effect 
   const request = path.join(root, "operations.json");
   const out = path.join(root, "out");
   writeFileSync(source, "record(7); export const answer = 7;");
-  writeFileSync(request, JSON.stringify({ source: "entry.mjs", target: "record.mjs", units: [0] }));
+  writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "record.mjs", units: [0] }]));
   split(source, request, out, 0);
   const entry = path.join(out, "entry.mjs");
   const imports = dump(readFileSync(entry, "utf8")).body.filter((node) => node.type === "ImportDeclaration");
@@ -161,7 +161,7 @@ for (const [statement, reason] of [
     const request = path.join(root, "operations.json");
     const out = path.join(root, "out");
     writeFileSync(source, `${statement} export const answer = 7;`);
-    writeFileSync(request, JSON.stringify({ source: "entry.mjs", target: "effects.mjs", units: [0] }));
+    writeFileSync(request, JSON.stringify([{ source: "entry.mjs", target: "effects.mjs", units: [0] }]));
     assert.match(split(source, request, out, 1).reason, reason);
     assert.equal(existsSync(out), false);
   });

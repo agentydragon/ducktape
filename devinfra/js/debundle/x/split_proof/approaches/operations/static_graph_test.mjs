@@ -59,6 +59,7 @@ test("split a provider, an importer and its worker while the original consumer o
 
 for (const [name, change, refusal] of [
   ["empty-log", () => [], /expected at least one move/],
+  ["bare-move-object", ([first]) => first, /expected a JSON array of moves/],
   [
     "stale-owner",
     (requests) => [...requests, { source: "lib/api.mjs", target: "stale.mjs", units: [1] }],
@@ -100,7 +101,7 @@ test("refuse an original import cycle before publishing any files", () => {
 test("a standalone input keeps the logical entry name from its operation", () => {
   const input = copyInput("singleton");
   const requests = JSON.parse(readFileSync(path.join(input, "operations.json")));
-  writeFileSync(path.join(input, "operations.json"), JSON.stringify(requests[0]));
+  writeFileSync(path.join(input, "operations.json"), JSON.stringify([requests[0]]));
   const out = path.join(tmp, "emitted-singleton");
   const result = split(input, out, "lib/provider.mjs");
   assert.equal(result.status, 0, result.stdout + result.stderr);

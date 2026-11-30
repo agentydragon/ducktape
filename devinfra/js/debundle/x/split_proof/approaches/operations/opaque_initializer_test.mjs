@@ -47,7 +47,7 @@ function operation(units) {
 test("refuse to evaluate the getter before the factory and publish no files", () => {
   const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "early-getter-"));
   const request = path.join(tmp, "move.json");
-  writeFileSync(request, JSON.stringify(operation([2])));
+  writeFileSync(request, JSON.stringify([operation([2])]));
   const out = path.join(tmp, "out");
   const verdict = run([path.join(fixture, "entry.mjs"), request, out], 1);
   assert.match(verdict.reason, /operation 1: .*source order/);
@@ -59,7 +59,7 @@ function checkAst(source, units, expectedExit) {
   const ast = path.join(tmp, "input.json");
   const request = path.join(tmp, "move.json");
   writeFileSync(ast, JSON.stringify(dump(source)));
-  writeFileSync(request, JSON.stringify(operation(units)));
+  writeFileSync(request, JSON.stringify([operation(units)]));
   return run([ast, request], expectedExit);
 }
 

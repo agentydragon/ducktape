@@ -34,7 +34,7 @@ function checkMove(source, units, expectedExit) {
   const ast = path.join(tmp, "input.json");
   const operation = path.join(tmp, "move.json");
   writeFileSync(ast, JSON.stringify(dump(source)));
-  writeFileSync(operation, JSON.stringify({ source: "entry.mjs", target: "worker.mjs", units }));
+  writeFileSync(operation, JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units }]));
   const run = spawnSync(process.env.OPERATIONS, [ast, operation], { encoding: "utf8" });
   assert.ifError(run.error);
   assert.equal(run.status, expectedExit, run.stdout + run.stderr);

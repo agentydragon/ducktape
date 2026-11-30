@@ -1,6 +1,8 @@
-{
-  "source": "entry.mjs",
-  "target": "elements.mjs",
-  "units": [0],
-  "importOrder": []
-}
+[
+  {
+    "source": "entry.mjs",
+    "target": "elements.mjs",
+    "units": [0],
+    "importOrder": []
+  }
+]

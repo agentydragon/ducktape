@@ -43,8 +43,14 @@ invalid intermediate state never enters the operation sequence.
 The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
-A request file contains one move object or a nonempty JSON array of moves in
-execution order. With a single input file, the first move names the original entry. Every move selects
+A request file is a nonempty JSON array of moves in execution order. This example
+moves source unit 0 into `elements.mjs`.
+
+```json
+[{ "source": "entry.mjs", "target": "elements.mjs", "units": [0] }]
+```
+
+With a single input file, the first move names the original entry. Every move selects
 units from their current owner and creates a fresh module. Unit numbers always
 refer to the original source, starting at zero. The shared parser assigns a
 separate ordinal to each declarator in a top-level declaration list.
