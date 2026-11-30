@@ -451,12 +451,14 @@ Using an already bound Environment needs neither.
 
 ### Changing an environment's or a Session's identity
 
-An environment's identity may change while it is stopped and no Session of another Identity is
-placed on or attached to it; the workspace carries over
+An environment's identity may change while it is stopped and no running Session is hosted on or
+attached to it; stopped Sessions' attachments are rechecked at resume
+([binding model](identity_ownership.md#1-binding-sessions-and-sandboxes-to-an-identity); operator,
+2026-11-30). The workspace carries over
 ([identity plan](identity_and_kubernetes_accounts.md#changing-an-environments-identity)). A
-Session's own identity reassignment is not supported: Dispatcher, the sampler and the retained
-Runtime record treat the execution principal as immutable, and History pins writer and principal
-associations. If reassignment becomes a feature, define how the Session and its attached
+Session's own identity reassignment is an open later feature; today Dispatcher, the sampler and the
+retained Runtime record treat the execution principal as immutable, and History pins writer and
+principal associations. When it becomes a feature, define how the Session and its attached
 environments change together, fence old work and credentials, and record identity provenance for
 History; never replay uncertain effects.
 
