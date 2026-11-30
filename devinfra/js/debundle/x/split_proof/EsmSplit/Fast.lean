@@ -466,7 +466,8 @@ instance (B : Bundle) (P : Plan) : Decidable (OrderOk B P) :=
   decidable_of_iff (orderOkB B.toArray B.readsTab P.execOrder = true)
     (by simp only [orderOkB, decide_eq_true_eq, OrderOk, Bundle.conflictT_eq])
 
-instance (B : Bundle) (S : Spec) (P : Plan) : Decidable (Valid B S P) := by
-  unfold Valid; infer_instance
+instance (B : Bundle) (S : Spec) (P : Plan) (order : Prop) [Decidable order] :
+    Decidable (ValidWithOrder B S P order) := by
+  unfold ValidWithOrder; infer_instance
 
 end EsmSplit

@@ -218,10 +218,15 @@ theorem inverted_conflict_rejected (B : Bundle) (P : Plan) (earlier later : Nat)
   · rw [hc] at hfalse
     contradiction
 
-def Valid (B : Bundle) (S : Spec) (P : Plan) : Prop :=
+/-- Placement, lexical scope and coverage with a caller-specified scheduling
+obligation. The ordinary planner uses its conservative conflict ordering. -/
+def ValidWithOrder (B : Bundle) (S : Spec) (P : Plan) (order : Prop) : Prop :=
   UniqueDefs B ∧
     ReadsClosed B ∧
     Faithful B S P ∧
-    Linkable B P ∧ ExportsUnique B P ∧ Hygienic B P ∧ AssignsHome B P ∧ Permutes B P ∧ OrderOk B P
+    Linkable B P ∧ ExportsUnique B P ∧ Hygienic B P ∧ AssignsHome B P ∧ Permutes B P ∧ order
+
+abbrev Valid (B : Bundle) (S : Spec) (P : Plan) : Prop :=
+  ValidWithOrder B S P (OrderOk B P)
 
 end EsmSplit

@@ -5,7 +5,7 @@ import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.StateMatch
 
 /-! Compare linked schedules modulo inert declaration rows and an optional
-checked adjacent initializer exchange. The linker does not call the host. -/
+sequence of checked initializer exchanges. The linker does not call the host. -/
 
 namespace EsmSplit.Approaches.Operations
 
@@ -20,8 +20,8 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
 
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
-schedule needs to match. The initializer rule independently checks a
-single adjacent exchange of the actual linked units. -/
+schedule needs to be compared. The initializer rule checks every adjacent
+exchange against the actual linked prefix. -/
 def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source candidate)
     (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
@@ -33,9 +33,7 @@ def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source
   let first := a.filter fun u => !u.stmt.inert
   let second := b.filter fun u => !u.stmt.inert
   let ⟨runs⟩ ← if allowInitializerSwap then
-      let some proof := ExactProjectedSwap.check {} pair.before.ready first second |
-        throw "move changes executable source order beyond one proven initializer exchange"
-      pure proof
+      ExactProjectedSwap.checkSchedule pair.before.ready first second
     else
       let some ⟨same⟩ := sameUnits? first second |
         throw "move changes executable source order or captures"

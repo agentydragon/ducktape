@@ -372,10 +372,10 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
 private def expr? (p : Facts) (env : Env) (e : Expr) :=
   infer? p env e <|> if h : e.allocOnly = true then some (keep p env e h) else none
 
-/-- Keep the last 32 proved bindings; evicting a fact can only refuse a read. -/
-private def updated (p : Facts) (c : Addr) (info : Option Shape) : Facts :=
+/-- Evicting an older fact can only refuse a read. -/
+private def updated (limit : Nat) (p : Facts) (c : Addr) (info : Option Shape) : Facts :=
   { p with
-    entries := ((info.map (c, ·)).toList ++ p.entries.filter (fun entry => entry.1 != c)).take 32 }
+    entries := ((info.map (c, ·)).toList ++ p.entries.filter (fun entry => entry.1 != c)).take limit }
 
 private def assignDecl (env : Env) (kind : DeclKind) (x : Name) (value : Val) : M w Unit :=
   match kind with
@@ -416,11 +416,11 @@ private structure Step (p : Facts) (u : LinkedUnit) where
   same : ∀ {w} n (s : State w), Holds p s → execStmt n u.env u.stmt s = execStmt n u.env stmt s
   post : ∀ {w} n (s t : State w) f, Holds p s → execStmt n u.env u.stmt s = .ok f t → Holds after t
 
-private def declStep (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : Name) (e : Expr)
+private def declStep (limit : Nat) (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : Name) (e : Expr)
     (c : Addr) (lk : env.vars.lookup x = some c) (ex : ExprStep p env e) :
     Step p ⟨id, .decl kind x e, env⟩ :=
   let info := if kind == .var || p.live c then ex.shape else none
-  ⟨.decl kind x ex.replacement, updated p c info, by
+  ⟨.decl kind x ex.replacement, updated limit p c info, by
     intro w n s h
     cases n with
     | zero => rfl
@@ -447,7 +447,7 @@ private def declStep (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : N
         · subst d; simp [State.cellAt_assign_self, ext.cells _ _ hb]
         · simp [State.cellAt_assign_other _ _ _ _ eq, ext.cells _ _ hb]
       · intro d sh mem
-        have hm := List.mem_of_mem_take (show (d, sh) ∈ List.take 32 _ from mem)
+        have hm := List.mem_of_mem_take (show (d, sh) ∈ List.take limit _ from mem)
         rcases List.mem_append.mp hm with newFact | oldFact
         · cases hk : kind == .var || p.live c with
           | false => simp [info, hk] at newFact
@@ -478,7 +478,7 @@ private def declStep (p : Facts) (id : Nat) (env : Env) (kind : DeclKind) (x : N
                 ext.cells _ _ binding,
               sh.transport witness (fun a o ho => ext.objs a o ho)⟩⟩
 
-private def step (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit) → Step p u
+private def step (limit : Nat) (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit) → Step p u
   | ⟨id, .decl kind x e, env⟩ =>
     match h : env.vars.lookup x, expr? p env e with
     | some c, some ex =>
@@ -489,7 +489,7 @@ private def step (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit)
           { ex with
             replacement := e, same := fun _ _ _ => rfl }
         else ex
-      declStep p id env kind x e c h use
+      declStep limit p id env kind x e c h use
     | _, _ => ⟨_, empty, fun _ _ _ => rfl, fun _ _ _ _ _ _ => empty_holds _⟩
   | ⟨_, .expr e, env⟩ =>
     match expr? p env e with
@@ -512,15 +512,15 @@ private def step (p : Facts) (recordPivots : Std.HashSet Nat) : (u : LinkedUnit)
     | none => ⟨_, empty, fun _ _ _ => rfl, fun _ _ _ _ _ _ => empty_holds _⟩
   | u => ⟨u.stmt, empty, fun _ _ _ => rfl, fun _ _ _ _ _ _ => empty_holds _⟩
 
-private def normalize (recordPivots : Std.HashSet Nat) (p : Facts) (units : List LinkedUnit) :
+private def normalize (limit : Nat) (recordPivots : Std.HashSet Nat) (p : Facts) (units : List LinkedUnit) :
     (result : List LinkedUnit) ×
       PLift
         (∀ {w} n (s : State w), Holds p s → runUnits n units s = runUnits n result s) :=
   match units with
   | [] => ⟨[], ⟨fun _ _ _ => rfl⟩⟩
   | u :: rest =>
-    let a := step p recordPivots u
-    let ⟨tail, ⟨ih⟩⟩ := normalize recordPivots a.after rest
+    let a := step limit p recordPivots u
+    let ⟨tail, ⟨ih⟩⟩ := normalize limit recordPivots a.after rest
     ⟨(u.id, a.stmt, u.env) :: tail,
       ⟨by
         intro w n s hs
@@ -534,16 +534,19 @@ private def normalize (recordPivots : Std.HashSet Nat) (p : Facts) (units : List
           exact ih n _ ((a.post n _ _ f (hs.region _) exec).region 0)
         | _ => rfl⟩⟩
 
+/-- Default for bounded, opportunistic projection in certificate checking. -/
+def defaultFactLimit : Nat := 32
+
 /-- This proof concerns the actual linked units. It starts with no object
 facts. The probe only supplies domains of cells allocated by linking.
 Projection preserves every bounded result, including abrupt completion. -/
 def prepareExact (recordPivots : Std.HashSet Nat) (ready : State World.probe)
-    (units : List LinkedUnit) :
+    (units : List LinkedUnit) (limit := defaultFactLimit) :
     (result : List LinkedUnit) × PLift (∀ w n,
       runUnits n units (LinkedBehavior.linkState w ready) =
         runUnits n result (LinkedBehavior.linkState w ready)) :=
   let p : Facts := ⟨fun c => (ready.cellAt c).isSome, []⟩
-  let ⟨result, ⟨proof⟩⟩ := normalize recordPivots p units
+  let ⟨result, ⟨proof⟩⟩ := normalize limit recordPivots p units
   ⟨result, ⟨fun w n => proof n _ ⟨fun _ h => h, by simp [p]⟩⟩⟩
 
 def prepare (recordPivots : Std.HashSet Nat) (ready : State World.probe)
