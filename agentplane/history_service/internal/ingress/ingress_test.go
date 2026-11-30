@@ -416,9 +416,9 @@ func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 
 func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
 	service, _ := newService(t, testTiming)
-	connect, _ := serveSVIDIngress(t, service, testNamespace)
 	firstWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "first-writer-"+uuid.NewString()[:8], testPolicyNamespace)
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, testNamespace, "other-writer-"+uuid.NewString()[:8], testPolicyNamespace)
+	connect, _ := serveSVIDIngress(t, service, testNamespace)
 	ingress, sessionID := connect(firstWorkload.URI), uuid.New()
 	first := ingress.open(t, "")
 	first.send(append([]*session_ingresspb.PushFrame{announce(sessionID, 0, "")}, entries(1)...)...)
