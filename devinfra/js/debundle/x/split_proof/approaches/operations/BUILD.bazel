@@ -45,6 +45,20 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
 )
 
+js_test(
+    name = "computed_initializer_test",
+    data = [
+        "fixtures/computed_initializer/entry.mjs",
+        "fixtures/computed_initializer/host.mjs",
+        "fixtures/computed_initializer/operation.json",
+        "//devinfra/js/debundle/x/split_proof:observe_module",
+        "//devinfra/js/debundle/x/split_proof:operations",
+        "//devinfra/js/debundle/x/split_proof/translation:parser",
+    ],
+    entry_point = "computed_initializer_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
 js_library(
     name = "lint_sources",
     srcs = glob(["**/*.mjs"]),

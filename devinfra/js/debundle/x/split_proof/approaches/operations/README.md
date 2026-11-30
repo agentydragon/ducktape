@@ -57,19 +57,31 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
-A move extracts simple constant declarations from one import-free input.
-If every statement declares a simple constant, Lean can accept a change in
-execution order that preserves normal completion. See [Uncaught exceptions](#uncaught-exceptions).
-An entry can also retain top-level expression statements. In that case the
-checker requires inline exports and preserves the exact order of executable
-source units. It refuses to extract a binding that a retained expression
-assigns to, including inside a nested function. Direct `eval`, top-level
+A move extracts single-name `const` declarations from an import-free input.
+Initializers can combine primitive values and module binding reads with unary,
+binary, logical, and conditional operators. If every initializer is a literal
+or a binding read and the source consists entirely of those declarations, Lean
+can accept a change in execution order that preserves normal completion.
+See [Uncaught exceptions](#uncaught-exceptions).
+
+When the source contains a computed initializer or retains a top-level
+expression statement, each move must preserve the exact order of executable
+source units. This path requires inline exports. The checker refuses to extract
+a binding that a retained expression assigns to, including inside a nested
+function. Direct `eval`, top-level
 `await`, and expressions that require the original module location also
 prevent this construction.
+
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion
 equivalence between the current and next programs. Only the final graph is
 emitted.
+
+The [computed-initializer fixture](fixtures/computed_initializer/) moves
+`const scale = 6` into `base.mjs` and `const answer = scale * 7` into
+`calc.mjs`. The second move requests `"importOrder": ["base.mjs"]`. The
+entry imports `answer` from `calc.mjs`, calls `report(42)` once, and exports
+`result = 42`.
 
 The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
 operation that moves its first declaration, `helper`, into `elements.mjs`.
