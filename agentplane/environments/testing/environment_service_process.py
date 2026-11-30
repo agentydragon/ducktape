@@ -5,7 +5,7 @@
 import asyncio
 import os
 from collections.abc import AsyncIterator, Sequence
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,6 +23,7 @@ from agentplane.net.peertls.config import (
     TLS,
     ClientTLS,
 )
+from agentplane.policy_controller.testing.policy_controller_process import policy_controller
 from agentplane.proto.identity_pb2 import SandboxDestination
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.go_process import (
@@ -127,7 +128,9 @@ async def run_environment_service(
         "ducktape/agentplane/environments/testing/serving_fixture/serving_fixture_/serving_fixture"
     )
     assert binary is not None
-    with TemporaryDirectory(prefix="environments-test-") as work, listen_tcp() as listener:
+    async with AsyncExitStack() as stack:
+        work = stack.enter_context(TemporaryDirectory(prefix="environments-test-"))
+        listener = stack.enter_context(listen_tcp())
         directory = Path(work)
         ca = environment_runtime_ca or make_ca("EnvironmentService fixture")
         ca_file, _ = write_ca(ca, directory, "ca")
@@ -156,11 +159,24 @@ async def run_environment_service(
             service_certificates[uri] = issue_workload_leaf(ca, uri, client_dir)
 
         runtime_proxy_cert, runtime_proxy_key = service_certificates[GATEWAY_RUNTIME_PROXY_URI]
+        policy_service = await stack.enter_async_context(
+            policy_controller(
+                kubeconfig,
+                policy_namespace=namespace,
+                ca=ca,
+                directory=directory / "policy-controller",
+                client_uri=SANDBOX_CONTROLLER_URI,
+            )
+        )
         credentials = grpc.ssl_channel_credentials(root_certificates=ca.cert_pem)
         environment = {
             **os.environ,
             "KUBECONFIG": str(kubeconfig),
             "ENVIRONMENTS_TEST_NAMESPACE": namespace,
+            "ENVIRONMENTS_TEST_POLICY_TARGET": policy_service.target,
+            "ENVIRONMENTS_TEST_POLICY_CA": str(policy_service.tls.ca_file),
+            "ENVIRONMENTS_TEST_POLICY_CERT": str(policy_service.tls.cert_file),
+            "ENVIRONMENTS_TEST_POLICY_KEY": str(policy_service.tls.key_file),
             "ENVIRONMENTS_TEST_CALLERS": ",".join(service_callers),
             "ENVIRONMENTS_TEST_LISTEN_ADDRESS": f"fd:{listener.socket.fileno()}",
             "ENVIRONMENTS_TEST_CERT": str(cert),
