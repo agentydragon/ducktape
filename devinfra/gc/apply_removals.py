@@ -16,7 +16,7 @@ from devinfra.gc import (
     branch_gc,
     foreign_clone_gc,
     git_repo,
-    output_base_gc,
+    output_base_removal,
     repo_contents_cache_gc,
     workspace_scan,
     worktree_gc,
@@ -196,7 +196,7 @@ async def apply_base_deletions(
     if not candidates:
         return _nothing_to_remove()
     free_before = shutil.disk_usage(output_user_root).free
-    results = await _remove_all(candidates, output_base_gc.delete_prunable_base, _BASE_LABELS, workers=workers)
+    results = await _remove_all(candidates, output_base_removal.delete_prunable_base, _BASE_LABELS, workers=workers)
     free_change = shutil.disk_usage(output_user_root).free - free_before
     return _report_removals(
         results, _BASE_LABELS, summary_suffix=f"; free-space change {humanize.naturalsize(free_change, binary=True)}"
