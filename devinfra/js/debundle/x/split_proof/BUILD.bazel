@@ -1379,6 +1379,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.HoistedFunctionLink.planned_function",
         "CoreJS.HoistedFunctionLink.planned_independent_primitive_closure_crossing",
+        "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
     ],
     deps = [":hoisted_function_link"],
 )
@@ -1587,6 +1588,17 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_hoisted",
+    srcs = ["EsmSplit/Approaches/Operations/Hoisted.lean"],
+    deps = [
+        ":corejs_link_world",
+        ":corejs_linked_pivot_check",
+        ":corejs_state_match",
+        ":hoisted_function_link",
+    ],
+)
+
+lean_library(
     name = "operations_move",
     srcs = ["EsmSplit/Approaches/Operations/Move.lean"],
     visibility = ["//devinfra/js/debundle/x/split_proof/approaches/operations:__pkg__"],
@@ -1598,6 +1610,8 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_primitive_rhs",
         ":lower_module",
+        ":module_path",
+        ":operations_hoisted",
     ],
 )
 
