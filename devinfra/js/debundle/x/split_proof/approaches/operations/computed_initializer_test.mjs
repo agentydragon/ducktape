@@ -51,12 +51,3 @@ test("refuse to reorder even independent declarations in a computed-initializer 
   const source = "const first = 1; const n = -1; export const result = n;";
   assert.match(checkMove(source, [1], 1).reason, /operation 1: .*source order/);
 });
-
-test("refuse calls and property reads in initializers", () => {
-  for (const rhs of ["factory()", "obj.value"]) {
-    assert.match(
-      checkMove(`const n = ${rhs}; export const result = n;`, [0], 1).reason,
-      /unit 0: .*primitive initializer/
-    );
-  }
-});

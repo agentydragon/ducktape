@@ -9,7 +9,7 @@ import EsmSplit.Lower
 /-!
 # Operation-driven CoreJS moves
 
-Moves extract constant declarations with primitive initializers into new modules. Unit identities
+Moves extract constant declarations into new modules. Unit identities
 are the original statement ordinals. Each move changes ownership in the
 current graph, then checks the resulting cumulative placement against the
 original import-free module. The target's imports follow the requested order.
@@ -35,7 +35,6 @@ private structure IndexedBaseline (baseline : Program) where
   source : AuthenticatedSource.IndexedSource
   sourceEq : source.program = baseline
   bundle : EsmSplit.Bundle
-  retainedWrites : List Name
 
 structure ProvenCoreJS where
   private mk ::
@@ -61,8 +60,9 @@ def initial (program : Program) : ProvenCoreJS :=
       intro world _ final
       rfl }
 
-private def primitiveConst : CoreJS.Stmt → Bool
+private def movableConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
+  | .opaque _ [(_, .const)] [] _ .world => true
   | _ => false
 
 def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do
@@ -76,21 +76,21 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
   let source ← AuthenticatedSource.checkIndexedSource decoded
   unless source.localExports.isEmpty do
     throw "order-preserving moves require inline exports"
-  let mut retainedWrites := []
-  for (id, stmt) in source.source.body do
+  let bundle ← (source.source.body.zip (CheckedSplit.summarize source.program)).mapM fun
+      ((id, stmt), summary) => do
     match stmt with
-    | .opaque _ [] [] captures .world =>
-      -- A retained write must keep targeting a local binding, including writes
-      -- in deferred code. A move turns this entry's references into ESM imports.
+    | .opaque _ [] [] _ .world | .opaque _ [(_, .const)] [] _ .world =>
+      -- Writes in opaque code, including deferred code, must stay with their binding.
       let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
       let writes := Lower.analyzeTop node
       let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
-      retainedWrites := assigned.filter captures.contains ++ retainedWrites
+      return { summary with assigns := (assigned.filter stmt.free.contains).eraseDups }
     | _ =>
-      unless primitiveConst stmt do
-        throw s!"unsupported source unit {id}: expected a const with a primitive initializer or a retained statement without module bindings"
+      unless movableConst stmt do
+        throw s!"unsupported source unit {id}: expected a supported const declaration or a retained statement without module bindings"
+      return summary
   return { initial source.program with
-    indexed := some ⟨source, rfl, CheckedSplit.summarize source.program, retainedWrites.eraseDups⟩ }
+    indexed := some ⟨source, rfl, bundle⟩ }
 
 private def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
@@ -113,6 +113,11 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
     (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
     Except String (Transition baseline) := do
   let plan := planMove program operation spec indexed.bundle
+  for m in plan.mods do
+    for id in m.stmts do
+      for name in (indexed.bundle.stmt id).assigns do
+        unless m.declares indexed.bundle name do
+          throw s!"unit {id} would introduce an assignment to imported binding {name}"
   let originalOrder := indexed.source.source.body.map Prod.fst
   unless plan.execOrder == originalOrder do
     throw s!"move changes executable source order: expected {originalOrder}, got {plan.execOrder}"
@@ -143,12 +148,8 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       match state.program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    unless primitiveConst stmt do
-      throw s!"unsupported unit {unit}: expected a const with a primitive initializer"
-    if let some indexed := state.indexed then
-      if let .decl .const name _ := stmt then
-        if indexed.retainedWrites.contains name then
-          throw s!"moving unit {unit} would introduce an assignment to imported binding {name}"
+    unless movableConst stmt do
+      throw s!"unsupported unit {unit}: expected a supported const declaration"
   let spec := placement state.program operation
   let result ←
     match state.indexed with
