@@ -15,10 +15,11 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 )
 
 func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), testNamespace, "llm-svid").Workload
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-svid").Workload
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)
@@ -74,7 +75,7 @@ func TestWorkloadListenerUsesLiveSVIDAndReplacesCallerIdentity(t *testing.T) {
 }
 
 func TestWorkloadListenerDoesNotFallBackToValidBearerForStaleSVID(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyFor(t, testPolicyNamespace), testNamespace, "llm-stale-svid").Workload
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-stale-svid").Workload
 	backend := newFakeLiteLLM()
 	backendServer := newBackendServer(t, backend)
 	serverURL, client := newWorkloadIngressTestServer(t, workload, backendServer.URL)
@@ -111,7 +112,7 @@ func newWorkloadIngressTestServer(
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 
 	svidResolver, err := auth.NewSVIDResolver(workload.Objects, []string{workload.Sandbox.Namespace},
-		policyFor(t, testPolicyNamespace).View())
+		policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

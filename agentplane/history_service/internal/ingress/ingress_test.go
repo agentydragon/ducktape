@@ -13,6 +13,7 @@ import (
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -39,28 +40,25 @@ const (
 
 var kube *kubeapiserver.Server
 
-// defaultRunner is the workload a test's ingresses push as, and the PolicyService it is an Identity of: one per test,
-// so that the ingresses a test serves in turn (as restarted processes) see the same writer.
-type defaultRunner struct {
-	policy   *policyservice.Fixture
-	workload workloadauthtesting.IdentityWorkload
-}
-
 var defaultRunners sync.Map
 
-func defaultRunnerOf(t *testing.T) defaultRunner {
+// defaultRunnerOf is the workload a test's ingresses push as, an Identity of defaultPolicyOf(t): one per test, so that
+// the ingresses a test serves in turn (as restarted processes) see the same writer.
+func defaultRunnerOf(t *testing.T) workloadauthtesting.IdentityWorkload {
 	t.Helper()
 	if runner, ok := defaultRunners.Load(t); ok {
-		return runner.(defaultRunner)
+		return runner.(workloadauthtesting.IdentityWorkload)
 	}
-	policy := newIngressPolicy(t)
-	runner := defaultRunner{
-		policy:   policy,
-		workload: workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "history-default-runner-"+uuid.NewString()[:8]),
-	}
+	runner := workloadauthtesting.NewIdentityWorkload(t, kube, defaultPolicyOf(t), testNamespace, "history-default-runner-"+uuid.NewString()[:8])
 	defaultRunners.Store(t, runner)
 	t.Cleanup(func() { defaultRunners.Delete(t) })
 	return runner
+}
+
+// defaultPolicyOf is the PolicyService of test t over testPolicyNamespace.
+func defaultPolicyOf(t *testing.T) *policyservice.Fixture {
+	t.Helper()
+	return policyservice.ForTest(t, kube.Config, testPolicyNamespace, transport.SessionsURI)
 }
 
 func useAPIServer(server *kubeapiserver.Server) error {
@@ -87,8 +85,7 @@ func newIngressPacedBy(t *testing.T, timing Timing) testIngress {
 
 func serveIngress(t *testing.T, service *Service) testIngress {
 	t.Helper()
-	runner := defaultRunnerOf(t)
-	return serveSVIDIngress(t, service, testNamespace, runner.policy)(runner.workload.URI)
+	return serveSVIDIngress(t, service, testNamespace, defaultPolicyOf(t))(defaultRunnerOf(t).URI)
 }
 
 func newService(t *testing.T, timing Timing) (*Service, *sql.DB) {
@@ -436,7 +433,7 @@ func TestOutOfOrderAndConflictingPushesAreRefused(t *testing.T) {
 
 func TestASessionTakesPushesOnlyFromItsFirstWriter(t *testing.T) {
 	service, _ := newService(t, testTiming)
-	policy := newIngressPolicy(t)
+	policy := defaultPolicyOf(t)
 	firstWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "first-writer-"+uuid.NewString()[:8])
 	otherWorkload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "other-writer-"+uuid.NewString()[:8])
 	connect := serveSVIDIngress(t, service, testNamespace, policy)

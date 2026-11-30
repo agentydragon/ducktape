@@ -45,6 +45,7 @@ go_test(
         "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/identitycache",
+        "//agentplane/testing/kubeapiserver",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_sigs_controller_runtime//pkg/client/fake",
