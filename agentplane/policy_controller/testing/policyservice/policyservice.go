@@ -30,6 +30,13 @@ func Serve(t *testing.T, config *rest.Config, namespace, clientURI string) ident
 	if err != nil {
 		t.Fatal(err)
 	}
+	return ServeObjects(t, objects, namespace, clientURI)
+}
+
+// ServeObjects is Serve for tests that already own a controller-runtime client, including the
+// fake client. It still runs the production PolicyService implementation and its informers.
+func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
+	t.Helper()
 	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, nil)
 	if err != nil {
 		t.Fatal(err)
