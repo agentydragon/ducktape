@@ -179,7 +179,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		return errors.New("Sandbox inventory did not synchronize")
 	}
 	inventoryHealth.MarkSynced()
-	hub, err := wakeups.Listen(ctx, c.DispatcherDatabaseURL, store.NotifyChannel, store.SessionNotifyChannel)
+	hub, err := wakeups.Listen(ctx, c.DispatcherDatabaseURL, store.NotifyChannel, store.SessionNotifyChannel, store.MailboxNotifyChannel)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL listener: %w", err)
 	}

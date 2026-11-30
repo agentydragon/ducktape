@@ -81,6 +81,23 @@ service SessionDispatcher {
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
     option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
   }
+  // Session mailbox. Reads, watches and acknowledgements use ListSessions' retained owner scope.
+  // Appends are for Dispatcher service callers (the Notification Service) and carry the provenance
+  // they verified. A Session created before mailboxes has none: every call fails `FAILED_PRECONDITION`.
+  rpc ReadMailbox(ReadMailboxRequest) returns (ReadMailboxResponse) {}
+  // Entries after `after_cursor` in cursor order, then new ones; the stream ends with
+  // `reconnect_required` when its lease expires. Reconnect from the last cursor received.
+  rpc WatchMailbox(WatchMailboxRequest) returns (stream WatchMailboxResponse) {}
+  // Advances the acknowledged cursor; an older cursor changes nothing. A cursor beyond the
+  // last entry fails `OUT_OF_RANGE`.
+  rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
+  // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
+  // content answers with the existing entry; other content under that key fails `ALREADY_EXISTS`.
+  rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
+  // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
+  // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
+  // many unacknowledged messages fails `RESOURCE_EXHAUSTED`.
+  rpc AppendMailboxMessage(AppendMailboxMessageRequest) returns (AppendMailboxMessageResponse) {}
 }
 
 // Where a Dispatch is. The one vocabulary of every dispatch.
@@ -438,4 +455,98 @@ message WatchSessionsResponse {
   // Checkpoint after this frame. Intermediate writes may coalesce into the latest record.
   // Listener reconnect replays a full snapshot, including records before this cursor.
   string resume_token = 3;
+}
+
+message Mailbox {
+  string session_id = 1;
+  string mailbox_id = 2;
+  // Highest assigned entry cursor. Entries are numbered from 1 without gaps.
+  int64 last_cursor = 3;
+  // Highest cursor the Session has acknowledged.
+  int64 acknowledged = 4;
+}
+
+message MailboxEntry {
+  int64 cursor = 1;
+  google.protobuf.Timestamp created_at = 2;
+  oneof content {
+    MailboxEvent event = 3;
+    MailboxMessage message = 4;
+  }
+}
+
+// An immutable provider payload the Notification Service matched to subscriptions.
+message MailboxEvent {
+  string provider = 1;
+  // The provider's own key for the event, unique per Session and provider.
+  string source_event_key = 2;
+  repeated string subscription_ids = 3;
+  bytes payload = 4;
+}
+
+message MailboxMessage {
+  // Assigned by the Dispatcher; ignored in an append request.
+  string message_id = 1;
+  // The verified sender Identity and the Sandbox its credential is controlled by.
+  agentplane.proto.Identity sender = 2;
+  string sender_sandbox = 3;
+  // Unique per sender and Session mailbox.
+  string idempotency_key = 4;
+  // 1 to 32768 UTF-8 bytes.
+  string body = 5;
+  // The sender's own label for the Session it writes from; nothing verifies it.
+  optional string from_session = 6;
+}
+
+message ReadMailboxRequest {
+  string session_id = 1;
+  int64 after_cursor = 2;
+  // 1-100; zero selects 50.
+  uint32 limit = 3;
+}
+
+message ReadMailboxResponse {
+  Mailbox mailbox = 1;
+  repeated MailboxEntry entries = 2;
+}
+
+message WatchMailboxRequest {
+  string session_id = 1;
+  int64 after_cursor = 2;
+}
+
+message WatchMailboxResponse {
+  oneof frame {
+    MailboxEntry entry = 1;
+    // Every entry through the cursor of the last entry frame has been sent. May repeat.
+    CaughtUp caught_up = 2;
+    google.protobuf.Empty reconnect_required = 3;
+  }
+}
+
+message AcknowledgeMailboxRequest {
+  string session_id = 1;
+  int64 through_cursor = 2;
+}
+
+message AcknowledgeMailboxResponse {
+  Mailbox mailbox = 1;
+}
+
+message AppendMailboxEventRequest {
+  string session_id = 1;
+  MailboxEvent event = 2;
+}
+
+message AppendMailboxEventResponse {
+  MailboxEntry entry = 1;
+}
+
+message AppendMailboxMessageRequest {
+  string session_id = 1;
+  MailboxMessage message = 2;
+}
+
+message AppendMailboxMessageResponse {
+  MailboxEntry entry = 1;
 }

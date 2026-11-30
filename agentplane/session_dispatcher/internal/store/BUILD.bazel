@@ -7,6 +7,7 @@ go_library(
         "dispatch_page.go",
         "dispatch_workset.go",
         "execution.go",
+        "mailbox.go",
         "retention.go",
         "service_attribution.go",
         "session_lease.go",
@@ -54,6 +55,7 @@ go_test(
     srcs = [
         "fixtures_test.go",
         "identity_change_test.go",
+        "mailbox_integration_test.go",
         "placement_test.go",
         "session_lease_integration_test.go",
         "session_watch_integration_test.go",

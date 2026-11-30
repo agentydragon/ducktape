@@ -113,6 +113,11 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcher_BatchGetDispatches_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_ListSessionDispatches_FullMethodName: rule,
 		dispatcherpb.SessionDispatcher_CancelDispatch_FullMethodName:        rule,
+		dispatcherpb.SessionDispatcher_ReadMailbox_FullMethodName:           rule,
+		dispatcherpb.SessionDispatcher_WatchMailbox_FullMethodName:          rule,
+		dispatcherpb.SessionDispatcher_AcknowledgeMailbox_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
 	}
 }
 
@@ -268,6 +273,18 @@ func apiError(err error) error {
 		return status.Error(codes.NotFound, "dispatch not found")
 	case errors.Is(err, store.ErrNotAuthorized):
 		return status.Error(codes.PermissionDenied, "caller does not own the Session")
+	case errors.Is(err, store.ErrNoMailbox):
+		return status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, store.ErrMailboxEntryConflict):
+		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.Is(err, store.ErrMailboxQuota):
+		return status.Error(codes.ResourceExhausted, err.Error())
+	case errors.Is(err, store.ErrMailboxAcknowledgeTooFar):
+		return status.Error(codes.OutOfRange, err.Error())
+	case errors.Is(err, store.ErrMailboxServiceCallerOnly):
+		return status.Error(codes.PermissionDenied, err.Error())
+	case errors.Is(err, store.ErrMailboxMessageBodyInvalid):
+		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, store.ErrNotCancellable):
 		return status.Error(codes.FailedPrecondition, "delivery already began")
 	default:
