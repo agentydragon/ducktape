@@ -340,17 +340,14 @@ py_test(
     requires_docker = True,
     deps = [
         ":app",
+        ":app_fixtures",
         ":config",
         ":conftest",
-        ":games",
-        ":models",
-        ":rng",
         "//:conftest",
         "@pypi//fastapi",
         "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//sqlalchemy",
     ],
 )
 
@@ -491,4 +488,52 @@ py_library(
     name = "web_support",
     srcs = ["web_support.py"],
     deps = ["@pypi//fastapi"],
+)
+
+py_library(
+    name = "app_fixtures",
+    testonly = True,
+    srcs = ["app_fixtures.py"],
+    deps = [
+        ":app",
+        ":config",
+        ":models",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_test(
+    name = "test_app_admin",
+    srcs = ["test_app_admin.py"],
+    deps = [
+        ":app_fixtures",
+        ":conftest",
+        ":models",
+        "//:conftest",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
+    ],
+)
+
+py_test(
+    name = "test_app_games",
+    srcs = ["test_app_games.py"],
+    deps = [
+        ":app",
+        ":app_fixtures",
+        ":conftest",
+        ":games",
+        ":models",
+        ":rng",
+        "//:conftest",
+        "@pypi//fastapi",
+        "@pypi//httpx",
+        "@pypi//pytest_bazel",
+        "@pypi//sqlalchemy",
+    ],
 )
