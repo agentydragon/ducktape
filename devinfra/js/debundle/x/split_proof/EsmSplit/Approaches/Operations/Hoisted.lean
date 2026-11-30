@@ -57,8 +57,8 @@ def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false
       | zero => rw [runUnits_zero, runUnits_zero, empty]
       | succ fuel =>
         rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
-          HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor,
-          runs w (fuel + 1)]⟩
+          HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
+        exact runs w (fuel + 1)⟩
   else
     throw "entry exports do not resolve to the same live cells"
 
