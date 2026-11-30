@@ -219,7 +219,7 @@ flowchart LR
     NOTIFICATION_COMMAND_OUTCOME_DESIGN[Unscheduled: notice delivery without reading history]
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
     NOTIFICATION_SERVICE_SPLIT -. related .-> NOTIFICATION_COMMAND_OUTCOME_DESIGN
-    DISPATCHER_INBOX_CUTOVER[Ready: switch inbox storage and API to Dispatcher without backfill]
+    DISPATCHER_INBOX_CUTOVER[In progress: switch inbox storage and API to Dispatcher without backfill]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Blocked: unify Dispatcher inbox event/message append]
     NOTIFICATION_INBOX_TABLES_DROP[Blocked: drop the old Notification Service inbox tables]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
@@ -468,15 +468,30 @@ the removal of the Notification Service's inbox and message RPCs (#21023); subsc
 ID, with every existing one deleted (#21026, migration `00028`); and the removal of its notice worker,
 notice store, delivery claims, debounce and the inbox entry reads and writes.
 
-Remaining:
+Pending:
 
-1. Fence source work on the subscription instead of the inbox lease, then remove the inbox lease, the
-   inbox row (`subscription.session_id` still references `inbox.session_id`), `subscription_match` and the
-   per-inbox quotas (now per Session).
-2. Remove the `CLEANUP`-tombstoned retired settings (`notice_debounce`, `unavailable_destination_retry_s`,
-   `history_service`, `quotas.entries_per_inbox`, `quotas.unacknowledged_messages_per_sender`,
-   `message_body_limit_bytes`) from the Python settings and cdk8s environment, then from the Go config,
-   after the manifests that no longer set them have rolled out.
+1. **Fence source work on the subscription instead of the inbox lease.** Source claims
+   (`ClaimSource`, `Source`, `SourceFailed` and related) still lease on the inbox row. Then remove the
+   inbox lease, the inbox row (`subscription.session_id` still references `inbox.session_id`),
+   `subscription_match` and the per-inbox quotas (now per Session). Expect a data-shape decision here:
+   where the source lease and next-attempt state live once the inbox row is gone.
+2. **The cutover release.** Operator approval needed: deploy with every Session that existed before it
+   stopped, no backfill, and old inbox content dropped. Existing Sessions already have mailboxes
+   (#20993) and every existing subscription is deleted by migration `00028`.
+3. **Settings cleanup, after step 2 has rolled out.** Remove the retired settings from the Python
+   settings and cdk8s environment, then from the Go config. They are `CLEANUP(added 2026-11-30)`
+   tombstoned and still decode so an old ConfigMap does not crash the new image: `notice_debounce`,
+   `unavailable_destination_retry_s`, `history_service`, `quotas.entries_per_inbox`,
+   `quotas.unacknowledged_messages_per_sender`, `message_body_limit_bytes`.
+
+Cleanups:
+
+- Drop the old inbox tables in a later release: `NOTIFICATION_INBOX_TABLES_DROP`.
+- `docs/api.md`, `architecture.md` and the README describe the mailbox model; recheck them when step 1
+  removes the inbox row.
+- Mailbox limits and retention are deliberately deferred: `DISPATCHER_MAILBOX_LIMITS`.
+- Not examined: `//agentplane/system_tests/suites:test_real_model` failed once on the re-key branch
+  before its rebase; read its log if it fails in CI.
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.
@@ -515,7 +530,10 @@ sender sees when a mailbox is full. Decide from observed mailbox growth.
 
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
 
-**Mailboxes landed (#20834).** Add the Dispatcher-owned `OPEN`/`CLOSED`
+**Mailboxes landed (#20834); decisions made, operator, 2026-11-30:** only the app may close or reopen
+(the Dispatcher refuses every other caller, by an explicit allowlist of the app's service identity at
+the callsite); closing aborts the Session's in-progress turn; reopening resumes delivery of queued
+mailbox entries and of every command enqueued for the Session. Add the Dispatcher-owned `OPEN`/`CLOSED`
 admission state. Closing atomically rejects new Session commands and inbox appends, suppresses
 automatic wake and asks the selected host to interrupt and stop. Queued commands are held, not
 cancelled (operator, 2026-11-30): delivery skips a closed Session with a closed-Session blocker on
