@@ -30,9 +30,16 @@ private def operations (json : Json) : Except String (List MoveOperation) := do
   rows.toList.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
-private def checked (nodes : Array Json) (requests : List MoveOperation) : Except String CoreJS.Program := do
+/-- The import-free constructor has no template registry. A source with tagged
+template sites takes the one-file graph route, which installs one. -/
+private def standalone? (nodes : Array Json) (requests : List MoveOperation) :
+    Except String (Option CoreJS.LinkedInput.DecodedSource) := do
   let first :: _ := requests | throw "expected at least one move"
   let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes first.source
+  return if source.hasTemplates then none else some source
+
+private def checked (source : CoreJS.LinkedInput.DecodedSource) (requests : List MoveOperation) :
+    Except String CoreJS.Program := do
   let mut state ← initialDecoded source
   for (request, i) in requests.zipIdx do
     state ← (applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
@@ -84,10 +91,11 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
   let entry ← IO.ofExcept (GraphModule.fromAST name ast)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
   if deps.isEmpty then
-    let program ← IO.ofExcept (checked entry.nodes requests)
-    let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source)
-    publish [{ programs, source, input, work }] entry.nodes out work program
-    return program
+    if let some decoded ← IO.ofExcept (standalone? entry.nodes requests) then
+      let program ← IO.ofExcept (checked decoded requests)
+      let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source)
+      publish [{ programs, source, input, work }] entry.nodes out work program
+      return program
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
   let files ← discover entry deps root work
@@ -119,7 +127,12 @@ def main (args : List String) : IO UInt32 := do
       | none =>
         let ast ← readJson sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
-        IO.ofExcept (checked nodes requests)
+        match ← IO.ofExcept (standalone? nodes requests) with
+        | some decoded => IO.ofExcept (checked decoded requests)
+        | none =>
+          let some first := requests.head? | throw (IO.userError "expected at least one move")
+          let file ← IO.ofExcept (GraphModule.fromAST first.source ast)
+          return (← IO.ofExcept (checkedGraph first.source [file] requests)).program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource sourcePath out work requests

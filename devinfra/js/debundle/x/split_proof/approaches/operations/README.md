@@ -380,6 +380,20 @@ identities, the live counter before and after an update, the module's own
 filename and a failing request, in both trees. Moving any pinned unit, or into
 a path that the lazy module occupies, is refused.
 
+### Tagged templates
+
+Each tagged template site reads its own template object (ECMA-262
+`GetTemplateObject`): a frozen array of cooked strings, `undefined` for an
+invalid escape, with a frozen `raw` array. The site's binding is named by its
+original unit and lexical position, so a move keeps it. For the proof, Lean
+links both layouts with a model-only provider that allocates one object per
+site before any consumer runs; the emitted files keep the tag syntax. An
+import-free input with a tagged template takes the graph route, which installs
+that provider. Cooked or raw text with an isolated UTF-16 surrogate and an
+optional-chain tag are refused. The
+[tagged template fixture](fixtures/tagged_templates/) moves sites and checks
+per-site identity, raw and cooked strings and a member tag's receiver.
+
 The [graph fixture](fixtures/static_graph/) extracts a private increment
 function from a counter provider, moves two functions from its API importer,
 then splits the API worker. Both original files contribute unit 0. The API

@@ -146,6 +146,7 @@ def checkedGraph (entry : String) (files : List GraphModule)
     (requests : List MoveOperation) (existing : List String := []) : Except String CheckedGraph := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
+  let mut templates := #[]
   let mut locationDependent := false
   let mut dynamicTargets : List String := []
   for file in files do
@@ -154,13 +155,18 @@ def checkedGraph (entry : String) (files : List GraphModule)
         locationDependent := true
         dynamicTargets := dynamicTargets ++ (← (literalDynamicTargets file.name node).mapError
           fun why => s!"{file.name}: {why}")
-    let original ← (LinkedInput.decodeOperationsModule file.name file.nodes nodes.size).mapError
+    let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes nodes.size).mapError
       fun why => s!"{file.name}: {why}"
+    templates := templates ++ sites.toArray
     parts := parts.push ({ file, base := nodes.size, original, modules := [original] } : GraphPart)
     nodes := nodes ++ file.nodes
   let together (ps : Array GraphPart) : Program := ⟨entry, ps.toList.flatMap (·.modules)⟩
+  -- A site keeps its binding wherever its unit moves, so both layouts read the
+  -- one template object the registry allocates for it.
+  let install (p : Program) := LinkedInput.installTemplates p templates.toList
   let before := together parts
   checkGraph before
+  let installed ← install before
   for (request, i) in requests.zipIdx do
     parts ← (do
       validateModulePaths [request.target]
@@ -177,7 +183,7 @@ def checkedGraph (entry : String) (files : List GraphModule)
       let next := parts.set! index (← (part.move request).mapError fun why => s!"{part.file.name}: {why}")
       let after := together next
       checkGraph after
-      let pair ← checkProbePair before after
+      let pair ← checkProbePair installed (← install after)
       let _ ← checkLinkedMove pair (allowInitializerSwap := true)
       for original in before.modules do
         let a ← EntryExports.resolve original.name pair.before.linked
