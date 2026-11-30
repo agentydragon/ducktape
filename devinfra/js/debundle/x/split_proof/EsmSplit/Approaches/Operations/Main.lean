@@ -23,9 +23,20 @@ private def operation (json : Json) : Except String MoveOperation := do
 private def verdict (status : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("status", .str status) :: fields)
 
-private def checked (source : Json) (request : MoveOperation) : Except String CoreJS.Program := do
-  let program ← CoreJS.LinkedInput.decodeSingletonSource source request.source
-  return (← applyChecked (initial program) request).program
+private def operations (json : Json) : Except String (List MoveOperation) := do
+  let rows := match json with
+    | .arr items => items.toList
+    | item => [item]
+  rows.zipIdx.mapM fun (item, i) =>
+    (operation item).mapError fun why => s!"operation {i + 1}: {why}"
+
+private def checked (source : Json) (requests : List MoveOperation) : Except String CoreJS.Program := do
+  let first :: _ := requests | throw "expected at least one move"
+  let program ← CoreJS.LinkedInput.decodeSingletonSource source first.source
+  let mut state := initial program
+  for (request, i) in requests.zipIdx do
+    state ← (applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
+  return state.program
 
 private def publish (ast : Json) (source : String) (input out work : System.FilePath)
     (program : CoreJS.Program) : IO Unit := do
@@ -45,21 +56,23 @@ def main (args : List String) : IO UInt32 := do
       | [ast, op] => pure (ast, op, none)
       | [js, op, out] => pure (js, op, some out)
       | _ => throw (IO.userError "usage: operations SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
-    let request ← IO.ofExcept (operation (← readJson operationPath))
+    let requests ← IO.ofExcept (operations (← readJson operationPath))
     let program ← IO.FS.withTempDir fun work => do
       match output with
-      | none => IO.ofExcept (checked (← readJson sourcePath) request)
+      | none => IO.ofExcept (checked (← readJson sourcePath) requests)
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         let source ← IO.FS.readFile sourcePath
         let input := work / "input.mjs"
         IO.FS.writeFile input source
         let ast ← loadProgram input work true
-        let program ← IO.ofExcept (checked ast request)
+        let program ← IO.ofExcept (checked ast requests)
         publish ast source input out work program
         return program
-    IO.println (verdict "accepted" [("source", .str request.source), ("target", .str request.target),
-      ("modules", Lean.toJson (program.modules.map (·.name)))]).compress
+    let single := match requests with
+      | [request] => [("source", Json.str request.source), ("target", Json.str request.target)]
+      | _ => []
+    IO.println (verdict "accepted" (single ++ [("modules", Lean.toJson (program.modules.map (·.name)))])).compress
     pure 0
   catch e =>
     IO.println (verdict "rejected" [("reason", .str e.toString)]).compress

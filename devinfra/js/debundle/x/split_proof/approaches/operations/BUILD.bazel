@@ -11,7 +11,10 @@ js_test(
     data = [
         "fixtures/simple_move/entry.mjs",
         "fixtures/simple_move/operation.json",
+        "fixtures/two_moves/entry.mjs",
+        "fixtures/two_moves/operations.json",
         "//devinfra/js/debundle/x/split_proof:operations",
+        "//devinfra/js/debundle/x/split_proof/translation:parser",
     ],
     entry_point = "move_bundle_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
