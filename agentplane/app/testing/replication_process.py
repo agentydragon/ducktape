@@ -149,6 +149,9 @@ class AppProcess:
 
         async with httpx.AsyncClient(
             verify=self.login_ca,
+            # Not httpx's 5 s default: on a starved executor the app's session commit alone took 5.53 s and the
+            # login completed 50 ms after the client gave up (agentplane/app/debug/thread_browser_ci/).
+            timeout=30,
             follow_redirects=True,
             headers={"X-Agentplane-Auth-Trace": trace_id},
             event_hooks={"request": [request_hook], "response": [response_hook]},
@@ -330,13 +333,14 @@ async def oidc_provider(
     directory: Path, *, client_id: str = "test-agentplane", options: OIDCProviderOptions | None = None
 ) -> AsyncIterator[tuple[str, Path, str]]:
     provider_options = options or OIDCProviderOptions()
-    certificate = browser_certificate(directory)
+    # RSA key generation takes seconds on a loaded executor; other in-loop servers keep serving meanwhile.
+    certificate = await asyncio.to_thread(browser_certificate, directory)
     certificate.port_reservation.close()
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         issuer_path = "/application/o/agentplane/" if provider_options.authentik_compatible else ""
         url = f"https://127.0.0.1:{listener.getsockname()[1]}{issuer_path}"
-        private, public = generate_rsa_keypair()
+        private, public = await asyncio.to_thread(generate_rsa_keypair)
         subject = "test-operator"
         app = build_mock_oidc_app(
             issuer_url=url,
