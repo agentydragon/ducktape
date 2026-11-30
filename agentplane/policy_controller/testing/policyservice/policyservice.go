@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -69,4 +70,17 @@ func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI s
 			CertFile: clientSVID.CertFile, KeyFile: clientSVID.KeyFile, ClientURI: clientURI,
 		},
 	}
+}
+
+// ServeClient adapts a static fake client for tests that only need the initial PolicyService
+// snapshot. Its watch stream remains open but does not synthesize change events.
+func ServeClient(t *testing.T, objects client.Client, namespace, clientURI string) identitycache.Peer {
+	t.Helper()
+	return ServeObjects(t, staticWatchClient{Client: objects}, namespace, clientURI)
+}
+
+type staticWatchClient struct{ client.Client }
+
+func (staticWatchClient) Watch(context.Context, client.ObjectList, ...client.ListOption) (watch.Interface, error) {
+	return watch.NewRaceFreeFake(), nil
 }
