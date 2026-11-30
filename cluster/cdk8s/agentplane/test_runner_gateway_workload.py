@@ -160,7 +160,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.history_service.HistoryService/FindSessions",
         "/agentplane.history_service.HistoryService/WatchSessionSummaries",
     ]
-    assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI, NOTIFICATIONS_URI]
+    assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
 def test_session_delegation_is_a_dispatcher_caller_without_wake_authority(scratch_app: App) -> None:

@@ -3241,7 +3241,6 @@ data:
     reader_service_callers:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
-      - spiffe://agentplane/notifications
     service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
