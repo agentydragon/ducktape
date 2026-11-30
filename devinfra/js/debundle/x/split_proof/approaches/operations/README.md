@@ -318,6 +318,12 @@ same binding. Export lists occupy original source ordinals, including empty
 lists and lists before their declarations. Move requests select executable
 units. Every move checks the original public names and their live cells.
 
+A move that leaves a captured binding in the entry while the entry imports the
+worker plans an import cycle. A cyclic plan can pass, e.g. a moved function
+declaration whose capture the entry already exports. A refused one reports
+`move would create an import cycle between <importer> and <provider>` ahead of
+the failed check.
+
 The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
 operation that moves its first declaration, `helper`, into `elements.mjs`.
 Run the file-to-file command from the repository root. Give it the original

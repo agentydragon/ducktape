@@ -92,6 +92,30 @@ test("refuse to split a mutable function binding from a closure that writes it",
   }
 });
 
+test("refuse to move a function away from a retained constant it reads", () => {
+  for (const input of [
+    "const scale = 3; function total(x) { return x * scale; } export { total };",
+    "const scale = 3; const total = (x) => x * scale; export { total };",
+  ]) {
+    rejectMove(input, [1], /import cycle between worker\.mjs and entry\.mjs/);
+  }
+});
+
+test("accept a cyclic move whose entry already exports the function's capture", () => {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closure-cycle-"));
+  const source = path.join(root, "entry.mjs");
+  const operations = path.join(root, "operation.json");
+  writeFileSync(source, "const scale = 3; function result(x) { return x * scale; } export { result, scale };");
+  writeFileSync(
+    operations,
+    JSON.stringify([{ source: "entry.mjs", target: "worker.mjs", units: [1], importOrder: ["entry.mjs"] }])
+  );
+  const out = path.join(root, "out");
+  move(source, operations, out, 0);
+  assert.deepEqual(namedImports(path.join(out, "worker.mjs")), [["./entry.mjs", ["scale"]]]);
+  assert.equal(invokeExport(path.join(out, "entry.mjs")), '["result",15]\n');
+});
+
 test("refuse a closure that can observe its original module URL", () => {
   rejectMove("const url = () => import.meta.url; export const result = url;", [0], /requires source-module/);
 });
