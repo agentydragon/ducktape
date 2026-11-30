@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // Serve starts the production PolicyService implementation against the API server reached by
@@ -55,7 +56,7 @@ func NewFromConfig(t *testing.T, config *rest.Config, namespace, clientURI strin
 // write. The Identity backend follows RunTests, as for Fixture.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	peer, _ := serve(t, objects, namespace, openRecords(t), clientURI, "")
+	peer, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI, "")
 	return peer
 }
 
@@ -64,7 +65,7 @@ func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI s
 // WithdrawDeclaredIdentity; the second peer is its.
 func ServeDatabase(t *testing.T, objects client.WithWatch, namespace, clientURI, declarerURI string, records *identitystore.Store) (identitycache.Peer, identitycache.Peer) {
 	t.Helper()
-	return serve(t, objects, namespace, records, clientURI, declarerURI)
+	return serve(t, objects, namespace, records, nil, clientURI, declarerURI)
 }
 
 // database is the PostgreSQL server of the package's RunTests, nil in Kubernetes mode.
@@ -94,13 +95,34 @@ func openRecords(t *testing.T) *identitystore.Store {
 	return store
 }
 
-func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, clientURI, declarerURI string) (identitycache.Peer, identitycache.Peer) {
+// ServeClaimOwner serves PolicyService over an empty Kubernetes as RunTests configures it, which must be database mode:
+// claims exist only there. ownerURI reads and writes Identities, and owns the claims of ownerKind (`sandbox`,
+// `session` or `connection`).
+func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identitycache.Peer {
+	t.Helper()
+	kind := policyrpc.ClaimOwnerKind(ownerKind)
+	if err := kind.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	records := openRecords(t)
+	if records == nil {
+		t.Fatal("ServeClaimOwner needs database mode: call policyservice.RunTests from TestMain")
+	}
+	scheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	peer, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, "")
+	return peer
+}
+
+func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI, declarerURI string) (identitycache.Peer, identitycache.Peer) {
 	t.Helper()
 	var declarers []string
 	if declarerURI != "" {
 		declarers = []string{declarerURI}
 	}
-	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, declarers, nil, records)
+	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, declarers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
