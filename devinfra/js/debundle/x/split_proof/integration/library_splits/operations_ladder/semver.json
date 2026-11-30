@@ -1,0 +1,4 @@
+[
+  { "source": "entry.mjs", "target": "runtime.mjs", "units": [0, 1] },
+  { "source": "entry.mjs", "target": "internal/constants.mjs", "units": [2], "importOrder": ["runtime.mjs"] }
+]

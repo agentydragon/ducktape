@@ -37,6 +37,34 @@ boundary for an unbundled static graph exercised through its public entry.
 
 The source-file column counts JS, JSX, and TypeScript files (including TSX) in the listed release paths. It excludes declaration files, tests (including colocated `*.test.*`, `*.spec.*`, and `packages/utils/test-utils.ts`), mocks, snapshots, and benchmarks. These counts describe the upstream source tree. Tree-shaking and entry-point selection can omit some of those files from a particular bundle.
 
+## Operations CLI on two full package entries
+
+At `4b6b4fce91`, both unsplit entries passed their Node API checks.
+The operations CLI rejected both while constructing the initial state,
+before applying a move or writing any modules. **Upstream files recovered: 0 in each package.**
+
+| Input                                                                                                                | First upstream file requested                                                                                                                                                                                                                | First blocker                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Acorn 8.19.0, published `dist/acorn.mjs` (234,658 bytes, 444 units)                                                  | [Unicode identifier continuation table](https://github.com/acornjs/acorn/blob/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src/generated/astralIdentifierCodes.js), unit 0 in [the move request](operations_ladder/acorn.json)             | Unit 0 is `var astralIdentifierCodes = […]`. Both the declaration kind and the array initializer exceed the supported move rules. |
+| semver 7.8.6, complete CommonJS `index.js` bundled as ESM by esbuild 0.28.2 (47 input files, 70,852 bytes, 50 units) | [Internal constants](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/internal/constants.js), unit 2. [The move request](operations_ladder/semver.json) puts its two bundler helpers in `runtime.mjs` first. | Unit 0 is `var __getOwnPropNames = Object.getOwnPropertyNames`. Selecting only the constants wrapper also fails at unit 0.        |
+
+The CLI reports `unsupported source unit 0` for both entries. It [summarizes every input unit](../../EsmSplit/Approaches/Operations/Move.lean) before checking a move. Picking a different first file therefore cannot bypass this refusal.
+
+The [diagnostic runs](https://app.buildbuddy.io/invocation/c190fa7f-b6cd-403d-b05a-0a8786fa4d8e) isolate three boundaries:
+
+- **Declaration kind.** Moving `var n = 1` fails. The same move with `let` or `const` succeeds.
+- **Acorn's array.** Even `const chars = [1]` and `const chars = []` fail. Recovering the Unicode table requires preserving one initialized array and its identity across imports.
+- **semver's runtime.** In a diagnostic copy of just the two helpers and the constants wrapper, changing the three top-level declarations to `const` lets the checker reach scheduling. Moving the wrapper alone would put it before its helper and is refused. Moving the helpers first, then the wrapper, emits three modules. Node saw the same constants as in the unsplit control, and two calls to the split wrapper returned the same object. This result covers only the modified three-unit input.
+
+To replay both full entries, pass a fresh absolute output directory with an existing parent:
+
+```sh
+p=//devinfra/js/debundle/x/split_proof/integration/library_splits
+bb run "$p:operations_ladder" -- "$PWD/operations-ladder-output"
+```
+
+The [runner](operations_ladder/run.mjs) checks the input hashes, exercises Acorn's Unicode identifier parsing and semver's public range API, and prints each CLI verdict. It keeps the inputs and any emitted split for inspection and exits 1 if either request is refused.
+
 ## Historical placement results
 
 This table records historical outcomes at `5185a1aa9879e260b986de8e89a3973c943355c9`.
