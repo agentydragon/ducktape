@@ -241,11 +241,11 @@
       "sha256": "y1dN8F+DoJwS0yExTwSbAjptaI01M4+TBhhT+MQ0wXk="
     },
     "plaid-spend-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-0cedafc07747/plaid_spend_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "biV0GYcJpIOp25/yH/ZJZaZbFD7EGmn/vTGPsWyOpyI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-5e699558b306/plaid_spend_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "xdUQ47d11ue2or1P4BjKY7zh75/nHF7BgAlVDT3Rd/Q="
     },
     "plaid-spend-desktop-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-0cedafc07747/plaid-spend-desktop.zip",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-5e699558b306/plaid-spend-desktop.zip",
       "sha256": "iR7tohIoqZGHfVJ0jmIjP6I8JSkW4pnvQQ1f3P4q1vw="
     },
     "pr-visuals": {
