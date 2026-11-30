@@ -58,7 +58,8 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 prevents publication of the output directory.
 
 A move extracts single-name `const` declarations and synchronous function
-declarations from an import-free input.
+declarations from an import-free input. A single-name `let` can move with
+a primitive initializer and its writers.
 Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
 optional chains, can be opaque initializers. If every initializer is a literal
@@ -80,6 +81,12 @@ inside nested functions. Retained statements can declare block-local bindings.
 A module-scoped `var` inside a retained statement is outside this construction.
 Direct `eval`, top-level `await`, and code that requires the original module
 location also prevent this construction.
+
+The [mutable-state fixture](fixtures/mutable_state/) moves `let count = 0` and
+its increment function together. An unchanged consumer reads both the public
+ESM binding and an entry-local reader after each increment. Both observe 0,
+1 and 2. Every operation checks that each writer still owns its binding,
+including moves that split an already-created worker.
 
 A synchronous arrow can move as a `const` initializer. Its captures can come
 from another worker and must resolve to the same cells. An ordinary function
