@@ -63,9 +63,10 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
-A move extracts single-name `const` declarations, function declarations
-(including async and generator functions), class declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
-a primitive initializer and its writers.
+A move extracts single-name `const` and `let` declarations, function
+declarations (including async and generator functions), class declarations and
+whole top-level expression statements from an import-free input. A `let` moves
+with its writers.
 
 Top-level `var` declarations use the module's mutable binding, initialized to
 `undefined` at link time. The initializer executes at the declaration's
@@ -124,12 +125,16 @@ This path supports inline exports and standalone named export lists. A move
 must keep assignments with their binding declarations, including assignments
 inside nested functions. Retained statements can declare block-local bindings.
 
-A variable declaration that lowers but has no movable shape, such as
-`const b = new C()`, a destructuring `const` or `let b = [a]`, stays in its
-module as a retained statement, and selecting it is refused. Other units move
-around it under the same schedule checks. The
-[retained declaration test](retained_declaration_test.mjs) moves a constant
-past one of each kind.
+Any single-name declaration whose initializer lowers can move, including
+`new C()`, calls, object literals that call, function expressions and arrows
+with opaque bodies. The initializer runs as one unit of the checked schedule,
+so an effectful one moves only together with the units around it that keep
+its order, e.g. a contiguous run peeled into a new module; moving it past
+another effect is refused (`cannot exchange units`). A destructuring
+declaration stays in its module as a retained statement, and selecting it is
+refused (`unsupported unit N`). Other units move around retained statements
+under the same schedule checks. The
+[retained declaration test](retained_declaration_test.mjs) covers each kind.
 
 A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
 as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
@@ -258,9 +263,7 @@ The [object-literal super fixture](fixtures/object_super/) moves the prototype
 object, then an object literal whose methods and nested arrow use `super`,
 while the entry keeps the `Object.setPrototypeOf` call. Its consumer borrows a
 method onto another receiver, patches the prototype object and replaces the
-literal's prototype, and checks that lookups follow the home object. An object
-literal with a getter, setter or `__proto__: …` entry lowers but cannot move
-yet (`unsupported unit N`); it stays in its module.
+literal's prototype, and checks that lookups follow the home object.
 
 A class whose definition evaluates computed keys stays in its module, while
 the units around it move. Each key is evaluated once, in source order, with
