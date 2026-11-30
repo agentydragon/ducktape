@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedDeployment
 import EsmSplit.CoreJS.ModuleInput
+import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StructuralRefusal
 import EsmSplit.ESTreeUnits
@@ -257,7 +258,9 @@ private def Parsed.body {nodeCount : Nat} (p : Parsed nodeCount) (base : Nat) : 
 with a part-zero script and can script individual callable bodies. -/
 private inductive BodyFormat where
   | linked
-  | operations
+  /-- With `pinLocation`, a unit containing `import()` or `import.meta` is an
+  opaque unit. The operations graph checker keeps it in its original module. -/
+  | operations (pinLocation : Bool)
   | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : Json)
   | recorded (scripts : Std.HashSet (Nat × Nat))
@@ -325,7 +328,9 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
   | .recorded scripts =>
     if scripts.contains (origin, 0) then
       return ← retain none
-  | .operations =>
+  | .operations pinLocation =>
+    if pinLocation && ModuleLocation.dependent j then
+      return ← retain (some [])
     if !exported && Lower.typ j == "ExpressionStatement" then
       -- Retention checks source context and captures even when this unit lowers concretely.
       let retained ← retain none
@@ -376,7 +381,7 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
       return (s, name, sites)
   if format.scripts.contains (origin, 0) then
     throw (.unclassified "unsupported opaque default export")
-  if let .operations := format then
+  if let .operations _ := format then
     checkOperationsDeclarationContext j ((checkedDeclarationSyntax j).getD "default export expression")
   let (ast, sites) := numberSites origin format.scripts j
   let (name, s) ←
@@ -524,9 +529,9 @@ without needing template installation. When the operation checker supplies its
 original nodes, independently check the reparsed scope-annotated syntax of
 opaque statements and moved closures against the original unit at each ordinal. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
-    (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none) :
-    Except String Module := do
-  let format := if sourceNodes.isSome then BodyFormat.operations else .linked
+    (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none)
+    (pinLocation := false) : Except String Module := do
+  let format := if sourceNodes.isSome then BodyFormat.operations pinLocation else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
   let units := parsed.units
@@ -814,7 +819,7 @@ private def decode (format : BodyFormat) (source providers files : Json) (P : Es
         StructuralRefusal.unclassified
   let (before, after) ←
     match format with
-    | .linked | .operations | .deferredClass _ | .recorded _ =>
+    | .linked | .operations _ | .deferredClass _ | .recorded _ =>
       pure (before, after)
     | .structural _ location _ =>
       pure
@@ -909,13 +914,14 @@ def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer :
 whole world requests. Other declarations use the linked lowering. -/
 def decodeOperationsSourceNodes (nodes : Array Json) (entry : String) :
     Except String DecodedSource :=
-  decodeSourceNodes .operations .openWorldReferences nodes entry "bundle.mjs"
+  decodeSourceNodes (.operations false) .openWorldReferences nodes entry "bundle.mjs"
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
-follow the preceding files in the graph-wide identity space. -/
+follow the preceding files in the graph-wide identity space. Units that use
+`import()` or `import.meta` lower opaquely; the graph checker pins them. -/
 def decodeOperationsModule (name : String) (nodes : Array Json) (base : Nat) :
     Except String Module := do
-  let parsed ← (parse .operations .openWorldReferences name nodes base).mapError StructuralRefusal.reason
+  let parsed ← (parse (.operations true) .openWorldReferences name nodes base).mapError StructuralRefusal.reason
   unless parsed.templates.isEmpty do throw "checked construction does not install template objects"
   return parsed.numbered name base
 

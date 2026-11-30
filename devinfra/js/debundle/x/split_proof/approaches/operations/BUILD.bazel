@@ -39,6 +39,19 @@ js_test(
 )
 
 js_test(
+    name = "dynamic_import_test",
+    data = [
+        "fixtures/dynamic_import/entry.mjs",
+        "fixtures/dynamic_import/lazy.mjs",
+        "fixtures/dynamic_import/operations.json",
+        "fixtures/dynamic_import/shared.mjs",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "dynamic_import_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "graph_exchange_test",
     data = [
         "fixtures/graph_exchange/consumer.mjs",

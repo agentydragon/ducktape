@@ -46,6 +46,10 @@ private def importMeta (j : Json) : Bool :=
     (j.getObjVal? "meta" >>= FromESTree.identifier).toOption == some "import" &&
     (j.getObjVal? "property" >>= FromESTree.identifier).toOption == some "meta"
 
+/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. -/
+partial def dependent (j : Json) : Bool :=
+  importMeta j || Lower.typ j == "ImportExpression" || (Lower.children j).any dependent
+
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (j : Json) (options : BrowserOptions := {}) :
     Except String (Array Use) := do

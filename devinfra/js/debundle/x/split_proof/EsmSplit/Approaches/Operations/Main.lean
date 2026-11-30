@@ -38,13 +38,15 @@ private def checked (nodes : Array Json) (requests : List MoveOperation) : Excep
     state ← (applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
   return state.program
 
+/-- `pinned` names the original modules, which keep their paths and may hold
+units that use `import()` or `import.meta`. -/
 private def publish (parts : List OutputPart) (nodes : Array Json) (out work : System.FilePath)
-    (program : CoreJS.Program) : IO Unit := do
+    (program : CoreJS.Program) (pinned : List String := []) : IO Unit := do
   let result ← certifyOutput parts out work false false fun files => do
     let verified : Except String Unit := do
       CoreJS.ConstructedOutput.checkNoWrittenImports files
       let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
-        (sourceNodes := some nodes)
+        (sourceNodes := some nodes) (pinned := pinned)
       return ()
     pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
@@ -89,7 +91,8 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
   IO.ofExcept (validateModulePaths [name])
   let root := path.parent.getD "."
   let files ← discover entry deps root work
-  let graph ← IO.ofExcept (checkedGraph name files requests)
+  let existing ← requests.filterM fun request => (root / request.target).pathExists
+  let graph ← IO.ofExcept (checkedGraph name files requests (existing.map (·.target)))
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
     let file := part.file
@@ -100,7 +103,7 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
         IO.FS.writeFile input file.source
         IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source)
     parts := parts.push ({ programs, source := file.source, input, work, verbatim } : OutputPart)
-  publish parts.toList graph.nodes out work graph.program
+  publish parts.toList graph.nodes out work graph.program (graph.parts.map (·.file.name))
   return graph.program
 
 def main (args : List String) : IO UInt32 := do

@@ -18,10 +18,11 @@ def checkNoWrittenImports (files : Json) : Except String Unit := do
 
 /-- Lower the independently parsed files using the constructor's file names
 and source ordinals. Bodies, binding names, imports and exports come from the
-reread files. The staged ESTree comparison still checks the full artifact. -/
+reread files. The staged ESTree comparison still checks the full artifact.
+Only the `pinned` modules may lower units that use `import()` or `import.meta`. -/
 def decodeConstructedOutput (files : Json) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none) :
-    Except String Program := do
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none)
+    (pinned : List String := []) : Except String Program := do
   let names := (← files.getObj?).toList.map Prod.fst
   unless names.Perm (constructed.modules.map (·.name)) do
     throw "output filenames differ from the constructed modules"
@@ -29,15 +30,17 @@ def decodeConstructedOutput (files : Json) (constructed : Program)
     constructed.modules.mapM fun m => do
         let nodes ← ESTreeUnits.nodes (← files.getObjVal? m.name)
         LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
+          (pinLocation := pinned.contains m.name)
   return { entry := constructed.entry, modules }
 
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : Json) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none) :
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none)
+    (pinned : List String := []) :
     Except String
-      (PLift (decodeConstructedOutput files constructed profile sourceNodes = .ok constructed)) := do
-  match lowered : decodeConstructedOutput files constructed profile sourceNodes with
+      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned = .ok constructed)) := do
+  match lowered : decodeConstructedOutput files constructed profile sourceNodes pinned with
   | .error reason =>
     throw reason
   | .ok actual =>
