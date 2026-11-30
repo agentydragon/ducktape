@@ -23,6 +23,19 @@ case.
 Out of scope: deleting a Sandbox whose Runtime cannot recover
 ([`WEDGED_SESSION_AND_SANDBOX_RECOVERY`](task_dag.md#wedged_session_and_sandbox_recovery--archive-a-session-and-delete-a-sandbox-when-the-runtime-cannot-recover)).
 
+## End state
+
+**Stated by the operator, 2026-11-30.** Identities are never again authoritatively stored in Kubernetes;
+the only authoritative record is in PostgreSQL, behind PolicyService. A Kubernetes `Identity` object
+survives only as a **declaration** (a Crossplane-style managed resource in `agentplane.m.allegedly.works`,
+reconciled by `crossplane-provider-agentplane`): applying it causes an Agentplane Identity record to be
+reconciled to it, and its status reports the record's UID as a copy. Nothing reads the declaration as
+truth. Objects that name an Identity (`Sandbox.spec.identity`, `WorkloadCredential` and `PolicyBinding`
+subjects, the `identity-uid` label) are references to the PostgreSQL record, not storage of it. Everything
+transitional goes with the cutover and [slice 4.10](#phase-4-slices): the `identity_store: kubernetes`
+option, the Identity informer, the old `identities.agentplane.allegedly.works` CRD and its RBAC, and the
+Kubernetes fixture modes. The cutover is one way ([section 2](#2-where-the-identity-record-lives)).
+
 ## Why now
 
 - **2026-11-23, `public-coder-ducktape-3`:** the Sandbox delete dialog listed three archived Sessions
