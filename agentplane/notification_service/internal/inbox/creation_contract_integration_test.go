@@ -39,7 +39,7 @@ func TestSubscriptionCreationUsesTypedStorageAndEnforcesConstraints(t *testing.T
 	if replay, err := g.Subscribe(t.Context(), g.incarnation(), creation, sourceadapter.ActionsAuthorization{}); err != nil || replay.ID != subscription.ID {
 		t.Fatalf("idempotent replay = %+v, %v; want %s", replay, err, subscription.ID)
 	}
-	if got := postgres.Count(t, g.db, `SELECT count(*) FROM subscription WHERE inbox_id = $1`, subscription.InboxID); got != 1 {
+	if got := postgres.Count(t, g.db, `SELECT count(*) FROM subscription WHERE session_id = $1`, subscription.SessionID); got != 1 {
 		t.Fatalf("rows after replay = %d, want one", got)
 	}
 	_, err = g.db.ExecContext(t.Context(), `UPDATE subscription SET source_provider = 'unknown' WHERE id = $1`, subscription.ID)

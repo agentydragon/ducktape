@@ -26,7 +26,7 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	second := h.follow(source, "second")
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if entries := h.page(first.InboxID).Entries; len(entries) != 0 {
+	if entries := h.page(h.inboxID(first.SessionID)).Entries; len(entries) != 0 {
 		t.Fatalf("initial entries = %d, want no reviews", len(entries))
 	}
 	h.fake.Respond(reviewsPath, http.StatusOK, nil, reviewList("APPROVED"))
@@ -34,7 +34,7 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	h.exec(`UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	entries := h.page(first.InboxID).Entries
+	entries := h.page(h.inboxID(first.SessionID)).Entries
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want one recovered review", len(entries))
 	}
@@ -57,7 +57,7 @@ func TestReviewsRepairAMissedWebhookAfterRestartAndShareTheRead(t *testing.T) {
 	h.exec(`UPDATE github_review_refresh SET last_success_at = now() - interval '20 minutes'`)
 	h.exec(`UPDATE subscription SET next_attempt = now()`)
 	h.reconcileAll(claim)
-	if entries := h.page(first.InboxID).Entries; len(entries) != 2 {
+	if entries := h.page(h.inboxID(first.SessionID)).Entries; len(entries) != 2 {
 		t.Fatalf("entries = %d, want review plus dismissal", len(entries))
 	}
 }
@@ -69,7 +69,7 @@ func TestReviewPermissionFailureDoesNotBlockCommentsOrCommitResources(t *testing
 	h.fake.Respond(checkRunsPath, http.StatusOK, nil, completedCheckRun(31))
 	h.ingest("issue_comment", comment(7))
 	h.reconcileAll(h.claim())
-	if got := len(h.page(subscription.InboxID).Entries); got != 2 {
+	if got := len(h.page(h.inboxID(subscription.SessionID)).Entries); got != 2 {
 		t.Fatalf("entries = %d, want comment and CI despite review failure", got)
 	}
 	view := h.subscription(subscription.ID)
@@ -86,7 +86,7 @@ func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 	subscription := h.follow(pullRequestSource(7, githubmodel.EventFilter{Event: githubmodel.EventPullRequest, Actions: []string{"closed", "reopened"}}), "lifecycle")
 	claim := h.claim()
 	h.reconcileAll(claim)
-	if got := len(h.page(subscription.InboxID).Entries); got != 0 {
+	if got := len(h.page(h.inboxID(subscription.SessionID)).Entries); got != 0 {
 		t.Fatalf("initial OPEN emitted %d entries, want quiet baseline", got)
 	}
 	for i, state := range []string{"closed", "open"} {
@@ -95,7 +95,7 @@ func TestLifecycleRepairsMissedCloseAndReopenWithActionFilters(t *testing.T) {
 		h.exec(`UPDATE subscription SET next_attempt = now()`)
 		h.restart()
 		h.reconcileAll(claim)
-		entries := h.page(subscription.InboxID).Entries
+		entries := h.page(h.inboxID(subscription.SessionID)).Entries
 		if len(entries) != i+1 {
 			t.Fatalf("after %s: entries = %d, want %d", state, len(entries), i+1)
 		}
@@ -115,7 +115,7 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 	h.exec(`UPDATE subscription SET next_attempt = now()`)
 	h.restart()
 	h.reconcileAll(claim)
-	entries := h.page(subscription.InboxID).Entries
+	entries := h.page(h.inboxID(subscription.SessionID)).Entries
 	if len(entries) != 1 {
 		t.Fatalf("entries = %d, want recovered merge", len(entries))
 	}
@@ -135,7 +135,7 @@ func TestMergedLifecycleRepairDeduplicatesALateWebhook(t *testing.T) {
 		},
 	})
 	h.reconcileAll(claim)
-	if got := len(h.page(subscription.InboxID).Entries); got != 1 {
+	if got := len(h.page(h.inboxID(subscription.SessionID)).Entries); got != 1 {
 		t.Fatalf("entries = %d after late webhook, want the same recovered merge only", got)
 	}
 }

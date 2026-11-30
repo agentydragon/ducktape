@@ -53,21 +53,21 @@ func (s *Store) SessionSubscriptions(ctx context.Context, sessionID string, owne
 	observed := now()
 	var result []Subscription
 	err := s.transaction(ctx, func(tx transaction.Tx) error {
-		query := `SELECT id FROM inbox WHERE session_id = $1`
+		query := `SELECT session_id FROM inbox WHERE session_id = $1`
 		args := []any{sessionID}
 		if owner != nil {
 			predicate, ownerArgs := ownerPredicate(*owner, "", 2)
 			query += ` AND ` + predicate
 			args = append(args, ownerArgs...)
 		}
-		var inboxID uuid.UUID
-		if err := tx.QueryRowContext(ctx, query, args...).Scan(&inboxID); errors.Is(err, sql.ErrNoRows) {
+		var found string
+		if err := tx.QueryRowContext(ctx, query, args...).Scan(&found); errors.Is(err, sql.ErrNoRows) {
 			return nil
 		} else if err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx,
-			`SELECT `+subscriptionColumns+` FROM subscription s WHERE s.inbox_id = $1 ORDER BY s.id`, inboxID)
+			`SELECT `+subscriptionColumns+` FROM subscription s WHERE s.session_id = $1 ORDER BY s.id`, found)
 		if err != nil {
 			return err
 		}

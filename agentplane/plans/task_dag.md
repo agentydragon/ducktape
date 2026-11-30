@@ -413,9 +413,9 @@ Decisions, operator, 2026-11-30:
 
 What the code constrains:
 
-- `subscription.inbox_id` references the inbox with `ON DELETE CASCADE`. The release deletes every
-  existing subscription (operator, 2026-11-30: their Sessions never run again) and keys subscriptions
-  by Session ID, without an inbox.
+- `subscription.session_id` references `inbox.session_id` with `ON DELETE CASCADE` until the claims are
+  removed. The release deletes every existing subscription (operator, 2026-11-30: their Sessions never
+  run again).
 - A source records an entry and advances its checkpoint in one transaction today. Across databases
   the append goes first and the checkpoint second. A crash between them repeats the append, which
   `AppendMailboxEvent` answers with the stored entry. Every source event kind already has a durable
@@ -462,19 +462,17 @@ mailbox status and sent-message reads (#20834, #20875, #20894, #20897, #20909); 
 grants in the Dispatcher (#20906); the agent CLI's inbox, send and message commands on the Dispatcher
 (#20912); the mailbox watches on the app's Dispatcher facade (#20926); the thread notice badge and the
 status page on the Dispatcher's mailbox status and entries watches (subscriptions stay on the
-Notification Service); the removal of the Notification Service's inbox and message RPCs, with their proto,
-handlers and docs (#21023). Its store reads `Read`, `Acknowledge`, `Retire`, `ListInboxes` and
-`InboxIDForSession` stay until the source, worker and migration tests that read through them go, in
-the layers below. The GitHub restart and late-webhook acceptance test went with `ReadInbox`; the GitHub
-sources layer restores it against the mailbox.
+Notification Service); the Dispatcher mailbox backfill for existing Sessions (#20993); the Actions and
+GitHub sources appending through the Dispatcher (#20978, #20997, #21010); the removal of the Notification
+Service's inbox and message RPCs, with their proto, handlers and docs (#21023); subscriptions keyed by
+Session ID (migration `00028` deletes every existing one). The store reads `Read`, `Acknowledge`,
+`Retire`, `ListInboxes` and `InboxIDForSession` stay until the source, worker and migration tests that
+read through them go, in the layer below.
 
-1. The Actions source appends through the Dispatcher with its event key, then advances its checkpoint.
-2. The GitHub sources do the same for webhook, observation, mergeability and snapshot entries, the
-   other call sites of `inbox.Store.AppendTx`. The inbox row lock no longer fences them: each
-   subscription's own generation does.
-3. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
-   quotas (now per Session). Key subscriptions by Session ID and delete all existing ones; the
-   Dispatcher migration gives every existing Session a mailbox.
+1. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
+   quotas (now per Session). Subscriptions are already keyed by Session ID, with a foreign key to the
+   Session's inbox row (`inbox.session_id`) that holds the source lease until the claims go; drop that
+   foreign key and the inbox row with them.
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.

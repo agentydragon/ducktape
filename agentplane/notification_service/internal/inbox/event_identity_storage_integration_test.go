@@ -27,7 +27,7 @@ func TestNativeEntryContentRejectsIncompleteAndWrongSourceRows(t *testing.T) {
 	mergeability := sourceadapter.WrapGitHubMergeabilityEvent(githubmodel.MergeabilityEvent{AppID: 1, RepositoryID: 2, PullRequestNumber: 3, Sequence: 1})
 	message := sourceadapter.WrapMessageEvent(model.MessageEvent{MessageID: uuid.New(), Sender: model.ServiceAccount{Namespace: "sender", Name: "account"}})
 	for _, event := range []sourceadapter.EventIdentity{action, mergeability, message} {
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, entryPayloadForTest(t, event))
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, entryPayloadForTest(t, event))
 	}
 	checks := []struct {
 		name, update, constraint, code string
@@ -45,7 +45,7 @@ func TestNativeEntryContentRejectsIncompleteAndWrongSourceRows(t *testing.T) {
 	}
 	for _, check := range checks {
 		t.Run(check.name, func(t *testing.T) {
-			_, err := f.db.ExecContext(t.Context(), check.update, subscription.InboxID, check.cursor)
+			_, err := f.db.ExecContext(t.Context(), check.update, f.inboxID(t, subscription.SessionID), check.cursor)
 			var refused *pq.Error
 			wantCode := check.code
 			if wantCode == "" {
@@ -77,7 +77,7 @@ func TestAppendTxWritesEverySourceIdentityWithoutCollapsingGitHubAction(t *testi
 		sourceadapter.WrapMessageEvent(model.MessageEvent{MessageID: messageID, Sender: model.ServiceAccount{Namespace: "sender-ns", Name: "sender"}}),
 	}
 	for _, event := range events {
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, entryPayloadForTest(t, event))
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, entryPayloadForTest(t, event))
 	}
 	rows, err := f.db.QueryContext(t.Context(), `SELECT identity_provider,
 		actions_request_id::text, actions_sequence,
@@ -85,7 +85,7 @@ func TestAppendTxWritesEverySourceIdentityWithoutCollapsingGitHubAction(t *testi
 		github_action, github_pull_request_number,
 		github_mergeability_sequence, github_snapshot_version, github_observation_sequence,
 		message_id::text, message_sender_namespace, message_sender_name
-		FROM entry WHERE inbox_id = $1 ORDER BY cursor`, subscription.InboxID)
+		FROM entry WHERE inbox_id = $1 ORDER BY cursor`, f.inboxID(t, subscription.SessionID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestAppendTxWritesEverySourceIdentityWithoutCollapsingGitHubAction(t *testi
 	for i, wantNull := range []bool{false, true, true, true, true, false, false, false} {
 		var content model.EntryContentStorage
 		if err := f.db.QueryRowContext(t.Context(), `SELECT `+storagecodec.EntryContentReadColumns+`
-			FROM entry WHERE inbox_id = $1 AND cursor = $2`, subscription.InboxID, i+1).Scan(storagecodec.EntryContentDestinations(&content)...); err != nil {
+			FROM entry WHERE inbox_id = $1 AND cursor = $2`, f.inboxID(t, subscription.SessionID), i+1).Scan(storagecodec.EntryContentDestinations(&content)...); err != nil {
 			t.Fatal(err)
 		}
 		if wantNull {
@@ -195,10 +195,10 @@ func TestEventReadersAndReplayDedupUseRelationalIdentity(t *testing.T) {
 		sourceadapter.WrapMessageEvent(model.MessageEvent{MessageID: messageID, Sender: model.ServiceAccount{Namespace: "sender-ns", Name: "sender"}}),
 	}
 	for _, event := range events {
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, entryPayloadForTest(t, event))
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, entryPayloadForTest(t, event))
 	}
 	// Reads and retry deduplication use the final relational identity columns.
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if len(page.Entries) != len(events) {
 		t.Fatalf("read %d entries, want %d", len(page.Entries), len(events))
 	}
@@ -208,23 +208,23 @@ func TestEventReadersAndReplayDedupUseRelationalIdentity(t *testing.T) {
 
 	// An expired payload remains deduplicated by its permanent identity. A replay does not create an entry or
 	// restore content after cleanup has advanced the expired prefix.
-	f.exec(t, `UPDATE entry SET payload = NULL WHERE inbox_id = $1 AND cursor = 1`, subscription.InboxID)
-	f.exec(t, `UPDATE inbox SET expired_through = 1 WHERE id = $1`, subscription.InboxID)
+	f.exec(t, `UPDATE entry SET payload = NULL WHERE inbox_id = $1 AND cursor = 1`, f.inboxID(t, subscription.SessionID))
+	f.exec(t, `UPDATE inbox SET expired_through = 1 WHERE id = $1`, f.inboxID(t, subscription.SessionID))
 	for _, event := range events {
 		if err := f.transaction(t.Context(), func(tx transaction.Tx) error {
 			input, err := sourceadapter.AppendInputFor(event, []byte(entryPayloadForTest(t, event)))
 			if err != nil {
 				return err
 			}
-			return f.AppendTx(t.Context(), tx, subscription.InboxID, subscription.ID, input)
+			return f.AppendTx(t.Context(), tx, f.inboxID(t, subscription.SessionID), subscription.ID, input)
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1`, subscription.InboxID); got != len(events) {
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID)); got != len(events) {
 		t.Fatalf("replay left %d entries, want %d", got, len(events))
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND cursor = 1 AND payload IS NULL`, subscription.InboxID); got != 1 {
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND cursor = 1 AND payload IS NULL`, f.inboxID(t, subscription.SessionID)); got != 1 {
 		t.Fatalf("expired payload rows = %d, want 1 after replay", got)
 	}
 }
@@ -241,9 +241,9 @@ func TestIdentityActionActorReadsSummarizesAndExpiresWithoutChangingEventIdentit
 		t.Fatal(err)
 	}
 	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: body.Source.(sourceadapter.ActionsSource).RequestID, Sequence: 1})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, string(payload))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, string(payload))
 	var decoded storagecodec.ActionEvent
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if len(page.Entries) != 1 {
 		t.Fatalf("entries = %+v", page.Entries)
 	}
@@ -257,24 +257,24 @@ func TestIdentityActionActorReadsSummarizesAndExpiresWithoutChangingEventIdentit
 		`action_actor_issuer = 'issuer', action_actor_subject = 'subject'`,
 		`action_actor_kind = NULL`,
 	} {
-		_, err := f.db.ExecContext(t.Context(), "UPDATE entry SET "+change+" WHERE inbox_id = $1 AND cursor = 1", subscription.InboxID)
+		_, err := f.db.ExecContext(t.Context(), "UPDATE entry SET "+change+" WHERE inbox_id = $1 AND cursor = 1", f.inboxID(t, subscription.SessionID))
 		var rejected *pq.Error
 		if !errors.As(err, &rejected) || string(rejected.Code) != "23514" {
 			t.Errorf("accepted malformed Identity actor %s: %v", change, err)
 		}
 	}
-	f.acknowledge(t, subscription.InboxID, 1)
-	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, subscription.InboxID)
+	f.acknowledge(t, f.inboxID(t, subscription.SessionID), 1)
+	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID))
 	f.cleanAll(t)
-	page = f.read(t, subscription.InboxID, 0)
+	page = f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.ExpiredThrough != 1 || len(page.Entries) != 0 {
 		t.Fatalf("expired page = %+v", page)
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_actor_identity_name IS NULL AND action_actor_identity_uid IS NULL`, subscription.InboxID); got != 1 {
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_actor_identity_name IS NULL AND action_actor_identity_uid IS NULL`, f.inboxID(t, subscription.SessionID)); got != 1 {
 		t.Fatalf("Identity actor payload not expired: %d", got)
 	}
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, string(payload))
-	if got := f.read(t, subscription.InboxID, 0).Inbox.LastCursor; got != 1 {
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, string(payload))
+	if got := f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.LastCursor; got != 1 {
 		t.Fatalf("expired event replayed: cursor %d", got)
 	}
 }
@@ -287,11 +287,11 @@ func TestMessageReplayIgnoresSenderIdentityMetadataAndRetainsItAfterExpiry(t *te
 		Sender:         model.ServiceAccount{Namespace: "sender-ns", Name: "sender"},
 		SenderIdentity: &model.Identity{Name: "original", UID: uuid.NewString()},
 	})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, original, `{"body":"first body"}`)
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, original, `{"body":"first body"}`)
 	replay := original
 	replay.SenderIdentity = &model.Identity{Name: "replacement", UID: uuid.NewString()}
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, replay, `{"body":"replacement body"}`)
-	page := f.read(t, subscription.InboxID, 0)
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, replay, `{"body":"replacement body"}`)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.LastCursor != 1 || len(page.Entries) != 1 {
 		t.Fatalf("message metadata replay = %+v", page)
 	}
@@ -300,18 +300,18 @@ func TestMessageReplayIgnoresSenderIdentityMetadataAndRetainsItAfterExpiry(t *te
 		t.Fatalf("replay replaced message body: %s", page.Entries[0].Payload)
 	}
 
-	f.acknowledge(t, subscription.InboxID, 1)
-	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, subscription.InboxID)
+	f.acknowledge(t, f.inboxID(t, subscription.SessionID), 1)
+	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID))
 	f.cleanAll(t)
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, replay, `{"body":"replacement body"}`)
-	page = f.read(t, subscription.InboxID, 0)
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, replay, `{"body":"replacement body"}`)
+	page = f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.LastCursor != 1 || page.Inbox.ExpiredThrough != 1 || len(page.Entries) != 0 {
 		t.Fatalf("expired message replay = %+v", page)
 	}
 	var name, uid string
 	var body sql.NullString
 	if err := f.db.QueryRowContext(t.Context(), `SELECT message_sender_identity_name, message_sender_identity_uid, message_body
-		FROM entry WHERE inbox_id = $1 AND cursor = 1`, subscription.InboxID).Scan(&name, &uid, &body); err != nil {
+		FROM entry WHERE inbox_id = $1 AND cursor = 1`, f.inboxID(t, subscription.SessionID)).Scan(&name, &uid, &body); err != nil {
 		t.Fatal(err)
 	}
 	if name != original.SenderIdentity.Name || uid != original.SenderIdentity.UID || body.Valid {
@@ -329,12 +329,12 @@ func TestAppendTxRejectsDuplicateKeyColumnsBeforeAdvancingCursor(t *testing.T) {
 	}
 	input.Key.Fields = append(input.Key.Fields, input.Key.Fields[0])
 	err = f.transaction(t.Context(), func(tx transaction.Tx) error {
-		return f.AppendTx(t.Context(), tx, subscription.InboxID, subscription.ID, input)
+		return f.AppendTx(t.Context(), tx, f.inboxID(t, subscription.SessionID), subscription.ID, input)
 	})
 	if err == nil || !strings.Contains(err.Error(), "duplicate entry key column") {
 		t.Fatalf("duplicate key error = %v", err)
 	}
-	if page := f.read(t, subscription.InboxID, 0); page.Inbox.LastCursor != 0 || len(page.Entries) != 0 {
+	if page := f.read(t, f.inboxID(t, subscription.SessionID), 0); page.Inbox.LastCursor != 0 || len(page.Entries) != 0 {
 		t.Fatalf("duplicate key changed inbox: %+v", page)
 	}
 }

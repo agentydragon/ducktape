@@ -15,8 +15,9 @@ import (
 
 // Subscription is a subscription as it is read back.
 type Subscription struct {
-	ID      uuid.UUID
-	InboxID uuid.UUID
+	ID uuid.UUID
+	// SessionID is the Session whose mailbox the subscription's events are appended to.
+	SessionID string
 	// SourceProvider is the stored provider discriminator used to route source work.
 	SourceProvider string
 	Source         sourceadapter.Source
@@ -37,7 +38,7 @@ type Subscription struct {
 	SourceStatus sourceadapter.SubscriptionStatus
 }
 
-const subscriptionColumns = `s.id, s.inbox_id, s.creation_proto, s.source_provider,
+const subscriptionColumns = `s.id, s.session_id, s.creation_proto, s.source_provider,
 	s.idempotency_key, s.version, s.cancelled, s.expires_at,
 	s.last_success_at, s.error, s.error_kind, s.error_since, s.error_observed_at, s.next_attempt`
 
@@ -50,7 +51,7 @@ func scanSubscription(row rowScanner, viewedAt time.Time, extra ...any) (Subscri
 	var message, kind sql.NullString
 	var lastSuccess, since, observed, nextAttempt sql.NullTime
 	if err := row.Scan(append([]any{
-		&subscription.ID, &subscription.InboxID, &creationProto, &sourceProvider, &subscription.IdempotencyKey,
+		&subscription.ID, &subscription.SessionID, &creationProto, &sourceProvider, &subscription.IdempotencyKey,
 		&subscription.Version, &subscription.Cancelled, &subscription.ExpiresAt, &lastSuccess, &message, &kind,
 		&since, &observed, &nextAttempt,
 	}, extra...)...); err != nil {
@@ -104,13 +105,13 @@ func expiry(from time.Time, lifetimeDays int64) time.Time {
 	return from.Add(time.Duration(lifetimeDays) * 24 * time.Hour)
 }
 
-// checkActiveSubscriptionQuota checks capacity for one more active subscription of the inbox, which the caller
+// checkActiveSubscriptionQuota checks capacity for one more active subscription of the Session, whose inbox the caller
 // holds locked, on creation and on the renewal of an expired one.
-func (s *Store) checkActiveSubscriptionQuota(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID, at time.Time) error {
+func (s *Store) checkActiveSubscriptionQuota(ctx context.Context, tx transaction.Tx, sessionID string, at time.Time) error {
 	var count int
 	if err := tx.QueryRowContext(ctx,
-		`SELECT count(*) FROM subscription WHERE inbox_id = $1 AND NOT cancelled AND expires_at > $2`,
-		inboxID, at).Scan(&count); err != nil {
+		`SELECT count(*) FROM subscription WHERE session_id = $1 AND NOT cancelled AND expires_at > $2`,
+		sessionID, at).Scan(&count); err != nil {
 		return err
 	}
 	if count >= s.quotas.ActiveSubscriptionsPerInbox {
@@ -149,8 +150,8 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		var existingProto []byte
 		var existingProvider string
 		err = tx.QueryRowContext(ctx, `SELECT id, creation_proto, source_provider
-			FROM subscription WHERE inbox_id = $1 AND idempotency_key = $2`,
-			inbox.ID, body.IdempotencyKey).Scan(&existingID, &existingProto, &existingProvider)
+			FROM subscription WHERE session_id = $1 AND idempotency_key = $2`,
+			inbox.SessionID, body.IdempotencyKey).Scan(&existingID, &existingProto, &existingProvider)
 		if err == nil {
 			previous, err := sourceadapter.DecodeStoredSubscriptionCreation(existingID, existingProto, existingProvider, body.IdempotencyKey)
 			if err != nil {
@@ -165,7 +166,7 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if err := s.checkActiveSubscriptionQuota(ctx, tx, inbox.ID, written); err != nil {
+		if err := s.checkActiveSubscriptionQuota(ctx, tx, inbox.SessionID, written); err != nil {
 			return err
 		}
 		binding, err := sourceadapter.BindSubscriptionTx(ctx, tx, body.Source, authorization)
@@ -174,12 +175,12 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 		}
 		id := uuid.New()
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO subscription (id, inbox_id, idempotency_key, creation_proto, source_provider,
+			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
 				version, actions_after_sequence,
 				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
 				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence, generation, cancelled, expires_at, next_attempt)
 			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, coalesce($13, 0), coalesce($14, 0), 0, false, $15, $16)`,
-			id, inbox.ID, body.IdempotencyKey, creationProto, sourceProvider, binding.ActionsAfterSequence,
+			id, inbox.SessionID, body.IdempotencyKey, creationProto, sourceProvider, binding.ActionsAfterSequence,
 			binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
 			binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
 			binding.GitHubPRStateAfterSequence, expiry(written, body.LifetimeDays), written); err != nil {
@@ -206,7 +207,7 @@ func (s *Store) ListSubscriptions(ctx context.Context, owner Owner, afterID *uui
 	viewedAt := now()
 	predicate, args := ownerPredicate(owner, "i.", 2)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+subscriptionColumns+` FROM subscription s JOIN inbox i ON i.id = s.inbox_id
+		SELECT `+subscriptionColumns+` FROM subscription s JOIN inbox i ON i.session_id = s.session_id
 		WHERE s.id > $1 AND `+predicate+`
 		ORDER BY s.id LIMIT 128`, append([]any{startAfter(afterID)}, args...)...)
 	if err != nil {
@@ -250,7 +251,7 @@ func readSubscriptions(ctx context.Context, q querier, rows *sql.Rows, viewedAt 
 func (s *Store) GetSubscription(ctx context.Context, owner Owner, id uuid.UUID) (Subscription, error) {
 	predicate, args := ownerPredicate(owner, "i.", 2)
 	subscription, err := scanSubscription(s.db.QueryRowContext(ctx, `
-		SELECT `+subscriptionColumns+` FROM subscription s JOIN inbox i ON i.id = s.inbox_id
+		SELECT `+subscriptionColumns+` FROM subscription s JOIN inbox i ON i.session_id = s.session_id
 		WHERE s.id = $1 AND `+predicate, append([]any{id}, args...)...), now())
 	if errors.Is(err, sql.ErrNoRows) {
 		return Subscription{}, ErrNotFound
@@ -266,7 +267,7 @@ func (s *Store) GetSubscription(ctx context.Context, owner Owner, id uuid.UUID) 
 // changes either while the caller does. A retired inbox fails with ErrInboxRetired.
 func lockSubscription(ctx context.Context, tx transaction.Tx, owner Owner, id uuid.UUID, viewedAt time.Time) (Subscription, error) {
 	var inboxID uuid.UUID
-	err := tx.QueryRowContext(ctx, `SELECT inbox_id FROM subscription WHERE id = $1`, id).Scan(&inboxID)
+	err := tx.QueryRowContext(ctx, `SELECT i.id FROM subscription s JOIN inbox i ON i.session_id = s.session_id WHERE s.id = $1`, id).Scan(&inboxID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Subscription{}, ErrNotFound
 	}
@@ -304,7 +305,7 @@ func (s *Store) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, l
 			return ErrVersionChanged
 		}
 		if !current.ExpiresAt.After(written) {
-			if err := s.checkActiveSubscriptionQuota(ctx, tx, current.InboxID, written); err != nil {
+			if err := s.checkActiveSubscriptionQuota(ctx, tx, current.SessionID, written); err != nil {
 				return err
 			}
 		}
@@ -313,7 +314,7 @@ func (s *Store) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, l
 			id, expiry(written, lifetimeDays), written); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET next_attempt = $2 WHERE id = $1`, current.InboxID, written); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET next_attempt = $2 WHERE session_id = $1`, current.SessionID, written); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {
@@ -342,7 +343,7 @@ func (s *Store) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscrip
 		if _, err := tx.ExecContext(ctx, `UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1`, id); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET next_attempt = $2 WHERE id = $1`, current.InboxID, written); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET next_attempt = $2 WHERE session_id = $1`, current.SessionID, written); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {

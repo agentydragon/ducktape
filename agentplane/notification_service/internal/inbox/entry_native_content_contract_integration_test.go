@@ -38,7 +38,7 @@ func TestFinalSchemaRetainsNativeContentAndBinarySnapshots(t *testing.T) {
 	_, runnerEntry := goldenRunnerEntry(t, "origin")
 	if _, err := db.ExecContext(ctx, `INSERT INTO notice
 		(inbox_id, command_id, through_cursor, text, attempted, admitted, confirmed, runner_cursor, runner_entry)
-		VALUES ($1, $2, 4, 'notice', false, false, false, 4, $3)`, subscription.InboxID, uuid.New(), runnerEntry); err != nil {
+		VALUES ($1, $2, 4, 'notice', false, false, false, 4, $3)`, f.inboxID(t, subscription.SessionID), uuid.New(), runnerEntry); err != nil {
 		t.Fatalf("seed runner notice checkpoint: %v", err)
 	}
 	var creationProtoBefore []byte
@@ -46,13 +46,13 @@ func TestFinalSchemaRetainsNativeContentAndBinarySnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	var runnerEntryBefore []byte
-	if err := db.QueryRowContext(ctx, `SELECT runner_entry FROM notice WHERE inbox_id = $1`, subscription.InboxID).Scan(&runnerEntryBefore); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT runner_entry FROM notice WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID)).Scan(&runnerEntryBefore); err != nil {
 		t.Fatal(err)
 	}
 	if len(creationProtoBefore) == 0 || len(runnerEntryBefore) == 0 {
 		t.Fatal("expected populated subscription and runner protobuf snapshots")
 	}
-	before := f.read(t, subscription.InboxID, 0)
+	before := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	assertNativeContentContractProofs(t, db)
 	assertColumnExists(t, db, "entry", "payload", true)
 	assertColumnExists(t, db, "subscription", "creation_proto", true)
@@ -62,7 +62,7 @@ func TestFinalSchemaRetainsNativeContentAndBinarySnapshots(t *testing.T) {
 		t.Fatalf("repeat full migration on the completed schema: %v", err)
 	}
 	assertNativeContentContractProofs(t, db)
-	after := f.read(t, subscription.InboxID, 0)
+	after := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	assertNativeContentContractPage(t, after, before)
 	if len(after.Entries) != len(payloads) {
 		t.Fatalf("entries after repeat migration = %d, want %d", len(after.Entries), len(payloads))
@@ -97,7 +97,7 @@ func TestFinalSchemaRetainsNativeContentAndBinarySnapshots(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT creation_proto FROM subscription WHERE id = $1`, subscription.ID).Scan(&creationProtoAfter); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.QueryRowContext(ctx, `SELECT runner_entry FROM notice WHERE inbox_id = $1`, subscription.InboxID).Scan(&runnerEntryAfter); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT runner_entry FROM notice WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID)).Scan(&runnerEntryAfter); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(creationProtoAfter, creationProtoBefore) || !bytes.Equal(runnerEntryAfter, runnerEntryBefore) {
@@ -125,7 +125,7 @@ func appendNativeContentContractEntries(t *testing.T, f fixture, subscription Su
 		if entry.payload == "" {
 			entry.payload = entryPayloadForTest(t, entry.event)
 		}
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, entry.event, entry.payload)
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, entry.event, entry.payload)
 		payloads[i] = entry.payload
 	}
 	return payloads

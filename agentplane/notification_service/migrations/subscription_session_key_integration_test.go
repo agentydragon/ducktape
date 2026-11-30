@@ -1,0 +1,49 @@
+package migrations
+
+import (
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+// The re-key deletes every subscription, because the Sessions that held them never run again, and leaves the
+// Session's inbox row, which still holds the lease until the claim machinery goes.
+func TestSubscriptionSessionKeyDeletesSubscriptionsAndKeepsInboxes(t *testing.T) {
+	db := cloneDatabase(t)
+	resetSchema(t, db)
+	applyUpTo(t.Context(), t, db, "00028_")
+	inboxID := uuid.New()
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO inbox (id, session_id, last_cursor, acknowledged, covered, expired_through,
+		retired, updated_at, next_attempt, claim_until, owner_identity_name, owner_identity_uid)
+		VALUES ($1, 'rekeyed-session', 0, 0, 0, 0, false, now(), now(), now(), 'test-identity', 'test-identity-uid')`, inboxID); err != nil {
+		t.Fatal("seed inbox:", err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO subscription (id, inbox_id, idempotency_key, version, cancelled, expires_at,
+		generation, creation_proto, source_provider, actions_after_sequence)
+		VALUES ($1, $2, 'key', 1, false, now() + interval '7 days', 0, '\\x'::bytea, 'actions', 0)`, uuid.New(), inboxID); err != nil {
+		t.Fatal("seed subscription:", err)
+	}
+
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal("apply the session key migration:", err)
+	}
+
+	var subscriptions, inboxes int
+	if err := db.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM subscription), (SELECT count(*) FROM inbox WHERE id = $1)`,
+		inboxID).Scan(&subscriptions, &inboxes); err != nil {
+		t.Fatal(err)
+	}
+	if subscriptions != 0 || inboxes != 1 {
+		t.Fatalf("after the re-key: %d subscriptions, %d inboxes; want 0 and 1", subscriptions, inboxes)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO subscription (id, session_id, idempotency_key, version, cancelled, expires_at,
+		generation, creation_proto, source_provider, actions_after_sequence)
+		VALUES ($1, 'rekeyed-session', 'key', 1, false, now() + interval '7 days', 0, '\\x'::bytea, 'actions', 0)`, uuid.New()); err != nil {
+		t.Fatal("a subscription keyed by Session ID is refused:", err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO subscription (id, session_id, idempotency_key, version, cancelled, expires_at,
+		generation, creation_proto, source_provider, actions_after_sequence)
+		VALUES ($1, 'no-such-session', 'key', 1, false, now() + interval '7 days', 0, '\\x'::bytea, 'actions', 0)`, uuid.New()); err == nil {
+		t.Fatal("a subscription for a Session without an inbox was accepted")
+	}
+}

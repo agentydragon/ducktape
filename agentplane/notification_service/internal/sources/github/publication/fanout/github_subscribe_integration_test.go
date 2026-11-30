@@ -10,7 +10,6 @@ import (
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
@@ -203,9 +202,8 @@ func TestADueSubscriptionCarriesTheGitHubAccessItWasAuthorizedUnder(t *testing.T
 	}
 
 	actions := g.subscribe(t, g.body("actions"))
-	requireEqual(t, actions.InboxID != uuid.Nil, true)
 	g.exec(t, `UPDATE subscription SET cancelled = true WHERE id = $1`, subscription.ID)
-	actionsClaim := g.claimInbox(t, actions.InboxID)
+	actionsClaim := g.claimInbox(t, g.inboxID(t, actions.SessionID))
 	if due, err = g.Source(t.Context(), actionsClaim); err != nil || due == nil {
 		t.Fatalf("sourceadapter.Source of an Actions subscription = %+v, %v", due, err)
 	}

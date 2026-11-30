@@ -50,8 +50,8 @@ func TestCreateSubscriptionFollowsAnActionRequest(t *testing.T) {
 		t.Errorf("Action Service asked %v, want %v's request %s", got, owner, source.GetRequestId())
 	}
 
-	if subscription.GetInboxId() == "" {
-		t.Errorf("subscription = %v names no inbox", subscription)
+	if subscription.GetSessionId() == "" {
+		t.Errorf("subscription = %v names no Session", subscription)
 	}
 }
 
@@ -94,10 +94,15 @@ func TestSessionAddressedCreationRetainsAnExistingSubscriptionAndInbox(t *testin
 	}
 	s.record(t, stored, 2)
 	retried, err := s.client.CreateSubscription(bearing(t, identityCaller), request)
-	if err != nil || retried.GetSubscription().GetId() != stored.GetId() || retried.GetSubscription().GetInboxId() != stored.GetInboxId() {
+	if err != nil || retried.GetSubscription().GetId() != stored.GetId() || retried.GetSubscription().GetSessionId() != stored.GetSessionId() {
 		t.Fatalf("retained subscription = %v, %v", retried, err)
 	}
-	page, err := s.store.Read(t.Context(), inboxstore.Owner{Identity: identity}, uuid.MustParse(stored.GetInboxId()), 0, 128)
+	owner := inboxstore.Owner{Identity: identity}
+	inboxID, err := s.store.InboxIDForSession(t.Context(), owner, stored.GetSessionId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.store.Read(t.Context(), owner, inboxID, 0, 128)
 	if err != nil || page.Inbox.LastCursor != 2 || len(page.Entries) != 2 {
 		t.Fatalf("retained inbox = %v, %v", page, err)
 	}
@@ -469,7 +474,7 @@ func TestASubscriptionEstablishesItsSessionsExecutionIdentityForTheInbox(t *test
 		}
 		return inboxes
 	}
-	if inboxes := owned(identity.Uid); len(inboxes) != 1 || inboxes[0].ID.String() != response.GetSubscription().GetInboxId() {
+	if inboxes := owned(identity.Uid); len(inboxes) != 1 || inboxes[0].SessionID != response.GetSubscription().GetSessionId() {
 		t.Fatalf("the Session's Identity owns %v, want the subscription's inbox", inboxes)
 	}
 	if inboxes := owned("test-successor-uid"); len(inboxes) != 0 {
@@ -491,7 +496,7 @@ func TestChangedSessionIdentityCannotCreateASubscription(t *testing.T) {
 		t.Fatal("Action source was read after the Session's recorded Identity changed")
 	}
 	retained, err := server.store.ListInboxes(t.Context(), inboxstore.Owner{Identity: owner})
-	if err != nil || len(retained) != 1 || retained[0].ID.String() != subscription.GetInboxId() {
+	if err != nil || len(retained) != 1 || retained[0].SessionID != subscription.GetSessionId() {
 		t.Fatalf("retained former Identity inbox = %v, %v", retained, err)
 	}
 }

@@ -259,9 +259,9 @@ func entriesAfter(ctx context.Context, tx transaction.Tx, inbox Inbox, after int
 	matches, err := tx.QueryContext(ctx, `
 		SELECT m.cursor, m.subscription_id FROM subscription_match m
 		JOIN subscription s ON s.id = m.subscription_id
-		WHERE s.inbox_id = $1 AND m.cursor BETWEEN $2 AND $3
+		WHERE s.session_id = $1 AND m.cursor BETWEEN $2 AND $3
 		ORDER BY m.cursor, m.subscription_id`,
-		inbox.ID, entries[0].Cursor, entries[len(entries)-1].Cursor)
+		inbox.SessionID, entries[0].Cursor, entries[len(entries)-1].Cursor)
 	if err != nil {
 		return nil, err
 	}
@@ -340,8 +340,8 @@ func (s *Store) Retire(ctx context.Context, owner Owner, inboxID uuid.UUID) erro
 			return err
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET cancelled = true, version = version + 1 WHERE inbox_id = $1 AND NOT cancelled`,
-			inboxID); err != nil {
+			`UPDATE subscription SET cancelled = true, version = version + 1 WHERE session_id = $1 AND NOT cancelled`,
+			inbox.SessionID); err != nil {
 			return err
 		}
 		return notify(ctx, tx)

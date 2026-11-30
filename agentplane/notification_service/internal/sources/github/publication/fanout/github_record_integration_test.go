@@ -263,7 +263,7 @@ func TestAPageThatLapsesWhileItIsAppendedLeavesTheSubscriptionBehindIt(t *testin
 			g.exec(t, `UPDATE github_repository_access SET valid_until = now() - interval '1 second' WHERE app_id = $1`, g.app)
 		},
 		"the subscription expires": func(g githubFixture, t *testing.T) {
-			g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE inbox_id = $1`, g.inbox)
+			g.exec(t, `UPDATE subscription SET expires_at = now() - interval '1 second' WHERE session_id = (SELECT session_id FROM inbox WHERE id = $1)`, g.inbox)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

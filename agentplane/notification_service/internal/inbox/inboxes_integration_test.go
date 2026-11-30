@@ -35,19 +35,19 @@ func TestOverlappingSubscriptionsCommitOnePrefixAndReadDoesNotAcknowledge(t *tes
 	overlap := first
 	overlap.IdempotencyKey = "overlap"
 	a, b := f.subscribe(t, first), f.subscribe(t, overlap)
-	if a.InboxID != b.InboxID {
+	if f.inboxID(t, a.SessionID) != f.inboxID(t, b.SessionID) {
 		t.Fatal("the subscriptions of one Session landed in two inboxes")
 	}
 	events := actionsEvents(first.Source.(sourceadapter.ActionsSource).RequestID, 3)
 	for _, event := range events {
-		f.mustAppendEvent(t, a.InboxID, a.ID, event, payloadOf(event))
+		f.mustAppendEvent(t, f.inboxID(t, a.SessionID), a.ID, event, payloadOf(event))
 	}
 	// The second subscription follows the same events: they are the same entries, matched twice.
 	for _, event := range events {
-		f.mustAppendEvent(t, a.InboxID, b.ID, event, payloadOf(event))
+		f.mustAppendEvent(t, f.inboxID(t, a.SessionID), b.ID, event, payloadOf(event))
 	}
 
-	page := f.read(t, a.InboxID, 0)
+	page := f.read(t, f.inboxID(t, a.SessionID), 0)
 	if len(page.Entries) != 3 {
 		t.Fatalf("%d entries, want 3", len(page.Entries))
 	}
@@ -62,20 +62,20 @@ func TestOverlappingSubscriptionsCommitOnePrefixAndReadDoesNotAcknowledge(t *tes
 	if page.Inbox.LastCursor != 3 || page.Inbox.Acknowledged != 0 {
 		t.Fatalf("inbox = %+v", page.Inbox)
 	}
-	if rest := f.read(t, a.InboxID, 1); len(rest.Entries) != 2 || rest.Entries[0].Cursor != 2 {
+	if rest := f.read(t, f.inboxID(t, a.SessionID), 1); len(rest.Entries) != 2 || rest.Entries[0].Cursor != 2 {
 		t.Fatalf("entries after 1 = %+v", rest.Entries)
 	}
 
-	if got := f.acknowledge(t, a.InboxID, 2).Acknowledged; got != 2 {
+	if got := f.acknowledge(t, f.inboxID(t, a.SessionID), 2).Acknowledged; got != 2 {
 		t.Fatalf("acknowledged = %d, want 2", got)
 	}
-	if got := f.acknowledge(t, a.InboxID, 1).Acknowledged; got != 2 {
+	if got := f.acknowledge(t, f.inboxID(t, a.SessionID), 1).Acknowledged; got != 2 {
 		t.Fatalf("acknowledged = %d after a lower cursor, want 2", got)
 	}
-	if _, err := f.Acknowledge(t.Context(), f.incarnation(), a.InboxID, 4); !errors.Is(err, ErrCursorOutOfRange) {
+	if _, err := f.Acknowledge(t.Context(), f.incarnation(), f.inboxID(t, a.SessionID), 4); !errors.Is(err, ErrCursorOutOfRange) {
 		t.Fatalf("error = %v, want ErrCursorOutOfRange", err)
 	}
-	if _, err := f.Acknowledge(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, a.InboxID, 1); !errors.Is(err, ErrNotFound) {
+	if _, err := f.Acknowledge(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, f.inboxID(t, a.SessionID), 1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
 	}
 }
@@ -95,13 +95,13 @@ func TestReadReconstructsTypedPayloadsAndKeepsGitHubJSONNative(t *testing.T) {
 	for i, event := range events {
 		payload := entryPayloadForTest(t, event)
 		wantPayloads[i] = []byte(payload)
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payload)
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payload)
 		if _, nativeJSON := event.(sourceadapter.GitHubEvent); !nativeJSON {
-			f.exec(t, `UPDATE entry SET payload = NULL WHERE inbox_id = $1 AND cursor = $2`, subscription.InboxID, i+1)
+			f.exec(t, `UPDATE entry SET payload = NULL WHERE inbox_id = $1 AND cursor = $2`, f.inboxID(t, subscription.SessionID), i+1)
 		}
 	}
 
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if len(page.Entries) != len(events) {
 		t.Fatalf("read returned %d entries, want %d", len(page.Entries), len(events))
 	}
@@ -114,11 +114,11 @@ func TestReadRejectsMissingNativeContentInsteadOfFallingBackToJSON(t *testing.T)
 	f := newFixture(t, defaultQuotas())
 	subscription := f.subscribe(t, f.body("missing-typed-content"))
 	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: uuid.New(), Sequence: 1})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
 	f.exec(t, `UPDATE entry SET action_state = NULL, action_at = NULL, action_actor_kind = NULL,
 		action_actor_namespace = NULL, action_actor_name = NULL, action_actor_issuer = NULL,
-		action_actor_subject = NULL WHERE inbox_id = $1 AND cursor = 1`, subscription.InboxID)
-	_, err := f.Read(t.Context(), f.incarnation(), subscription.InboxID, 0, 128)
+		action_actor_subject = NULL WHERE inbox_id = $1 AND cursor = 1`, f.inboxID(t, subscription.SessionID))
+	_, err := f.Read(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID), 0, 128)
 	if err == nil || !strings.Contains(err.Error(), "entry has no Action content") {
 		t.Fatalf("read error = %v, want a missing native content error", err)
 	}
@@ -128,21 +128,21 @@ func TestReadIsBoundedAndOwned(t *testing.T) {
 	f := newFixture(t, defaultQuotas())
 	subscription := f.subscribe(t, f.body("first"))
 	for _, limit := range []int{0, 129} {
-		if _, err := f.Read(t.Context(), f.incarnation(), subscription.InboxID, 0, limit); !errors.Is(err, model.ErrInvalid) {
+		if _, err := f.Read(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID), 0, limit); !errors.Is(err, model.ErrInvalid) {
 			t.Fatalf("limit %d: error = %v, want model.ErrInvalid", limit, err)
 		}
 	}
-	if _, err := f.Read(t.Context(), f.incarnation(), subscription.InboxID, -1, 128); !errors.Is(err, model.ErrInvalid) {
+	if _, err := f.Read(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID), -1, 128); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("error = %v, want model.ErrInvalid", err)
 	}
 	if _, err := f.Read(t.Context(), f.incarnation(), uuid.New(), 0, 128); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
 	}
-	if _, err := f.Acknowledge(t.Context(), f.incarnation(), subscription.InboxID, -1); !errors.Is(err, model.ErrInvalid) {
+	if _, err := f.Acknowledge(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID), -1); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("error = %v, want model.ErrInvalid", err)
 	}
-	page := f.read(t, subscription.InboxID, 0)
-	if len(page.Entries) != 0 || page.Notice != nil || page.Inbox.ID != subscription.InboxID {
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
+	if len(page.Entries) != 0 || page.Notice != nil || page.Inbox.ID != f.inboxID(t, subscription.SessionID) {
 		t.Fatalf("page = %+v", page)
 	}
 }
@@ -153,8 +153,8 @@ func TestReadReturnsTheInboxsLatestNotice(t *testing.T) {
 	command := uuid.New()
 	f.exec(t, `
 		INSERT INTO notice (inbox_id, command_id, through_cursor, text, attempted, admitted, confirmed, error, runner_cursor)
-		VALUES ($1, $2, 3, 'notice', true, true, false, 'unreachable', 7)`, subscription.InboxID, command)
-	notice := f.read(t, subscription.InboxID, 0).Notice
+		VALUES ($1, $2, 3, 'notice', true, true, false, 'unreachable', 7)`, f.inboxID(t, subscription.SessionID), command)
+	notice := f.read(t, f.inboxID(t, subscription.SessionID), 0).Notice
 	unreachable := "unreachable"
 	requireEqual(t, notice, &Notice{
 		CommandID: command, ThroughCursor: 3, Text: "notice", Attempted: true, Admitted: true, Confirmed: false, Error: &unreachable,
@@ -174,13 +174,13 @@ func TestConcurrentSourcesAllocateOneCommittedPrefix(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: requests[i], Sequence: 1})
-			if err := f.appendEvent(subscription.InboxID, subscription.ID, event, payloadOf(event)); err != nil {
+			if err := f.appendEvent(f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event)); err != nil {
 				t.Error(err)
 			}
 		}()
 	}
 	wg.Wait()
-	page := f.read(t, first.InboxID, 0)
+	page := f.read(t, f.inboxID(t, first.SessionID), 0)
 	if len(page.Entries) != 2 || page.Entries[0].Cursor != 1 || page.Entries[1].Cursor != 2 {
 		t.Fatalf("entries = %+v, want cursors 1 and 2", page.Entries)
 	}
@@ -199,16 +199,16 @@ func TestSourceEntryPreservesDeliveryBackoff(t *testing.T) {
 	subscription := f.subscribe(t, creation)
 	deadline := now().Add(time.Hour)
 	f.exec(t, `UPDATE inbox SET delivery_error = 'DispatcherNotFoundError', next_attempt = $2 WHERE id = $1`,
-		subscription.InboxID, deadline)
+		f.inboxID(t, subscription.SessionID), deadline)
 
 	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: creation.Source.(sourceadapter.ActionsSource).RequestID, Sequence: 1})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
 
 	next, err := f.NextWorkAt(t.Context())
 	if err != nil || next == nil || !next.Equal(deadline) {
 		t.Fatalf("delivery due at %v, error %v, want %v", next, err, deadline)
 	}
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if len(page.Entries) != 1 || page.Entries[0].Cursor != 1 || !slices.Equal(page.Entries[0].SubscriptionIDs, []uuid.UUID{subscription.ID}) {
 		t.Fatalf("entries = %+v, want one entry matched to %v", page.Entries, subscription.ID)
 	}
@@ -219,22 +219,22 @@ func TestRetirementStopsWorkWithoutErasingEntries(t *testing.T) {
 	creation := f.body("first")
 	subscription := f.subscribe(t, creation)
 	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: creation.Source.(sourceadapter.ActionsSource).RequestID, Sequence: 1})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
 
-	if err := f.Retire(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, subscription.InboxID); !errors.Is(err, ErrNotFound) {
+	if err := f.Retire(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, f.inboxID(t, subscription.SessionID)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another account retired the inbox: %v", err)
 	}
-	if err := f.Retire(t.Context(), f.incarnation(), subscription.InboxID); err != nil {
+	if err := f.Retire(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID)); err != nil {
 		t.Fatal(err)
 	}
 	// Retiring a retired inbox changes nothing.
-	if err := f.Retire(t.Context(), f.incarnation(), subscription.InboxID); err != nil {
+	if err := f.Retire(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID)); err != nil {
 		t.Fatal(err)
 	}
 	if retired := f.get(t, subscription.ID); !retired.Cancelled || retired.Version != 2 {
 		t.Fatalf("retired subscription = %+v", retired)
 	}
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if !page.Inbox.Retired || page.Inbox.Acknowledged != 0 || len(page.Entries) != 1 {
 		t.Fatalf("page = %+v", page)
 	}
@@ -290,23 +290,23 @@ func TestRetentionGapIsVisibleAndReplayKeepsTheTombstone(t *testing.T) {
 	subscription := f.subscribe(t, creation)
 	events := actionsEvents(creation.Source.(sourceadapter.ActionsSource).RequestID, 3)
 	for _, event := range events {
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_at IS NOT NULL`, subscription.InboxID); got != 3 {
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_at IS NOT NULL`, f.inboxID(t, subscription.SessionID)); got != 3 {
 		t.Fatalf("%d entries have native Action content before expiry, want 3", got)
 	}
-	f.acknowledge(t, subscription.InboxID, 3)
-	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, subscription.InboxID)
+	f.acknowledge(t, f.inboxID(t, subscription.SessionID), 3)
+	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID))
 	f.cleanAll(t)
 
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.ExpiredThrough != 3 || page.Inbox.Acknowledged != 3 || len(page.Entries) != 0 {
 		t.Fatalf("page = %+v", page)
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND payload IS NULL`, subscription.InboxID); got != 3 {
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND payload IS NULL`, f.inboxID(t, subscription.SessionID)); got != 3 {
 		t.Fatalf("%d entries without a payload, want 3", got)
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_at IS NULL AND action_state IS NULL`, subscription.InboxID); got != 3 {
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_at IS NULL AND action_state IS NULL`, f.inboxID(t, subscription.SessionID)); got != 3 {
 		t.Fatalf("%d entries without native Action content after expiry, want 3", got)
 	}
 	// A late overlapping subscription replaying the expired events finds their identities and adds none.
@@ -314,9 +314,9 @@ func TestRetentionGapIsVisibleAndReplayKeepsTheTombstone(t *testing.T) {
 	late.IdempotencyKey = "late-overlap"
 	lateSubscription := f.subscribe(t, late)
 	for _, event := range events {
-		f.mustAppendEvent(t, subscription.InboxID, lateSubscription.ID, event, payloadOf(event))
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), lateSubscription.ID, event, payloadOf(event))
 	}
-	if got := f.read(t, subscription.InboxID, 0).Inbox.LastCursor; got != 3 {
+	if got := f.read(t, f.inboxID(t, subscription.SessionID), 0).Inbox.LastCursor; got != 3 {
 		t.Fatalf("last cursor = %d, want 3", got)
 	}
 }
@@ -327,13 +327,13 @@ func TestPayloadsExpireOnlyUpToTheFirstEntryYoungerThanThirtyDays(t *testing.T) 
 	subscription := f.subscribe(t, creation)
 	events := actionsEvents(creation.Source.(sourceadapter.ActionsSource).RequestID, 4)
 	for _, event := range events {
-		f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
+		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
 	}
-	f.acknowledge(t, subscription.InboxID, 4)
-	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1 AND cursor IN (1, 2, 4)`, subscription.InboxID)
+	f.acknowledge(t, f.inboxID(t, subscription.SessionID), 4)
+	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1 AND cursor IN (1, 2, 4)`, f.inboxID(t, subscription.SessionID))
 	f.cleanAll(t)
 
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.ExpiredThrough != 2 {
 		t.Fatalf("expired through %d, want 2", page.Inbox.ExpiredThrough)
 	}
@@ -348,21 +348,21 @@ func TestUnreadProviderPayloadsSurviveThirtyDayCleanup(t *testing.T) {
 	creation := f.body("first")
 	subscription := f.subscribe(t, creation)
 	event := actionsEvents(creation.Source.(sourceadapter.ActionsSource).RequestID, 1)[0]
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
-	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, subscription.InboxID)
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
+	f.exec(t, `UPDATE entry SET created_at = now() - interval '31 days' WHERE inbox_id = $1`, f.inboxID(t, subscription.SessionID))
 
 	f.cleanAll(t)
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.ExpiredThrough != 0 || len(page.Entries) != 1 {
 		t.Fatalf("unread entries after cleanup = %+v", page)
 	}
-	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_at IS NOT NULL`, subscription.InboxID); got != 1 {
+	if got := f.count(t, `SELECT count(*) FROM entry WHERE inbox_id = $1 AND action_at IS NOT NULL`, f.inboxID(t, subscription.SessionID)); got != 1 {
 		t.Fatalf("%d unread entries retained native content, want 1", got)
 	}
 
-	f.acknowledge(t, subscription.InboxID, 1)
+	f.acknowledge(t, f.inboxID(t, subscription.SessionID), 1)
 	f.cleanAll(t)
-	page = f.read(t, subscription.InboxID, 0)
+	page = f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.ExpiredThrough != 1 || len(page.Entries) != 0 {
 		t.Fatalf("entry after acknowledging the provider event = %+v", page)
 	}
@@ -373,26 +373,34 @@ func TestInboxesRetiredLongAgoAreDeletedWithTheirRows(t *testing.T) {
 	creation := f.body("first")
 	subscription := f.subscribe(t, creation)
 	event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: creation.Source.(sourceadapter.ActionsSource).RequestID, Sequence: 1})
-	f.mustAppendEvent(t, subscription.InboxID, subscription.ID, event, payloadOf(event))
+	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
 	recent := f.subscribe(t, func() sourceadapter.Subscribe { other := creation; other.SessionID = "recently-retired"; return other }())
 
-	for _, inboxID := range []uuid.UUID{subscription.InboxID, recent.InboxID} {
+	for _, inboxID := range []uuid.UUID{f.inboxID(t, subscription.SessionID), f.inboxID(t, recent.SessionID)} {
 		if err := f.Retire(t.Context(), f.incarnation(), inboxID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	f.exec(t, `UPDATE inbox SET updated_at = $2 WHERE id = $1`, subscription.InboxID, time.Now().Add(-31*24*time.Hour))
+	deleted := f.inboxID(t, subscription.SessionID)
+	f.exec(t, `UPDATE inbox SET updated_at = $2 WHERE id = $1`, deleted, time.Now().Add(-31*24*time.Hour))
 	f.cleanAll(t)
 
 	inboxes, err := f.ListInboxes(t.Context(), f.incarnation())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(inboxes) != 1 || inboxes[0].ID != recent.InboxID {
+	if len(inboxes) != 1 || inboxes[0].ID != f.inboxID(t, recent.SessionID) {
 		t.Fatalf("inboxes = %+v, want only the recently retired one", inboxes)
 	}
-	for _, table := range []string{"subscription", "entry"} {
-		if got := f.count(t, `SELECT count(*) FROM `+table+` WHERE inbox_id = $1`, subscription.InboxID); got != 0 {
+	for table, query := range map[string]string{
+		"subscription": `SELECT count(*) FROM subscription WHERE session_id = $1`,
+		"entry":        `SELECT count(*) FROM entry WHERE inbox_id = $1`,
+	} {
+		arg := any(deleted)
+		if table == "subscription" {
+			arg = subscription.SessionID
+		}
+		if got := f.count(t, query, arg); got != 0 {
 			t.Fatalf("%d %s rows of the deleted inbox remain", got, table)
 		}
 	}
@@ -412,9 +420,15 @@ func TestIdentityUIDFencesRetainedInboxAndSubscriptions(t *testing.T) {
 		t.Fatalf("replacement subscriptions = %v, %v", subscriptions, err)
 	}
 	for name, access := range map[string]func() error{
-		"read":         func() error { _, err := f.Read(t.Context(), owner, subscription.InboxID, 0, 10); return err },
-		"acknowledge":  func() error { _, err := f.Acknowledge(t.Context(), owner, subscription.InboxID, 0); return err },
-		"retire":       func() error { return f.Retire(t.Context(), owner, subscription.InboxID) },
+		"read": func() error {
+			_, err := f.Read(t.Context(), owner, f.inboxID(t, subscription.SessionID), 0, 10)
+			return err
+		},
+		"acknowledge": func() error {
+			_, err := f.Acknowledge(t.Context(), owner, f.inboxID(t, subscription.SessionID), 0)
+			return err
+		},
+		"retire":       func() error { return f.Retire(t.Context(), owner, f.inboxID(t, subscription.SessionID)) },
 		"subscription": func() error { _, err := f.GetSubscription(t.Context(), owner, subscription.ID); return err },
 		"Session":      func() error { _, err := f.InboxIDForSession(t.Context(), owner, f.sessionID); return err },
 	} {
@@ -424,7 +438,7 @@ func TestIdentityUIDFencesRetainedInboxAndSubscriptions(t *testing.T) {
 			}
 		})
 	}
-	if _, err := f.Read(t.Context(), f.incarnation(), subscription.InboxID, 0, 10); err != nil {
+	if _, err := f.Read(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID), 0, 10); err != nil {
 		t.Fatal(err)
 	}
 	body := f.body("replacement-create")
@@ -441,11 +455,11 @@ func TestAnIdentityUIDFencesInboxes(t *testing.T) {
 		if inboxes, err := f.ListInboxes(t.Context(), candidate); err != nil || len(inboxes) != 0 {
 			t.Fatalf("another Identity listed inboxes: %+v, %v", inboxes, err)
 		}
-		if _, err := f.Acknowledge(t.Context(), candidate, sub.InboxID, 0); !errors.Is(err, ErrNotFound) {
+		if _, err := f.Acknowledge(t.Context(), candidate, f.inboxID(t, sub.SessionID), 0); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("another Identity acknowledged inbox: %v", err)
 		}
 	}
-	if _, err := f.Acknowledge(t.Context(), owner, sub.InboxID, 0); err != nil {
+	if _, err := f.Acknowledge(t.Context(), owner, f.inboxID(t, sub.SessionID), 0); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -480,13 +494,13 @@ func TestInboxSchemaRequiresIdentityOwnership(t *testing.T) {
 	subscription := f.subscribe(t, f.body("identity-schema"))
 	assertColumnExists(t, f.db, "inbox", "owner_uid", false)
 	for _, column := range []string{"owner_identity_name", "owner_identity_uid"} {
-		_, err := f.db.ExecContext(t.Context(), "UPDATE inbox SET "+column+" = NULL WHERE id = $1", subscription.InboxID)
+		_, err := f.db.ExecContext(t.Context(), "UPDATE inbox SET "+column+" = NULL WHERE id = $1", f.inboxID(t, subscription.SessionID))
 		var constraint *pq.Error
 		if !errors.As(err, &constraint) || constraint.Code != "23502" || constraint.Column != column {
 			t.Fatalf("clearing %s = %v, want its NOT NULL violation", column, err)
 		}
 	}
-	page := f.read(t, subscription.InboxID, 0)
+	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
 	if page.Inbox.OwnerIdentity != f.incarnation().Identity {
 		t.Fatalf("persisted owner = %+v, want %+v", page.Inbox.OwnerIdentity, f.incarnation().Identity)
 	}

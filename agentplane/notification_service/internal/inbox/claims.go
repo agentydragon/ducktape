@@ -60,11 +60,11 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 			SELECT `+inboxColumns+` FROM inbox i
 			WHERE NOT retired AND claim_until <= now() AND EXISTS (
 				SELECT 1 FROM subscription s
-				WHERE s.inbox_id = i.id AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()
+				WHERE s.session_id = i.session_id AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()
 			)
 			ORDER BY (
 				SELECT min(s.next_attempt) FROM subscription s
-				WHERE s.inbox_id = i.id AND NOT s.cancelled AND s.expires_at > now()
+				WHERE s.session_id = i.session_id AND NOT s.cancelled AND s.expires_at > now()
 			) LIMIT 1 FOR UPDATE OF i SKIP LOCKED`)
 }
 
@@ -206,7 +206,7 @@ func (s *Store) NextWorkAt(ctx context.Context) (*time.Time, error) {
 func (s *Store) NextSourceWorkAt(ctx context.Context) (*time.Time, error) {
 	return s.nextDeadline(ctx, `
 		SELECT min(greatest(s.next_attempt, i.claim_until))
-		FROM subscription s JOIN inbox i ON i.id = s.inbox_id
+		FROM subscription s JOIN inbox i ON i.session_id = s.session_id
 		WHERE NOT i.retired AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt IS NOT NULL`)
 }
 
@@ -239,8 +239,8 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 	subscription, err := scanSubscription(s.db.QueryRowContext(ctx, `
 		SELECT `+subscriptionColumns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
 			s.github_repository_id FROM subscription s
-		WHERE s.inbox_id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()
-		ORDER BY s.next_attempt LIMIT 1`, claim.ID), now(), &afterSequence, &generation, &app, &installation, &repository)
+		WHERE s.session_id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()
+		ORDER BY s.next_attempt LIMIT 1`, claim.SessionID), now(), &afterSequence, &generation, &app, &installation, &repository)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -265,8 +265,8 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 			UPDATE subscription SET next_attempt = $4,
 				error_since = CASE WHEN error_kind IS DISTINCT FROM $5 THEN $3 ELSE error_since END,
 				error_kind = $5, error = $6, error_observed_at = $3
-			WHERE id = $1 AND inbox_id = $2 AND NOT cancelled AND version = $7 AND expires_at > $3`,
-			source.ID, held.ID, failed, failed.Add(retryAfter), kind, message, source.Version)
+			WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $7 AND expires_at > $3`,
+			source.ID, held.SessionID, failed, failed.Add(retryAfter), kind, message, source.Version)
 		if err != nil {
 			return err
 		}
@@ -278,8 +278,8 @@ func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscripti
 func (s *Store) SourceDeferred(ctx context.Context, claim Claim, source Subscription, until time.Time) error {
 	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx, held LockedInbox) error {
 		result, err := tx.ExecContext(ctx,
-			`UPDATE subscription SET next_attempt = $3 WHERE id = $1 AND inbox_id = $2 AND NOT cancelled AND version = $4`,
-			source.ID, held.ID, until, source.Version)
+			`UPDATE subscription SET next_attempt = $3 WHERE id = $1 AND session_id = $2 AND NOT cancelled AND version = $4`,
+			source.ID, held.SessionID, until, source.Version)
 		if err != nil {
 			return err
 		}

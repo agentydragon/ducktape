@@ -421,3 +421,13 @@ func checkNotification(sha string, repository int64, fullName string) map[string
 func installationEvent(action string) map[string]any {
 	return map[string]any{"installation": map[string]any{"id": baseInstallation}, "action": action}
 }
+
+// inboxID is the ID of the inbox row the Session's subscriptions lease through.
+func (h *harness) inboxID(sessionID string) uuid.UUID {
+	h.t.Helper()
+	var id uuid.UUID
+	if err := h.db.QueryRowContext(h.t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, sessionID).Scan(&id); err != nil {
+		h.t.Fatal(err)
+	}
+	return id
+}

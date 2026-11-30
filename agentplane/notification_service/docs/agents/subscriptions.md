@@ -26,7 +26,7 @@ cursor. Action history replay covers approval/completion between submission and 
 Retry creation with the identical body and subscription key. Keys are local to the Session's inbox:
 changing the body under the same key is refused with `ALREADY_EXISTS`, and reusing a cancelled
 subscription's key returns that cancelled record. Confirm success and retain the returned
-subscription `id`, `inboxId`, and which task depends on it. A failed creation is not a subscription.
+subscription `id`, `sessionId`, and which task depends on it. A failed creation is not a subscription.
 
 ## Wait without polling
 

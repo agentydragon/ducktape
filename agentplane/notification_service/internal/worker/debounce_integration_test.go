@@ -21,11 +21,11 @@ func TestNoticeWaitsOutTheQuietWindowAcrossRestartsWhileReadsAreImmediate(t *tes
 	h.addEvents(t, subscription, 1, 2)
 	now := time.Now().Truncate(time.Microsecond)
 	last := now.Add(-time.Second)
-	h.setEntryTime(t, subscription.InboxID, 1, now.Add(-120*time.Second))
-	h.setEntryTime(t, subscription.InboxID, 2, last)
+	h.setEntryTime(t, h.inboxID(t, subscription.SessionID), 1, now.Add(-120*time.Second))
+	h.setEntryTime(t, h.inboxID(t, subscription.SessionID), 2, last)
 	// Matching the same events through another subscription must not extend the quiet window.
 	h.addEvents(t, overlap, 1, 2)
-	requireEqual(t, h.page(t, subscription.InboxID).Inbox.LastCursor, int64(2))
+	requireEqual(t, h.page(t, h.inboxID(t, subscription.SessionID)).Inbox.LastCursor, int64(2))
 	// Without source deadlines, only the notice schedules the inbox.
 	for _, id := range []uuid.UUID{subscription.ID, overlap.ID} {
 		if _, err := h.store.Cancel(t.Context(), testIncarnation, id); err != nil {
@@ -34,14 +34,14 @@ func TestNoticeWaitsOutTheQuietWindowAcrossRestartsWhileReadsAreImmediate(t *tes
 	}
 
 	h.step(t)
-	page := h.page(t, subscription.InboxID)
+	page := h.page(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, len(page.Entries), 2)
 	requireEqual(t, page.Inbox.Acknowledged, int64(0))
 	if page.Notice != nil {
 		t.Fatalf("a notice was prepared inside the quiet window: %+v", page.Notice)
 	}
 	due := last.Add(60 * time.Second)
-	requireWithin(t, "next attempt", h.row(t, subscription.InboxID).nextAttempt, due, due)
+	requireWithin(t, "next attempt", h.row(t, h.inboxID(t, subscription.SessionID)).nextAttempt, due, due)
 
 	// A new process finds the deadline in the rows: it needs no timer of the old one and no new wakeup.
 	h.restart()
@@ -53,17 +53,17 @@ func TestNoticeWaitsOutTheQuietWindowAcrossRestartsWhileReadsAreImmediate(t *tes
 	h.requireNoneDue(t)
 
 	// A claim before the window has run out finds nothing to announce and keeps the deadline.
-	h.makeDue(t, subscription.InboxID)
+	h.makeDue(t, h.inboxID(t, subscription.SessionID))
 	h.step(t)
-	if h.page(t, subscription.InboxID).Notice != nil {
+	if h.page(t, h.inboxID(t, subscription.SessionID)).Notice != nil {
 		t.Fatal("a notice was prepared inside the quiet window after a restart")
 	}
-	requireWithin(t, "next attempt", h.row(t, subscription.InboxID).nextAttempt, due, due)
+	requireWithin(t, "next attempt", h.row(t, h.inboxID(t, subscription.SessionID)).nextAttempt, due, due)
 
-	h.setEntryTime(t, subscription.InboxID, 2, time.Now().Add(-61*time.Second))
-	h.makeDue(t, subscription.InboxID)
+	h.setEntryTime(t, h.inboxID(t, subscription.SessionID), 2, time.Now().Add(-61*time.Second))
+	h.makeDue(t, h.inboxID(t, subscription.SessionID))
 	h.step(t)
-	requireEqual(t, h.notice(t, subscription.InboxID).ThroughCursor, int64(2))
+	requireEqual(t, h.notice(t, h.inboxID(t, subscription.SessionID)).ThroughCursor, int64(2))
 }
 
 func TestWithoutDebounceTheNoticeIsPreparedAndSubmittedAtOnce(t *testing.T) {
@@ -74,7 +74,7 @@ func TestWithoutDebounceTheNoticeIsPreparedAndSubmittedAtOnce(t *testing.T) {
 
 	h.step(t)
 
-	notice := h.notice(t, subscription.InboxID)
+	notice := h.notice(t, h.inboxID(t, subscription.SessionID))
 	requireEqual(t, notice.ThroughCursor, int64(2))
 	requireEqual(t, notice.Attempted, true)
 	requests := h.dispatcher.submitted()
@@ -88,7 +88,7 @@ func TestMaxWaitCapsTheQuietWindowAndANoticeInFlightIsNotExtended(t *testing.T) 
 	subscription := h.subscribe(t, "first")
 	h.postponeSources(t)
 	h.addEvents(t, subscription, 1, 2)
-	inbox := subscription.InboxID
+	inbox := h.inboxID(t, subscription.SessionID)
 
 	h.makeDue(t, inbox)
 	h.step(t)
