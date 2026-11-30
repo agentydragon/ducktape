@@ -12,7 +12,7 @@ namespace CoreJS.IndexedInlinePlan
 open AuthenticatedSource (IndexedSource)
 
 def topLevelDeclaration : Stmt → Bool
-  | .varDecl _ | .decl _ _ _ => true
+  | .varDecl _ | .decl _ _ _ | .bind _ _ _ => true
   | .opaque _ [(_, .const)] [] _ .world => true
   | _ => false
 

@@ -82,9 +82,9 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   -- while the unit runs. The schedule check keeps it in source order relative
   -- to every non-inert unit or proves each exchange, so an effectful
   -- initializer (`new C()`, an object literal that calls, a static block)
-  -- moves only where its order is kept. Destructuring (`.bind`) stays: the
-  -- planner cannot yet extract a pattern declaration.
-  | .decl _ _ _ => true
+  -- moves only where its order is kept. A destructuring declaration is
+  -- likewise one unit, binding all of its names together.
+  | .decl _ _ _ | .bind _ _ _ => true
   | .funDecl fn => hoistedDeclarationKind fn.kind
   | .opaque _ [(_, .const)] [] _ .world => true
   | .opaque _ decls@(_ :: _) [] _ .world => decls.all (·.2 == .var)

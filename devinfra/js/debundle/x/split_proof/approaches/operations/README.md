@@ -132,9 +132,10 @@ with opaque bodies. The initializer runs as one unit of the checked schedule,
 so an effectful one moves only together with the units around it that keep
 its order, e.g. a contiguous run peeled into a new module; moving it past
 another effect is refused (`cannot exchange units`). A destructuring
-declaration stays in its module as a retained statement, and selecting it is
-refused (`unsupported unit N`). Other units move around retained statements
-under the same schedule checks. The
+declaration, with all of its declarators, is likewise one unit: its getter
+reads, iterator steps and defaults keep their order, and it exports every name
+it binds ([destructuring test](destructuring_test.mjs)). Other units move
+around retained statements under the same schedule checks. The
 [retained declaration test](retained_declaration_test.mjs) covers each kind.
 
 A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
