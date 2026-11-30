@@ -93,6 +93,10 @@ service SessionDispatcher {
   rpc AcknowledgeMailbox(AcknowledgeMailboxRequest) returns (AcknowledgeMailboxResponse) {}
   // Appends a provider event. A replay of the same `provider` and `source_event_key` with the same
   // content answers with the existing entry; other content under that key fails `ALREADY_EXISTS`.
+  // Current mailbox counters and notice delivery state, resent when they change. Operator
+  // diagnostics: entries come from `WatchMailbox`. The stream ends with `reconnect_required` when
+  // its lease expires.
+  rpc WatchMailboxStatus(WatchMailboxStatusRequest) returns (stream WatchMailboxStatusResponse) {}
   rpc AppendMailboxEvent(AppendMailboxEventRequest) returns (AppendMailboxEventResponse) {}
   // Appends a direct message. A retry under the same sender and `idempotency_key` with the same
   // body answers with the existing entry; other content fails `ALREADY_EXISTS`. A sender with too
@@ -464,6 +468,8 @@ message Mailbox {
   int64 last_cursor = 3;
   // Highest cursor the Session has acknowledged.
   int64 acknowledged = 4;
+  // Highest cursor an inbox notice has named to the Session.
+  int64 covered = 5;
 }
 
 message MailboxEntry {
@@ -549,4 +555,46 @@ message AppendMailboxMessageRequest {
 
 message AppendMailboxMessageResponse {
   MailboxEntry entry = 1;
+}
+
+// Why the next inbox notice has not been sent yet.
+enum MailboxNoticeWait {
+  MAILBOX_NOTICE_WAIT_UNSPECIFIED = 0;
+  MAILBOX_NOTICE_WAIT_NONE = 1;               // every entry has been announced or acknowledged
+  MAILBOX_NOTICE_WAIT_DEBOUNCE = 2;           // unannounced entries are inside the debounce window
+  MAILBOX_NOTICE_WAIT_NOTICE_IN_FLIGHT = 3;   // the previous notice is still being delivered
+  MAILBOX_NOTICE_WAIT_DUE = 4;                // due now; a lasting DUE means the notice worker is stuck
+}
+
+message MailboxNotice {
+  string command_id = 1;
+  // The last entry the notice names.
+  int64 through_cursor = 2;
+  // The notice command's delivery state; unspecified when its receipt no longer exists.
+  DeliveryState state = 3;
+  optional string reason = 4;
+}
+
+message MailboxStatus {
+  Mailbox mailbox = 1;
+  // Absent before the first notice.
+  MailboxNotice latest_notice = 2;
+  // Entries beyond the covered and acknowledged cursors.
+  int64 unannounced_count = 3;
+  // Entries beyond the acknowledged cursor.
+  int64 unacknowledged_count = 4;
+  // When the unannounced entries become due for a notice; absent when there are none.
+  google.protobuf.Timestamp notice_due_at = 5;
+  MailboxNoticeWait wait = 6;
+}
+
+message WatchMailboxStatusRequest {
+  string session_id = 1;
+}
+
+message WatchMailboxStatusResponse {
+  oneof frame {
+    MailboxStatus status = 1;
+    google.protobuf.Empty reconnect_required = 2;
+  }
 }

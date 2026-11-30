@@ -77,6 +77,8 @@ type Service struct {
 	CentralTarget      *CentralTarget
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
+	// MailboxNoticeDebounce is the window the notice worker applies, which WatchMailboxStatus reports against.
+	MailboxNoticeDebounce store.NoticeDebounce
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {
@@ -118,6 +120,7 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcher_ReadMailbox_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_WatchMailbox_FullMethodName:          rule,
 		dispatcherpb.SessionDispatcher_AcknowledgeMailbox_FullMethodName:    rule,
+		dispatcherpb.SessionDispatcher_WatchMailboxStatus_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_AppendMailboxEvent_FullMethodName:    rule,
 		dispatcherpb.SessionDispatcher_AppendMailboxMessage_FullMethodName:  rule,
 	}

@@ -128,3 +128,41 @@ func TestMailboxNoticeSkipsEntriesTheSessionAcknowledged(t *testing.T) {
 		t.Fatalf("notice for acknowledged entries: %+v", notice)
 	}
 }
+
+func TestMailboxStatusReportsCountersAndWhyNoNoticeYet(t *testing.T) {
+	ctx := t.Context()
+	store := mailboxFixture(t, "session-status")
+	status := func(now time.Time) *MailboxStatus {
+		t.Helper()
+		current, err := store.GetMailboxStatus(ctx, "session-status", now, testNoticeDebounce, ownerCaller())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return current
+	}
+	if empty := status(time.Now()); empty.Wait != NoticeWaitNone || empty.LatestNotice != nil || empty.NoticeDueAt != nil || empty.Unannounced != 0 {
+		t.Fatalf("empty mailbox: %+v", empty)
+	}
+	appendTestMessage(t, store, "session-status", "a")
+	appendTestMessage(t, store, "session-status", "b")
+	inside := status(time.Now())
+	if inside.Wait != NoticeWaitDebounce || inside.Unannounced != 2 || inside.Unacknowledged != 2 || inside.NoticeDueAt == nil {
+		t.Fatalf("inside the window: %+v", inside)
+	}
+	if due := status(time.Now().Add(time.Hour)); due.Wait != NoticeWaitDue {
+		t.Fatalf("after the window: %+v", due)
+	}
+	prepareAfter(t, store)
+	appendTestMessage(t, store, "session-status", "c")
+	flight := status(time.Now().Add(time.Hour))
+	if flight.Wait != NoticeWaitNoticeInFlight || flight.LatestNotice == nil || flight.LatestNotice.ThroughCursor != 2 ||
+		flight.Mailbox.Covered != 2 || flight.Unannounced != 1 || flight.Unacknowledged != 3 {
+		t.Fatalf("notice in flight: %+v", flight)
+	}
+	if _, err := store.AcknowledgeMailbox(ctx, "session-status", 3, ownerCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if done := status(time.Now()); done.Wait != NoticeWaitNone || done.Unannounced != 0 || done.Unacknowledged != 0 {
+		t.Fatalf("all acknowledged: %+v", done)
+	}
+}

@@ -167,18 +167,89 @@ type MailboxNotice struct {
 	ThroughCursor int64
 	// State is the command's delivery state; zero when its dispatch row no longer exists.
 	State int32
+	// Reason is the dispatch's reason for its state, nil when it has none.
+	Reason *string
 }
 
 // LatestMailboxNotice returns the mailbox's latest notice, or nil before the first.
 func (s *Store) LatestMailboxNotice(ctx context.Context, sessionID string) (*MailboxNotice, error) {
 	var notice MailboxNotice
 	var state sql.NullInt32
-	err := s.DB.QueryRowContext(ctx, `SELECT m.notice_command_id, m.notice_through, d.state_value
+	var reason sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT m.notice_command_id, m.notice_through, d.state_value, d.reason
 		FROM session_mailbox m LEFT JOIN dispatch d ON d.command_id = m.notice_command_id
-		WHERE m.session_id = $1 AND m.notice_command_id IS NOT NULL`, sessionID).Scan(&notice.CommandID, &notice.ThroughCursor, &state)
+		WHERE m.session_id = $1 AND m.notice_command_id IS NOT NULL`, sessionID).Scan(&notice.CommandID, &notice.ThroughCursor, &state, &reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	if err != nil {
+		return nil, err
+	}
 	notice.State = state.Int32
-	return &notice, err
+	if reason.Valid {
+		notice.Reason = &reason.String
+	}
+	return &notice, nil
+}
+
+// NoticeWait is why the next inbox notice has not been sent.
+type NoticeWait int
+
+const (
+	NoticeWaitNone NoticeWait = iota + 1
+	NoticeWaitDebounce
+	NoticeWaitNoticeInFlight
+	NoticeWaitDue
+)
+
+// MailboxStatus is a mailbox's counters and notice delivery state.
+type MailboxStatus struct {
+	Mailbox      *Mailbox
+	LatestNotice *MailboxNotice
+	// Unannounced counts entries beyond the covered and acknowledged cursors.
+	Unannounced int64
+	// Unacknowledged counts entries beyond the acknowledged cursor.
+	Unacknowledged int64
+	// NoticeDueAt is when the unannounced entries become due for a notice, nil when there are none.
+	NoticeDueAt *time.Time
+	Wait        NoticeWait
+}
+
+// GetMailboxStatus reads the status of a mailbox caller may read. now decides debounce versus due.
+func (s *Store) GetMailboxStatus(ctx context.Context, sessionID string, now time.Time, debounce NoticeDebounce, caller Caller) (*MailboxStatus, error) {
+	if err := debounce.validate(); err != nil {
+		return nil, err
+	}
+	mailbox, err := s.GetMailbox(ctx, sessionID, caller)
+	if err != nil {
+		return nil, err
+	}
+	notice, err := s.LatestMailboxNotice(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	status := &MailboxStatus{
+		Mailbox: mailbox, LatestNotice: notice, Wait: NoticeWaitNone,
+		Unannounced:    max(mailbox.LastCursor-max(mailbox.Covered, mailbox.Acknowledged), 0),
+		Unacknowledged: mailbox.LastCursor - mailbox.Acknowledged,
+	}
+	if status.Unannounced == 0 {
+		return status, nil
+	}
+	var oldest, newest time.Time
+	if err := s.DB.QueryRowContext(ctx, `SELECT min(created_at), max(created_at) FROM mailbox_entry
+		WHERE session_id = $1 AND cursor > $2`, sessionID, max(mailbox.Covered, mailbox.Acknowledged)).Scan(&oldest, &newest); err != nil {
+		return nil, err
+	}
+	due := debounce.due(oldest, newest).UTC()
+	status.NoticeDueAt = &due
+	switch {
+	case notice != nil && !terminal(notice.State):
+		status.Wait = NoticeWaitNoticeInFlight
+	case due.After(now):
+		status.Wait = NoticeWaitDebounce
+	default:
+		status.Wait = NoticeWaitDue
+	}
+	return status, nil
 }

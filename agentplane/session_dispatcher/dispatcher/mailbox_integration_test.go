@@ -148,3 +148,61 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
+	queueStore, databaseURL := testStoreWithURL(t, 5)
+	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hub.Close() })
+	const session = "test-status-session"
+	if _, err := createSession(queueStore, admitted(t), session, "test-status-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{
+		Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI),
+		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4},
+		MailboxNoticeDebounce: store.NoticeDebounce{Quiet: time.Hour, MaxWait: 2 * time.Hour},
+	}
+	rule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	}, peertls.AppURI)
+	client := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(connection, peertls.AppURI))
+	stream, err := client.WatchMailboxStatus(t.Context(), &dispatcherpb.WatchMailboxStatusRequest{SessionId: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func() *dispatcherpb.MailboxStatus {
+		t.Helper()
+		frame, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return frame.GetStatus()
+	}
+	if first := next(); first.GetWait() != dispatcherpb.MailboxNoticeWait_MAILBOX_NOTICE_WAIT_NONE || first.GetMailbox().GetSessionId() != session {
+		t.Fatalf("first frame: %v", first)
+	}
+	if _, err := queueStore.AppendMailboxMessage(t.Context(), session, store.MailboxMessage{
+		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
+		SenderSandbox: "sender-sandbox", IdempotencyKey: "a", Body: "x",
+	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
+		t.Fatal(err)
+	}
+	changed := next()
+	if changed.GetUnannouncedCount() != 1 || changed.GetUnacknowledgedCount() != 1 || changed.GetNoticeDueAt() == nil ||
+		changed.GetWait() != dispatcherpb.MailboxNoticeWait_MAILBOX_NOTICE_WAIT_DEBOUNCE {
+		t.Fatalf("after an append: %v", changed)
+	}
+	if _, err := client.AcknowledgeMailbox(t.Context(), &dispatcherpb.AcknowledgeMailboxRequest{SessionId: session, ThroughCursor: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if acknowledged := next(); acknowledged.GetUnacknowledgedCount() != 0 || acknowledged.GetMailbox().GetAcknowledged() != 1 {
+		t.Fatalf("after the acknowledgement: %v", acknowledged)
+	}
+}

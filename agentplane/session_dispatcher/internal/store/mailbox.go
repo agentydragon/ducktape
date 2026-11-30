@@ -54,6 +54,7 @@ type Mailbox struct {
 	ID           uuid.UUID
 	LastCursor   int64
 	Acknowledged int64
+	Covered      int64
 }
 
 // MailboxContent is a MailboxEvent or a MailboxMessage.
@@ -137,8 +138,8 @@ func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Calle
 		return nil, ErrNotFound
 	}
 	mailbox := &Mailbox{SessionID: sessionID}
-	err := tx.QueryRowContext(ctx, "SELECT mailbox_id, last_cursor, acknowledged FROM session_mailbox WHERE session_id = $1 FOR UPDATE", sessionID).
-		Scan(&mailbox.ID, &mailbox.LastCursor, &mailbox.Acknowledged)
+	err := tx.QueryRowContext(ctx, "SELECT mailbox_id, last_cursor, acknowledged, covered FROM session_mailbox WHERE session_id = $1 FOR UPDATE", sessionID).
+		Scan(&mailbox.ID, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
@@ -148,10 +149,10 @@ func lockMailbox(ctx context.Context, tx *sql.Tx, sessionID string, caller Calle
 func (s *Store) GetMailbox(ctx context.Context, sessionID string, caller Caller) (*Mailbox, error) {
 	scope, args := OwnerScope(caller, "s.", 2)
 	mailbox := &Mailbox{SessionID: sessionID}
-	err := s.DB.QueryRowContext(ctx, `SELECT m.mailbox_id, coalesce(m.last_cursor, 0), coalesce(m.acknowledged, 0)
+	err := s.DB.QueryRowContext(ctx, `SELECT m.mailbox_id, coalesce(m.last_cursor, 0), coalesce(m.acknowledged, 0), coalesce(m.covered, 0)
 		FROM session s LEFT JOIN session_mailbox m ON m.session_id = s.session_id
 		WHERE s.session_id = $1 AND `+scope, append([]any{sessionID}, args...)...).
-		Scan(nullUUID{&mailbox.ID}, &mailbox.LastCursor, &mailbox.Acknowledged)
+		Scan(nullUUID{&mailbox.ID}, &mailbox.LastCursor, &mailbox.Acknowledged, &mailbox.Covered)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -205,8 +206,10 @@ func (s *Store) AcknowledgeMailbox(ctx context.Context, sessionID string, throug
 			return nil
 		}
 		mailbox.Acknowledged = through
-		_, err = tx.ExecContext(ctx, "UPDATE session_mailbox SET acknowledged = $2 WHERE session_id = $1", sessionID, through)
-		return err
+		if _, err = tx.ExecContext(ctx, "UPDATE session_mailbox SET acknowledged = $2 WHERE session_id = $1", sessionID, through); err != nil {
+			return err
+		}
+		return postgres.Notify(ctx, tx, MailboxNotifyChannel, sessionID)
 	})
 	return mailbox, err
 }

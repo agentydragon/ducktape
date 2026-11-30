@@ -203,12 +203,12 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		Delivery: runtime, Hub: hub, Ready: ready,
 	}
 	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
+	noticeDebounce := store.NoticeDebounce{
+		Quiet:   time.Duration(c.MailboxNoticeQuietSeconds * float64(time.Second)),
+		MaxWait: time.Duration(c.MailboxNoticeMaxWaitSeconds * float64(time.Second)),
+	}
 	noticeWorker := &dispatcher.MailboxNoticeWorker{
-		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI},
-		Debounce: store.NoticeDebounce{
-			Quiet:   time.Duration(c.MailboxNoticeQuietSeconds * float64(time.Second)),
-			MaxWait: time.Duration(c.MailboxNoticeMaxWaitSeconds * float64(time.Second)),
-		},
+		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI}, Debounce: noticeDebounce,
 	}
 	go func() { reportUnexpected(ctx, failed, "Mailbox notices", noticeWorker.Run(ctx)) }()
 	select {
@@ -238,7 +238,8 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		Sandboxes:        catalog,
 		EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
 		CentralTarget: c.CentralSampler, Hub: hub, WatchLease: time.Duration(c.WatchLeaseSeconds) * time.Second,
-		MailboxLimits: store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
+		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
+		MailboxNoticeDebounce: noticeDebounce,
 	}
 	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(c.DispatcherServiceCallers)
 	if err != nil {

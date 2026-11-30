@@ -49,6 +49,7 @@ go_library(
         "//agentplane/sandboxes/api",
         "//agentplane/sandboxes/environmentruntimeclient",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "//agentplane/session_dispatcher/dispatcher/api/session/dispatchstate",
         "//agentplane/session_dispatcher/dispatcher/internal/resumetoken",
         "//agentplane/session_dispatcher/internal/placement",
         "//agentplane/session_dispatcher/internal/store",
