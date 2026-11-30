@@ -43,6 +43,62 @@ proxy routes; the [Sandbox Controller](../environments/SPEC.md) for lifecycle ow
 [service boundaries](service_boundaries.md) for caller authorization. This ADR records the durable
 ownership decisions and rejected approaches behind them.
 
+## Session admission and Sandbox availability
+
+The planned per-Session control is a durable admission state owned by the Session Dispatcher:
+
+```protobuf
+enum SessionAdmissionState {
+  SESSION_ADMISSION_STATE_UNSPECIFIED = 0;
+  SESSION_ADMISSION_STATE_OPEN = 1;
+  SESSION_ADMISSION_STATE_CLOSED = 2;
+}
+```
+
+`OPEN` means that the Dispatcher may admit commands to the Session's durable queue. It does not
+claim that a harness is executing a turn or that the Sandbox is currently reachable. `CLOSED`
+atomically rejects new command admission, prevents automatic wake, and cancels queued undispatched
+commands when the close operation takes effect. A close also asks the selected native Runtime or
+central Sampler host to terminate its active work. Host stop progress remains an independent
+observation and may lag the admission transition.
+
+Sandbox availability remains a separate lifecycle fact. Pausing a Sandbox leaves each Session's
+admission state unchanged, so a Sandbox with two open and two closed Sessions returns from a pause
+with the same two open and two closed Sessions. An open Session in a paused Sandbox may retain
+durable commands with a paused-environment delivery blocker. `wakeOnSend` controls whether a
+delivery may request a guarded Sandbox wake. It does not close Sessions. A closed Session never
+wakes, regardless of Sandbox policy.
+
+The public logical operations are `CreateSession`, `CloseSession`, and a future `ReopenSession`.
+`CreateSession` owns materialization and is distinct from the executor transport's streaming
+`OpenSession` connection handshake. The Dispatcher should use `SessionAdmissionState` for the
+durable guard, while host attachment, Sandbox availability, and observed stop progress remain
+separate fields.
+
+### Dispatcher-owned Session mailboxes
+
+Every Dispatcher Session should create a mailbox record in the same transaction as Session
+creation. The Dispatcher owns the mailbox's admission state, entry cursors, acknowledgements,
+idempotency, quotas, and retention. The Notification Service continues to own provider subscriptions,
+provider authorization, source cursors, and source-specific retry state.
+
+Provider delivery enters through an internal `AppendInboxEvent` operation. It carries a provider
+event identity and immutable provider payload. Dispatcher deduplicates that identity and appends an
+entry only while the mailbox is open. Direct Session-to-Session delivery enters through
+`AppendInboxMessage`. It carries the sender identity, sender idempotency key, and message body, and
+uses the sender's access grant and per-sender quota. Both operations append to the same mailbox
+cursor, but their authorization and deduplication contracts remain distinct.
+
+Closing admission freezes the mailbox in the same lifecycle transition. New event and message
+appends stop, while reads, acknowledgements, subscription cancellation, and retirement remain
+administrative operations. Reopening reactivates the mailbox before Notification Service reconciles
+its saved subscription intents.
+
+The Notification Service may retain its current external inbox API as a compatibility facade. Its
+handlers delegate inbox reads, appends, acknowledgements, and watches to Dispatcher while retaining
+provider subscription ownership. Full provider payload storage can move later if Dispatcher load
+and retention ownership justify that change.
+
 ## Where the lines could fall
 
 The "session controller" bundles three jobs: workload and runner-aware lifecycle (wake, quiesce, suspend, delete),
