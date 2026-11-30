@@ -194,7 +194,6 @@ theorem reachFrame_fromW (r R cells A) (v : WVal) :
   intro s hs hr
   cases v with
   | prim p => exact ⟨by cases p <;> simp [SafeVal, Primitive.val, Val.nodes], hs⟩
-  | illFormedString => exact hs
   | handle k =>
     simp only [fromW]
     split

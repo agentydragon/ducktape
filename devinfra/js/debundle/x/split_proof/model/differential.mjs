@@ -162,6 +162,7 @@ assert.equal(hostNames.status, 0, `corejs --host-names failed: ${hostNames.stder
 const host = JSON.parse(hostNames.stdout);
 const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "string"].includes(typeof v);
 const isWellFormed = String.prototype.isWellFormed;
+const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
 const iteratorSymbol = Symbol.iterator;
 const hasInstanceSymbol = Symbol.hasInstance;
@@ -187,7 +188,10 @@ const encode = (v) => {
   if (v === null) return ["n"];
   if (typeof v === "boolean") return ["b", v];
   if (typeof v === "number") return ["d", bits(v)];
-  return Reflect.apply(isWellFormed, v, []) ? ["s", v] : ["x"];
+  if (Reflect.apply(isWellFormed, v, [])) return ["s", v];
+  const units = [];
+  for (let i = 0; i < v.length; i++) units[i] = Reflect.apply(charCodeAt, v, [i]);
+  return ["s16", units];
 };
 let recording = null; // the directory and host calls of the program that is running
 let inHost = false; // inside a recorded call, or inside this harness

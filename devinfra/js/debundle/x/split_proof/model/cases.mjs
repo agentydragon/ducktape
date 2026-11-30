@@ -899,18 +899,19 @@ export const cases = [
     end: "throw",
   },
   {
-    name: "a reached host result containing an isolated surrogate stops replay at that call",
+    name: "host recordings preserve isolated surrogates in receivers, arguments and results",
     source: `
-      console.log("before");
       const s = String.fromCharCode(0xd800);
-      console.log(s.concat(s).toWellFormed());
+      const t = s.concat("x", s);
+      console.log(s.length, t.length, t.charCodeAt(2), t[0] === s, s < String.fromCharCode(0xdc00), t.toWellFormed());
     `,
+    end: "normal",
+  },
+  {
+    name: "console.log of an isolated surrogate is left to the host",
+    source: `console.log("before"); console.log(String.fromCharCode(0xdc00));`,
     end: "unknown",
-    expectedStop: {
-      detail: "the host returns a string containing an isolated UTF-16 surrogate",
-      left: 2,
-      out: ["before"],
-    },
+    expectedStop: { detail: "console.log writes an isolated UTF-16 surrogate", left: 0, out: ["before"] },
   },
   {
     name: "a member of a host global the world does not answer for",

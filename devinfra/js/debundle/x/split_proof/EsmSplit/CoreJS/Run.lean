@@ -36,12 +36,11 @@ open Lean (Json)
 
 namespace CoreJS
 
-/-- A call of a host function in a recording, and how it ended. A receiver or argument of `none`
-records an ill-formed UTF-16 string, which cannot match a model value. -/
+/-- A call of a host function in a recording, and how it ended. -/
 structure Recorded where
   fn : String
-  this : Option Primitive
-  args : List (Option Primitive)
+  this : Primitive
+  args : List Primitive
   result : HostResult
 
 /-- Requests for one part of opaque code, with Node expectations for its own-key responses. -/
@@ -140,9 +139,9 @@ def samePrimitive : Primitive → Primitive → Bool
   | .str a, .str b => a == b
   | _, _ => false
 
-def samePrimitives : List (Option Primitive) → List Primitive → Bool
+def samePrimitives : List Primitive → List Primitive → Bool
   | [], [] => true
-  | some a :: as, b :: bs => samePrimitive a b && samePrimitives as bs
+  | a :: as, b :: bs => samePrimitive a b && samePrimitives as bs
   | _, _ => false
 
 def showPrimitive : Primitive → String
@@ -150,11 +149,10 @@ def showPrimitive : Primitive → String
   | .null => "null"
   | .bool b => toString b
   | .num n => Num.toString n
-  | .str s => (Json.str s).compress
+  | .str s => s.quote
 
-def showCall (fn : String) (this : Option Primitive) (args : List (Option Primitive)) : String :=
-  let showArg := fun v : Option Primitive => v.elim "<ill-formed UTF-16 string>" showPrimitive
-  s!"{fn} on {showArg this} with ({", ".intercalate (args.map showArg)})"
+def showCall (fn : String) (this : Primitive) (args : List Primitive) : String :=
+  s!"{fn} on {showPrimitive this} with ({", ".intercalate (args.map showPrimitive)})"
 
 /-- The world a recording describes. A call that is not the next recorded one stops the replay and throws. -/
 def replay (calls : List Recorded) (scripts : Scripts := [])
@@ -171,18 +169,17 @@ def replay (calls : List Recorded) (scripts : Scripts := [])
           left := [], problem := st.problem.or (some why) })
     match st.left with
     | r :: rest =>
-      if r.fn == fn && r.this.any (samePrimitive · this) && samePrimitives r.args args then
+      if r.fn == fn && samePrimitive r.this this && samePrimitives r.args args then
         (r.result, { st with left := rest })
       else
-        stop
-          s!"the model calls {showCall fn (some this) (args.map some)}, Node called {showCall r.fn r.this r.args}"
+        stop s!"the model calls {showCall fn this args}, Node called {showCall r.fn r.this r.args}"
     | [] =>
-      stop s!"the model calls {showCall fn (some this) (args.map some)} after Node's last call"
+      stop s!"the model calls {showCall fn this args} after Node's last call"
 
 namespace Decode
 
-/-- A representable primitive: `["u"]`, `["n"]`, `["b", true]`, `["d", bits]` or `["s", text]`
-with well-formed Unicode text. -/
+/-- A primitive: `["u"]`, `["n"]`, `["b", true]`, `["d", bits]`, `["s", text]` with well-formed
+Unicode text, or `["s16", units]` with the UTF-16 code units of any string. -/
 def primitive (j : Json) : Except String Primitive := do
   match (← j.getArr?).toList with
   | [.str "u"] =>
@@ -199,14 +196,15 @@ def primitive (j : Json) : Except String Primitive := do
       throw s!"not the bits of a number: {hex}"
   | [.str "s", .str s] =>
     pure (.str s)
+  | [.str "s16", .arr units] =>
+    let units ← units.toList.mapM fun unit => do
+      let unit ← unit.getNat?
+      unless unit < 0x10000 do
+        throw s!"not a UTF-16 code unit: {unit}"
+      pure unit.toUInt16
+    pure (.str (JSString.ofUnits units))
   | _ =>
     throw "a primitive was expected"
-
-/-- The recorder writes an isolated surrogate as `["x"]` before JSON encoding. -/
-def recordedPrimitive (j : Json) : Except String (Option Primitive) :=
-  match j with
-  | .arr #[.str "x"] => pure none
-  | _ => some <$> primitive j
 
 def errorKind : String → Except String ErrorKind
   | "TypeError" => pure .type
@@ -219,25 +217,15 @@ def errorKind : String → Except String ErrorKind
 /-- A call records a return, throw, engine error, or an unrepresentable host result. -/
 def recorded (j : Json) : Except String Recorded := do
   let fn ← j.getObjValAs? String "fn"
-  let this ← j.getObjVal? "this" >>= recordedPrimitive
-  let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM recordedPrimitive
+  let this ← j.getObjVal? "this" >>= primitive
+  let args ← (← j.getObjVal? "args" >>= Json.getArr?).toList.mapM primitive
   let result ←
     match j.getObjVal? "ret", j.getObjVal? "throw", j.getObjVal? "error",
       j.getObjVal? "unknown" with
     | .ok v, _, _, _ =>
-      do
-        match ← recordedPrimitive v with
-        | some p =>
-          pure (.ret p)
-        | none =>
-          pure (.unknown "the host returns a string containing an isolated UTF-16 surrogate")
+      .ret <$> primitive v
     | _, .ok v, _, _ =>
-      do
-        match ← recordedPrimitive v with
-        | some p =>
-          pure (.throw p)
-        | none =>
-          pure (.unknown "the host throws a string containing an isolated UTF-16 surrogate")
+      .throw <$> primitive v
     | _, _, .ok (.str name), _ =>
       (.error · "") <$> errorKind name
     | _, _, _, .ok (.str why) =>
@@ -251,12 +239,8 @@ def wval (j : Json) : Except String WVal :=
   match j.getArr? with
   | .ok #[.str "r", k] => do
     pure (.handle (← k.getNat?))
-  | _ => do
-    match ← recordedPrimitive j with
-    | some p =>
-      pure (.prim p)
-    | none =>
-      pure .illFormedString
+  | _ =>
+    .prim <$> primitive j
 
 def primName : String → Except String Prim
   | "log" => pure .log
@@ -365,7 +349,7 @@ def describe {W : World} (s : State W) : Val → String
   | .null => "null"
   | .bool b => if b then "boolean:true" else "boolean:false"
   | .num n => "number:" ++ Num.toString n
-  | .str x => "string:" ++ x
+  | .str x => "string:" ++ toString x
   | .wellKnownSymbol sym => s!"symbol:Symbol({sym.description})"
   | .symbol _ => "symbol"
   | .obj a => if isCallable s (.obj a) then "function" else "object"
@@ -385,7 +369,7 @@ def showVal : Val → String
   | .null => "null"
   | .bool b => toString b
   | .num n => s!"#{n.toBits}"
-  | .str x => (Json.str x).compress
+  | .str x => x.quote
   | .wellKnownSymbol sym => sym.description
   | .symbol a => showSymbol a
   | .obj a => s!"@{a.region}.{a.index}"

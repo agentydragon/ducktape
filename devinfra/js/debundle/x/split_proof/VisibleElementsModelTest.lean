@@ -20,7 +20,7 @@ private def valTag : Val → String
   | .undef => "undefined"
   | .obj _ => "object"
   | .host name => "host " ++ name
-  | .str value => value
+  | .str value => toString value
   | .bool value => toString value
   | _ => "other"
 

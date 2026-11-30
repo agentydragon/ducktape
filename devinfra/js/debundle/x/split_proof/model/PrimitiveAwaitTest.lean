@@ -25,7 +25,7 @@ private def addTrace (mark : String) : Stmt :=
 private def traceAt (env : Env) (turn : Turn World.probe) : IO String := do
   let (.str s, _) ←
     onState (readVar env "trace") turn | throw (IO.userError "expected a trace string")
-  pure s
+  pure (toString s)
 
 private def launchFrom (env : Env) (mark : String) (operand : Expr) (resume : List Stmt)
     (turn : Turn World.probe) : Result World.probe Val :=

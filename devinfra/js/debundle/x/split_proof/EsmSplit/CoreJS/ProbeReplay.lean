@@ -759,11 +759,11 @@ private theorem replay_createData {source target : World} (addr : Addr) (key : P
       { value := some value, writable := some true, enumerable := some true,
         configurable := some true }
 
-private theorem replay_toKey_string {source target : World} (name : String) :
+private theorem replay_toKey_string {source target : World} (name : JSString) :
     ReplayEquivalent (toKey (.str name) : M source PropertyKey)
       (toKey (.str name) : M target PropertyKey) := by
   intro _
-  rfl
+  cases name <;> rfl
 
 private theorem NamesResolved.get {env : Env} {names : List Name} {name : Name}
     (resolved : NamesResolved env names) (member : name ∈ names) :
@@ -960,10 +960,12 @@ private theorem replay_allocOnly {source target : World} :
                 apply NamesResolved.of_subset resolved
                 intro name member
                 simp [readsNowProps, member]
-              simp only [evalProps, evalExpr, toKey, toStr, lift, pure]
+              simp only [evalProps, evalExpr, M.pure_bind]
+              apply replay_bind (replay_toKey_string name)
+              intro key
               apply replay_bind (ihExpr env value allocOnly.1 noClassValue resolvedValue)
               intro initValue
-              apply replay_bind (replay_createData addr (.str name) initValue)
+              apply replay_bind (replay_createData addr key initValue)
               intro _
               exact ihProps env addr rest allocOnly.2 noClassRest resolvedRest
           | _ => simp only [allocOnlyProps, Bool.false_eq_true] at allocOnly
@@ -976,10 +978,12 @@ private theorem replay_allocOnly {source target : World} :
               exact replay_outOfFuel
             | succ fuel =>
               simp only [allocOnlyProps, noClassProps] at allocOnly noClass
-              simp only [evalProps, evalExpr, toKey, toStr, lift, pure]
-              apply replay_bind (replay_makeClassMethod env addr (.str name) "" f)
+              simp only [evalProps, evalExpr, M.pure_bind]
+              apply replay_bind (replay_toKey_string name)
+              intro key
+              apply replay_bind (replay_makeClassMethod env addr key "" f)
               intro method
-              apply replay_bind (replay_createData addr (.str name) method)
+              apply replay_bind (replay_createData addr key method)
               intro _
               exact
                 ihProps env addr rest allocOnly noClass (by simpa [readsNowProps] using resolved)
@@ -1174,7 +1178,7 @@ The ordinary evaluator still performs the read in both worlds. -/
 private def replaySuccessOwnData {source : World} (fuel : Nat) (base key : Val) (s : State source) :
     Option (ReplaySuccess (fun w => getProp (callFn (W := w) fuel) base key) s) :=
   match base, key with
-  | .obj addr, .str name =>
+  | .obj addr, .str (.text name) =>
     match object : s.objAt addr with
     | none => none
     | some obj =>
@@ -1383,7 +1387,7 @@ private def checkReplayProps {source : World} (allowLogical : Bool) :
   | 0, _, _, _, _ => none
   | _ + 1, _, _, [], s => some (replaySuccessOfPure () s)
   | 1, _, _, _ :: _, _ => none
-  | n + 2, env, addr, .init (.str name) value :: rest, s => do
+  | n + 2, env, addr, .init (.str (.text name)) value :: rest, s => do
     let init ← checkReplayExpr allowLogical (n + 1) env value s
     let created ←
       replaySuccessOfEquivalent (fun w => createData (W := w) addr (.str name) init.value) init.next
@@ -1396,7 +1400,7 @@ private def checkReplayProps {source : World} (allowLogical : Bool) :
         createData (W := w) addr (.str name) initValue
         evalProps (n + 1) env addr rest) init createStep
     have result' :
-      ReplaySuccess (fun w => evalProps (W := w) (n + 2) env addr (.init (.str name) value :: rest))
+      ReplaySuccess (fun w => evalProps (W := w) (n + 2) env addr (.init (.str (.text name)) value :: rest))
         s := by
       have keyEq (w : World) : (toKey (.str name) : M w PropertyKey) = pure (.str name) := by
         funext state

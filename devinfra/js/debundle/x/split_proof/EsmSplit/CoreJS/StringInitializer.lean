@@ -4,14 +4,14 @@ namespace CoreJS
 
 /-- A view of initialized lexical cells at one point in one execution. The
 caller must reestablish these reads before using the result at another point. -/
-def ReadsStrings (known : Name → Option String) (env : Env) (s : State w) : Prop :=
+def ReadsStrings (known : Name → Option JSString) (env : Env) (s : State w) : Prop :=
   ∀ x text, known x = some text → readVar env x s = .ok (.str text) s
 
 /-- The exact result, with the evaluator bound at which it becomes available.
 Below the bound the expression runs out of fuel; otherwise the heap, cells,
 output and host state are all unchanged. -/
-structure StringInitializer (known : Name → Option String) (e : Expr) where
-  text : String
+structure StringInitializer (known : Name → Option JSString) (e : Expr) where
+  text : JSString
   depth : Nat
   run :
     ∀ {w} (env : Env) (s : State w),
@@ -21,7 +21,7 @@ structure StringInitializer (known : Name → Option String) (e : Expr) where
 /-- Recognize the string additions and conversions produced by an untagged
 template. A name contributes only the value supplied by a checked cell read.
 This does not evaluate a getter or convert an object to a primitive. -/
-def stringInitializer? (known : Name → Option String) :
+def stringInitializer? (known : Name → Option JSString) :
     (e : Expr) → Option (StringInitializer known e)
   | .str text =>
     some

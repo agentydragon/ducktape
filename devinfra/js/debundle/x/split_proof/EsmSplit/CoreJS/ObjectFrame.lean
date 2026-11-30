@@ -50,24 +50,22 @@ theorem reachFrame_copySpread {r R cells A} (away : Away r R A) (call : Call W)
       (reachFrame_ownKeys away (.obj a) hs).bind fun keys _ =>
         reachFrame_copySpreadKeys away call getter ht (safeVal_obj.1 hs) _
   case str s =>
-    split
-    · apply
-        ReachFrame.bind (P := fun _ => True) (Q := fun _ => True) _
-          (fun _ _ => reachFrame_pure r R cells A () trivial)
-      generalize s.toList.zipIdx.filter (fun item => !excluded.contains (toString item.2)) = chars
-      induction chars with
-      | nil => exact reachFrame_pure r R cells A () trivial
-      | cons c rest ih =>
-        simp only [List.forIn_cons]
-        apply ReachFrame.bind (P := fun step => step = .yield ())
-        · exact
-            (reachFrame_createData away ht (toString c.2) (.str (String.singleton c.1))
-                  (by simp [SafeVal, Val.nodes])).bind
-              fun _ _ => reachFrame_pure r R cells A _ rfl
-        · intro step h
-          subst step
-          exact ih
-    · exact reachFrame_unknown r R cells A _ _
+    apply
+      ReachFrame.bind (P := fun _ => True) (Q := fun _ => True) _
+        (fun _ _ => reachFrame_pure r R cells A () trivial)
+    generalize s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) = units
+    induction units with
+    | nil => exact reachFrame_pure r R cells A () trivial
+    | cons c rest ih =>
+      simp only [List.forIn_cons]
+      apply ReachFrame.bind (P := fun step => step = .yield ())
+      · exact
+          (reachFrame_createData away ht (toString c.2) (.str (JSString.ofUnits [c.1]))
+                (by simp [SafeVal, Val.nodes])).bind
+            fun _ _ => reachFrame_pure r R cells A _ rfl
+      · intro step h
+        subst step
+        exact ih
   case host => exact reachFrame_unknown r R cells A _ _
   case error => exact reachFrame_unknown r R cells A _ _
   all_goals exact reachFrame_pure r R cells A () trivial

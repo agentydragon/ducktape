@@ -2161,8 +2161,14 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_jsstring",
+    srcs = ["EsmSplit/CoreJS/JSString.lean"],
+)
+
+lean_library(
     name = "corejs_syntax",
     srcs = ["EsmSplit/CoreJS/Syntax.lean"],
+    deps = [":corejs_jsstring"],
 )
 
 lean_library(
@@ -2928,7 +2934,6 @@ lean_proof_test(
         "CoreJS.SharedStackString.mutantDistinguished",
         "CoreJS.SharedStackString.protoKeyExample",
         "CoreJS.SharedStackString.overrideThrows",
-        "CoreJS.SharedStackString.isolatedSurrogateRefused",
     ],
     deps = [":shared_stack_string_axioms_test_modules"],
 )

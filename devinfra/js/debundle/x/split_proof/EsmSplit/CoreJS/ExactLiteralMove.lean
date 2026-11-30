@@ -11,7 +11,7 @@ inductive Literal where
   | null
   | bool (value : Bool)
   | num (value : Float)
-  | str (value : String)
+  | str (value : JSString)
 
 def Literal.expr : Literal → Expr
   | .undef => .undef

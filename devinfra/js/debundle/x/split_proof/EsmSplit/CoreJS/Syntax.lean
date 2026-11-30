@@ -1,3 +1,5 @@
+import EsmSplit.CoreJS.JSString
+
 /-!
 # CoreJS: the syntax of a core fragment of JavaScript
 
@@ -182,7 +184,7 @@ inductive Expr where
   | null
   | bool (b : Bool)
   | num (n : Float)
-  | str (s : String)
+  | str (s : JSString)
   | regexp (data : RegExpData)
     /-- A name: a binding in scope, or one that does not resolve (a `ReferenceError` when read). -/
   | var (x : Name)

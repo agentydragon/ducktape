@@ -16,7 +16,7 @@ inductive Rhs (allows : Name → Bool) : Expr → Prop where
   | null : Rhs allows .null
   | bool (b : Bool) : Rhs allows (.bool b)
   | num (n : Float) : Rhs allows (.num n)
-  | str (s : String) : Rhs allows (.str s)
+  | str (s : JSString) : Rhs allows (.str s)
   | read (name : Name) : allows name = true → Rhs allows (.var name)
   |
   unary {op : UnOp} {arg : Expr} :

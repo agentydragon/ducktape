@@ -93,7 +93,7 @@ private structure Key (p : Facts) (env : Env) (e : Expr) where
       Holds p base → s.cells = base.cells → evalExpr (n + 1) env e s = .ok (.str text) s
 
 private def key? (p : Facts) (env : Env) : (e : Expr) → Option (Key p env e)
-  | .str k => some ⟨k, fun _ _ _ _ _ => rfl⟩
+  | .str (.text k) => some ⟨k, fun _ _ _ _ _ => rfl⟩
   | .var x => do
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
     let ⟨.text k, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
@@ -200,7 +200,7 @@ private def numbers? :
     (ps : List PropDef) →
       Option ((fs : List (String × Float)) × PLift (ps = fs.map RecordOrigin.numericField))
   | [] => some ⟨[], ⟨rfl⟩⟩
-  | .init (.str k) (.num x) :: ps => do
+  | .init (.str (.text k)) (.num x) :: ps => do
     let ⟨fs, ⟨eq⟩⟩ ← numbers? ps
     return ⟨(k, x) :: fs,
         ⟨by
@@ -290,7 +290,7 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
   match he : e with
   | .num _ | .binary .. =>
     return (← numeric? p env e).step
-  | .str text =>
+  | .str (.text text) =>
     return ⟨e, some (.text text), fun _ _ _ => rfl, by
         intro w n s t v _ run
         rw [he] at run
@@ -336,7 +336,7 @@ private def infer? (p : Facts) (env : Env) (e : Expr) : Option (ExprStep p env e
         intro w n s t v hs run
         rw [same n s hs] at run
         exact ⟨(basic.result n s t v hs run).1, by simp⟩⟩
-  | .get (.var x) (.str key) =>
+  | .get (.var x) (.str (.text key)) =>
     let ⟨c, ⟨lk⟩⟩ ← found? (env.vars.lookup x)
     let ⟨.numbers fs, ⟨fact⟩⟩ ← found? (p.entries.lookup c) | none
     let ⟨number, ⟨field⟩⟩ ← found? (fs.lookup key)

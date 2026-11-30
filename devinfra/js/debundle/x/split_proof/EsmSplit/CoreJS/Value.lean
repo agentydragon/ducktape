@@ -41,7 +41,7 @@ inductive Val where
   | null
   | bool (b : Bool)
   | num (n : Float)
-  | str (s : String)
+  | str (s : JSString)
   | wellKnownSymbol (sym : WellKnownSymbol)
   /-- An uninspectable identity reserved by the object allocator. -/
   | symbol (identity : Addr)
@@ -153,7 +153,7 @@ inductive Primitive where
   | null
   | bool (b : Bool)
   | num (n : Float)
-  | str (s : String)
+  | str (s : JSString)
 
 def Primitive.val : Primitive → Val
   | .undef => .undef
@@ -174,8 +174,6 @@ def Val.primitive? : Val → Option Primitive
 (`Host.handed`), so the world can name no other object. -/
 inductive WVal where
   | prim (p : Primitive)
-  /-- An external string that contains an isolated UTF-16 surrogate. -/
-  | illFormedString
   | handle (k : Nat)
   | error (kind : ErrorKind) (msg : String)
   | host (name : String)
@@ -763,16 +761,16 @@ def toNumber : Val → Except Abort Float
   | .null => pure 0.0
   | .bool b => pure (if b then 1.0 else 0.0)
   | .num n => pure n
-  | .str s => pure (Num.ofString s)
+  | .str s => pure ((Num.ofString <$> s.toString?).getD Num.nan)
   | .wellKnownSymbol _ | .symbol _ => .error (.error .type "cannot convert a symbol to a number")
   | .obj _ | .error .. => needsPrimitive
   | .host name => inspectsHost name
 
-def toStr : Val → Except Abort String
+def toStr : Val → Except Abort JSString
   | .undef => pure "undefined"
   | .null => pure "null"
   | .bool b => pure (if b then "true" else "false")
-  | .num n => pure (Num.toString n)
+  | .num n => pure (Num.toString n : String)
   | .str s => pure s
   | .wellKnownSymbol _ | .symbol _ => .error (.error .type "cannot convert a symbol to a string")
   | .obj _ | .error .. => needsPrimitive
@@ -835,18 +833,10 @@ def looseEq (a b : Val) : Except Abort Bool :=
       | _, _ => do
         pure ((← toNumber a) == (← toNumber b))
 
-private def utf16CodeUnits (s : String) : List Nat :=
-  s.toList.flatMap fun c =>
-    let code := c.toNat
-    if code ≤ 0xffff then [code]
-    else
-      let offset := code - 0x10000
-      [0xd800 + offset / 0x400, 0xdc00 + offset % 0x400]
-
 /-- The relational operators compare two strings by UTF-16 code unit and convert other
 primitive operands to numbers. IEEE comparisons all return false for an unordered pair. -/
 def relational (num : Float → Float → Bool) (str : Ordering → Bool) : Val → Val → Except Abort Bool
-  | .str a, .str b => pure (str (compare (utf16CodeUnits a) (utf16CodeUnits b)))
+  | .str a, .str b => pure (str (compare a b))
   | .wellKnownSymbol _, .obj _ | .wellKnownSymbol _, .error .. | .symbol _, .obj _ | .symbol _,
     .error .. => needsPrimitive
   | .wellKnownSymbol _, .host name | .symbol _, .host name => inspectsHost name
@@ -906,7 +896,7 @@ def binop (op : BinOp) (a b : Val) : Except Abort Val :=
   | .ge => .bool <$> relational (fun x y => decide (x ≥ y)) (· != .lt) a b
 
 /-- String operands of loose inequality compare their contents without coercion. -/
-theorem binop_ne_strings (a b : String) : binop .ne (.str a) (.str b) = .ok (.bool (!(a == b))) :=
+theorem binop_ne_strings (a b : JSString) : binop .ne (.str a) (.str b) = .ok (.bool (!(a == b))) :=
   rfl
 
 def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
@@ -915,7 +905,7 @@ def unop (s : State W) (op : UnOp) (v : Val) : Except Abort Val :=
   | .pos => .num <$> toNumber v
   | .not => (fun b => .bool !b) <$> toBoolean v
   | .bitNot => (fun x => ofInt32 (-(Num.toInt32 x) - 1)) <$> toNumber v
-  | .typeof => .str <$> typeOf s v
+  | .typeof => (fun name => .str name) <$> typeOf s v
   | .void => pure .undef
   | .toString => .str <$> toStr v
 
@@ -959,7 +949,10 @@ def toKey (k : Val) : M W PropertyKey :=
     (match k with
     | .wellKnownSymbol sym => .ok (.wellKnownSymbol sym)
     | .symbol identity => .ok (.symbol identity)
-    | k => .str <$> toStr k)
+    | k => do
+      match (← toStr k).toString? with
+      | some name => .ok (.str name)
+      | none => .error (.unknown "a property key contains an isolated UTF-16 surrogate"))
 
 /-- The fields a property descriptor may have. -/
 structure Desc where
@@ -1078,16 +1071,13 @@ abbrev Call (W : World) :=
 
 /-- String own properties are `length` and canonical indices into its UTF-16 code units.
 An indexed property exists even when its value is an isolated surrogate. -/
-def stringOwn (s : String) : PropertyKey → Option (Except Abort Val)
+def stringOwn (s : JSString) : PropertyKey → Option (Except Abort Val)
   | .wellKnownSymbol _ | .symbol _ => none
   | .str k =>
-    if k == "length" then some (.ok (.num (Float.ofNat (utf16CodeUnits s).length)))
+    if k == "length" then some (.ok (.num (Float.ofNat s.length)))
     else do
       let i ← k.toNat?.filter (toString · == k)
-      let unit ← (utf16CodeUnits s)[i]?
-      return if 0xd800 ≤ unit ∧ unit ≤ 0xdfff then
-          .error (.unknown "string index reads an isolated UTF-16 surrogate")
-        else .ok (.str (String.singleton (Char.ofNat unit)))
+      return .ok (.str (← s.unitAt? i))
 
 /-- Look up the property once; an inherited getter receives the original base. -/
 abbrev getFromWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)
@@ -1306,7 +1296,10 @@ def logArg : Val → Except Abort String
   | .num n => pure (if Num.isNegZero n then "-0" else Num.toString n)
   | .wellKnownSymbol _ | .symbol _ => .error (.unknown "console.log writes a symbol")
   | .obj _ | .error .. => .error (.unknown "console.log writes an object")
-  | v => toStr v
+  | v => do
+    match (← toStr v).toString? with
+    | some text => pure text
+    | none => .error (.unknown "console.log writes an isolated UTF-16 surrogate")
 
 /-- Does a prototype chain come to `a`? -/
 def reaches (s : State W) (a : Addr) : Nat → Option Addr → Bool
@@ -1369,12 +1362,12 @@ def regexpFlagOrder : List (String × String) :=
   [("hasIndices", "d"), ("global", "g"), ("ignoreCase", "i"), ("multiline", "m"), ("dotAll", "s"),
     ("unicode", "u"), ("unicodeSets", "v"), ("sticky", "y")]
 
-def regexpFlags (call : Call W) (receiver : Val) : List (String × String) → M W String
+def regexpFlags (call : Call W) (receiver : Val) : List (String × String) → M W JSString
   | [] => pure ""
   | (key, letter) :: rest => do
     let enabled ← lift (toBoolean (← getProp call receiver (.str key)))
     let tail ← regexpFlags call receiver rest
-    return if enabled then letter ++ tail else tail
+    return if enabled then (letter : JSString) ++ tail else tail
 
 /-- %RegExp.prototype% has no matcher slots. Its accessors have special results. -/
 def regexpSlot (a : Addr) (data : Option RegExpData) (letter : Option Char) : M W Val :=
@@ -1591,7 +1584,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .log =>
     match args with
     | .str format :: _ :: _ =>
-      if format.contains '%' then
+      if format.units.contains '%'.toNat.toUInt16 then
         unknown "console.log with a format string"
       else
         pure ()
@@ -1692,7 +1685,6 @@ def toW (v : Val) : M W WVal :=
 /-- The value the world names. -/
 def fromW : WVal → M W Val
   | .prim p => pure p.val
-  | .illFormedString => unknown "the world gives a string containing an isolated UTF-16 surrogate"
   | .handle k => fun s =>
     match s.world.handed[k]? with
     | some a => .ok (.obj a) s
@@ -1761,10 +1753,8 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
     copySpreadKeys call target source (keys.filter fun k => !k.string?.any excluded.contains)
   | .undef | .null | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ => pure ()
   | .str s => do
-    unless s.toList.all (·.toNat ≤ 0xffff) do
-      unknown "object spread would copy an isolated UTF-16 surrogate"
-    for (c, i) in s.toList.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
-      createData target (toString i) (.str (String.singleton c))
+    for (unit, i) in s.units.zipIdx.filter (fun item => !excluded.contains (toString item.2)) do
+      createData target (toString i) (.str (JSString.ofUnits [unit]))
   | .host name => unknown s!"object spread inspects host value {name}"
   | .error .. => unknown "object spread inspects an engine error"
 

@@ -1880,6 +1880,7 @@ private partial def linkedPrefixDeclarator (lower : Name → Json → Except Str
   let excluded ←
     bindings.mapM fun (key, _) => do
         let .str key := key | throw "unsupported computed object rest exclusion before super"
+        let some key := key.toString? | throw "object rest exclusion contains an isolated UTF-16 surrogate"
         return key
   unless (← field d "type") == "VariableDeclarator" do
     throw "expected a variable declarator"
