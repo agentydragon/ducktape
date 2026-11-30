@@ -678,9 +678,8 @@ func TestAMatchingPageIsNotCappedByTheHistoryOfAssociations(t *testing.T) {
 
 	// A full page makes the subscription due again at once.
 	h.reconcile(claim)
-	page, err := h.store.Read(t.Context(), testIncarnation, subscription.InboxID, fanout.DeliveryPageSize, fanout.DeliveryPageSize)
-	if err != nil || len(page.Entries) != 2 || page.Inbox.LastCursor != 130 {
-		t.Fatalf("second page = %+v, %v; want the last 2 of 130 entries", page, err)
+	if page := h.page(subscription.InboxID); len(page.Entries) != 130 {
+		t.Fatalf("%d entries after the second page, want 130", len(page.Entries))
 	}
 	h.requireNoneDue(claim)
 }

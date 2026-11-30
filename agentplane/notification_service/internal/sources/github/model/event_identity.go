@@ -1,6 +1,11 @@
 package model
 
-import "github.com/google/uuid"
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/google/uuid"
+)
 
 // WebhookEvent identifies one signed webhook delivery.
 type WebhookEvent struct {
@@ -9,6 +14,16 @@ type WebhookEvent struct {
 	RepositoryID int64
 	Event        EventName
 	Action       *string
+}
+
+// SourceEventKey names the delivery within a Session's mailbox. The action is quoted, or `null` when absent, so
+// no action can be mistaken for another field or for no action.
+func (e WebhookEvent) SourceEventKey() string {
+	action := "null"
+	if e.Action != nil {
+		action = strconv.Quote(*e.Action)
+	}
+	return fmt.Sprintf("webhook:%d:%s:%s:%s", e.AppID, e.DeliveryID, e.Event, action)
 }
 
 // ObservationEvent identifies an Agentplane-generated observation of current GitHub state.

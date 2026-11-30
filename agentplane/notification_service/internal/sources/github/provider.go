@@ -135,7 +135,7 @@ func (p *Provider) reconcile(ctx context.Context, claim inboxstore.Claim, due in
 	}
 
 	deliveries, err := p.fanout.Deliveries(ctx, fanout.Match{
-		SubscriptionID: due.ID, InboxID: claim.ID, AppID: binding.AppID, Subject: subject,
+		SubscriptionID: due.ID, AppID: binding.AppID, Subject: subject,
 		Filters: source.Filters(), Fences: fences,
 		ObserveCheckRuns:      source.CheckRunObservationsSelected(),
 		ObserveCommitStatuses: source.CommitStatusObservationsSelected(),
