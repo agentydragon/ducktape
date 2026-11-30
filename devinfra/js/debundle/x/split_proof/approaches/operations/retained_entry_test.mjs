@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../../TestSupport/observe_module.mjs";
 import { dump } from "../../translation/parser.mjs";
 
-function move(name, expectedExit) {
+function move(name, expectedExit, input = "entry.mjs") {
   const fixture = path.join(import.meta.dirname, "fixtures", name);
-  const source = path.join(fixture, "entry.mjs");
+  const source = path.join(fixture, input);
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, name + "-")), "out");
   const run = spawnSync(process.env.OPERATIONS, [source, path.join(fixture, "operation.json"), out], {
     encoding: "utf8",
@@ -73,4 +73,63 @@ test("a missing receiver throws before reading the argument", () => {
 
 test("a missing argument throws after the method lookup and before the call", () => {
   checkAmbientCall(["receiver.mjs"], { output: "read foo\nread bar\n", error: "ReferenceError" });
+});
+
+test("extract n while preserving the computed key, method getter, receiver, and arguments", () => {
+  const { source, out, verdict } = move("computed_call", 0);
+  assert.equal(verdict.status, "accepted");
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "worker.mjs"]);
+  const entry = path.join(out, "entry.mjs");
+  const imports = dump(readFileSync(entry, "utf8")).body.filter((s) => s.type === "ImportDeclaration");
+  assert.deepEqual(
+    imports.map((s) => s.source.value),
+    ["./worker.mjs"]
+  );
+  assert.deepEqual(
+    imports[0].specifiers.map((s) => s.local.name),
+    ["n"]
+  );
+  assert.deepEqual(observeModule(path.join(out, "worker.mjs")), { output: "", exports: { n: 7 } });
+
+  const host = path.join(path.dirname(source), "host.mjs");
+  const original = observeModule(source, host);
+  assert.deepEqual(original, {
+    output: 'read foo\ncall key\nread method\n{"sameReceiver":true,"args":[7]}\n',
+    exports: { result: 7 },
+  });
+  assert.deepEqual(observeModule(entry, host), original);
+});
+
+test("a throwing computed key prevents the method getter and the call", () => {
+  const { source, out } = move("computed_call", 0);
+  const host = path.join(path.dirname(source), "throwing_key.mjs");
+  const original = observeModule(source, host);
+  assert.deepEqual(original, { output: "read foo\ncall key\n", error: "RangeError" });
+  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), original);
+});
+
+test("refuse to move n when the retained expression writes to it", () => {
+  const { source, out, verdict } = move("computed_call", 1, "write.mjs");
+  const host = path.join(path.dirname(source), "host.mjs");
+  assert.deepEqual(observeModule(source, host), { output: "read foo\ncall key\nread method\n", error: "TypeError" });
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /assignment to imported binding n/);
+  assert.equal(existsSync(out), false);
+});
+
+test("annotated AST mode distinguishes captured writes from shadowed writes inside closures", () => {
+  const operations = path.join(import.meta.dirname, "fixtures", "computed_call", "operation.json");
+  const ast = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writes-")), "input.json");
+  for (const [callback, status] of [
+    ["() => n++", "rejected"],
+    ["(n) => n++", "accepted"],
+  ]) {
+    writeFileSync(ast, JSON.stringify(dump(`const n = 7; foo(n, ${callback}); export const result = n;`)));
+    const run = spawnSync(process.env.OPERATIONS, [ast, operations], { encoding: "utf8" });
+    assert.ifError(run.error);
+    const verdict = JSON.parse(run.stdout);
+    assert.equal(verdict.status, status, run.stdout);
+    assert.equal(run.status, status === "accepted" ? 0 : 1, run.stderr);
+    if (status === "rejected") assert.match(verdict.reason, /assignment to imported binding n/);
+  }
 });

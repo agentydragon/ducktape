@@ -165,6 +165,19 @@ cases.push({
     "decoded output units differ from the planned placement",
   ],
 });
+// Both observed statements retain unit 1 and capture seed. Only the first
+// preserves the opaque request's original JavaScript.
+const opaqueSource = parse("const seed=7; host[method](seed);");
+for (const [body, expected] of [
+  ["host[method](seed);", true],
+  ["host[method](seed + 1);", /emitted syntax differs from original opaque unit 1/],
+]) {
+  cases.push({
+    kind: "opaqueExpressionReadback",
+    input: { source: opaqueSource, observed: parse(`const seed = 7;\n${body}`) },
+    expected,
+  });
+}
 for (const [controls, reason] of [
   [{ maker: "export const wrong = 0;" }, /original linker: the module providers\/maker\.mjs does not export build/],
   [{ glueBinding: "alternate" }, /unit 1: reference to extra resolves to a different linked cell/],

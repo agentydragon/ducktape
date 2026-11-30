@@ -150,9 +150,10 @@ theorem declareConstTops_ok {W : World} (tops : List (Nat × Stmt))
   exact ⟨.const, name, value, shape⟩
 
 /-- Whether the modeled linker leaves this statement for execution without
-installing any function value at link time. Opaque rows use their own hook. -/
+installing any function value at link time. -/
 def Stmt.unhoisted : Stmt → Bool
-  | .funDecl _ | .opaque .. => false
+  | .funDecl _ => false
+  | .opaque _ _ funs _ _ => funs.isEmpty
   | _ => true
 
 theorem initFunctions_unhoisted {W : World} (units : List LinkedUnit)
@@ -165,7 +166,9 @@ theorem initFunctions_unhoisted {W : World} (units : List LinkedUnit)
     have row := unhoisted (id, stmt, env) List.mem_cons_self
     have head : (initFunction (id, stmt, env) : M W Unit) = pure () := by
       change stmt.unhoisted = true at row
-      cases stmt <;> simp_all [Stmt.unhoisted, initFunction]
+      cases stmt with
+      | «opaque» _ _ funs _ _ => cases funs <;> simp_all [Stmt.unhoisted, initFunction]
+      | _ => simp_all [Stmt.unhoisted, initFunction]
     simp only [initFunctions, head, M.pure_bind,
       ih (fun u hu => unhoisted u (List.mem_cons_of_mem _ hu))]
 

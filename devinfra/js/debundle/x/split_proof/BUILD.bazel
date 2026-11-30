@@ -1596,6 +1596,7 @@ lean_library(
         ":corejs_checked_split",
         ":corejs_indexed_inline_constructor",
         ":corejs_linked_input",
+        ":lower_module",
     ],
 )
 

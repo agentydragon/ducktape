@@ -20,22 +20,24 @@ def checkNoWrittenImports (files : Json) : Except String Unit := do
 and source ordinals. Bodies, binding names, imports and exports come from the
 reread files. The staged ESTree comparison still checks the full artifact. -/
 def decodeConstructedOutput (files : Json) (constructed : Program)
-    (profile : HostProfile := .worldReferences) : Except String Program := do
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none) :
+    Except String Program := do
   let names := (← files.getObj?).toList.map Prod.fst
   unless names.Perm (constructed.modules.map (·.name)) do
     throw "output filenames differ from the constructed modules"
   let modules : List Module ←
     constructed.modules.mapM fun m => do
         let nodes ← ESTreeUnits.nodes (← files.getObjVal? m.name)
-        LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile
+        LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
   return { entry := constructed.entry, modules }
 
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : Json) (constructed : Program)
-    (profile : HostProfile := .worldReferences) :
-    Except String (PLift (decodeConstructedOutput files constructed profile = .ok constructed)) := do
-  match lowered : decodeConstructedOutput files constructed profile with
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none) :
+    Except String
+      (PLift (decodeConstructedOutput files constructed profile sourceNodes = .ok constructed)) := do
+  match lowered : decodeConstructedOutput files constructed profile sourceNodes with
   | .error reason =>
     throw reason
   | .ok actual =>

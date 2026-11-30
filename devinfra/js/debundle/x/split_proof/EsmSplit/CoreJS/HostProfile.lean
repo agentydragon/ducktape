@@ -10,8 +10,7 @@ inductive HostProfile where
   | ecmascript
   /-- Lower known ambient names as reads from the current world, without assuming their identity. -/
   | worldReferences
-  /-- Operations retain the exact call and its scope, so an unresolved identifier
-  can be read from the world regardless of its spelling. -/
+  /-- Lower any mutable ambient binding as a read from the world. -/
   | openWorldReferences
   /-- Test-only: the host the Node comparison harness records. It is not a deployment profile. -/
   | nodeRecording
@@ -97,8 +96,7 @@ def bindingIdentity (profile : HostProfile) (name : String) : Option String := d
   guard (BrowserGlobals.functions.contains name || BrowserGlobals.objects.contains name)
   return "window." ++ name
 
-/-- The ordered-plan profile takes spellings from the browser catalog. Operations
-can retain arbitrary global reads. The three immutable ECMAScript bindings keep
+/-- The ordered-plan profile takes spellings from the browser catalog. The three immutable ECMAScript bindings keep
 their literal lowering in either profile. -/
 def observesAmbient (profile : HostProfile) (name : String) : Bool :=
   match profile with

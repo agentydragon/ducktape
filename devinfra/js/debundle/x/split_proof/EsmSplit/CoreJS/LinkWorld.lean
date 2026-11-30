@@ -157,7 +157,11 @@ private theorem wi_initFunctions (w : World) (units : List LinkedUnit) :
       case funDecl f =>
         exact wi_region id ((wi_makeFunc w env f).bind fun v => wi_initVar w env f.name v)
       case «opaque» code decls funs free run =>
-        exact wi_region id (wi_initOpaque w code (opaqueCells env decls funs free) env funs 1)
+        cases funs with
+        | nil => exact wi_pure _ _
+        | cons hoist rest =>
+          exact wi_region id
+            (wi_initOpaque w code (opaqueCells env decls (hoist :: rest) free) env (hoist :: rest) 1)
     exact fn.bind fun _ => ih
 
 private theorem wi_declareTops (w : World) (units : List (Nat × Stmt)) :

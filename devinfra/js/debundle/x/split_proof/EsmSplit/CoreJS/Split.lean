@@ -93,16 +93,19 @@ theorem initFunctions_same {us us' : List LinkedUnit} (h : SameUnits us us') :
           (M.bind_congr (makeFunc_agree (hagree.mono fun x hx => by simp [Stmt.free, hx])) fun v =>
             initVar_agree (hagree.vars f.name (by simp [Stmt.free])) v)
     | «opaque» code decls funs free _ =>
-      unfold initFunction
-      dsimp only
-      rw [opaqueCells_agree hagree]
-      exact
-        congrArg (inRegion id)
-          (initOpaque_agree code _ funs 1 fun x hx =>
-            hagree.vars x
-              (by
-                simp only [Stmt.free, opaqueNames];
-                exact List.mem_append_right _ (List.mem_append_left _ hx)))
+      cases funs with
+      | nil => rfl
+      | cons hoist rest =>
+        unfold initFunction
+        dsimp only
+        rw [opaqueCells_agree hagree]
+        exact
+          congrArg (inRegion id)
+            (initOpaque_agree code _ (hoist :: rest) 1 fun x hx =>
+              hagree.vars x
+                (by
+                  simp only [Stmt.free, opaqueNames];
+                  exact List.mem_append_right _ (List.mem_append_left _ hx)))
     | _ => rfl
 
 theorem sameUnit_ids {us us' : List LinkedUnit} (h : SameUnits us us') :
