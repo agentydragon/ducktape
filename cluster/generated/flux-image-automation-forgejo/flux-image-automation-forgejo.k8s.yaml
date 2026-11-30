@@ -776,31 +776,6 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: crossplane-provider-buildbuddy
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: crossplane-provider-buildbuddy
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: crossplane-provider-buildbuddy
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
   name: crossplane-provider-agentplane
   namespace: flux-system
 spec:
@@ -819,6 +794,31 @@ spec:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: crossplane-provider-agentplane
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: crossplane-provider-buildbuddy
+  namespace: flux-system
+spec:
+  image: git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy
+  interval: 5m
+  secretRef:
+    name: forgejo-images-creds
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: crossplane-provider-buildbuddy
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: crossplane-provider-buildbuddy
   policy:
     alphabetical:
       order: asc
