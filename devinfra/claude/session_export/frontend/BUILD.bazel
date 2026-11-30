@@ -211,6 +211,21 @@ ts_library(
 )
 
 ts_library(
+    name = "tool_run",
+    srcs = ["tool-run.tsx"],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":transcript",
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//util/frontend/transcript:step_line",
+        "//util/frontend/transcript:text_block",
+    ],
+)
+
+ts_library(
     name = "transcript_view",
     srcs = ["transcript-view.tsx"],
     isolated_typecheck = True,
@@ -221,6 +236,7 @@ ts_library(
         ":schema",
         ":session_info",
         ":tool_groups",
+        ":tool_run",
         ":transcript",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
