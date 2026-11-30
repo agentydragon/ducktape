@@ -38,7 +38,8 @@ for `model:error_realm_differential_test` and
 The intrinsic `Symbol` (host identity `intrinsic.Symbol`) gives its modeled well-known members
 without a host observation: ECMA-262 makes each a non-writable, non-configurable data property.
 Older realms lack explicit resource management's `Symbol.dispose` and `Symbol.asyncDispose`, so the
-host answers for those two. Every profile that reads the `Symbol` binding, including the Node
+host answers for those two. Node 22 has its own `nodejs.dispose` and `nodejs.asyncDispose`
+symbols there, so its recording does not confirm them and the model stops. Every profile that reads the `Symbol` binding, including the Node
 recording, takes members this way; `browser-page` still observes `Symbol.<member>` as one host
 reference (`Prim.wellKnownSymbol`).
 

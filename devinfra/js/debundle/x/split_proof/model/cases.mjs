@@ -987,20 +987,26 @@ export const cases = [
     name: "the intrinsic Symbol supplies each modeled well-known symbol, read directly or through an alias",
     source: `
       const S = Symbol;
-      console.log(typeof S.toPrimitive, S.toPrimitive === Symbol.toPrimitive, S.dispose === Symbol.dispose);
-      console.log(S.asyncDispose === S.dispose, S.asyncIterator === S.iterator, S.hasInstance === Symbol.hasInstance);
-      const record = {
-        [Symbol.toPrimitive]: 1, [S.dispose]: 2, [Symbol.asyncDispose]: 3, [S.asyncIterator]: 4, [Symbol.toStringTag]: 5,
-      };
-      console.log(record[S.toPrimitive], record[Symbol.dispose], record[S.asyncDispose], record[Symbol.asyncIterator]);
-      console.log(record[S.toStringTag], Symbol.dispose in record, "Symbol.dispose" in record, S.iterator in record);
+      console.log(typeof S.toPrimitive, S.toPrimitive === Symbol.toPrimitive, S.hasInstance === Symbol.hasInstance);
+      console.log(S.asyncIterator === S.iterator, S["toStringTag"] === Symbol.toStringTag);
+      const record = { [Symbol.toPrimitive]: 1, [S.asyncIterator]: 2, [Symbol.toStringTag]: 3 };
+      console.log(record[S.toPrimitive], record[Symbol.asyncIterator], record[S.toStringTag]);
+      console.log(Symbol.asyncIterator in record, "Symbol.asyncIterator" in record, S.iterator in record);
     `,
     end: "normal",
   },
   {
-    name: "a thrown dispose symbol stays distinct from a string",
-    source: `throw Symbol["dispose"];`,
-    end: "throw",
+    // A realm with explicit resource management has the well-known symbols; Node 22 has its own
+    // `nodejs.dispose` symbols instead, and the model stops at the read.
+    name: "explicit resource management's symbols come from the host",
+    source: `
+      console.log("before");
+      const S = Symbol;
+      console.log(typeof S.dispose, S.dispose === Symbol.dispose, S.asyncDispose === S.dispose);
+      const record = { [S.dispose]: 1, [Symbol.asyncDispose]: 2 };
+      console.log(record[Symbol.dispose], record[S.asyncDispose], Symbol.dispose in record, "Symbol.dispose" in record);
+      throw Symbol["dispose"];
+    `,
   },
   {
     name: "an unmodeled member of the intrinsic Symbol is unknown code",
