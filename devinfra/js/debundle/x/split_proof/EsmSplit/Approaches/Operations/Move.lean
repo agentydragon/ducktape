@@ -93,21 +93,15 @@ private def movableDeclaration : CoreJS.Stmt → Bool
 private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
   nodes[id]?.any fun node => Lower.typ node == "ExpressionStatement"
 
-def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) (stmt : CoreJS.Stmt) :
-    Except String EsmSplit.Stmt := do
-  -- A graph keeps a unit that uses `import()` or `import.meta` opaque, in its
-  -- original module. Any other variable declaration stays in place when it
-  -- cannot move: the linked schedule check orders moves around it.
-  let retained := ModuleLocation.dependent node || match stmt with
-    | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
-    | _ => ["ClassDeclaration", "ExpressionStatement", "VariableDeclaration"].contains (Lower.typ node)
-  unless movableDeclaration stmt || retained || Lower.isDefaultExpression node do
-    throw s!"unsupported source unit {id}: expected a supported declaration or retained statement"
+def summarizeUnit (exports : List (Name × Name)) (node : Lean.Json) (stmt : CoreJS.Stmt) :
+    EsmSplit.Stmt :=
+  -- Every lowered unit may stay in place, concrete or opaque. The footprint
+  -- only guides planning: the linked schedule check proves each placement.
   let summary := CheckedSplit.summarizeStmt exports stmt
   let writes := Lower.analyzeTop node
   let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
   let hoisted := !stmt.unhoisted
-  return { summary with
+  { summary with
     eager := if hoisted then [] else summary.eager
     lazy := if hoisted then summary.eager else summary.lazy
     assigns := (assigned.filter stmt.free.contains).eraseDups
@@ -134,7 +128,7 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
         return { footprint with eager := [], lazy := footprint.eager }
       | _ => throw s!"unsupported omitted source node {item.ordinal}"
     let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
-    summarizeUnit inlineNames id node stmt
+    return summarizeUnit inlineNames node stmt
   return { initial source.program with indexed := some ⟨source, rfl, bundle⟩ }
 
 def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=

@@ -137,6 +137,14 @@ refused (`unsupported unit N`). Other units move around retained statements
 under the same schedule checks. The
 [retained declaration test](retained_declaration_test.mjs) covers each kind.
 
+A top-level `switch`, labeled statement or `throw` lowers concretely when it
+can, and otherwise runs as one opaque unit, such as a `switch` with a lexical
+case declaration. Empty and `debugger` statements are inert units. Each stays
+in place, selecting it is refused, and other units move around it under the
+same schedule checks. A unit containing a direct `eval` refuses the module: no
+lowering sees the cells it reaches. The
+[retained statement test](retained_statement_test.mjs) covers each kind.
+
 A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
 as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
 `var` such a statement declares, such as the loop counter of

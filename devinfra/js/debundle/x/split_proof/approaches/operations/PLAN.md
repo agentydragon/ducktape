@@ -143,16 +143,12 @@ Handling ideas below are untested sketches, not decisions.
   controls fetch timing and failure on both sides, and the model's fidelity
   to browser module loading.
 
-- [ ] **One unsupported unit anywhere in the source module refuses every move
-      from it.** `summarizeUnit` in
-      [`Move.lean`](../../EsmSplit/Approaches/Operations/Move.lean) classifies
-      all units, not just moved ones. Variable declarations, classes,
-      expression statements and opaque `var`-declaring statements are
-      retained; a top-level `switch` or labeled block still refuses
-      (`expected a supported declaration or retained statement`), as does any
-      unit that fails to lower. Sketch: an unsupported unmoved unit
-      becomes a retained opaque unit with a conservative footprint (all cells,
-      effects) that orders but doesn't block.
+- [ ] **A unit that fails to lower refuses every move from its module.**
+      Every lowered top-level unit, concrete or opaque, stays in place when
+      unmoved. Most declarations lower only concretely, so one that fails, e.g. on an optional call or a BigInt literal, refuses with
+      `statement N: <reason>`. Sketch: fall back to an opaque declaring unit
+      (`OpaqueInput.unit`), as non-declaration statements do. Direct `eval`
+      and top-level `await` stay refused: no lowering sees what they reach.
 - [ ] **Allocation-only declarations that read other bindings cannot cross
       effects.** A declaration whose initializer reads no binding now runs
       ahead of effectful units
