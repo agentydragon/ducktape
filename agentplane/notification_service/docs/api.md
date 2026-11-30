@@ -278,7 +278,7 @@ object and carries no `event` or `action`; the event category is in the identity
 `repositoryId`, `headSha`, `id`, optional `appId` for the check's owning App, `name`, `status`, optional
 `conclusion`, `detailsUrl`, optional `startedAt` and `completedAt`, and `observedAt`. Check-run statuses are
 `queued`, `waiting`, `pending`, `requested`, `in_progress` and `completed`. Commit-status payloads contain
-`repositoryId`, `sha`, `id`, `context`, `state`, `targetUrl`, optional `updatedAt` and `observedAt`; states are
+`repositoryId`, `sha`, `id`, `context`, `state`, `targetUrl`, optional `description` (the poster's summary, e.g. the first failing target) and `updatedAt` and `observedAt`; states are
 `error`, `failure`, `pending` and `success`.
 These are current facts for the followed PR head, not full event or action history; facts no longer exposed by
 GitHub cannot be recovered. Branch and fixed-commit CI notifications use the retained webhook fact projections.

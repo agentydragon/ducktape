@@ -63,6 +63,10 @@ func CommitStatusObservation(status *github.RepoStatus, revision githubmodel.Hea
 	if !state.Valid() {
 		return githubmodel.CommitStatus{}, &InvalidResponseError{Reason: "commit status state is invalid"}
 	}
+	var description *string
+	if value := status.GetDescription(); value != "" {
+		description = &value
+	}
 	return githubmodel.CommitStatus{
 		RepositoryID: revision.Repository.ID,
 		SHA:          revision.SHA,
@@ -70,6 +74,7 @@ func CommitStatusObservation(status *github.RepoStatus, revision githubmodel.Hea
 		Context:      status.GetContext(),
 		State:        state,
 		TargetURL:    status.GetTargetURL(),
+		Description:  description,
 		UpdatedAt:    timestampTime(status.UpdatedAt),
 	}, nil
 }

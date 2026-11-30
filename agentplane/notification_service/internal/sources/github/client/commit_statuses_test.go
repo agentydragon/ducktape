@@ -27,12 +27,12 @@ func TestCommitStatusesPaginatesAndPreservesEveryNativeState(t *testing.T) {
 		switch r.URL.Query().Get("page") {
 		case "1":
 			replyPage(w, r, path, "per_page=100", 2, fmt.Sprintf(`{"state":"failure","sha":%q,"total_count":4,"statuses":[
-{"id":502,"state":"failure","context":"continuous-integration/failure","target_url":"https://ci.test/failure"},
+{"id":502,"state":"failure","context":"continuous-integration/failure","description":"First failing test: //pkg:unit_test","target_url":"https://ci.test/failure"},
 {"id":501,"state":"error","context":"continuous-integration/error","target_url":"https://ci.test/error","updated_at":"2026-10-27T01:06:07-07:00"}]}`, fixture.SHA))
 		case "2":
 			replyPage(w, r, path, "per_page=100", 0, fmt.Sprintf(`{"state":"failure","sha":%q,"total_count":4,"statuses":[
 {"id":504,"state":"success","context":"continuous-integration/success","target_url":"https://ci.test/success","updated_at":"2026-10-27T01:09:10Z"},
-{"id":503,"state":"pending","context":"continuous-integration/pending"}]}`, fixture.SHA))
+{"id":503,"state":"pending","context":"continuous-integration/pending","description":""}]}`, fixture.SHA))
 		default:
 			t.Errorf("unexpected combined status page %q", r.URL.Query().Get("page"))
 			return false
@@ -46,7 +46,7 @@ func TestCommitStatusesPaginatesAndPreservesEveryNativeState(t *testing.T) {
 	}
 	want := []githubmodel.CommitStatus{
 		{RepositoryID: 100, SHA: fixture.SHA, ID: 501, State: githubmodel.CommitStatusError, Context: "continuous-integration/error", TargetURL: "https://ci.test/error", UpdatedAt: ciUTC(2026, 10, 27, 8, 6, 7)},
-		{RepositoryID: 100, SHA: fixture.SHA, ID: 502, State: githubmodel.CommitStatusFailure, Context: "continuous-integration/failure", TargetURL: "https://ci.test/failure"},
+		{RepositoryID: 100, SHA: fixture.SHA, ID: 502, State: githubmodel.CommitStatusFailure, Context: "continuous-integration/failure", TargetURL: "https://ci.test/failure", Description: new("First failing test: //pkg:unit_test")},
 		{RepositoryID: 100, SHA: fixture.SHA, ID: 503, State: githubmodel.CommitStatusPending, Context: "continuous-integration/pending"},
 		{RepositoryID: 100, SHA: fixture.SHA, ID: 504, State: githubmodel.CommitStatusSuccess, Context: "continuous-integration/success", TargetURL: "https://ci.test/success", UpdatedAt: ciUTC(2026, 10, 27, 1, 9, 10)},
 	}

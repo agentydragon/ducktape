@@ -130,7 +130,7 @@ func TestWebhookCheckRunObservationPreservesAppIDAndNativeStatus(t *testing.T) {
 }
 
 func TestWebhookCommitStatusObservationKeepsLegacyErrorState(t *testing.T) {
-	raw := []byte(`{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","id":77,"state":"error","context":"continuous-integration/legacy","target_url":"https://ci.test/legacy","updated_at":"2026-10-27T01:06:07Z"}`)
+	raw := []byte(`{"installation":{"id":11},"repository":{"id":100,"full_name":"owner/repo"},"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","id":77,"state":"error","context":"continuous-integration/legacy","description":"legacy runner errored","target_url":"https://ci.test/legacy","updated_at":"2026-10-27T01:06:07Z"}`)
 	ingest, err := ParseDelivery(fixture.AppID, string(githubmodel.EventStatus), uuid.New(), raw)
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,8 @@ func TestWebhookCommitStatusObservationKeepsLegacyErrorState(t *testing.T) {
 	}
 	if ingest.CommitStatus.RepositoryID != 100 || ingest.CommitStatus.SHA != fixture.SHA || ingest.CommitStatus.ID != 77 ||
 		ingest.CommitStatus.State != githubmodel.CommitStatusError || ingest.CommitStatus.Context != "continuous-integration/legacy" ||
-		ingest.CommitStatus.TargetURL != "https://ci.test/legacy" || ingest.CommitStatus.UpdatedAt == nil {
+		ingest.CommitStatus.TargetURL != "https://ci.test/legacy" || ingest.CommitStatus.UpdatedAt == nil ||
+		ingest.CommitStatus.Description == nil || *ingest.CommitStatus.Description != "legacy runner errored" {
 		t.Errorf("commit status = %+v, want preserved legacy error state and details", ingest.CommitStatus)
 	}
 }
