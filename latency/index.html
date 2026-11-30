@@ -65,7 +65,7 @@
       import { html, mount } from "../report.js";
 
       const evidenceSha =
-        "afcd469c8b594685735db655c313daed2c84a94e7fc8ee511f8c9e2a83fe4ed0";
+        "4d655de05b85ae300b5ed822bafaed1c817d1ff8064a0326d8f39650361960ec";
       const response = await fetch(`./evidence.json?v=${evidenceSha}`);
       if (!response.ok) throw new Error(`Evidence HTTP ${response.status}`);
       const bytes = await response.arrayBuffer();
@@ -176,7 +176,7 @@
                 targeting devel · 2,149 reached green, including 58 that first
                 went red. Of the rest, 374 saw red, 365 were superseded, seven
                 were cancelled and 49 remained pending.<//
-              >${p(link("#opportunities", "Read the ranked workload recommendations"), " · ", link("#applied", "What has been applied since"))}
+              >${p("30 November: the ranked changes below add a fresh window through 30 November 01:36 UTC. Median green there was 233 s, p90 723 s.")}${p(link("#opportunities", "Read the ranked recommendations"), " · ", link("#applied", "What has been applied since"))}
             </header>
             ${section(
               "trend",
@@ -247,7 +247,7 @@
               p(
                 "Checked against devel ",
                 link(repo + "/tree/e578bcb644d3", "e578bcb644"),
-                " on 30 November. Every measurement on this page is still from 22–28 November. No change below has a post-change measurement yet.",
+                " on 30 November. No change below has a post-change latency measurement yet.",
               ),
               table(
                 [
@@ -289,8 +289,8 @@
                       follow. ${pr(20811)}: inbox entries carry the status
                       description, which names the first failing target.</span
                     >`,
-                    "#20812 merged 30 Nov 01:30 UTC; #20811 in review",
-                    "Unverified: no fork PR has run the new workflow yet. Its checks should list “BuildBuddy / Bazel ordinary tests (live)”. A “Could not publish live BuildBuddy status” warning means GitHub refused the post. Then measure failure-to-rerun gaps against 1,315 s and 2,407 s.",
+                    "#20812 merged 30 Nov 01:30 UTC; #20811 merged 01:33 UTC",
+                    "The fork heads of #20815 and #20816 now carry “BuildBuddy / Bazel ordinary tests (live)”. Next, measure failure-to-rerun gaps against 1,315 s and 2,407 s.",
                   ],
                   [
                     "KubeVirt runner retention",
@@ -465,66 +465,252 @@
             ${section(
               "opportunities",
               "What to change first",
-              sub(
-                "1. Agentplane — separate Firecracker case time from retry delay",
-              ),
-
               p(
-                "Keep the two Firecracker cases together on the recycled runner. A fresh RBE comparison passed both scenarios in both configurations. The serial run took 465 s from queue to process completion on a reused runner. Two parallel shards took 668 s and consumed 799 worker-process seconds versus 464 s serially. Both shards got cold runners. The guest-preservation shard spent 57 s fetching inputs and 253 s setting up K3s, versus 80 s of setup in the serial run. The runs overlapped and had different cache states. This pair demonstrates the cost of losing reuse. It does not establish a universal sharding penalty. Revisit sharding only if both shards can regularly get warm KVM workers and matched runs reduce required-green time. ",
-                inv("87f66b4b-4ef7-430c-a295-0790ad158b7a", "Serial control"),
+                "Ranked on 30 November against devel ",
+                link(repo + "/tree/677311c43b2e", "677311c43b"),
+                ", using the 22–28 November census below and a fresh window from 29 November 00:00 to 30 November 01:36 UTC. In that window, 112 PR heads targeting devel arrived. 66 reached green in 233 / 723 s (p50 / p90), close to the previous week’s 245 / 667 s. 23 saw red first, at 445 / 1,294 s.",
+              ),
+              p(
+                "Required green is almost always the Bazel job. Its time has three parts: about 75 s of fixed work before and after the tests (p90 91 s), the critical path of the selected tests, and a full-graph analysis of about 100 s when a change forces a sweep. 11 of 36 sampled PR jobs selected no tests, but still took 82 s at the median. The tail comes from a few Agentplane system tests and from reruns after failures that later pass.",
+              ),
+              table(
+                [
+                  "#",
+                  "Change",
+                  "Heads it helps",
+                  "Saving per head",
+                  "Effort",
+                  "Confidence",
+                ],
+                [
+                  [
+                    "1",
+                    "Retry or fix flaky Agentplane tests before they turn the head red",
+                    "About 2% of heads; worst per head",
+                    "One avoided rerun cycle: 7–40 min",
+                    "Low to medium",
+                    "Medium",
+                  ],
+                  [
+                    "2",
+                    "Stop test_firecracker refetching 3.7 GB of inputs on recycled KVM runners",
+                    "Agentplane heads that select it; 5 of 24 test runs",
+                    "50–140 s on cold-input runs",
+                    "Medium to high",
+                    "Medium",
+                  ],
+                  [
+                    "3",
+                    "Split the single suite_manifests genrule per suite",
+                    "Every Agentplane system-test head",
+                    "Up to 35 s (unmeasured)",
+                    "Low",
+                    "Medium",
+                  ],
+                  [
+                    "4",
+                    "Shorten the 120 s reconnect budget test_gateway_budget waits out",
+                    "Heads that select the MCP suites; 2 of 24",
+                    "About 100 s",
+                    "Low",
+                    "High",
+                  ],
+                  [
+                    "5",
+                    "Select dependents of a changed .bzl file instead of sweeping //...",
+                    "Debundle .bzl edits; 3 of 24",
+                    "100–120 s plus avoided tests",
+                    "Medium",
+                    "Medium",
+                  ],
+                  [
+                    "6",
+                    "Find why target selection now takes 44 s on every PR",
+                    "Every PR head",
+                    "Up to 25–30 s if it returns to 16 s",
+                    "Low to diagnose",
+                    "Low",
+                  ],
+                  [
+                    "7",
+                    "Lower the shared floor for heads that run no tests",
+                    "About a third of PR heads",
+                    "20–30 s",
+                    "Medium",
+                    "Medium",
+                  ],
+                  [
+                    "8",
+                    "Move the heavy Agentplane suites to a merge queue",
+                    "Agentplane-touching heads",
+                    "3–9 min to required green",
+                    "High",
+                    "Estimate",
+                  ],
+                ],
+                760,
+              ),
+              sub(
+                "1. Flaky Agentplane tests: retry within the run, then fix the repeat offenders",
+              ),
+              p(
+                "Since 22 November, 504 heads failed the Bazel job and 65 reruns of the same run then passed. Starting the rerun took 172 s at the median and 1,472 s at p90, about 29 hours in total. The rerun then took 252 / 707 s to go green. Every attributable failure in a sample of 20 was an Agentplane test: test_thread_browser four times, the MCP system suites five times, residentruntime:scheduler_test twice and six others once. A rerun of the same tree passing is a flake lead, not a verdict.",
+              ),
+              p(
+                "Give the Agentplane browser and system-test targets one in-invocation retry with Bazel’s flaky_test_attempts, scoped by a label regex in the CI config. Report FLAKY results in the live status and the reliability report so a retried pass stays visible. That turns a red head plus a rerun into one extra test run. Fix test_thread_browser, the MCP suites and scheduler_test from the reliability evidence; each fix removes its retries. Validate by counting FLAKY versus FAILED for a week and the rerun cycles above. ",
+                source(".bazelrc", "CI flags"),
+                ".",
+              ),
+              sub("2. test_firecracker: keep inputs on the KVM runner"),
+              p(
+                "test_firecracker was the longest action on the five slowest PR jobs, at 433–756 s. Each run sends 8,095 input files totalling 3.7 GB. BuildBuddy’s setup share, which includes fetching those inputs, ranged from 0.2% on one run to 18.8% (142 s) on another. One run also waited 22% (145 s) in the remote queue. ",
+                inv("5465ca10-a43d-58e6-86b7-b5856c866588", "142 s setup"),
                 " · ",
-                inv(
-                  "3b89bb2e-16ce-459d-805d-b9f4e5364799",
-                  "Two passing shards",
-                ),
+                inv("6a2fef40-5a38-5bb8-89b1-ac29a11d0f20", "145 s queue"),
+                " · ",
+                inv("3a850c48-b740-5710-ad93-1ff8125342c3", "warm inputs"),
                 ".",
-              ),
-              disclosure(
-                "Cold CI trace on #20490",
-                p(
-                  "In ",
-                  pr(20490),
-                  ", the job joined a Firecracker execution already in flight. Its physical action queued for 0.7 s, prepared for 4.3 s and ran for 802 s. The test trace shows 235 s of cold stack setup, 374 s for live guest preservation, 116 s for the trust case and 43 s of stack cleanup. Both cases created and cleaned up their own guest. The first exercised suspension, restoration and credential renewal. ",
-                  inv(
-                    "dbf91492-fb47-59ac-9bdf-a2875af64ff4",
-                    "Shared action and spans",
-                  ),
-                  ".",
-                ),
               ),
               p(
-                "For two longer Agentplane heads the immediate opportunity was earlier failure feedback. ",
-                pr(20486),
-                " failed test_services_central at 566 s. Attempt two’s job was created 1,315 s later. ",
-                pr(20753),
-                " failed the history ingress integration test at 454 s, then waited 2,407 s until the second job was created. Both jobs started two seconds after creation. GitHub records a different User triggering each rerun than the original actor. The reason for those intervals is unobserved. Send the first failed target and its invocation link to the agent watching the PR. Keep reruns explicit until the first failure has been classified. The status routing for this is in progress; see ",
-                link("#applied", "Applied since this report"),
+                "Retain the guest disk and image inputs on the recycled KVM runners by digest, as ",
+                pr(20585),
+                " did for test_vm’s image store, so a warm runner skips the fetch. Keep the two cases serial on the recycled runner; the 22–28 November trial below found sharding lost reuse. First, split setup into input fetch and VM preparation with each action’s worker and execution start timestamps, because setup is not only fetch. If queueing recurs, it points to KVM pool capacity instead.",
+              ),
+              sub("3. suite_manifests: one genrule per suite"),
+              p(
+                "One genrule synthesizes all 12 system-test suites’ manifests from 6,648 input files. It took 34–37 s and sat directly before test_firecracker on three of the five slowest critical paths. Any recipe or cdk8s change reruns it, and every suite waits for all 12. Generate each suite’s manifest in its own action so a suite waits only for its own. The saving is the 35 s minus one suite’s synthesis and Node start-up, which has not been measured. ",
+                source("agentplane/system_tests/suites/BUILD.bazel", "Genrule"),
                 ".",
               ),
-              disclosure(
-                "KubeVirt runner retention after rollout",
-                p(
-                  "Image-store retention and a read-only host disk landed in ",
-                  pr(20585),
-                  " and ",
-                  pr(20592),
-                  ". In 11 distinct source-verified CI executions without either change, none reused a runner. The one verified CI origin with both changes reused one, held 1.497 GB after reclaim and ran for 189 s. The earlier report’s recommendation is implemented. Keep the 2 GiB cap and collect more cold and warm receipts before changing capacity. Across all recycled suites, Mimir’s 48-hour counter increase ending 29 Nov 00:00 UTC was 32.1% hits. That pooled rate cannot estimate the VM suite’s hit rate. ",
-                  inv("b3567aae-f3d9-598b-9bb5-3a4629c002dd", "Warm VM run"),
-                  ".",
+              sub("4. test_gateway_budget: shorten the budget it waits for"),
+              p(
+                "The scenario keeps a read open through a Gateway outage until the executor reconnect budget runs out. System tests leave executor_reconnect_timeout_seconds at its 120 s production default, and test_render asserts that. The test’s action took 296–297 s on its two sampled paths. Set a short budget, such as 15 s, for this scenario’s deployment and keep the 120 s default checked in a configuration test. That should save about 100 s whenever the MCP suites set the path. ",
+                inv("aa9a97d1-d74c-5522-a3cd-eb4eb3a94770", "Critical path"),
+                " · ",
+                source(
+                  "agentplane/system_tests/scenarios/central_sampler.py",
+                  "Scenario",
                 ),
+                " · ",
+                source("agentplane/sampler/README.md", "Default"),
+                ".",
               ),
               sub(
-                "2. Docs-only changes — keep path-aware checks and target the shared floor",
+                "5. .bzl edits: select dependents, keep global inputs graph-wide",
               ),
               p(
-                "On six green docs-only heads, eliminating the entire Bazel tail would save a median 5 s. Two sampled documentation changes actually ran skill tests. A blanket Markdown exemption would lose coverage. On ",
-                pr(20750),
-                ", Bazel, pre-commit and imports finished at 100, 77 and 76 s. Setting up Nix and the pinned pre-commit package took 44 s. Running the hooks took 13 s. The 76 s imports result was a fork confirmation step that itself took one second. A 30 s Bazel gain alone therefore saves 23 s here. To reach 60 s, all three gates would have to finish earlier. Keep file selection. If a 60 s docs target matters, enable the existing Nix debug trace on a matched PR to separate install time from public-cache transfer, and inspect when the fork coordinator releases its confirmation job. Time all three gates again after any change. ",
-                source(
-                  ".github/actions/setup-nix-devtools/action.yml",
-                  "Nix setup and trace option",
+                "Any changed .bzl file forces a //... sweep. That loads 8,647 packages, configures 580,000 targets and runs 225–236 tests. In the fresh sample this happened on edits to Debundle’s pipeline.bzl, e2e/defs.bzl and splitter_launcher.bzl. Those jobs took 180–453 s. The sweep adds about 100 s of analysis and a 13–16 s build pass. ",
+                inv(
+                  "1667b679-3910-571e-9a57-a6ab111c6d2e",
+                  "e2e/defs.bzl sweep",
                 ),
                 ".",
+              ),
+              p(
+                "For a .bzl file not reachable from command-line aspects, toolchains or module extensions, test rdeps(//..., rbuildfiles(file)) together with bazel-diff’s result. Selecting every package that loads the file covers the package-default case that bazel-diff misses. Keep a sweep for global inputs. The selection-gap notes require rerunning their probes before narrowing, and rule out a custom load scanner; rbuildfiles is Bazel’s own graph. ",
+                source(
+                  "devinfra/ci/debug/bazel_diff_starlark.md",
+                  "Selection gaps",
+                ),
+                ".",
+              ),
+              sub("6. Target selection: a diagnosis, not yet a change"),
+              p(
+                "On a PR with nothing to test, the driver started at 00:54:25.8 and the remote run finished at 00:55:10.0 UTC: 44 s, mostly selection. It ran eight Bazel queries, three of which BuildBuddy reports at 4.6, 2.2 and 1.0 s. On 5 October the whole warm selection sequence measured 16 s. Profile the unchanged driver on a no-op head with the 30 October cProfile method to split Git fetch and checkouts, bazel-diff hashing and queries. Do not revive base-hash caching from the base command’s time alone; its earlier rejection still stands. ",
+                link(
+                  repo + "/actions/runs/46331603145/job/141562515563",
+                  "No-op job",
+                ),
+                " · ",
+                source(
+                  "devinfra/ci/debug/bazel_diff_base_hash_cache.md",
+                  "Base-hash caching",
+                ),
+                ".",
+              ),
+              sub(
+                "7. Heads with nothing to test: lower all three gates together",
+              ),
+              p(
+                "For these heads the three gates finish close together. In the fresh window, imports took 78 / 93 s and pre-commit 69 / 154 s, while a no-op Bazel job took 82 s. Admission to a warm remote runner took about 15.5 s of that, and 44 s was selection. Cutting only Bazel saves little, so item 6 helps here only if pre-commit and imports also drop. Run the existing Nix debug trace on a matched docs PR, and find which hooks make pre-commit’s p90 154 s.",
+              ),
+              sub("8. Larger change: required checks in a merge queue"),
+              p(
+                "Items 2–5 shorten Agentplane paths by minutes at most; test_firecracker alone stays near 5–8 min. A merge queue would keep these suites required before devel, but run them on the queued merge instead of every push. PR heads would still get their live results as advisory statuses. A typical Agentplane head would then reach required green in roughly 2–4 min instead of 7–13. The cost is a second run per merge, queue wait and a GitHub merge_group trigger in ci.yml. This estimate is not measured.",
+              ),
+              disclosure(
+                "22–28 November recommendations folded into this ranking",
+                html`<${Stack} gap="sm"
+                  >${[
+                    sub(
+                      "1. Agentplane — separate Firecracker case time from retry delay",
+                    ),
+
+                    p(
+                      "Keep the two Firecracker cases together on the recycled runner. A fresh RBE comparison passed both scenarios in both configurations. The serial run took 465 s from queue to process completion on a reused runner. Two parallel shards took 668 s and consumed 799 worker-process seconds versus 464 s serially. Both shards got cold runners. The guest-preservation shard spent 57 s fetching inputs and 253 s setting up K3s, versus 80 s of setup in the serial run. The runs overlapped and had different cache states. This pair demonstrates the cost of losing reuse. It does not establish a universal sharding penalty. Revisit sharding only if both shards can regularly get warm KVM workers and matched runs reduce required-green time. ",
+                      inv(
+                        "87f66b4b-4ef7-430c-a295-0790ad158b7a",
+                        "Serial control",
+                      ),
+                      " · ",
+                      inv(
+                        "3b89bb2e-16ce-459d-805d-b9f4e5364799",
+                        "Two passing shards",
+                      ),
+                      ".",
+                    ),
+                    disclosure(
+                      "Cold CI trace on #20490",
+                      p(
+                        "In ",
+                        pr(20490),
+                        ", the job joined a Firecracker execution already in flight. Its physical action queued for 0.7 s, prepared for 4.3 s and ran for 802 s. The test trace shows 235 s of cold stack setup, 374 s for live guest preservation, 116 s for the trust case and 43 s of stack cleanup. Both cases created and cleaned up their own guest. The first exercised suspension, restoration and credential renewal. ",
+                        inv(
+                          "dbf91492-fb47-59ac-9bdf-a2875af64ff4",
+                          "Shared action and spans",
+                        ),
+                        ".",
+                      ),
+                    ),
+                    p(
+                      "For two longer Agentplane heads the immediate opportunity was earlier failure feedback. ",
+                      pr(20486),
+                      " failed test_services_central at 566 s. Attempt two’s job was created 1,315 s later. ",
+                      pr(20753),
+                      " failed the history ingress integration test at 454 s, then waited 2,407 s until the second job was created. Both jobs started two seconds after creation. GitHub records a different User triggering each rerun than the original actor. The reason for those intervals is unobserved. Send the first failed target and its invocation link to the agent watching the PR. Keep reruns explicit until the first failure has been classified. The status routing for this is in progress; see ",
+                      link("#applied", "Applied since this report"),
+                      ".",
+                    ),
+                    disclosure(
+                      "KubeVirt runner retention after rollout",
+                      p(
+                        "Image-store retention and a read-only host disk landed in ",
+                        pr(20585),
+                        " and ",
+                        pr(20592),
+                        ". In 11 distinct source-verified CI executions without either change, none reused a runner. The one verified CI origin with both changes reused one, held 1.497 GB after reclaim and ran for 189 s. The earlier report’s recommendation is implemented. Keep the 2 GiB cap and collect more cold and warm receipts before changing capacity. Across all recycled suites, Mimir’s 48-hour counter increase ending 29 Nov 00:00 UTC was 32.1% hits. That pooled rate cannot estimate the VM suite’s hit rate. ",
+                        inv(
+                          "b3567aae-f3d9-598b-9bb5-3a4629c002dd",
+                          "Warm VM run",
+                        ),
+                        ".",
+                      ),
+                    ),
+                    sub(
+                      "2. Docs-only changes — keep path-aware checks and target the shared floor",
+                    ),
+                    p(
+                      "On six green docs-only heads, eliminating the entire Bazel tail would save a median 5 s. Two sampled documentation changes actually ran skill tests. A blanket Markdown exemption would lose coverage. On ",
+                      pr(20750),
+                      ", Bazel, pre-commit and imports finished at 100, 77 and 76 s. Setting up Nix and the pinned pre-commit package took 44 s. Running the hooks took 13 s. The 76 s imports result was a fork confirmation step that itself took one second. A 30 s Bazel gain alone therefore saves 23 s here. To reach 60 s, all three gates would have to finish earlier. Keep file selection. If a 60 s docs target matters, enable the existing Nix debug trace on a matched PR to separate install time from public-cache transfer, and inspect when the fork coordinator releases its confirmation job. Time all three gates again after any change. ",
+                      source(
+                        ".github/actions/setup-nix-devtools/action.yml",
+                        "Nix setup and trace option",
+                      ),
+                      ".",
+                    ),
+                  ]}<//
+                >`,
               ),
             )}
             ${section(
