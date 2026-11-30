@@ -93,7 +93,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 			t.Fatal(err)
 		}
 	}
-	objects, err := client.New(kube.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -64,7 +64,7 @@ var (
 
 	kube *kubeapiserver.Server
 	// policyObjects writes PolicySets and PolicyBindings.
-	policyObjects client.Client
+	policyObjects client.WithWatch
 	// validKubernetesToken proves callerAccount, from a Pod running as it. The service refuses every Kubernetes bearer.
 	validKubernetesToken string
 	// policyNamespaces numbers the policy namespaces.
@@ -78,7 +78,7 @@ func useAPIServer(server *kubeapiserver.Server) error {
 		return err
 	}
 	var err error
-	if policyObjects, err = client.New(server.Config, client.Options{Scheme: scheme}); err != nil {
+	if policyObjects, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme}); err != nil {
 		return err
 	}
 	validKubernetesToken, err = server.WorkloadToken(context.Background(), callerAccount, testAudience)

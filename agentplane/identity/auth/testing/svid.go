@@ -25,7 +25,7 @@ import (
 )
 
 type Workload struct {
-	Objects  client.Client
+	Objects  client.WithWatch
 	Sandbox  *sandboxapi.Sandbox
 	Identity *policyapi.Identity
 	// Record is the Sandbox's WorkloadCredential, issued and accepted for the Pod.
@@ -49,7 +49,7 @@ func newWorkload(t *testing.T, api *kubeapiserver.Server, namespace, name, polic
 			t.Fatal(err)
 		}
 	}
-	objects, err := client.New(api.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,23 +207,24 @@ func identitySubject(workload Workload, identity *policyapi.Identity) auth.Ident
 // value does not matter to the tests that resolve Identities.
 const policyReaderURI = peertls.SessionsURI
 
-// IdentityUIDs reads policyNamespace's Identities through objects, as a service's Kubernetes-backed
-// Identity source does.
-func IdentityUIDs(t testing.TB, objects client.Reader, policyNamespace string) auth.IdentityUIDReader {
+// IdentityUIDs serves the real PolicyService over objects and returns the Identity UID source a
+// service built on identitycache has: a cache following that service's Identity watch. An Identity
+// created, replaced or deleted through objects reaches it after the watch event, so a test that
+// asserts on such a change waits for it.
+func IdentityUIDs(t *testing.T, objects client.WithWatch, policyNamespace string) auth.IdentityUIDReader {
 	t.Helper()
-	identities, err := auth.KubernetesIdentityUIDs(objects, policyNamespace)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return identities
+	return identityUIDs(t, policyservice.ServeObjects(t, objects, policyNamespace, policyReaderURI))
 }
 
-// IdentityUIDsFromConfig serves the real PolicyService over a new client of config and returns the
-// Identity UID source a service built on identitycache has: a cache following that service's
-// Identity watch.
+// IdentityUIDsFromConfig is IdentityUIDs over a new client of config.
 func IdentityUIDsFromConfig(t *testing.T, config *rest.Config, policyNamespace string) auth.IdentityUIDReader {
 	t.Helper()
-	identities, stop, err := identitycache.Start(t.Context(), policyservice.Serve(t, config, policyNamespace, policyReaderURI), 0)
+	return identityUIDs(t, policyservice.Serve(t, config, policyNamespace, policyReaderURI))
+}
+
+func identityUIDs(t *testing.T, peer identitycache.Peer) auth.IdentityUIDReader {
+	t.Helper()
+	identities, stop, err := identitycache.Start(t.Context(), peer, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -151,7 +150,7 @@ func newLab(t *testing.T) *lab {
 	return newLabWith(t, 120*time.Second, 30*time.Second, nil)
 }
 
-func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(client.Reader) client.Reader) *lab {
+func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
 	t.Helper()
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
@@ -178,11 +177,11 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		t.Fatal(err)
 	}
 	proxyClientTLS.NextProtos = []string{"http/1.1"}
-	var reader client.Reader = workload.Objects
+	identities := workloadauthtesting.IdentityUIDs(t, workload.Objects, policyNamespace)
 	if wrap != nil {
-		reader = wrap(reader)
+		identities = wrap(identities)
 	}
-	svids, err := resolver.New(reader, []string{runner.Namespace}, workloadauthtesting.IdentityUIDs(t, reader, policyNamespace))
+	svids, err := resolver.New(workload.Objects, []string{runner.Namespace}, identities)
 	if err != nil {
 		t.Fatal(err)
 	}
