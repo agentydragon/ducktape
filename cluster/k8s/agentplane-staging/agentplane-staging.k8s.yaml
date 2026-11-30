@@ -10246,13 +10246,11 @@ data:
       inboxes_per_account: 64
       active_subscriptions_per_inbox: 64
       entries_per_inbox: 10000
-      unacknowledged_messages_per_sender: 128
     notice_debounce:
       quiet_seconds: 60
       max_wait_seconds: 120
     unavailable_destination_retry_s: 30
     request_timeout_s: 15
-    message_body_limit_bytes: 32768
     host: 0.0.0.0
     rpc:
       listen_address: 0.0.0.0:8080
@@ -10288,13 +10286,6 @@ metadata:
   namespace: agentplane-staging
 rules:
   - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - sandboxes
-    verbs:
-      - get
-      - list
-  - apiGroups:
       - ""
     resources:
       - serviceaccounts
@@ -10306,28 +10297,6 @@ rules:
       - workloadcredentials
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policysets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - policybindings/status
-    verbs:
-      - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
