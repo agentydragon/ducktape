@@ -1,5 +1,5 @@
 import "./before.mjs";
-import { advance, current } from "./lib/provider.mjs";
+import { advance, current } from "./lib/api.mjs";
 
 console.log("consumer starts", current);
 advance();

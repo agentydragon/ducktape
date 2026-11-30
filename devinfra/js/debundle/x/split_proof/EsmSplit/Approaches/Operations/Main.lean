@@ -50,21 +50,51 @@ private def publish (parts : List OutputPart) (nodes : Array Json) (out work : S
     pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
 
-private def graphRun (manifest out work : System.FilePath) (requests : List MoveOperation) :
+/-- Read a layer of newly encountered dependencies at a time. Requests come
+from the parsed modules. A shared dependency or cycle never causes a reread. -/
+private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath) :
+    IO (List GraphModule) := do
+  let mut result := #[entry]
+  let mut seen := ({} : Std.HashSet String).insert entry.name
+  let mut pending := deps
+  while !pending.isEmpty do
+    let mut names := #[]
+    for name in pending do
+      unless seen.contains name do
+        seen := seen.insert name
+        names := names.push name
+    if names.isEmpty then break
+    let files ← readModules root work names
+    pending := []
+    for name in names do
+      let file ← IO.ofExcept (files.getObjVal? name >>= GraphModule.fromAST name)
+      let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
+      pending := dependencies ++ pending
+      result := result.push file
+  return result.toList
+
+private def runSource (path out work : System.FilePath) (requests : List MoveOperation) :
     IO CoreJS.Program := do
-  let spec ← readJson manifest
-  let entry ← IO.ofExcept (spec.getObjValAs? String "entry")
-  let names ← IO.ofExcept (spec.getObjValAs? (List String) "modules")
-  IO.ofExcept (validateModulePaths names)
-  unless names.Nodup && names.contains entry && names.all (·.endsWith ".mjs") do
-    throw (IO.userError "expected distinct .mjs input paths including the graph entry")
+  let source ← IO.FS.readFile path
+  let input := work / "input.mjs"
+  IO.FS.writeFile input source
+  let ast ← loadProgram input work true
+  let some name := path.fileName | throw (IO.userError "expected an input filename")
+  let entry ← IO.ofExcept (GraphModule.fromAST name ast)
+  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  if deps.isEmpty then
+    let program ← IO.ofExcept (checked entry.nodes requests)
+    let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source)
+    publish [{ programs, source, input, work }] entry.nodes out work program
+    return program
+  IO.ofExcept (validateModulePaths [name])
+  let root := path.parent.getD "."
+  let files ← discover entry deps root work
   let first :: _ := requests | throw (IO.userError "expected at least one move")
-  unless names.contains first.source do throw (IO.userError "the first move must name a graph input")
-  let root := manifest.parent.getD "."
-  let files ← readModules root work names.toArray
-  let provider ← IO.ofExcept (GraphModule.read files first.source)
-  let fixed ← IO.ofExcept ((names.erase first.source).mapM (GraphModule.read files))
-  let graph ← IO.ofExcept (checkedGraph entry provider fixed requests)
+  let some provider := files.find? (·.name == first.source) |
+    throw (IO.userError s!"{first.source}: the first move must name a reachable graph input")
+  let fixed := files.filter (·.name != provider.name)
+  let graph ← IO.ofExcept (checkedGraph name provider fixed requests)
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms graph.provider provider.nodes provider.source)
   let input := work / "provider.mjs"
   IO.FS.writeFile input provider.source
@@ -80,12 +110,11 @@ private def graphRun (manifest out work : System.FilePath) (requests : List Move
 
 def main (args : List String) : IO UInt32 := do
   try
-    let (sourcePath, operationPath, output, graphMode) ←
+    let (sourcePath, operationPath, output) ←
       match args with
-      | [ast, op] => pure (ast, op, none, false)
-      | [js, op, out] => pure (js, op, some out, false)
-      | ["--graph", manifest, op, out] => pure (manifest, op, some out, true)
-      | _ => throw (IO.userError "usage: operations SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json or operations --graph GRAPH.json OPERATION.json OUT")
+      | [ast, op] => pure (ast, op, none)
+      | [js, op, out] => pure (js, op, some out)
+      | _ => throw (IO.userError "usage: operations SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
     let requests ← IO.ofExcept (operations (← readJson operationPath))
     let program ← IO.FS.withTempDir fun work => do
       match output with
@@ -95,16 +124,7 @@ def main (args : List String) : IO UInt32 := do
         IO.ofExcept (checked nodes requests)
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        if graphMode then return ← graphRun sourcePath out work requests
-        let source ← IO.FS.readFile sourcePath
-        let input := work / "input.mjs"
-        IO.FS.writeFile input source
-        let ast ← loadProgram input work true
-        let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
-        let program ← IO.ofExcept (checked nodes requests)
-        let programs ← IO.ofExcept (ESTreeEmit.corePrograms program nodes source)
-        publish [{ programs, source, input, work }] nodes out work program
-        return program
+        runSource sourcePath out work requests
     let single := match requests with
       | [request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

@@ -1,1 +1,0 @@
-{ "entry": "consumer.mjs", "modules": ["lib/provider.mjs", "before.mjs", "consumer.mjs"] }

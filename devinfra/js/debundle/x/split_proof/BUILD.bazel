@@ -1623,6 +1623,8 @@ lean_library(
     deps = [
         ":corejs_entry_exports",
         ":corejs_linked_input",
+        ":corejs_module_input",
+        ":corejs_module_location",
         ":estree_units",
         ":operations_move",
     ],

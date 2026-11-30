@@ -199,6 +199,7 @@ try {
     const modules = readJson(names).map((name) => {
       const file = outputPath(root, name);
       if (fs.realpathSync(file) !== file) throw new Error(`unsupported module alias: ${name}`);
+      if (!fs.statSync(file).isFile()) throw new Error(`expected a regular module file: ${name}`);
       return [name, readProgram(file, linkedProgram)];
     });
     writeJson(output, Object.fromEntries(modules));

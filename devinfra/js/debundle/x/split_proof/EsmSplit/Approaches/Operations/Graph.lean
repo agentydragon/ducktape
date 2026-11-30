@@ -1,6 +1,8 @@
 import EsmSplit.Approaches.Operations.Move
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
+import EsmSplit.CoreJS.ModuleInput
+import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.ESTreeUnits
 
 /-! Extract from one import-free provider inside a supplied static module graph.
@@ -17,10 +19,26 @@ structure GraphModule where
   source : String
   nodes : Array Lean.Json
 
-def GraphModule.read (files : Lean.Json) (name : String) : Except String GraphModule := do
-  let ast ← files.getObjVal? name
+def GraphModule.fromAST (name : String) (ast : Lean.Json) : Except String GraphModule := do
   let source ← ast.getObjValAs? String "sourceText"
   return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source }
+
+/-- Resolve only ordinary static requests from the parsed source, with the same
+URL rules the linker will use. Reject unsupported paths before opening them. -/
+def GraphModule.dependencies (file : GraphModule) : Except String (List String) := do
+  let mut deps := #[]
+  for node in file.nodes do
+    match Lower.typ node with
+    | "ImportDeclaration" =>
+      let req ← ModuleInput.importDecl file.name node
+      validateModulePaths [req.source]
+      unless req.source.endsWith ".mjs" do throw s!"expected a local .mjs dependency: {req.source}"
+      deps := deps.push req.source
+    | "ExportAllDeclaration" => throw "unsupported re-export from another module"
+    | "ExportNamedDeclaration" =>
+      unless (← node.getObjVal? "source") == .null do throw "unsupported re-export from another module"
+    | _ => pure ()
+  return deps.toList
 
 /-- On an acyclic graph the loader's evaluation schedule places every dependency
 strictly before its importer. Require all modules to participate in that schedule. -/
@@ -42,6 +60,11 @@ structure CheckedGraph where
 
 def checkedGraph (entry : String) (provider : GraphModule) (unchanged : List GraphModule)
     (requests : List MoveOperation) : Except String CheckedGraph := do
+  for file in provider :: unchanged do
+    for node in file.nodes do
+      let uses ← (ModuleLocation.uses file.name node { nativeRecord := true }).mapError
+        fun why => s!"{file.name}: {why}"
+      unless uses.isEmpty do throw s!"{file.name}: graph extraction does not support dynamic import or import.meta"
   let decoded ← LinkedInput.decodeOperationsSourceNodes provider.nodes provider.name
   let mut state ← initialDecoded decoded
   let mut nodes := provider.nodes

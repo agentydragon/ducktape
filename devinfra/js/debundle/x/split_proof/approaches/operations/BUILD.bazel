@@ -39,7 +39,7 @@ js_test(
     data = [
         "fixtures/static_graph/before.mjs",
         "fixtures/static_graph/consumer.mjs",
-        "fixtures/static_graph/graph.json",
+        "fixtures/static_graph/lib/api.mjs",
         "fixtures/static_graph/lib/provider.mjs",
         "fixtures/static_graph/operations.json",
         "//devinfra/js/debundle/x/split_proof:operations",

@@ -106,26 +106,31 @@ passed inline to a registration call has no separate unit to select.
 
 ## Existing ESM graphs
 
-Run `operations --graph graph.json operations.json OUT` to extract from an
-import-free provider in an existing graph. The manifest names the entry and
-all input modules relative to its own directory. For example:
+Pass the original JavaScript entry to the same command for both kinds of input:
 
-```json
-{ "entry": "consumer.mjs", "modules": ["lib/provider.mjs", "before.mjs", "consumer.mjs"] }
+```sh
+operations consumer.mjs operations.json OUT
 ```
 
-Imports in the files determine evaluation order. The first move names the
-provider; every unit ordinal in the log is relative to that provider. Later
-moves can act on its generated workers. Each step links the complete graph,
-checks that every original module still exposes the same public names and live
-cells, and compares the schedule of executable units and their captures.
-Publication copies unchanged input modules verbatim and reparses the full tree.
+The CLI parses the entry and follows its relative static imports transitively.
+Paths are relative to each importer, must stay inside the entry directory, and
+must name regular `.mjs` dependencies. Shared dependencies are read once.
+For a graph, the first move names a reachable, import-free provider relative
+to the entry directory. Every unit ordinal in the log refers to that provider,
+and later moves can act on its generated workers. For a standalone input, the
+first move still supplies the entry's logical output name.
 
-This route currently requires reachable, acyclic local `.mjs` modules with
-supported bodies and relative static imports. The [graph fixture](fixtures/static_graph/)
-extracts a private increment function from a counter provider into a sibling directory.
-Its unchanged consumer observes the public counter at 0, 3 and 6 and records
-startup order across three original modules.
+Each graph move links the complete reachable input and candidate, checks every
+original module's public names and live cells, and compares the schedule and
+captures of executable units. Publication copies untouched modules verbatim and
+reparses the full tree. This route currently requires an acyclic local graph
+with supported bodies and ordinary static imports. Dynamic imports and
+`import.meta` anywhere in the graph prevent extraction.
+
+The [graph fixture](fixtures/static_graph/) extracts a private increment
+function from a counter provider reached through an API module. The consumer
+and API both import the same startup dependency. The unchanged consumer observes
+the counter at 0, 3 and 6 and records startup order.
 
 ## Sequential placement
 
