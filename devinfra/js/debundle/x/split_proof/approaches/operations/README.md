@@ -51,11 +51,20 @@ export, and order checks, and returns a transition carrying
 with the proof already stored in `ProvenCoreJS`, so accepted transitions retain
 the baseline guarantee.
 
-The JavaScript fixture in this package has its own operation emitter. It runs
-the Lean checker on the annotated ESTree for `simple_bundle.mjs`, emits the two
-ES modules from the accepted request, and imports the result with Node. The
-fixture shares the parser and CoreJS model, while its operation request and
-artifact path remain independent of the ordered-plan approach.
+The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
+operation that moves its first declaration, `helper`, into `elements.mjs`.
+The Node test passes the parsed entry and the checked-in `operation.json` to
+the Lean CLI. After acceptance it applies the same request, imports both
+emitted modules, and checks that the entry still exports `result = 7` and the
+target exports `helper = 7`. Run it with:
+
+```sh
+bbr test //devinfra/js/debundle/x/split_proof/approaches/operations:move_bundle_test
+```
+
+Add a fixture pair when a new operation capability has an observable behavior
+worth exercising in Node. Use focused checker tests for variations of the same
+rule.
 
 The state may eventually carry the correspondence facts that later operations
 need, including public exports, live cells, observable effects, loaders, and
