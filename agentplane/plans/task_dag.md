@@ -3777,8 +3777,8 @@ question with
 `WatchIdentities`-fed client that refuses when not current, instead of Kubernetes informers and
 per-request GETs; `orchestration_v1` writes through PolicyService. Pays off whether or not the
 Identity record later leaves Kubernetes. Done: the client with read-through on a miss, and eight
-services plus the Dispatcher wake path on it in staging. Next: per-service contract, the Sandbox
-Controller reconciler and the `orchestration_v1` writer. State and remaining steps: [Identity ownership § readers](identity_ownership.md#readers-behind-policyservice).
+services plus the Dispatcher wake path on it in staging. Next: per-service contract and the
+`orchestration_v1` writer. State and remaining steps: [Identity ownership § readers](identity_ownership.md#readers-behind-policyservice).
 **Exit:** only the Policy Controller holds `identities` RBAC, and the verifier contract documents
 watch-propagated revocation.
 

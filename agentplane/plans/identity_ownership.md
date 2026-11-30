@@ -285,17 +285,10 @@ Stale view: every verifier stays fail-closed after the grace; the Sandbox Contro
 gates only starts (operator, 2026-11-30; #20889).
 
 **State, 2026-11-30.** Every Identity reader, the Sandbox Controller reconciler included, runs on the
-cache. Outside the Policy Controller (`policy_controller/internal/rpc` reads the CRs for PolicyService),
-only the reconciler's Kubernetes fallback still reads them. Of the roles, only the Policy Controller and
-the Sandbox Controller hold `identities` RBAC. Rollout gotcha: services that restart before the Policy Controller's new
+cache. Only the Policy Controller (`policy_controller/internal/rpc` reads the CRs for PolicyService) reads them,
+and of the roles only it holds `identities` RBAC. Rollout gotcha: services that restart before the Policy Controller's new
 allowlist is applied are refused (`PermissionDenied`, stale view) until it is; on staging that lasted
 about 30 seconds.
-
-Remaining:
-
-1. Sandbox Controller reconciler: already on the view; delete its Kubernetes fallback and RBAC
-   ([plan](sandbox_controller_identity_read.md)). After that, only the Policy Controller keeps
-   `identities` RBAC.
 
 Auth-path and RBAC steps follow [changes that can break staging](../AGENTS.md#changes-that-can-break-staging).
 `sandboxreader` reads a Sandbox's Identity from the policy namespace; staging uses one namespace for
