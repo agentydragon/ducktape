@@ -186,6 +186,39 @@ At planner commit `9046f1de2c`, the full 48-move CLI run took **2,117 ms median*
 unchanged 70,852-byte bundle and published 49 modules to a fresh directory.
 All 12 outputs passed the separate Node ownership and behavior checks.
 
+## D3 Shape 1.3.7
+
+The [52 moves](operations_ladder/d3_shape.json) recover **all 52 upstream
+D3 Shape source paths** from a single 55,775-byte ESM bundle. esbuild 0.28.2
+bundles the published `src/index.js` together with d3-path 1.0.9. There are
+151 top-level statements before the public export list. The CLI puts each
+one back in the file that supplied it. For example, `src/curve/linear.mjs`
+gets the `Linear` constructor, its prototype assignment, and the curve
+factory. `src/point.mjs` gets both coordinate accessors.
+
+The 53 emitted modules comprise 51 D3 Shape implementation files, its public
+`src/index.mjs` with all 51 export names, and `d3-path/src/path.mjs`.
+The dependency's `src/index.js` only re-exports `path` and contributes no
+statement to the bundle. The split retains the bundle's internal binding names
+and generates imports and exports between the recovered files.
+
+The [Node test](operations_ladder/d3_shape.mjs) checks the output paths
+against upstream and compares each file's statement syntax with the original
+bundle. Its consumers compare the split and unsplit public APIs on curves,
+symbols, arcs, links, and stacks. A drawing context also checks the receiver,
+arguments, and order of the calls made by a basis curve.
+
+The full CLI run took **1,407 ms median** (1,264–1,994 ms over 12 runs)
+on the same Ryzen 9 9950X3D using the timing procedure above. Each invocation
+read the bundle, checked the moves, and published all 53 modules to a fresh
+directory. To reproduce the split and keep the files, run:
+
+```sh
+p=//devinfra/js/debundle/x/split_proof/integration/library_splits
+bb run "$p:operations_ladder" -- "$PWD/d3-ladder-output" d3-shape
+# Public entry: d3-ladder-output/d3_shape/split/src/index.mjs
+```
+
 ## Historical placement results
 
 This table records historical outcomes at `5185a1aa9879e260b986de8e89a3973c943355c9`.

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export async function replay(output, name, source, expectedHash, observe) {
+export async function replay(output, name, source, expectedHash, observe, outputEntry = "entry.mjs") {
   // A bundle change requires reviewing the ordinal-to-upstream-file mapping.
   assert.equal(createHash("sha256").update(source).digest("hex"), expectedHash, name);
   const dir = path.join(output, name);
@@ -25,6 +25,6 @@ export async function replay(output, name, source, expectedHash, observe) {
   }
   assert.equal(verdict.status, "accepted");
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(observe(await import(pathToFileURL(path.join(out, "entry.mjs")))), original);
+  assert.deepEqual(observe(await import(pathToFileURL(path.join(out, outputEntry)))), original);
   return { verdict, out };
 }
