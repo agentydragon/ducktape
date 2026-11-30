@@ -153,8 +153,9 @@ func tombstone(ctx context.Context, tx *sql.Tx, uid uuid.UUID, revision int64) e
 }
 
 // Delete deletes the incarnation uid of name and returns the revision of the deletion. A declared Identity is
-// refused: only Withdraw deletes it.
-func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID) (int64, error) {
+// refused: only Withdraw deletes it. While claims hold the Identity it returns a *ClaimedError and deletes nothing.
+// With validateOnly it makes the same checks, in the same transaction, and deletes nothing.
+func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID, validateOnly bool) (int64, error) {
 	var deletedAt int64
 	err := s.change(ctx, func(tx *sql.Tx, revision int64) error {
 		record, err := lock(ctx, tx, name)
@@ -165,6 +166,12 @@ func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID) (int64, 
 			return ErrChanged
 		case record.Declaration != nil:
 			return ErrDeclared
+		}
+		if err := refuseWhileClaimed(ctx, tx, uid); err != nil {
+			return err
+		}
+		if validateOnly {
+			return errUnchanged
 		}
 		deletedAt = revision
 		return tombstone(ctx, tx, uid, revision)
@@ -206,7 +213,8 @@ func (s *Store) Declare(ctx context.Context, name, description, declaration stri
 }
 
 // Withdraw deletes the Identity name that declaration declared and returns the revision of the deletion, nil when no
-// Identity has the name. ErrChanged names another incarnation; ErrNotDeclaredBy another or no declaration.
+// Identity has the name. ErrChanged names another incarnation; ErrNotDeclaredBy another or no declaration; a
+// *ClaimedError means claims hold the Identity.
 func (s *Store) Withdraw(ctx context.Context, name string, uid uuid.UUID, declaration string) (*int64, error) {
 	var deletedAt *int64
 	err := s.change(ctx, func(tx *sql.Tx, revision int64) error {
@@ -220,6 +228,9 @@ func (s *Store) Withdraw(ctx context.Context, name string, uid uuid.UUID, declar
 			return ErrChanged
 		case record.Declaration == nil || *record.Declaration != declaration:
 			return ErrNotDeclaredBy
+		}
+		if err := refuseWhileClaimed(ctx, tx, uid); err != nil {
+			return err
 		}
 		deletedAt = &revision
 		return tombstone(ctx, tx, uid, revision)

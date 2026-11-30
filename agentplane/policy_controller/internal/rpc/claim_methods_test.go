@@ -13,8 +13,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Each caller role may call exactly its own methods. The identity-record methods are not implemented yet, so an
-// admitted caller meets Unimplemented and any other caller PermissionDenied.
+// Each caller role may call exactly its own methods. This service keeps Identities in Kubernetes, which implements
+// neither declarations nor claims, so an admitted caller meets Unimplemented and any other caller PermissionDenied.
 func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	const (
 		reader   = peertls.ActionsURI

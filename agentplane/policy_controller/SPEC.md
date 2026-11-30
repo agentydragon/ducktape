@@ -127,20 +127,35 @@ name carrying the same declaration key. An Identity with another declaration key
 refuses a declared Identity (`FAILED_PRECONDITION`). `WithdrawDeclaredIdentity{name, uid, declaration}`
 deletes the declared Identity (a tombstone, a revision bump) and its owned PolicyBindings when the UID and
 declaration key match; another UID or key is `FAILED_PRECONDITION`, an absent Identity answers with no
-revision. It does not run `DeleteIdentity`'s checks of PolicyBindings and WorkloadCredentials; the claim
-check that refuses it while claims exist arrives with the claim methods.
+revision. While claims exist it is refused the same way as `DeleteIdentity` (below) and leaves the record.
+It does not run `DeleteIdentity`'s checks of PolicyBindings and WorkloadCredentials.
 
-**Claim methods (wire only; every one answers `UNIMPLEMENTED` until claims are implemented).**
-`claim_owners` maps exact service SPIFFE IDs to the claim kind they own
-(`sandbox|session|connection`); only those services may call `RegisterIdentityClaim`,
-`ReleaseIdentityClaim` and `SyncIdentityClaims`, and a claim's owner kind is derived from the caller's
-entry, never from a request field. `declaration_services` lists the Identity provider's service
+**Identity claims** (database store only; `UNIMPLEMENTED` while Kubernetes holds the record).
+`claim_owners` maps exact service SPIFFE IDs to the claim kind they own (`sandbox|session|connection`); only
+those services may call `RegisterIdentityClaim`, `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a
+claim's owner kind is derived from the caller's entry, never from a request field, so an owner can neither
+register, release nor sync another kind's claims. `declaration_services` lists the Identity provider's service
 SPIFFE IDs, which may call only `DeclareIdentity` and `WithdrawDeclaredIdentity` and hold no other
-PolicyService role. Both require `grpc_tls.client_ca_file`; both default to empty, which denies the
-methods. The proto comments define the claim contract: fenced by Identity UID, idempotent on
-`(identity_uid, owner kind, claim_key)`, and `DeleteIdentity` (also `validate_only`) refused
-`FAILED_PRECONDITION` with one `PreconditionFailure` violation per claim (type `SandboxClaim`,
-`SessionClaim` or `ConnectionClaim`, subject the claim key).
+PolicyService role. Both require `grpc_tls.client_ca_file`; both default to empty, which denies the methods.
+
+- `RegisterIdentityClaim{identity_name, identity_uid, claim_key}`: `NOT_FOUND` unless a live Identity has that
+  name and UID (a wrong or tombstoned UID is refused), so no claim ever names a deleted incarnation; a repeat
+  is OK. It answers the record-set revision and does not bump it. The claim row is written under a shared row
+  lock on the Identity, which `DeleteIdentity` and `WithdrawDeclaredIdentity` take for update before they read
+  the claims: of a concurrent register and delete exactly one wins.
+- `ReleaseIdentityClaim{identity_uid, claim_key}`: idempotent; an unknown claim, or one of a deleted
+  Identity, is OK.
+- `SyncIdentityClaims`: client-streaming chunks, the one with `last` completing the sync in one transaction;
+  a stream that ends without `last` is `INVALID_ARGUMENT` and changes nothing. The caller kind's claims
+  registered before the stream was opened (the fence, on the database clock) become exactly the live claims
+  sent; claims registered after the fence stay, so an owner opens the stream before it lists its objects.
+  Claims naming a dead incarnation are not stored and are returned in `gone`.
+- `DeleteIdentity` (also `validate_only`, with the same refusal and no change) and
+  `WithdrawDeclaredIdentity` fail `FAILED_PRECONDITION` while any claim exists, in the one transaction that
+  would tombstone the row, with one `PreconditionFailure` violation per claim: `type` `SandboxClaim`,
+  `SessionClaim` or `ConnectionClaim`, `subject` the claim key (at most 100, in kind and key order).
+  The checks of PolicyBindings and WorkloadCredentials below are not claims: they run first, stay advisory
+  (a reference created concurrently is not fenced), and behave the same in both stores.
 
 `PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
 observed UID with UID and resourceVersion preconditions, then deletes the PolicyBindings it owns. It refuses an Identity carrying Flux's `kustomize.toolkit.fluxcd.io/name` label,
