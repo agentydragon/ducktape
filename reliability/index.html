@@ -169,8 +169,9 @@
                 them a rerun of the same tested inputs passed. Waiting for that
                 rerun took 172 s at the median and 1,472 s at p90, about 29
                 hours in total. Almost every recurring cause is a test whose
-                timing budget breaks on a busy executor. Eight fixes have
-                landed; the shared cause, executor starvation, is still open.<//
+                timing budget breaks on a busy executor. 23 fixes and
+                diagnostics have landed; the shared cause, executor starvation,
+                is still open.<//
               >
               <${Text} c="dimmed" mt="sm"
                 >22 November 00:00 – 30 November 04:00 UTC · inspected devel
@@ -289,6 +290,75 @@
                     pr(20854),
                     "Diagnostic only.",
                   ],
+                  [
+                    html`<${Code}>sampler:test_service<//>`,
+                    "An empty stdin poll waits at least 5 s by design, inside the fixture's 10 s wait for the next model request.",
+                    pr(20876),
+                    "40 of 40 fresh runs passed; the request gap fell from 5.2–6.8 s to 0.6–2.2 s.",
+                  ],
+                  [
+                    html`<${Code}>residentruntime/session:integration_test<//>`,
+                    "The fake Code Mode host was the whole race-instrumented test binary re-launched, and missed the 2 s handshake limit under load.",
+                    html`<span
+                      >${pr(20874)}: a small dedicated fake-host binary.
+                      ${pr(20879)}: the advance helper waits for its request
+                      instead of a fixed 3 s.</span
+                    >`,
+                    "1 failure in 30 runs before, 0 in 30 after. Also covers scheduler_test's fake-host start failure.",
+                  ],
+                  [
+                    html`<${Code}>scheduler_test<//>`,
+                    "The turn-limit test's follow-up turn shared a 1 s limit; a hang gave no stacks because Go's timeout fired after Bazel's.",
+                    html`<span>${pr(20888)}, ${pr(20885)}, ${pr(20870)}</span>`,
+                    "Turn-limit test: 2 failures in 60 reported, 0 in 120 after (unmatched). Go now prints stacks before Bazel's kill; stalled waits dump goroutines.",
+                  ],
+                  [
+                    html`<${Code}>sampler/internal/executor:executor_test<//>`,
+                    "A 150 ms reconnect budget left each handshake attempt 100 ms, which expired under load.",
+                    pr(20884),
+                    "Candidate fix: not reproduced in 2,400 runs before; 320 of 320 after.",
+                  ],
+                  [
+                    html`<${Code}>env/e2e:test_restart<//>`,
+                    "Read History's cursor once, before the stopped harness's exit event had been delivered.",
+                    pr(20872),
+                    "6 of 6 fresh runs after.",
+                  ],
+                  [
+                    html`<${Code}>app:test_bridge<//>`,
+                    "Test helpers waited 1 s for a SQLite lock the Runtime holds for up to 5 s.",
+                    pr(20873),
+                    "10 of 10 fresh runs after.",
+                  ],
+                  [
+                    html`<${Code}>augur/sim:transfers_test<//>`,
+                    "Never hung: one case ran 1,000 simulations, and the target crossed its 60 s limit on loaded executors.",
+                    pr(20882),
+                    "Case time 8.5–19 s to 0.8–2.0 s; 10 of 10 runs passed.",
+                  ],
+                  [
+                    "Policy Controller fixtures",
+                    "The fixture reserved a health-probe port, released it, then passed the number on; a parallel test could take it.",
+                    pr(20878),
+                    "The controller now accepts an inherited listener, so the port is never released. Seen once in about 256 shard runs.",
+                  ],
+                  [
+                    html`<${Code}>test_thread_browser<//>`,
+                    "App bug: Escape could close the delivery-details popover before Mantine's focus trap ran, leaving focus on the page body.",
+                    pr(20891),
+                    "Forced order: 8 of 8 failed before, 0 of 8 after.",
+                  ],
+                  [
+                    "Diagnostics",
+                    "Failures left too little evidence to diagnose.",
+                    html`<span
+                      >${pr(20857)} (K3s container logs and CPU counters),
+                      ${pr(20859)} (asyncio debug mode in app tests),
+                      ${pr(20880)} (Go test services write spans to their
+                      logs)</span
+                    >`,
+                    "Asyncio debug mode cost nothing measurable over 64 runs.",
+                  ],
                 ],
                 900,
               ),
@@ -302,17 +372,17 @@
                   [
                     pr(20851),
                     "The codex-executor liveness probe restarts the container after three missed checks (about 15 s) instead of one.",
-                    "Confirmed cause of test_gateway_crash and test_sampler_roll failures, likely test_services_central. One slow 2 s probe ended every Codex session in the sandbox. It also changes the staging manifest, so review it as a staging deployment change.",
+                    "Confirmed cause of test_gateway_crash and test_sampler_roll failures, likely test_services_central. It also changes the staging manifest, so review it as a staging deployment change.",
                   ],
                   [
-                    pr(20857),
-                    "Keeps restarted containers' previous logs and samples node load, CPU and steal time every 10 s in K3s suites.",
-                    "Needed to tell CPU starvation inside the test from host contention when the K3s API server stalls.",
+                    pr(20871),
+                    "The companion's ownership socket is created under a staging name, chmodded to 0600, then renamed into place.",
+                    "A production race: the socket briefly existed with default permissions (0755). Fixes companion executor_test.",
                   ],
                   [
-                    pr(20859),
-                    "Records event-loop stalls and process pauses in app test processes; dumps stacks before a hang is killed.",
-                    "Turns the next thread-browser or app hang into a stack trace.",
+                    pr(20893),
+                    "The provider idle budget measures provider silence, pausing during durable writes, instead of time between writes.",
+                    "A slow database could cancel a healthy provider stream and abort its write. Fixes scheduler_test's long-progress case: 1 failure in 60 single-CPU runs before, 0 in 60 after. Changes the documented timeout contract.",
                   ],
                 ],
                 760,
@@ -336,13 +406,18 @@
                 [
                   [
                     html`<${Code}>sampler:test_service<//>`,
-                    "Unknown-custom-call case fails 1 in 30 on devel; CI and local failures look different.",
-                    "Run with tracing on, using the new unanswered-request detail.",
+                    "CI-only mode: one model request was still in flight at shutdown after the turn completed. Not reproduced in 70 runs.",
+                    "Teardown now names the unsettled request (#20854) and spans are on (#20880); read them at the next occurrence.",
                   ],
                   [
                     html`<${Code}>residentruntime/session:integration_test<//>`,
-                    "Fails 1 in 8 on devel: the fake host restarts as the whole test binary inside the 2 s budget being measured.",
-                    "A small dedicated fake-host binary.",
+                    "execute_ack still blocked at its 10 s deadline in CI. Not reproduced in 30 runs.",
+                    "Goroutine stacks are now dumped at that deadline.",
+                  ],
+                  [
+                    html`<${Code}>scheduler_test<//>`,
+                    "Compaction case: a nested tool's handler hung. Not reproduced in 280 runs.",
+                    "Goroutine dumps (#20870) at the next occurrence.",
                   ],
                   [
                     html`<${Code}>orchestration_v1_test<//>`,
@@ -350,19 +425,14 @@
                     "Decide whether to measure CPU time or make the budget configurable.",
                   ],
                   [
-                    html`<${Code}>scheduler_test<//>`,
-                    "Compaction case: the runtime failed to stop within 5 s after a wait expired. Not reproduced in 150 runs.",
-                    "Goroutine stacks when that wait times out.",
-                  ],
-                  [
                     html`<${Code}>test_thread_browser<//>`,
-                    "Popover still open after Escape; first History push denied with SVID unavailable. Neither reproduced.",
-                    "Existing Playwright traces; ingress auth logging with trace IDs.",
+                    "First History push denied with SVID unavailable. Not reproduced.",
+                    "Ingress auth logging with trace IDs.",
                   ],
                   [
-                    "Four one-offs",
-                    "Companion executor_test, env/e2e:test_restart, sampler executor_test, env/runtime/session:session_test.",
-                    "Not investigated yet.",
+                    "Executor starvation",
+                    "The shared trigger for the MCP and browser failures; app test_live's 5 s timeout is the same class.",
+                    "Executor CPU and steal metrics (#20857 now records them), then explicit resource requests.",
                   ],
                 ],
                 760,
