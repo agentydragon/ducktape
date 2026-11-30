@@ -57,7 +57,8 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
-A move extracts single-name `const` declarations from an import-free input.
+A move extracts single-name `const` declarations and synchronous function
+declarations from an import-free input.
 Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
 optional chains, can be opaque initializers. If every initializer is a literal
@@ -65,15 +66,24 @@ or a binding read and the source consists entirely of those declarations, Lean
 can accept a change in execution order that preserves normal completion.
 See [Uncaught exceptions](#uncaught-exceptions).
 
-When the source contains a computed or opaque initializer or retains an
-expression, `if`, block, or `try` statement, each move must preserve the exact
-order of executable source units. This path requires inline exports. The
-checker refuses a move that separates an assignment from its original module
-binding, including an assignment inside a nested function. Retained statements
-can declare block-local bindings. A module-scoped
-`var` inside a retained statement is outside this construction. Direct `eval`,
-top-level `await`, and expressions that require the original module location
-also prevent this construction.
+When the source contains a computed or opaque initializer, a closure, or
+a retained expression, `if`, block, or `try` statement, each move must preserve
+the order of source units that perform work during evaluation. This path
+requires inline exports. A move must keep assignments with their binding
+declarations, including assignments inside nested functions. Retained
+statements can declare block-local bindings. A module-scoped `var` inside a
+retained statement is outside this construction. Direct `eval`, top-level
+`await`, and code that requires the original module location also prevent
+this construction.
+
+A synchronous arrow can move as a `const` initializer. Its captures can come
+from another worker and must resolve to the same cells. An ordinary function
+declaration can also cross other units in the source because the linker
+installs it before evaluation. The checker compares linked states, captured
+scopes, and public live binding cells. Both the [arrow fixture](fixtures/arrow_closure/)
+and the [hoisted function fixture](fixtures/hoisted_function/) call a returned
+function after initialization. The hoisted fixture also calls the function
+before its declaration in the original source.
 
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion

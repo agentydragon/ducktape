@@ -1,3 +1,4 @@
+import EsmSplit.Approaches.Operations.Hoisted
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.CheckedMoveSplit
 import EsmSplit.CoreJS.CheckedSplit
@@ -5,11 +6,12 @@ import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.PrimitiveRhs
 import EsmSplit.Lower
+import EsmSplit.ModulePath
 
 /-!
 # Operation-driven CoreJS moves
 
-Moves extract constant declarations into new modules. Unit identities
+Moves extract constants and functions into new modules. Unit identities
 are the original statement ordinals. Each move changes ownership in the
 current graph, then checks the resulting cumulative placement against the
 original import-free module. The target's imports follow the requested order.
@@ -60,10 +62,16 @@ def initial (program : Program) : ProvenCoreJS :=
       intro world _ final
       rfl }
 
-private def movableConst : CoreJS.Stmt → Bool
+private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
-  | .opaque _ [(_, .const)] [] _ .world => true
   | _ => false
+
+private def movableDeclaration : CoreJS.Stmt → Bool
+  | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
+  | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isNone
+  | .opaque _ [(_, .const)] [] _ .world => true
+  | stmt => primitiveConst stmt
+
 
 def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do
   unless decoded.source.imports.isEmpty do
@@ -78,19 +86,22 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
     throw "order-preserving moves require inline exports"
   let bundle ← (source.source.body.zip (CheckedSplit.summarize source.program)).mapM fun
       ((id, stmt), summary) => do
-    match stmt with
-    | .opaque _ [] [] _ .world | .opaque _ [(_, .const)] [] _ .world =>
-      -- Writes in opaque code, including deferred code, must stay with their binding.
-      let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
-      let writes := Lower.analyzeTop node
-      let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
-      return { summary with assigns := (assigned.filter stmt.free.contains).eraseDups }
-    | _ =>
-      unless movableConst stmt do
-        throw s!"unsupported source unit {id}: expected a supported const declaration or a retained statement without module bindings"
-      return summary
-  return { initial source.program with
-    indexed := some ⟨source, rfl, bundle⟩ }
+    let retained := match stmt with
+      | .opaque _ [] [] _ .world => true
+      | _ => false
+    unless movableDeclaration stmt || retained do
+      throw s!"unsupported source unit {id}: expected a supported const declaration, synchronous function, or retained statement without module bindings"
+    let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
+    let writes := Lower.analyzeTop node
+    let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
+    let hoisted := !stmt.unhoisted
+    return { summary with
+      eager := if hoisted then [] else summary.eager
+      lazy := if hoisted then summary.eager else summary.lazy
+      assigns := (assigned.filter stmt.free.contains).eraseDups
+      hoisted := hoisted
+      effect := !stmt.inert }
+  return { initial source.program with indexed := some ⟨source, rfl, bundle⟩ }
 
 private def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
@@ -113,25 +124,43 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
     (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
     Except String (Transition baseline) := do
   let plan := planMove program operation spec indexed.bundle
-  for m in plan.mods do
-    for id in m.stmts do
+  for module in plan.mods do
+    for id in module.stmts do
       for name in (indexed.bundle.stmt id).assigns do
-        unless m.declares indexed.bundle name do
+        unless module.declares indexed.bundle name do
           throw s!"unit {id} would introduce an assignment to imported binding {name}"
-  let originalOrder := indexed.source.source.body.map Prod.fst
-  unless plan.execOrder == originalOrder do
-    throw s!"move changes executable source order: expected {originalOrder}, got {plan.execOrder}"
+  let hasHoists := indexed.source.source.body.any fun (_, stmt) => !stmt.unhoisted
+  let significant : Nat × CoreJS.Stmt → Option Nat := fun (id, stmt) =>
+    if hasHoists && stmt.inert then none else some id
+  let originalOrder := indexed.source.source.body.filterMap significant
+  let candidateOrder := plan.execOrder.filter fun id => originalOrder.contains id
+  unless candidateOrder == originalOrder do
+    throw s!"move changes executable source order: expected {originalOrder}, got {candidateOrder}"
   -- The operation fixes the target's import order. Evaluate that graph to
   -- obtain the module order, then check the placement against the original rows.
   let spec := { spec with sequential := true, order := plan.evalOrder.filter (· != spec.entry) }
-  let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
-  return {
-    output := built.program
-    preserves := by
-      apply normalEquivalent_of_bounded
-      intro world _ fuel final
-      have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
-      rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
+  if hasHoists then
+    EsmSplit.validateModulePaths (plan.mods.map (·.name))
+    unless EsmSplit.Valid indexed.bundle spec plan do
+      throw "plan failed the placement, linkage or scope checks"
+    let output := splitProgramIndexed indexed.source.source.body indexed.bundle plan
+    let ⟨_, runs⟩ ← checkHoistedMove indexed.source.program output
+    return {
+      output
+      preserves := by
+        apply normalEquivalent_of_bounded
+        intro world _ fuel final
+        have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
+        rw [sourceRun.symm.trans (runs world fuel)] }
+  else
+    let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
+    return {
+      output := built.program
+      preserves := by
+        apply normalEquivalent_of_bounded
+        intro world _ fuel final
+        have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
+        rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
 
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String (Transition state.program) := do
@@ -148,8 +177,8 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
       match state.program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    unless movableConst stmt do
-      throw s!"unsupported unit {unit}: expected a supported const declaration"
+    unless (if state.indexed.isSome then movableDeclaration stmt else primitiveConst stmt) do
+      throw s!"unsupported unit {unit}: expected a supported const declaration or synchronous function"
   let spec := placement state.program operation
   let result ←
     match state.indexed with

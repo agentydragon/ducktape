@@ -266,6 +266,24 @@ private def BodyFormat.scripts : BodyFormat → Std.HashSet (Nat × Nat)
   | .recorded scripts => scripts
   | _ => {}
 
+private def checksClosureSyntax (j : Json) : Bool :=
+  Lower.typ j == "FunctionDeclaration" ||
+    (Lower.typ j == "VariableDeclaration" &&
+      (Lower.items (Lower.fld j "declarations")).any fun decl =>
+        Lower.typ (Lower.fld decl "init") == "ArrowFunctionExpression")
+
+private def unwrapExportedDeclaration (j : Json) : Json :=
+  if ["ExportNamedDeclaration", "ExportDefaultDeclaration"].contains (Lower.typ j) then
+    Lower.fld j "declaration"
+  else j
+
+private def checkOperationsClosureContext (j : Json) : Except StructuralRefusal Unit := do
+  if checksClosureSyntax j then
+    if let some why := Lower.outsideModel false j then
+      throw (.unclassified why)
+    if FromESTree.needsOpaqueContext j (wholeUnit := true) then
+      throw (.unclassified "closure requires source-module or method context")
+
 private def opaqueConstInitializer (j : Json) : Bool :=
   Lower.typ j == "VariableDeclaration" && Lower.str (Lower.fld j "kind") == "const" &&
     match Lower.items (Lower.fld j "declarations") with
@@ -309,6 +327,7 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         ["ExpressionStatement", "IfStatement", "BlockStatement", "TryStatement"].contains
           (Lower.typ j)) || opaqueConstInitializer j then
       return ← retain none
+    checkOperationsClosureContext j
   | .linked | .deferredClass _ =>
     pure ()
   let (ast, sites) := numberSites origin format.scripts j
@@ -345,6 +364,8 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
       return (s, name, sites)
   if format.scripts.contains (origin, 0) then
     throw (.unclassified "unsupported opaque default export")
+  if let .operations := format then
+    checkOperationsClosureContext j
   let (ast, sites) := numberSites origin format.scripts j
   let (name, s) ←
     (FromESTree.linkedDefaultExport imports ast profile).mapError StructuralRefusal.unclassified
@@ -488,7 +509,8 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal
 without needing template installation. When the operation checker supplies its
-original nodes, verify the reparsed syntax and scope of each opaque unit. -/
+original nodes, independently check the reparsed scope-annotated syntax of
+opaque statements and moved closures against the original unit at each ordinal. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none) :
     Except String Module := do
@@ -500,17 +522,16 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
     throw s!"output body of {name} differs from the constructed layout"
   let body ← (ids.zip units).mapM fun (id, (_, stmt, ast)) => do
     if let some original := sourceNodes then
-      if let .opaque .. := stmt then
+      let actual := unwrapExportedDeclaration ast
+      let checkedKind := match stmt with
+        | .opaque .. => some "opaque unit"
+        | _ => if checksClosureSyntax actual then some "closure unit" else none
+      if let some kind := checkedKind then
         let some expected := original[id]? | throw s!"source unit {id} is missing"
-        -- The emitter represents inline exports as a declaration and a separate export list.
-        let expected :=
-          if Lower.typ expected == "ExportNamedDeclaration" then
-            Lower.fld expected "declaration"
-          else expected
         unless
-          unitSyntax ast (keepMalformedTemplateRaw := true) ==
-            unitSyntax expected (keepMalformedTemplateRaw := true) do
-          throw s!"{name}: emitted syntax differs from original opaque unit {id}"
+          unitSyntax actual (keepMalformedTemplateRaw := true) ==
+            unitSyntax (unwrapExportedDeclaration expected) (keepMalformedTemplateRaw := true) do
+          throw s!"{name}: emitted syntax differs from original {kind} {id}"
     return (id, stmt)
   return {
       name

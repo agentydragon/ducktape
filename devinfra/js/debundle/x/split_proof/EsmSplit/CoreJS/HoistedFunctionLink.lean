@@ -73,6 +73,32 @@ private theorem runUnits_inert_head (fuel : Nat) (pivot : LinkedUnit) (suffix : 
   change ((unitStep (fuel + 1) pivot >>= fun _ => runUnits (fuel + 1) suffix) s) = _
   rw [M.bind_apply, hpivot]
 
+/-- Once linking has installed every hoisted function, the execution schedule
+can ignore inert units at positive fuel. Non-inert units run with their
+original ordinal and reset the region to zero after normal completion. -/
+theorem runUnits_filter_inert (fuel : Nat) (units : List LinkedUnit) (s : State w)
+    (root : s.region = 0) :
+    runUnits (fuel + 1) units s =
+      runUnits (fuel + 1) (units.filter fun u => !u.stmt.inert) s := by
+  induction units generalizing s with
+  | nil => rfl
+  | cons u us ih =>
+    cases inert : u.stmt.inert with
+    | true =>
+      rw [runUnits_inert_head fuel u us s inert]
+      have reset : { s with region := 0 } = s := by cases s; simp_all
+      rw [reset]
+      simpa [inert] using ih s root
+    | false =>
+      obtain ⟨id, stmt, env⟩ := u
+      simp only [List.filter_cons, inert, Bool.not_false, ↓reduceIte, runUnits, M.bind_apply]
+      cases step : runUnit (fuel + 1) env id stmt s with
+      | ok flow next =>
+        exact ih next (congrArg State.region (runUnit_region_zero step))
+      | throw value next => rfl
+      | unknown why next => rfl
+      | fuel => rfl
+
 /-- An inert unit can swap with its neighbor without changing any modeled
 result, including throws, unknown results and fuel exhaustion. -/
 theorem runUnits_inert_adjacent (fuel : Nat) (pivot other : LinkedUnit) (suffix : List LinkedUnit)

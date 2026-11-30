@@ -1,0 +1,56 @@
+import EsmSplit.CoreJS.HoistedFunctionLink
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.StateMatch
+
+/-! Check a move that can relocate link-time function declarations across
+executable units. The concrete link comparison requires no host evaluation. -/
+
+namespace EsmSplit.Approaches.Operations
+
+open CoreJS
+open CoreJS.LinkedBehavior
+
+private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w) :
+    runUnits 0 units s = if units.isEmpty then .ok () s else .fuel := by
+  cases units with
+  | nil => rfl
+  | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
+
+/-- Check that both actual links start with the same captured hoisted
+functions and export cells. Once those are installed, only the non-inert
+schedule needs to match. -/
+def checkHoistedMove (source candidate : Program) :
+    Except String (PLift (SameExports source candidate ∧
+      ∀ w fuel, runProgram w fuel source = runProgram w fuel candidate)) := do
+  let pair ← checkProbePair source candidate
+  let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready |
+    throw "hoisted link states differ"
+  let a := unitsOf pair.before.linked
+  let b := unitsOf pair.after.linked
+  let some ⟨same⟩ := sameUnits? (a.filter fun u => !u.stmt.inert)
+      (b.filter fun u => !u.stmt.inert) |
+    throw "move changes executable source order or captures"
+  let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
+    throw "one linked schedule is empty"
+  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
+    throw "hoisted linker did not leave the root allocation region"
+  if exports : exportsMatchFrom pair.before pair.after = true then
+    return ⟨pair.sameExports exports, by
+      intro w fuel
+      let before := pair.before.forWorld w
+      let after := pair.after.forWorld w
+      have readyFor : before.ready = after.ready := congrArg (linkState w) ready
+      have rootFor : before.ready.region = 0 := root
+      rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
+      change runUnits fuel a before.ready = runUnits fuel b before.ready
+      cases fuel with
+      | zero => rw [runUnits_zero, runUnits_zero, empty]
+      | succ fuel =>
+        rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
+          HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor,
+          runUnits_same _ same]⟩
+  else
+    throw "entry exports do not resolve to the same live cells"
+
+end EsmSplit.Approaches.Operations
