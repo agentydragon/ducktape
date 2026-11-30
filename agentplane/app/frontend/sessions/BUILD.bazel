@@ -922,7 +922,7 @@ ts_library(
         "//agentplane/app/frontend/notifications:thread_notices",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
-        "//agentplane/notification_service/api/notifications:notifications_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 

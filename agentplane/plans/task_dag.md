@@ -456,22 +456,28 @@ Preserve authorization and cursor semantics. Test the switch with a Session with
 inbox, restart, duplicate provider events, acknowledgement, notice delivery and retry, wrong Identity
 and same-name Identity replacement.
 
-**Layers.** One stack of Notification Service PRs. Each layer builds and passes its tests, and the
-Sessions stay stopped until the last one is released, so no layer needs a compatibility step. The
-migration deletes every subscription, so subscriptions need no expand step for their Session ID.
+**Layers.** Each layer builds and passes its tests, and the Sessions stay stopped until the last one is
+released, so no layer needs a compatibility step. The migration deletes every subscription, so
+subscriptions need no expand step for their Session ID.
 
-1. A Dispatcher mailbox client and a fake Dispatcher that serves the mailbox calls in tests. No
-   caller yet.
-2. Inbox reads, watches, acknowledgements and the status watch go through the Dispatcher;
-   subscription diagnostics are watched by Session ID; the app page composes both streams.
-3. Direct messages append through the Dispatcher; sender access and the per-sender quota move there
-   (`DISPATCHER_SEND_AUTHORIZATION_GENERALIZE`).
-4. The Actions source appends through the Dispatcher with its event key, then advances its checkpoint.
-5. The GitHub sources do the same for webhook, observation, mergeability and snapshot entries, the
+Landed: Session mailboxes with entries, read, watch, acknowledge, append, merged subscriptions, notices,
+mailbox status and sent-message reads (#20834, #20875, #20894, #20897, #20909); Identity messages with send
+grants in the Dispatcher (#20906); the agent CLI's inbox, send and message commands on the Dispatcher
+(#20912); the mailbox watches on the app's Dispatcher facade (#20926); the thread notice badge on the
+mailbox status watch.
+
+1. The status page reads mailbox status and entries from the Dispatcher and subscriptions from the
+   Notification Service (`notification_status.tsx`, its watch hooks and fixtures).
+2. Remove the Notification Service's inbox and message APIs (`ReadInbox`, `AcknowledgeInbox`,
+   `ListInboxes`, `GetInbox`, `WatchInbox`, `WatchInboxEntries`, `RetireInbox`, `SendMessage`,
+   `GetMessage`), their proto, handlers and docs.
+3. The Actions source appends through the Dispatcher with its event key, then advances its checkpoint.
+4. The GitHub sources do the same for webhook, observation, mergeability and snapshot entries, the
    other call sites of `inbox.Store.AppendTx`. The inbox row lock no longer fences them: each
    subscription's own generation does.
-6. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
-   quotas (now per Session). Key subscriptions by Session ID and delete all existing ones.
+5. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
+   quotas (now per Session). Key subscriptions by Session ID and delete all existing ones; the
+   Dispatcher migration gives every existing Session a mailbox.
 
 **Exit:** Notification Service has no mailbox storage, notice delivery or write path; clients
 observe one mailbox read, acknowledgement and append authority with one cursor sequence.

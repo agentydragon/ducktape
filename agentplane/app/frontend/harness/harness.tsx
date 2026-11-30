@@ -4,6 +4,7 @@ import {
   SessionSchema,
   SessionStatus_Materialization,
   SessionStatus_RequiredEnvironment,
+  WatchMailboxStatusResponseSchema,
   WatchSessionsResponseSchema,
   type SessionActivity,
   type Session,
@@ -784,6 +785,65 @@ const ARCHIVED_THREAD = "5f1c4a2e-0000-4000-8000-000000000006";
 const ACTION_REQUEST_ID = "d49b85b5-849f-4e7d-a644-d4a8b8c16127";
 const inboxOverrides = new Map<string, JsonValue>();
 const requiredEnvironmentOverrides = new Map<string, SessionStatus_RequiredEnvironment>();
+
+// The Dispatcher's mailbox status for each thread that shows a badge, as `WatchMailboxStatus` frames: the same
+// notice states the Notification Service fixtures below describe.
+function mailboxStatusFrames(session: string): unknown[] {
+  const extra = flags.has("notificationExtraEntry") && session === IDLE_THREAD;
+  const admitted = { throughCursor: "7", state: "DELIVERY_STATE_RUNNER_ADMITTED" };
+  const mailbox = (cursors: { last: number; acknowledged?: number; covered?: number }) => ({
+    sessionId: session,
+    mailboxId: `mailbox-${session}`,
+    lastCursor: String(cursors.last),
+    acknowledged: String(cursors.acknowledged ?? 0),
+    covered: String(cursors.covered ?? 0),
+  });
+  const statusBySession: Record<string, object> = {
+    [IDLE_THREAD]: {
+      mailbox: mailbox({ last: extra ? 10 : 9, acknowledged: 4, covered: 7 }),
+      unannouncedCount: extra ? "3" : "2",
+      unacknowledgedCount: extra ? "6" : "5",
+      latestNotice: admitted,
+      noticeDueAt: ago(-5000),
+      wait: "MAILBOX_NOTICE_WAIT_DEBOUNCE",
+    },
+    [UNNAMED_STOPPED_THREAD]: {
+      mailbox: mailbox({ last: 3, acknowledged: 1, covered: 1 }),
+      unannouncedCount: "2",
+      unacknowledgedCount: "2",
+      noticeDueAt: ago(-60000),
+      wait: "MAILBOX_NOTICE_WAIT_DEBOUNCE",
+    },
+    [RUNNING_THREAD]: {
+      mailbox: mailbox({ last: 2, covered: 2 }),
+      unacknowledgedCount: "2",
+      latestNotice: { throughCursor: "2", state: "DELIVERY_STATE_FAILED", reason: "runner unavailable" },
+    },
+    [THREE_UNPROCESSED_THREAD]: {
+      mailbox: mailbox({ last: 3 }),
+      unannouncedCount: "2",
+      unacknowledgedCount: "3",
+      latestNotice: admitted,
+    },
+    [ONE_UNPROCESSED_THREAD]: {
+      mailbox: mailbox({ last: 1, covered: 1 }),
+      unacknowledgedCount: "1",
+      latestNotice: admitted,
+    },
+    [DELIVERY_FAILED_THREAD]: {
+      mailbox: mailbox({ last: 1 }),
+      unannouncedCount: "1",
+      unacknowledgedCount: "1",
+      latestNotice: { throughCursor: "1", state: "DELIVERY_STATE_FAILED", reason: "runner unreachable" },
+    },
+  };
+  return [
+    toJson(
+      WatchMailboxStatusResponseSchema,
+      fromJson(WatchMailboxStatusResponseSchema, JSON.parse(JSON.stringify({ status: statusBySession[session] ?? {} })))
+    ),
+  ];
+}
 
 // Each fake watch emits the actual generated resource and watch messages.
 function notificationFrames(session: string, kind: string, delta: boolean): unknown[] {
@@ -3971,6 +4031,26 @@ routes.unshift(
 // Fail each Notification watch once, then leave its retries unanswered until the outage ends.
 const droppedNotificationStreams = new Set<string>();
 routes.unshift(
+  [
+    "GET",
+    /^\/upstream\/dispatcher\/v1\/sessions\/([^/]+)\/mailbox\/status:watch$/,
+    (match, query, signal) => {
+      const session = decodeURIComponent(match[1]!);
+      const unavailable = flags.has("notificationStatusUnavailable");
+      const drop = unavailable || flags.has("notificationStreamDropped");
+      const key = `${match[0]}?${query.toString()}`;
+      if (!drop) droppedNotificationStreams.delete(key);
+      else if (droppedNotificationStreams.has(key)) return UNANSWERED;
+      else droppedNotificationStreams.add(key);
+      return liveNdjsonWatch(
+        match[0],
+        unavailable ? [] : mailboxStatusFrames(session),
+        () => mailboxStatusFrames(session),
+        signal,
+        drop
+      );
+    },
+  ],
   [
     "GET",
     /^\/upstream\/notifications\/v1\/sessions\/([^/]+)\/(inbox:watch|inbox\/entries:watch|subscriptions:watch)$/,

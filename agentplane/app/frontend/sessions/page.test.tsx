@@ -226,22 +226,17 @@ beforeEach(() => {
     (stream) => {
       const { pathname, search } = stream.url;
       eventStreamUrls.push(`${pathname}${search}`);
-      if (/^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(pathname)) {
+      if (/^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(pathname)) {
         const notice = noticeInboxes.find((item) => pathname.includes(encodeURIComponent(item.sessionId)));
-        stream.send(
-          notice
+        stream.send({
+          status: notice
             ? {
-                inbox: {
-                  id: notice.inboxId,
-                  sessionId: notice.sessionId,
-                  delivery: {
-                    unannouncedCount: notice.queued,
-                    pendingAcknowledgementCount: notice.queued + notice.unacknowledged,
-                  },
-                },
+                mailbox: { sessionId: notice.sessionId, mailboxId: notice.inboxId },
+                unannouncedCount: String(notice.queued),
+                unacknowledgedCount: String(notice.queued + notice.unacknowledged),
               }
-            : { noInbox: {} }
-        );
+            : {},
+        });
         return;
       }
       if (sandboxes === null || reconnected(served, stream)) return;
@@ -254,7 +249,7 @@ beforeEach(() => {
     },
     undefined,
     (path) =>
-      /^\/upstream\/notifications\/v1\/sessions\/[^/]+\/inbox:watch$/.test(path) ||
+      /^\/upstream\/dispatcher\/v1\/sessions\/[^/]+\/mailbox\/status:watch$/.test(path) ||
       path === "/upstream/environments/v1/environments:watch"
   );
   const sandboxFetch = globalThis.fetch;
