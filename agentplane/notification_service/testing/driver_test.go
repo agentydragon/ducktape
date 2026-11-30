@@ -30,8 +30,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/testing/policyservice"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -274,7 +274,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.PolicyService = policyservice.Serve(t, kubeConfig, input.Namespace)
+	c.PolicyService = policyservice.NewFromConfig(t, kubeConfig, input.Namespace, peertls.NotificationsURI).Peer()
 	if err := c.validate(); err != nil {
 		t.Fatal(err)
 	}
