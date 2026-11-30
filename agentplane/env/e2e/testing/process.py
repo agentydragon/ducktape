@@ -23,6 +23,10 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.proto import event_log_pb2, session_pb2
 
+# The Runtime journal uses SQLite rollback mode, so a reader waits out each commit. Match the
+# Runtime's own busy_timeout (agentplane/env/runtime/journal/journal.go) for the same database.
+_JOURNAL_BUSY_TIMEOUT_SECONDS = 5
+
 
 async def history_snapshot(history: HistoryServiceClient, session_id: str) -> session_pb2.Attached:
     """Read the raw feed's announced configuration and committed watermark, without the fold."""
@@ -169,14 +173,18 @@ class RunningRunner:
     def journal_cursor(self, session_id: str) -> int:
         """Inspect the retained source watermark when a test deliberately fences History ingress."""
         path = self.state_dir / "sessions" / session_id / "journal.sqlite"
-        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)) as connection:
+        with closing(
+            sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=_JOURNAL_BUSY_TIMEOUT_SECONDS)
+        ) as connection:
             (cursor,) = connection.execute("SELECT COALESCE(MAX(cursor), 0) FROM event_entry").fetchone()
         return int(cursor)
 
     def journal_entries(self, session_id: str) -> list[event_log_pb2.EventEntry]:
         """Read source evidence while a fault test deliberately holds back its History archive."""
         path = self.state_dir / "sessions" / session_id / "journal.sqlite"
-        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=1)) as connection:
+        with closing(
+            sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=_JOURNAL_BUSY_TIMEOUT_SECONDS)
+        ) as connection:
             rows = connection.execute("SELECT payload FROM event_entry ORDER BY cursor").fetchall()
         return [event_log_pb2.EventEntry.FromString(payload) for (payload,) in rows]
 
