@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -78,10 +79,10 @@ func TestRulesTextShowsHowToPresentTheCredential(t *testing.T) {
 
 func TestRulesTextNamesAnIdentityCaller(t *testing.T) {
 	stdout, err := rulesText(&egressrulespb.GetRulesResponse{
-		Caller:   &egressrulespb.GetRulesResponse_Identity{Identity: &egressrulespb.IdentitySubject{Name: "test-agent"}},
+		Caller:   &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "test-agent", Uid: "test-uid"}},
 		Policies: []*egressrulespb.Policy{{Name: "test-policy", Rules: []*egressrulespb.Rule{{Hosts: []string{"open.example.test"}}}}},
 	})
-	if want := "identity test-agent\ntest-policy  open.example.test  *  *"; err != nil || strings.TrimSpace(stdout) != want {
+	if want := "identity  test-agent  test-uid\ntest-policy  open.example.test  *  *"; err != nil || strings.TrimSpace(stdout) != want {
 		t.Errorf("stdout %q, error %v; want %q", stdout, err, want)
 	}
 }

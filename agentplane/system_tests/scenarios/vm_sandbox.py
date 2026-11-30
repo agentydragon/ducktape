@@ -211,13 +211,9 @@ async def vm_sandbox_turn(
                     "Missing this VM's supervisor check receipt"
                 )
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
+    execution_identity = await sandbox_identity(cluster, view)
     session = await session_setup_is_supervised(
-        platform,
-        view.target.name,
-        view.target.uid,
-        await sandbox_identity(cluster, view),
-        harness,
-        LOCAL_MODEL_MODELS[harness].id,
+        platform, view.target.name, view.target.uid, execution_identity, harness, LOCAL_MODEL_MODELS[harness].id
     )
     with (
         tracer.start_as_current_span("system_test.turn"),
@@ -251,7 +247,10 @@ async def vm_sandbox_turn(
     assert "PING" in turn.answer, turn.transcript
     rules_command = "agentplane --json egress rules"
     rules_turn = await model.run_shell(session.run, rules_command)
-    assert rules_turn.shell_json(rules_command).get("identity") == {"name": view.identity_name}, rules_turn.transcript
+    assert rules_turn.shell_json(rules_command).get("identity") == {
+        "name": execution_identity.name,
+        "uid": execution_identity.uid,
+    }, rules_turn.transcript
     platform_turn = await model.run_shell(
         session.run,
         "agentplane notifications subscriptions --limit 1 >/dev/null && echo NOTIFICATIONS_GRPC_OK && "

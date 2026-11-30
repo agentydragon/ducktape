@@ -171,11 +171,12 @@ async def preserves_live_guest(
     harness = session_pb2.HARNESS_CODEX
     environment = platform.environment
     model = scripted.model(pod.name, harness)
+    identity = await sandbox_identity(cluster, view)
     session = await Session.create(
         platform.dispatcher,
         platform.history,
         session_id=uuid4(),
-        identity=await sandbox_identity(cluster, view),
+        identity=identity,
         spec=environment_session_spec(
             view.target.name,
             view.target.uid,
@@ -212,7 +213,7 @@ async def preserves_live_guest(
         assert len(reports) == 1, turn.transcript
         report = json.loads(reports[0])
         assert isinstance(report, dict), report
-        assert report["egress_rules_identity"] == {"name": view.identity_name}, report
+        assert report["egress_rules_identity"] == {"name": identity.name, "uid": identity.uid}, report
         return report
 
     pod_json = json.loads(await cluster.kubectl("get", "pod", pod.name, "-o", "json"))

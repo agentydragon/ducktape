@@ -299,7 +299,7 @@ async def a_command_box_presents_its_own_svid(
             assert record["spec"]["pod"]["name"] == pod
 
             rules = json.loads(await in_box(CLI, "egress", "rules", "--json"))
-            assert rules["identity"] == {"name": caller}
+            assert rules["identity"] == {"name": caller, "uid": box_identity["uid"]}
             credential = one(
                 rule["credential"]
                 for policy in rules["policies"]
