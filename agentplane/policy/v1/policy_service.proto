@@ -166,6 +166,9 @@ message WatchIdentitiesRequest {}
 message GetIdentityRequest { string name = 1; }
 message GetIdentityResponse { Identity identity = 1; }
 message IdentityChunk { repeated Identity identities = 1; }
+// After the snapshot, an Identity whose name has a new UID since the previous read is sent as one `upsert` of the new
+// incarnation, with no `removed` for the old one; a client replaces by name. `removed` names an Identity that no
+// longer exists under that name, and a client applies it only if it still holds that UID.
 message WatchIdentitiesResponse {
   oneof frame {
     IdentityChunk snapshot = 1;

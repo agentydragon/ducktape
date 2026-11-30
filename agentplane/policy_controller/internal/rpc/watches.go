@@ -310,8 +310,10 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 			return err
 		}
 		removed := make([]string, 0)
-		for key, old := range current {
-			if item, ok := next[key]; !ok || item.GetIdentity().GetUid() != old.GetIdentity().GetUid() {
+		// A name present in both passes with a new UID gets only the new incarnation's upsert, which a client
+		// applies by name; a removed frame first would show readers the name absent.
+		for key := range current {
+			if _, ok := next[key]; !ok {
 				removed = append(removed, key)
 			}
 		}
