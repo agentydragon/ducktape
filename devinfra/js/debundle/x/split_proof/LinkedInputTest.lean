@@ -16,7 +16,7 @@ import EsmSplit.CoreJS.StaticStarExports
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.CoreJS.WrapperLoader
 import EsmSplit.ESTreeEmit
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json toJson)
 
@@ -300,7 +300,7 @@ private def indexedInlinePlan (input : Json) : Except String Json := do
   let sourceText ← input.getObjValAs? String "sourceText"
   let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource sourceAst sourceText request.entry
-  let bundle := EsmSplit.LowerSplit.sourceBundle decoded.nodes
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let constructed ←
     CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle request (EsmSplit.mkPlan bundle request)
   let output := constructed.program
@@ -370,7 +370,7 @@ private def defaultLayout (input : Json) : Except String Json := do
   let source ← input.getObjVal? "source"
   let text ← source.getObjValAs? String "sourceText"
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource source text "entry.mjs"
-  let bundle := EsmSplit.LowerSplit.sourceBundle decoded.nodes
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let some (_, defaultOrdinal) :=
     bundle.zipIdx.find?
       (fun (row, _) => row.exports.any (·.1 == "default")) | throw "missing default row"
@@ -405,7 +405,7 @@ private def deploymentDiagnostic (input : Json) : Except String Json := do
   let fixed ← input.getObjVal? "fixed"
   let spec ← EsmSplit.parseSpec (← input.getObjVal? "spec")
   let nodes ← ESTreeUnits.checkedNodes source (← source.getObjValAs? String "sourceText")
-  let plan := EsmSplit.mkPlan (EsmSplit.LowerSplit.sourceBundle nodes) spec
+  let plan := EsmSplit.mkPlan (EsmSplit.Approaches.OrderedPlan.sourceBundle nodes) spec
   let stages : Except String Json := do
     let decoded ←
       (CoreJS.LinkedInput.decodeDeployment entry [⟨source, files, plan⟩] fixed none .empty
@@ -486,7 +486,7 @@ private def heritagePlan (input : Json) : Except String Json := do
   let ss := decoded.sourceItems.map fun
     | .executable _ s => s
     | _ => .block []
-  let B := EsmSplit.LowerSplit.sourceBundle decoded.nodes
+  let B := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let P := EsmSplit.mkPlan B request
   let inversions := P.execOrder.flatMap fun i =>
     ((P.execOrder.dropWhile (· != i)).drop 1).filterMap fun j =>

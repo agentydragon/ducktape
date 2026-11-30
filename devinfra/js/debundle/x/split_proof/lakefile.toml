@@ -13,11 +13,11 @@ root = "EsmSplit.LowerMain"
 
 [[lean_exe]]
 name = "lowersplit"
-root = "EsmSplit.LowerSplitMain"
+root = "EsmSplit.Approaches.OrderedPlan.Main"
 
 [[lean_exe]]
 name = "split_diagnostic"
-root = "EsmSplit.LowerSplitDiagnosticMain"
+root = "EsmSplit.Approaches.OrderedPlan.DiagnosticMain"
 
 [[lean_exe]]
 name = "evalorder"

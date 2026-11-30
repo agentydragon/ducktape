@@ -4,7 +4,7 @@ import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import EsmSplit.Split
 import EsmSplit.SplitFiles
 
@@ -28,7 +28,7 @@ def main (args : List String) : IO Unit := do
       let ast ← loadProgram input work true
       let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
       let spec ← IO.ofExcept (parseAuthoredSpec (← IO.FS.readFile specPath))
-      let bundle := LowerSplit.sourceBundle nodes
+      let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle nodes
       let plan := mkPlan bundle spec
       unless plan.execOrder == List.range nodes.size do
         throw (IO.userError "expected the complete source order")

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { acorn, dump } from "../parser.mjs";
+import { acorn, dump } from "../../../translation/parser.mjs";
 import { root } from "./harness.mjs";
 
 const app = `import { value as external, bump as change } from "./provider.mjs";

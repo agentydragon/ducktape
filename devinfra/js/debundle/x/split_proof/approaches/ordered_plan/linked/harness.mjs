@@ -3,8 +3,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { parse } from "acorn";
-import { generate } from "astring";
+import { acorn, astring } from "../../../translation/parser.mjs";
+
+const parse = acorn.parse;
+const generate = astring.generate;
 
 export const root = process.env.TEST_TMPDIR;
 assert(root, "TEST_TMPDIR is required");

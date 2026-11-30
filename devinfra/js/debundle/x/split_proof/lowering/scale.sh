@@ -18,7 +18,7 @@ row() {
 import { readFileSync, writeFileSync } from "node:fs";
 import { spec } from "../integration/library_splits/gen_spec.mjs";
 import { topLevelStatements } from "../translation/scope_metadata.mjs";
-import { writeDeployment } from "../translation/testing/deployment_manifest.mjs";
+import { writeDeployment } from "../approaches/ordered_plan/testing/deployment_manifest.mjs";
 import path from "node:path";
 
 const [bundle, blocks, copies, output] = process.argv.slice(2);

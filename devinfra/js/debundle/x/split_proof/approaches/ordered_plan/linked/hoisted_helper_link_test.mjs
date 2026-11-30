@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { dump } from "../parser.mjs";
+import { dump } from "../../../translation/parser.mjs";
 
 const source = `let seed = 7;
 function read() { return seed; }

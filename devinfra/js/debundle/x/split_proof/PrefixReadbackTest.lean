@@ -1,11 +1,11 @@
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.LinkedSuffix
 import EsmSplit.CoreJS.SyntaxMatch
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import SplitDeclaratorSchedule
 
 open Lean EsmSplit
-open EsmSplit.LowerSplit EsmSplit.SplitFiles
+open EsmSplit.Approaches.OrderedPlan EsmSplit.SplitFiles
 
 private def check (sourceName : String) (source outputRoot : System.FilePath) (request : Spec)
     (work : System.FilePath) : IO (CoreJS.Program × CoreJS.Program) := do

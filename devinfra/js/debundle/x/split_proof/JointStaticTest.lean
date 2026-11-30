@@ -1,6 +1,6 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.JointStatic
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json)
 open EsmSplit
@@ -13,7 +13,7 @@ private def fragment (input : Json) : Except String CoreJS.LinkedInput.StaticSpl
   let source ← input.getObjVal? "source"
   let asts ← ESTreeUnits.checkedNodes source (← source.getObjValAs? String "sourceText")
   let spec ← parseResolvedSpec (← input.getObjVal? "placement") chunk entry asts.size
-  let bundle := LowerSplit.linkedLayoutBundle asts (Effects.footprintUnits asts)
+  let bundle := EsmSplit.Approaches.OrderedPlan.linkedLayoutBundle asts (Effects.footprintUnits asts)
   return ⟨source, ← input.getObjVal? "files", mkPlan bundle spec⟩
 
 private def check (input : Json) : Except String Unit := do

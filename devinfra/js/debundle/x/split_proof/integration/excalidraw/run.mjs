@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } fro
 import path from "node:path";
 import { promisify } from "node:util";
 import { splitInputs } from "../../translation/split_dump.mjs";
-import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
+import { writeDeployment } from "../../approaches/ordered_plan/testing/deployment_manifest.mjs";
 import { topLevelStatements } from "../../translation/scope_metadata.mjs";
 
 const execute = promisify(execFile);

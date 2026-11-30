@@ -1,12 +1,12 @@
 import EsmSplit.ESTreeEmit
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import TestSupport.CheckedArtifact
 import TestSupport.SparseArtifact
 
 /-! Test-only entry point for the checked construction and real file staging. -/
 
 open Lean (Json toJson)
-open EsmSplit EsmSplit.SplitFiles EsmSplit.LowerSplit
+open EsmSplit EsmSplit.SplitFiles EsmSplit.Approaches.OrderedPlan
 open CoreJS (Guarantee)
 open TestSupport
 

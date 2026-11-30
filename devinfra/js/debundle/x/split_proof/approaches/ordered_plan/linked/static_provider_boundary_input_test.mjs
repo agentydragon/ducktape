@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dump } from "../parser.mjs";
+import { dump } from "../../../translation/parser.mjs";
 
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures/static_provider_boundary");
 const text = (name) => readFileSync(path.join(fixture, name), "utf8");

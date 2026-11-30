@@ -1,7 +1,7 @@
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.SparseCheckedSplit
 import EsmSplit.ESTreeEmit
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 /-! Test-facing pure mapping for the bounded sparse CoreJS construction.
 The ordinary emitter writes the candidate; the ordinary decoder rechecks it. -/
@@ -9,7 +9,7 @@ The ordinary emitter writes the candidate; the ordinary decoder rechecks it. -/
 namespace TestSupport.SparseArtifact
 
 open Lean (Json)
-open EsmSplit.LowerSplit (sourceBundle)
+open EsmSplit.Approaches.OrderedPlan (sourceBundle)
 open CoreJS CoreJS.LinkedBehavior
 
 /-- Refuse every omitted node except a local named-export list. Executable

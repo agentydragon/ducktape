@@ -7,7 +7,7 @@ import EsmSplit.CoreJS.ProgramTurn
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import EsmSplit.Plan
 import EsmSplit.SplitFiles
 
@@ -144,7 +144,7 @@ def main (args : List String) : IO Unit := do
       let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
       let programs ←
         IO.ofExcept
-            (EsmSplit.ESTreeEmit.programs nodes (EsmSplit.LowerSplit.sourceBundle nodes) plan
+            (EsmSplit.ESTreeEmit.programs nodes (EsmSplit.Approaches.OrderedPlan.sourceBundle nodes) plan
               source)
       let part : EsmSplit.SplitFiles.OutputPart := ⟨programs, source, input, work⟩
       let observed ← IO.mkRef (none : Option Json)

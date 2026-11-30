@@ -333,7 +333,7 @@ and emitted namespace are `foo` and `x-y`,
 stdout is empty, and the saved probe prints `1 1`; disk checking covers live
 cells. Wrong-name and equal-value wrong-cell controls are not extra successes.
 
-The [two-job await fixture](../translation/linked/await_staged_link_test.mjs)
+The [two-job await fixture](../approaches/ordered_plan/linked/await_staged_link_test.mjs)
 is a 348-byte, 10-unit authored-only small input, not recovered application
 ownership. Its requested worker owns #0–4 and entry owns #5–9. The original
 two-file placement publishes and rereads; the modeled immediate

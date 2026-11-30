@@ -8,6 +8,12 @@ The [import guarantees specification](docs/import_guarantees.md) describes the a
 features the intended inputs require. [CoreJS coverage](model/README.md) tracks
 the fragment exercised by the model tests.
 
+Approach-specific code lives under [`approaches/`](approaches/). The current
+explicit placement and certificate workflow is documented in
+[`approaches/ordered_plan`](approaches/ordered_plan/README.md); the planned
+operation-driven workflow is described in
+[`approaches/operations`](approaches/operations/README.md).
+
 From the repository root, run the same checks as CI:
 
 ```sh
@@ -40,7 +46,7 @@ Both commands read the placement and certificate paths from the deployment manif
 To run the committed example from the repository root, pass absolute input and output paths to the Bazel launcher.
 
 ```sh
-fixture="$PWD/devinfra/js/debundle/x/split_proof/translation/linked/fixtures/ordered_plan"
+fixture="$PWD/devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked/fixtures/ordered_plan"
 bb run //devinfra/js/debundle/x/split_proof:lowersplit -- "$fixture/deployment.json" "$PWD/out"
 ```
 
@@ -84,9 +90,9 @@ For the source `const seed = 7; export const result = seed;`, put the following 
 }
 ```
 
-List modules in the spec decoder’s module-name order (lexicographic). Within each module, `stmts` lists zero-based source ordinals in execution order. An import gives the target module and the names it supplies. An empty names list requests evaluation for side effects. A glue export pairs its public name with its local binding. Source-level inline exports stay on their declarations. The [committed fixtures](translation/linked/fixtures/ordered_plan) give further examples.
+List modules in the spec decoder’s module-name order (lexicographic). Within each module, `stmts` lists zero-based source ordinals in execution order. An import gives the target module and the names it supplies. An empty names list requests evaluation for side effects. A glue export pairs its public name with its local binding. Source-level inline exports stay on their declarations. The [committed fixtures](approaches/ordered_plan/linked/fixtures/ordered_plan) give further examples.
 
-The checker accepts one import-free source chunk, a sequential placement spec, and `.mjs` output paths. Helpers may extract a prefix of variable declarations. The entry can keep the remaining declarations and modeled top-level statements, including calls, writes to its own bindings, and throws. For example, a helper can own `const seed = 7;` while the entry keeps `export const result = seed;` and `console.log(result);`. The statement lists and imports in the certificate already specify the boundary. [Worked example](translation/linked/fixtures/retained_remainder/basic)
+The checker accepts one import-free source chunk, a sequential placement spec, and `.mjs` output paths. Helpers may extract a prefix of variable declarations. The entry can keep the remaining declarations and modeled top-level statements, including calls, writes to its own bindings, and throws. For example, a helper can own `const seed = 7;` while the entry keeps `export const result = seed;` and `console.log(result);`. The statement lists and imports in the certificate already specify the boundary. [Worked example](approaches/ordered_plan/linked/fixtures/retained_remainder/basic)
 
 Every source unit must occur once with its requested owner. Lean checks the linked execution order and the cells used by each statement and public export. Reads of recognized host names such as `console` consult the modeled world on both sides. Unsupported source units, standalone export lists, top-level function hoists, and changes to execution order still prevent acceptance.
 

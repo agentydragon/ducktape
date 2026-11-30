@@ -8,7 +8,7 @@ import { dumpParsed } from "./annotated_estree.mjs";
 import { coreFromParsed } from "../model/to_core.mjs";
 import { bundleFromParsed } from "./frontend.mjs";
 import { parseModule } from "./scope_metadata.mjs";
-import { writeDeployment } from "./testing/deployment_manifest.mjs";
+import { writeDeployment } from "../approaches/ordered_plan/testing/deployment_manifest.mjs";
 import { coreOf } from "./split_dump.mjs";
 
 const dir = process.env.TEST_TMPDIR;

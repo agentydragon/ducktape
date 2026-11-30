@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { dump } from "./parser.mjs";
+import { dump } from "../../translation/parser.mjs";
 import { split, writeCertificate } from "./testing/split.mjs";
 
 const helper = `function collect(exit, closeThrows) {

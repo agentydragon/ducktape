@@ -6,13 +6,13 @@ import EsmSplit.CoreJS.LinkedPivotCheck
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 /-! Test-only replay of the authored D3 allocation placements. The ordinary
 CLI does not dispatch to this runner. -/
 
 open Lean (Json toJson)
-open EsmSplit CoreJS CoreJS.LinkedBehavior
+open EsmSplit EsmSplit.Approaches.OrderedPlan CoreJS CoreJS.LinkedBehavior
 
 private def sameSchedule (before after : Program) (links : CheckedProbePair before after) :
     Except String (PLift (∀ w fuel, runProgram w fuel before = runProgram w fuel after)) := do
@@ -34,7 +34,7 @@ private def check (input : Json) : Except String Json := do
   let spec ← parseSpec (← input.getObjVal? "spec")
   let sourceText ← source.getObjValAs? String "sourceText"
   let rows ← ESTreeUnits.checkedNodes source sourceText
-  let bundle := LowerSplit.sourceBundle rows
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle rows
   let plan := mkPlan bundle spec
   let planned :=
     Json.mkObj

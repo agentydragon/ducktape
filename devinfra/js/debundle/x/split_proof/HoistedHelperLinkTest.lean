@@ -4,7 +4,7 @@ import EsmSplit.CoreJS.IndexedInputChecks
 import EsmSplit.CoreJS.IndexedReorder
 import EsmSplit.CoreJS.IndexedSourceSchedule
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 open CoreJS CoreJS.LinkedBehavior Lean
 
@@ -27,7 +27,7 @@ private def check (input : Json) : Except String Json := do
   let ast ← input.getObjVal? "ast"
   let decoded ←
     AuthenticatedSource.decodeIndexedSource ast (← ast.getObjValAs? String "sourceText") spec.entry
-  let B := EsmSplit.LowerSplit.sourceBundle decoded.nodes
+  let B := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let schedule ← IndexedSourceSchedule.check decoded B spec
   let P := schedule.plan
   let source := decoded.source

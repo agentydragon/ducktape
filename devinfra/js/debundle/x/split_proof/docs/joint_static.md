@@ -21,7 +21,7 @@ every world, plus the same public names bound to the same live cells at both
 original paths. Checking the provider namespace uses the app's linker
 witness; it does not reroot evaluation at the provider.
 
-[The executable fixture](../translation/linked/joint_static_test.mjs) uses
+[The executable fixture](../approaches/ordered_plan/linked/joint_static_test.mjs) uses
 two source-hashed resolved placements and the production planner. For the
 positive case it emits and disk-checks both splits, assembles their files,
 reparses them, runs the joint checker, and exercises the live exports in Node.
@@ -58,4 +58,4 @@ The [historical Excalidraw deployment replay](../integration/excalidraw/joint.md
    these obligations.
 
 The fixture is runnable with
-`bbr test //devinfra/js/debundle/x/split_proof/translation/linked:joint_static_test`.
+`bbr test //devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:joint_static_test`.

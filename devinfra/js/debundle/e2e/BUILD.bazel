@@ -1433,7 +1433,7 @@ exports_files(
         "cases/emission/catchall_exports/main.js",
         "cases/emission/catchall_exports/read.probe.mjs",
     ],
-    visibility = ["//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__"],
 )
 
 exports_files(

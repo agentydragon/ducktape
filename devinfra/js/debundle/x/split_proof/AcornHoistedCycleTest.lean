@@ -4,10 +4,10 @@ import EsmSplit.CoreJS.IndexedHoistedSwap
 import EsmSplit.CoreJS.IndexedInputChecks
 import EsmSplit.CoreJS.IndexedSourceSchedule
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json toJson)
-open EsmSplit CoreJS CoreJS.LinkedBehavior
+open EsmSplit EsmSplit.Approaches.OrderedPlan CoreJS CoreJS.LinkedBehavior
 
 private def expect (pass : Bool) (reason : String) : Except String Unit :=
   unless pass do
@@ -101,7 +101,7 @@ private def check (input : Json) : Except String Json := do
   let decoded ←
     AuthenticatedSource.decodeIndexedSource (← input.getObjVal? "source")
         (← input.getObjValAs? String "sourceText") spec.entry
-  let bundle := LowerSplit.sourceBundle decoded.nodes
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let seq ← IndexedSourceSchedule.checkSequence decoded bundle
   let plan := mkPlan bundle spec
   expect (decide (Valid bundle spec plan)) "invalid authored plan"

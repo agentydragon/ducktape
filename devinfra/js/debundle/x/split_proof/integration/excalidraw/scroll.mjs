@@ -6,8 +6,8 @@ import { pathToFileURL } from "node:url";
 import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
-import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
-import { split, writeCertificate } from "../../translation/testing/split.mjs";
+import { writeDeployment } from "../../approaches/ordered_plan/testing/deployment_manifest.mjs";
+import { split, writeCertificate } from "../../approaches/ordered_plan/testing/split.mjs";
 import { dumpParsed } from "../../translation/annotated_estree.mjs";
 
 const chunks = process.env.EXCALIDRAW_INPUTS.split(" ").find((file) => file.endsWith("/chunks"));

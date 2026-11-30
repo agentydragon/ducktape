@@ -1,10 +1,10 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json toJson)
-open EsmSplit CoreJS CoreJS.LinkedBehavior
+open EsmSplit EsmSplit.Approaches.OrderedPlan CoreJS CoreJS.LinkedBehavior
 
 private def status {w : World} {α : Type} : Res w α → String
   | .ok .. => "ok"
@@ -77,7 +77,7 @@ private def check (input : Json) : Except String Json := do
   let text ← input.getObjValAs? String "sourceText"
   let spec ← parseSpec (← input.getObjVal? "spec")
   let decoded ← AuthenticatedSource.decodeIndexedSource ast text spec.entry
-  let bundle := LowerSplit.sourceBundle decoded.nodes
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let plan := mkPlan bundle spec
   let candidate := splitProgramIndexed decoded.source.body bundle plan
   let links ← checkProbePair decoded.program candidate

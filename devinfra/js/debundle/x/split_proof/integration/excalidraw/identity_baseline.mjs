@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { acorn } from "../../translation/parser.mjs";
 import { topLevelStatements } from "../../translation/scope_metadata.mjs";
-import { split, writeCertificate } from "../../translation/testing/split.mjs";
+import { split, writeCertificate } from "../../approaches/ordered_plan/testing/split.mjs";
 
 const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "identity-"));
 const report = { unchanged: {}, cli: {}, controls: {} };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { dump } from "../parser.mjs";
+import { dump } from "../../../translation/parser.mjs";
 import { split, writeCertificate } from "../testing/split.mjs";
 import { sparseNonterminalFixture } from "./module_graph_fixture.mjs";
 

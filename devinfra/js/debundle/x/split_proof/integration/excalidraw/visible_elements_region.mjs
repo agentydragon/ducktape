@@ -6,7 +6,7 @@ import path from "node:path";
 import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 import { walk } from "../../translation/syntax_inventory.mjs";
-import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
+import { writeDeployment } from "../../approaches/ordered_plan/testing/deployment_manifest.mjs";
 
 const chunk = "chunk-PN7KOLDJ.js";
 const bundle = process.env.EXCALIDRAW_OUTPUTS.split(" ").find((file) => file.endsWith("/bundle"));
