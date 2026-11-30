@@ -90,7 +90,7 @@ uses the sender's access grant and per-sender quota. Both operations append to t
 cursor, but their authorization and deduplication contracts remain distinct.
 
 Closing admission freezes the mailbox in the same lifecycle transition. New event and message
-appends stop, while reads, acknowledgements, subscription cancellation, and retirement remain
+appends and acknowledgements stop, while reads, subscription cancellation, and retirement remain
 administrative operations. Reopening reactivates the mailbox before Notification Service reconciles
 its saved subscription intents.
 
