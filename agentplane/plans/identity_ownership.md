@@ -497,31 +497,20 @@ Hub's wake-all on reconnect cover a lost NOTIFY, so no polling loop is added. **
 (`identity_revision`) is incremented by every transaction that changes the record set, in that transaction (a
 sequence would not follow commit order); each Identity row stores the revision of its last change, and a
 deleted Identity stays as a tombstone row (`deleted_at`, revision) so a revision is comparable after a restart
-and a resume-from-revision stays possible later. It survives a restart because it is in the database. Wire:
-`snapshot_complete`, `upsert` and `removed` gain an optional `revision`; existing clients ignore it, and
-`identitycache.Snapshot.Version` stays process-local. Read-your-writes: `CreateIdentity`/`DeleteIdentity`
-responses carry the revision; the `GetIdentity` read-through stays (no new downstream field), now a database
-read.
+and a resume-from-revision stays possible later. It survives a restart because it is in the database. Wire
+(landed, 4.1; [`policy_service.proto`](../policy/v1/policy_service.proto), [SPEC](../policy_controller/SPEC.md)):
+one optional `revision` on `WatchIdentitiesResponse` (not per frame) and on `Identity`; existing clients
+ignore it, and `identitycache.Snapshot.Version` stays process-local. Read-your-writes: `CreateIdentity`
+carries it on its `Identity`, `DeleteIdentity` and `WithdrawDeclaredIdentity` on their responses; the
+`GetIdentity` read-through stays (no new downstream field), now a database read.
 
-**Claims RPCs** (new on `PolicyService`, writer-side; fields exact in slice 4.1):
+**Claims RPCs** (landed on `PolicyService`: `RegisterIdentityClaim`, `ReleaseIdentityClaim`,
+`SyncIdentityClaims`; contract in [`policy_service.proto`](../policy/v1/policy_service.proto) and
+[SPEC](../policy_controller/SPEC.md) § Identity claims, client in
+[`policy/identityclaims`](../policy/identityclaims/client.go)). `owner_kind` is never a request field:
+PolicyService derives it from the caller's SPIFFE ID via the `claim_owners` setting. `claim_key` is the owner's
+own object key (Sandbox `namespace/name/uid`, Session ID, Connection ID). Outstanding below: owner behavior.
 
-- `RegisterIdentityClaim{identity_name, identity_uid, claim_key}` → `{revision}`. `identity_uid` fences the
-  incarnation: refused `NOT_FOUND` when no live (not deleted) Identity has that name and UID, so an owner never
-  commits a row naming a dead incarnation. Idempotent: primary key `(identity_uid, owner_kind, claim_key)`; a
-  repeat answers OK. `claim_key` is the owner's own object key (Sandbox `namespace/name/uid`, Session ID,
-  Connection ID).
-- `ReleaseIdentityClaim{identity_uid, claim_key}` → `{}`. Idempotent; an unknown claim is OK.
-- `SyncIdentityClaims`, client-streaming chunks of `{identity_name, identity_uid, claim_key}` then a last
-  chunk. Replaces the caller kind's claims older than the sync's start with the set sent (the start fence
-  keeps a concurrent `Register` safe); entries naming a dead incarnation are returned, not stored. This is the
-  drift reconciler, and it is owner-driven.
-- **`owner_kind` is never a request field.** PolicyService derives it from the caller's SPIFFE ID through new
-  settings (`claim_owners: {spiffe://agentplane/<service>: sandbox|session|connection}`), so one owner cannot
-  release or spoof another's claims. `DeleteIdentity` (and `validate_only`) fails
-  `FAILED_PRECONDITION` while any claim exists, with `PreconditionFailure` violations per claim kind and key
-  in the format it already uses, in one transaction that also tombstones the row and bumps the revision.
-  Existing Kubernetes-side checks (unowned `PolicyBinding` naming it, `WorkloadCredential` acting as it, the
-  Flux label becoming the `declared` marker) run first and stay advisory; they are not claims.
 - **No startup cycle.** PolicyService starts from its database and the Kubernetes API only and never calls an
   owner. Owners already start without it (the Identity view is stale until its stream connects); they call the
   claims RPCs only to bind or unbind and to sync. A bind with PolicyService unreachable fails closed
@@ -575,17 +564,10 @@ Each slice lists its outcome, files, prerequisites, staging risk (what its PR mu
 touches the auth path or a database also states the rollback per [changes that can break staging](../AGENTS.md#changes-that-can-break-staging)),
 and acceptance evidence. Acceptance is automated unless it says otherwise.
 
-**4.1 Wire contract** (`IDENTITY_DB_WIRE`). Outcome: the proto for claims, declared records and revision, with
-`Unimplemented` handlers, so the other slices build against one text.
-
-- Files: [`policy/v1/policy_service.proto`](../policy/v1/policy_service.proto) (RPCs above; `revision` on the
-  three watch frames and on `Identity`; `DeclareIdentity`/`WithdrawDeclaredIdentity` for the provider:
-  `{name, description, declaration (owner key)}` → `Identity` with `uid`, `revision`; `declared` on `Identity`);
-  `service.go` method tables (`writerServiceMethods`; the provider's SPIFFE ID gets only the declared RPCs, the
-  three owners only their claim RPCs); `policy/v1/BUILD.bazel`; `policy_controller/SPEC.md`.
-- Prerequisites: none. Parallel with 4.2, 4.3.
-- Staging risk: additive wire change; none. State: new methods return `Unimplemented`.
-- Acceptance: proto builds, generated clients compile, method-authorization table test covers the new methods.
+**4.1 Wire contract** (`IDENTITY_DB_WIRE`). Landed (#21049): the claims, `DeclareIdentity` /
+`WithdrawDeclaredIdentity` and `revision` messages, the `declaration_services` and `claim_owners` caller roles, and
+the method-authorization table. Contract: [`policy_service.proto`](../policy/v1/policy_service.proto) and
+[SPEC](../policy_controller/SPEC.md); the handlers are slices 4.4 and 4.5.
 
 **4.2 Database foundation** (`IDENTITY_DB_FOUNDATION`). Outcome: the Policy Controller connects to its own
 PostgreSQL database and runs its migrations; `identity_store: kubernetes` still serves everything.
