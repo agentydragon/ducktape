@@ -17,6 +17,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
@@ -87,6 +88,7 @@ class PolicyController(Construct):
         workload_namespaces: Set[str],
         database_url: EnvValue,
         identity_store: IdentityStore,
+        crossplane_provider_agentplane: Pods | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -139,7 +141,12 @@ class PolicyController(Construct):
             identity_store=identity_store,
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
+            # The Crossplane Identity provider declares and withdraws Identity records; nothing else.
+            declaration_services=frozenset()
+            if crossplane_provider_agentplane is None
+            else frozenset({CROSSPLANE_PROVIDER_AGENTPLANE_URI}),
         )
+        self.crossplane_provider_agentplane = crossplane_provider_agentplane
         settings_file = SettingsFile(
             self,
             "settings",
@@ -188,6 +195,11 @@ class PolicyController(Construct):
             ingress=[
                 cilium.SCRAPERS.admit(endpoint.pod_port),
                 Pods(namespace=namespace, labels=()).admit(tls_service(namespace).pod_port),
+                *(
+                    []
+                    if self.crossplane_provider_agentplane is None
+                    else [self.crossplane_provider_agentplane.admit(tls_service(namespace).pod_port)]
+                ),
             ],
             egress=[cilium.dns_egress(), EgressRule.to_entities(Entity.KUBE_APISERVER), database.egress(namespace)],
         )

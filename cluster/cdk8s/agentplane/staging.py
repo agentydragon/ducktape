@@ -48,6 +48,7 @@ from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
     cilium,
+    crossplane_provider_agentplane,
     external_creds,
     google_mcp,
     ha_mcp,
@@ -898,6 +899,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         identity_store=IdentityStore.KUBERNETES,
+        crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )

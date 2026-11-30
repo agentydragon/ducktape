@@ -63,6 +63,7 @@ IMAGES = (
     "cli-proxy-api",
     "cpap-gateway",
     "cpap-sync",
+    "crossplane-provider-agentplane",
     "crossplane-provider-buildbuddy",
     "environment-tools",
     "forgejo-token-rotation",

@@ -896,6 +896,7 @@ py_library(
         "//agentplane/sampler:settings",
         "//cluster/cdk8s:agent_access_profiles",
         "//cluster/cdk8s:cilium",
+        "//cluster/cdk8s:crossplane_provider_agentplane",
         "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s:google_mcp",

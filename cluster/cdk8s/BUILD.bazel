@@ -73,6 +73,30 @@ py_library(
 )
 
 py_library(
+    name = "crossplane_provider_agentplane",
+    srcs = ["crossplane_provider_agentplane.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":config_format",
+        ":crossplane",
+        ":flux",
+        ":manifest_roots",
+        ":service_ref",
+        ":settings_file",
+        "//agentplane/net/peertls:config",
+        "//cluster/cdk8s/agentplane:namespaces",
+        "//cluster/cdk8s/agentplane:policy_controller",
+        "//cluster/cdk8s/agentplane:workload_tls",
+        "//cluster/cdk8s/cert_manager:cluster_ca",
+        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/providers/crossplane:deploymentruntimeconfig",
+        "//cluster/cdk8s/providers/crossplane:provider",
+        "//cluster/providers/agentplane:settings",
+        "@pypi//cdk8s",
+    ],
+)
+
+py_library(
     name = "buildbuddy_executor",
     srcs = ["buildbuddy_executor.py"],
     deps = [
@@ -1672,6 +1696,7 @@ py_library(
         ":cpap_sync",
         ":crossplane",
         ":crossplane_forgejo_agentydragon",
+        ":crossplane_provider_agentplane",
         ":descheduler",
         ":dns_automation",
         ":etcd",

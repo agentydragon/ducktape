@@ -24,6 +24,7 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "Secret.buildbuddy.m.allegedly.works",
         "ProviderConfig.buildbuddy.m.allegedly.works",
     },
+    "crossplane-provider-agentplane": {"Identity.agentplane.m.allegedly.works"},
     "crossplane-provider-litellm": {
         "Key.litellm.m.crossplane.io",
         "Organization.litellm.m.crossplane.io",

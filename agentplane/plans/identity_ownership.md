@@ -642,7 +642,7 @@ and `DeleteIdentity` as one transaction that fails while claims exist.
 **4.6 Crossplane provider** (`IDENTITY_CROSSPLANE_PROVIDER`). Outcome: a provider package for the `Identity`
 managed kind that declares a record through PolicyService, with the record UID in `status.atProvider.uid`.
 
-- Files: new `cluster/providers/identity/` modeled on `cluster/providers/buildbuddy` (types with
+- Files: new `cluster/providers/agentplane/` modeled on `cluster/providers/buildbuddy` (types with
   `spec.forProvider.description`, `ManagedResourceSpec`; `ExternalClient` over the `DeclareIdentity` /
   `WithdrawDeclaredIdentity` gRPC calls with the provider's SVID; codegen via a copy of `codegen.bzl`;
   `package/crossplane.yaml`; OCI image target); `cluster/cdk8s/<identity>_provider.py` (a `Provider` +

@@ -1,0 +1,27 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "provider_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/cmd/provider",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//agentplane/policy/v1:policy_service_go_proto",
+        "//cluster/providers/agentplane/apis/v1alpha1",
+        "//cluster/providers/agentplane/internal/identity",
+        "//cluster/providers/agentplane/internal/policyservice",
+        "@agentplane_provider_controller_runtime//:controller-runtime",
+        "@agentplane_provider_controller_runtime//pkg/healthz",
+        "@agentplane_provider_controller_runtime//pkg/metrics/server",
+        "@agentplane_provider_go_logr//:logr",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
+        "@agentplane_provider_k8s_client_go//kubernetes/scheme",
+    ],
+)
+
+go_binary(
+    name = "provider",
+    embed = [":provider_lib"],
+    pure = "on",
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+)

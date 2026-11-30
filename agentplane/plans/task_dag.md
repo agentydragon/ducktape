@@ -3336,7 +3336,7 @@ reshuffle is not a prerequisite.
 
 **Exit:** end-to-end create, retry, send, provider-only continuation and History reads with zero
 Environments; owner-unavailable, missing-target, authorization and restart/unknown-outcome coverage.
-No full multi-attachment UI or broader identity-provider integration is required.
+No full multi-attachment UI or broader crossplane-provider-agentplane integration is required.
 
 ### `SESSION_ENV_ATTACHMENTS` — attach and detach Environments
 
