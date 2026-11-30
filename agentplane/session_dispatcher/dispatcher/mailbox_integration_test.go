@@ -28,7 +28,7 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", "test-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, DispatcherServices: sets.New(peertls.AppURI)}
+	service := &Service{Store: queueStore, Hub: hub, WatchLease: time.Minute, MailboxLimits: store.MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}, DispatcherServices: sets.New(peertls.AppURI)}
 	rule, err := auth.Services([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)

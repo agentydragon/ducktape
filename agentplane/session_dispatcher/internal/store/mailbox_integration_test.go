@@ -18,6 +18,8 @@ func mailboxFixture(t *testing.T, sessionID string) *Store {
 	return store
 }
 
+var testMailboxLimits = MailboxLimits{MessageBodyBytes: 1024, UnacknowledgedMessagesPerSender: 4}
+
 func testMailboxMessage(key, body string) MailboxMessage {
 	return MailboxMessage{
 		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
@@ -38,7 +40,7 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 	if err != nil || first.Cursor != 1 {
 		t.Fatalf("event: %+v %v", first, err)
 	}
-	message, err := store.AppendMailboxMessage(ctx, "session-mailbox", testMailboxMessage("k1", "hello"), service)
+	message, err := store.AppendMailboxMessage(ctx, "session-mailbox", testMailboxMessage("k1", "hello"), testMailboxLimits, service)
 	if err != nil || message.Cursor != 2 {
 		t.Fatalf("message: %+v %v", message, err)
 	}
@@ -47,7 +49,7 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 	if again, err := store.AppendMailboxEvent(ctx, "session-mailbox", event, service); err != nil || again.Cursor != 1 {
 		t.Fatalf("event retry: %+v %v", again, err)
 	}
-	if again, err := store.AppendMailboxMessage(ctx, "session-mailbox", testMailboxMessage("k1", "hello"), service); err != nil ||
+	if again, err := store.AppendMailboxMessage(ctx, "session-mailbox", testMailboxMessage("k1", "hello"), testMailboxLimits, service); err != nil ||
 		again.Cursor != 2 || again.Content.(MailboxMessage).ID != message.Content.(MailboxMessage).ID {
 		t.Fatalf("message retry: %+v %v", again, err)
 	}
@@ -55,13 +57,13 @@ func TestMailboxAppendsShareOneGaplessCursorAndRetriesReturnTheEntry(t *testing.
 	if _, err := store.AppendMailboxEvent(ctx, "session-mailbox", event, service); !errors.Is(err, ErrMailboxEntryConflict) {
 		t.Fatalf("event conflict: %v", err)
 	}
-	if _, err := store.AppendMailboxMessage(ctx, "session-mailbox", testMailboxMessage("k1", "other"), service); !errors.Is(err, ErrMailboxEntryConflict) {
+	if _, err := store.AppendMailboxMessage(ctx, "session-mailbox", testMailboxMessage("k1", "other"), testMailboxLimits, service); !errors.Is(err, ErrMailboxEntryConflict) {
 		t.Fatalf("message conflict: %v", err)
 	}
 	// The same key from another sender Identity is a different message.
 	other := testMailboxMessage("k1", "hello")
 	other.SenderIdentityUID = "00000000-0000-4000-8000-00000000b002"
-	if entry, err := store.AppendMailboxMessage(ctx, "session-mailbox", other, service); err != nil || entry.Cursor != 3 {
+	if entry, err := store.AppendMailboxMessage(ctx, "session-mailbox", other, testMailboxLimits, service); err != nil || entry.Cursor != 3 {
 		t.Fatalf("other sender: %+v %v", entry, err)
 	}
 	mailbox, entries, err := store.MailboxEntriesAfter(ctx, "session-mailbox", 1, 10, service)
@@ -78,7 +80,7 @@ func TestMailboxAcknowledgementIsMonotoneAndBounded(t *testing.T) {
 	store := mailboxFixture(t, "session-ack")
 	service := testStoreCaller()
 	for i := range 3 {
-		if _, err := store.AppendMailboxMessage(ctx, "session-ack", testMailboxMessage(fmt.Sprint(i), "x"), service); err != nil {
+		if _, err := store.AppendMailboxMessage(ctx, "session-ack", testMailboxMessage(fmt.Sprint(i), "x"), testMailboxLimits, service); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -97,22 +99,22 @@ func TestMailboxSenderQuotaCountsOnlyUnacknowledgedMessages(t *testing.T) {
 	ctx := t.Context()
 	store := mailboxFixture(t, "session-quota")
 	service := testStoreCaller()
-	for i := range MailboxUnacknowledgedMessagesPerSender {
-		if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage(fmt.Sprint(i), "x"), service); err != nil {
+	for i := range testMailboxLimits.UnacknowledgedMessagesPerSender {
+		if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage(fmt.Sprint(i), "x"), testMailboxLimits, service); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("over", "x"), service); !errors.Is(err, ErrMailboxQuota) {
+	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("over", "x"), testMailboxLimits, service); !errors.Is(err, ErrMailboxQuota) {
 		t.Fatalf("over quota: %v", err)
 	}
 	// A retry of an accepted message is not new work, even at quota.
-	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("0", "x"), service); err != nil {
+	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("0", "x"), testMailboxLimits, service); err != nil {
 		t.Fatalf("retry at quota: %v", err)
 	}
 	if _, err := store.AcknowledgeMailbox(ctx, "session-quota", 1, ownerCaller()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("over", "x"), service); err != nil {
+	if _, err := store.AppendMailboxMessage(ctx, "session-quota", testMailboxMessage("over", "x"), testMailboxLimits, service); err != nil {
 		t.Fatalf("after ack: %v", err)
 	}
 }
@@ -120,10 +122,17 @@ func TestMailboxSenderQuotaCountsOnlyUnacknowledgedMessages(t *testing.T) {
 func TestMailboxMessageBodyBounds(t *testing.T) {
 	ctx := t.Context()
 	store := mailboxFixture(t, "session-body")
-	for _, body := range []string{"", string(make([]byte, MailboxMessageBodyLimit+1)), "\xff"} {
-		if _, err := store.AppendMailboxMessage(ctx, "session-body", testMailboxMessage("k", body), testStoreCaller()); !errors.Is(err, ErrMailboxMessageBodyInvalid) {
+	for _, body := range []string{"", string(make([]byte, testMailboxLimits.MessageBodyBytes+1)), "\xff"} {
+		if _, err := store.AppendMailboxMessage(ctx, "session-body", testMailboxMessage("k", body), testMailboxLimits, testStoreCaller()); !errors.Is(err, ErrMailboxMessageBodyInvalid) {
 			t.Fatalf("body of %d bytes: %v", len(body), err)
 		}
+	}
+}
+
+func TestMailboxMessageRequiresConfiguredLimits(t *testing.T) {
+	store := mailboxFixture(t, "session-limits")
+	if _, err := store.AppendMailboxMessage(t.Context(), "session-limits", testMailboxMessage("k", "x"), MailboxLimits{}, testStoreCaller()); err == nil {
+		t.Fatal("append without limits was accepted")
 	}
 }
 
@@ -131,10 +140,10 @@ func TestMailboxAuthorization(t *testing.T) {
 	ctx := t.Context()
 	store := mailboxFixture(t, "session-auth")
 	service := testStoreCaller()
-	if _, err := store.AppendMailboxMessage(ctx, "session-auth", testMailboxMessage("k", "x"), service); err != nil {
+	if _, err := store.AppendMailboxMessage(ctx, "session-auth", testMailboxMessage("k", "x"), testMailboxLimits, service); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AppendMailboxMessage(ctx, "session-auth", testMailboxMessage("k2", "x"), ownerCaller()); !errors.Is(err, ErrMailboxServiceCallerOnly) {
+	if _, err := store.AppendMailboxMessage(ctx, "session-auth", testMailboxMessage("k2", "x"), testMailboxLimits, ownerCaller()); !errors.Is(err, ErrMailboxServiceCallerOnly) {
 		t.Fatalf("owner append: %v", err)
 	}
 	if _, err := store.AppendMailboxEvent(ctx, "session-auth", MailboxEvent{Provider: "p", SourceEventKey: "k", Payload: []byte("x")}, ownerCaller()); !errors.Is(err, ErrMailboxServiceCallerOnly) {
@@ -160,7 +169,7 @@ func TestSessionWithoutMailboxFailsPrecondition(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := testStoreCaller()
-	if _, err := store.AppendMailboxMessage(ctx, "session-legacy", testMailboxMessage("k", "x"), service); !errors.Is(err, ErrNoMailbox) {
+	if _, err := store.AppendMailboxMessage(ctx, "session-legacy", testMailboxMessage("k", "x"), testMailboxLimits, service); !errors.Is(err, ErrNoMailbox) {
 		t.Fatalf("append: %v", err)
 	}
 	if _, _, err := store.MailboxEntriesAfter(ctx, "session-legacy", 0, 10, service); !errors.Is(err, ErrNoMailbox) {
@@ -169,7 +178,7 @@ func TestSessionWithoutMailboxFailsPrecondition(t *testing.T) {
 	if _, err := store.AcknowledgeMailbox(ctx, "session-legacy", 0, service); !errors.Is(err, ErrNoMailbox) {
 		t.Fatalf("ack: %v", err)
 	}
-	if _, err := store.AppendMailboxMessage(ctx, "no-such-session", testMailboxMessage("k", "x"), service); !errors.Is(err, ErrNotFound) {
+	if _, err := store.AppendMailboxMessage(ctx, "no-such-session", testMailboxMessage("k", "x"), testMailboxLimits, service); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing Session: %v", err)
 	}
 }

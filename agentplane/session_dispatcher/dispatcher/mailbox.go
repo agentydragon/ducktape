@@ -130,7 +130,7 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
 		SenderSandbox: message.GetSenderSandbox(), IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
-	}, caller)
+	}, s.MailboxLimits, caller)
 	if err != nil {
 		return nil, apiError(err)
 	}

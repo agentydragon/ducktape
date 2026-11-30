@@ -90,6 +90,12 @@ class Settings(BaseModel):
     )
     max_queued_per_session: int = Field(default=1000, ge=1, description="Queued commands per Session.")
     dispatcher_watch_lease_seconds: int = Field(default=300, ge=1, description="Dispatcher watch stream lease.")
+    mailbox_message_body_limit_bytes: int = Field(
+        default=32 * 1024, ge=1, description="Most UTF-8 bytes in one direct message body."
+    )
+    unacknowledged_mailbox_messages_per_sender: int = Field(
+        default=128, ge=1, description="Unacknowledged direct messages one sender Identity may hold in a mailbox."
+    )
     runner_request_timeout_seconds: int = Field(default=10, ge=1, description="Per-Sandbox Runner call timeout.")
 
     central_sampler: CentralSamplerTarget | None = Field(

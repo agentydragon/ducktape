@@ -75,6 +75,8 @@ type Service struct {
 	Hub                *wakeups.Hub
 	WatchLease         time.Duration
 	CentralTarget      *CentralTarget
+	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
+	MailboxLimits store.MailboxLimits
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {

@@ -17,11 +17,6 @@ import (
 
 const (
 	MailboxNotifyChannel = "agentplane_dispatcher_mailbox"
-	// MailboxMessageBodyLimit is the most UTF-8 bytes a message body may hold.
-	MailboxMessageBodyLimit = 32 * 1024
-	// MailboxUnacknowledgedMessagesPerSender is the most unacknowledged messages one sender Identity
-	// may hold in a mailbox.
-	MailboxUnacknowledgedMessagesPerSender = 128
 
 	mailboxEventKind   = 1
 	mailboxMessageKind = 2
@@ -34,8 +29,24 @@ var (
 	ErrMailboxQuota              = errors.New("sender has too many unacknowledged messages")
 	ErrMailboxAcknowledgeTooFar  = errors.New("acknowledgement is beyond the last entry")
 	ErrMailboxServiceCallerOnly  = errors.New("only a Dispatcher service may append to a mailbox")
-	ErrMailboxMessageBodyInvalid = errors.New("message body must be 1 to 32768 UTF-8 bytes")
+	ErrMailboxMessageBodyInvalid = errors.New("message body must be non-empty UTF-8 within the configured limit")
 )
+
+// MailboxLimits bounds direct messages. Both fields are required and positive.
+type MailboxLimits struct {
+	// MessageBodyBytes is the most UTF-8 bytes a message body may hold.
+	MessageBodyBytes int
+	// UnacknowledgedMessagesPerSender is the most unacknowledged messages one sender Identity may
+	// hold in a mailbox.
+	UnacknowledgedMessagesPerSender int
+}
+
+func (l MailboxLimits) validate() error {
+	if l.MessageBodyBytes < 1 || l.UnacknowledgedMessagesPerSender < 1 {
+		return errors.New("mailbox limits must be positive")
+	}
+	return nil
+}
 
 // Mailbox is a Session's durable inbox. Entries are numbered 1..LastCursor without gaps.
 type Mailbox struct {
@@ -239,14 +250,17 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 
 // AppendMailboxMessage appends a direct message from a verified sender. A retry under the same
 // sender and idempotency key with the same body and label returns the existing entry.
-func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, message MailboxMessage, caller Caller) (*MailboxEntry, error) {
+func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, message MailboxMessage, limits MailboxLimits, caller Caller) (*MailboxEntry, error) {
 	if err := requireServiceCaller(caller); err != nil {
+		return nil, err
+	}
+	if err := limits.validate(); err != nil {
 		return nil, err
 	}
 	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderSandbox == "" || message.IdempotencyKey == "" {
 		return nil, errors.New("mailbox message requires a sender Identity, sender Sandbox and idempotency key")
 	}
-	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > MailboxMessageBodyLimit {
+	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
 		return nil, ErrMailboxMessageBodyInvalid
 	}
 	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
@@ -270,7 +284,7 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 			sessionID, mailboxMessageKind, mailbox.Acknowledged, message.SenderIdentityName, message.SenderIdentityUID).Scan(&pending); err != nil {
 			return nil, err
 		}
-		if pending >= MailboxUnacknowledgedMessagesPerSender {
+		if pending >= limits.UnacknowledgedMessagesPerSender {
 			return nil, ErrMailboxQuota
 		}
 		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
