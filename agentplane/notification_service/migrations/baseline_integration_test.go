@@ -61,9 +61,10 @@ func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (inboxstore.Ow
 func TestFreshBaselineSupportsNotificationStore(t *testing.T) {
 	db := cloneDatabase(t)
 	owner, subscription := seedSubscription(t, db, "fresh-session")
-	inboxes, err := newStore(db).ListInboxes(t.Context(), owner)
-	if err != nil || len(inboxes) != 1 || inboxes[0].SessionID != subscription.SessionID {
-		t.Fatalf("fresh inboxes = %+v, error %v", inboxes, err)
+	var inboxes int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM inbox WHERE session_id = $1 AND owner_identity_name = $2 AND owner_identity_uid = $3`,
+		subscription.SessionID, owner.Identity.Name, owner.Identity.UID).Scan(&inboxes); err != nil || inboxes != 1 {
+		t.Fatalf("fresh inbox rows = %d, error %v", inboxes, err)
 	}
 	assertApplied(t, db, 15)
 	if err := applyBaseline(t.Context(), db); err != nil {

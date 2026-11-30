@@ -112,9 +112,8 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 	}
 	if c.DatabaseURL == "" || c.Namespace != "test-agentplane" ||
 		len(c.OperatorReaderServices) != 1 || c.OperatorReaderServices[0] != peertls.AppURI || (c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 85) ||
-		c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 3 || c.NoticeDebounce.QuietSeconds != 60 || c.NoticeDebounce.MaxWaitSeconds != 120 ||
+		c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 3 ||
 		c.Actions.URL != "http://test-actions.invalid:8080" || c.Actions.TokenFile != "/test/tokens/actions" ||
-		c.HistoryService.Target != "test-history.invalid:8080" || c.HistoryService.TokenFile != "/test/tokens/history" ||
 		c.SessionDispatcher.Target != "test-dispatcher.invalid:8080" || c.SessionDispatcher.TokenFile != "/test/tokens/dispatcher" ||
 		c.RequestTimeoutSeconds != 15 || c.GitHub.APIVersion != "2022-11-28" {
 		t.Errorf("settings were not read: %+v", c)
@@ -123,7 +122,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		t.Errorf("the GitHub App was not read from the file and the environment: %+v", c.GitHub)
 	}
 	if c.Actions.TLS == nil || c.Actions.TLS.ServerURI != "spiffe://agentplane/actions" ||
-		c.HistoryService.TLS == nil || c.SessionDispatcher.TLS == nil ||
+		c.SessionDispatcher.TLS == nil ||
 		c.RPC.TLS == nil || !c.RPC.HasSPIFFE() {
 		t.Errorf("the peer or listener TLS and authentication settings were not read: %+v", c)
 	}
@@ -137,15 +136,13 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	if c.Host != "0.0.0.0" || c.RPC.ListenAddress != "0.0.0.0:8080" || c.HTTPPort != 8081 {
 		t.Errorf("listener or admission defaults: %+v", c)
 	}
-	if c.Quotas.InboxesPerAccount != 64 || c.Quotas.ActiveSubscriptionsPerInbox != 64 || c.Quotas.EntriesPerInbox != 10_000 {
+	if c.Quotas.InboxesPerAccount != 64 || c.Quotas.ActiveSubscriptionsPerInbox != 64 {
 		t.Errorf("quota defaults: %+v", c.Quotas)
 	}
-	if c.NoticeDebounce.QuietSeconds != 2 || c.NoticeDebounce.MaxWaitSeconds != 10 || c.UnavailableDestinationRetrySeconds != 30 ||
-		c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 168 || c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 72 {
-		t.Errorf("worker defaults: %+v", c.Settings)
+	if c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 168 || c.GitHub.Retention.PayloadHours == nil || *c.GitHub.Retention.PayloadHours != 72 {
+		t.Errorf("retention defaults: %+v", c.GitHub.Retention)
 	}
-	if c.HistoryService.RequestTimeoutSeconds != 20 ||
-		c.SessionDispatcher.RequestTimeoutSeconds != 15 || c.Actions.RequestTimeoutSeconds != 5 {
+	if c.SessionDispatcher.RequestTimeoutSeconds != 15 || c.Actions.RequestTimeoutSeconds != 5 {
 		t.Errorf("request timeout defaults: %+v", c)
 	}
 	if c.githubEnabled() {
@@ -154,14 +151,14 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 }
 
 func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
-	c, err := loadTestConfig(t, strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1)+"github:\n  fact_retention_hours: 85\nquotas:\n  entries_per_inbox: 5\n",
-		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9001", settingPrefix+"NOTICE_DEBOUNCE__QUIET_SECONDS=7", settingPrefix+"ACTIONS__REQUEST_TIMEOUT_S=1.5",
-		settingPrefix+"UNAVAILABLE_DESTINATION_RETRY_S=9", settingPrefix+"GITHUB__FACT_RETENTION_HOURS=3")
+	c, err := loadTestConfig(t, strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1)+"github:\n  fact_retention_hours: 85\n",
+		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9001", settingPrefix+"ACTIONS__REQUEST_TIMEOUT_S=1.5",
+		settingPrefix+"GITHUB__FACT_RETENTION_HOURS=3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RPC.ListenAddress != "127.0.0.1:9000" || c.Quotas.EntriesPerInbox != 5 || c.NoticeDebounce.QuietSeconds != 2 ||
-		c.Actions.RequestTimeoutSeconds != 5 || c.UnavailableDestinationRetrySeconds != 30 || (c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 85) {
+	if c.RPC.ListenAddress != "127.0.0.1:9000" ||
+		c.Actions.RequestTimeoutSeconds != 5 || (c.GitHub.Retention.Hours == nil || *c.GitHub.Retention.Hours != 85) {
 		t.Errorf("static settings were affected by environment variables: %+v", c)
 	}
 }
@@ -204,9 +201,8 @@ func TestOutboundPeersAcceptNotificationsSVIDWithoutBearerFallback(t *testing.T)
 		}
 	}
 	c.Actions.TokenFile = ""
-	c.HistoryService.TokenFile, c.SessionDispatcher.TokenFile = "", ""
+	c.SessionDispatcher.TokenFile = ""
 	c.Actions.TLS = clientTLS(peertls.ActionsURI)
-	c.HistoryService.TLS = clientTLS(peertls.HistoryIngressURI)
 	c.SessionDispatcher.TLS = clientTLS(peertls.SessionDispatcherURI)
 	if err := c.validate(); err != nil {
 		t.Fatalf("tokenless SVID caller settings were rejected: %v", err)
@@ -228,15 +224,6 @@ func TestOutboundPeersAcceptNotificationsSVIDWithoutBearerFallback(t *testing.T)
 			t.Fatal("accepted a peer client identity other than Notifications")
 		}
 	})
-	t.Run("rejects a different pinned peer identity", func(t *testing.T) {
-		wrongPeer := c
-		wrongTLS := *wrongPeer.HistoryService.TLS
-		wrongTLS.ServerURI = peertls.ActionsURI
-		wrongPeer.HistoryService.TLS = &wrongTLS
-		if err := wrongPeer.validate(); err == nil {
-			t.Fatal("accepted a TLS peer identity other than History")
-		}
-	})
 }
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
@@ -252,7 +239,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"GitHub webhook secret is not a file setting": {
 			file: requiredFile + "github:\n  app_id: 1234\n  webhook_secret: never-print-me\n",
 		},
-		"unknown nested key":          {file: strings.Replace(requiredFile, "  target: test-history.invalid:8080\n", "  target: test-history.invalid:8080\n  bogus: 1\n", 1)},
+		"unknown nested key":          {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "  target: test-dispatcher.invalid:8080\n  bogus: 1\n", 1)},
 		"no namespace":                {file: strings.Replace(requiredFile, "namespace: test-agentplane\n", "", 1)},
 		"no Actions URL":              {file: strings.Replace(requiredFile, "  url: http://test-actions.invalid:8080\n", "", 1)},
 		"Actions URL path":            {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080/v1", 1)},
@@ -261,13 +248,10 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"Actions URL invalid port":    {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:70000", 1)},
 		"no Actions token file":       {file: strings.Replace(requiredFile, "  token_file: /test/tokens/actions\n", "", 1)},
 		"retired Runtime proxy block": {file: requiredFile + "runner_gateway:\n  control_target: environments.{namespace}.svc:8082\n"},
-		"no History token file":       {file: strings.Replace(requiredFile, "  token_file: /test/tokens/history\n", "", 1)},
 		"no Dispatcher target":        {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "", 1)},
 		"no Dispatcher token file":    {file: strings.Replace(requiredFile, "  token_file: /test/tokens/dispatcher\n", "", 1)},
 		"HTTP port out of range":      {file: requiredFile + "http_port: 70000\n"},
 		"quota of none":               {file: requiredFile + "quotas:\n  inboxes_per_account: 0\n"},
-		"debounce without a max wait": {file: requiredFile + "notice_debounce:\n  max_wait_seconds: 0\n"},
-		"request timeout of none":     {file: requiredFile + "history_service:\n  request_timeout_s: 0\n"},
 		"Action timeout of none":      {file: requiredFile + "actions:\n  request_timeout_s: 0\n"},
 		"GitHub App without secrets":  {file: requiredFile + "github:\n  app_id: 1234\n"},
 		"GitHub secrets without a static App setting": {

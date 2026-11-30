@@ -21,8 +21,3 @@ func (s *Store) SourceSucceededTx(ctx context.Context, tx transaction.Tx, subscr
 			error_since = NULL, error_observed_at = NULL WHERE id = $1`, subscriptionID, next, at)
 	return err
 }
-
-func (s *Store) TouchInboxTx(ctx context.Context, tx transaction.Tx, inboxID uuid.UUID, at time.Time) error {
-	_, err := tx.ExecContext(ctx, `UPDATE inbox SET updated_at = $2 WHERE id = $1`, inboxID, at)
-	return err
-}

@@ -17,7 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -217,14 +216,12 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	apiServer := httptest.NewServer(api)
 	t.Cleanup(apiServer.Close)
 
-	dispatcher, history := &losingDispatcher{}, &journal{}
-	historyAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { historypb.RegisterHistoryServiceServer(server, history) })
+	dispatcher := &losingDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
 		c.GitHub.Settings = fixture.Settings(apiServer.URL)
 		c.GitHub.WebhookSecret = acceptanceWebhookKey
-		c.HistoryService.Target, c.SessionDispatcher.Target = historyAddress, dispatcherAddress
-		c.NoticeDebounce.QuietSeconds = 0
+		c.SessionDispatcher.Target = dispatcherAddress
 	}
 	service := start(t, tune)
 

@@ -3,17 +3,11 @@ package inbox
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
-	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/storagecodec"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -34,7 +28,7 @@ func newStorageIntegrationDatabase(t *testing.T) (*sql.DB, context.Context) {
 }
 
 func defaultQuotas() Quotas {
-	return Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64, EntriesPerInbox: 10_000}
+	return Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64}
 }
 
 // fixture is a Store over the shared database, for an Identity no other test uses, so tests do not see each
@@ -67,52 +61,6 @@ func fixtureForDatabase(t *testing.T, db *sql.DB, quotas Quotas) fixture {
 	}
 }
 
-func entryPayloadForTest(t *testing.T, event sourceadapter.EventIdentity) string {
-	t.Helper()
-	var value any
-	switch event := event.(type) {
-	case sourceadapter.ActionsEvent:
-		value = storagecodec.ActionEvent{
-			Sequence: event.Sequence, State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING,
-			At: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
-			Actor: &action_servicepb.Principal{Principal: &action_servicepb.Principal_Operator{Operator: &action_servicepb.Operator{
-				Issuer: "https://issuer.example", Subject: "subject-123",
-			}}},
-		}
-	case sourceadapter.GitHubEvent:
-		return `{}`
-	case sourceadapter.GitHubObservationEvent:
-		return `{"id":17,"appId":1,"repositoryId":2,"name":"build","headSha":"0123456789abcdef0123456789abcdef01234567"}`
-	case sourceadapter.GitHubMergeabilityEvent:
-		value = testMergeabilityPayload(event.PullRequestNumber)
-	case sourceadapter.GitHubMergeabilitySnapshotEvent:
-		value = testMergeabilityPayload(event.PullRequestNumber)
-	case sourceadapter.MessageEvent:
-		fromSession := "sender-session"
-		value = struct {
-			Body        string  `json:"body"`
-			FromSession *string `json:"from_session,omitempty"`
-		}{Body: "stored message", FromSession: &fromSession}
-	default:
-		t.Fatalf("unsupported entry test identity %T", event)
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(encoded)
-}
-
-func testMergeabilityPayload(pullRequestNumber int64) githubstoragecodec.MergeabilityPayload {
-	return githubstoragecodec.MergeabilityPayload{
-		Repository: "owner/repository", PullRequestNumber: pullRequestNumber,
-		BaseRef: "main", HeadSHA: "head", BaseSHA: "base",
-		PreviousMergeability: githubmodel.MergeabilityUnknown, Mergeability: githubmodel.Conflicting,
-		ObservedAt: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
-	}
-}
-
-// incarnation is the fixture's Identity as an inbox owner.
 func (f fixture) incarnation() Owner {
 	return Owner{Identity: f.identity}
 }
@@ -169,46 +117,6 @@ func (f fixture) get(t *testing.T, id uuid.UUID) Subscription {
 	return subscription
 }
 
-func (f fixture) read(t *testing.T, inboxID uuid.UUID, after int64) InboxPage {
-	t.Helper()
-	page, err := f.Read(t.Context(), f.incarnation(), inboxID, after, 128)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return page
-}
-
-func (f fixture) acknowledge(t *testing.T, inboxID uuid.UUID, through int64) Inbox {
-	t.Helper()
-	inbox, err := f.Acknowledge(t.Context(), f.incarnation(), inboxID, through)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return inbox
-}
-
-// appendEvent commits one event of a subscription to its inbox, as a source worker does: with the inbox locked.
-func (f fixture) appendEvent(inboxID, subscriptionID uuid.UUID, event sourceadapter.EventIdentity, payload string) error {
-	ctx := context.Background()
-	return f.transaction(ctx, func(tx transaction.Tx) error {
-		if _, err := tx.ExecContext(ctx, `SELECT 1 FROM inbox WHERE id = $1 FOR UPDATE`, inboxID); err != nil {
-			return err
-		}
-		input, err := sourceadapter.AppendInputFor(event, json.RawMessage(payload))
-		if err != nil {
-			return err
-		}
-		return f.AppendTx(ctx, tx, inboxID, subscriptionID, input)
-	})
-}
-
-func (f fixture) mustAppendEvent(t *testing.T, inboxID, subscriptionID uuid.UUID, event sourceadapter.EventIdentity, payload string) {
-	t.Helper()
-	if err := f.appendEvent(inboxID, subscriptionID, event, payload); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func (f fixture) exec(t *testing.T, query string, args ...any) {
 	t.Helper()
 	if _, err := f.db.ExecContext(t.Context(), query, args...); err != nil {
@@ -221,23 +129,6 @@ func (f fixture) count(t *testing.T, query string, args ...any) int {
 	return postgres.Count(t, f.db, query, args...)
 }
 
-// cleanAll runs Cleanup over every inbox of the shared database, a page at a time.
-func (f fixture) cleanAll(t *testing.T) {
-	t.Helper()
-	var after *uuid.UUID
-	for {
-		last, err := f.Cleanup(t.Context(), after)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if last == nil {
-			return
-		}
-		after = last
-	}
-}
-
-// inboxID is the ID of the inbox row the Session's subscriptions lease through.
 func (f fixture) inboxID(t *testing.T, sessionID string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID

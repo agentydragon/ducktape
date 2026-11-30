@@ -250,7 +250,7 @@ func (h *harness) ingest(event string, payload map[string]any) {
 
 func (h *harness) claim() inboxstore.Claim {
 	h.t.Helper()
-	claim, err := h.store.Claim(h.t.Context())
+	claim, err := h.store.ClaimSource(h.t.Context())
 	if err != nil || claim == nil {
 		h.t.Fatalf("Claim = %+v, %v", claim, err)
 	}
@@ -301,14 +301,14 @@ func (h *harness) reconcileAll(claim inboxstore.Claim) {
 }
 
 // page is what was appended to the mailbox of the Session that owns the inbox, as a page with a cursor for each.
-func (h *harness) page(inboxID uuid.UUID) inboxstore.InboxPage {
+func (h *harness) page(inboxID uuid.UUID) fixture.Page {
 	h.t.Helper()
 	var sessionID string
 	if err := h.db.QueryRowContext(h.t.Context(), `SELECT session_id FROM inbox WHERE id = $1`, inboxID).Scan(&sessionID); err != nil {
 		h.t.Fatal(err)
 	}
 	entries := fixture.MailboxEntries(h.mailbox, sessionID)
-	return inboxstore.InboxPage{Inbox: inboxstore.Inbox{LastCursor: int64(len(entries))}, Entries: entries}
+	return fixture.Page{Entries: entries}
 }
 
 func (h *harness) subscription(id uuid.UUID) inboxstore.Subscription {
@@ -321,7 +321,7 @@ func (h *harness) subscription(id uuid.UUID) inboxstore.Subscription {
 }
 
 // payloads are the payloads of the entries, as JSON values.
-func payloads(t *testing.T, entries []inboxstore.Entry) []any {
+func payloads(t *testing.T, entries []fixture.Entry) []any {
 	t.Helper()
 	values := make([]any, len(entries))
 	for i, entry := range entries {

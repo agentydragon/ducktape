@@ -19,8 +19,8 @@ import (
 func (g githubFixture) requireInboxUntouched(t *testing.T) {
 	t.Helper()
 	page := g.read(t, g.inbox, 0)
-	if len(page.Entries) != 0 || page.Inbox.LastCursor != 0 || page.Notice != nil {
-		t.Fatalf("inbox holds %d entries up to cursor %d, notice %v, want nothing", len(page.Entries), page.Inbox.LastCursor, page.Notice)
+	if len(page.Entries) != 0 {
+		t.Fatalf("mailbox holds %d entries, want nothing", len(page.Entries))
 	}
 	if got := len(g.mailbox.Requests()); got != 0 {
 		t.Fatalf("%d events appended to the mailbox, want none", got)

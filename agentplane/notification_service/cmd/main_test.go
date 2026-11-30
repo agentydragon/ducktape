@@ -31,7 +31,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -200,9 +199,6 @@ func restart(t *testing.T, tune func(*config)) running {
 		return path
 	}
 	actionAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { actionpb.RegisterActionServiceServer(s, testActionService{}) })
-	historyAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
-		historypb.RegisterHistoryServiceServer(s, historypb.UnimplementedHistoryServiceServer{})
-	})
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(s, openingDispatcher{})
 	})
@@ -211,7 +207,6 @@ func restart(t *testing.T, tune func(*config)) running {
 	c.DatabaseURL = integrationDatabase.URL
 	c.Namespace = testNamespace
 	c.Actions = actionPeer{URL: "http://" + actionAddress, TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
-	c.HistoryService = peer{Target: historyAddress, TokenFile: tokenFile("history"), RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: dispatcherAddress, TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
 	c.PolicyService = policyservice.NewFromConfig(t, apiConfig, testNamespace, peertls.NotificationsURI).Peer()
 	if tune != nil {

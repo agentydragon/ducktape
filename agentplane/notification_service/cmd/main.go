@@ -23,7 +23,6 @@ import (
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -40,7 +39,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/webhook"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -62,12 +60,10 @@ const (
 	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
 	// stream for their lease, and the webhook handler bounds itself.
 	readHeaderTimeout = 10 * time.Second
-	// workers is how many goroutines claim inboxes.
+	// workers is how many goroutines claim source work.
 	workers = 4
 	// databaseConnections bounds the pool the workers, the servicers and the webhook handler share.
 	databaseConnections = 16
-	// historyReceiveBytes admits a retained Codex thread/resume entry, observed at about 14 MiB.
-	historyReceiveBytes = 32 * 1024 * 1024
 )
 
 // kubeDeps is what the service reads from Kubernetes: live workload credentials. Identities come from PolicyService.
@@ -143,13 +139,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		return fmt.Errorf("Notification Service PostgreSQL listener unavailable: %w", err)
 	}
 	defer hub.Close()
-	// Neither connection dials until its first call, so a peer that is down does not stop the service starting.
-	historyConnection, err := bearer.Dial(c.HistoryService.Target, c.HistoryService.TokenFile, seconds(c.HistoryService.RequestTimeoutSeconds), c.HistoryService.TLS,
-		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(historyReceiveBytes)))
-	if err != nil {
-		return err
-	}
-	defer historyConnection.Close()
+	// The connection does not dial until its first call, so a peer that is down does not stop the service starting.
 	dispatcherConnection, err := bearer.Dial(c.SessionDispatcher.Target, c.SessionDispatcher.TokenFile, seconds(c.SessionDispatcher.RequestTimeoutSeconds), c.SessionDispatcher.TLS)
 	if err != nil {
 		return err
@@ -169,8 +159,6 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		return err
 	}
 	defer actionsConnection.Close()
-	history := historypb.NewHistoryServiceClient(historyConnection)
-
 	runner := transaction.New(db)
 	inboxes := inboxstore.New(db, runner, c.Quotas)
 	githubFanout := fanout.New(db, runner, inboxes, dispatcherpb.NewSessionDispatcherClient(dispatcherConnection))
@@ -226,7 +214,7 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
 
 	// Each worker follows the commits on its own signal.
-	signals := make([]<-chan struct{}, workers*2)
+	signals := make([]<-chan struct{}, workers)
 	for i := range signals {
 		changes, unsubscribe, err := hub.Subscribe(wakeup.WorkChannel)
 		if err != nil {
@@ -235,26 +223,17 @@ func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListe
 		defer unsubscribe()
 		signals[i] = changes
 	}
-	inboxWorker := &worker.Worker{
-		Store:      inboxes,
-		History:    history,
-		Dispatcher: dispatcherpb.NewSessionDispatcherClient(dispatcherConnection),
-		Settings:   c.Settings,
-	}
 	sourceWorker := &sources.Worker{Store: inboxes, Providers: providers}
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: c.GitHub.Retention}
-	failed := make(chan error, workers*2+4)
+	failed := make(chan error, workers+4)
 	// The workers outlive the listeners, so a claim in progress is released before the database closes: the
 	// deferred cancel ends them, and the wait after it returns once they have released their claims.
 	workContext, stopWorkers := context.WithCancel(context.WithoutCancel(ctx))
-	running := runWorkers(workContext, workers*2+1, failed, func(ctx context.Context, index int) error {
-		if index == workers*2 {
+	running := runWorkers(workContext, workers+1, failed, func(ctx context.Context, index int) error {
+		if index == workers {
 			return maintenance.Run(ctx)
 		}
-		if index < workers {
-			return sourceWorker.Run(ctx, signals[index])
-		}
-		return inboxWorker.Run(ctx, signals[index])
+		return sourceWorker.Run(ctx, signals[index])
 	})
 	defer running.Wait()
 	defer stopWorkers()

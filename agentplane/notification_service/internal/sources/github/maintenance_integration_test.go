@@ -81,26 +81,15 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 	h.exec(`DELETE FROM github_delivery WHERE app_id = 44`)
 }
 
-func TestInfiniteGitHubRetentionStillCleansUpInboxPayloads(t *testing.T) {
+func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testing.T) {
 	h := newHarness(t)
 	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: nil}}
 	repositoryID := seedMergeabilityHistory(t, h)
-	sub := h.follow(pullRequestSource(7), "retention")
-	h.exec(`INSERT INTO entry (
-		inbox_id, cursor, payload, identity_provider, github_app_id, github_delivery_id,
-		github_repository_id, github_event, created_at
-	) VALUES (
-		$1, 1, '{}', 'github', $2, $3, $4, 'issue_comment',
-		now() - interval '31 days'
-	)`, h.inboxID(sub.SessionID), 43, "00000000-0000-0000-0000-000000000003", repositoryID)
-	h.exec(`UPDATE inbox SET last_cursor = 1, acknowledged = 1, next_attempt = now() + interval '1 hour' WHERE id = $1`, h.inboxID(sub.SessionID))
+	h.follow(pullRequestSource(7), "retention")
 	h.exec(`INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, received_at)
 		VALUES (43, '00000000-0000-0000-0000-000000000003', 43, 'issue_comment', 'digest', '{}', now() - interval '4000 days')`)
 	if err := maintenance.Cleanup(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.store.Cleanup(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	if count := postgres.Count(t, h.db, `SELECT count(*) FROM github_delivery WHERE app_id = 43`); count != 1 {
@@ -108,13 +97,6 @@ func TestInfiniteGitHubRetentionStillCleansUpInboxPayloads(t *testing.T) {
 	}
 	if count := postgres.Count(t, h.db, `SELECT count(*) FROM github_mergeability_event WHERE repository_id = $1`, repositoryID); count != 1 {
 		t.Fatalf("retained %d mergeability transitions with infinite retention, want 1", count)
-	}
-	var expired bool
-	if err := h.db.QueryRowContext(t.Context(), `SELECT payload IS NULL FROM entry WHERE inbox_id = $1 AND cursor = 1`, h.inboxID(sub.SessionID)).Scan(&expired); err != nil {
-		t.Fatal(err)
-	}
-	if !expired {
-		t.Fatal("inbox payload did not expire")
 	}
 	h.exec(`DELETE FROM github_delivery WHERE app_id = 43`)
 }

@@ -1,0 +1,269 @@
+package sources_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/google/uuid"
+)
+
+var database *postgres.Database
+
+func TestMain(m *testing.M) {
+	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
+}
+
+var testOwner = inboxstore.Owner{Identity: model.Identity{Name: "test-identity", UID: "test-identity-uid"}}
+
+type fakeProvider struct {
+	mu     sync.Mutex
+	handle func(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error
+}
+
+func (p *fakeProvider) Process(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error {
+	p.mu.Lock()
+	handle := p.handle
+	p.mu.Unlock()
+	if handle != nil {
+		return handle(ctx, claim, due)
+	}
+	return &sources.ProviderDeferred{Until: time.Now().Add(time.Hour)}
+}
+
+func (p *fakeProvider) on(handle func(ctx context.Context, claim inboxstore.Claim, due inboxstore.DueSubscription) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.handle = handle
+}
+
+func (p *fakeProvider) returns(err error) {
+	p.on(func(context.Context, inboxstore.Claim, inboxstore.DueSubscription) error { return err })
+}
+
+// harness is a source Worker over real PostgreSQL with a fake Provider. Each test starts from no inboxes.
+type harness struct {
+	db      *sql.DB
+	store   *inboxstore.Store
+	worker  *sources.Worker
+	actions *fakeProvider
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	db := postgres.Open(t, database.URL)
+	if _, err := db.ExecContext(t.Context(), `TRUNCATE inbox CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	store := inboxstore.New(db, transaction.New(db), inboxstore.Quotas{InboxesPerAccount: 64, ActiveSubscriptionsPerInbox: 64})
+	actions := &fakeProvider{}
+	return &harness{
+		db: db, store: store, actions: actions,
+		worker: &sources.Worker{Store: store, Providers: map[string]sources.Provider{"actions": actions}},
+	}
+}
+
+func (h *harness) subscribe(t *testing.T) inboxstore.Subscription {
+	t.Helper()
+	subscription, err := h.store.Subscribe(t.Context(), testOwner, sourceadapter.Subscribe{
+		SessionID: "test-session", IdempotencyKey: "first",
+		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7,
+	}, sourceadapter.ActionsAuthorization{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return subscription
+}
+
+func (h *harness) subscription(t *testing.T, id uuid.UUID) inboxstore.Subscription {
+	t.Helper()
+	subscription, err := h.store.GetSubscription(t.Context(), testOwner, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return subscription
+}
+
+func (h *harness) sourceClaim(t *testing.T) inboxstore.Claim {
+	t.Helper()
+	claim, err := h.store.ClaimSource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim == nil {
+		t.Fatal("no source was due")
+	}
+	return *claim
+}
+
+func (h *harness) requireNoSourceDue(t *testing.T) {
+	t.Helper()
+	claim, err := h.store.ClaimSource(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claim != nil {
+		t.Fatalf("inbox %s has due source work", claim.ID)
+	}
+}
+
+func requireEqual(t *testing.T, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func requireWithin(t *testing.T, name string, got *time.Time, earliest, latest time.Time) {
+	t.Helper()
+	const tolerance = 2 * time.Millisecond
+	if got == nil || got.Before(earliest.Add(-tolerance)) || got.After(latest.Add(tolerance)) {
+		t.Fatalf("%s = %v, want between %s and %s", name, got, earliest, latest)
+	}
+}
+
+func TestProviderFailuresAreShownOnTheSubscriptionAndRetried(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		failure error
+		kind    model.SourceFailureKind
+		message string
+		retry   time.Duration
+	}{
+		{
+			"default retry", &sources.ProviderError{Kind: model.FailureUnavailable, Message: "Actions Service unavailable"},
+			model.FailureUnavailable, "Actions Service unavailable", sources.DefaultRetry,
+		},
+		{
+			"retry the Provider asks for", &sources.ProviderError{Kind: model.FailureRateLimited, Message: "rate limited", RetryAfter: 10 * time.Second},
+			model.FailureRateLimited, "rate limited", 10 * time.Second,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t)
+			subscription := h.subscribe(t)
+			h.actions.returns(c.failure)
+
+			before := time.Now()
+			worked, err := h.worker.ProcessOne(t.Context())
+			if err != nil || !worked {
+				t.Fatalf("source step = %v, %v", worked, err)
+			}
+			after := time.Now()
+
+			shown := h.subscription(t, subscription.ID)
+			if shown.Failure == nil {
+				t.Fatal("the subscription shows no failure")
+			}
+			requireEqual(t, [2]any{shown.Failure.Kind, shown.Failure.Message}, [2]any{c.kind, c.message})
+			requireWithin(t, "retry", shown.RetryAt, before.Add(c.retry), after.Add(c.retry))
+			h.requireNoSourceDue(t)
+		})
+	}
+}
+
+func TestADeferredSourceShowsNoFailureAndWaitsForItsTime(t *testing.T) {
+	h := newHarness(t)
+	subscription := h.subscribe(t)
+	until := time.Now().Add(2 * time.Hour).Truncate(time.Microsecond)
+	h.actions.returns(&sources.ProviderDeferred{Until: until})
+
+	worked, err := h.worker.ProcessOne(t.Context())
+	if err != nil || !worked {
+		t.Fatalf("source step = %v, %v", worked, err)
+	}
+
+	shown := h.subscription(t, subscription.ID)
+	requireEqual(t, [2]any{shown.Failure, shown.RetryAt}, [2]any{(*model.SourceFailure)(nil), (*time.Time)(nil)})
+	next, err := h.store.NextSourceWorkAt(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireWithin(t, "next work", next, until, until)
+	h.requireNoSourceDue(t)
+}
+
+func TestAProviderBreakingItsContractIsReturnedAfterTheInboxIsReleased(t *testing.T) {
+	h := newHarness(t)
+	subscription := h.subscribe(t)
+	bug := errors.New("provider bug")
+	h.actions.returns(bug)
+
+	worked, err := h.worker.ProcessOne(t.Context())
+
+	var unclassified *sources.UnclassifiedProviderError
+	if !worked || !errors.As(err, &unclassified) || unclassified.SubscriptionID != subscription.ID || !errors.Is(err, bug) {
+		t.Fatalf("step = %v, %v; want the Provider's error for subscription %s", worked, err, subscription.ID)
+	}
+	// It is not shown as a source failure, and the inbox is not held until its lease runs out.
+	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
+	var inboxID uuid.UUID
+	if err := h.db.QueryRowContext(t.Context(), `SELECT id FROM inbox WHERE session_id = $1`, subscription.SessionID).Scan(&inboxID); err != nil {
+		t.Fatal(err)
+	}
+	requireEqual(t, h.sourceClaim(t).ID, inboxID)
+}
+
+func TestAProviderWhoseClaimWasLostLeavesTheInboxToItsNewOwner(t *testing.T) {
+	h := newHarness(t)
+	subscription := h.subscribe(t)
+	h.actions.on(func(_ context.Context, claim inboxstore.Claim, _ inboxstore.DueSubscription) error {
+		if _, err := h.db.ExecContext(t.Context(),
+			`UPDATE inbox SET claim = $2, claim_until = now() + interval '1 hour' WHERE id = $1`, claim.ID, uuid.New()); err != nil {
+			t.Error(err)
+		}
+		return inboxstore.ErrClaimLost
+	})
+
+	worked, err := h.worker.ProcessOne(t.Context())
+	if err != nil || !worked {
+		t.Fatalf("source step = %v, %v", worked, err)
+	}
+
+	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
+	// Nothing was released on the new owner's behalf.
+	h.requireNoSourceDue(t)
+}
+
+func TestShuttingDownWhileReadingASourceGivesTheInboxBackWithoutShowingTheInterruption(t *testing.T) {
+	h := newHarness(t)
+	subscription := h.subscribe(t)
+	started := make(chan struct{})
+	h.actions.on(func(ctx context.Context, _ inboxstore.Claim, _ inboxstore.DueSubscription) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.worker.ProcessOne(ctx)
+		done <- err
+	}()
+	<-started
+	cancel()
+
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("step = %v, want context.Canceled", err)
+	}
+	// The interrupted claim is released promptly instead of waiting for its lease to expire.
+	next, err := h.store.NextSourceWorkAt(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireWithin(t, "next work", next, time.Time{}, time.Now().Add(5*time.Second))
+	requireEqual(t, h.subscription(t, subscription.ID).Failure, (*model.SourceFailure)(nil))
+}

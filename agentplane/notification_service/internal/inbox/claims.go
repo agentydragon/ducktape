@@ -16,10 +16,6 @@ import (
 // it claimed.
 const LeaseDuration = 30 * time.Second
 
-// releaseBackoff is the shortest wait before an inbox is worked again after a failure or while a notice awaits
-// its receipts.
-const releaseBackoff = 5 * time.Second
-
 // ErrClaimLost is a write by a worker whose claim expired, was taken over, or whose inbox was retired.
 var ErrClaimLost = errors.New("inbox claim lost")
 
@@ -42,15 +38,6 @@ func (c Claim) Holder() Owner {
 // LockedInbox is the claimed inbox as a fenced call reads it, locked for update.
 type LockedInbox struct {
 	Inbox
-}
-
-// Claim leases the due inbox that has waited longest, or returns nil when none is due. Replicas never claim the
-// same inbox: a row another transaction holds is skipped.
-func (s *Store) Claim(ctx context.Context) (*Claim, error) {
-	return s.claimDueInbox(ctx, `
-			SELECT `+inboxColumns+` FROM inbox
-			WHERE NOT retired AND next_attempt <= now() AND claim_until <= now()
-			ORDER BY next_attempt LIMIT 1 FOR UPDATE SKIP LOCKED`)
 }
 
 // ClaimSource leases the inbox with the oldest due source subscription, or returns nil when no source is due.
@@ -124,58 +111,6 @@ func (s *Store) fencedTransaction(ctx context.Context, claim Claim, f func(tx tr
 	})
 }
 
-// Release gives the inbox back and schedules delivery work from the durable state alone: a notice still awaiting
-// receipts, or entries no notice covers yet, due at noticeDueAt (the debounce deadline, nil when there is none).
-// Source deadlines are scheduled independently by ClaimSource. deliveryError is shown on the inbox until the
-// next release replaces it, and a failure postpones delivery work by at least five seconds.
-func (s *Store) Release(ctx context.Context, claim Claim, deliveryError *string, noticeDueAt *time.Time) error {
-	return s.ReleaseWithRetry(ctx, claim, deliveryError, noticeDueAt, releaseBackoff)
-}
-
-// ReleaseWithRetry gives the inbox back with a caller-selected minimum wait after delivery failures.
-func (s *Store) ReleaseWithRetry(ctx context.Context, claim Claim, deliveryError *string, noticeDueAt *time.Time, minimumRetry time.Duration) error {
-	if minimumRetry < releaseBackoff {
-		minimumRetry = releaseBackoff
-	}
-	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx, held LockedInbox) error {
-		released := now()
-		notice, err := latestNotice(ctx, tx, held.ID)
-		if err != nil {
-			return err
-		}
-		waiting := notice != nil && !notice.Confirmed && notice.Error == nil
-		unread := held.LastCursor > max(held.Covered, held.Acknowledged, held.ExpiredThrough)
-		backoff := released.Add(minimumRetry)
-
-		var next *time.Time
-		earliest := func(deadline time.Time) {
-			if next == nil || deadline.Before(*next) {
-				next = &deadline
-			}
-		}
-		if waiting {
-			earliest(backoff)
-		} else if unread {
-			if noticeDueAt != nil {
-				earliest(*noticeDueAt)
-			} else {
-				earliest(backoff)
-			}
-		}
-		if deliveryError != nil && next != nil && next.Before(backoff) {
-			next = &backoff
-		}
-		if err := inboxLease.Release(ctx, tx, claim.held); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE inbox SET delivery_error = $2, next_attempt = $3 WHERE id = $1`,
-			held.ID, deliveryError, nullTime(next)); err != nil {
-			return err
-		}
-		return notify(ctx, tx)
-	})
-}
-
 // ReleaseSource gives a source claim back without changing any delivery state or deadline.
 func (s *Store) ReleaseSource(ctx context.Context, claim Claim) error {
 	return s.fencedTransaction(ctx, claim, func(tx transaction.Tx, _ LockedInbox) error {
@@ -184,21 +119,6 @@ func (s *Store) ReleaseSource(ctx context.Context, claim Claim) error {
 		}
 		return notify(ctx, tx)
 	})
-}
-
-func nullTime(t *time.Time) sql.NullTime {
-	if t == nil {
-		return sql.NullTime{}
-	}
-	return sql.NullTime{Time: *t, Valid: true}
-}
-
-// NextWorkAt is the earliest durable deadline at which an inbox can be claimed: its retry time, or the end of
-// the lease on it, whichever is later. Nil when no inbox has work scheduled. It is a deadline, not an interval
-// for polling the queue.
-func (s *Store) NextWorkAt(ctx context.Context) (*time.Time, error) {
-	return s.nextDeadline(ctx,
-		`SELECT min(greatest(next_attempt, claim_until)) FROM inbox WHERE NOT retired AND next_attempt IS NOT NULL`)
 }
 
 // NextSourceWorkAt is the earliest durable source deadline after an inbox lease expires. Nil when no live
@@ -293,21 +213,4 @@ func notifyIfChanged(ctx context.Context, tx transaction.Tx, result sql.Result) 
 		return err
 	}
 	return notify(ctx, tx)
-}
-
-// EntryTimes bounds when the entries that no notice covers and the agent has not acknowledged were committed.
-type EntryTimes struct {
-	First, Last time.Time
-}
-
-// PendingEntryTimes returns the commit times of the claimed inbox's oldest and newest entries beyond its
-// covered, acknowledged and expired cursors, or nil when there are none.
-func (s *Store) PendingEntryTimes(ctx context.Context, claim Claim) (*EntryTimes, error) {
-	var times *EntryTimes
-	err := s.fencedTransaction(ctx, claim, func(tx transaction.Tx, held LockedInbox) error {
-		var err error
-		times, _, err = entriesBeyond(ctx, tx, held.ID, max(held.Covered, held.Acknowledged, held.ExpiredThrough))
-		return err
-	})
-	return times, err
 }

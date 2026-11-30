@@ -3,19 +3,16 @@ package rpc
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
@@ -494,73 +491,38 @@ func (s testServer) exec(t *testing.T, query string, args ...any) {
 	}
 }
 
-// record has the source worker commit the events of the subscription's Action request through the given
-// sequence, as a worker holding the inbox's claim does, and returns the inbox to the queue.
+// record sets the subscription's Action source as read through the given sequence.
 func (s testServer) record(t *testing.T, subscription *notificationspb.Subscription, through int64) {
 	t.Helper()
-	// Only this inbox and subscription are due, whatever else the test made.
-	s.exec(t, `UPDATE inbox SET next_attempt = now() + interval '1 hour' WHERE session_id <> $1`, subscription.GetSessionId())
-	s.exec(t, `UPDATE inbox SET next_attempt = now(), claim_until = now() WHERE session_id = $1`, subscription.GetSessionId())
-	s.exec(t, `UPDATE subscription SET next_attempt = now() WHERE session_id = $1`, subscription.GetSessionId())
-	claim, err := s.store.Claim(t.Context())
-	if err != nil || claim == nil {
-		t.Fatalf("claim = %v, %v", claim, err)
-	}
-	due, err := s.store.Source(t.Context(), *claim)
-	if err != nil || due == nil {
-		t.Fatalf("due = %v, %v", due, err)
-	}
-	var events []storagecodec.ActionEvent
-	for sequence := int64(1); sequence <= through; sequence++ {
-		events = append(events, storagecodec.ActionEvent{
-			Sequence: sequence, State: action_servicepb.ActionState_ACTION_STATE_DECISION_PENDING, At: time.Date(2026, 10, 20, 3, 56, 3, 0, time.UTC),
-		})
-	}
-	s.appendActionEvents(t, claim.ID, due.Subscription, events)
-	if err := s.store.Release(t.Context(), *claim, nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
 }
 
-// appendActionEvents seeds the inbox with entries for Action events, which the source no longer writes there.
-func (s testServer) appendActionEvents(t *testing.T, inboxID uuid.UUID, subscription inboxstore.Subscription, events []storagecodec.ActionEvent) {
+// inboxIDs are the IDs of the inboxes the execution Identity incarnation owns.
+func (s testServer) inboxSessionIDs(t *testing.T, identity model.Identity) []string {
 	t.Helper()
-	if len(events) == 0 {
-		return
-	}
-	requestID := subscription.Source.(sourceadapter.ActionsSource).RequestID
-	err := transaction.New(s.db).Run(t.Context(), func(tx transaction.Tx) error {
-		for _, event := range events {
-			payload, err := json.Marshal(event)
-			if err != nil {
-				return err
-			}
-			input, err := sourceadapter.AppendInputFor(
-				sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: requestID, Sequence: event.Sequence}), payload,
-			)
-			if err != nil {
-				return err
-			}
-			if err := s.store.AppendTx(t.Context(), tx, inboxID, subscription.ID, input); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	rows, err := s.db.QueryContext(t.Context(), `SELECT session_id FROM inbox WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, identity.Name, identity.UID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.exec(t, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.ID, events[len(events)-1].Sequence)
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return ids
 }
 
 // requireNoInbox checks that the test Identity has no inbox.
 func (s testServer) requireNoInbox(t *testing.T) {
 	t.Helper()
-	inboxes, err := s.store.ListInboxes(t.Context(), inboxstore.Owner{Identity: model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(inboxes) != 0 {
+	if inboxes := s.inboxSessionIDs(t, model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}); len(inboxes) != 0 {
 		t.Fatalf("inboxes = %v, want none", inboxes)
 	}
 }

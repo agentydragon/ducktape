@@ -59,7 +59,6 @@ func TestOverlappingSubscriptionsShareOneEntryAndStopWhenAccessIsRevoked(t *test
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
 	after := h.page(h.inboxID(first.SessionID))
 	requireEqual(t, after.Entries, page.Entries)
-	requireEqual(t, after.Inbox, page.Inbox)
 }
 
 func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) {
@@ -88,7 +87,7 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if access.Failure == nil || access.Failure.Kind != model.FailureRateLimited || access.RetryAt == nil || !access.RetryAt.Equal(retryAt) {
 		t.Fatalf("access = %+v, want a rate limit retried at %v", access, retryAt)
 	}
-	if page := h.page(h.inboxID(subscription.SessionID)); len(page.Entries) != 0 || page.Inbox.LastCursor != 0 || page.Notice != nil {
+	if page := h.page(h.inboxID(subscription.SessionID)); len(page.Entries) != 0 {
 		t.Fatalf("page = %+v, want nothing", page)
 	}
 
@@ -372,7 +371,7 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 		t.Errorf("%d access rows, want 1", rows)
 	}
 	page := h.page(h.inboxID(first.SessionID))
-	if len(page.Entries) != 0 || page.Inbox.LastCursor != 0 || page.Inbox.Acknowledged != 0 || page.Notice != nil {
+	if len(page.Entries) != 0 {
 		t.Errorf("page = %+v, want nothing", page)
 	}
 }
@@ -619,7 +618,7 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 	if got := h.fake.Count("/repos/owner/repo/pulls/7") - requests; got != 1 {
 		t.Errorf("%d PR reads, want one after the PR webhook invalidates the subject", got)
 	}
-	if cursor := h.page(h.inboxID(subscription.SessionID)).Inbox.LastCursor; cursor != 3 {
+	if cursor := len(h.page(h.inboxID(subscription.SessionID)).Entries); cursor != 3 {
 		t.Errorf("last cursor = %d, want 3", cursor)
 	}
 }
@@ -672,7 +671,7 @@ func TestAMatchingPageIsNotCappedByTheHistoryOfAssociations(t *testing.T) {
 	}
 	claim := h.claim()
 	h.reconcile(claim)
-	if cursor := h.page(h.inboxID(subscription.SessionID)).Inbox.LastCursor; cursor != fanout.DeliveryPageSize {
+	if cursor := len(h.page(h.inboxID(subscription.SessionID)).Entries); cursor != fanout.DeliveryPageSize {
 		t.Fatalf("last cursor = %d after the first page, want %d", cursor, fanout.DeliveryPageSize)
 	}
 
