@@ -40,6 +40,15 @@ class TestRequireGitops:
         assert result.ok, result.stdout
         assert result.passed == 0, result.stdout
 
+    def test_piraeus_operator_is_exempt(self, require_gitops_policy: Path):
+        result = apply_policy(
+            require_gitops_policy,
+            manifest("deployment_require_gitops.yaml"),
+            userinfo_path=manifest("userinfo_piraeus.yaml"),
+        )
+        assert result.ok, result.stdout
+        assert result.passed == 0, result.stdout
+
 
 if __name__ == "__main__":
     pytest_bazel.main()
