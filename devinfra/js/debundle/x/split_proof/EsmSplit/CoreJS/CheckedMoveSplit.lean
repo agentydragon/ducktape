@@ -41,18 +41,17 @@ structure Construction (source : Program) (spec : EsmSplit.Spec) (requested : Gu
   split : CheckedSplit.Construction source spec requested
   ordered : split.program.evalOrder = spec.order ++ [spec.entry]
 
-/-- Construct the requested dense placement when the checked moves commute.
-The move theorem establishes exactly normal-completion equivalence. -/
-def checkedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) :
-    Except String (Construction source spec requested) := do
+/-- Check a planner's proposed dense placement and linked schedule. The move
+theorem establishes exactly normal-completion equivalence. -/
+def checkPlannedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee)
+    (makePlan : EsmSplit.Bundle → EsmSplit.Plan) :
+    Except String (CheckedSplit.Construction source spec requested makePlan) := do
   let .isTrue requestedNormal :=
     (inferInstance :
       Decidable
         (requested = .normalCompletion)) | throw "commuting moves prove only normal-completion"
   unless !spec.privateEntryBody do
     throw "private entry bodies are not supported"
-  unless spec.sequential && !spec.order.isEmpty do
-    throw "expected an explicit sequential module order"
   EsmSplit.validateModulePaths (spec.modules.map Prod.fst)
   let [m] := source.modules | throw "checked split requires a single source module"
   let stmts := m.body.map Prod.snd
@@ -73,13 +72,7 @@ def checkedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guar
       (fun (_, selectors) =>
         selectors.all fun selector => !(selector.picks bundle.declIdx bundle.length).isEmpty) do
     throw "a requested selector does not match a source unit"
-  let plan := EsmSplit.mkPlan bundle spec
-  let .isTrue schedule :=
-    (inferInstance :
-      Decidable
-        (plan.evalOrder =
-          spec.order ++
-            [spec.entry])) | throw "the constructed modules do not follow the requested order"
+  let plan := makePlan bundle
   let .isTrue valid :=
     (inferInstance :
       Decidable
@@ -105,20 +98,28 @@ def checkedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guar
         exact
           moves_preserve_run_of_sound valid footprints (certifiedMayMove_sound footprints valid.1)
             ((certifiedMovesOk_iff stmts bundle plan.execOrder).1 moves) n final
-      have ordered : output.evalOrder = spec.order ++ [spec.entry] := by
-        simpa only [output, split_evalOrder] using schedule
       have originalStatements : CheckedSplit.sourceStatements source = stmts := by
         rw [sourceShape]
         simp only [CheckedSplit.sourceStatements, body]
         exact List.map_snd_zip (by simp)
-      return ⟨⟨bundle, plan, output,
-            ⟨placed, links.sameExports exportsMatched, requestedNormal ▸ normal⟩,
-            originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩,
-          ordered⟩
+      return ⟨bundle, plan, output, ⟨placed, links.sameExports exportsMatched, requestedNormal ▸ normal⟩,
+        originalStatements ▸ footprints, rfl, by simp [output, originalStatements]⟩
     else
       throw "the split entry does not export the source's public live cells"
   else
     throw "a reordered pair is not certified to commute"
+
+/-- Construct the requested dense placement with the authored sequential
+order. -/
+def checkedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested : Guarantee) :
+    Except String (Construction source spec requested) := do
+  unless spec.sequential && !spec.order.isEmpty do
+    throw "expected an explicit sequential module order"
+  let built ← checkPlannedMoveSplit source spec requested (EsmSplit.mkPlan · spec)
+  let .isTrue ordered :=
+    (inferInstance : Decidable (built.program.evalOrder = spec.order ++ [spec.entry]))
+    | throw "the constructed modules do not follow the requested order"
+  return ⟨built, ordered⟩
 
 theorem checkedMoveSplit_sound {source spec requested} {result : Construction source spec requested}
     (_accepted : checkedMoveSplit source spec requested = .ok result) :

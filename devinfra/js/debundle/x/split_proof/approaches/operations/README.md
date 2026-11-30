@@ -43,13 +43,25 @@ invalid intermediate state never enters the operation sequence.
 The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
-The first implementation is `EsmSplit.Approaches.Operations.Move`. It accepts
-one move of simple constant declarations from an import-free entry module. The
-checker derives the placement internally, runs the CoreJS binding, scope,
-export, and order checks, and returns a transition carrying
-`NormalEquivalent` for every modeled world. `applyChecked` composes that proof
-with the proof already stored in `ProvenCoreJS`, so accepted transitions retain
-the baseline guarantee.
+A request file contains one move object or a nonempty JSON array of moves in
+execution order. The first move names the original entry. Every move selects
+units from their current owner and creates a fresh module. Unit numbers always
+refer to the original source, starting at zero. The shared parser assigns a
+separate ordinal to each declarator in a top-level declaration list.
+
+The [two-move fixture](fixtures/two_moves/) moves unit 0 (`a`) into `a.mjs`,
+then moves unit 1 (`b`) from the entry into `b.mjs`. The second move requests
+`"importOrder": ["a.mjs"]` because `b` reads `a`. The emitted graph is
+`entry.mjs → b.mjs → a.mjs`, and the entry still exports `result = 7`.
+Replaying unit 0 from the entry on step two fails because it now belongs to
+`a.mjs`. A refusal identifies the failing operation (starting at 1) and
+prevents publication of the output directory.
+
+The original input must be an import-free module of simple constant
+declarations. At each step Lean derives a cumulative placement from the
+current graph, checks it against the original program, and uses the two
+preservation proofs to establish normal-completion equivalence between the
+current and next programs. Only the final graph is emitted.
 
 The [simple move fixture](fixtures/simple_move/) pairs an entry module with the
 operation that moves its first declaration, `helper`, into `elements.mjs`.
@@ -87,18 +99,10 @@ an implicit assumption of the operation implementation.
 
 ## Import order
 
-An operation may include the desired order of the target module's dependency
-entries. The checker should distinguish:
-
-- the order of static import entries emitted in the target module; and
-- the resulting dependency and evaluation order in the CoreJS model.
-
-The first is part of the requested construction. The second is the semantic
-property that must be proved. If the requested order changes observable
-initialization behavior, the operation is refused unless the checker proves
-that the change is harmless. The operation can name dependency groups while
-the checker derives the individual binding names; later forms can request
-exact imported names when that matters.
+`importOrder` lists the target's direct dependencies, once each, in static
+import order. An omitted list defaults to empty. The checker derives the
+binding names, checks the list against the constructed imports, and checks
+that the resulting execution schedule preserves normal completion.
 
 ## Certificates for expensive transitions
 
@@ -138,23 +142,10 @@ combining moves, become preconditions of the transition that would introduce
 them. A final audit may still be useful as a defensive check, but semantic
 acceptance does not depend on postponing all checking until the end.
 
-## Initial implementation plan
+## Further coverage
 
-The first implementation should remain small:
-
-1. represent stable source-unit identities and a proven CoreJS state;
-2. create a new target module from selected units;
-3. accept an explicit dependency/import order and infer boundary names;
-4. check bindings, live cells, effects, and evaluation order;
-5. return the next proven state or a structured refusal;
-6. compose a short sequence of accepted moves in memory.
-
-Initial fixtures should cover:
-
-- moving a self-contained declaration into a new module;
-- moving a declaration whose value must be imported back by the original module;
-- moving several declarations with dependencies between them; and
-- refusing a move that changes initialization order or crosses an unsafe read.
+The next runtime fixtures should exercise a retained entry with observable
+effects and a move whose dependency order changes initialization behavior.
 
 Later operations may cover reordering, re-exports, dynamic imports, lazy
 boundaries, loaders, and caches. This approach owns its operation syntax,
