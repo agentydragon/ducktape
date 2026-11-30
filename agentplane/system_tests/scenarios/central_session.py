@@ -1,4 +1,4 @@
-"""Driving central Codex sessions and reading their sampler History, shared by the central scenarios."""
+"""Creating Sessions on the central stack, driving a scripted-model turn and reading History, shared by the central scenarios."""
 
 import asyncio
 from contextlib import aclosing
