@@ -101,6 +101,19 @@ the `agentplane.allegedly.works/{idempotency-key,request-digest}` annotations, w
 owns; a retry that meets an existing object compares them. If this record moves into a database,
 the key becomes a unique key there.
 
+**Identity record methods (wire only; every one answers `UNIMPLEMENTED` until the database store
+serves them).** `claim_owners` maps exact service SPIFFE IDs to the claim kind they own
+(`sandbox|session|connection`); only those services may call `RegisterIdentityClaim`,
+`ReleaseIdentityClaim` and `SyncIdentityClaims`, and a claim's owner kind is derived from the caller's
+entry, never from a request field. `declaration_services` lists the Identity provider's service
+SPIFFE IDs, which may call only `DeclareIdentity` and `WithdrawDeclaredIdentity` and hold no other
+PolicyService role. Both require `grpc_tls.client_ca_file`; both default to empty, which denies the
+methods. The proto comments define the claim contract: fenced by Identity UID, idempotent on
+`(identity_uid, owner kind, claim_key)`, and `DeleteIdentity` (also `validate_only`) refused
+`FAILED_PRECONDITION` with one `PreconditionFailure` violation per claim (type `SandboxClaim`,
+`SessionClaim` or `ConnectionClaim`, subject the claim key). `Identity.revision`, `Identity.declared`
+and `WatchIdentitiesResponse.revision` are optional and unset while Kubernetes holds the record.
+
 `PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
 observed UID with UID and resourceVersion preconditions; garbage collection then removes what the
 Identity owns. It refuses an Identity carrying Flux's `kustomize.toolkit.fluxcd.io/name` label,

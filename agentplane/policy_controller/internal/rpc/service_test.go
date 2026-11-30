@@ -98,6 +98,11 @@ func fixture(t *testing.T, objects ...client.Object) (policyClients, *serviceTes
 // newTestService is the PolicyService over a fake cluster holding objects, with its per-method admission rules.
 func newTestService(t *testing.T, readers, writers []string, objects ...client.Object) (*Service, auth.Methods, *serviceTestClient) {
 	t.Helper()
+	return newTestServiceWithRoles(t, readers, writers, nil, nil, objects...)
+}
+
+func newTestServiceWithRoles(t *testing.T, readers, writers, declarers []string, claimOwners map[string]ClaimOwnerKind, objects ...client.Object) (*Service, auth.Methods, *serviceTestClient) {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme} {
 		if err := add(scheme); err != nil {
@@ -105,7 +110,7 @@ func newTestService(t *testing.T, readers, writers []string, objects ...client.O
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, declarers, claimOwners)
 	if err != nil {
 		t.Fatal(err)
 	}
