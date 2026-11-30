@@ -1,5 +1,5 @@
-import { fromJson, type JsonValue } from "@bufbuild/protobuf";
-import { useEffect, useState } from "react";
+import { fromJson } from "@bufbuild/protobuf";
+import { useMemo } from "react";
 
 import {
   WatchIdentitiesResponseSchema,
@@ -14,7 +14,13 @@ import {
   type PolicySetChunk,
   type WatchPolicyBindingsRequest,
 } from "../../../policy/v1/policy_service_pb";
-import { WatchCollection, type CollectionFrame } from "../transport/watch_collection";
+import {
+  useWatchCollection,
+  type CollectionConfig,
+  type CollectionFrame,
+  type CollectionWatchHandlers,
+} from "../transport/watch_collection";
+import { type StreamConnection } from "../transport/stream_reader";
 import { followWatch } from "../transport/watch_stream";
 
 /** The two independently owned resource collections shown together by the policy UI. */
@@ -22,46 +28,6 @@ export type PolicyResources = { bindings: PolicyBinding[]; sets: PolicySet[] };
 
 /** Which bindings to watch: the generated request's selector, never its unset case. */
 export type BindingSelector = Exclude<WatchPolicyBindingsRequest["selector"], { case: undefined }>;
-
-/** A collection's state: its items once a snapshot completed and the stream is live, else null. */
-type CollectionState<T> = { items: T[] | null; error: string | null };
-
-/**
- * Follows one PolicyService resource watch: a snapshot committed on completion, then upserts and
- * UID-fenced removals. A reconnect discards the old snapshot until the new one completes.
- */
-function followCollection<T extends { identity?: PolicyResourceIdentity }, S>(
-  url: string,
-  kind: string,
-  decode: (json: JsonValue) => CollectionFrame<T, S, PolicyResourceIdentity>,
-  snapshotItems: (chunk: S) => T[],
-  onChange: (state: CollectionState<T>) => void
-): () => void {
-  const collection = new WatchCollection<T, PolicyResourceIdentity>({
-    kind,
-    key: (item) => (item.identity?.uid ? item.identity.name : undefined),
-    removal: {
-      key: (identity) => (identity.uid ? identity.name : undefined),
-      matches: (held, identity) => held.identity?.uid === identity.uid,
-    },
-  });
-  return followWatch(url, {
-    onOpen: () => {
-      collection.beginSnapshot();
-      onChange({ items: null, error: null });
-    },
-    onConnection: (connection) => {
-      if (connection.phase !== "live") {
-        const error =
-          connection.phase === "reconnecting" ? (connection.lastError ?? `${kind} watch disconnected`) : null;
-        onChange({ items: null, error });
-      }
-    },
-    onFrame: (json) => {
-      if (collection.apply(decode(json), snapshotItems)) onChange({ items: collection.snapshotValues(), error: null });
-    },
-  });
-}
 
 /** The binding watch's query parameters, as gRPC-Gateway reads the request's selector. */
 function selectorQuery(selector: BindingSelector): URLSearchParams {
@@ -80,7 +46,58 @@ function selectorQuery(selector: BindingSelector): URLSearchParams {
 
 const BASE = "/upstream/policy/v1";
 
-type State = { key: string; resources: PolicyResources | null; error: string | null };
+function policyCollectionConfig<T extends { identity?: PolicyResourceIdentity }>(
+  kind: string
+): CollectionConfig<T, PolicyResourceIdentity> {
+  return {
+    kind,
+    key: (item) => (item.identity?.uid ? item.identity.name : undefined),
+    removal: {
+      key: (identity) => (identity.uid ? identity.name : undefined),
+      matches: (held, identity) => held.identity?.uid === identity.uid,
+    },
+  };
+}
+
+const POLICY_BINDINGS_CONFIG = policyCollectionConfig<PolicyBinding>("PolicyBinding");
+const POLICY_SETS_CONFIG = policyCollectionConfig<PolicySet>("PolicySet");
+const IDENTITIES_CONFIG = policyCollectionConfig<Identity>("Identity");
+
+type BindingFrame = CollectionFrame<PolicyBinding, PolicyBindingChunk, PolicyResourceIdentity>;
+type PolicySetFrame = CollectionFrame<PolicySet, PolicySetChunk, PolicyResourceIdentity>;
+type IdentityFrame = CollectionFrame<Identity, IdentityChunk, PolicyResourceIdentity>;
+
+const bindingItems = (chunk: PolicyBindingChunk): readonly PolicyBinding[] => chunk.bindings;
+const policySetItems = (chunk: PolicySetChunk): readonly PolicySet[] => chunk.policySets;
+const identityItems = (chunk: IdentityChunk): readonly Identity[] => chunk.identities;
+
+function followPolicyBindings(query: string, handlers: CollectionWatchHandlers<BindingFrame>): () => void {
+  return followWatch(`${BASE}/policy-bindings:watch?${query}`, {
+    onOpen: handlers.onOpen,
+    onConnection: handlers.onConnection,
+    onFrame: (json) => handlers.onFrame(fromJson(WatchPolicyBindingsResponseSchema, json).frame),
+  });
+}
+
+function followPolicySets(handlers: CollectionWatchHandlers<PolicySetFrame>): () => void {
+  return followWatch(`${BASE}/policy-sets:watch`, {
+    onOpen: handlers.onOpen,
+    onConnection: handlers.onConnection,
+    onFrame: (json) => handlers.onFrame(fromJson(WatchPolicySetsResponseSchema, json).frame),
+  });
+}
+
+function followIdentities(handlers: CollectionWatchHandlers<IdentityFrame>): () => void {
+  return followWatch(`${BASE}/identities:watch`, {
+    onOpen: handlers.onOpen,
+    onConnection: handlers.onConnection,
+    onFrame: (json) => handlers.onFrame(fromJson(WatchIdentitiesResponseSchema, json).frame),
+  });
+}
+
+function connectionError(kind: string, phase: StreamConnection): string | null {
+  return phase.phase === "reconnecting" ? (phase.lastError ?? `${kind} watch disconnected`) : null;
+}
 
 export function usePolicyResources(
   selector: BindingSelector | undefined,
@@ -88,68 +105,28 @@ export function usePolicyResources(
 ): { resources: PolicyResources | null; error: string | null } {
   const query = selector ? selectorQuery(selector).toString() : null;
   const key = query === null ? null : `${query}\0${fence ?? ""}`;
-  const [state, setState] = useState<State | null>(null);
-  useEffect(() => {
-    if (query === null || key === null) return;
-    let active = true;
-    let bindings: CollectionState<PolicyBinding> = { items: null, error: null };
-    let sets: CollectionState<PolicySet> = { items: null, error: null };
-    const publish = (): void => {
-      if (!active) return;
-      setState({
-        key,
-        resources: bindings.items && sets.items ? { bindings: bindings.items, sets: sets.items } : null,
-        error: bindings.error ?? sets.error,
-      });
-    };
-    publish();
-    const stopBindings = followCollection<PolicyBinding, PolicyBindingChunk>(
-      `${BASE}/policy-bindings:watch?${query}`,
-      "PolicyBinding",
-      (json) => fromJson(WatchPolicyBindingsResponseSchema, json).frame,
-      (chunk) => chunk.bindings,
-      (next) => {
-        bindings = next;
-        publish();
-      }
-    );
-    const stopSets = followCollection<PolicySet, PolicySetChunk>(
-      `${BASE}/policy-sets:watch`,
-      "PolicySet",
-      (json) => fromJson(WatchPolicySetsResponseSchema, json).frame,
-      (chunk) => chunk.policySets,
-      (next) => {
-        sets = next;
-        publish();
-      }
-    );
-    return () => {
-      active = false;
-      stopBindings();
-      stopSets();
-    };
-  }, [query, fence, key]);
-  return state?.key === key ? state : { resources: null, error: null };
+  const bindingFollow = useMemo(
+    () =>
+      query === null
+        ? null
+        : (handlers: CollectionWatchHandlers<BindingFrame>) => followPolicyBindings(query, handlers),
+    [query]
+  );
+  const setsFollow = useMemo(
+    () => (query === null ? null : (handlers: CollectionWatchHandlers<PolicySetFrame>) => followPolicySets(handlers)),
+    [query]
+  );
+  const bindings = useWatchCollection(POLICY_BINDINGS_CONFIG, bindingFollow, bindingItems, true, key);
+  const sets = useWatchCollection(POLICY_SETS_CONFIG, setsFollow, policySetItems, true, key);
+  return {
+    resources: key !== null && bindings.items && sets.items ? { bindings: bindings.items, sets: sets.items } : null,
+    error: connectionError("Policy", bindings.connection) ?? connectionError("Policy", sets.connection),
+  };
 }
 
 /** Every Identity in the policy namespace, once the watch's snapshot completed. */
 export function useIdentities(): { identities: Identity[] | null; error: string | null } {
-  const [state, setState] = useState<CollectionState<Identity>>({ items: null, error: null });
-  useEffect(() => {
-    let active = true;
-    const stop = followCollection<Identity, IdentityChunk>(
-      `${BASE}/identities:watch`,
-      "Identity",
-      (json) => fromJson(WatchIdentitiesResponseSchema, json).frame,
-      (chunk) => chunk.identities,
-      (next) => {
-        if (active) setState(next);
-      }
-    );
-    return () => {
-      active = false;
-      stop();
-    };
-  }, []);
-  return { identities: state.items, error: state.error };
+  const follow = useMemo(() => (handlers: CollectionWatchHandlers<IdentityFrame>) => followIdentities(handlers), []);
+  const identities = useWatchCollection(IDENTITIES_CONFIG, follow, identityItems, true);
+  return { identities: identities.items, error: connectionError("Identity", identities.connection) };
 }

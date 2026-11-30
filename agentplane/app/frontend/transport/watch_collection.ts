@@ -145,31 +145,52 @@ export type CollectionWatch<T> = {
  *
  * While a snapshot is replaying, `replace` and `reset` change only what is shown; its completion
  * then shows the newer snapshot.
+ *
+ * `resetKey` recreates the watch when its semantic selection changes but the `follow` callback does
+ * not. It is useful for a client-side fence that is not part of the watch URL.
  */
 export function useWatchCollection<T, S, R = never>(
   config: CollectionConfig<T, R>,
   follow: ((handlers: CollectionWatchHandlers<CollectionFrame<T, S, R>>) => () => void) | null,
-  snapshotItems: (chunk: S) => readonly T[]
+  snapshotItems: (chunk: S) => readonly T[],
+  clearOnReconnect = false,
+  resetKey: string | null = null
 ): CollectionWatch<T> {
   const [items, setItems] = useState<T[] | null>(null);
   const [connection, setConnection] = useState<StreamConnection>(() => ({ phase: "connecting", since: Date.now() }));
   const collection = useRef<WatchCollection<T, R> | null>(null);
   useEffect(() => {
-    if (follow === null) return;
+    if (follow === null) {
+      setItems(null);
+      return;
+    }
     const watched = new WatchCollection(config);
     collection.current = watched;
+    if (clearOnReconnect) {
+      setItems(null);
+      setConnection({ phase: "connecting", since: Date.now() });
+    }
     const stop = follow({
-      onOpen: () => watched.beginSnapshot(),
+      onOpen: () => {
+        watched.beginSnapshot();
+        if (clearOnReconnect) {
+          setItems(null);
+          setConnection({ phase: "connecting", since: Date.now() });
+        }
+      },
       onFrame: (frame) => {
         if (watched.apply(frame, snapshotItems)) setItems(watched.snapshotValues());
       },
-      onConnection: setConnection,
+      onConnection: (next) => {
+        if (clearOnReconnect && next.phase !== "live") setItems(null);
+        setConnection(next);
+      },
     });
     return () => {
       collection.current = null;
       stop();
     };
-  }, [config, follow, snapshotItems]);
+  }, [clearOnReconnect, config, follow, resetKey, snapshotItems]);
   const replace = useCallback(
     (item: T): void => {
       const watched = collection.current;
