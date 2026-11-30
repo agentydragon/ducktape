@@ -67,6 +67,7 @@ private def primitiveConst : CoreJS.Stmt → Bool
   | _ => false
 
 private def movableDeclaration : CoreJS.Stmt → Bool
+  | .varDecl _ | .decl .var _ _ => true
   | .decl .let_ _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
   | .decl .const _ (.obj methods) =>
@@ -86,7 +87,7 @@ def summarizeUnit (exports : List (Name × Name)) (id : Nat) (node : Lean.Json) 
     | .opaque _ [] [] _ .world => true
     | _ => ["ClassDeclaration", "ExpressionStatement"].contains (Lower.typ node)
   unless movableDeclaration stmt || retained do
-    throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement or class"
+    throw s!"unsupported source unit {id}: expected a supported declaration or retained statement"
   let summary := CheckedSplit.summarizeStmt exports stmt
   let writes := Lower.analyzeTop node
   let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
