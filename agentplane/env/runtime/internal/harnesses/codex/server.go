@@ -19,6 +19,9 @@ const InitializeRequestID = "agentplane-initialize"
 // fixedOverrides are the `-c` settings Agentplane owns: provider wiring and the Sandbox, approval and feature
 // policy its design depends on. `-c` is Codex's highest-precedence config layer, above the user and project
 // `config.toml` files, so a Session's workspace cannot change them.
+// TODO: Consider moving the flags that are preferences, not design constraints (`skills.*`, `include_*`,
+// `web_search`, `features.*` other than the Sandbox and egress ones), out of this list into defaults that
+// `codex.config` may override. Needs a split between reserved keys and overridable defaults in `ValidateConfig`.
 func fixedOverrides(baseURL, catalogURL string) []codexOverride {
 	return []codexOverride{
 		// TODO: Consider exporting native Codex OpenTelemetry to an Agentplane collector.
