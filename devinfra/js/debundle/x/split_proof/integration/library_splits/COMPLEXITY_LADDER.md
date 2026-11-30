@@ -1,5 +1,23 @@
 # Public placement ladder
 
+The goal is to debundle a package so that its output files group the code roughly
+as the upstream authors did. Use the package's release artifact, or build its
+upstream entry point at the pinned revision. Use that revision's source tree
+as the reference for file boundaries. Existing Ducktape fixtures can exercise
+individual operations. Their hand-picked inputs and expected outputs do not
+establish an upstream layout.
+
+For example, if upstream defines a helper and two functions in one file, look
+for those three definitions together in the debundled output. Record members
+left in the entry, spread across output files, or mixed with code from other
+upstream files. This comparison tolerates renamed bindings and generated
+import/export glue. For a partial bundle, identify the upstream files that
+actually contributed code and mark uncertain origins as unknown. A consumer
+test checks that the split still runs; source-file recovery is a separate result.
+
+Retrier is a behavioral smoke test. Its one upstream implementation file gives
+it no inter-file boundary to recover.
+
 See the [ordinary CLI workload cohort](WORKLOAD_COHORT.md) for the four pinned
 libraries, Acorn consumer projections, and corpus checkpoints.
 The [Zod v3 locale split](ZOD_V3_STATIC_GRAPH.md) records the separate
@@ -7,17 +25,17 @@ boundary for an unbundled static graph exercised through its public entry.
 
 ## Original source files by package
 
-| Upstream release                                                                                              | Source files | Counted upstream paths                                                                             | Original files represented in the Ducktape input                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------- | -----------: | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Retrier 0.4.3](https://github.com/humanwhocodes/retry/tree/e4cd0fc1148c51de3df40ff8b40f975f5cabf6c9/src)     |            1 | `src/retrier.js`                                                                                   | 1. The [operations test](retrier/README.md#operations-split) creates a new boundary inside this file.                                                                                       |
-| [Acorn 8.19.0](https://github.com/acornjs/acorn/tree/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src)      |           26 | `acorn/src/`, including the CLI and five generated Unicode tables                                  | 25 attributed files in the readable parser bundle.                                                                                                                                          |
-| [semver 7.8.6](https://github.com/npm/node-semver/tree/b37b033b585ad5e575afeccadb426ea41bc6cea4)              |           50 | `index.js`, `preload.js`, and JS under `bin/`, `classes/`, `functions/`, `internal/`, `ranges/`    | 47 attributed files in the readable bundle.                                                                                                                                                 |
-| [D3 Shape 1.3.7](https://github.com/d3/d3-shape/tree/v1.3.7/src)                                              |           52 | `src/`                                                                                             | 3 shipped modules in the [BasisClosed fixture](D3_BASIS_CLOSED_GRAPH.md).                                                                                                                   |
-| [Zod 4.6.7](https://github.com/colinhacks/zod/tree/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src) |          125 | `packages/zod/src/`, including v3, v4, Mini, and locales                                           | 95 mapped inputs in the readable bundle. 90 contribute identifiable implementation units.                                                                                                   |
-| [lodash-es 4.18.1](https://github.com/lodash/lodash/tree/d85490ebfb8f49ddc1eab84892aa33a3ef547894)            |          644 | Root `*.js` modules in the published ES module release                                             | 202 attributed files in the readable [ten-export bundle](entries/lodash.mjs).                                                                                                               |
-| [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1)                                   |          396 | `excalidraw-app/` (34), `packages/excalidraw/` (342), `packages/math/` (14), `packages/utils/` (6) | Total contributing source files unknown. The [deployment audit](../PUBLIC_SCOREBOARD.md#pinned-excalidraw-source-owner-audit) covers 79 shipped chunks and identifies some original owners. |
+| Upstream release                                                                                              | Source files | Counted upstream paths                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | -----------: | -------------------------------------------------------------------------------------------------- |
+| [Retrier 0.4.3](https://github.com/humanwhocodes/retry/tree/e4cd0fc1148c51de3df40ff8b40f975f5cabf6c9/src)     |            1 | `src/retrier.js`                                                                                   |
+| [Acorn 8.19.0](https://github.com/acornjs/acorn/tree/0e0ece7cc7202624d4aca531be4b515b0114b5d0/acorn/src)      |           26 | `acorn/src/`, including the CLI and five generated Unicode tables                                  |
+| [semver 7.8.6](https://github.com/npm/node-semver/tree/b37b033b585ad5e575afeccadb426ea41bc6cea4)              |           50 | `index.js`, `preload.js`, and JS under `bin/`, `classes/`, `functions/`, `internal/`, `ranges/`    |
+| [D3 Shape 1.3.7](https://github.com/d3/d3-shape/tree/v1.3.7/src)                                              |           52 | `src/`                                                                                             |
+| [Zod 4.6.7](https://github.com/colinhacks/zod/tree/b500a2ee95134f81d74da7911d7378dd2853d042/packages/zod/src) |          125 | `packages/zod/src/`, including v3, v4, Mini, and locales                                           |
+| [lodash-es 4.18.1](https://github.com/lodash/lodash/tree/d85490ebfb8f49ddc1eab84892aa33a3ef547894)            |          644 | Root `*.js` modules in the published ES module release                                             |
+| [Excalidraw v0.18.1](https://github.com/excalidraw/excalidraw/tree/v0.18.1)                                   |          396 | `excalidraw-app/` (34), `packages/excalidraw/` (342), `packages/math/` (14), `packages/utils/` (6) |
 
-The source-file column counts JS, JSX, and TypeScript files (including TSX) in the listed release paths. It excludes declaration files, tests (including colocated `*.test.*`, `*.spec.*`, and `packages/utils/test-utils.ts`), mocks, snapshots, and benchmarks. Dependencies and Ducktape's fixture entries are outside those paths. The [source-ownership audit](SOURCE_OWNERSHIP.md) gives the attribution method for the four readable bundles.
+The source-file column counts JS, JSX, and TypeScript files (including TSX) in the listed release paths. It excludes declaration files, tests (including colocated `*.test.*`, `*.spec.*`, and `packages/utils/test-utils.ts`), mocks, snapshots, and benchmarks. These counts describe the upstream source tree. Tree-shaking and entry-point selection can omit some of those files from a particular bundle.
 
 ## Historical placement results
 
