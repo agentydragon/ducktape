@@ -59,7 +59,7 @@ def main (args : List String) : IO Unit := do
     if mode != "control" && raw != originalRaw then
       throw (IO.userError "projected class bytes differ from ordinal 7")
     let programs ← IO.ofExcept (ESTreeEmit.programs nodes (EsmSplit.Approaches.OrderedPlan.sourceBundle nodes) plan text)
-    let part : OutputPart := ⟨programs, text, projected, work⟩
+    let part : OutputPart := { programs, source := text, input := projected, work }
     if mode != "check" then
       IO.FS.createDir out
       let manifest ← writeProgramManifest programs work

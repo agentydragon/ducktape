@@ -36,7 +36,7 @@ def main (args : List String) : IO Unit := do
       let manifest ← writeProgramManifest programs work
       IO.FS.createDir staged
       javascript #["--print"] #[manifest, staged, input]
-      let part : OutputPart := ⟨programs, source, input, work⟩
+      let part : OutputPart := { programs, source, input, work }
       let .ok files ←
         certifyOutput [part] staged work true false
             (fun files => pure (.ok files)) | throw (IO.userError "scratch ESTree recheck refused")
