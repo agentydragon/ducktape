@@ -57,8 +57,8 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 `a.mjs`. A refusal identifies the failing operation (starting at 1) and
 prevents publication of the output directory.
 
-A move extracts single-name `const` declarations and synchronous function
-declarations from an import-free input. A single-name `let` can move with
+A move extracts single-name `const` declarations, synchronous function
+declarations and whole top-level expression statements from an import-free input. A single-name `let` can move with
 a primitive initializer and its writers.
 Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
@@ -107,18 +107,22 @@ and imports it into the entry, where registration, invocation and the cache
 remain. Calling a method through the table preserves its receiver. A factory
 passed inline to a registration call can move with the call.
 
-A top-level statement such as `table.build = function (...) { ... }` or
-`table.register(key, callbackExpression)` can move by its original statement
-ordinal when the assigned function or an inline argument lowers to a
-synchronous CoreJS function or arrow. The worker evaluates the entire statement,
-including the original property access, receiver and arguments. The linked
-schedule preserves the closure's allocation region and captured cells. The
-output check also compares the reparsed registration syntax to that source
-ordinal. The [registration fixture](fixtures/factory_registration/) moves two
-such statements. Its unchanged consumer checks the registered callback's identity,
-the receiver when called with another object, and the cache in the entry.
-Moving a registration across a change of receiver, or moving a callback
-away from a binding it writes, fails before publication.
+Select a top-level expression statement by its original ordinal in `units`.
+The worker evaluates the whole expression, including its receiver, property
+lookups, arguments and nested functions. The checker compares the linked
+order and captured cells and checks the reparsed statement against its
+original syntax. Expressions outside concrete CoreJS lowering use the same
+opaque unit and checked captures in both programs. The
+[expression fixture](fixtures/expression_statements/) moves an ambient call,
+a setter invocation and a destructuring assignment; its host records the
+getter and setter order in Node.
+
+The [registration fixture](fixtures/factory_registration/) moves
+`table.build = function (...) { ... }` and `table.register(key, function (...) { ... })`.
+Its unchanged consumer checks callback identity, a rebound receiver, and the
+entry's call count and cache identity after two requests. Moving the
+registration across a change of receiver, or moving the callback away from
+a binding it writes, fails before publication.
 
 Individual methods of one object literal share the table's source unit.
 Giving an inline function its own worker export would add an ESM cell and

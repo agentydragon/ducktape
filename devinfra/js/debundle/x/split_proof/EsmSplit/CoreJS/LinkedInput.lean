@@ -293,17 +293,6 @@ private def opaqueConstInitializer (j : Json) : Bool :=
           (Lower.typ (Lower.fld decl "init"))
     | _ => false
 
-private def concreteFunction : Expr → Bool
-  | .func fn => (fn.kind == .normal || fn.kind == .arrow) && fn.opaqueBody.isNone
-  | _ => false
-
-/-- An entire installation or registration expression. Its callee, receiver and
-argument evaluations travel with the closure in their original source region. -/
-def callableRegistration : Stmt → Bool
-  | .expr (.assign (.member ..) rhs) => concreteFunction rhs
-  | .expr (.call _ args) | .expr (.callMethod _ _ args) => args.any concreteFunction
-  | _ => false
-
 private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (origin : Nat) (providerSite : Option (String × Nat)) (j : Json) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
@@ -335,19 +324,15 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
       return ← retain none
   | .operations =>
     if !exported && Lower.typ j == "ExpressionStatement" then
-      let expr := Lower.fld j "expression"
-      let inline := fun fn =>
-        ["FunctionExpression", "ArrowFunctionExpression"].contains (Lower.typ fn)
-      if (Lower.typ expr == "CallExpression" && (Lower.items (Lower.fld expr "arguments")).any inline) ||
-          (Lower.typ expr == "AssignmentExpression" && inline (Lower.fld expr "right")) then
-        if (Lower.outsideModel false j).isNone && !FromESTree.needsOpaqueContext j (wholeUnit := true) then
-          let (ast, sites) := numberSites origin format.scripts j
-          if let .ok stmt := FromESTree.linkedUnit imports ast profile then
-            if callableRegistration stmt && sites.templates.isEmpty then
-              return (stmt, [], [])
-    if (!exported &&
-        ["ExpressionStatement", "IfStatement", "BlockStatement", "TryStatement"].contains
-          (Lower.typ j)) || opaqueConstInitializer j then
+      -- Retention checks source context and captures even when this unit lowers concretely.
+      let opaque ← retain none
+      let (ast, sites) := numberSites origin format.scripts j
+      if sites.templates.isEmpty then
+        if let .ok stmt := FromESTree.linkedUnit imports ast profile then
+          return (stmt, [], [])
+      return opaque
+    if (!exported && ["IfStatement", "BlockStatement", "TryStatement"].contains (Lower.typ j)) ||
+        opaqueConstInitializer j then
       return ← retain none
     checkOperationsClosureContext j
   | .linked | .deferredClass _ =>
@@ -547,7 +532,8 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
       let actual := unwrapExportedDeclaration ast
       let checkedKind := match stmt with
         | .opaque .. => some "opaque unit"
-        | _ => if callableRegistration stmt || checksClosureSyntax actual then some "closure unit" else none
+        | _ => if Lower.typ actual == "ExpressionStatement" then some "expression statement"
+          else if checksClosureSyntax actual then some "closure unit" else none
       if let some kind := checkedKind then
         let some expected := original[id]? | throw s!"source unit {id} is missing"
         unless
