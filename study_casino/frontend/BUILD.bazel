@@ -38,7 +38,7 @@ js_library(
     srcs = ["use_casino.js"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_study_data",
         ":sync",
     ],
 )
@@ -59,9 +59,63 @@ js_library(
 )
 
 js_library(
-    name = "shared",
-    srcs = ["shared.jsx"],
-    deps = [":node_modules/react"],
+    name = "shared_format",
+    srcs = ["shared/format.js"],
+    deps = [],
+)
+
+js_library(
+    name = "shared_session_rows",
+    srcs = ["shared/session_rows.jsx"],
+    deps = [
+        ":node_modules/react",
+        ":shared_format",
+        ":shared_theme",
+        ":shared_ui",
+    ],
+)
+
+js_library(
+    name = "shared_study_charts",
+    srcs = ["shared/study_charts.jsx"],
+    deps = [
+        ":node_modules/react",
+        ":shared_format",
+        ":shared_study_data",
+        ":shared_theme",
+        ":shared_ui",
+    ],
+)
+
+js_library(
+    name = "shared_study_data",
+    srcs = ["shared/study_data.js"],
+    deps = [
+        ":shared_theme",
+    ],
+)
+
+js_library(
+    name = "shared_theme",
+    srcs = ["shared/theme.js"],
+    deps = [],
+)
+
+js_library(
+    name = "shared_ui",
+    srcs = ["shared/ui.jsx"],
+    deps = [
+        ":shared_theme",
+    ],
+)
+
+js_library(
+    name = "shared_win_burst",
+    srcs = ["shared/win_burst.jsx"],
+    deps = [
+        ":node_modules/react",
+        ":shared_theme",
+    ],
 )
 
 js_library(
@@ -69,7 +123,10 @@ js_library(
     srcs = ["StudyView.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_format",
+        ":shared_study_data",
+        ":shared_theme",
+        ":shared_ui",
     ],
 )
 
@@ -78,7 +135,9 @@ js_library(
     srcs = ["Roulette.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_theme",
+        ":shared_ui",
+        ":shared_win_burst",
         "//study_casino:game_rules",
     ],
 )
@@ -88,7 +147,9 @@ js_library(
     srcs = ["Slots.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_theme",
+        ":shared_ui",
+        ":shared_win_burst",
         "//study_casino:game_rules",
     ],
 )
@@ -98,7 +159,9 @@ js_library(
     srcs = ["Blackjack.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_theme",
+        ":shared_ui",
+        ":shared_win_burst",
     ],
 )
 
@@ -107,7 +170,9 @@ js_library(
     srcs = ["PrizesView.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_format",
+        ":shared_theme",
+        ":shared_ui",
     ],
 )
 
@@ -116,7 +181,12 @@ js_library(
     srcs = ["StatsView.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_format",
+        ":shared_session_rows",
+        ":shared_study_charts",
+        ":shared_study_data",
+        ":shared_theme",
+        ":shared_ui",
         ":sync",
     ],
 )
@@ -126,7 +196,9 @@ js_library(
     srcs = ["AdminView.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_format",
+        ":shared_theme",
+        ":shared_ui",
         ":sync",
     ],
 )
@@ -136,7 +208,8 @@ js_library(
     srcs = ["CasinoStatsView.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_theme",
+        ":shared_ui",
         ":sync",
     ],
 )
@@ -146,7 +219,8 @@ js_library(
     srcs = ["ChangelogModal.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_theme",
+        ":shared_ui",
     ],
 )
 
@@ -155,7 +229,8 @@ js_library(
     srcs = ["StreakStrip.jsx"],
     deps = [
         ":node_modules/react",
-        ":shared",
+        ":shared_study_data",
+        ":shared_theme",
     ],
 )
 
@@ -170,7 +245,9 @@ js_library(
         ":node_modules/react",
         ":prizes_view",
         ":roulette",
-        ":shared",
+        ":shared_format",
+        ":shared_study_data",
+        ":shared_theme",
         ":slots",
         ":stats_view",
         ":streak_strip",
@@ -224,7 +301,7 @@ esbuild(
         ":changelog_modal",
         ":node_modules/react",
         ":node_modules/react-dom",
-        ":shared",
+        ":shared_theme",
         ":study_casino",
         ":study_view",
         ":sync",
