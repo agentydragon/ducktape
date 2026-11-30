@@ -4,7 +4,7 @@ import EsmSplit.CoreJS.IndexedSourceFacts
 import EsmSplit.CoreJS.IndexedSourceSchedule
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.TerminalConstructorInput
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json)
 open CoreJS
@@ -38,7 +38,7 @@ private def checkGraph (j : Json) (specText sourceText : String) : IO Unit := do
   require (m.body.map Prod.fst == List.range 32) "lost original executable identities"
   require (m.exports == pairs) "module exports differ from the original export list"
   let _ ← IO.ofExcept (TerminalConstructorInput.check (p, rows))
-  let bundle := EsmSplit.LowerSplit.sourceBundle decoded.nodes
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let spec ← IO.ofExcept (EsmSplit.parseAuthoredSpec specText)
   let sequence ← IO.ofExcept (IndexedSourceSchedule.checkSequence decoded bundle)
   let built ←
@@ -111,7 +111,7 @@ private def checkSparse (j : Json) (specText : String) : IO Unit := do
       "interior export or alias changed"
   require (m.body.map Prod.fst == [0, 2]) "interior export shifted executable identities"
   require (m.exports == [("exposed", "seed")]) "interior public binding changed"
-  let bundle := EsmSplit.LowerSplit.sourceBundle decoded.nodes
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let request ← IO.ofExcept (EsmSplit.parseAuthoredSpec specText)
   let evidence ← IO.ofExcept (IndexedSourceSchedule.check decoded bundle request)
   let _sourceFacts := IndexedSourceSchedule.sourceInductionFacts evidence.sequence
@@ -164,7 +164,7 @@ private def checkAliases (j : Json) : IO Unit := do
   require (empty.ordinal == 2 && empty.names.isEmpty) "empty export list was omitted"
   require (m.body.map Prod.fst == [0, 3]) "export metadata became executable"
   require (m.exports == pairs) "alias export table changed"
-  let bundle := EsmSplit.LowerSplit.sourceBundle decoded.nodes
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let sequence ← IO.ofExcept (IndexedSourceSchedule.checkSequence decoded bundle)
   let _sourceFacts := IndexedSourceSchedule.sourceInductionFacts sequence
   let _noSkippedSlots := IndexedSourceSchedule.noOmittedSourceRows sequence

@@ -35,7 +35,7 @@ import { fileURLToPath } from "node:url";
 import { acorn, eslintScope } from "../translation/parser.mjs";
 import { parse as parseYaml } from "yaml";
 import { dumpParsed } from "../translation/annotated_estree.mjs";
-import { writeDeployment } from "../translation/testing/deployment_manifest.mjs";
+import { writeDeployment } from "../approaches/ordered_plan/testing/deployment_manifest.mjs";
 import { parseModule, topLevelStatements } from "../translation/scope_metadata.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

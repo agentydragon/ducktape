@@ -90,7 +90,7 @@ The executable path is `bindingCertificate` → `bindingMayMove` →
 `Stmt.bindingFootprint` and `declareTops_bundleEnv_injective`;
 `moves_preserve_of_certifiedMovesOk` supplies the whole-program result.
 The diagnostic model report (`modelDiagnostics` in
-[`LowerSplit/Diagnostic.lean`](../EsmSplit/LowerSplit/Diagnostic.lean)) calls this
+[`Approaches/OrderedPlan/Diagnostic.lean`](../EsmSplit/Approaches/OrderedPlan/Diagnostic.lean)) calls this
 `moves (certified bindings)` when the existing syntax-only rule cannot cover a plan.
 
 The integration regressions swap independent assignments such as `x = 1` and

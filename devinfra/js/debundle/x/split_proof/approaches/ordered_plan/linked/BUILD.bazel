@@ -7,10 +7,7 @@ package(default_testonly = True)
 js_library(
     name = "harness",
     srcs = ["harness.mjs"],
-    deps = [
-        "//devinfra/js/debundle/x/split_proof/translation:node_modules/acorn",
-        "//devinfra/js/debundle/x/split_proof/translation:node_modules/astring",
-    ],
+    deps = ["//devinfra/js/debundle/x/split_proof/translation:parser"],
 )
 
 js_test(
@@ -48,7 +45,7 @@ js_library(
 _TEST_DATA = [
     ":harness",
     "//devinfra/js/debundle/x/split_proof:lowersplit",
-    "//devinfra/js/debundle/x/split_proof/translation/testing:split",
+    "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/testing:split",
 ]
 
 _TEST_ENV = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"}
@@ -104,8 +101,8 @@ js_test(
     data = [
         ":harness",
         "//devinfra/js/debundle/x/split_proof:checked_artifact_test_runner",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/testing:split",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "checked_artifact_test.mjs",
     env = {
@@ -121,8 +118,8 @@ js_test(
     data = [
         ":harness",
         "//devinfra/js/debundle/x/split_proof:checked_artifact_test_runner",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/testing:split",
         "//devinfra/js/debundle/x/split_proof/translation:module_io",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
     ],
     entry_point = "sparse_checked_artifact_test.mjs",
     env = {
@@ -171,7 +168,7 @@ js_test(
     data = _TEST_DATA + [
         ":ordered_plan_fixtures",
         "//devinfra/js/debundle/x/split_proof:split_diagnostic",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/testing:deployment_manifest",
     ],
     entry_point = "staged_ast_gate_test.mjs",
     env = dict(
@@ -185,8 +182,7 @@ js_test(
     name = "retained_remainder_test",
     data = glob(["fixtures/retained_remainder/**"]) + [
         "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation:node_modules/acorn",
-        "//devinfra/js/debundle/x/split_proof/translation:node_modules/astring",
+        "//devinfra/js/debundle/x/split_proof/translation:parser",
     ],
     entry_point = "retained_remainder_test.mjs",
     env = _TEST_ENV,
@@ -207,7 +203,7 @@ js_test(
     data = [
         ":ordered_plan_fixtures",
         "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/testing:split",
     ],
     entry_point = "var_constructor_test.mjs",
     env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},

@@ -1,10 +1,10 @@
 import EsmSplit.CoreJS.DeferredClassCreation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ESTreeUnits
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import EsmSplit.SplitFiles
 
-open Lean CoreJS EsmSplit SplitFiles
+open Lean CoreJS EsmSplit EsmSplit.Approaches.OrderedPlan SplitFiles
 
 private def sourceSlice (text : String) (node : Json) : Except String String := do
   -- The authenticated fixture is ASCII. Acorn offsets also count characters here.
@@ -58,7 +58,7 @@ def main (args : List String) : IO Unit := do
     let originalRaw ← IO.ofExcept (sourceSlice fullText original)
     if mode != "control" && raw != originalRaw then
       throw (IO.userError "projected class bytes differ from ordinal 7")
-    let programs ← IO.ofExcept (ESTreeEmit.programs nodes (LowerSplit.sourceBundle nodes) plan text)
+    let programs ← IO.ofExcept (ESTreeEmit.programs nodes (EsmSplit.Approaches.OrderedPlan.sourceBundle nodes) plan text)
     let part : OutputPart := ⟨programs, text, projected, work⟩
     if mode != "check" then
       IO.FS.createDir out

@@ -5,7 +5,7 @@ import EsmSplit.SplitFiles
 
 /-! Source, footprints and placement shared by the certified split and the diagnostic preview. -/
 
-namespace EsmSplit.LowerSplit
+namespace EsmSplit.Approaches.OrderedPlan
 
 open Lean EsmSplit.SplitFiles
 
@@ -199,4 +199,4 @@ def planSplit (B : Bundle) (S : Spec) (timings : Bool) : IO Plan := do
   let _ ← IO.lazyPure fun _ => P.mods.length + (P.mods.map (·.imports.length)).sum
   return P
 
-end EsmSplit.LowerSplit
+end EsmSplit.Approaches.OrderedPlan

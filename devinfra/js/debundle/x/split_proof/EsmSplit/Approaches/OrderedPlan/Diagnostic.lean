@@ -1,10 +1,10 @@
 import EsmSplit.CoreJS.Declaration.Certificate
 import EsmSplit.CoreJS.HeritageCertificate
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 
 /-! Report plan checks and model diagnostics without emitting modules. -/
 
-namespace EsmSplit.LowerSplit
+namespace EsmSplit.Approaches.OrderedPlan
 
 open Lean EsmSplit.SplitFiles
 
@@ -447,4 +447,4 @@ def diagnostic (args : List String) : IO UInt32 := do
         manifest.chunks | throw (IO.userError "diagnostic options require one original chunk")
       runDiagnostic chunk out options work
 
-end EsmSplit.LowerSplit
+end EsmSplit.Approaches.OrderedPlan

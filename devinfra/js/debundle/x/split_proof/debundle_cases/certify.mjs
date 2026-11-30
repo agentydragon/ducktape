@@ -1,7 +1,7 @@
 // Certify the same owner assignment used for diagnostic comparison, from the JS bytes.
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { writeDeployment } from "../translation/testing/deployment_manifest.mjs";
+import { writeDeployment } from "../approaches/ordered_plan/testing/deployment_manifest.mjs";
 
 // A certificate process parses and links a whole deployment. Keep a finite
 // deadline but allow for remote CI contention during emission and disk checks.

@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { writeDeployment } from "../translation/testing/deployment_manifest.mjs";
+import { writeDeployment } from "../approaches/ordered_plan/testing/deployment_manifest.mjs";
 import { expectationLedger, observeExpectations } from "./expectations.mjs";
 
 const partial = { stdout: "", source: { "main/entry.js": { contains: ["value"] } }, check_all_js: true, future: true };

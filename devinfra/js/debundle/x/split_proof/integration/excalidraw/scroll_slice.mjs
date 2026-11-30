@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { walk } from "../../translation/syntax_inventory.mjs";
-import { writeDeployment } from "../../translation/testing/deployment_manifest.mjs";
+import { writeDeployment } from "../../approaches/ordered_plan/testing/deployment_manifest.mjs";
 import { acorn, eslintScope } from "../../translation/parser.mjs";
 import { parseModule, topLevelStatements } from "../../translation/scope_metadata.mjs";
 

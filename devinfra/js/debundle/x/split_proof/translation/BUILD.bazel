@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("//devinfra/lint:linters.bzl", "eslint_test")
-load("//devinfra/python:defs.bzl", "py_test")
 load(":fuzz_test_rules.bzl", "seed_pair_tests")
 
 # These Python diagnostics remain hand-run tools, as they were under experiments/.
@@ -14,6 +13,7 @@ js_library(
     name = "scope_metadata",
     srcs = ["scope_metadata.mjs"],
     visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/x/split_proof/lowering:__pkg__",
@@ -26,10 +26,10 @@ js_library(
     name = "annotated_estree",
     srcs = ["annotated_estree.mjs"],
     visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/translation/testing:__pkg__",
     ],
     deps = [":scope_metadata"],
@@ -47,10 +47,10 @@ js_binary(
     entry_point = "module_io.mjs",
     visibility = [
         "//devinfra/js/debundle/x/split_proof:__pkg__",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__",
     ],
 )
 
@@ -134,14 +134,6 @@ js_test(
     entry_point = "annotated_snapshot_test.mjs",
 )
 
-_NESTED_OUTPUT_DATA = [
-    "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
-    "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ":parser",
-    ":scope_metadata",
-    "//devinfra/js/debundle/x/split_proof:lowersplit",
-]
-
 js_test(
     name = "lower_exports_test",
     size = "medium",
@@ -151,13 +143,6 @@ js_test(
     ],
     entry_point = "lower_exports_test.mjs",
     env = {"LOWER": "$(rootpath //devinfra/js/debundle/x/split_proof:lower)"},
-)
-
-js_test(
-    name = "nested_output_paths_test",
-    data = _NESTED_OUTPUT_DATA + ["//devinfra/js/debundle/x/split_proof/translation/linked:ordered_plan_fixtures"],
-    entry_point = "nested_output_paths_test.mjs",
-    env = {"LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)"},
 )
 
 js_test(
@@ -445,21 +430,6 @@ js_test(
 )
 
 js_test(
-    name = "iterator_close_boundary_test",
-    data = [
-        ":parser",
-        "//devinfra/js/debundle/x/split_proof:corejs",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:split",
-    ],
-    entry_point = "iterator_close_boundary_test.mjs",
-    env = {
-        "COREJS": "$(rootpath //devinfra/js/debundle/x/split_proof:corejs)",
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
-    },
-)
-
-js_test(
     name = "corejs_ast_lowering_test",
     timeout = "long",
     data = [
@@ -471,8 +441,8 @@ js_test(
         ":split_dump",
         "//devinfra/js/debundle/x/split_proof:corejs",
         "//devinfra/js/debundle/x/split_proof:split_diagnostic",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/testing:deployment_manifest",
         "//devinfra/js/debundle/x/split_proof/model:to_core",
-        "//devinfra/js/debundle/x/split_proof/translation/testing:deployment_manifest",
     ],
     entry_point = "corejs_ast_lowering_test.mjs",
     env = {
@@ -503,17 +473,19 @@ js_library(
     name = "parser",
     srcs = ["parser.mjs"],
     visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan:__pkg__",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/debundle_cases:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/x/split_proof/lowering:__pkg__",
         "//devinfra/js/debundle/x/split_proof/model:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/translation/testing:__pkg__",
     ],
     deps = [
         ":annotated_estree",
         ":node_modules/acorn",
+        ":node_modules/astring",
         ":node_modules/eslint-scope",
         ":scope_metadata",
     ],
@@ -527,18 +499,6 @@ js_test(
         ":scope_metadata",
     ],
     entry_point = "parser_dump_test.mjs",
-)
-
-py_test(
-    name = "test_stack_location",
-    srcs = ["test_stack_location.py"],
-    data = ["//devinfra/js/debundle/x/split_proof/translation/testing:split_cli"],
-    env = {"SPLIT_HELPER": "$(rlocationpath //devinfra/js/debundle/x/split_proof/translation/testing:split_cli)"},
-    deps = [
-        "//:conftest",
-        "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
-    ],
 )
 
 js_library(

@@ -1611,8 +1611,8 @@ lean_proof_test(
 
 test_runner(
     name = "checked_artifact_test_runner",
-    src = "CheckedSplitArtifactMain.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__"],
+    src = "EsmSplit/Approaches/OrderedPlan/CheckedArtifactMain.lean",
+    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__"],
     deps = [
         ":checked_artifact",
         ":estree_emit",
@@ -1632,7 +1632,7 @@ lean_proof_test(
 # Input-only consumers do not need to compile or link the certification workflows.
 lean_library(
     name = "lowersplit_input",
-    srcs = ["EsmSplit/LowerSplit/Input.lean"],
+    srcs = ["EsmSplit/Approaches/OrderedPlan/Input.lean"],
     deps = [
         ":cli",
         ":corejs_split",
@@ -1643,7 +1643,7 @@ lean_library(
 
 lean_library(
     name = "lowersplit_diagnostic",
-    srcs = ["EsmSplit/LowerSplit/Diagnostic.lean"],
+    srcs = ["EsmSplit/Approaches/OrderedPlan/Diagnostic.lean"],
     deps = [
         ":cli",
         ":corejs_declaration_certificate",
@@ -1656,7 +1656,7 @@ lean_library(
 
 lean_library(
     name = "lowersplit_certified",
-    srcs = ["EsmSplit/LowerSplit/Certified.lean"],
+    srcs = ["EsmSplit/Approaches/OrderedPlan/Certified.lean"],
     deps = [
         ":cli",
         ":corejs_authenticated_source",
@@ -1703,7 +1703,7 @@ lean_proof_test(
 # Diagnostic runs need no linked certificate evaluator or structural proofs.
 lean_library(
     name = "lowersplit_diagnostic_core_modules",
-    srcs = ["EsmSplit/LowerSplitDiagnosticMain.lean"],
+    srcs = ["EsmSplit/Approaches/OrderedPlan/DiagnosticMain.lean"],
     visibility = ["//visibility:private"],
     deps = [":lowersplit_diagnostic"],
 )
@@ -1715,7 +1715,7 @@ lean_binary(
 
 lean_library(
     name = "lowersplit_core_modules",
-    srcs = ["EsmSplit/LowerSplitMain.lean"],
+    srcs = ["EsmSplit/Approaches/OrderedPlan/Main.lean"],
     visibility = ["//visibility:private"],
     deps = [":lowersplit_certified"],
 )
@@ -1723,8 +1723,8 @@ lean_library(
 lean_binary(
     name = "lowersplit_core",
     visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/translation:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__",
     ],
     deps = [":lowersplit_core_modules"],
 )
@@ -1732,7 +1732,7 @@ lean_binary(
 test_runner(
     name = "provider_input_boundary_test_runner",
     src = "ProviderInputBoundaryTest.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__"],
     deps = [
         ":corejs_linked_input",
         ":corejs_linked_pivot_certificate",
@@ -1795,7 +1795,7 @@ lean_proof_test(
 test_runner(
     name = "joint_static_test_runner",
     src = "JointStaticTest.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__"],
     deps = [
         ":cli",
         ":corejs_joint_static",
@@ -1823,7 +1823,7 @@ test_runner(
 test_runner(
     name = "hoisted_helper_link_test_runner",
     src = "HoistedHelperLinkTest.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__"],
     deps = [
         ":cli",
         ":corejs_authenticated_source",
@@ -1982,9 +1982,9 @@ test_runner(
     name = "linked_input_test_runner",
     src = "LinkedInputTest.lean",
     visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__",
-        "//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__",
     ],
     deps = [
         ":cli",
@@ -2173,6 +2173,7 @@ lean_library(
 lean_binary(
     name = "corejs",
     visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/x/split_proof/integration/library_splits:__pkg__",
         "//devinfra/js/debundle/x/split_proof/model:__pkg__",
@@ -4388,7 +4389,7 @@ lean_proof_test(
 test_runner(
     name = "await_staged_link_test_runner",
     src = "AwaitStagedLinkTest.lean",
-    visibility = ["//devinfra/js/debundle/x/split_proof/translation/linked:__pkg__"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__"],
     deps = [
         ":corejs_entry_exports",
         ":corejs_eval",

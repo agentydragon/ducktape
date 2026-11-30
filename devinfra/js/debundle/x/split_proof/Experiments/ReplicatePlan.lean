@@ -1,9 +1,9 @@
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import Std.Data.HashSet
 
 /-! Time the planner on renamed copies of a public library's footprints. -/
 
-open EsmSplit EsmSplit.LowerSplit
+open EsmSplit EsmSplit.Approaches.OrderedPlan
 
 private def replicateBundle (K : Nat) (B : Bundle) : Bundle :=
   let declared : Std.HashSet String := Std.HashSet.ofList (B.flatMap (·.defs))

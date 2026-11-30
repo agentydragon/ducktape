@@ -4,14 +4,14 @@ import EsmSplit.CoreJS.CheckedSplit
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.ESTreeEmit
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import EsmSplit.Plan
 import EsmSplit.SplitFiles
 
 /-! Check an authored, order-preserving split against a supplied
 plan, then publish or independently check the realized artifact. -/
 
-namespace EsmSplit.LowerSplit
+namespace EsmSplit.Approaches.OrderedPlan
 
 open Lean EsmSplit.SplitFiles
 
@@ -143,4 +143,4 @@ def certified (args : List String) : IO UInt32 := do
   catch e =>
     reject args.requested e.toString
 
-end EsmSplit.LowerSplit
+end EsmSplit.Approaches.OrderedPlan

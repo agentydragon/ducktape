@@ -3,8 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { parse } from "acorn";
-import { generate } from "astring";
+import { acorn, astring } from "../../../translation/parser.mjs";
 
 const root = process.env.TEST_TMPDIR;
 const splitter = process.env.LOWERSPLIT;
@@ -81,14 +80,14 @@ for (const [name, files, expected] of [
 const basicOut = path.join(root, "basic");
 const basicEntry = path.join(basicOut, "entry.mjs");
 const baselineObservation = observe(basicEntry);
-const ast = parse(readFileSync(basicEntry, "utf8"), { ecmaVersion: "latest", sourceType: "module" });
+const ast = acorn.parse(readFileSync(basicEntry, "utf8"), { ecmaVersion: "latest", sourceType: "module" });
 const worker = ast.body.find((node) => node.type === "ImportDeclaration" && node.source.value === "./worker.mjs");
 assert(worker);
 const count = worker.specifiers.find((specifier) => specifier.imported.name === "count");
 assert(count);
 assert.equal(count.local.name, "count");
 count.imported = { ...count.imported, name: "peer" };
-const tampered = generate(ast);
+const tampered = astring.generate(ast);
 writeFileSync(basicEntry, tampered);
 // The file still runs and reports the same value, but reads a different cell.
 assert.deepEqual(observe(basicEntry), baselineObservation);

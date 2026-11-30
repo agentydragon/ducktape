@@ -3,11 +3,11 @@ import EsmSplit.CoreJS.IndexedCheckedSplit
 import EsmSplit.CoreJS.IndexedSourceSchedule
 import EsmSplit.CoreJS.OrderedArrowInit
 import EsmSplit.ESTreeEmit
-import EsmSplit.LowerSplit.Input
+import EsmSplit.Approaches.OrderedPlan.Input
 import EsmSplit.SplitFiles
 
 open Lean (Json toJson)
-open CoreJS EsmSplit EsmSplit.SplitFiles CoreJS.LinkedBehavior
+open CoreJS EsmSplit EsmSplit.Approaches.OrderedPlan EsmSplit.SplitFiles CoreJS.LinkedBehavior
 
 private def ensure (ok : Bool) (why : String) : Except String Unit :=
   unless ok do
@@ -187,10 +187,10 @@ private def inspect (input : Json) : IO Json := do
   let spec ← IO.ofExcept (parseSpec (← IO.ofExcept (input.getObjVal? "spec")))
   let checkOnly ← IO.ofExcept (input.getObjValAs? Bool "checkOnly")
   IO.FS.withTempDir fun work => do
-      let src ← LowerSplit.readBundle sourceFile work true false none
+      let src ← EsmSplit.Approaches.OrderedPlan.readBundle sourceFile work true false none
       let decoded ←
         IO.ofExcept (AuthenticatedSource.decodeIndexedSource src.program src.source spec.entry)
-      let bundle := LowerSplit.sourceBundle decoded.nodes
+      let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
       let schedule ← IO.ofExcept (IndexedSourceSchedule.check decoded bundle spec)
       let candidate := splitProgramIndexed decoded.source.body bundle schedule.plan
       unless candidate.evalOrder == spec.order ++ [spec.entry] do

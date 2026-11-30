@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library")
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 
 package(
     default_testonly = True,
@@ -39,31 +39,4 @@ js_library(
 js_library(
     name = "lint_sources",
     srcs = glob(["**/*.mjs"]),
-)
-
-js_library(
-    name = "split",
-    srcs = ["split.mjs"],
-    visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
-    deps = [":deployment_manifest"],
-)
-
-js_binary(
-    name = "split_cli",
-    data = [
-        ":split",
-        "//devinfra/js/debundle/x/split_proof:lowersplit",
-    ],
-    entry_point = "split_cli.mjs",
-    env = {
-        "LOWERSPLIT": "$(rootpath //devinfra/js/debundle/x/split_proof:lowersplit)",
-    },
-    visibility = ["//devinfra/js/debundle/x/split_proof/translation:__pkg__"],
-)
-
-js_library(
-    name = "deployment_manifest",
-    testonly = False,
-    srcs = ["deployment_manifest.mjs"],
-    visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
 )
