@@ -176,7 +176,7 @@
                 targeting devel · 2,149 reached green, including 58 that first
                 went red. Of the rest, 374 saw red, 365 were superseded, seven
                 were cancelled and 49 remained pending.<//
-              >${p(link("#opportunities", "Read the ranked workload recommendations"))}
+              >${p(link("#opportunities", "Read the ranked workload recommendations"), " · ", link("#applied", "What has been applied since"))}
             </header>
             ${section(
               "trend",
@@ -242,6 +242,193 @@
               ),
             )}
             ${section(
+              "applied",
+              "Applied since this report",
+              p(
+                "Checked against devel ",
+                link(repo + "/tree/e578bcb644d3", "e578bcb644"),
+                " on 30 November. Every measurement on this page is still from 22–28 November. No change below has a post-change measurement yet.",
+              ),
+              table(
+                [
+                  "Recommendation",
+                  "Change",
+                  "State",
+                  "What would show the benefit",
+                ],
+                [
+                  [
+                    "Debundle Rust edits: run-only executable",
+                    html`<span
+                      >${pr(20772)}: apply and graph-export actions run
+                      ${html`<${Code}>debundle-run<//>`} instead of the full
+                      CLI. Saved graphs verify the paired runner’s SHA-256, not
+                      the shared versioned producer proposed below. Graphs from
+                      an older producer need regeneration.</span
+                    >`,
+                    "Merged 29 Nov 09:45 UTC",
+                    "Tool build time and critical path on Debundle Rust edits, against the 68–107 s (median 82 s) full CLI compile and link.",
+                  ],
+                  [
+                    "Split-proof Lean: drop the unused certificate dependency",
+                    html`<span
+                      >${pr(20770)} removed
+                      ${html`<${Code}>:corejs_certificate_support<//>`} from
+                      ${html`<${Code}>:corejs_single_module<//>`}. Its declared
+                      closure fell from 48 to 21 libraries.</span
+                    >`,
+                    "Merged 29 Nov 08:32 UTC",
+                    "A FromESTree-only edit against a real SingleModule edit: rebuild counts and time to required green. Up to 63 s on a path like #20622’s.",
+                  ],
+                  [
+                    "Agentplane: send the first failed target to the watching agent",
+                    html`<span
+                      >${pr(20812)}: fork PRs post the live test status on the
+                      PR head. It used to go on the tested merge commit, which
+                      neither GitHub’s PR rollup nor Agentplane PR subscriptions
+                      follow. ${pr(20811)}: inbox entries carry the status
+                      description, which names the first failing target.</span
+                    >`,
+                    "#20812 merged 30 Nov 01:30 UTC; #20811 in review",
+                    "Unverified: no fork PR has run the new workflow yet. Its checks should list “BuildBuddy / Bazel ordinary tests (live)”. A “Could not publish live BuildBuddy status” warning means GitHub refused the post. Then measure failure-to-rerun gaps against 1,315 s and 2,407 s.",
+                  ],
+                  [
+                    "KubeVirt runner retention",
+                    html`<span>${pr(20585)} and ${pr(20592)}</span>`,
+                    "Merged 27 Nov",
+                    "More cold and warm receipts. One warm run so far; see the KubeVirt disclosure below.",
+                  ],
+                  [
+                    "Split grouped Lean libraries",
+                    pr(20549),
+                    "Merged 27 Nov",
+                    "Measured in this window: 25 of 27 Lean-dominated paths contained it, median 106 s.",
+                  ],
+                ],
+                820,
+              ),
+              p(
+                "Agents still need guidance to act on the live failure status rather than waiting for required checks. Nothing tells them yet.",
+              ),
+              disclosure(
+                "Original Debundle recommendation and trial evidence",
+                html`<${Stack} gap="sm"
+                  >${[
+                    sub(
+                      "Debundle Rust edits — give the build rule a run-only executable",
+                    ),
+                    p(
+                      "The full CLI library compile and binary build both occurred on eight of nine non-proof Debundle critical paths. Together they took 68–107 s, with a median of 82 s. DebundleAnalyze already has a dedicated analyzer. DebundleExportGraphs and DebundleApply still call the general debundle executable. Move the existing Run arm and its parser into a shared crate, then point those two actions at a binary that links the transform pipeline without the interactive editing commands. Keep the full CLI using the same implementation. ",
+                      source(
+                        "devinfra/js/debundle/pipeline.bzl",
+                        "Action wiring",
+                      ),
+                      " · ",
+                      source("devinfra/js/debundle/cli/mod.rs", "Run dispatch"),
+                      ".",
+                    ),
+                    disclosure(
+                      "Where the Rust build time went on #20571",
+                      p(
+                        "On ",
+                        pr(20571),
+                        ", four successive metadata compiles for candidate_assessment, graph_edit, binding and comment cost 27.7 s. The full CLI library and binary then cost 56.2 and 25.6 s. Export and JS spec generation still needed 17.6 and 22.4 s. That identifies about 110 s of exposed compilation on a 451 s head. A smaller binary still needs its own compile and link. Even removing all 110 s would miss a 30% reduction on this head. Medium effort, no extra workers. ",
+                        inv(
+                          "550b1367-45ac-5f5f-b895-31a80549cd2c",
+                          "Critical path",
+                        ),
+                        ".",
+                      ),
+                    ),
+                    p(
+                      "With shared dependencies warm, a temporary run-only binary took 23.0 s to build versus 112.1 s for a fresh compile and link of the full CLI. The test workload was the Excalidraw graph-to-editor-spec build. Its critical paths were 54.9 and 112.8 s. Downstream cache hits differed, so use the tool timings for the comparison. ",
+                      inv(
+                        "62ee2a28-314b-4fff-9a76-e87f16a2d7e5",
+                        "Run-only build",
+                      ),
+                      " · ",
+                      inv(
+                        "40f7dbfe-7de5-4454-9ed6-e3e6652f83f1",
+                        "Full CLI rebuild",
+                      ),
+                      ".",
+                    ),
+                    p(
+                      "Before routing graph exports to the new binary, fix how both commands verify the producer. Across the export and apply trees, 1,697 of 1,698 file entries matched byte for byte. The only decoded differences were the executable digest and regeneration command in program_graph.json.gz. Verification hashes the current executable, so the full CLI would reject that graph on an engine mismatch. Have both entry points verify the same versioned transform producer, retain checks for stale engines and replay existing graphs through the full CLI. Test fresh, relocated and genuinely stale graphs before rollout. ",
+                      source(
+                        "devinfra/js/debundle/graph_provenance.rs",
+                        "Verification code",
+                      ),
+                      " · ",
+                      inv(
+                        "d2005b48-55ce-44eb-a535-402a3012f529",
+                        "Full output hashes",
+                      ),
+                      " · ",
+                      inv(
+                        "ecf555c6-bb73-4f9b-8d93-4c9b6503d35c",
+                        "Prototype output hashes",
+                      ),
+                      ".",
+                    ),
+                  ]}<//
+                >`,
+              ),
+              disclosure(
+                "Original Lean recommendation and trial evidence",
+                html`<${Stack} gap="sm"
+                  >${[
+                    sub(
+                      "Split-proof Lean builds — remove an unused certificate dependency",
+                    ),
+                    p(
+                      "Remove :corejs_certificate_support from :corejs_single_module in the split-proof BUILD. SingleModule imports LinkedBehavior, Move, Reachability and Split. Its declared closure contains 48 local Lean libraries including itself. Removing this edge leaves 21, the same count as its source-import closure. A change confined to those 27 other libraries can no longer invalidate SingleModule through this edge. ",
+                      source(
+                        "devinfra/js/debundle/x/split_proof/BUILD.bazel",
+                        "Build rule",
+                      ),
+                      ".",
+                    ),
+                    p(
+                      "In ",
+                      pr(20622),
+                      ", SingleModule took 63 s on a 340 s test path, followed by IndexedEntryLink and IndexedUnitsAgree. Required green came at 493 s. On an edit that invalidates SingleModule only through that edge, avoiding its compile alone could save up to 63 s on a similar path. This head also edited a retained input. Only two of the 80 diffs, ",
+                      pr(20595),
+                      " and ",
+                      pr(20729),
+                      ", touched the removed libraries without also editing a retained one. Both edited FromESTree. Their critical paths went through LowerSplit, so neither demonstrates a 63 s reduction in feedback.",
+                    ),
+                    p(
+                      "The one-edge patch built and a forced fresh downstream IndexedSortedScopes axiom test passed. Low implementation cost, no additional worker demand. Compare a FromESTree-only edit with a real SingleModule edit and record both rebuild counts and time to required green. Keep theorem and axiom checks enabled. ",
+                      inv(
+                        "6e59a883-e508-41a6-ad40-7fce87cbe405",
+                        "Fresh audit",
+                      ),
+                      " · ",
+                      inv(
+                        "7dc47f59-954c-5128-b1ca-59209cd4a1db",
+                        "Production path",
+                      ),
+                      ".",
+                    ),
+                    disclosure(
+                      "What changed since the Lean recommendation",
+                      p(
+                        "The library split landed in ",
+                        pr(20549),
+                        ". Of 27 Lean-dominated sampled paths, the recorded source contained that commit on 25 (median 106 s, p90 152 s). The other two paths were 182 and 753 s. They cover different edits. A second spike moved HostProfile.read to its JSON consumer. Only 3 of 296 local Lean modules lost reachability to Lean.Data.Json, and none of SingleModule, IndexedSortedScopes or HiddenRegion gained that isolation. Defer that change as a general speedup. ",
+                        inv(
+                          "60d4aecf-1c84-44b7-927d-efa9b3adbfba",
+                          "Import trial",
+                        ),
+                        ".",
+                      ),
+                    ),
+                  ]}<//
+                >`,
+              ),
+            )}
+            ${section(
               "drivers",
               "Which changes take longest?",
               p(
@@ -279,89 +466,7 @@
               "opportunities",
               "What to change first",
               sub(
-                "1. Debundle Rust edits — give the build rule a run-only executable",
-              ),
-              p(
-                "The full CLI library compile and binary build both occurred on eight of nine non-proof Debundle critical paths. Together they took 68–107 s, with a median of 82 s. DebundleAnalyze already has a dedicated analyzer. DebundleExportGraphs and DebundleApply still call the general debundle executable. Move the existing Run arm and its parser into a shared crate, then point those two actions at a binary that links the transform pipeline without the interactive editing commands. Keep the full CLI using the same implementation. ",
-                source("devinfra/js/debundle/pipeline.bzl", "Action wiring"),
-                " · ",
-                source("devinfra/js/debundle/cli/mod.rs", "Run dispatch"),
-                ".",
-              ),
-              disclosure(
-                "Where the Rust build time went on #20571",
-                p(
-                  "On ",
-                  pr(20571),
-                  ", four successive metadata compiles for candidate_assessment, graph_edit, binding and comment cost 27.7 s. The full CLI library and binary then cost 56.2 and 25.6 s. Export and JS spec generation still needed 17.6 and 22.4 s. That identifies about 110 s of exposed compilation on a 451 s head. A smaller binary still needs its own compile and link. Even removing all 110 s would miss a 30% reduction on this head. Medium effort, no extra workers. ",
-                  inv("550b1367-45ac-5f5f-b895-31a80549cd2c", "Critical path"),
-                  ".",
-                ),
-              ),
-              p(
-                "With shared dependencies warm, a temporary run-only binary took 23.0 s to build versus 112.1 s for a fresh compile and link of the full CLI. The test workload was the Excalidraw graph-to-editor-spec build. Its critical paths were 54.9 and 112.8 s. Downstream cache hits differed, so use the tool timings for the comparison. ",
-                inv("62ee2a28-314b-4fff-9a76-e87f16a2d7e5", "Run-only build"),
-                " · ",
-                inv("40f7dbfe-7de5-4454-9ed6-e3e6652f83f1", "Full CLI rebuild"),
-                ".",
-              ),
-              p(
-                "Before routing graph exports to the new binary, fix how both commands verify the producer. Across the export and apply trees, 1,697 of 1,698 file entries matched byte for byte. The only decoded differences were the executable digest and regeneration command in program_graph.json.gz. Verification hashes the current executable, so the full CLI would reject that graph on an engine mismatch. Have both entry points verify the same versioned transform producer, retain checks for stale engines and replay existing graphs through the full CLI. Test fresh, relocated and genuinely stale graphs before rollout. ",
-                source(
-                  "devinfra/js/debundle/graph_provenance.rs",
-                  "Verification code",
-                ),
-                " · ",
-                inv(
-                  "d2005b48-55ce-44eb-a535-402a3012f529",
-                  "Full output hashes",
-                ),
-                " · ",
-                inv(
-                  "ecf555c6-bb73-4f9b-8d93-4c9b6503d35c",
-                  "Prototype output hashes",
-                ),
-                ".",
-              ),
-              sub(
-                "2. Split-proof Lean builds — remove an unused certificate dependency",
-              ),
-              p(
-                "Remove :corejs_certificate_support from :corejs_single_module in the split-proof BUILD. SingleModule imports LinkedBehavior, Move, Reachability and Split. Its declared closure contains 48 local Lean libraries including itself. Removing this edge leaves 21, the same count as its source-import closure. A change confined to those 27 other libraries can no longer invalidate SingleModule through this edge. ",
-                source(
-                  "devinfra/js/debundle/x/split_proof/BUILD.bazel",
-                  "Build rule",
-                ),
-                ".",
-              ),
-              p(
-                "In ",
-                pr(20622),
-                ", SingleModule took 63 s on a 340 s test path, followed by IndexedEntryLink and IndexedUnitsAgree. Required green came at 493 s. On an edit that invalidates SingleModule only through that edge, avoiding its compile alone could save up to 63 s on a similar path. This head also edited a retained input. Only two of the 80 diffs, ",
-                pr(20595),
-                " and ",
-                pr(20729),
-                ", touched the removed libraries without also editing a retained one. Both edited FromESTree. Their critical paths went through LowerSplit, so neither demonstrates a 63 s reduction in feedback.",
-              ),
-              p(
-                "The one-edge patch built and a forced fresh downstream IndexedSortedScopes axiom test passed. Low implementation cost, no additional worker demand. Compare a FromESTree-only edit with a real SingleModule edit and record both rebuild counts and time to required green. Keep theorem and axiom checks enabled. ",
-                inv("6e59a883-e508-41a6-ad40-7fce87cbe405", "Fresh audit"),
-                " · ",
-                inv("7dc47f59-954c-5128-b1ca-59209cd4a1db", "Production path"),
-                ".",
-              ),
-              disclosure(
-                "What changed since the Lean recommendation",
-                p(
-                  "The library split landed in ",
-                  pr(20549),
-                  ". Of 27 Lean-dominated sampled paths, the recorded source contained that commit on 25 (median 106 s, p90 152 s). The other two paths were 182 and 753 s. They cover different edits. A second spike moved HostProfile.read to its JSON consumer. Only 3 of 296 local Lean modules lost reachability to Lean.Data.Json, and none of SingleModule, IndexedSortedScopes or HiddenRegion gained that isolation. Defer that change as a general speedup. ",
-                  inv("60d4aecf-1c84-44b7-927d-efa9b3adbfba", "Import trial"),
-                  ".",
-                ),
-              ),
-              sub(
-                "3. Agentplane — separate Firecracker case time from retry delay",
+                "1. Agentplane — separate Firecracker case time from retry delay",
               ),
 
               p(
@@ -392,7 +497,9 @@
                 pr(20486),
                 " failed test_services_central at 566 s. Attempt two’s job was created 1,315 s later. ",
                 pr(20753),
-                " failed the history ingress integration test at 454 s, then waited 2,407 s until the second job was created. Both jobs started two seconds after creation. GitHub records a different User triggering each rerun than the original actor. The reason for those intervals is unobserved. Send the first failed target and its invocation link to the agent watching the PR, using the correct SHA for forks (see below). Keep reruns explicit until the first failure has been classified.",
+                " failed the history ingress integration test at 454 s, then waited 2,407 s until the second job was created. Both jobs started two seconds after creation. GitHub records a different User triggering each rerun than the original actor. The reason for those intervals is unobserved. Send the first failed target and its invocation link to the agent watching the PR. Keep reruns explicit until the first failure has been classified. The status routing for this is in progress; see ",
+                link("#applied", "Applied since this report"),
+                ".",
               ),
               disclosure(
                 "KubeVirt runner retention after rollout",
@@ -407,7 +514,7 @@
                 ),
               ),
               sub(
-                "4. Docs-only changes — keep path-aware checks and target the shared floor",
+                "2. Docs-only changes — keep path-aware checks and target the shared floor",
               ),
               p(
                 "On six green docs-only heads, eliminating the entire Bazel tail would save a median 5 s. Two sampled documentation changes actually ran skill tests. A blanket Markdown exemption would lose coverage. On ",
@@ -458,7 +565,7 @@
               "signals",
               "When an agent can act",
               p(
-                "For required jobs the GitHub completion event reached the CDviz collector in about 2.4 s at the median and 5 s at p90. The live ordinary-test failure appeared before required red on 28 of 36 sampled red heads when matched by CI attempt. Looking only at the PR head finds four. The workflow posts fork statuses to the tested merge SHA. We recovered that SHA for 25 of 32 fork heads and found 24 more signals. The lead on matched heads was " +
+                "For required jobs the GitHub completion event reached the CDviz collector in about 2.4 s at the median and 5 s at p90. The live ordinary-test failure appeared before required red on 28 of 36 sampled red heads when matched by CI attempt. Looking only at the PR head finds four. During this window the workflow posted fork statuses to the tested merge SHA. We recovered that SHA for 25 of 32 fork heads and found 24 more signals. The lead on matched heads was " +
                   fmt(e.signals.routed.lead.p50) +
                   " s at the median and " +
                   fmt(e.signals.routed.lead.p90) +
@@ -467,7 +574,7 @@
                   " heads it exceeded a minute.",
               ),
               p(
-                "For same-repository PRs, watch the head status. For a fork, resolve the run and attempt to the BuildBuddy test invocation and its tested SHA, then watch that commit’s status for the matching invocation URL. Discard superseded heads. A red status can send the agent to the first failing target while required checks finish. Webhook receipt, first log availability and the agent reading the notification have different clocks. The last two were unobserved. ",
+                "Since #20812 (30 Nov 01:30 UTC) every PR’s status goes on its head; watch the head status. For an earlier fork run, resolve the run and attempt to the BuildBuddy test invocation and its tested SHA, then watch that commit’s status for the matching invocation URL. Discard superseded heads. A red status can send the agent to the first failing target while required checks finish. Webhook receipt, first log availability and the agent reading the notification have different clocks. The last two were unobserved. ",
                 source(".github/workflows/bazel-ci.yml", "Status routing"),
                 " · ",
                 pr(20687),
