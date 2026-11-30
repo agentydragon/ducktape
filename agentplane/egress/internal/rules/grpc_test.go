@@ -21,6 +21,7 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -117,7 +118,7 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 	}
 
 	want := &egressrulespb.GetRulesResponse{
-		Caller: &egressrulespb.GetRulesResponse_Identity{Identity: &egressrulespb.IdentitySubject{Name: "sb"}},
+		Caller: &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "sb", Uid: string(workload.Identity.UID)}},
 		Policies: []*egressrulespb.Policy{{Name: "github", Rules: []*egressrulespb.Rule{
 			{
 				Hosts:   []string{"api.github.com"},
@@ -217,7 +218,7 @@ func TestGetRulesAnswersNoEgressWithNoPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := &egressrulespb.GetRulesResponse{Caller: &egressrulespb.GetRulesResponse_Identity{Identity: &egressrulespb.IdentitySubject{Name: "nobody"}}}
+	want := &egressrulespb.GetRulesResponse{Caller: &egressrulespb.GetRulesResponse_Identity{Identity: &identitypb.Identity{Name: "nobody", Uid: string(workload.Identity.UID)}}}
 	if !proto.Equal(got, want) {
 		t.Errorf("response = %v, want %v", got, want)
 	}

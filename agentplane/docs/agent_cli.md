@@ -88,7 +88,8 @@ Dispatcher mutations require caller-supplied IDs; the CLI does not mint or repla
 are disabled. `SESSION_ID` is the idempotency key for `create`; `COMMAND_ID` is the caller's key for
 `submit-input` and `interrupt-turn`. After an unknown create outcome, use the `sessions/get` Action
 with the same ID. After an unknown input outcome, use `session-dispatcher get-dispatch` with the same
-command ID. `create` names the exact Identity the Sandbox runs as with `--identity` and `--identity-uid`; the Dispatcher
+command ID. `create` names the exact Identity the Sandbox runs as with `--identity` and `--identity-uid`; a Sandbox reads its own
+with `egress rules` (text `identity  NAME  UID`, or `--json | jq .identity`). The Dispatcher
 refuses any other, and naming it grants nothing. Creating a Session does not create a model turn. For composite Session reads and input
 observation, use `agentplane actions guide session_delegation`.
 
