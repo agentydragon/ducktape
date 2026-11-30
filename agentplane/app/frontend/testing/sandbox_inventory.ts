@@ -7,7 +7,7 @@ import {
   ReadinessState,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
-import { testSandbox } from "../testing/sandbox";
+import { testSandbox } from "./sandbox";
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
 import { HOUR, ago } from "./clock";

@@ -1,9 +1,9 @@
 import { routes, UNANSWERED } from "./fetch_mock";
 import { HOUR, NOW, ago } from "./clock";
-import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_fixtures";
-import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policy_fixtures";
-import { deleteIdentity, identities, identityBindings } from "./identity_fixtures";
-import { DECISIONS, actionPolicy } from "./egress_fixtures";
+import { SANDBOXES, addProvisioningSandbox, addSuspendedSandboxes, visualNativeSpec } from "./sandbox_inventory";
+import { BINDINGS, POLICY_SETS, TEST_CODER_POLICY_SETS } from "./policies";
+import { deleteIdentity, identities, identityBindings } from "./identities";
+import { DECISIONS, actionPolicy } from "./egress";
 import {
   ACTION_REQUEST_ID,
   ARCHIVED_THREAD,
@@ -123,7 +123,7 @@ import { OwnerReferenceSchema } from "../../../proto/kubernetes_pb";
 import { SandboxPhase, EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 
 import { TEST_REASONING_EFFORTS } from "../sessions/testing/model_catalog";
-import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "../testing/runtime_diagnostics";
+import { acknowledgedQuiescingLifecycleFixture, runtimeDiagnosticsFixture } from "./runtime_diagnostics";
 import "@mantine/core/styles.css";
 
 import { clone, create, fromJson, toJson, type JsonObject, type JsonValue } from "@bufbuild/protobuf";

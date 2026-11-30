@@ -2,7 +2,7 @@ import { type ThreadView } from "../sessions/client";
 import { Harness, HarnessState, LaunchOutcome, SetupState } from "../../../proto/session_pb";
 import { FeedStatus } from "../../../history_service/api/history/history_service_pb";
 import { HOUR } from "./clock";
-import { SANDBOXES } from "./sandbox_fixtures";
+import { SANDBOXES } from "./sandbox_inventory";
 import {
   ARCHIVED_THREAD,
   DELETED_SANDBOX_THREAD,
