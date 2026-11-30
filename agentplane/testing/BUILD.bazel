@@ -64,7 +64,9 @@ py_library(
         "@envtest_kubernetes_linux_amd64//:assets",  # keep: pinned control-plane executables
     ],
     visibility = _TEST_VISIBILITY + [
+        "//agentplane/history_service/fold:__pkg__",
         "//agentplane/notification_service/testing:__pkg__",
+        "//agentplane/sandboxes/testing:__pkg__",
         "//cluster/cdk8s:__pkg__",
     ],
     deps = [
@@ -139,6 +141,7 @@ py_library(
     ],
     deps = [
         ":kubernetes_apiserver",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "@pypi//pytest",
     ],

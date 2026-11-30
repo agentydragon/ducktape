@@ -1,3 +1,5 @@
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+# gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
 load("//devinfra/python:defs.bzl", "py_library")
 
 package(
@@ -11,12 +13,16 @@ py_library(
     data = ["//agentplane/policy_controller/cmd:policy-controller"],
     deps = [
         "//agentplane/net/peertls:config",
+        "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2_grpc",
         "//agentplane/policy_controller:settings",
         "//agentplane/testing:go_process",
         "//agentplane/testing:tls",
         "//devinfra/testing:undeclared_outputs",
         "//util:net",
+        "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",
+        "@pypi//protobuf",
         "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
@@ -27,6 +33,7 @@ py_library(
     srcs = ["fixtures.py"],
     deps = [
         ":policy_controller_process",
+        "//agentplane/policy_controller:settings",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
         "//util:db_url",

@@ -11,6 +11,7 @@ import pytest_bazel
 from agentplane.crd_group import GROUP, VERSION
 from agentplane.notification_service.api.notifications import notifications_pb2, notifications_pb2_grpc
 from agentplane.notification_service.testing.notification_process import notification_process
+from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
 from agentplane.testing.tls import issue_workload_leaf, make_ca, workload_uri
@@ -26,8 +27,10 @@ async def api_server() -> AsyncIterator[KubernetesApiServer]:
 
 
 @pytest.fixture
-async def sandbox(api_server: KubernetesApiServer) -> AsyncIterator[SandboxCluster]:
-    async with sandbox_cluster(api_server) as started:
+async def sandbox(
+    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
+) -> AsyncIterator[SandboxCluster]:
+    async with sandbox_cluster(api_server, policy_controllers) as started:
         yield started
 
 

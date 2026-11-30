@@ -78,6 +78,7 @@ py_test(
         "//agentplane:crd_group",
         "//agentplane/notification_service/api/notifications:notifications_pb2",
         "//agentplane/notification_service/api/notifications:notifications_pb2_grpc",
+        "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/testing:kubernetes_apiserver",
         "//agentplane/testing:tls",
@@ -93,5 +94,8 @@ py_library(
     name = "conftest",
     testonly = True,
     srcs = ["conftest.py"],
-    deps = ["//testing:postgres_fixtures"],
+    deps = [
+        "//agentplane/policy_controller/testing:fixtures",
+        "//testing:postgres_fixtures",
+    ],
 )

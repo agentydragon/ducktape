@@ -88,8 +88,10 @@ async def capture_sampler_failure(store: Store, session_id: str) -> AsyncIterato
 
 
 @pytest.fixture
-async def sandbox(api_server: KubernetesApiServer) -> AsyncIterator[SandboxCluster]:
-    async with sandbox_cluster(api_server) as sandbox:
+async def sandbox(
+    api_server: KubernetesApiServer, policy_controllers: PolicyControllers
+) -> AsyncIterator[SandboxCluster]:
+    async with sandbox_cluster(api_server, policy_controllers) as sandbox:
         yield sandbox
 
 
