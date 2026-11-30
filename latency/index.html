@@ -304,11 +304,49 @@
                     "Merged 27 Nov",
                     "Measured in this window: 25 of 27 Lean-dominated paths contained it, median 106 s.",
                   ],
+                  [
+                    "Item 1: retry flaky tests",
+                    html`<span
+                      >${pr(20820)}: every test gets a second attempt in CI.
+                      ${pr(20825)} fixes one scheduler_test timing flake (1
+                      failure in 150 runs before, 0 in 300 after).</span
+                    >`,
+                    "#20820 merged 30 Nov 01:58 UTC; #20825 in review",
+                    "FLAKY versus FAILED counts and rerun cycles for a week, against 65 rerun cycles since 22 Nov.",
+                  ],
+                  [
+                    "Item 4: test_gateway_budget",
+                    html`<span
+                      >${pr(20822)} gives this one test a 15 s reconnect budget;
+                      the shared fixture keeps 120 s.</span
+                    >`,
+                    "Merged 30 Nov 02:04 UTC",
+                    "One RBE run took 166 s, against 296–297 s on its two CI critical paths. Unmatched cache states.",
+                  ],
+                  [
+                    "Fixed waits from a sleep audit",
+                    html`<span
+                      >${pr(20830)} makes the test K3s sync Secrets every 5 s.
+                      ${pr(20829)} replaces three fixed waits in egress,
+                      ssh_mcp_server and sampler tests.</span
+                    >`,
+                    "In review",
+                    "test_firecracker: the renewed certificate arrived 6.9 s after the turn instead of 66.1 s, but the test saves only about 8 s, because a 1 min idle suspend follows. SSH timeout case: about 10 s to 1.0 s.",
+                  ],
+                  [
+                    "Item 3: split suite_manifests",
+                    html`<span
+                      >${pr(20826)} (draft) generates each suite’s manifest in
+                      its own action.</span
+                    >`,
+                    "Not recommended as is",
+                    "One suite alone took 21–41 s against 34–37 s for all 12, because shared start-up dominates. It saves about 10 s on the test_firecracker path. Profile that start-up instead.",
+                  ],
                 ],
                 820,
               ),
               p(
-                "Agents still need guidance to act on the live failure status rather than waiting for required checks. Nothing tells them yet.",
+                "Agents still need guidance to act on the live failure status rather than waiting for required checks. Nothing tells them yet. test_thread_browser’s six recent flakes had five different causes; the only repeat, a login timeout, points at the test’s event loop blocking for about 5.5 s.",
               ),
               disclosure(
                 "Original Debundle recommendation and trial evidence",
@@ -616,7 +654,9 @@
               ),
               sub("6. Target selection: a diagnosis, not yet a change"),
               p(
-                "On a PR with nothing to test, the driver started at 00:54:25.8 and the remote run finished at 00:55:10.0 UTC: 44 s, mostly selection. It ran eight Bazel queries, three of which BuildBuddy reports at 4.6, 2.2 and 1.0 s. On 5 October the whole warm selection sequence measured 16 s. Profile the unchanged driver on a no-op head with the 30 October cProfile method to split Git fetch and checkouts, bazel-diff hashing and queries. Do not revive base-hash caching from the base command’s time alone; its earlier rejection still stands. ",
+                "Update 30 November: timed CI probes put 10–16 s of each pass in bazel-diff’s own uninstrumented bazel mod graph call; the queries take 2–6 s and fetch plus checkout under 1 s. A committed module lockfile (#20831) saved 6–10 s only on cold runners. See ",
+                link(repo + "/pull/20843", "the selection write-up"),
+                ". The earlier text follows. On a PR with nothing to test, the driver started at 00:54:25.8 and the remote run finished at 00:55:10.0 UTC: 44 s, mostly selection. It ran eight Bazel queries, three of which BuildBuddy reports at 4.6, 2.2 and 1.0 s. On 5 October the whole warm selection sequence measured 16 s. Profile the unchanged driver on a no-op head with the 30 October cProfile method to split Git fetch and checkouts, bazel-diff hashing and queries. Do not revive base-hash caching from the base command’s time alone; its earlier rejection still stands. ",
                 link(
                   repo + "/actions/runs/46331603145/job/141562515563",
                   "No-op job",
