@@ -193,25 +193,15 @@ py_test(
     name = "test_publisher",
     srcs = ["test_publisher.py"],
     deps = [
-        ":artifacts",
-        ":collection",
         ":comment_publishing",
         ":github_comment",
-        ":image_storage",
-        ":metadata",
         ":publisher",
         ":pull_request",
-        ":targets",
         "//:conftest",
         "//devinfra/buildbuddy/ci:invocation_ids",
-        "//devinfra/pr_visuals/testing:outputs",
-        "//devinfra/testing:output_writer",
-        "@pypi//botocore",
-        "@pypi//pillow",
-        "@pypi//pygithub",
+        "//devinfra/pr_visuals/testing:publisher",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//types_boto3_s3",
     ],
 )
 
@@ -360,6 +350,7 @@ py_test(
 py_library(
     name = "metadata",
     srcs = ["metadata.py"],
+    visibility = ["//devinfra/pr_visuals/testing:__pkg__"],
     deps = ["@pypi//pydantic"],
 )
 
@@ -430,5 +421,58 @@ py_library(
         "@pypi//botocore",
         "@pypi//pillow",
         "@pypi//types_boto3_s3",
+    ],
+)
+
+py_test(
+    name = "test_publisher_bundle",
+    srcs = ["test_publisher_bundle.py"],
+    deps = [
+        ":image_storage",
+        ":metadata",
+        ":publisher",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:outputs",
+        "//devinfra/pr_visuals/testing:publisher",
+        "@pypi//botocore",
+        "@pypi//pillow",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_test(
+    name = "test_publisher_collection",
+    srcs = ["test_publisher_collection.py"],
+    deps = [
+        ":artifacts",
+        ":collection",
+        ":github_comment",
+        ":metadata",
+        ":publisher",
+        ":targets",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:outputs",
+        "//devinfra/pr_visuals/testing:publisher",
+        "//devinfra/testing:output_writer",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_publisher_comment",
+    srcs = ["test_publisher_comment.py"],
+    deps = [
+        ":comment_publishing",
+        ":github_comment",
+        ":metadata",
+        ":publisher",
+        "//:conftest",
+        "//devinfra/pr_visuals/testing:publisher",
+        "@pypi//pygithub",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
