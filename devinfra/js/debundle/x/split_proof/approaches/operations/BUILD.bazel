@@ -35,6 +35,20 @@ js_test(
 )
 
 js_test(
+    name = "static_graph_test",
+    data = [
+        "fixtures/static_graph/before.mjs",
+        "fixtures/static_graph/consumer.mjs",
+        "fixtures/static_graph/lib/api.mjs",
+        "fixtures/static_graph/lib/provider.mjs",
+        "fixtures/static_graph/operations.json",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "static_graph_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "retained_entry_test",
     data = [
         "fixtures/ambient_call/argument.mjs",

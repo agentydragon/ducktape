@@ -897,6 +897,14 @@ def decodeOperationsSourceNodes (nodes : Array Json) (entry : String) :
     Except String DecodedSource :=
   decodeSourceNodes .operations .openWorldReferences nodes entry "bundle.mjs"
 
+/-- Decode an unchanged member of an operations input graph. Its source slots
+follow the preceding files in the graph-wide identity space. -/
+def decodeOperationsModule (name : String) (nodes : Array Json) (base : Nat) :
+    Except String Module := do
+  let parsed ← (parse .operations .openWorldReferences name nodes base).mapError StructuralRefusal.reason
+  unless parsed.templates.isEmpty do throw "checked construction does not install template objects"
+  return parsed.numbered name base
+
 /-- Lower an import-free original in one pass, retaining each actual standalone
 local export list's original ordinal and ordered `(public, local)` names. Inline
 and default exports remain in the module export table. -/

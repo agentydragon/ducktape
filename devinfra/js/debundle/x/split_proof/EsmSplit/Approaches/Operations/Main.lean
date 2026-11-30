@@ -1,3 +1,4 @@
+import EsmSplit.Approaches.Operations.Graph
 import EsmSplit.Approaches.Operations.Move
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedInput
@@ -38,11 +39,9 @@ private def checked (nodes : Array Json) (requests : List MoveOperation) : Excep
     state ← (applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
   return state.program
 
-private def publish (nodes : Array Json) (source : String) (input out work : System.FilePath)
+private def publish (parts : List OutputPart) (nodes : Array Json) (out work : System.FilePath)
     (program : CoreJS.Program) : IO Unit := do
-  let programs ← IO.ofExcept (ESTreeEmit.corePrograms program nodes source)
-  let part : OutputPart := { programs, source, input, work }
-  let result ← certifyOutput [part] out work false false fun files => do
+  let result ← certifyOutput parts out work false false fun files => do
     let verified : Except String Unit := do
       CoreJS.ConstructedOutput.checkNoWrittenImports files
       let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
@@ -50,6 +49,64 @@ private def publish (nodes : Array Json) (source : String) (input out work : Sys
       return ()
     pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
+
+/-- Read a layer of newly encountered dependencies at a time. Requests come
+from the parsed modules. A shared dependency or cycle never causes a reread. -/
+private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath) :
+    IO (List GraphModule) := do
+  let mut result := #[entry]
+  let mut seen := ({} : Std.HashSet String).insert entry.name
+  let mut pending := deps
+  while !pending.isEmpty do
+    let mut names := #[]
+    for name in pending do
+      unless seen.contains name do
+        seen := seen.insert name
+        names := names.push name
+    if names.isEmpty then break
+    let files ← readModules root work names
+    pending := []
+    for name in names do
+      let file ← IO.ofExcept (files.getObjVal? name >>= GraphModule.fromAST name)
+      let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
+      pending := dependencies ++ pending
+      result := result.push file
+  return result.toList
+
+private def runSource (path out work : System.FilePath) (requests : List MoveOperation) :
+    IO CoreJS.Program := do
+  let source ← IO.FS.readFile path
+  let input := work / "input.mjs"
+  IO.FS.writeFile input source
+  let ast ← loadProgram input work true
+  let some name := path.fileName | throw (IO.userError "expected an input filename")
+  let entry ← IO.ofExcept (GraphModule.fromAST name ast)
+  let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  if deps.isEmpty then
+    let program ← IO.ofExcept (checked entry.nodes requests)
+    let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source)
+    publish [{ programs, source, input, work }] entry.nodes out work program
+    return program
+  IO.ofExcept (validateModulePaths [name])
+  let root := path.parent.getD "."
+  let files ← discover entry deps root work
+  let first :: _ := requests | throw (IO.userError "expected at least one move")
+  let some provider := files.find? (·.name == first.source) |
+    throw (IO.userError s!"{first.source}: the first move must name a reachable graph input")
+  let fixed := files.filter (·.name != provider.name)
+  let graph ← IO.ofExcept (checkedGraph name provider fixed requests)
+  let programs ← IO.ofExcept (ESTreeEmit.corePrograms graph.provider provider.nodes provider.source)
+  let input := work / "provider.mjs"
+  IO.FS.writeFile input provider.source
+  let part : OutputPart := { programs, source := provider.source, input, work }
+  let unchanged := fixed.map fun file => ({
+    programs := Json.mkObj [(file.name, file.ast)]
+    source := file.source
+    input := root / file.name
+    work
+    verbatim := true } : OutputPart)
+  publish (part :: unchanged) graph.nodes out work graph.program
+  return graph.program
 
 def main (args : List String) : IO UInt32 := do
   try
@@ -67,14 +124,7 @@ def main (args : List String) : IO UInt32 := do
         IO.ofExcept (checked nodes requests)
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        let source ← IO.FS.readFile sourcePath
-        let input := work / "input.mjs"
-        IO.FS.writeFile input source
-        let ast ← loadProgram input work true
-        let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
-        let program ← IO.ofExcept (checked nodes requests)
-        publish nodes source input out work program
-        return program
+        runSource sourcePath out work requests
     let single := match requests with
       | [request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

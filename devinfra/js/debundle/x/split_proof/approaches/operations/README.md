@@ -44,7 +44,7 @@ The operation log is a replayable construction script. Each step still needs
 to be checked against the current state; the log alone is not a proof.
 
 A request file contains one move object or a nonempty JSON array of moves in
-execution order. The first move names the original entry. Every move selects
+execution order. With a single input file, the first move names the original entry. Every move selects
 units from their current owner and creates a fresh module. Unit numbers always
 refer to the original source, starting at zero. The shared parser assigns a
 separate ordinal to each declarator in a top-level declaration list.
@@ -103,6 +103,39 @@ body. The [lazy factory fixture](fixtures/lazy_factory/) moves a factory table
 and imports it into the entry, where registration, invocation and the cache
 remain. Calling a method through the table preserves its receiver. A factory
 passed inline to a registration call has no separate unit to select.
+
+## Existing ESM graphs
+
+Pass the original JavaScript entry to the same command for both kinds of input:
+
+```sh
+operations consumer.mjs operations.json OUT
+```
+
+Acorn under Node parses the entry into scope-annotated ESTree. Lean reads
+each `ImportDeclaration` with the linker's module resolver, then asks Node to
+read and parse newly reached files. Side-effect, named and default imports use
+paths relative to each importer. These paths must stay inside the entry
+directory and name regular `.mjs` dependencies. Shared dependencies are read
+once. Namespace imports and re-exports from another module are unsupported.
+For a graph, the first move names a reachable, import-free provider relative
+to the entry directory. Every unit ordinal in the log refers to that provider,
+and later moves can act on its generated workers. For a standalone input, the
+first move still supplies the entry's logical output name.
+
+Each graph move links the complete reachable input and candidate, checks every
+original module's public names and live cells, and compares the schedule and
+captures of executable units. Publication copies untouched modules verbatim and
+reparses the full tree. This route currently requires an acyclic local graph
+with supported bodies and ordinary static imports. Dynamic imports and
+`import.meta` anywhere in the graph prevent extraction.
+
+The [graph fixture](fixtures/static_graph/) extracts a private increment
+function from a counter provider reached through an API module. The consumer
+and API both import the same startup dependency. The unchanged consumer observes
+the counter at 0, 3 and 6 and records startup order.
+
+## Sequential placement
 
 At each step Lean derives the cumulative placement from the current graph,
 checks it against the original program, and proves normal-completion

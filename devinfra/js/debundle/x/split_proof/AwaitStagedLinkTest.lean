@@ -146,7 +146,7 @@ def main (args : List String) : IO Unit := do
         IO.ofExcept
             (EsmSplit.ESTreeEmit.programs nodes (EsmSplit.Approaches.OrderedPlan.sourceBundle nodes) plan
               source)
-      let part : EsmSplit.SplitFiles.OutputPart := ⟨programs, source, input, work⟩
+      let part : EsmSplit.SplitFiles.OutputPart := { programs, source, input, work }
       let observed ← IO.mkRef (none : Option Json)
       let result ←
         EsmSplit.SplitFiles.certifyOutput (α := Unit) [part] out work false false

@@ -22,10 +22,10 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
 functions and export cells. Once those are installed, only the non-inert
 schedule needs to match. The initializer rule independently checks a
 single adjacent exchange of the actual linked units. -/
-def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false) :
+def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source candidate)
+    (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
       ∀ w fuel, runProgram w fuel source = runProgram w fuel candidate)) := do
-  let pair ← checkProbePair source candidate
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready |
     throw "hoisted link states differ"
   let a := unitsOf pair.before.linked
@@ -61,5 +61,10 @@ def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false
         exact runs w (fuel + 1)⟩
   else
     throw "entry exports do not resolve to the same live cells"
+
+def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false) :
+    Except String (PLift (SameExports source candidate ∧
+      ∀ w fuel, runProgram w fuel source = runProgram w fuel candidate)) := do
+  checkLinkedMove (← checkProbePair source candidate) allowInitializerSwap
 
 end EsmSplit.Approaches.Operations
