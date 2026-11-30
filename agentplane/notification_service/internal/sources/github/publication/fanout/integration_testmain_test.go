@@ -138,15 +138,6 @@ func (f fixture) get(t *testing.T, id uuid.UUID) inboxstore.Subscription {
 	return subscription
 }
 
-func (f fixture) read(t *testing.T, inboxID uuid.UUID, after int64) inboxstore.InboxPage {
-	t.Helper()
-	page, err := f.Read(t.Context(), f.incarnation(), inboxID, after, 128)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return page
-}
-
 func requireEqual(t *testing.T, got, want any) {
 	t.Helper()
 	if !reflect.DeepEqual(got, want) {

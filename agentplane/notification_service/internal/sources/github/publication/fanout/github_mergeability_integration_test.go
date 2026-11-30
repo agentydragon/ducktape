@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	inboxstore "github.com/agentydragon/ducktape/agentplane/notification_service/internal/inbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
+	githubtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
@@ -147,9 +147,9 @@ func (g githubFixture) assertNoPullRequestRetry(t *testing.T, sub githubSubscrip
 	}
 }
 
-func mergeabilityEntries(t *testing.T, g githubFixture) []inboxstore.Entry {
+func mergeabilityEntries(t *testing.T, g githubFixture) []githubtesting.Entry {
 	t.Helper()
-	var entries []inboxstore.Entry
+	var entries []githubtesting.Entry
 	for _, entry := range g.entries(t, g.inbox) {
 		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilityEvent); ok {
 			entries = append(entries, entry)
@@ -158,9 +158,9 @@ func mergeabilityEntries(t *testing.T, g githubFixture) []inboxstore.Entry {
 	return entries
 }
 
-func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, inboxID uuid.UUID) []inboxstore.Entry {
+func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, inboxID uuid.UUID) []githubtesting.Entry {
 	t.Helper()
-	var entries []inboxstore.Entry
+	var entries []githubtesting.Entry
 	for _, entry := range g.entries(t, inboxID) {
 		if _, ok := entry.Event.(sourceadapter.GitHubMergeabilitySnapshotEvent); ok {
 			entries = append(entries, entry)
@@ -169,7 +169,7 @@ func mergeabilitySnapshotEntries(t *testing.T, g githubFixture, inboxID uuid.UUI
 	return entries
 }
 
-func sequencesForSubscription(t *testing.T, entries []inboxstore.Entry, subscription uuid.UUID) []int64 {
+func sequencesForSubscription(t *testing.T, entries []githubtesting.Entry, subscription uuid.UUID) []int64 {
 	t.Helper()
 	var sequences []int64
 	for _, entry := range entries {

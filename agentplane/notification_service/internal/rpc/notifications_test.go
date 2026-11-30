@@ -97,15 +97,6 @@ func TestSessionAddressedCreationRetainsAnExistingSubscriptionAndInbox(t *testin
 	if err != nil || retried.GetSubscription().GetId() != stored.GetId() || retried.GetSubscription().GetSessionId() != stored.GetSessionId() {
 		t.Fatalf("retained subscription = %v, %v", retried, err)
 	}
-	owner := inboxstore.Owner{Identity: identity}
-	inboxID, err := s.store.InboxIDForSession(t.Context(), owner, stored.GetSessionId())
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := s.store.Read(t.Context(), owner, inboxID, 0, 128)
-	if err != nil || page.Inbox.LastCursor != 2 || len(page.Entries) != 2 {
-		t.Fatalf("retained inbox = %v, %v", page, err)
-	}
 }
 
 func TestCreateSubscriptionRefusesWhatTheCallerCannotFollowAndStoresNothing(t *testing.T) {
@@ -466,15 +457,11 @@ func TestASubscriptionEstablishesItsSessionsExecutionIdentityForTheInbox(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	owned := func(uid string) []inboxstore.Inbox {
+	owned := func(uid string) []string {
 		t.Helper()
-		inboxes, err := server.store.ListInboxes(t.Context(), inboxstore.Owner{Identity: model.Identity{Name: identity.Name, UID: uid}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return inboxes
+		return server.inboxSessionIDs(t, model.Identity{Name: identity.Name, UID: uid})
 	}
-	if inboxes := owned(identity.Uid); len(inboxes) != 1 || inboxes[0].SessionID != response.GetSubscription().GetSessionId() {
+	if inboxes := owned(identity.Uid); len(inboxes) != 1 || inboxes[0] != response.GetSubscription().GetSessionId() {
 		t.Fatalf("the Session's Identity owns %v, want the subscription's inbox", inboxes)
 	}
 	if inboxes := owned("test-successor-uid"); len(inboxes) != 0 {
@@ -495,8 +482,7 @@ func TestChangedSessionIdentityCannotCreateASubscription(t *testing.T) {
 	if len(server.actions.asked()) != askedActions {
 		t.Fatal("Action source was read after the Session's recorded Identity changed")
 	}
-	retained, err := server.store.ListInboxes(t.Context(), inboxstore.Owner{Identity: owner})
-	if err != nil || len(retained) != 1 || retained[0].SessionID != subscription.GetSessionId() {
-		t.Fatalf("retained former Identity inbox = %v, %v", retained, err)
+	if retained := server.inboxSessionIDs(t, owner); len(retained) != 1 || retained[0] != subscription.GetSessionId() {
+		t.Fatalf("retained former Identity inbox = %v", retained)
 	}
 }

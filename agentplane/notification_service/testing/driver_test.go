@@ -265,7 +265,6 @@ func TestNotificationProcessDriver(t *testing.T) {
 		},
 	}
 	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
-	c.HistoryService = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
 	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: input.PeerTokenFile, RequestTimeoutSeconds: 5}
 	kubeConfig, err := clientcmd.BuildConfigFromFlags("", input.KubeconfigPath)
 	if err != nil {

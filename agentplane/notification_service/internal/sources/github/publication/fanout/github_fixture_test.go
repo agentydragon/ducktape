@@ -380,7 +380,7 @@ func (g githubFixture) reconcile(t *testing.T, claim inboxstore.Claim, sub githu
 }
 
 // labels are the labels of the entries' payloads.
-func labels(t *testing.T, entries []inboxstore.Entry) []string {
+func labels(t *testing.T, entries []githubtesting.Entry) []string {
 	t.Helper()
 	var got []string
 	for _, entry := range entries {
@@ -402,7 +402,7 @@ func (g githubFixture) delivered(t *testing.T) []string {
 }
 
 // entries are what was appended to the mailbox of the Session that owns the inbox, as the Session would read them.
-func (g githubFixture) entries(t *testing.T, inboxID uuid.UUID) []inboxstore.Entry {
+func (g githubFixture) entries(t *testing.T, inboxID uuid.UUID) []githubtesting.Entry {
 	t.Helper()
 	var sessionID string
 	if err := g.db.QueryRowContext(t.Context(), `SELECT session_id FROM inbox WHERE id = $1`, inboxID).Scan(&sessionID); err != nil {
@@ -499,4 +499,9 @@ func (g githubFixture) status(t *testing.T, sub githubSubscription) githubstate.
 		t.Fatal("a GitHub subscription has no GitHub status")
 	}
 	return status.Status
+}
+
+func (g githubFixture) read(t *testing.T, inboxID uuid.UUID, _ int64) githubtesting.Page {
+	t.Helper()
+	return githubtesting.Page{Entries: g.entries(t, inboxID)}
 }

@@ -44,12 +44,8 @@ func TestAGitHubSubscriptionIsBoundToTheAccessItWasAuthorizedUnder(t *testing.T)
 	if _, err := f.Subscribe(t.Context(), f.incarnation(), f.body("actions"), sourceadapter.GitHubAuthorization{Access: access}); err == nil {
 		t.Error("an Actions subscription was created bound to GitHub access")
 	}
-	inboxes, err := f.ListInboxes(t.Context(), f.incarnation())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(inboxes) != 0 {
-		t.Fatalf("inboxes = %+v, want none", inboxes)
+	if inboxes := f.count(t, `SELECT count(*) FROM inbox WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, f.identity.Name, f.identity.UID); inboxes != 0 {
+		t.Fatalf("%d inboxes, want none", inboxes)
 	}
 }
 

@@ -143,13 +143,12 @@ func TestCreationAndExpiredRenewalShareTheLastActiveSlot(t *testing.T) {
 	}
 }
 
-func TestConfiguredInboxAndEntryQuotas(t *testing.T) {
+func TestConfiguredInboxQuota(t *testing.T) {
 	quotas := defaultQuotas()
 	quotas.InboxesPerAccount = 1
-	quotas.EntriesPerInbox = 2
 	f := newFixture(t, quotas)
 	first := f.body("first")
-	subscription := f.subscribe(t, first)
+	f.subscribe(t, first)
 	second := first
 	second.SessionID = "second"
 	_, err := f.Subscribe(t.Context(), f.incarnation(), second, sourceadapter.ActionsAuthorization{})
@@ -160,20 +159,6 @@ func TestConfiguredInboxAndEntryQuotas(t *testing.T) {
 	otherOwner := Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}
 	if _, err := f.Subscribe(t.Context(), otherOwner, otherAccount, sourceadapter.ActionsAuthorization{}); err != nil {
 		t.Fatal(err)
-	}
-
-	request := first.Source.(sourceadapter.ActionsSource).RequestID
-	event := func(sequence int64) sourceadapter.EventIdentity {
-		return sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: request, Sequence: sequence})
-	}
-	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event(1), entryPayloadForTest(t, event(1)))
-	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event(2), entryPayloadForTest(t, event(2)))
-	// A replay of events the inbox holds needs no capacity.
-	f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event(2), entryPayloadForTest(t, event(2)))
-	requireQuota(t, f.appendEvent(f.inboxID(t, subscription.SessionID), subscription.ID, event(3), entryPayloadForTest(t, event(3))), EntriesPerInbox, 2)
-	page := f.read(t, f.inboxID(t, subscription.SessionID), 0)
-	if page.Inbox.LastCursor != 2 || len(page.Entries) != 2 {
-		t.Fatalf("last cursor %d with %d entries, want 2 and 2", page.Inbox.LastCursor, len(page.Entries))
 	}
 }
 
@@ -219,9 +204,6 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 		if _, err := f.Subscribe(t.Context(), f.incarnation(), creation, sourceadapter.ActionsAuthorization{}); !errors.Is(err, ErrIdempotencyKeyReused) {
 			t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
 		}
-	}
-	if _, err := f.Read(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, f.inboxID(t, subscription.SessionID), 0, 128); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("another account read the inbox: %v", err)
 	}
 	if _, err := f.GetSubscription(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, subscription.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another account read the subscription: %v", err)

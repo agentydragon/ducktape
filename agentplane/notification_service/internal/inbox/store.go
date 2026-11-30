@@ -25,10 +25,9 @@ type Quotas struct {
 	InboxesPerAccount int `mapstructure:"inboxes_per_account"`
 	// ActiveSubscriptionsPerInbox is the most subscriptions of an inbox that are neither cancelled nor expired.
 	ActiveSubscriptionsPerInbox int `mapstructure:"active_subscriptions_per_inbox"`
-	// EntriesPerInbox is the most distinct source-event identities over an inbox's lifetime. Reaching it ends the inbox's
-	// subscriptions.
-	EntriesPerInbox int `mapstructure:"entries_per_inbox"`
-	// CLEANUP(added 2026-11-30): Remove once the cdk8s manifests that no longer set it have rolled out; nothing reads it.
+	// CLEANUP(added 2026-11-30): Remove both once the cdk8s manifests that no longer set them have rolled out; nothing
+	// reads them.
+	EntriesPerInbox                 int `mapstructure:"entries_per_inbox"`
 	UnacknowledgedMessagesPerSender int `mapstructure:"unacknowledged_messages_per_sender"`
 }
 
@@ -55,8 +54,6 @@ var (
 	ErrVersionChanged = errors.New("subscription version changed or subscription cancelled")
 	// ErrInboxRetired is a change to an inbox that was retired.
 	ErrInboxRetired = errors.New("inbox is retired")
-	// ErrCursorOutOfRange is an acknowledgement beyond the inbox's last committed entry.
-	ErrCursorOutOfRange = errors.New("cursor is beyond the committed prefix")
 )
 
 // Quota names a limit in Quotas.
@@ -65,7 +62,6 @@ type Quota int
 const (
 	InboxesPerAccount Quota = iota + 1
 	ActiveSubscriptionsPerInbox
-	EntriesPerInbox
 )
 
 // QuotaError is a write that would pass a quota.
@@ -80,9 +76,8 @@ func (e *QuotaError) Error() string {
 		return fmt.Sprintf("%d inboxes per Identity", e.Limit)
 	case ActiveSubscriptionsPerInbox:
 		return fmt.Sprintf("%d active subscriptions per inbox", e.Limit)
-	default:
-		return fmt.Sprintf("inbox has reached its %d-entry lifetime limit; retire it explicitly", e.Limit)
 	}
+	return fmt.Sprintf("quota %d limit %d", e.Quota, e.Limit)
 }
 
 // Store reads and writes the Notification Service's database.

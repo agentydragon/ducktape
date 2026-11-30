@@ -50,7 +50,6 @@ func TestOnlyDeliveriesAfterTheSubscriptionStartAreOwed(t *testing.T) {
 
 	g.reconcileAll(t, first, second)
 
-	page := g.read(t, g.inbox, 0)
 	g.requireDelivered(t, "owed")
 	// Two subscriptions that follow the same subject share the one entry.
 	subscribed := g.mailboxEntries(t)[0].SubscriptionIDs
@@ -58,9 +57,6 @@ func TestOnlyDeliveriesAfterTheSubscriptionStartAreOwed(t *testing.T) {
 	want := []string{first.ID.String(), second.ID.String()}
 	slices.Sort(want)
 	requireEqual(t, subscribed, want)
-	if page.Inbox.Acknowledged != 0 {
-		t.Errorf("acknowledged = %d, want delivery to leave it alone", page.Inbox.Acknowledged)
-	}
 }
 
 func TestRedeliveryIsNotDeliveredAgain(t *testing.T) {

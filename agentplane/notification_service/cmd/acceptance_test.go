@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
@@ -159,42 +158,6 @@ func (d *losingDispatcher) commands() []command {
 	return append([]command(nil), d.submitted...)
 }
 
-// journal is the History of the test Sandbox's one Session: the runner entries a test adds.
-type journal struct {
-	historypb.UnimplementedHistoryServiceServer
-	mu      sync.Mutex
-	entries []*eventlogpb.EventEntry
-}
-
-func (j *journal) ReadSessionEvents(_ context.Context, in *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	response := &historypb.ReadSessionEventsResponse{}
-	for _, entry := range j.entries {
-		response.LastCursor = max(response.LastCursor, entry.GetCursor())
-		if entry.GetCursor() > in.GetAfterCursor() && (in.GetLimit() == 0 || len(response.Entries) < int(in.GetLimit())) {
-			response.Entries = append(response.Entries, entry)
-		}
-	}
-	return response, nil
-}
-
-func (j *journal) GetSessionSummary(_ context.Context, in *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
-	if in.GetSessionId() != testSession {
-		return nil, status.Error(codes.NotFound, "test-unrecorded-session")
-	}
-	uid := sandboxUID
-	return &historypb.SessionSummary{
-		SessionId: testSession, Sandbox: &historypb.SandboxRef{Namespace: testNamespace, Name: sandboxName, Uid: &uid},
-	}, nil
-}
-
-func (j *journal) add(entries ...*eventlogpb.EventEntry) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.entries = append(j.entries, entries...)
-}
-
 // agentGRPC calls a workload RPC as the given Identity and returns the protobuf JSON view used by the CLI.
 func agentGRPC(t *testing.T, token string, call func(context.Context) (proto.Message, error)) (codes.Code, map[string]any) {
 	t.Helper()
@@ -261,13 +224,11 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	actionService := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
 		actionpb.RegisterActionServiceServer(server, ownedActions{owners: map[string]string{mine: sandboxName, theirs: otherName}})
 	})
-	dispatcher, history := &losingDispatcher{}, &journal{}
-	historyAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })
+	dispatcher := &losingDispatcher{}
 	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
 	service := start(t, func(c *config) {
 		c.Actions.URL = "http://" + actionService
-		c.HistoryService.Target, c.SessionDispatcher.Target = historyAddress, dispatcherAddress
-		c.NoticeDebounce.QuietSeconds = 0
+		c.SessionDispatcher.Target = dispatcherAddress
 	})
 
 	subscribeTo := func(request string) *notificationspb.CreateSubscriptionRequest {

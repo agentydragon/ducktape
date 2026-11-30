@@ -63,7 +63,7 @@ func (f fixture) actionsAfterSequence(t *testing.T, id uuid.UUID) int64 {
 func TestRecordActionProgressMovesTheSubscriptionOnAndSchedulesTheNextRead(t *testing.T) {
 	f := newClaimFixture(t)
 	subscription := f.subscribe(t, f.body("first"))
-	claim := f.claim(t)
+	claim := f.sourceClaim(t)
 	due := f.source(t, claim)
 	if due == nil {
 		t.Fatal("the new subscription is not due")
@@ -85,7 +85,7 @@ func TestRecordActionProgressMovesTheSubscriptionOnAndSchedulesTheNextRead(t *te
 	}
 	f.makeDue(t, f.inboxID(t, subscription.SessionID))
 	f.exec(t, `UPDATE subscription SET next_attempt = now() WHERE id = $1`, subscription.ID)
-	due = f.source(t, f.claim(t))
+	due = f.source(t, f.sourceClaim(t))
 	if due == nil {
 		t.Fatal("the subscription is not due once its wait is over")
 	}
@@ -95,7 +95,7 @@ func TestRecordActionProgressMovesTheSubscriptionOnAndSchedulesTheNextRead(t *te
 func TestRecordActionProgressNeverMovesTheSequenceBack(t *testing.T) {
 	f := newClaimFixture(t)
 	subscription := f.subscribe(t, f.body("first"))
-	claim := f.claim(t)
+	claim := f.sourceClaim(t)
 
 	f.mustProgress(t, claim, subscription, 5)
 	// A read that began before the first was recorded finishes with what it saw.
@@ -118,7 +118,7 @@ func TestRecordActionProgressLeavesASubscriptionThatChangedSinceItWasRead(t *tes
 		t.Run(name, func(t *testing.T) {
 			f := newClaimFixture(t)
 			subscription := f.subscribe(t, f.body("first"))
-			claim := f.claim(t)
+			claim := f.sourceClaim(t)
 			change(f, t, subscription)
 			f.exec(t, `UPDATE subscription SET next_attempt = now() - interval '1 minute' WHERE id = $1`, subscription.ID)
 			stored := f.nextAttempt(t, subscription.ID)
@@ -141,15 +141,13 @@ func TestRecordActionProgressIsFencedOnTheClaim(t *testing.T) {
 			f.exec(t, `UPDATE inbox SET claim_until = now() - interval '1 second' WHERE id = $1`, f.inboxID(t, subscription.SessionID))
 		},
 		"inbox retired": func(f fixture, t *testing.T, subscription Subscription) {
-			if err := f.Retire(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID)); err != nil {
-				t.Fatal(err)
-			}
+			f.exec(t, `UPDATE inbox SET retired = true WHERE id = $1`, f.inboxID(t, subscription.SessionID))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newClaimFixture(t)
 			subscription := f.subscribe(t, f.body("first"))
-			claim := f.claim(t)
+			claim := f.sourceClaim(t)
 			lose(f, t, subscription)
 
 			if err := f.progress(claim, subscription, 2); !errors.Is(err, ErrClaimLost) {
@@ -164,7 +162,7 @@ func TestRecordActionProgressClearsTheFailureOfItsSubscriptionAlone(t *testing.T
 	f := newClaimFixture(t)
 	first := f.subscribe(t, f.body("first"))
 	second := f.subscribe(t, f.body("second"))
-	claim := f.claim(t)
+	claim := f.sourceClaim(t)
 	for _, subscription := range []Subscription{first, second} {
 		if err := f.SourceFailed(t.Context(), claim, subscription, model.FailureRateLimited, "HTTP 429", time.Minute); err != nil {
 			t.Fatal(err)

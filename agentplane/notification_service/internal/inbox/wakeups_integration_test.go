@@ -7,7 +7,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 )
 
@@ -38,23 +37,7 @@ func TestWritesThatChangeWhatWorkersFollowWakeThemAndOthersDoNot(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	check("reading", false, func() { f.read(t, f.inboxID(t, subscription.SessionID), 0) })
-	check("appending an event", false, func() {
-		event := sourceadapter.WrapActionsEvent(model.ActionsEvent{RequestID: creation.Source.(sourceadapter.ActionsSource).RequestID, Sequence: 1})
-		f.mustAppendEvent(t, f.inboxID(t, subscription.SessionID), subscription.ID, event, payloadOf(event))
-	})
-	check("acknowledging", true, func() { f.acknowledge(t, f.inboxID(t, subscription.SessionID), 1) })
 	check("renewing", true, func() { f.renew(t, subscription.ID, 1, 7) })
 	check("cancelling", true, func() { f.cancel(t, subscription.ID) })
 	check("cancelling a cancelled subscription", false, func() { f.cancel(t, subscription.ID) })
-	check("retiring", true, func() {
-		if err := f.Retire(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID)); err != nil {
-			t.Error(err)
-		}
-	})
-	check("retiring a retired inbox", false, func() {
-		if err := f.Retire(t.Context(), f.incarnation(), f.inboxID(t, subscription.SessionID)); err != nil {
-			t.Error(err)
-		}
-	})
 }
