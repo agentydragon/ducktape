@@ -36,9 +36,6 @@ Handling ideas below are untested sketches, not decisions.
 
 ### Basic features, in priority order
 
-- [ ] **Isolated UTF-16 surrogates in string literals.** 2 in the leaf (regex
-      source like `"[\uD800-\uDBFF]"`), refusing the whole module. Needs
-      UTF-16 code-unit strings or an escape-preserving opaque literal.
 - [ ] **Classes outside the allocation-only definition.** Allocation-only
       class declarations move; with the other blockers stubbed, all 21 in
       the leaf move and the leaf peels completely. Still refused: static
@@ -144,8 +141,7 @@ Handling ideas below are untested sketches, not decisions.
       cell's whole region with a second `evaluatorFrames` instance per region.
       The latter also needs every earlier unit isolated from that region,
       except its declarer, which needs a locality lemma.
-- [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`. The
-      surrogate case is confirmed to refuse an operations move; the others are
+- [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55: `cannot retain async function definition`, reason
     `syntax requires lexical or module context` — async functions containing
@@ -158,7 +154,6 @@ Handling ideas below are untested sketches, not decisions.
     may be absent" reads. Also bundler helper names (`getDefaultExportFromCjs`,
     `_mergeNamespaces`, `pdf$2`) resolving as globals — first check for a
     scope-analysis bug.
-  - 2: isolated UTF-16 surrogates; see the basic features list.
   - 2 array holes, 2 non-static object pattern properties, 1 unsupported
     literal, 1 non-direct `super` call shape.
 - [ ] **Scale.** Each move relinks and rechecks the whole graph, and
