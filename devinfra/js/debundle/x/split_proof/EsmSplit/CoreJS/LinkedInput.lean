@@ -256,9 +256,11 @@ private def Parsed.body {nodeCount : Nat} (p : Parsed nodeCount) (base : Nat) : 
 with a part-zero script and can script individual callable bodies. -/
 private inductive BodyFormat where
   | linked
-  /-- With `pinLocation`, a unit containing `import()` or `import.meta` is an
-  opaque unit. The operations graph checker keeps it in its original module. -/
-  | operations (pinLocation : Bool)
+  /-- `pinned` is the module's path when the operations checker keeps every unit
+  containing `import()` or `import.meta` in this module. Such a unit is an opaque
+  unit, or, when that refuses its method context, lowers concretely with each literal
+  request and `import.meta.url` read resolved against `pinned`. -/
+  | operations (pinned : Option String)
   | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : Json)
   | recorded (scripts : Std.HashSet (Nat × Nat))
@@ -314,6 +316,7 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
       | _ =>
         (OpaqueInput.unit origin j loaderNames).mapError StructuralRefusal.unclassified
     return (s, (if exported then (LowerJson.topDefs j).eraseDups else []), [])
+  let mut j := j
   match format with
   | .structural pivots location _ =>
     if FromESTree.containsUnsupportedSparseArrayHole j then
@@ -332,13 +335,28 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
   | .recorded scripts =>
     if scripts.contains (origin, 0) then
       return ← retain none
-  | .operations pinLocation =>
-    if pinLocation && ModuleLocation.dependent j then
-      return ← retain (some [])
+  | .operations pinned =>
+    let mut located := false
+    if let some path := pinned then
+      if ModuleLocation.dependent j then
+        -- The world runs top-level reads of the module's location in a retained unit.
+        match retain (some []) with
+        | .ok retained => return retained
+        | .error refusal =>
+          j := ModuleLocation.concreteSites path j
+          if ModuleLocation.dependent j then throw refusal
+          located := true
     if !exported && LowerJson.typ j == "ExpressionStatement" then
+      let (ast, sites) := numberSites origin format.scripts j
+      if located then
+        unless sites.templates.isEmpty do
+          throw (.unclassified "expected an expression statement without template sites")
+        -- Concrete lowering resolves names statically, so it never sees the cells a
+        -- direct `eval` reaches.
+        checkOperationsDeclarationContext j "expression statement"
+        return ((← (FromESTree.linkedUnit imports ast profile).mapError StructuralRefusal.unclassified), [], [])
       -- Retention checks source context and captures even when this unit lowers concretely.
       let retained ← retain none
-      let (ast, sites) := numberSites origin format.scripts j
       if sites.templates.isEmpty then
         if let .ok stmt := FromESTree.linkedUnit imports ast profile then
           return (stmt, [], [])
@@ -356,9 +374,9 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
       | .error concreteWhy =>
         return ← (retain none).mapError
           (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
-    if (!exported && ["IfStatement", "BlockStatement", "TryStatement", "ForStatement", "ForInStatement",
-          "ForOfStatement", "WhileStatement", "DoWhileStatement"].contains (LowerJson.typ j)) ||
-        opaqueConstInitializer j then
+    if !located && ((!exported && ["IfStatement", "BlockStatement", "TryStatement", "ForStatement",
+          "ForInStatement", "ForOfStatement", "WhileStatement", "DoWhileStatement"].contains (LowerJson.typ j)) ||
+        opaqueConstInitializer j) then
       return ← retain none
     -- Concrete lowering resolves names statically, so it never sees the cells a
     -- direct `eval` reaches.
@@ -399,6 +417,9 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
       return (s, name, sites)
   if format.scripts.contains (origin, 0) then
     throw (.unclassified "unsupported opaque default export")
+  let j := match format with
+    | .operations (some path) => ModuleLocation.concreteSites path j
+    | _ => j
   if let .operations _ := format then
     checkOperationsDeclarationContext j ((checkedDeclarationSyntax j).getD "default export expression")
   let (ast, sites) := numberSites origin format.scripts j
@@ -558,8 +579,8 @@ the original unit at each ordinal. Only operations output may reference template
 sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : List Nat)
     (profile : HostProfile := .empty) (sourceNodes : Option (Array Json) := none)
-    (pinLocation := false) : Except String Module := do
-  let format := if sourceNodes.isSome then BodyFormat.operations pinLocation else .linked
+    (pinned : Option String := none) : Except String Module := do
+  let format := if sourceNodes.isSome then BodyFormat.operations pinned else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
   let units := parsed.units
@@ -939,18 +960,19 @@ def decodeSingletonSourceNodes (nodes : Array Json) (entry : String) (importer :
   decodeSourceNodes .linked profile nodes entry importer
 
 /-- Operations lower eligible retained statements and const initializers as
-whole world requests. Other declarations use the linked lowering. -/
+whole world requests. Other declarations use the linked lowering. Units that use
+`import()` or `import.meta` lower as in a graph member; the caller keeps them at `entry`. -/
 def decodeOperationsSourceNodes (nodes : Array Json) (entry : String) :
     Except String DecodedSource :=
-  decodeSourceNodes (.operations false) .openWorldReferences nodes entry "bundle.mjs"
+  decodeSourceNodes (.operations (some entry)) .openWorldReferences nodes entry "bundle.mjs"
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
-follow the preceding files in the graph-wide identity space. Units that use
-`import()` or `import.meta` lower opaquely; the graph checker pins them. The
-module's template sites are returned for `installTemplates`. -/
+follow the preceding files in the graph-wide identity space. The graph checker
+pins units that use `import()` or `import.meta` (see `BodyFormat.operations`).
+The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array Json) (base : Nat) :
     Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations true) .openWorldReferences name nodes base).mapError StructuralRefusal.reason
+  let parsed ← (parse (.operations (some name)) .openWorldReferences name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 
 /-- Lower an import-free original in one pass, retaining each actual standalone

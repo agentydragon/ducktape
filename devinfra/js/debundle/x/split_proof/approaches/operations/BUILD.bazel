@@ -52,6 +52,20 @@ js_test(
 )
 
 js_test(
+    name = "dynamic_import_request_test",
+    data = [
+        "fixtures/dynamic_import_request/entry.mjs",
+        "fixtures/dynamic_import_request/entry_operations.json",
+        "fixtures/dynamic_import_request/sibling.mjs",
+        "fixtures/dynamic_import_request/vendor.mjs",
+        "fixtures/dynamic_import_request/vendor_operations.json",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "dynamic_import_request_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "graph_exchange_test",
     data = [
         "fixtures/graph_exchange/consumer.mjs",

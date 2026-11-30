@@ -31,18 +31,27 @@ private def operations (json : Json) : Except String (List MoveOperation) := do
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
 /-- The import-free constructor has no template registry. A source with tagged
-template sites takes the one-file graph route, which installs one. -/
-private def standalone? (nodes : Array Json) (requests : List MoveOperation) :
-    Except String (Option CoreJS.LinkedInput.DecodedSource) := do
+template sites takes the one-file graph route, which installs one. `nodes` are
+the units of the input at path `name`; units that use `import()` or
+`import.meta` stay in it. -/
+private def standalone? (name : String) (nodes : Array Json) (requests : List MoveOperation) :
+    Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
   let first :: _ := requests | throw "expected at least one move"
+  let uses ← LocationUses.scan [(name, nodes)]
+  if uses.dependent && first.source != name then
+    throw s!"the operation source `{first.source}` must name the input `{name}`, which uses import() or import.meta"
   let source ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes first.source
-  return if source.hasTemplates then none else some source
+  return if source.hasTemplates then none else some (source, uses)
 
-private def checked (source : CoreJS.LinkedInput.DecodedSource) (requests : List MoveOperation) :
-    Except String CoreJS.Program := do
+/-- `existing` is as for `checkedGraph`. -/
+private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
+    (requests : List MoveOperation) (existing : List String) : Except String CoreJS.Program := do
+  let (source, uses) := source
   let mut state ← initialDecoded source
   for (request, i) in requests.zipIdx do
-    state ← (applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
+    state ← (do
+      uses.checkTarget existing request.target
+      applyChecked state request).mapError fun why => s!"operation {i + 1}: {why}"
   return state.program
 
 /-- `pinned` names the original modules, which keep their paths and may hold
@@ -101,17 +110,18 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let entry ← IO.ofExcept (GraphModule.fromAST name ast)
   let deps ← IO.ofExcept (entry.dependencies.mapError fun why => s!"{name}: {why}")
+  let root := path.parent.getD "."
+  let existing ← requests.filterM fun request => (root / request.target).pathExists
+  let existing := existing.map (·.target)
   if deps.isEmpty then
-    if let some decoded ← IO.ofExcept (standalone? entry.nodes requests) then
-      let program ← IO.ofExcept (checked decoded requests)
+    if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests) then
+      let program ← IO.ofExcept (checked decoded requests existing)
       let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source)
-      publish [{ programs, source, input, work }] entry.nodes out work program
+      publish [{ programs, source, input, work }] entry.nodes out work program [name]
       return program
   IO.ofExcept (validateModulePaths [name])
-  let root := path.parent.getD "."
   let files ← discover entry deps root work
-  let existing ← requests.filterM fun request => (root / request.target).pathExists
-  let graph ← IO.ofExcept (checkedGraph name files requests (existing.map (·.target)))
+  let graph ← IO.ofExcept (checkedGraph name files requests existing)
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
     let file := part.file
@@ -138,10 +148,11 @@ def main (args : List String) : IO UInt32 := do
       | none =>
         let ast ← readJson sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
-        match ← IO.ofExcept (standalone? nodes requests) with
-        | some decoded => IO.ofExcept (checked decoded requests)
+        let some first := requests.head? | throw (IO.userError "expected at least one move")
+        -- Without a deployment, the first operation's source names the input.
+        match ← IO.ofExcept (standalone? first.source nodes requests) with
+        | some decoded => IO.ofExcept (checked decoded requests [])
         | none =>
-          let some first := requests.head? | throw (IO.userError "expected at least one move")
           let file ← IO.ofExcept (GraphModule.fromAST first.source ast)
           let input ← IO.ofExcept (({} : GraphInput).push file)
           return (← IO.ofExcept (checkedGraph first.source input requests)).program

@@ -158,6 +158,11 @@ inductive Prim where
   | create
   | getPrototypeOf
   | setPrototypeOf
+  /-- `import(specifier)` with a relative literal specifier, carrying the module path it
+  resolves to against the importing module's path. It allocates a pending Promise and asks
+  the world to start the load. The model runs no load or reaction job, so the Promise
+  stays pending for the rest of the evaluated run. -/
+  | dynamicImport (target : String)
   deriving DecidableEq, Repr
 
 /-- `normal` can be called and constructed, `methods and arrows only called, `classCtor` only constructed. -/

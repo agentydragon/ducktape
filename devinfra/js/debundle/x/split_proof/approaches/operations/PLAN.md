@@ -41,9 +41,8 @@ Handling ideas below are untested sketches, not decisions.
 - [ ] **Tagged template text with an isolated UTF-16 surrogate.** Such
       cooked or raw text refuses the whole module
       (`tagged template contains an isolated UTF-16 surrogate`).
-- [ ] **`super.x` in units that lower opaquely.** 6 units: expression
-      statement wrappers, a class pinned for its `import()` (see dynamic-import
-      step 2), and 3 worker scripts (see classic scripts). #21055 admitted
+- [ ] **`super.x` in units that lower opaquely.** 5 units: expression
+      statement wrappers and 3 worker scripts (see classic scripts). #21055 admitted
       `super` on the concrete path only.
 - [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
@@ -90,23 +89,13 @@ Handling ideas below are untested sketches, not decisions.
     wired into module evaluation. Async functions run their synchronous
     prefix and return a pending Promise (`AsyncPrefix`).
 
-  Today the graph route pins units that use them
-  ([README](README.md#dynamic-imports-and-importmeta)). Steps:
+  Today units that use them are pinned, in graph members and import-free
+  inputs ([README](README.md#dynamic-imports-and-importmeta)). A pinned unit
+  lowers opaquely, or concretely when it needs method context: literal
+  relative `import()` is a world request (`Prim.dynamicImport`) returning a
+  pending Promise, `import.meta.url` an uninspectable per-module host value.
+  Computed `import(expr)` and other `import.meta` members stay opaque. Steps:
 
-  2. [ ] **Concrete request.** Lower `import(literal)` to a host request
-         carrying the resolved URL (specifier against the importing module's
-         URL) that returns a pending Promise, and `import.meta.url` to a
-         per-module host value. Units containing it lower concretely instead
-         of opaquely.
-         Pinning is all-or-nothing today: one `import()` in a class method
-         makes the whole class opaque, and the opaque route refuses `super`,
-         so a 9 KB subclass in the entry refuses with
-         `opaque unit requires source-module or method context`. A vendor
-         subclass with `import()` in a method is now the first vendor
-         refusal (`closure unit requires source-module or method context`),
-         so it blocks every chunk that reaches the vendor chunk. An
-         intermediate step lowers such units concretely with only the
-         `import()` expression opaque.
   3. [ ] **Move units containing literal `import()`.** Rewrite the specifier
          for the new location; with resolved URLs in the model the rewrite is
          part of the proof. `import.meta.url` readers stay pinned.

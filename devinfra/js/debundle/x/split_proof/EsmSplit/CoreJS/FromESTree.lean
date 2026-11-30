@@ -1019,6 +1019,11 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
     return .var derivedReceiverName
   | "CoreJSNewTarget" =>
     return .var newTargetName
+  | "CoreJSDynamicImport" =>
+    return .prim (.dynamicImport (← field j "target")) []
+  | "CoreJSImportMetaUrl" =>
+    -- The module's URL, uninspectable: only the deployment knows its base.
+    return .host s!"import.meta.url {← field j "module"}"
   | "MemberExpression" =>
     if let some sym := (ambientSymbolMember? j).bind WellKnownSymbol.ofMember? then
       if profile.observesSymbolMembers then
