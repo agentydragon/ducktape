@@ -13,10 +13,11 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from finance.plaid.spend.account_history import AccountCoverage, AccountHistory, AccountOpening, DocumentedHistory
-from finance.plaid.spend.allowance import AllowancePolicy, Disposition, Kind, Transaction
+from finance.plaid.spend.allowance import AllowancePolicy, Disposition, Transaction
 from finance.plaid.spend.consumption import ConsumptionMode, prepare_consumption
 from finance.plaid.spend.portfolio_models import PortfolioPolicy, PortfolioView
 from finance.plaid.spend.reconciliation import ReconciliationReport, ReportStatus
+from finance.plaid.spend.rules import Kind
 
 _YEAR_DAYS = Decimal("365.2425")
 

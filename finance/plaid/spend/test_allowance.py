@@ -13,26 +13,11 @@ from python.runfiles import Runfiles
 
 from finance.plaid.spend.allowance import (
     AccountingPreparationCache,
-    AllOf,
     AllowancePolicy,
     AllowanceView,
-    AmountExact,
-    AmountSign,
     AnalysisCategory,
-    AnyOf,
-    CategoryExact,
-    Condition,
-    CounterpartyExact,
-    DateRange,
-    FieldExact,
-    Kind,
-    NameContains,
-    NamePrefix,
     PaceAlert,
     PeriodId,
-    PlaidCounterparty,
-    Rule,
-    RuleScope,
     Status,
     Transaction,
     TransactionDecision,
@@ -42,7 +27,24 @@ from finance.plaid.spend.allowance import (
     prepare_accounting,
 )
 from finance.plaid.spend.configuration import SpendConfiguration, load_configuration
+from finance.plaid.spend.counterparty import PlaidCounterparty
 from finance.plaid.spend.reconciliation_views import allowance_view
+from finance.plaid.spend.rules import (
+    AllOf,
+    AmountExact,
+    AmountSign,
+    AnyOf,
+    CategoryExact,
+    Condition,
+    CounterpartyExact,
+    DateRange,
+    FieldExact,
+    Kind,
+    NameContains,
+    NamePrefix,
+    Rule,
+    RuleScope,
+)
 from finance.plaid.spend.testing.transaction import make_transaction
 
 START = datetime(2026, 1, 31, tzinfo=UTC)

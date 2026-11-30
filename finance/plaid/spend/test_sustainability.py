@@ -9,20 +9,11 @@ import pytest_bazel
 from pydantic import ValidationError
 
 from finance.plaid.spend.account_history import AccountHistory, AccountOpening, DocumentedHistory
-from finance.plaid.spend.allowance import (
-    AllOf,
-    AllowancePolicy,
-    AnalysisCategory,
-    DateRange,
-    Kind,
-    NamePrefix,
-    Rule,
-    RuleScope,
-    Transaction,
-)
+from finance.plaid.spend.allowance import AllowancePolicy, AnalysisCategory, Transaction
 from finance.plaid.spend.configuration import SpendConfiguration
 from finance.plaid.spend.portfolio_models import PlaidSourcePolicy, PortfolioPolicy, PortfolioSources, PortfolioView
 from finance.plaid.spend.reconciliation_views import sustainability_view
+from finance.plaid.spend.rules import AllOf, DateRange, Kind, NamePrefix, Rule, RuleScope
 from finance.plaid.spend.sustainability import (
     SustainabilityDisplay,
     SustainabilityPolicy,
