@@ -570,6 +570,12 @@ whether close should ask the selected host to stop the Session, and what a Sessi
 Ready should do when it wakes. Reopen does not ask the Notification Service to reconcile subscriptions:
 a closed Session keeps them, and sources retry their appends until it reopens.
 
+Reconsider the queue-bypassing interrupt (operator, 2026-11-30): close sends its abort around the held
+queue, which sits wrong with the operator. The tension is that draining the queue first would make
+closing annoying, while a command that skips the queue breaks the rule that the queue orders everything
+a Session is asked to do. Revisit when the host-stop decision above is made; both ask how a close
+reaches the running turn.
+
 ### `COMMAND_WATCH_SUBSCRIPTION_DESIGN` — a subscription kind that runs an agent's command on a schedule
 
 **Unscheduled; operator, 2026-10-17 PDT.** Its scheduling/inbox seam is folded into
