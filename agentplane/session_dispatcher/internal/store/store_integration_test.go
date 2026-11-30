@@ -94,6 +94,38 @@ func TestExpiredWakeFailureStoresTypedAssessmentWithTerminalDelivery(t *testing.
 	}
 }
 
+func TestCreateSessionCreatesOneMailboxAndRetryKeepsIt(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	mailbox := func(sessionID string) (mailboxID string, count int) {
+		t.Helper()
+		if err := store.DB.QueryRowContext(ctx, "SELECT count(*), coalesce(max(mailbox_id::text), '') FROM session_mailbox WHERE session_id=$1", sessionID).Scan(&count, &mailboxID); err != nil {
+			t.Fatal(err)
+		}
+		return mailboxID, count
+	}
+	spec := &sessionpb.SessionSpec{}
+	if _, err := createSession(store, ctx, "session-mailbox", "sandbox-b", sandboxUID, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	first, count := mailbox("session-mailbox")
+	if count != 1 {
+		t.Fatalf("new Session has %d mailboxes", count)
+	}
+	if _, err := createSession(NewStore(store.DB, 3), ctx, "session-mailbox", "sandbox-b", sandboxUID, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if again, count := mailbox("session-mailbox"); count != 1 || again != first {
+		t.Fatalf("retry changed mailbox: %q -> %q (%d rows)", first, again, count)
+	}
+	if _, err := createSession(store, ctx, "session-mailbox-other", "sandbox-b", sandboxUID, spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	if other, _ := mailbox("session-mailbox-other"); other == first {
+		t.Fatal("Sessions share a mailbox")
+	}
+}
+
 func TestSessionOpeningRetryPreservesBinding(t *testing.T) {
 	ctx := t.Context()
 	store := testStore(t, 3)

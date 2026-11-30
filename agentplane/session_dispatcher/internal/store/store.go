@@ -787,6 +787,9 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 		if err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO session_mailbox (session_id) VALUES ($1)", sessionID); err != nil {
+			return err
+		}
 		return notify(ctx, tx, sessionID)
 	})
 	return result, err
