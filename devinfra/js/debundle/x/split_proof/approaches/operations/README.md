@@ -137,6 +137,15 @@ and imports it into the entry, where registration, invocation and the cache
 remain. Calling a method through the table preserves its receiver. A factory
 passed inline to a registration call can move with the call.
 
+A `const` whose initializer only allocates can move: nested array and object
+literals with string keys, regular expression literals, primitive literals and
+reads of other bindings. The [data tables fixture](fixtures/data_tables/)
+moves three tables into one worker and an index object that aliases them into
+another. Its consumer checks the shared identities, a mutation seen through the
+index, and regular expression state. Such a declaration keeps its place in the
+executable order: moving it ahead of an earlier statement with effects is
+refused, because Lean cannot yet exchange the two.
+
 Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property
 lookups, arguments and nested functions. The checker compares the linked

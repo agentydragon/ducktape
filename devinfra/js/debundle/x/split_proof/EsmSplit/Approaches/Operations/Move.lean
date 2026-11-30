@@ -70,10 +70,11 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | .varDecl _ | .decl .var _ _ => true
   | .decl .let_ _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
   | .decl .const _ (.func fn) => fn.kind == .arrow && fn.opaqueBody.isNone
-  | .decl .const _ (.obj methods) =>
-    !methods.isEmpty && methods.all fun
+  | .decl .const _ value@(.obj methods) =>
+    (!methods.isEmpty && methods.all fun
       | .method (.str _) fn => fn.kind == .method && fn.opaqueBody.isNone
-      | _ => false
+      | _ => false) || value.allocOnly
+  | .decl .const _ value@(.arr _) | .decl .const _ value@(.regexp _) => value.allocOnly
   | .funDecl fn => fn.kind == .normal && fn.opaqueBody.isNone
   | .opaque _ [(_, .const)] [] _ .world => true
   | stmt => primitiveConst stmt
