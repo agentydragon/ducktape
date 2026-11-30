@@ -177,8 +177,13 @@ Acorn under Node parses the entry into scope-annotated ESTree. Lean reads
 each `ImportDeclaration` with the linker's module resolver, then asks Node to
 read and parse newly reached files. Side-effect, named and default imports use
 paths relative to each importer. These paths must stay inside the entry
-directory and name regular `.mjs` dependencies. Shared dependencies are read
-once. Namespace imports and re-exports from another module are unsupported.
+directory and name regular `.mjs` or `.js` dependencies. Shared dependencies
+are read once. The host must load every file as an ES module in both trees.
+For example, run the input and output under a Node package scope with
+`"type": "module"`. The command preserves original filenames and emits a
+module tree, so package metadata belongs to the deployment. New worker
+filenames still end in `.mjs`. Namespace imports and re-exports from another
+module are unsupported.
 For a graph, a move can name any reachable original module or a worker
 created earlier in the log. Its units use ordinals in the owner's original
 source file, including import and export slots. Workers inherit the source

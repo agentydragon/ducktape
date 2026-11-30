@@ -5,12 +5,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 
-const fixture = path.join(import.meta.dirname, "fixtures/static_graph");
+const fixtures = path.join(import.meta.dirname, "fixtures");
 const tmp = process.env.TEST_TMPDIR;
 
-function copyInput(name) {
+function copyInput(name, fixture = "static_graph") {
   const dir = path.join(tmp, name);
-  cpSync(fixture, dir, { recursive: true, dereference: true });
+  cpSync(path.join(fixtures, fixture), dir, { recursive: true, dereference: true });
   return dir;
 }
 
@@ -55,6 +55,20 @@ test("split a provider, an importer and its worker while the original consumer o
   assert.deepEqual(Object.keys(api), ["advance", "current"]);
   const provider = await import(pathToFileURL(path.join(out, "lib/provider.mjs")));
   assert.deepEqual(Object.keys(provider), ["advance", "current"]);
+});
+
+test("split a relative .js provider under an ESM package scope", async () => {
+  const packageDir = path.join(tmp, "esm-package");
+  mkdirSync(packageDir);
+  writeFileSync(path.join(packageDir, "package.json"), '{"type":"module"}');
+  const input = copyInput("esm-package/input", "js_graph");
+  const out = path.join(packageDir, "emitted");
+  const result = split(input, out, "entry.js");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.sort(), ["entry.js", "provider.js", "seed.mjs"]);
+  const observe = (tree) => import(pathToFileURL(path.join(tree, "entry.js")));
+  assert.equal((await observe(input)).result, 42);
+  assert.equal((await observe(out)).result, 42);
 });
 
 for (const [name, change, refusal] of [
@@ -109,15 +123,17 @@ test("a standalone input keeps the logical entry name from its operation", () =>
 });
 
 for (const [name, request, refusal] of [
-  ["missing", "./missing.mjs", /ENOENT.*missing.mjs/],
+  ["missing", "./missing.js", /ENOENT.*missing.js/],
   ["bare", "node:fs", /expected a relative module request/],
   ["file-url", "file:///outside.mjs", /expected a relative module request/],
-  ["outside", "../outside.mjs", /import leaves the module tree/],
-  ["directory", "./directory.mjs", /expected a regular module file/],
+  ["outside", "../outside.js", /import leaves the module tree/],
+  ["directory", "./directory.js", /expected a regular module file/],
+  ["query", "./provider.js?load", /expected a module filename/],
+  ["commonjs-extension", "./provider.cjs", /expected a local .mjs or .js dependency/],
 ]) {
   test(`refuse a ${name} dependency before publication`, () => {
     const input = copyInput(name);
-    mkdirSync(path.join(input, "directory.mjs"));
+    mkdirSync(path.join(input, "directory.js"));
     writeFileSync(path.join(input, "before.mjs"), `import ${JSON.stringify(request)};\n`);
     const out = path.join(tmp, `refused-${name}`);
     const result = split(input, out);
