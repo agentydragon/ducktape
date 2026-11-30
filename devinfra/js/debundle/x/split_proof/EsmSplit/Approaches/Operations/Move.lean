@@ -102,12 +102,12 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
         return { footprint with eager := [], lazy := footprint.eager }
       | _ => throw s!"unsupported omitted source node {item.ordinal}"
     let summary := CheckedSplit.summarizeStmt inlineNames stmt
+    let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
     let retained := match stmt with
       | .opaque _ [] [] _ .world => true
-      | _ => false
+      | _ => Lower.typ node == "ClassDeclaration"
     unless movableDeclaration stmt || retained do
-      throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement without module bindings"
-    let some node := decoded.nodes[id]? | throw s!"missing source unit {id}"
+      throw s!"unsupported source unit {id}: expected a supported lexical declaration, synchronous function, or retained statement or class"
     let writes := Lower.analyzeTop node
     let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
     let hoisted := !stmt.unhoisted

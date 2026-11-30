@@ -32,6 +32,14 @@ root is a modeled lexical value. Those function declarations can be deferred in 
 classifier; the direct-unit verdicts are not proofs of the deferred bodies. The Node observations supply no host or
 checkpoint premises to the splitter.
 
+## Operations split
+
+The [operations file](move_limits.json) extracts the three leading retry limits
+into `retry-limits.mjs`. The ordinary functions, `RetryTask`, `Retrier` and
+its public export stay in the entry. The same test checks the worker exports
+and runs both the successful task and queued-error consumer against the
+published operations split.
+
 ## Synchronous pending receiver
 
 `retrier_pending_test` extracts the unchanged `#processPending` method,

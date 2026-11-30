@@ -156,3 +156,16 @@ test("refuse a deferred write to a moved binding inside a retained try", () => {
   assert.match(verdict.reason, /operation 1: .*assignment to imported binding tag/);
   assert.equal(existsSync(out), false);
 });
+
+test("a retained class cannot use direct eval to find an extracted name", () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "class-eval-"));
+  const source = path.join(tmp, "entry.mjs");
+  const operations = path.join(import.meta.dirname, "fixtures", "computed_call", "operation.json");
+  const out = path.join(tmp, "out");
+  writeFileSync(source, 'const n = 7; class Reader { read() { return eval("n"); } } export { Reader };');
+  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 1, run.stdout);
+  assert.match(JSON.parse(run.stdout).reason, /direct .*eval/);
+  assert.equal(existsSync(out), false);
+});

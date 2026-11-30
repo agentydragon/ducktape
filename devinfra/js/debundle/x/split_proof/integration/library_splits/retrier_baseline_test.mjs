@@ -111,10 +111,22 @@ assert.deepEqual(diagnostic, {
     [8, "unsupported global Error"],
   ],
 });
-const Original = await loadPublic(source);
-const Published = await loadPublic(path.join(scratch, "entry.mjs"));
-const original = { success: await consume(Original), discriminator: await distinguishOrderAndError(Original) };
-const published = { success: await consume(Published), discriminator: await distinguishOrderAndError(Published) };
+async function observe(entry) {
+  const Retrier = await loadPublic(entry);
+  return { success: await consume(Retrier), discriminator: await distinguishOrderAndError(Retrier) };
+}
+
+const operation = fileURLToPath(new URL("./retrier/move_limits.json", import.meta.url));
+const split = path.join(root, "operations");
+const verdict = JSON.parse(execFileSync(process.env.OPERATIONS, [source, operation, split]));
+assert.equal(verdict.status, "accepted");
+assert.deepEqual(readdirSync(split).sort(), ["entry.mjs", "retry-limits.mjs"]);
+const limits = await import(pathToFileURL(path.join(split, "retry-limits.mjs")).href);
+assert.deepEqual({ ...limits }, { MAX_TASK_TIMEOUT: 60000, MAX_TASK_DELAY: 100, MAX_CONCURRENCY: 1000 });
+const original = await observe(source);
+assert.deepEqual(await observe(path.join(split, "entry.mjs")), original);
+
+const published = await observe(path.join(scratch, "entry.mjs"));
 assert.deepEqual(published, original);
 
 assert.deepEqual(readFileSync(source), originalBytes);

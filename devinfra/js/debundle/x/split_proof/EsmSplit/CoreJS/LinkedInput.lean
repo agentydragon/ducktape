@@ -267,7 +267,7 @@ private def BodyFormat.scripts : BodyFormat → Std.HashSet (Nat × Nat)
   | _ => {}
 
 private def checksClosureSyntax (j : Json) : Bool :=
-  Lower.typ j == "FunctionDeclaration" ||
+  ["FunctionDeclaration", "ClassDeclaration"].contains (Lower.typ j) ||
     (Lower.typ j == "VariableDeclaration" &&
       (Lower.items (Lower.fld j "declarations")).any fun decl =>
         ["ArrowFunctionExpression", "ObjectExpression"].contains (Lower.typ (Lower.fld decl "init")))
