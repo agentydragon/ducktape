@@ -25,11 +25,9 @@ private def verdict (status : String) (fields : List (String × Json)) : Json :=
   Json.mkObj (("status", .str status) :: fields)
 
 private def operations (json : Json) : Except String (List MoveOperation) := do
-  let rows := match json with
-    | .arr items => items.toList
-    | item => [item]
+  let .arr rows := json | throw "expected a JSON array of moves"
   if rows.isEmpty then throw "expected at least one move"
-  rows.zipIdx.mapM fun (item, i) =>
+  rows.toList.zipIdx.mapM fun (item, i) =>
     (operation item).mapError fun why => s!"operation {i + 1}: {why}"
 
 private def checked (nodes : Array Json) (requests : List MoveOperation) : Except String CoreJS.Program := do
