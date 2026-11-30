@@ -460,19 +460,18 @@ subscriptions need no expand step for their Session ID.
 Landed: Session mailboxes with entries, read, watch, acknowledge, append, merged subscriptions, notices,
 mailbox status and sent-message reads (#20834, #20875, #20894, #20897, #20909); Identity messages with send
 grants in the Dispatcher (#20906); the agent CLI's inbox, send and message commands on the Dispatcher
-(#20912); the mailbox watches on the app's Dispatcher facade (#20926); the thread notice badge on the
-mailbox status watch.
+(#20912); the mailbox watches on the app's Dispatcher facade (#20926); the thread notice badge and the
+status page on the Dispatcher's mailbox status and entries watches (subscriptions stay on the
+Notification Service).
 
-1. The status page reads mailbox status and entries from the Dispatcher and subscriptions from the
-   Notification Service (`notification_status.tsx`, its watch hooks and fixtures).
-2. Remove the Notification Service's inbox and message APIs (`ReadInbox`, `AcknowledgeInbox`,
+1. Remove the Notification Service's inbox and message APIs (`ReadInbox`, `AcknowledgeInbox`,
    `ListInboxes`, `GetInbox`, `WatchInbox`, `WatchInboxEntries`, `RetireInbox`, `SendMessage`,
    `GetMessage`), their proto, handlers and docs.
-3. The Actions source appends through the Dispatcher with its event key, then advances its checkpoint.
-4. The GitHub sources do the same for webhook, observation, mergeability and snapshot entries, the
+2. The Actions source appends through the Dispatcher with its event key, then advances its checkpoint.
+3. The GitHub sources do the same for webhook, observation, mergeability and snapshot entries, the
    other call sites of `inbox.Store.AppendTx`. The inbox row lock no longer fences them: each
    subscription's own generation does.
-5. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
+4. Remove what the inbox lock did: notice worker and claims, `subscription_match` and the per-inbox
    quotas (now per Session). Key subscriptions by Session ID and delete all existing ones; the
    Dispatcher migration gives every existing Session a mailbox.
 
