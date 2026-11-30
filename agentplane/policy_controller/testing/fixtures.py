@@ -16,13 +16,14 @@ from testing.postgres import DatabaseNames, create_temporary_database
 from util.db_url import render_postgresql_url
 
 
-async def _controllers(
-    api_server: KubernetesApiServer,
-    tmp_path: Path,
-    postgres_admin_url: str,
-    database_names: DatabaseNames,
-    identity_store: IdentityStore,
+@pytest.fixture
+async def policy_controllers(
+    api_server: KubernetesApiServer, tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
 ) -> AsyncIterator[PolicyControllers]:
+    """Controllers with `identity_store: database`: every Identity in the suite is created through PolicyService.
+
+    Needs the suite's `postgres_admin_url` and `database_names` fixtures: each controller migrates the test's own database.
+    """
     async with AsyncExitStack() as stack:
         url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names()))
         yield PolicyControllers(
@@ -30,30 +31,5 @@ async def _controllers(
             tmp_path,
             stack,
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
-            identity_store=identity_store,
+            identity_store=IdentityStore.DATABASE,
         )
-
-
-@pytest.fixture
-async def policy_controllers(
-    api_server: KubernetesApiServer, tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
-) -> AsyncIterator[PolicyControllers]:
-    """Controllers with `identity_store: kubernetes`, for suites that still create Identity CRs through the API server.
-
-    Needs the suite's `postgres_admin_url` and `database_names` fixtures: each controller migrates the test's own database.
-    """
-    async for controllers in _controllers(
-        api_server, tmp_path, postgres_admin_url, database_names, IdentityStore.KUBERNETES
-    ):
-        yield controllers
-
-
-@pytest.fixture
-async def database_policy_controllers(
-    api_server: KubernetesApiServer, tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
-) -> AsyncIterator[PolicyControllers]:
-    """Controllers with `identity_store: database`: every Identity in the suite is created through PolicyService."""
-    async for controllers in _controllers(
-        api_server, tmp_path, postgres_admin_url, database_names, IdentityStore.DATABASE
-    ):
-        yield controllers
