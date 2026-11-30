@@ -33,7 +33,9 @@ private def publish (ast : Json) (source : String) (input out work : System.File
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms program nodes source)
   let part : OutputPart := { programs, source, input, work }
   let result ← certifyOutput [part] out work false false fun files => pure <|
-    (CoreJS.ConstructedOutput.checkConstructedOutput files program).mapError fun why => { reason := why }
+    match CoreJS.ConstructedOutput.checkConstructedOutput files program with
+    | .ok _ => .ok ()
+    | .error why => .error { reason := why }
   if let .error refusal := result then throw (IO.userError refusal.reason)
 
 def main (args : List String) : IO UInt32 := do
