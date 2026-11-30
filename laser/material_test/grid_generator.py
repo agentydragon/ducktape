@@ -28,7 +28,7 @@ from laser.lightburn.lbrn2_writer import (
     VAlign,
     XForm,
 )
-from laser.material_test.config import CellContent, CutParam, GridConfig
+from laser.material_test.config import AxisConfig, CellContent, CutParam, GridConfig
 from laser.ruida.rd_format import MAX_LAYERS as MAX_RD_LAYERS, RdJob, RdLayer, RdRect
 
 _PARAM: dict[CutParam, tuple[str, str, bool]] = {
@@ -376,6 +376,177 @@ def _generate_subgrid_labels(
     return shapes
 
 
+def _legend_shapes(
+    config: GridConfig, *, legend_left: float, last_subgrid_bottom: float, y_aw: float, x_ah: float
+) -> list[AnyShape]:
+    """Legend cell in the bottom-left corner (Y-label area x X-label area)."""
+    font = config.font
+    shapes: list[AnyShape] = []
+    # Use label area if present, otherwise position just outside the cell grid
+    effective_y_aw = y_aw if y_aw > 0 else config.geometry.cell_size_mm + _SPACING
+    effective_x_ah = x_ah if x_ah > 0 else config.geometry.cell_size_mm + _SPACING
+    corner_top = last_subgrid_bottom
+    corner_bottom = corner_top - effective_x_ah
+    legend_cx = legend_left - effective_y_aw / 2.0
+    legend_cy = (corner_top + corner_bottom) / 2.0
+
+    shapes.append(
+        RectShape(
+            cut_index=_TEXT_LAYER,
+            width=config.geometry.cell_size_mm,
+            height=config.geometry.cell_size_mm,
+            xform=XForm.translate(legend_cx, legend_cy),
+        )
+    )
+
+    half_gap = config.labels.cell_text_gap_mm / 2.0
+    y_line1 = legend_cy + half_gap + font.h_cell_mm / 2.0
+    y_line2 = legend_cy - half_gap - font.h_cell_mm / 2.0
+    margin = font.h_cell_mm * 0.2
+    half_cell = config.geometry.cell_size_mm / 2.0
+    y_line1 = min(legend_cy + half_cell - margin - font.h_cell_mm / 2.0, y_line1)
+    y_line2 = max(legend_cy - half_cell + margin + font.h_cell_mm / 2.0, y_line2)
+
+    shapes.append(
+        _make_text(
+            _param_short_label(config.x.param),
+            legend_cx,
+            y_line1,
+            font.h_cell_mm,
+            font.name,
+            ah=HAlign.CENTER,
+            av=VAlign.BOTTOM,
+        )
+    )
+    shapes.append(
+        _make_text(
+            _param_short_label(config.y.param),
+            legend_cx,
+            y_line2,
+            font.h_cell_mm,
+            font.name,
+            ah=HAlign.CENTER,
+            av=VAlign.TOP,
+        )
+    )
+    return shapes
+
+
+def _cell_layers(
+    config: GridConfig, *, cell_grid_lefts: list[float], cell_grid_tops: list[float], inner_stride: float
+) -> tuple[list[CutSetting], list[AnyShape]]:
+    """One layer and square per cell, layers numbered by ascending energy.
+
+    Cell positions use LightBurn's Y-up coordinate system.
+    """
+    cut_settings: list[CutSetting] = []
+    shapes: list[AnyShape] = []
+    next_layer_index = 1
+    for spec in _sorted_cell_specs(config):
+        spec.cut.index = next_layer_index
+        spec.cut.name = f"C{next_layer_index:02d}"
+        cut_settings.append(spec.cut)
+
+        sg_top = cell_grid_tops[spec.outer_row]
+        cx = cell_grid_lefts[spec.outer_col] + config.geometry.cell_size_mm / 2.0 + spec.inner_col * inner_stride
+        cy = sg_top - config.geometry.cell_size_mm / 2.0 - spec.inner_row * inner_stride
+        shapes.append(
+            RectShape(
+                cut_index=next_layer_index,
+                width=config.geometry.cell_size_mm,
+                height=config.geometry.cell_size_mm,
+                xform=XForm.translate(cx, cy),
+            )
+        )
+        next_layer_index += 1
+    return cut_settings, shapes
+
+
+def _outer_rows_label_shapes(
+    config: GridConfig,
+    rows: AxisConfig,
+    *,
+    label: str,
+    value_cx: float,
+    label_cx: float,
+    cell_grid_tops: list[float],
+    cell_grid_h: float,
+) -> list[AnyShape]:
+    """Outer rows labels (left side, rotated 90° CCW)."""
+    font = config.font
+    shapes: list[AnyShape] = []
+    for or_i, row_val in enumerate(rows.values):
+        sg_cell_centre_y = cell_grid_tops[or_i] - cell_grid_h / 2.0
+        shapes.append(
+            _make_text(
+                fmt_val(row_val),
+                value_cx,
+                sg_cell_centre_y,
+                font.h_value_mm,
+                font.name,
+                ah=HAlign.CENTER,
+                av=VAlign.CENTER,
+                rotate90ccw=True,
+            )
+        )
+
+    if label:
+        all_sg_top = cell_grid_tops[0]
+        all_sg_bottom = cell_grid_tops[-1] - cell_grid_h
+        all_sg_centre_y = (all_sg_top + all_sg_bottom) / 2.0
+        shapes.append(
+            _make_text(
+                label,
+                label_cx,
+                all_sg_centre_y,
+                font.h_label_mm,
+                font.name,
+                ah=HAlign.CENTER,
+                av=VAlign.CENTER,
+                rotate90ccw=True,
+            )
+        )
+    return shapes
+
+
+def _border(
+    config: GridConfig, *, layer_index: int, content_bounds: tuple[float, float, float, float]
+) -> tuple[CutSetting, RectShape]:
+    """Border layer and rectangle around `content_bounds` (left, right, top, bottom) plus padding."""
+    content_left, content_right, content_top, content_bottom = content_bounds
+    cut = CutSetting(
+        index=layer_index,
+        name="Border",
+        mode=CutMode.CUT,
+        min_power=config.border.power_pct,
+        max_power=config.border.power_pct,
+        speed=config.border.speed_mm_s,
+        num_passes=config.border.num_passes,
+    )
+    p = config.border.padding_mm
+    border_w = (content_right - content_left) + 2.0 * p
+    border_h = (content_top - content_bottom) + 2.0 * p
+    border_cx = (content_left + content_right) / 2.0
+    border_cy = (content_top + content_bottom) / 2.0
+    shape = RectShape(
+        cut_index=layer_index, width=border_w, height=border_h, xform=XForm.translate(border_cx, border_cy)
+    )
+    return cut, shape
+
+
+def _notes(config: GridConfig) -> str:
+    parts = [
+        "Generated by grid_generator.py",
+        f"x={config.x.param}:{config.x.values}",
+        f"y={config.y.param}:{config.y.values}",
+    ]
+    if config.cols is not None:
+        parts.append(f"cols={config.cols.param}:{config.cols.values}")
+    if config.rows is not None:
+        parts.append(f"rows={config.rows.param}:{config.rows.values}")
+    return "  ".join(parts)
+
+
 def generate(config: GridConfig) -> LightBurnProject:
     """Build a LightBurnProject from the grid configuration.
 
@@ -518,151 +689,50 @@ def generate(config: GridConfig) -> LightBurnProject:
                 )
             )
 
-    # Legend cell in the bottom-left corner (Y-label area x X-label area)
     if config.labels.show_legend and config.labels.cell_text != CellContent.NOTHING:
-        last_subgrid_bottom = subgrid_cell_grid_tops[-1] - cell_grid_h
-        # Use label area if present, otherwise position just outside the cell grid
-        effective_y_aw = y_aw if y_aw > 0 else config.geometry.cell_size_mm + _SPACING
-        effective_x_ah = x_ah if x_ah > 0 else config.geometry.cell_size_mm + _SPACING
-        corner_top = last_subgrid_bottom
-        corner_bottom = corner_top - effective_x_ah
-        legend_cx = cell_grid_lefts[0] - effective_y_aw / 2.0
-        legend_cy = (corner_top + corner_bottom) / 2.0
-
-        shapes.append(
-            RectShape(
-                cut_index=_TEXT_LAYER,
-                width=config.geometry.cell_size_mm,
-                height=config.geometry.cell_size_mm,
-                xform=XForm.translate(legend_cx, legend_cy),
+        shapes.extend(
+            _legend_shapes(
+                config,
+                legend_left=cell_grid_lefts[0],
+                last_subgrid_bottom=subgrid_cell_grid_tops[-1] - cell_grid_h,
+                y_aw=y_aw,
+                x_ah=x_ah,
             )
         )
 
-        half_gap = config.labels.cell_text_gap_mm / 2.0
-        y_line1 = legend_cy + half_gap + font.h_cell_mm / 2.0
-        y_line2 = legend_cy - half_gap - font.h_cell_mm / 2.0
-        margin = font.h_cell_mm * 0.2
-        half_cell = config.geometry.cell_size_mm / 2.0
-        y_line1 = min(legend_cy + half_cell - margin - font.h_cell_mm / 2.0, y_line1)
-        y_line2 = max(legend_cy - half_cell + margin + font.h_cell_mm / 2.0, y_line2)
+    cell_cuts, cell_shapes = _cell_layers(
+        config, cell_grid_lefts=cell_grid_lefts, cell_grid_tops=subgrid_cell_grid_tops, inner_stride=inner_stride
+    )
+    cut_settings.extend(cell_cuts)
+    shapes.extend(cell_shapes)
+    next_layer_index = len(cell_cuts) + 1
 
-        shapes.append(
-            _make_text(
-                _param_short_label(config.x.param),
-                legend_cx,
-                y_line1,
-                font.h_cell_mm,
-                font.name,
-                ah=HAlign.CENTER,
-                av=VAlign.BOTTOM,
-            )
-        )
-        shapes.append(
-            _make_text(
-                _param_short_label(config.y.param),
-                legend_cx,
-                y_line2,
-                font.h_cell_mm,
-                font.name,
-                ah=HAlign.CENTER,
-                av=VAlign.TOP,
-            )
-        )
-
-    # Create cell layers sorted by ascending energy.
-    # Cell positions use LightBurn's Y-up coordinate system.
-    sorted_cells = _sorted_cell_specs(config)
-    next_layer_index = 1
-    for spec in sorted_cells:
-        spec.cut.index = next_layer_index
-        spec.cut.name = f"C{next_layer_index:02d}"
-        cut_settings.append(spec.cut)
-
-        sg_top = subgrid_cell_grid_tops[spec.outer_row]
-        cx = cell_grid_lefts[spec.outer_col] + config.geometry.cell_size_mm / 2.0 + spec.inner_col * inner_stride
-        cy = sg_top - config.geometry.cell_size_mm / 2.0 - spec.inner_row * inner_stride
-        shapes.append(
-            RectShape(
-                cut_index=next_layer_index,
-                width=config.geometry.cell_size_mm,
-                height=config.geometry.cell_size_mm,
-                xform=XForm.translate(cx, cy),
-            )
-        )
-        next_layer_index += 1
-
-    # Outer rows labels (left side, rotated 90° CCW)
     if has_outer_rows and config.rows is not None and config.rows.show_labels:
-        for or_i, row_val in enumerate(config.rows.values):
-            sg_cell_centre_y = subgrid_cell_grid_tops[or_i] - cell_grid_h / 2.0
-            shapes.append(
-                _make_text(
-                    fmt_val(row_val),
-                    x_outer_rows_val_cx,
-                    sg_cell_centre_y,
-                    font.h_value_mm,
-                    font.name,
-                    ah=HAlign.CENTER,
-                    av=VAlign.CENTER,
-                    rotate90ccw=True,
-                )
+        shapes.extend(
+            _outer_rows_label_shapes(
+                config,
+                config.rows,
+                label=outer_rows_label,
+                value_cx=x_outer_rows_val_cx,
+                label_cx=x_outer_rows_label_cx,
+                cell_grid_tops=subgrid_cell_grid_tops,
+                cell_grid_h=cell_grid_h,
             )
-
-        if outer_rows_label:
-            all_sg_top = subgrid_cell_grid_tops[0]
-            all_sg_bottom = subgrid_cell_grid_tops[-1] - cell_grid_h
-            all_sg_centre_y = (all_sg_top + all_sg_bottom) / 2.0
-            shapes.append(
-                _make_text(
-                    outer_rows_label,
-                    x_outer_rows_label_cx,
-                    all_sg_centre_y,
-                    font.h_label_mm,
-                    font.name,
-                    ah=HAlign.CENTER,
-                    av=VAlign.CENTER,
-                    rotate90ccw=True,
-                )
-            )
+        )
 
     # Content bottom
     content_bottom = subgrid_cell_grid_tops[-1] - cell_grid_h - x_ah
 
-    # Optional border
     if config.border.enabled:
-        cut_settings.append(
-            CutSetting(
-                index=next_layer_index,
-                name="Border",
-                mode=CutMode.CUT,
-                min_power=config.border.power_pct,
-                max_power=config.border.power_pct,
-                speed=config.border.speed_mm_s,
-                num_passes=config.border.num_passes,
-            )
+        border_cut, border_shape = _border(
+            config,
+            layer_index=next_layer_index,
+            content_bounds=(content_left, content_right, content_top, content_bottom),
         )
-        p = config.border.padding_mm
-        border_w = (content_right - content_left) + 2.0 * p
-        border_h = (content_top - content_bottom) + 2.0 * p
-        border_cx = (content_left + content_right) / 2.0
-        border_cy = (content_top + content_bottom) / 2.0
-        shapes.append(
-            RectShape(
-                cut_index=next_layer_index, width=border_w, height=border_h, xform=XForm.translate(border_cx, border_cy)
-            )
-        )
-        next_layer_index += 1
+        cut_settings.append(border_cut)
+        shapes.append(border_shape)
 
-    notes_parts = [
-        "Generated by grid_generator.py",
-        f"x={config.x.param}:{config.x.values}",
-        f"y={config.y.param}:{config.y.values}",
-    ]
-    if config.cols is not None:
-        notes_parts.append(f"cols={config.cols.param}:{config.cols.values}")
-    if config.rows is not None:
-        notes_parts.append(f"rows={config.rows.param}:{config.rows.values}")
-    return LightBurnProject(cut_settings=cut_settings, shapes=shapes, notes="  ".join(notes_parts))
+    return LightBurnProject(cut_settings=cut_settings, shapes=shapes, notes=_notes(config))
 
 
 def generate_rd(config: GridConfig) -> RdJob:
