@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { observeModule as observe } from "../../../TestSupport/observe_module.mjs";
 import { acorn, astring } from "../../../translation/parser.mjs";
 
 const root = process.env.TEST_TMPDIR;
@@ -30,24 +31,6 @@ function check(name, out, { prefix = "", checkOutput = false } = {}) {
   const log = result.stdout + result.stderr;
   assert(result.stdout, log);
   return { verdict: JSON.parse(result.stdout), exitCode: result.status, log };
-}
-
-function observe(file) {
-  // Keep console output on stdout and record the import outcome separately.
-  const probe = [
-    "try {",
-    "  const namespace = await import(process.argv[1]);",
-    "  process.stderr.write(JSON.stringify({ exports: { ...namespace } }));",
-    "} catch (error) {",
-    "  process.stderr.write(JSON.stringify({ error: error.name }));",
-    "}",
-  ].join("\n");
-  const result = spawnSync(process.execPath, ["--input-type=module", "-e", probe, pathToFileURL(file).href], {
-    encoding: "utf8",
-  });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
-  return { output: result.stdout, ...JSON.parse(result.stderr) };
 }
 
 function requireCertified(result) {

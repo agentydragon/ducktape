@@ -11,6 +11,16 @@ load(":splitter_launcher.bzl", "splitter_binary")
 npm_link_all_packages(name = "node_modules")
 
 js_library(
+    name = "observe_module",
+    testonly = True,
+    srcs = ["TestSupport/observe_module.mjs"],
+    visibility = [
+        "//devinfra/js/debundle/x/split_proof/approaches/operations:__pkg__",
+        "//devinfra/js/debundle/x/split_proof/approaches/ordered_plan/linked:__pkg__",
+    ],
+)
+
+js_library(
     name = "seeded_random",
     srcs = ["seeded_random.mjs"],
     visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
@@ -28,6 +38,7 @@ js_library(
 eslint_test(
     name = "eslint_test",
     srcs = [
+        ":observe_module",
         ":reporting",
         ":seeded_random",
         "//devinfra/js/debundle/x/split_proof/lowering:lint_sources",
@@ -1579,7 +1590,13 @@ lean_library(
     name = "operations_move",
     srcs = ["EsmSplit/Approaches/Operations/Move.lean"],
     visibility = ["//devinfra/js/debundle/x/split_proof/approaches/operations:__pkg__"],
-    deps = [":corejs_checked_move_split"],
+    deps = [
+        ":corejs_authenticated_source",
+        ":corejs_checked_move_split",
+        ":corejs_checked_split",
+        ":corejs_indexed_inline_constructor",
+        ":corejs_linked_input",
+    ],
 )
 
 lean_library(

@@ -1,4 +1,8 @@
+import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.CheckedMoveSplit
+import EsmSplit.CoreJS.CheckedSplit
+import EsmSplit.CoreJS.IndexedInlineConstructor
+import EsmSplit.CoreJS.LinkedInput
 
 /-!
 # Operation-driven CoreJS moves
@@ -25,11 +29,17 @@ structure Transition (source : Program) where
   output : Program
   preserves : NormalEquivalent (fun _ => True) source output
 
+private structure IndexedBaseline (baseline : Program) where
+  source : AuthenticatedSource.IndexedSource
+  sourceEq : source.program = baseline
+  bundle : EsmSplit.Bundle
+
 structure ProvenCoreJS where
   private mk ::
   baseline : Program
   program : Program
   preserves : NormalEquivalent (fun _ => True) baseline program
+  private indexed : Option (IndexedBaseline baseline) := none
 
 theorem normalEquivalent_trans {worlds : World → Prop} {a b c : Program}
     (ab : NormalEquivalent worlds a b) (bc : NormalEquivalent worlds b c) :
@@ -48,6 +58,29 @@ def initial (program : Program) : ProvenCoreJS :=
       intro world _ final
       rfl }
 
+-- Preserve the ordinary world lookup and method call. Only simple arguments
+-- are admitted, so no retained row can assign to a binding that becomes an import.
+private def retainedWorldCall : CoreJS.Stmt → Bool
+  | .expr (.callMethod (.prim (.globalRef _) []) (.str _) args) =>
+    args.all CheckedMoveSplit.simpleValue
+  | _ => false
+
+def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenCoreJS := do
+  unless decoded.source.imports.isEmpty do
+    throw "checked construction requires an import-free original"
+  unless !decoded.hasTemplates do
+    throw "checked construction does not install template objects"
+  if decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
+    return initial decoded.program
+  let source ← AuthenticatedSource.checkIndexedSource decoded
+  unless source.localExports.isEmpty do
+    throw "retained-entry moves require inline exports"
+  for (id, stmt) in source.source.body do
+    unless CheckedMoveSplit.simpleConst stmt || retainedWorldCall stmt do
+      throw s!"unsupported retained unit {id}: expected a simple const or a world method call with a fixed key and simple arguments"
+  return { initial source.program with
+    indexed := some ⟨source, rfl, CheckedSplit.summarize source.program⟩ }
+
 private def placement (program : Program) (operation : MoveOperation) : EsmSplit.Spec :=
   { entry := program.entry
     modules := (program.modules.map fun m =>
@@ -65,6 +98,25 @@ private def planMove (program : Program) (operation : MoveOperation) (spec : Esm
         else ((program.find m.name).map fun prior => prior.imports.map (·.source)).getD []
       { m with imports := EsmSplit.sortBy (fun entry => priority.idxOf entry.1) m.imports } }
 
+private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline baseline)
+    (program : Program) (operation : MoveOperation) (spec : EsmSplit.Spec) :
+    Except String (Transition baseline) := do
+  let plan := planMove program operation spec indexed.bundle
+  let originalOrder := indexed.source.source.body.map Prod.fst
+  unless plan.execOrder == originalOrder do
+    throw s!"move changes executable source order: expected {originalOrder}, got {plan.execOrder}"
+  -- The operation fixes the target's import order. Evaluate that graph to
+  -- obtain the module order, then check the placement against the original rows.
+  let spec := { spec with sequential := true, order := plan.evalOrder.filter (· != spec.entry) }
+  let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
+  return {
+    output := built.program
+    preserves := by
+      apply normalEquivalent_of_bounded
+      intro world _ fuel final
+      have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
+      rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
+
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String (Transition state.program) := do
   let some source := state.program.find operation.source
@@ -76,15 +128,21 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
   unless !operation.units.isEmpty do
     throw "the operation must select at least one unit"
   for unit in operation.units do
-    unless source.body.any (·.1 == unit) do
+    let some stmt := source.body.lookup unit |
       match state.program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
+    unless CheckedMoveSplit.simpleConst stmt do
+      throw s!"unsupported unit {unit}: expected a simple const"
   let spec := placement state.program operation
   let result ←
-    CoreJS.CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
-      (planMove state.program operation spec)
-  let some target := result.program.find operation.target
+    match state.indexed with
+    | some indexed => checkIndexedMove indexed state.program operation spec
+    | none => do
+      let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
+        (planMove state.program operation spec)
+      pure { output := built.program, preserves := built.sound.2.2 }
+  let some target := result.output.find operation.target
     | throw "the checked placement is missing the target module"
   let dependencies := target.imports.map (·.source)
   unless dependencies == operation.importOrder do
@@ -92,8 +150,8 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
   -- Both placements have been checked against the same baseline. Reverse the
   -- current state's proof to obtain the current-to-next transition.
   return {
-    output := result.program
-    preserves := normalEquivalent_trans (normalEquivalent_symm state.preserves) result.sound.2.2 }
+    output := result.output
+    preserves := normalEquivalent_trans (normalEquivalent_symm state.preserves) result.preserves }
 
 def apply (source : Program) (operation : MoveOperation) :
     Except String (Transition source) :=
@@ -104,6 +162,7 @@ def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
   let transition ← checkedMove state operation
   return {
     baseline := state.baseline
+    indexed := state.indexed
     program := transition.output
     preserves := normalEquivalent_trans state.preserves transition.preserves }
 

@@ -182,6 +182,7 @@ js_test(
     name = "retained_remainder_test",
     data = glob(["fixtures/retained_remainder/**"]) + [
         "//devinfra/js/debundle/x/split_proof:lowersplit",
+        "//devinfra/js/debundle/x/split_proof:observe_module",
         "//devinfra/js/debundle/x/split_proof/translation:parser",
     ],
     entry_point = "retained_remainder_test.mjs",

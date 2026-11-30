@@ -8,11 +8,11 @@ namespace CoreJS.CheckedMoveSplit
 
 open LinkedBehavior
 
-private def simpleValue : Expr → Bool
+def simpleValue : Expr → Bool
   | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
   | _ => false
 
-private def supportedUnit : Stmt → Bool
+def simpleConst : Stmt → Bool
   | .decl .const _ value => simpleValue value
   | _ => false
 
@@ -64,7 +64,7 @@ def checkPlannedMoveSplit (source : Program) (spec : EsmSplit.Spec) (requested :
              exports :=
                m.exports }] } | throw "source must be an import-free entry with consecutive unit identities starting at zero"
   for (id, stmt) in m.body do
-    unless supportedUnit stmt do
+    unless simpleConst stmt do
       throw s!"unsupported unit {id}: expected a simple const"
   let bundle := summarize source
   unless

@@ -88,9 +88,7 @@ private def checkDeployment (manifestPath out work : System.FilePath) (certifica
   let part : OutputPart := { programs, source := source.source, input := source.input, work }
   let checked ← certifyOutput [part] out work checkOnly timings fun files =>
     let verified : Except String Unit := do
-      for (path, ast) in (← files.getObj?).toList do
-        if let name :: _ ← ast.getObjValAs? (List String) "writtenImports" then
-          throw s!"{path}: assignment to imported binding {name}"
+      CoreJS.ConstructedOutput.checkNoWrittenImports files
       let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files built.program
       return ()
     pure (verified.mapError fun reason => { reason })
