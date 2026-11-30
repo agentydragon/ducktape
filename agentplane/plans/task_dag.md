@@ -3806,6 +3806,10 @@ flowchart LR
     POLICYBINDING_DB[PolicyBinding moves into the database, with a provider kind]
     POLICYSET_DB[PolicySet moves into the database, with a provider kind]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
+    SANDBOX_RECORD_DB[Unscheduled direction: the Sandbox record lives in Agentplane's database; a reconciler realizes it in Kubernetes]
+    IDENTITY_DB_CUTOVER --> SANDBOX_RECORD_DB
+    SANDBOX_RECORD_DB -. Sandbox claim becomes a reference .-> IDENTITY_CLAIMS_RETIRE
+    KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     IDENTITY_CLAIM_OWNERS --> IDENTITY_CLAIMS_RETIRE
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     POLICYBINDING_DB -. grant references .-> IDENTITY_CLAIMS_RETIRE
@@ -3929,6 +3933,27 @@ per owner as each moves; the last owner's move removes the claims table, the thr
 the `identity_claims` settings and `agentplane/policy/identityclaims`. **Exit:** no claim table, RPC,
 client, setting or fixture remains, and `DeleteIdentity` still refuses while anything references the record.
 
+### `SANDBOX_RECORD_DB` — the Sandbox record lives in Agentplane's database
+
+**General direction (operator, 2026-11-30): most Agentplane CRs become database records**, each optionally with a
+Crossplane-managed CR in `agentplane.m.allegedly.works` as its declaration surface (intent only, never authority).
+The operator named `Sandbox` and maybe `WorkloadCredential` as the two possible exceptions, then said Sandbox is
+more likely than not to move too; `WorkloadCredential` follows the Sandbox. Kinds that name no Identity
+(`EgressCredential`, `KubernetesRoleSet`, `ManagedServiceAccount`, `ServiceAccountGrant`) and `SandboxTemplate` are
+not yet placed; their consumers are unread.
+
+**Unscheduled direction, operator 2026-11-30.** Eventually the Sandbox (environment) record lives in
+Agentplane's database, and Agentplane realizes it by creating the Kubernetes objects it needs (Pods, KubeVirt
+VMs and so on) itself. The `Sandbox` CRD goes away; what the Sandbox Controller reconciles today becomes a
+database record plus a reconciler, the same Crossplane-style shape as `Identity` for anyone who wants to
+declare one from Kubernetes. Effects to design for: `Sandbox.spec.identity` becomes a reference in the shared
+database and the Sandbox claim goes with it (`IDENTITY_CLAIMS_RETIRE`); `WorkloadCredential` issuance follows the
+Sandbox; the controller, the Runner Gateway's `EnvironmentService`, `status` conditions, suspend and resume, and
+anything reading Sandbox objects (the app, the history readers, `agent-sandbox` interop, PVC ownership and
+garbage collection) change their source of truth. Not scheduled: this reverses the earlier "`Sandbox.spec.identity`
+stays in Kubernetes for now" for the long run only. Needs a trace of one Sandbox from create to teardown and an
+inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECOUPLING_DESIGN`.
+
 ### `GRANT_OBJECTS_DB_DESIGN` — which Identity-naming objects move into Agentplane's database
 
 **Unscheduled, raised by the operator 2026-11-30; follows the Identity move.** Once the Identity record is
@@ -4012,6 +4037,38 @@ follow from it.
 Identity record in its own PostgreSQL database; owners register claims in it for the delete rule
 ([Identity ownership](identity_ownership.md#2-where-the-identity-record-lives)). The other edges below
 remain open.
+
+**Decided in direction (operator, 2026-11-30): services keep their code boundaries but may share one
+PostgreSQL database.** Services started with one database each, conservatively; relations between
+entities (Identity references, Session → inbox) then made multi-entity transactions and foreign keys worth
+more than per-service databases. Shape: one database, one schema and one role per service, references only
+from an owner's tables to the Identity table (`REFERENCES` privilege on its key, not `SELECT`), a goose
+version table per schema. A reference that must not outlive the record uses `ON DELETE RESTRICT`, which
+replaces that owner's claims ([`IDENTITY_CLAIMS_RETIRE`](#identity_claims_retire--retire-the-identity-claims-mechanism)).
+A finished Session keeps its Identity UID as a plain historical column and holds a separate nullable
+foreign key only while open (an FK cannot be conditional; Identity ownership decision 4). Order and
+data migration per owner are still open; MCP edge Connections are the simplest first (only
+`bound_identity` is claimed). Costs to design for: restoring one service's data alone, shared blast radius,
+and owners no longer going through PolicyService for the bind checks (same-Identity, fail-closed), which
+become constraints or stay RPC checks before the commit. Amends the one-database-per-service rule in
+[service boundaries](../docs/service_boundaries.md).
+
+**Requirement (operator, 2026-11-30): keep a non-Agentplane container able to talk to the central proxy as an
+Agentplane Identity, with a SPIFFE ID.** An Identity must stay usable without any Sandbox or Session holding
+it (standing workloads such as `haku-ci-egress` already do this through an Identity-subject
+`WorkloadCredential`; see `STANDING_WORKLOAD_IDENTITY`). So the Identity record, `WorkloadCredential` issuance
+and proxy authentication must not depend on an owner row existing, and a `WorkloadCredential` is not a claim
+owner today: deleting an Identity does not check it. Decide whether a standing credential holds its Identity
+(a reference or claim) or is revoked with it.
+
+**Open (operator, 2026-11-30): whether Identity deletion is blocked at all.** Alternatives: (A) blocking claims, as
+built (4.5, 4.7); (B) no blocking: delete is revoke, dependents already fail closed on a missing or changed UID, and
+a stopped Session is refused on resume until rebound (decision 4); with an advisory impact preview at delete time
+(owners are asked what names the Identity; it never blocks); (C) foreign keys with `RESTRICT` in the shared database
+for owners that move into it. B makes delete usable for revoking a compromised Identity and drops the registration,
+sync and fence machinery, but a delete can end live Sessions mid-turn and there is no undo (a recreated name gets a new
+UID). Not decided; the claim code stays and its `identity_claims` settings stay per owner until it is. Credential issuance for a container outside the cluster is
+**UNVERIFIED**: only in-cluster Pods using a ServiceAccount and the workload CA were read from code.
 
 **Unscheduled, raised by the operator 2026-11-26.** Decide which Agentplane records live in the same
 database, and behind the same service, so that invariants spanning them can be checked in one
