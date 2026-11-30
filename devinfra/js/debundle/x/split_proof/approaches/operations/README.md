@@ -58,8 +58,9 @@ Replaying unit 0 from the entry on step two fails because it now belongs to
 prevents publication of the output directory.
 
 A move extracts simple constant declarations from one import-free input.
-If every statement declares a simple constant, Lean can also accept a change
-in execution order when it proves the crossed declarations commute. An entry can also retain top-level expression statements. In that case the
+If every statement declares a simple constant, Lean can accept a change in
+execution order that preserves normal completion. See [Uncaught exceptions](#uncaught-exceptions).
+An entry can also retain top-level expression statements. In that case the
 checker requires inline exports and preserves the exact order of executable
 source units. It refuses to extract a binding that a retained expression
 assigns to, including inside a nested function. Direct `eval`, top-level
@@ -129,6 +130,31 @@ The state may eventually carry the correspondence facts that later operations
 need, including public exports, live cells, observable effects, loaders, and
 module evaluation facts. These facts are part of the proof state rather than
 an implicit assumption of the operation implementation.
+
+## Uncaught exceptions
+
+The default guarantee is normal-completion equivalence. In each modeled host,
+if either program finishes normally, the other finishes with the same final
+state, including output and host effects. This covers a module that catches an
+exception and recovers. If an exception escapes module evaluation, a move can
+change which exception reaches the importer and the state at the point of failure.
+
+For example, the CLI accepts moving unit 1 (`second`) into `worker.mjs`:
+
+```js
+const first = first;
+const second = second;
+export const result = second;
+```
+
+The original throws a `ReferenceError` while initializing `first`. The split
+entry imports `second`, so the worker runs first and throws a `ReferenceError`
+naming `second`. Both executions satisfy the default guarantee because neither
+finishes normally.
+
+For moves that retain a top-level expression, the checker preserves the exact
+statement order and proves the same modeled outcome even when the expression
+throws. Revisit the default before allowing effectful initializers to change order.
 
 ## Import order
 
