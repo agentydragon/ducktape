@@ -4,11 +4,11 @@ Use a checked-in JavaScript input, operation log and Node consumer for each new 
 
 ## Apply the same proof across an existing ESM graph
 
-The whole-graph check currently requires identical non-inert execution order,
-even when the provider alone proves an exchange.
+The whole-graph checker now proves each initializer exchange in its linked
+prefix. The [graph fixture](fixtures/graph_exchange/) exercises both entry shapes.
 [Graph constructor and checker](../../EsmSplit/Approaches/Operations/Graph.lean)
 
-- [ ] Use the composed exchange checker on the linked schedule of the entire
+- [x] Use the composed exchange checker on the linked schedule of the entire
       graph. Keep checking captured cells, every original module's public live
       bindings, and the reread output. Exercise the same safe reorder through both
       CLI input shapes. Refuse a graph where the proposed order reverses startup

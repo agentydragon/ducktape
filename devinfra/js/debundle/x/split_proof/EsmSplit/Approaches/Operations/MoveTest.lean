@@ -141,7 +141,26 @@ private def testRetainedOpaque : IO Unit := do
     unless Nat.beq abrupt.world.state 2 && uninitialized.value.isNone do
       throw (IO.userError "the opaque throw lost its world state or ran the continuation")
 
+/-- Reversing two side-effect-only imports changes startup order even when the
+linked cells, individual statements and public interface still agree. -/
+private def testReversedStartupImports : IO Unit := do
+  let startup (name : String) (id : Nat) : CoreJS.Module :=
+    ⟨name, [], [(id, .opaque id [] [] [] .world)], []⟩
+  let graph (a b : String) : Program :=
+    ⟨"entry.mjs", [⟨"entry.mjs", [⟨a, []⟩, ⟨b, []⟩], [], []⟩,
+      startup "first.mjs" 0, startup "second.mjs" 1]⟩
+  let before := graph "first.mjs" "second.mjs"
+  let after := graph "second.mjs" "first.mjs"
+  -- Each order by itself has a valid link, captures and startup schedule.
+  for program in [before, after] do
+    let same ← IO.ofExcept (checkProbePair program program)
+    let _ ← IO.ofExcept (checkLinkedMove same (allowInitializerSwap := true))
+  let pair ← IO.ofExcept (checkProbePair before after)
+  if (checkLinkedMove pair (allowInitializerSwap := true)).isOk then
+    throw (IO.userError "accepted reversed startup effects across two original modules")
+
 def test : IO Unit := do
+  testReversedStartupImports
   testChain
   testRequestedOrder
   testRetainedOpaque
