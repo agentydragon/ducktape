@@ -445,10 +445,13 @@ their distinct provenance or retry semantics.
 ### `SESSION_ADMISSION_CLOSE_REOPEN` — close and reopen Session admission
 
 **Blocked on `DISPATCHER_MAILBOX_FOUNDATION`.** Add the Dispatcher-owned `OPEN`/`CLOSED`
-admission state. Closing atomically rejects new Session commands and inbox appends, cancels queued
-undispatched work, suppresses automatic wake and asks the selected host to stop. A frozen mailbox
-stays readable but refuses acknowledgements (`FAILED_PRECONDITION`; operator, 2026-11-30). Reopening restores admission and asks Notification
-Service to reconcile saved subscription intents, reporting source gaps and failures to the Session.
+admission state. Closing atomically rejects new Session commands and inbox appends, suppresses
+automatic wake and asks the selected host to interrupt and stop. Queued commands are held, not
+cancelled (operator, 2026-11-30): delivery skips a closed Session with a closed-Session blocker on
+the receipt, and resumes in order on reopen. Commands already attempted resolve as today, and the
+stop covers anything that reached the harness. A frozen mailbox stays readable but refuses
+acknowledgements (`FAILED_PRECONDITION`; operator, 2026-11-30). Reopening restores admission and
+asks Notification Service to reconcile saved subscription intents, reporting source gaps and failures to the Session.
 Sandbox pause and resume preserve the Session's admission state. Test races with command and inbox
 appends, provider delivery, acknowledgement, Sandbox pause, wake-on-send, host restart and
 subscription reconciliation. This node follows mailbox ownership so the close transition has one
