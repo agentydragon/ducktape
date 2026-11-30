@@ -12,7 +12,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -196,10 +199,17 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// start runs a reader of the fixture's namespace, watching its Identities, until the test ends.
+// start runs a reader of the fixture's namespace, its Identities from a real PolicyService over the
+// namespace, until the test ends.
 func (f *fixture) start() {
 	f.t.Helper()
-	f.startWith(KubernetesIdentities{})
+	peer := policyservicetesting.Serve(f.t, apiConfig, f.namespace, peertls.ActionsURI)
+	view, stop, err := identitycache.Start(f.t.Context(), peer, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Cleanup(stop)
+	f.startWith(CachedIdentities{View: view})
 }
 
 // startWith runs a reader of the fixture's namespace, its Identities from identities, until the test
