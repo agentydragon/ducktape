@@ -531,6 +531,8 @@ class K3s:
         def sample() -> None:
             with (output / "working-sets.jsonl").open("a") as log:
                 while not stop.wait(WORKING_SET_SAMPLE_SECONDS):
+                    # CPU counters are read without the API server, so a starved node still records why.
+                    cpu = _cpu_counters()
                     try:
                         raw = self.kubectl(
                             "get",
@@ -542,6 +544,8 @@ class K3s:
                         )
                     except RuntimeError, subprocess.TimeoutExpired:
                         logger.warning("kubelet stats summary unavailable", exc_info=True)
+                        log.write(json.dumps({"time": time.time(), "cpu": cpu}) + "\n")
+                        log.flush()
                         continue
                     summary = json.loads(raw)
                     pods = {
@@ -561,7 +565,19 @@ class K3s:
                                 key = f"{namespace}/{name}"
                                 peaks[key] = max(peaks.get(key, 0), working_set)
                     node = summary["node"].get("memory", {})
-                    log.write(json.dumps({"time": time.time(), "node": node, "pods": pods}) + "\n")
+                    node_cpu = summary["node"].get("cpu", {}).get("usageNanoCores")
+                    log.write(
+                        json.dumps(
+                            {
+                                "time": time.time(),
+                                "node": node,
+                                "node_cpu_nanocores": node_cpu,
+                                "cpu": cpu,
+                                "pods": pods,
+                            }
+                        )
+                        + "\n"
+                    )
                     log.flush()
 
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="working-sets") as sampling:
@@ -1013,6 +1029,18 @@ class K3s:
                 )
                 parts.append(f"--- {pod}\n{logs}\n--- previous\n{previous}")
         return "\n".join(parts)
+
+
+def _cpu_counters() -> dict[str, str]:
+    """Return `/proc/loadavg` and the aggregate CPU, `procs_running` and `procs_blocked` lines of `/proc/stat`.
+
+    The aggregate line's steal column separates host contention from starvation inside the guest. The RBE
+    kernel has no `/proc/pressure`."""
+    stat = Path("/proc/stat").read_text().splitlines()
+    return {
+        "loadavg": Path("/proc/loadavg").read_text().strip(),
+        **{line.split()[0]: line for line in stat if line.startswith(("cpu ", "procs_running", "procs_blocked"))},
+    }
 
 
 _BASELINE_ROOT = Path("/var/lib/k3s-persistence-v7")
