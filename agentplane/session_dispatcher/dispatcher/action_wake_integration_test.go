@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -34,12 +34,12 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			api := kubeapiserver.StartForTest(t)
 
 			scheme := runtime.NewScheme()
-			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme} {
+			for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, sandboxapi.AddToScheme, policyapi.AddToScheme} {
 				if err := add(scheme); err != nil {
 					t.Fatal(err)
 				}
 			}
-			objects, err := client.New(api.Config, client.Options{Scheme: scheme})
+			objects, err := client.NewWithWatch(api.Config, client.Options{Scheme: scheme})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,15 +73,7 @@ func TestActionAttributedSendUsesActionsBrokerForIdleSuspendedSandbox(t *testing
 			}
 
 			queueStore := testStore(t, 3)
-			peer := policyservicetesting.Serve(t, api.Config, namespace, peertls.SessionDispatcherURI)
-			identities, stop, err := identitycache.Start(t.Context(), peer, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(stop)
-			if err := identities.WaitCurrent(t.Context()); err != nil {
-				t.Fatal(err)
-			}
+			identities := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI).View()
 			managerOptions := wake.Options{Namespace: namespace, Objects: objects, Identities: identities, WakeBudget: queueStore}
 			if tc.broker {
 				managerOptions.WakeServiceCallers = []string{peertls.ActionsURI}

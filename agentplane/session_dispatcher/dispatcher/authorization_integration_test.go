@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -116,7 +118,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	api := kubeapiserver.StartForTest(t)
 	sameNamed := workloadauthtesting.NewWorkload(t, api, caller.Namespace, caller.Name)
 	other := workloadauthtesting.NewWorkload(t, api, caller.Namespace, "test-stranger")
-	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, workloadauthtesting.IdentityUIDs(t, sameNamed.Objects, caller.Namespace))
+	svids, err := auth.NewSVIDResolver(sameNamed.Objects, []string{caller.Namespace}, policyservice.New(t, sameNamed.Objects, caller.Namespace, peertls.SessionDispatcherURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +213,7 @@ func serveAuthoritySVIDServer(
 	environmentRules *reader.Index[access.Rule],
 ) authoritySVIDServer {
 	t.Helper()
-	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, workloadauthtesting.IdentityUIDs(t, objects, caller.Namespace))
+	svids, err := auth.NewSVIDResolver(objects, []string{caller.Namespace}, policyservice.New(t, objects, caller.Namespace, peertls.SessionDispatcherURI).View())
 	if err != nil {
 		t.Fatal(err)
 	}

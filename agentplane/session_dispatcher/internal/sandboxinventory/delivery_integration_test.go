@@ -17,7 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -109,7 +108,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 			t.Fatal(err)
 		}
 	}
-	objects, err := client.New(deliveryAPI.Config, client.Options{Scheme: scheme})
+	objects, err := client.NewWithWatch(deliveryAPI.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,15 +132,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := policyservicetesting.Serve(t, deliveryAPI.Config, namespace, peertls.SessionDispatcherURI)
-	identities, stop, err := identitycache.Start(ctx, peer, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(stop)
-	if err := identities.WaitCurrent(ctx); err != nil {
-		t.Fatal(err)
-	}
+	identities := policyservicetesting.New(t, objects, namespace, peertls.SessionDispatcherURI).View()
 	catalog, err := NewKubernetesSandboxes(inventory, objects, namespace, identities)
 	if err != nil {
 		t.Fatal(err)
