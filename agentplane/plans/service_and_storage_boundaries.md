@@ -180,13 +180,13 @@ credentials for its role.
 
 ### How should the proxy read policy?
 
-**Open.** PolicyService can publish a snapshot and changes sufficient to authorize requests.
-It owns the schema and interpretation of grants; the proxy needs an RPC identity but no policy
-database credentials. Alternatively PostgreSQL can expose a versioned, read-only view of the
-same inputs. The proxy could then keep serving through a PolicyService rollout, but database
-migrations would have to support running proxy versions. Its database role should have access
-only to the projection it needs. Neither choice requires a lookup per request: a proxy can
-keep a local snapshot, verify its revision and refresh it when policy changes.
+Prefer the existing PolicyService API. The proxy watches Identities, PolicySets and
+PolicyBindings and uses a local index to authorize requests. Today it watches Kubernetes for
+EgressCredential definitions and Secrets. After the definition migration, PolicyService should
+also publish the credential name and how to resolve it (for example, a Secret name and key).
+The proxy can combine that definition with the existing policy streams and resolve the value
+from its source. This keeps policy database credentials and schema changes out of the proxy.
+[Current policy RPCs](../policy/v1/policy_service.proto) · [Proxy informer](../egress/internal/informer/informer.go)
 
 ### Proxy revocation requirement
 
