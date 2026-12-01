@@ -54,15 +54,45 @@ theorem readyPivot_spec {u : LinkedUnit} (h : readyPivot u = true) :
       exact ⟨⟨z, hz, hl⟩, found⟩
   · contradiction
 
+/-- The binding at `c` exists in the linked state, and is initialized there
+(a `var`) or by its own region's lexical declaration among the units placed
+before the pivot. Every other unit of that region declares it too. -/
+def cellReady {w : World} (ready : State w) (pre : List LinkedUnit) (c : Addr) : Bool :=
+  (ready.cellAt c).isSome &&
+    ((ready.cellAt c).any (·.value.isSome) ||
+      pre.any fun u => u.id + 1 == c.region && declaresCell c u) &&
+    pre.all fun u => u.id + 1 != c.region || declaresCell c u
+
+private def Init {w : World} (s : State w) (c : Addr) : Prop :=
+  ∃ b v, s.cellAt c = some b ∧ b.value = some v
+
+private theorem cellReady_spec {w : World} {ready : State w} {pre : List LinkedUnit} {c : Addr}
+    (h : cellReady ready pre c = true) :
+    (∃ b, ready.cellAt c = some b) ∧
+      (Init ready c ∨ pre.any (fun u => u.id + 1 == c.region && declaresCell c u) = true) ∧
+      ∀ u ∈ pre, u.id + 1 = c.region → declaresCell c u = true := by
+  simp only [cellReady, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, bne_iff_ne,
+    ne_eq] at h
+  obtain ⟨⟨present, initial⟩, owners⟩ := h
+  refine ⟨Option.isSome_iff_exists.mp present, ?_, fun u hu owner => ?_⟩
+  · rcases initial with here | later
+    · left
+      cases hc : ready.cellAt c with
+      | none => simp [hc] at here
+      | some b =>
+        simp only [hc, Option.any_some, Option.isSome_iff_exists] at here
+        obtain ⟨v, hv⟩ := here
+        exact ⟨b, v, hc, hv⟩
+    · exact Or.inr later
+  · rcases owners u hu with away | declares
+    · exact (away owner).elim
+    · exact declares
+
 /-- The checked facts that keep a reading pivot out of every TDZ. -/
 structure CheckedInit {w : World} (ready : State w) (pre : List LinkedUnit) (pivot : LinkedUnit) :
     Prop where
   pivotReady : readyPivot pivot = true
-  cells :
-    ∀ c ∈ foreignReads pivot,
-      (ready.cellAt c).isSome = true ∧
-        pre.any (fun u => u.id + 1 == c.region && declaresCell c u) = true ∧
-        ∀ u ∈ pre, u.id + 1 = c.region → declaresCell c u = true
+  cells : ∀ c ∈ foreignReads pivot, cellReady ready pre c = true
 
 theorem CheckedInit.forWorld {ready : State World.probe} {pre pivot}
     (checks : CheckedInit ready pre pivot) (w : World) :
@@ -72,27 +102,11 @@ theorem CheckedInit.forWorld {ready : State World.probe} {pre pivot}
 def checkInit? {w : World} (ready : State w) (pre : List PreparedUnit) (pivot : LinkedUnit) :
     Option (PLift (CheckedInit ready (pre.map (·.unit)) pivot)) :=
   if hp : readyPivot pivot = true then
-    if hc :
-        (foreignReads pivot).all fun c =>
-          (ready.cellAt c).isSome &&
-            pre.any (fun u => u.unit.id + 1 == c.region && declaresCell c u.unit) &&
-            pre.all fun u => u.unit.id + 1 != c.region || declaresCell c u.unit then
-      some ⟨hp, fun c hc' => by
-        have ok := List.all_eq_true.mp hc c hc'
-        simp only [Bool.and_eq_true, List.any_eq_true, List.all_eq_true, Bool.or_eq_true,
-          bne_iff_ne, ne_eq] at ok
-        obtain ⟨⟨exists_, ⟨v, hv, declares⟩⟩, others⟩ := ok
-        refine ⟨exists_, List.any_eq_true.mpr ⟨v.unit, List.mem_map_of_mem hv, by rw [Bool.and_eq_true]; exact declares⟩, ?_⟩
-        intro u hu owner
-        obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-        rcases others v hv with away | declares
-        · exact (away owner).elim
-        · exact declares⟩
+    if hc : (foreignReads pivot).all (cellReady ready (pre.map (·.unit))) then
+      some ⟨hp, fun c hc' => List.all_eq_true.mp hc c hc'⟩
     else none
   else none
 
-private def Init {w : World} (s : State w) (c : Addr) : Prop :=
-  ∃ b v, s.cellAt c = some b ∧ b.value = some v
 
 /-- A unit isolated from the binding's region keeps the binding as it is. -/
 private theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
@@ -168,10 +182,10 @@ theorem checkedInit_noThrow {w : World} {ready : State w} {pre crossed : List Li
     intro z hz
     obtain ⟨c, hl, hc⟩ := resolved z hz
     have region := reads.regions c hc
-    obtain ⟨present, declared, owners⟩ := init.cells c hc
+    obtain ⟨present, initial, owners⟩ := cellReady_spec (init.cells c hc)
     obtain ⟨b, v, hb, hv⟩ :=
       prefix_init region.nonzero rfl pre region.pre owners pre (fun _ h => h) ready t
-        region.access (Option.isSome_iff_exists.mp present) run (Or.inr declared)
+        region.access present run initial
     exact ⟨c, b, v, hl, hb, hv⟩
   unfold unitStep
   apply runUnit_noThrow

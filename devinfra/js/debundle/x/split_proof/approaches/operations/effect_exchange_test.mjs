@@ -96,7 +96,7 @@ test("refuse an initializer that reads a binding in its TDZ", () => {
   rejectMove(
     '!(function () { globalThis.seen = "prologue"; })(); const table = [1]; const index = { table: table }; export { index, table };',
     [2],
-    /unit 2 may throw ahead of units it follows in the source: it may read table before its initialization \(TDZ\)/
+    /unit 2 may read a binding before its initialization \(TDZ\)/
   );
 });
 

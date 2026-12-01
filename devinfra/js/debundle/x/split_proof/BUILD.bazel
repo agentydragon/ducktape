@@ -1099,7 +1099,7 @@ lean_library(
         ":corejs_hidden_region",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
-        ":corejs_linked_pivot_reads",
+        ":corejs_linked_pivot_init",
         ":corejs_prefix_projection",
         ":corejs_state_match",
         ":corejs_structural_refusal",

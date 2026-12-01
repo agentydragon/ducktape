@@ -2,7 +2,7 @@ import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HiddenRegion
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
-import EsmSplit.CoreJS.LinkedPivotReads
+import EsmSplit.CoreJS.LinkedPivotInit
 import EsmSplit.CoreJS.PrefixProjection
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.CoreJS.StructuralRefusal
@@ -134,6 +134,13 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
   let some ⟨localStep⟩ := checkedLocal? intrinsics pivot.unit |
     match readingLocal? pivot.unit with
     | some ⟨reads⟩ => do
+      unless readyPivot pivot.unit do
+        throw (.unclassified
+          s!"unit {pivot.unit.id} reads bindings in an initializer that may throw ahead of crossed units")
+      -- `checkedInit_noThrow` proves that a pivot passing both checks does not throw here.
+      let some _ := checkInit? ready pre pivot.unit |
+        throw (.unclassified
+          s!"unit {pivot.unit.id} may read a binding before its initialization (TDZ)")
       let ⟨checks⟩ ← checkReads ready pre crossed pivot.unit (foreignReads pivot.unit)
       return ⟨by
           intro w _ n final

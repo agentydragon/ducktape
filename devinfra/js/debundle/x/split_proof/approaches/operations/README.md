@@ -99,9 +99,8 @@ the same startup call and exported result in both layouts.
 
 When no such exchange applies, Lean can still run an allocation-only
 declaration (see below) ahead of any units, including effectful or opaque ones.
-It cannot throw and suppress an effect the source runs first: each binding
-its initializer reads is a `var` or was declared earlier in the new order, so
-it is out of its TDZ. Each object and
+It cannot throw and suppress an effect the source runs first (see the
+reading rule below for bindings of other statements). Each object and
 binding it allocates lives in its statement's own region
 ([`Value.lean`](../../EsmSplit/CoreJS/Value.lean)), so allocation order does
 not change any address. The checker refuses the move if, in the linked state,
@@ -123,7 +122,14 @@ over moved tables. Lean then also protects each read binding's region
 crossed unit may capture a binding there, and the linked state may hold no
 pointer into it. Before the moved declaration, only the region's own
 allocation-only declaration may touch it. So crossed code cannot write the
-read bindings, and the moved initializer reads the same values. The
+read bindings, and the moved initializer reads the same values. Lean also
+proves that such a declaration does not throw where it now runs
+([`LinkedPivotInit.lean`](../../EsmSplit/CoreJS/LinkedPivotInit.lean)): its
+initializer is made of primitives, binding reads, arrays and string-keyed
+object literals, and each binding it reads exists at link time and is
+initialized by its own lexical declaration among the units placed earlier.
+Otherwise the move is refused (`may read a binding before its
+initialization (TDZ)`). The
 [index exchange fixture](fixtures/index_exchange/) moves two tables past an
 effectful prologue, then the index object over both.
 
