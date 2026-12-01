@@ -1,6 +1,7 @@
 exports_files(
     [
         "aspect_rules_py_image_layer_tags.patch",
+        "martianoff_rules_lean_module_system.patch",
         "martianoff_rules_lean_proof_gates.patch",
         "rules_tf_check_terraform_mirror.patch",
         "rules_tf_check_tofu_mirror.patch",

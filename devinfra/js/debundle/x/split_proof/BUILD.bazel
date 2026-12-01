@@ -2331,11 +2331,13 @@ lean_library(
 lean_library(
     name = "corejs_jsstring",
     srcs = ["EsmSplit/CoreJS/JSString.lean"],
+    module_system = True,
 )
 
 lean_library(
     name = "corejs_syntax",
     srcs = ["EsmSplit/CoreJS/Syntax.lean"],
+    module_system = True,
     deps = [":corejs_jsstring"],
 )
 
