@@ -155,24 +155,20 @@ example (w : World) (final : State w)
   · rfl
   · cbv <;> rfl
 
-open Lean (Json)
-
-private def node (kind : String) (fields : List (String × Json)) : Json :=
-  Json.mkObj (("type", .str kind) :: fields)
 
 /-- A proof for a closure returning "first" cannot be reused for a decoded closure returning
 "second", even though constructing each closure separately finishes normally. -/
-private def closureUnit (body : Json) : Json :=
-  let arrow :=
-    node "ArrowFunctionExpression"
-      [("async", .bool false), ("generator", .bool false), ("params", .arr #[]), ("body", body)]
-  node "ExpressionStatement" [("expression", arrow)]
+private def closureUnit (body : ESTree.Expr) : ESTree.Stmt :=
+  let arrow : ESTree.Function :=
+    { span := none, id := none, params := #[], body := .expression body, generator := false, async := false,
+      opaqueCaptures := none }
+  .expression (.arrow arrow) none
 
-private def closureAST (body : Json) : Json :=
-  node "Program" [("sourceType", .str "module"), ("body", .arr #[closureUnit body])]
+private def closureAST (body : ESTree.Expr) : ESTree.Program :=
+  { body := #[{ span := none, item := .statement (closureUnit body) }], sourceType := .module }
 
-private def stringLiteral (value : String) : Json :=
-  node "Literal" [("value", .str value), ("lit", .str ("s:" ++ value))]
+private def stringLiteral (value : String) : ESTree.Expr :=
+  .literal { value := some (.string value), key := some ("s:" ++ value) }
 
 private def closureProgram : Program :=
   ⟨"main.mjs",
@@ -183,22 +179,19 @@ private theorem closureExecution :
       LinkedBehavior.SameExports closureProgram closureProgram := by
   verify_linked_programs 16
 
-private def checkClosure (body : Json) (p : Program)
+private def checkClosure (body : ESTree.Expr) (p : Program)
     (semantics : LinkedBehavior.Equivalent p p ∧ LinkedBehavior.SameExports p p) : Bool :=
   let source := closureAST body
-  let files := Json.mkObj [("main.mjs", source)]
+  let files : ESTree.Files := Std.TreeMap.empty.insert "main.mjs" source
   let plan : EsmSplit.Plan := ⟨"main.mjs", [⟨"main.mjs", [0], [], []⟩]⟩
-  (LinkedCertificate.certifyASTs .empty {} source (Json.mkObj []) files plan p p semantics).isOk
+  (LinkedCertificate.certifyASTs .empty {} source {} files plan p p semantics).isOk
 
 #guard checkClosure (stringLiteral "first") closureProgram closureExecution
 
 #guard !checkClosure (stringLiteral "second") closureProgram closureExecution
 
-private def spread (operand : Json) : Json :=
-  node "SpreadElement" [("argument", operand)]
-
-private def arrayLiteral (elements : Array Json) : Json :=
-  node "ArrayExpression" [("elements", .arr elements)]
+private def arrayLiteral (elements : Array ESTree.Element) : ESTree.Expr :=
+  .array (elements.map some)
 
 private def spreadProgram : Program :=
   let body : Expr := .arr [.spreadArg (.str "first"), .spreadArg (.arr [])]
@@ -209,28 +202,28 @@ private theorem spreadExecution :
       LinkedBehavior.SameExports spreadProgram spreadProgram := by
   verify_linked_programs 16
 
-private def checkSpread (first : Json) : Bool :=
-  checkClosure (arrayLiteral #[first, spread (arrayLiteral #[])]) spreadProgram spreadExecution
+private def checkSpread (first : ESTree.Element) : Bool :=
+  checkClosure (arrayLiteral #[first, .spread (arrayLiteral #[])]) spreadProgram spreadExecution
 
 -- Mutate the tag of one element while keeping the other spread and the whole array.
-#guard checkSpread (spread (stringLiteral "first"))
+#guard checkSpread (.spread (stringLiteral "first"))
 
-#guard !checkSpread (stringLiteral "first")
+#guard !checkSpread (.expr (stringLiteral "first"))
 
-#guard !checkSpread (spread (stringLiteral "second"))
+#guard !checkSpread (.spread (stringLiteral "second"))
 
-private def imported (name : String) : Json :=
-  node "Identifier" [("name", .str name), ("k", .str "V")]
+private def imported (name : String) : ESTree.Expr :=
+  .identifier { name, binding := some .imported }
 
 -- The captures come from every element, including those with a spread tag.
 #guard
   ((FromESTree.linkedUnit ["direct", "iterable"]
-            (closureUnit (arrayLiteral #[imported "direct", spread (imported "iterable")]))).map
+            (closureUnit (arrayLiteral #[.expr (imported "direct"), .spread (imported "iterable")]))).map
         Stmt.free).toOption ==
     some ["direct", "iterable"]
 
-private def objectSpreads (operands : Array Json) : Json :=
-  node "ObjectExpression" [("properties", .arr (operands.map spread))]
+private def objectSpreads (operands : Array ESTree.Expr) : ESTree.Expr :=
+  .object (operands.map .spread)
 
 private def objectSpreadProgram : Program :=
   let body : Expr := .obj [.spread (.str "first"), .spread (.str "second")]
