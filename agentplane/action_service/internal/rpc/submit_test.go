@@ -117,7 +117,6 @@ func TestASubmissionAPolicyAllowsArrivesAllowedWithTheObjectsItWasDecidedOn(t *t
 			got.GetState(), decision, got.GetExecution())
 	}
 	evidence := decision.GetPolicy().GetEvidence()
-	binding := s.namespace.identities.DatabasePolicyBinding(t, testPolicyBinder)
 	set := s.namespace.identities.DatabasePolicySet(t, "test-set")
 	want := &action_servicepb.PolicyEvidence{
 		// The binding as the index held it: ActionsReady may have changed it since.

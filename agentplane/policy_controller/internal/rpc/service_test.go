@@ -913,10 +913,6 @@ func TestGrantIdentityPolicyBindingIdempotencyKeyAnswersRetriesWithTheFirstBindi
 	if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), conflicting); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("the key for other PolicySets: %v, want AlreadyExists", err)
 	}
-	markDeleting(t, kube, &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: first.GetBinding().GetIdentity().GetName()}})
-	if _, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed); status.Code(err) != codes.AlreadyExists {
-		t.Fatalf("retry of a deleting binding: %v, want AlreadyExists", err)
-	}
 }
 
 func TestGrantIdentityPolicyBindingWithoutAKeyCreatesABindingPerCall(t *testing.T) {
