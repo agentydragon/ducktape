@@ -43,7 +43,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Policy Controller / PolicyService — `policy`.** The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. The same process serves the policy API and, on the elected leader, reconciles Kubernetes access. [Worker placement remains open](#who-owns-requests-for-kubernetes-accounts-and-access).
 - [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials?
 - [ ] **MCP edge — `mcp_edge`.** External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
-- [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). Should logging, the admin/rules API and traffic handling share a process? [Proxy placement](#where-should-the-proxy-run)
+- [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
 - [ ] **Notifications — `notifications`.** Subscriptions, source receipts, progress and delivery work. Where should subscription lifetime meet the Dispatcher-owned mailbox? Should source ingestion run independently of message delivery?
 - [ ] **History Service — `sandbox_service`.** Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
@@ -173,6 +173,10 @@ The record describes admission. A proxy can crash after the commit and before fo
 so the record alone cannot establish that the upstream received the request. Preserve the
 option of an explicitly configured history-off mode for a future installation. There is no
 requirement to build that mode now or to enter it automatically during an outage.
+
+Keep `ListDecisions` and `WatchDecisions` on the proxy. It owns the records, their retention
+and the API that explains them. If every proxy replica is down, history queries can wait
+until one recovers. Revisit that tradeoff if a concrete use case requires independent reads.
 
 ## Where should the proxy run?
 
