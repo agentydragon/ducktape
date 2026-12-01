@@ -66,49 +66,22 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
     throw "entry exports do not resolve to the same live cells"
 
 /-- The first executable unit that runs ahead of a unit it followed in the
-source and may throw there. The pivot proof relates normal completions only
-and would otherwise accept suppressing output before an uncaught exception.
-`quietAhead_noThrow` proves that a `quietAhead` unit cannot throw. A
-declaration of a ready initializer passes too: the linked pivot check proves
-it cannot throw where it moves (`checkedInit_noThrow` for reads of other
-units' bindings, `checkedVar_noThrow` for a `var`) or refuses the move.
-An opaque statement that makes closures passes; `checkedVar_noThrow`
-covers its `var` bindings. **Trusted:** declarations of classes whose static
-field initializers read a binding or whose fields are named `prototype` pass
-on this syntactic check alone when each read is the unit's own `var`
-binding, which is initialized at link. -/
-private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat × String) := Id.run do
+source and is not an allocation-only declaration or statement. The pivot proof
+relates normal completions only, so a unit run ahead must not throw: that
+would suppress output the source produces before an uncaught exception. This
+is only a fast pre-filter. Every unit run ahead is proven not to throw there
+by the linked pivot check (`quietAhead_noThrow`, `pureDecl_noThrow`,
+`checkedVar_noThrow`, `checkedInit_noThrow`), which refuses the move
+otherwise. -/
+private def throwingAdvance? (source candidate : List LinkedUnit) : Option Nat := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}
-  let mut initialized : Std.HashSet Addr := {}
-  for u in source do
-    let declared? : Option Name :=
-      match u.stmt with
-      | .decl .var x _ | .varDecl x => some x
-      | _ => none
-    if let some a := declared?.bind (fun x => u.env.vars.lookup x) then
-      initialized := initialized.insert a
   -- Every source unit before `done` has already run in the candidate.
   let mut done := 0
   for u in candidate do
     let i := position.getD u.id 0
-    let checked :=
-      match u.stmt with
-      | .decl _ _ e => e.ready && e.allocOnly
-      | st => st.quietAhead
-    if done < i && !checked then
-      match u.stmt.allocs with
-      | some (_, reads) =>
-        -- A read of another unit's binding is left to the linked pivot
-        -- check, which proves it initialized (`checkedInit_noThrow`).
-        let uninitialized := reads.find? fun x =>
-          match u.env.vars.lookup x with
-          | some a => a.region == u.id + 1 && !initialized.contains a
-          | none => true
-        if let some x := uninitialized then
-          return some (u.id, s!"it may read {x} before its initialization (TDZ)")
-      | none =>
-        return some (u.id, "it is not an allocation-only declaration")
+    if done < i && !u.stmt.quietAhead && u.stmt.allocs.isNone then
+      return some u.id
     seen := seen.insert i
     while seen.contains done do
       done := done + 1
@@ -131,8 +104,8 @@ def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source
     return ⟨exports, normalEquivalent_of_bounded fun w _ n final => by rw [runs w n]⟩
   | .error exact => do
     unless allowInitializerSwap do throw exact
-    if let some (id, why) := throwingAdvance? (unitsOf pair.before.linked) (unitsOf pair.after.linked) then
-      throw s!"{exact}; unit {id} may throw ahead of units it follows in the source: {why}"
+    if let some id := throwingAdvance? (unitsOf pair.before.linked) (unitsOf pair.after.linked) then
+      throw s!"{exact}; unit {id} may throw ahead of units it follows in the source"
     match checkLinkedSchedules [] pair.before pair.after {} with
     | .ok ⟨level, _, ⟨equivalent, exports⟩⟩ =>
       have anyWorld (w : World) : StableIntrinsic.Worlds [] w := by simp [StableIntrinsic.Worlds]

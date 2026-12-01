@@ -99,8 +99,15 @@ the same startup call and exported result in both layouts.
 
 When no such exchange applies, Lean can still run an allocation-only
 declaration (see below) ahead of any units, including effectful or opaque ones.
-It cannot throw and suppress an effect the source runs first (see the
-reading rule below for bindings of other statements). Each object and
+Lean proves that it cannot throw where it now runs, so it cannot suppress an
+effect the source runs first
+([`QuietAhead.lean`](../../EsmSplit/CoreJS/QuietAhead.lean),
+[`LinkedPivotInit.lean`](../../EsmSplit/CoreJS/LinkedPivotInit.lean)): its
+initializer is made of primitives, binding reads, functions, regular
+expressions, literal arithmetic, local unary operators, arrays, object
+literals with string keys and classes whose static fields read no binding,
+and every binding it reads or writes is initialized at that point. Other
+declarations stay in order. Each object and
 binding it allocates lives in its statement's own region
 ([`Value.lean`](../../EsmSplit/CoreJS/Value.lean)), so allocation order does
 not change any address. The checker refuses the move if, in the linked state,
@@ -609,8 +616,9 @@ finishes normally.
 
 The checked arithmetic exchange proves the same modeled outcomes, including
 exceptions in the retained prefix and suffix. An allocation-only declaration
-moved ahead of a retained statement relates normal completions only. It
-cannot throw, so the retained statement's effects still happen; if that
+moved ahead of a retained statement relates normal completions only. Lean
+proves it cannot throw there, so the retained statement's effects still
+happen; if that
 statement throws, the moved declaration has already run, but no code that ran
 can reach its binding.
 

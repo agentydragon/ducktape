@@ -274,4 +274,29 @@ theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List Lin
       · exact ⟨a, hl, writable_of_ready same hown cell⟩
   · contradiction
 
+/-- A lexical declaration whose initializer evaluates without touching state. -/
+def pureDecl (intrinsics : List StableIntrinsic) : Stmt → Bool
+  | .decl kind _ e => kind != .var && (pureInitializer? intrinsics e).isSome
+  | _ => false
+
+theorem pureDecl_noThrow {intrinsics : List StableIntrinsic} {st : Stmt}
+    (h : pureDecl intrinsics st = true) {w : World} (hw : StableIntrinsic.Worlds intrinsics w)
+    (n : Nat) (env : Env) (s : State w) : (execStmt n env st s).NoThrow := by
+  cases st <;> simp only [pureDecl, Bool.false_eq_true] at h
+  rename_i kind x e
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp h.2
+  cases n with
+  | zero => unfold execStmt; trivial
+  | succ n =>
+    cases kind
+    case var => exact (h.1 rfl).elim
+    all_goals
+      unfold execStmt
+      refine noThrow_bind ?_ fun v s1 _ =>
+        noThrow_bind (neverThrows_initVar _ _ _ s1) fun _ _ _ => noThrow_pure _ _
+      rcases evaluate w hw n env with fuel | ⟨v, value⟩
+      · rw [fuel]; trivial
+      · rw [value]; trivial
+
 end CoreJS.LinkedBehavior
