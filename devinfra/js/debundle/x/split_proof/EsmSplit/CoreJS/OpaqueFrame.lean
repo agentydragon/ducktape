@@ -267,7 +267,7 @@ theorem Frames.atState {r R} {m : M W α} (hf : Frames r R m) (s : State W) (hr 
   ⟨fun H C => hf.replace s H C hr, hf.preserves s hr⟩
 
 /-- Running a framed unit ignores a replacement of the protected region at its starting state. -/
-private theorem FramesAt.runUnit_replace {r j n : Nat} {R : Addr → Prop} {env : Env} {st : Stmt}
+theorem FramesAt.runUnit_replace {r j n : Nat} {R : Addr → Prop} {env : Env} {st : Stmt}
     {s : State W} (hf : FramesAt r R (execStmt n env st) { s with region := j + 1 }) (H : Array Obj)
     (C : Array Binding) : runUnit n env j st (s.put r H C) = (runUnit n env j st s).put r H C := by
   simp only [runUnit, inRegion_result]
