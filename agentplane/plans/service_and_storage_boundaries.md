@@ -178,12 +178,28 @@ and a fault in request handling should not give it the authority to rewrite the 
 enforces. The proxy and policy writer can still share a binary if each runs with only the
 credentials for its role.
 
+### How should the proxy read policy?
+
+**Open.** PolicyService can publish a snapshot and changes sufficient to authorize requests.
+It owns the schema and interpretation of grants; the proxy needs an RPC identity but no policy
+database credentials. Alternatively PostgreSQL can expose a versioned, read-only view of the
+same inputs. The proxy could then keep serving through a PolicyService rollout, but database
+migrations would have to support running proxy versions. Its database role should have access
+only to the projection it needs. Neither choice requires a lookup per request: a proxy can
+keep a local snapshot, verify its revision and refresh it when policy changes.
+
 ### Proxy revocation requirement
 
 Every replica must refuse new requests and close affected connections within a short bound after
 an Identity is deleted, a granting permission disappears or a binding expires. An idle Kubernetes
-watch must close even if the client never sends another request. The duration and mechanism are
-open. A proxy using a local view must meet the bound even when updates stop.
+watch must close even if the client never sends another request. Enforce known expiries locally.
+
+A 30-second cutoff during loss of policy freshness is acceptable if we need to guarantee
+revocation within 30 seconds of commit. Whether we need that guarantee during a partition
+remains open. A proxy that loses its watch might miss a revocation committed through a healthy
+replica. If another authoritative read can confirm its grants are current, traffic can continue.
+If it cannot verify freshness, keeping traffic open trades away the bound. Time since the last
+policy _change_ says nothing about freshness: unchanged grants can remain valid for days.
 [Revocation task](task_dag.md#egress_live_revocation--abort-traffic-when-authorization-lapses)
 
 ## Where does workload registration end and provisioning begin?
