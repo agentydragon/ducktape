@@ -27,8 +27,8 @@ units (was ~400). With those 2 stubbed, 66/71 refused chunks accept (was 47).
 First refusal now: `super.x` in opaque units (65 chunks via the vendor chunk).
 Peeling now first hits retained declarations that cannot move, then import
 cycles. A refusal costs 20–45 s; an accepted graph move 1–3 min at 2–3.4 GiB.
-Not yet measured: #21117 (destructuring moves), #21118 (class expressions and
-effectful class definitions).
+Not yet measured: #21114, #21117, #21118, #21121 (more declaration shapes
+move; allocation-only reads cross effects).
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
