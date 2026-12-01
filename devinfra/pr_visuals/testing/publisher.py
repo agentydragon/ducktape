@@ -90,6 +90,7 @@ class PublisherRun:
     checks: list[dict[str, object]] = field(default_factory=list)
     comments: list[dict[str, object]] = field(default_factory=list)
     github: FakePublisherGithub = field(default_factory=FakePublisherGithub)
+    superseded_by: int | None = None
 
     def publish(self, client: object, *, run: Runner | None = None) -> None:
         publish_visual_review(
@@ -121,6 +122,7 @@ def publisher_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> PublisherR
     )
     run = PublisherRun(config)
     monkeypatch.setattr("devinfra.pr_visuals.publisher.upsert_check_run", lambda **kwargs: run.checks.append(kwargs))
+    monkeypatch.setattr("devinfra.pr_visuals.publisher.superseding_attempt", lambda *_a, **_k: run.superseded_by)
     monkeypatch.setattr(
         "devinfra.pr_visuals.publisher.publish_pull_request_comment", lambda **kwargs: run.comments.append(kwargs)
     )
