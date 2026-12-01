@@ -1,5 +1,6 @@
 import EsmSplit.Cli
 import EsmSplit.Correct
+import EsmSplit.ESTree.Decode
 import EsmSplit.Effects
 import EsmSplit.TranslateInput
 import Lean.Data.Json
@@ -42,13 +43,9 @@ only, and every module of the tree is assumed to be served from the bundle's ori
 These four are the only things the checker accepts besides renaming.
 -/
 
-open Lean EsmSplit
+open Lean EsmSplit ESTree
 
 namespace Translate
-
-def entries : Json → Array (String × Json)
-  | .obj kvs => kvs.foldl (fun acc k v => acc.push (k, v)) #[]
-  | _ => #[]
 
 def fld (j : Json) (k : String) : Json :=
   j.getObjValD k
@@ -61,9 +58,6 @@ def arr (j : Json) : Array Json :=
 
 def nat (j : Json) : Nat :=
   (j.getNat?).toOption.getD 0
-
-def typ (j : Json) : String :=
-  str (fld j "type")
 
 /-- What the lockstep comparison collects while it runs. -/
 structure Ctx where
@@ -88,20 +82,15 @@ abbrev M :=
   ExceptT String (StateM Ctx)
 
 /-- The outside import at the root of a chain of plain member accesses, and the members. -/
-partial def chainRoot (j : Json) : Option (String × Array String) :=
-  if
-      typ j == "MemberExpression" && fld j "computed" == Json.bool false &&
-        fld j "optional" == Json.bool false then
-    let p := fld j "property"
-    let o := fld j "object"
-    if typ p != "Name" then none
+partial def chainRoot : Expr → Option (String × Array String)
+  | .member { object, property := .identifier p, optional := false } =>
+    if p.binding.isSome then none
     else
-      match typ o with
-      | "Identifier" =>
-        if str (fld o "k") == "V" then some (str (fld o "name"), #[str (fld p "name")]) else none
-      | "MemberExpression" => (chainRoot o).map fun (r, ms) => (r, ms.push (str (fld p "name")))
+      match object with
+      | .identifier o => if o.binding == some .imported then some (o.name, #[p.name]) else none
+      | .member _ => (chainRoot object).map fun (r, ms) => (r, ms.push p.name)
       | _ => none
-  else none
+  | _ => none
 
 def lastSegment (s : String) : String :=
   (s.splitOn "/").getLast!
@@ -123,147 +112,379 @@ def normalizeFrom (path spec : String) : String :=
       []
   "/".intercalate stack.reverse
 
-def isGlobal (j : Json) (name : String) : Bool :=
-  typ j == "Identifier" && str (fld j "k") == "G" && str (fld j "name") == name
+def isGlobal (e : Expr) (name : String) : Bool :=
+  match e with
+  | .identifier id => id.binding == some .global && id.name == name
+  | _ => false
+
+/-- The `lit` key of a literal argument. -/
+def literalKey : Element → Option String
+  | .expr (.literal l) => l.key
+  | _ => none
 
 /-- `new URL(lit, import.meta.url)` -/
-def isUrlOfMetaUrl (j : Json) (lit : String) : Bool :=
-  let args := arr (fld j "arguments")
-  typ j == "NewExpression" && isGlobal (fld j "callee") "URL" && args.size == 2 &&
-    typ args[0]! == "Literal" &&
-    str (fld args[0]! "lit") == lit &&
-    typ args[1]! == "MemberExpression" &&
-    fld args[1]! "computed" == Json.bool false &&
-    typ (fld args[1]! "object") == "MetaProperty" &&
-    str (fld (fld args[1]! "property") "name") == "url"
+def isUrlOfMetaUrl (e : Expr) (lit : String) : Bool :=
+  match e with
+  | .new callee #[first, .expr (.member { object := .metaProperty .., property := .identifier p, .. })] =>
+    isGlobal callee "URL" && literalKey first == some lit && p.name == "url"
+  | _ => false
+
+/-- The node type an identifier has to the comparison: an identifier without a scope annotation is a name. -/
+def identifierType (id : Identifier) : String :=
+  if id.binding.isSome then "Identifier" else "Name"
+
+def resolutionLetter : Resolution → String
+  | .module => "T"
+  | .nested => "L"
+  | .global => "G"
+  | .imported => "V"
+
+def same {α : Type} [BEq α] [ToString α] (what : String) (a b : α) : M Unit := do
+  unless a == b do
+    throw s!"{what}: {a} against {b}"
+
+def lists {α : Type} (xs ys : Array α) (f : α → α → M Unit) : M Unit := do
+  unless xs.size == ys.size do
+    throw s!"lists of {xs.size} and {ys.size} elements"
+  for (x, y) in xs.zip ys do
+    f x y
+
+def unifyOpt {α : Type} (what : String) (a b : Option α) (f : α → α → M Unit) : M Unit := do
+  match a, b with
+  | none, none => pure ()
+  | some x, some y => f x y
+  | some _, none => throw s!"{what} against null"
+  | none, some _ => throw s!"null against {what}"
+
+def unifyIdent (a b : Identifier) : M Unit := do
+  match a.binding, b.binding with
+  | none, none => same "name" a.name b.name
+  | some ka, some kb =>
+    let na := a.name
+    let nb := b.name
+    unless ka == kb do
+      throw s!"`{na}` is {resolutionLetter ka} but `{nb}` is {resolutionLetter kb}"
+    unless a.declares == b.declares do
+      throw s!"`{na}` and `{nb}` differ in being a declaration"
+    match ka with
+    | .global =>
+      unless na == nb do
+        throw s!"globals `{na}` and `{nb}`"
+    | .nested =>
+      let (some ia, some ib) := (a.binder, b.binder) | throw s!"local `{na}` / `{nb}` has no binder"
+      let c ← get
+      match c.loc[ia]?, c.locRev[ib]? with
+      | some x, some y =>
+        unless x == ib && y == ia do
+          throw s!"local `{na}` / `{nb}` bound differently"
+      | none, none =>
+        set
+            { c with
+              loc := c.loc.insert ia ib, locRev := c.locRev.insert ib ia }
+      | _, _ =>
+        throw s!"local `{na}` / `{nb}` bound differently"
+    | .module =>
+      modify fun c => { c with tops := c.tops.push (c.cur, na, nb, a.declares) }
+    | .imported =>
+      modify fun c => { c with vends := c.vends.push (c.cur, na, nb, #[]) }
+  | _, _ => throw s!"{identifierType a} against {identifierType b}"
+
+def unifyLiteral (a b : Literal) : M Unit :=
+  same "lit" (a.key.getD "null") (b.key.getD "null")
+
+def unifyTemplateElement (a b : TemplateElement) : M Unit := do
+  same "cooked" a.cooked b.cooked
+  same "raw" a.raw b.raw
+  same "tail" a.tail b.tail
+
+def unifyExportName (a b : ModuleExportName) : M Unit := do
+  match a, b with
+  | .identifier x, .identifier y => unifyIdent x y
+  | .string x, .string y => unifyLiteral x y
+  | .identifier x, .string _ => throw s!"{identifierType x} against Literal"
+  | .string _, .identifier y => throw s!"Literal against {identifierType y}"
+
+/-- Inside a function a top-level `await` is not top level. -/
+def inFunction (body : M Unit) : M Unit := do
+  modify fun c => { c with depth := c.depth + 1 }
+  body
+  modify fun c => { c with depth := c.depth - 1 }
 
 mutual
-/-- `a` (bundle) and `b` (output) are equal up to renaming; the renamings are recorded in the state. -/
-partial def unify (a b : Json) : M Unit := do
+/-- `a` (bundle) and `b` (output) are equal up to renaming; the renamings are recorded in the state. Fields are compared
+in the order of their ESTree names. -/
+partial def unifyExpr (a b : Expr) : M Unit := do
+  let ta := (Node.ofExpr a).type
+  let tb := (Node.ofExpr b).type
   match a, b with
-  | .arr xs, .arr ys =>
-    unless xs.size == ys.size do
-      throw s!"lists of {xs.size} and {ys.size} elements"
-    for i in [0:xs.size] do
-      unify xs[i]! ys[i]!
-  | .obj _, .obj _ =>
-    unifyNode a b
-  | _, _ =>
-    unless a == b do
-      throw s!"{a.compress.take 60} against {b.compress.take 60}"
-partial def unifyFields (a b : Json) (skip : String) : M Unit := do
-  let ea := entries a
-  let eb := entries b
-  unless ea.size == eb.size do
-    throw s!"{typ a}: different fields"
-  for i in [0:ea.size] do
-    let (ka, va) := ea[i]!
-    let (kb, vb) := eb[i]!
-    unless ka == kb do
-      throw s!"{typ a}: field {ka} against {kb}"
-    unless ka == skip do
-      unify va vb
-partial def unifyNode (a b : Json) : M Unit := do
-  let ta := typ a
-  let tb := typ b
-  if ta == "Identifier" && tb == "MemberExpression" then
+  | .identifier ia, .member _ =>
+    unless ia.binding.isSome do
+      throw s!"Name against MemberExpression"
     match chainRoot b with
     | some (root, ms) =>
-      unless str (fld a "k") == "V" do
-        throw s!"`{str (fld a "name")}` is not an import, the output has a member chain"
-      modify fun c => { c with vends := c.vends.push (c.cur, str (fld a "name"), root, ms) }
+      unless ia.binding == some .imported do
+        throw s!"`{ia.name}` is not an import, the output has a member chain"
+      modify fun c => { c with vends := c.vends.push (c.cur, ia.name, root, ms) }
     | none =>
-      throw s!"identifier `{str (fld a "name")}` against a member expression"
-  else if ta != tb then
-    throw s!"{ta} against {tb}"
-  else if ta == "Identifier" then
-    unifyId a b
-  else if ta == "MetaProperty" && str (fld (fld a "meta") "name") == "import" then
-    throw "`import.meta` is module-relative: a unit that uses it changes meaning when it moves"
-  else if ta == "CallExpression" && isGlobal (fld a "callee") "eval" then
-    throw "a direct `eval` reads module-scope names by their spelling"
-  else if
-    (ta == "AwaitExpression" || (ta == "ForOfStatement" && fld a "await" == Json.bool true)) &&
-      (← get).depth == 0 then
-    throw "top-level `await` is not modeled: module evaluation is no longer a plain sequence"
-  else if
-    ta == "FunctionDeclaration" || ta == "FunctionExpression" ||
-      ta == "ArrowFunctionExpression" then
-    modify fun c => { c with depth := c.depth + 1 }
-    unifyFields a b ""
-    modify fun c => { c with depth := c.depth - 1 }
-  else if
-    ta == "NewExpression" && isGlobal (fld a "callee") "URL" &&
-      (arr (fld a "arguments")).size == 2 &&
-      isUrlOfMetaUrl a (str (fld (arr (fld a "arguments"))[0]! "lit")) &&
-      (str (fld (arr (fld a "arguments"))[0]! "lit")).startsWith "s:/" &&
-      isUrlOfMetaUrl b (str (fld (arr (fld a "arguments"))[0]! "lit")) then
-    modify fun c =>
-        { c with metaUrls := c.metaUrls.push (str (fld (arr (fld a "arguments"))[0]! "lit")) }
-  else if
-    ta == "NewExpression" && isGlobal (fld a "callee") "Worker" &&
-      isGlobal (fld b "callee") "Worker" then
-    let aa := arr (fld a "arguments")
-    let ba := arr (fld b "arguments")
-    let lit := if aa.size > 0 then str (fld aa[0]! "lit") else ""
-    if
-        aa.size > 0 && aa.size == ba.size && typ aa[0]! == "Literal" && lit.startsWith "s:/" &&
-          isUrlOfMetaUrl ba[0]! lit then
-      modify fun c => { c with workers := c.workers.push (lit.drop 2).toString }
-      for i in [1:aa.size] do
-        unify aa[i]! ba[i]!
+      throw s!"identifier `{ia.name}` against a member expression"
+  | .identifier x, .identifier y => unifyIdent x y
+  | .literal x, .literal y => unifyLiteral x y
+  | .this_, .this_ | .super, .super => pure ()
+  | .array xs, .array ys => lists xs ys fun x y => unifyOpt "element" x y unifyElement
+  | .object xs, .object ys => lists xs ys unifyObjectMember
+  | .function_ f, .function_ g | .arrow f, .arrow g => unifyFunction f g
+  | .class_ c, .class_ d => unifyClass c d
+  | .template t, .template u => unifyTemplate t u
+  | .taggedTemplate tag quasi, .taggedTemplate tag' quasi' =>
+    unifyTemplate quasi quasi'
+    unifyExpr tag tag'
+  | .member m, .member n => unifyMember m n
+  | .call callee args optional, .call callee' args' optional' =>
+    if isGlobal callee "eval" then
+      throw "a direct `eval` reads module-scope names by their spelling"
+    lists args args' unifyElement
+    unifyExpr callee callee'
+    same "optional" optional optional'
+  | .new callee args, .new callee' args' =>
+    let lit := (args[0]?.bind literalKey).getD ""
+    if isGlobal callee "URL" && args.size == 2 && isUrlOfMetaUrl a lit && lit.startsWith "s:/" &&
+        isUrlOfMetaUrl b lit then
+      modify fun c => { c with metaUrls := c.metaUrls.push lit }
+    else if isGlobal callee "Worker" && isGlobal callee' "Worker" then
+      let first := args[0]? >>= fun
+        | .expr (.literal l) => l.key
+        | _ => none
+      let target := args'[0]? >>= fun
+        | .expr e => some e
+        | .spread _ => none
+      match first, target with
+      | some lit, some target =>
+        if args.size == args'.size && lit.startsWith "s:/" && isUrlOfMetaUrl target lit then
+          modify fun c => { c with workers := c.workers.push (lit.drop 2).toString }
+          for (x, y) in (args.zip args').extract 1 args.size do
+            unifyElement x y
+        else
+          lists args args' unifyElement
+          unifyExpr callee callee'
+      | _, _ =>
+        lists args args' unifyElement
+        unifyExpr callee callee'
     else
-      unifyFields a b ""
-  else if ta == "ImportExpression" then
-    let sa := fld a "source"
-    let sb := fld b "source"
-    if typ sa == "Literal" && typ sb == "Literal" then
-      let la := str (fld sa "lit")
-      let lb := str (fld sb "lit")
+      lists args args' unifyElement
+      unifyExpr callee callee'
+  | .unary op x, .unary op' y =>
+    unifyExpr x y
+    same "operator" op.toString op'.toString
+  | .update op p x, .update op' p' y =>
+    unifyExpr x y
+    same "operator" (op == .increment) (op' == .increment)
+    same "prefix" p p'
+  | .binary op l r, .binary op' l' r' | .logical op l r, .logical op' l' r' =>
+    unifyExpr l l'
+    same "operator" op.toString op'.toString
+    unifyExpr r r'
+  | .privateIn name r, .privateIn name' r' =>
+    same "private name" name name'
+    unifyExpr r r'
+  | .assign op l r, .assign op' l' r' =>
+    unifyPattern l l'
+    same "operator" op.toString op'.toString
+    unifyExpr r r'
+  | .conditional t c a, .conditional t' c' a' =>
+    unifyExpr a a'
+    unifyExpr c c'
+    unifyExpr t t'
+  | .sequence xs, .sequence ys => lists xs ys unifyExpr
+  | .yield x d, .yield y d' =>
+    unifyOpt "argument" x y unifyExpr
+    same "delegate" d d'
+  | .await x, .await y =>
+    if (← get).depth == 0 then
+      throw "top-level `await` is not modeled: module evaluation is no longer a plain sequence"
+    unifyExpr x y
+  | .chain x, .chain y => unifyExpr x y
+  | .importCall source options, .importCall source' options' =>
+    match source, source' with
+    | .literal sa, .literal sb =>
+      let la := sa.key.getD ""
+      let lb := sb.key.getD ""
       unless la.startsWith "s:" && lb.startsWith "s:" do
         throw "dynamic import of something that is not a string"
       unless lastSegment la == lastSegment lb do
         throw s!"dynamic imports of different files: {la} against {lb}"
-      modify fun c =>
-          { c with dyns := c.dyns.push (c.cur, (la.drop 2).toString, (lb.drop 2).toString) }
-      unifyFields a b "source"
-    else
-      unifyFields a b ""
-  else
-    unifyFields a b ""
-partial def unifyId (a b : Json) : M Unit := do
-  let ka := str (fld a "k")
-  let kb := str (fld b "k")
-  let na := str (fld a "name")
-  let nb := str (fld b "name")
-  unless ka == kb do
-    throw s!"`{na}` is {ka} but `{nb}` is {kb}"
-  unless fld a "d" == fld b "d" do
-    throw s!"`{na}` and `{nb}` differ in being a declaration"
-  match ka with
-  | "G" =>
-    unless na == nb do
-      throw s!"globals `{na}` and `{nb}`"
-  | "L" =>
-    let ia := nat (fld a "b")
-    let ib := nat (fld b "b")
-    let c ← get
-    match c.loc[ia]?, c.locRev[ib]? with
-    | some x, some y =>
-      unless x == ib && y == ia do
-        throw s!"local `{na}` / `{nb}` bound differently"
-    | none, none =>
-      set
-          { c with
-            loc := c.loc.insert ia ib, locRev := c.locRev.insert ib ia }
+      modify fun c => { c with dyns := c.dyns.push (c.cur, (la.drop 2).toString, (lb.drop 2).toString) }
+      unifyOpt "options" options options' unifyExpr
     | _, _ =>
-      throw s!"local `{na}` / `{nb}` bound differently"
-  | "T" =>
-    modify fun c => { c with tops := c.tops.push (c.cur, na, nb, fld a "d" != Json.null) }
-  | "V" =>
-    modify fun c => { c with vends := c.vends.push (c.cur, na, nb, #[]) }
-  | _ =>
-    throw s!"unknown identifier class {ka}"
+      unifyOpt "options" options options' unifyExpr
+      unifyExpr source source'
+  | .metaProperty m p, .metaProperty m' p' =>
+    if m.name == "import" then
+      throw "`import.meta` is module-relative: a unit that uses it changes meaning when it moves"
+    unifyIdent m m'
+    unifyIdent p p'
+  | .unknown t _ ids, .unknown t' _ ids' =>
+    same "type" t t'
+    lists ids ids' unifyIdent
+  | _, _ => throw s!"{ta} against {tb}"
+partial def unifyElement (a b : Element) : M Unit := do
+  match a, b with
+  | .expr x, .expr y => unifyExpr x y
+  | .spread x, .spread y => unifyExpr x y
+  | .spread _, .expr y => throw s!"SpreadElement against {(Node.ofExpr y).type}"
+  | .expr x, .spread _ => throw s!"{(Node.ofExpr x).type} against SpreadElement"
+partial def unifyMember (a b : MemberExpression) : M Unit := do
+  let computed := fun (m : MemberExpression) => m.property matches .computed _
+  same "computed" (computed a) (computed b)
+  unifyExpr a.object b.object
+  same "optional" a.optional b.optional
+  match a.property, b.property with
+  | .identifier x, .identifier y => unifyIdent x y
+  | .privateName x, .privateName y => same "private name" x y
+  | .computed x, .computed y => unifyExpr x y
+  | _, _ => throw "member name against private name"
+partial def unifyKey (a b : PropertyKey) : M Unit := do
+  let computed := fun (k : PropertyKey) => k matches .computed _
+  same "computed" (computed a) (computed b)
+  match a, b with
+  | .identifier x, .identifier y => unifyIdent x y
+  | .literal x, .literal y => unifyLiteral x y
+  | .privateName x, .privateName y => same "private name" x y
+  | .computed x, .computed y => unifyExpr x y
+  | _, _ => throw "property names of different kinds"
+partial def unifyObjectMember (a b : ObjectMember) : M Unit := do
+  match a, b with
+  | .property p, .property q =>
+    unifyKey p.key q.key
+    same "kind" (reprStr p.kind) (reprStr q.kind)
+    same "method" p.method q.method
+    unifyExpr p.value q.value
+  | .spread x, .spread y => unifyExpr x y
+  | .property _, .spread _ => throw "Property against SpreadElement"
+  | .spread _, .property _ => throw "SpreadElement against Property"
+partial def unifyTemplate (a b : TemplateLiteral) : M Unit := do
+  lists a.expressions b.expressions unifyExpr
+  lists a.quasis b.quasis unifyTemplateElement
+partial def unifyFunction (a b : Function) : M Unit := inFunction do
+  same "async" a.async b.async
+  match a.body, b.body with
+  | .block x, .block y => lists x y unifyStmt
+  | .expression x, .expression y => unifyExpr x y
+  | _, _ => throw "BlockStatement against an expression body"
+  same "generator" a.generator b.generator
+  unifyOpt "id" a.id b.id unifyIdent
+  lists a.params b.params unifyPattern
+  same "opaqueCaptures" a.opaqueCaptures b.opaqueCaptures
+partial def unifyClass (a b : Class) : M Unit := do
+  lists a.body b.body unifyClassMember
+  unifyOpt "id" a.id b.id unifyIdent
+  unifyOpt "superClass" a.superClass b.superClass unifyExpr
+partial def unifyClassMember (a b : ClassMember) : M Unit := do
+  match a, b with
+  | .method m, .method n =>
+    unifyKey m.key n.key
+    same "kind" (reprStr m.kind) (reprStr n.kind)
+    same "static" m.static n.static
+    unifyFunction m.value n.value
+  | .property p, .property q =>
+    unifyKey p.key q.key
+    same "static" p.static q.static
+    unifyOpt "value" p.value q.value unifyExpr
+  | .staticBlock x, .staticBlock y => lists x y unifyStmt
+  | _, _ => throw s!"{(Node.classMember a).type} against {(Node.classMember b).type}"
+partial def unifyPattern (a b : Pattern) : M Unit := do
+  match a, b with
+  | .identifier x, .identifier y => unifyIdent x y
+  | .identifier x, .member m => unifyExpr (.identifier x) (.member m)
+  | .member m, .member n => unifyMember m n
+  | .object xs, .object ys =>
+    lists xs ys fun
+      | .property k v _, .property k' v' _ => do
+        unifyKey k k'
+        unifyPattern v v'
+      | .rest x, .rest y => unifyPattern x y
+      | .property .., .rest _ => throw "Property against RestElement"
+      | .rest _, .property .. => throw "RestElement against Property"
+  | .array xs, .array ys => lists xs ys fun x y => unifyOpt "element" x y unifyPattern
+  | .rest x, .rest y => unifyPattern x y
+  | .assign l r, .assign l' r' =>
+    unifyPattern l l'
+    unifyExpr r r'
+  | _, _ => throw s!"{(Node.ofPattern a).type} against {(Node.ofPattern b).type}"
+partial def unifyVariable (a b : VariableDeclaration) : M Unit := do
+  lists a.declarations b.declarations fun d e => do
+    unifyPattern d.id e.id
+    unifyOpt "init" d.init e.init unifyExpr
+  same "kind" (reprStr a.kind) (reprStr b.kind)
+partial def unifyDeclaration (a b : Declaration) : M Unit := do
+  match a, b with
+  | .variable d, .variable e => unifyVariable d e
+  | .function_ f, .function_ g => unifyFunction f g
+  | .class_ c, .class_ d => unifyClass c d
+  | _, _ => throw s!"{(Node.ofDeclaration a).type} against {(Node.ofDeclaration b).type}"
+partial def unifyForLeft (a b : ForLeft) : M Unit := do
+  match a, b with
+  | .variable d, .variable e => unifyVariable d e
+  | .pattern p, .pattern q => unifyPattern p q
+  | .variable _, .pattern p => throw s!"VariableDeclaration against {(Node.ofPattern p).type}"
+  | .pattern p, .variable _ => throw s!"{(Node.ofPattern p).type} against VariableDeclaration"
+partial def unifyStmt (a b : ESTree.Stmt) : M Unit := do
+  let ta := (Node.stmt a).type
+  let tb := (Node.stmt b).type
+  match a, b with
+  | .expression x d, .expression y d' =>
+    same "directive" d d'
+    unifyExpr x y
+  | .block x, .block y => lists x y unifyStmt
+  | .empty, .empty | .debugger, .debugger => pure ()
+  | .declaration d, .declaration e => unifyDeclaration d e
+  | .return_ x, .return_ y => unifyOpt "argument" x y unifyExpr
+  | .labeled l x, .labeled l' y =>
+    unifyStmt x y
+    unifyIdent l l'
+  | .break_ x, .break_ y | .continue_ x, .continue_ y => unifyOpt "label" x y unifyIdent
+  | .if_ t c a, .if_ t' c' a' =>
+    unifyOpt "alternate" a a' unifyStmt
+    unifyStmt c c'
+    unifyExpr t t'
+  | .switch d cs, .switch d' cs' =>
+    lists cs cs' fun c c' => do
+      lists c.consequent c'.consequent unifyStmt
+      unifyOpt "test" c.test c'.test unifyExpr
+    unifyExpr d d'
+  | .throw x, .throw y => unifyExpr x y
+  | .try_ blk h f, .try_ blk' h' f' =>
+    lists blk blk' unifyStmt
+    unifyOpt "finalizer" f f' fun x y => lists x y unifyStmt
+    unifyOpt "handler" h h' fun x y => do
+      lists x.body y.body unifyStmt
+      unifyOpt "param" x.param y.param unifyPattern
+  | .while_ t x, .while_ t' y | .doWhile x t, .doWhile y t' =>
+    unifyStmt x y
+    unifyExpr t t'
+  | .for_ i t u x, .for_ i' t' u' y =>
+    unifyStmt x y
+    unifyOpt "init" i i' fun
+      | .variable d, .variable e => unifyVariable d e
+      | .expr p, .expr q => unifyExpr p q
+      | .variable _, .expr q => throw s!"VariableDeclaration against {(Node.ofExpr q).type}"
+      | .expr p, .variable _ => throw s!"{(Node.ofExpr p).type} against VariableDeclaration"
+    unifyOpt "test" t t' unifyExpr
+    unifyOpt "update" u u' unifyExpr
+  | .forIn l r x, .forIn l' r' y =>
+    unifyStmt x y
+    unifyForLeft l l'
+    unifyExpr r r'
+  | .forOf aw l r x, .forOf aw' l' r' y =>
+    if aw && (← get).depth == 0 then
+      throw "top-level `await` is not modeled: module evaluation is no longer a plain sequence"
+    same "await" aw aw'
+    unifyStmt x y
+    unifyForLeft l l'
+    unifyExpr r r'
+  | .unknown t _ ids, .unknown t' _ ids' =>
+    same "type" t t'
+    lists ids ids' unifyIdent
+  | _, _ => throw s!"{ta} against {tb}"
 end
 
 /-- What one output module says about its names. -/
@@ -334,7 +555,8 @@ def translate (bundle : TranslateInput.Bundle) (outJ certJ : Json) : Except Stri
     if paths.contains path then
       throw s!"output contains module `{path}` twice"
     paths := paths.insert path
-    let data ← (TranslateInput.readModule mj).mapError (s!"{path}: " ++ ·)
+    let data ←
+      (ESTree.Decode.program (fld mj "program") >>= TranslateInput.readModule).mapError (s!"{path}: " ++ ·)
     mods := mods.push { toModule := data, path }
   mods :=
     mods.map fun m =>
@@ -375,7 +597,7 @@ def translate (bundle : TranslateInput.Bundle) (outJ certJ : Json) : Except Stri
       let a := bUnits[i]!
       let b := mods[m]!.units[u]!
       try
-        unify a b
+        unifyStmt a b
       catch e =>
         throw s!"bundle unit {i} against {mods[m]!.path} unit {u}: {e}"
   let (r, ctx) := (step.run).run {}
@@ -532,7 +754,7 @@ def main (args : List String) : IO UInt32 := do
   let t1 ← IO.monoMsNow
   let r ←
     IO.lazyPure fun _ => do
-        let bundle ← TranslateInput.bundle bundleJ
+        let bundle ← bundleJ.getObjVal? "program" >>= ESTree.Decode.program >>= TranslateInput.bundle
         let res ← translate bundle outJ certJ
         return (bundle, res)
   match r with
@@ -562,7 +784,8 @@ def main (args : List String) : IO UInt32 := do
       IO.println s!"  wrote the premise table to {t}"
     let t2 ← IO.monoMsNow
     let exported := bundle.exports.map (·.2)
-    let (fps, analysis) ← IO.lazyPure fun _ => Effects.footprints units bundle.imports prem exported
+    let (fps, analysis) ←
+      IO.lazyPure fun _ => Effects.footprints (units.map .statement) bundle.imports prem exported
     for line in Effects.premiseLines prem analysis do
       IO.println line
     let B := bundleOfFootprints fps

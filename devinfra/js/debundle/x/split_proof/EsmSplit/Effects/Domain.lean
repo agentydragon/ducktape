@@ -1,4 +1,4 @@
-import Lean.Data.Json
+import EsmSplit.ESTree.Syntax
 import Std.Data.HashMap
 import Std.Data.HashSet
 
@@ -82,6 +82,19 @@ end AV
 abbrev Scope :=
   List (Std.HashMap String Nat)
 
+/-- Which syntax made a function: a declaration's name is bound outside it, a function expression's inside it, and an
+arrow function has no `this`, `arguments` or `prototype` of its own. A method is a function expression. -/
+inductive FnKind where
+  | declaration
+  | expression
+  | arrow
+  deriving BEq, Hashable
+
+/-- The code a function or a class object holds. -/
+inductive Code where
+  | function (kind : FnKind) (f : ESTree.Function)
+  | class_ (c : ESTree.Class)
+
 inductive Kind where
   | world
   /-- a variable -/
@@ -91,8 +104,8 @@ inductive Kind where
   /-- an instance of `Map`, `Set`, …: iterating it yields `any` -/
   | coll
   /-- `this` is what an arrow function captured -/
-  | func (code : Json) (scope : Scope) (this : AV)
-  | klass (code : Json) (scope : Scope)
+  | func (kind : FnKind) (code : ESTree.Function) (scope : Scope) (this : AV)
+  | klass (code : ESTree.Class) (scope : Scope)
   /-- `f.bind(this, …)`: calling it calls `target` -/
   | bound (target : AV) (this : AV) (args : List AV)
   /-- an intrinsic, or a vendor function (`vendor:…`) -/

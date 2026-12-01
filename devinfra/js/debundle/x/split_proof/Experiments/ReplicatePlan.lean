@@ -23,9 +23,9 @@ def main (args : List String) : IO UInt32 := do
   let start ← IO.monoMsNow
   let program ← SplitFiles.readJson dump
   let source ← IO.ofExcept (program.getObjValAs? String "sourceText")
-  let asts ← IO.ofExcept (ESTreeUnits.checkedNodes program source)
+  let asts ← IO.ofExcept (ESTree.Decode.program program >>= (ESTreeUnits.typedCheckedNodes · source))
   let read ← reportElapsed "read + parse JSON" start
-  let (fps, _) ← analyzeFootprints asts (Effects.footprintUnits asts) {} false
+  let (fps, _) ← analyzeFootprints asts (Effects.footprintUnits (asts.map (·.item))) {} false
   let _ ← reportElapsed "footprints (Lean analysis)" read
   let bundle := replicateBundle copies (bundleOfFootprints asts fps)
   let placement ← loadSpec spec

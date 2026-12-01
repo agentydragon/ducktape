@@ -1,6 +1,6 @@
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
+import EsmSplit.LowerJson
 import EsmSplit.ModulePath
 import EsmSplit.Plan
 
@@ -42,13 +42,13 @@ def packageSpecifier (request : String) : Bool :=
     request.toList.all (fun c => start c || ['-', '_', '.', '/'].contains c)
 
 private def importMeta (j : Json) : Bool :=
-  Lower.typ j == "MetaProperty" &&
+  LowerJson.typ j == "MetaProperty" &&
     (j.getObjVal? "meta" >>= FromESTree.identifier).toOption == some "import" &&
     (j.getObjVal? "property" >>= FromESTree.identifier).toOption == some "meta"
 
 /-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. -/
 partial def dependent (j : Json) : Bool :=
-  importMeta j || Lower.typ j == "ImportExpression" || (Lower.children j).any dependent
+  importMeta j || LowerJson.typ j == "ImportExpression" || (LowerJson.children j).any dependent
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (j : Json) (options : BrowserOptions := {}) :
@@ -56,8 +56,8 @@ partial def uses (entry : String) (j : Json) (options : BrowserOptions := {}) :
   if options.nativeRecord && importMeta j then
     return #[.metadata]
   if
-      !options.nativeRecord && Lower.typ j == "MemberExpression" &&
-        importMeta (Lower.fld j "object") then
+      !options.nativeRecord && LowerJson.typ j == "MemberExpression" &&
+        importMeta (LowerJson.fld j "object") then
     unless
       (← j.getObjValAs? Bool "computed") == false &&
         (j.getObjVal? "property" >>= FromESTree.identifier).toOption == some "url" do
@@ -65,8 +65,8 @@ partial def uses (entry : String) (j : Json) (options : BrowserOptions := {}) :
     return #[.metaUrl]
   if importMeta j then
     throw "expected import.meta.url"
-  if Lower.typ j == "ImportExpression" then
-    unless Lower.fld j "options" == .null do
+  if LowerJson.typ j == "ImportExpression" then
+    unless LowerJson.fld j "options" == .null do
       throw "unsupported dynamic import options"
     let request ← j.getObjVal? "source" >>= FromESTree.stringLiteral
     if options.emptyMap && packageSpecifier request then
@@ -74,7 +74,7 @@ partial def uses (entry : String) (j : Json) (options : BrowserOptions := {}) :
     let target ← ModuleInput.resolve entry request
     return #[.dynamicImport request target]
   let mut out := #[]
-  for child in Lower.children j do
+  for child in LowerJson.children j do
     out := out ++ (← uses entry child options)
   return out
 
@@ -86,7 +86,7 @@ private def checkedEntryUses (source : Json) (sourceEntry sourceText : String)
   let nodes ← ESTreeUnits.checkedNodes source sourceText
   let mut sites := #[]
   for (node, id) in nodes.zipIdx do
-    if let some why := Lower.outsideModel false node then
+    if let some why := LowerJson.outsideModel false node then
       throw s!"unit {id}: {why}"
     for use in (← (uses sourceEntry node options).mapError fun why => s!"unit {id}: {why}") do
       sites := sites.push (id, use)

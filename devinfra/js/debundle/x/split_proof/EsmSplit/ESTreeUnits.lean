@@ -58,4 +58,45 @@ def checkedNodes (program : Json) (source : String) : Except String (Array Json)
         offsets.validate d
   return units
 
+/-! ## The typed tree
+
+CLEANUP(added 2026-11-30): these replace the JSON functions above, under their names, once every reader takes
+`ESTree.TopLevel` units (the units-typed-end-to-end layer of the ESTree migration stack). -/
+
+/-- One unit per declarator of a `var`, `let` or `const` list with more than one; every other statement is one unit.
+A unit keeps the statement's span; each declarator keeps its own. -/
+private def splitTyped (statement : ESTree.TopLevel) : Array ESTree.TopLevel :=
+  let units (d : ESTree.VariableDeclaration) (wrap : ESTree.VariableDeclaration → ESTree.ModuleItem) :=
+    if d.declarations.size > 1 && [ESTree.VariableKind.var, .let_, .const].contains d.kind then
+      d.declarations.map fun v => { statement with item := wrap { d with declarations := #[v] } }
+    else #[statement]
+  match statement.item with
+  | .statement (.declaration (.variable d)) => units d (.statement <| .declaration <| .variable ·)
+  | .exportNamed e@{ declaration := some (.variable d), .. } =>
+    units d fun single => .exportNamed { e with declaration := some (.variable single) }
+  | _ => #[statement]
+
+/-- `nodes` on the typed tree. -/
+def typedNodes (program : ESTree.Program) : Except String (Array ESTree.TopLevel) := do
+  unless program.sourceType == .module do
+    throw "expected an ESTree module Program"
+  return program.body.flatMap splitTyped
+
+/-- The variable declarators of a unit, which carry their own spans. -/
+def declarators (unit : ESTree.TopLevel) : Array ESTree.VariableDeclarator :=
+  match unit.item with
+  | .statement (.declaration (.variable d)) | .exportNamed { declaration := some (.variable d), .. } =>
+    d.declarations
+  | _ => #[]
+
+/-- `checkedNodes` on the typed tree. -/
+def typedCheckedNodes (program : ESTree.Program) (source : String) : Except String (Array ESTree.TopLevel) := do
+  let units ← typedNodes program
+  let offsets := ESTreeSource.ranges source
+  for unit in units do
+    offsets.validateSpan unit.span
+    for d in declarators unit do
+      offsets.validateSpan d.span
+  return units
+
 end ESTreeUnits

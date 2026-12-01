@@ -177,7 +177,7 @@ private partial def callableOffsets (j : Json) (offsets : Array (Option Nat)) :
   let offsets :=
     if (j.getObjVal? "opaqueCaptures").isOk then offsets.push (j.getObjValAs? Nat "start").toOption
     else offsets
-  (Lower.children j).foldl (fun acc child => callableOffsets child acc) offsets
+  (LowerJson.children j).foldl (fun acc child => callableOffsets child acc) offsets
 
 /-- Give callables lexical ordinals within the original unit. Template sites use a
 separate namespace. Both identities survive printing and reparsing. -/
@@ -268,22 +268,22 @@ private def BodyFormat.scripts : BodyFormat → Std.HashSet (Nat × Nat)
   | _ => {}
 
 private def checkedDeclarationSyntax (j : Json) : Option String :=
-  if Lower.typ j == "VariableDeclaration" && Lower.str (Lower.fld j "kind") == "var" then
+  if LowerJson.typ j == "VariableDeclaration" && LowerJson.str (LowerJson.fld j "kind") == "var" then
     some "var declaration"
-  else if ["FunctionDeclaration", "ClassDeclaration"].contains (Lower.typ j) ||
-      (Lower.typ j == "VariableDeclaration" &&
-        (Lower.items (Lower.fld j "declarations")).any fun decl =>
-          ["ArrowFunctionExpression", "ObjectExpression"].contains (Lower.typ (Lower.fld decl "init"))) then
+  else if ["FunctionDeclaration", "ClassDeclaration"].contains (LowerJson.typ j) ||
+      (LowerJson.typ j == "VariableDeclaration" &&
+        (LowerJson.items (LowerJson.fld j "declarations")).any fun decl =>
+          ["ArrowFunctionExpression", "ObjectExpression"].contains (LowerJson.typ (LowerJson.fld decl "init"))) then
     some "closure unit"
   else none
 
 private def unwrapExportedDeclaration (j : Json) : Json :=
-  if ["ExportNamedDeclaration", "ExportDefaultDeclaration"].contains (Lower.typ j) then
-    Lower.fld j "declaration"
+  if ["ExportNamedDeclaration", "ExportDefaultDeclaration"].contains (LowerJson.typ j) then
+    LowerJson.fld j "declaration"
   else j
 
 private def checkOperationsDeclarationContext (j : Json) (kind : String) : Except StructuralRefusal Unit := do
-  if let some why := Lower.outsideModel false j then
+  if let some why := LowerJson.outsideModel false j then
     throw (.unclassified why)
   -- Concrete lowering reads and assigns `super.x` through the home object that class and
   -- object-literal methods receive at creation. Deferred bodies refuse invocation, and a moved
@@ -295,12 +295,12 @@ private def checkOperationsDeclarationContext (j : Json) (kind : String) : Excep
     throw (.unclassified s!"{kind} requires source-module or method context")
 
 private def opaqueConstInitializer (j : Json) : Bool :=
-  Lower.typ j == "VariableDeclaration" && Lower.str (Lower.fld j "kind") == "const" &&
-    match Lower.items (Lower.fld j "declarations") with
+  LowerJson.typ j == "VariableDeclaration" && LowerJson.str (LowerJson.fld j "kind") == "const" &&
+    match LowerJson.items (LowerJson.fld j "declarations") with
     | #[decl] =>
-      Lower.typ (Lower.fld decl "id") == "Identifier" &&
+      LowerJson.typ (LowerJson.fld decl "id") == "Identifier" &&
         ["CallExpression", "MemberExpression", "ChainExpression"].contains
-          (Lower.typ (Lower.fld decl "init"))
+          (LowerJson.typ (LowerJson.fld decl "init"))
     | _ => false
 
 private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
@@ -313,15 +313,15 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         OpaqueInput.unitStructural origin j loaderNames
       | _ =>
         (OpaqueInput.unit origin j loaderNames).mapError StructuralRefusal.unclassified
-    return (s, (if exported then (Lower.topDefs j).eraseDups else []), [])
+    return (s, (if exported then (LowerJson.topDefs j).eraseDups else []), [])
   match format with
   | .structural pivots location _ =>
     if FromESTree.containsUnsupportedSparseArrayHole j then
       throw (.coded .unsupportedSparseArrayHole "unsupported array hole")
     unless pivots.contains origin do
       -- Generators need their own intrinsic and fresh prototype.
-      if Lower.typ j == "FunctionDeclaration" && Lower.flag j "generator" then
-        if let some why := Lower.outsideModel false j then
+      if LowerJson.typ j == "FunctionDeclaration" && LowerJson.flag j "generator" then
+        if let some why := LowerJson.outsideModel false j then
           throw (.unclassified why)
       else
         let names :=
@@ -335,7 +335,7 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
   | .operations pinLocation =>
     if pinLocation && ModuleLocation.dependent j then
       return ← retain (some [])
-    if !exported && Lower.typ j == "ExpressionStatement" then
+    if !exported && LowerJson.typ j == "ExpressionStatement" then
       -- Retention checks source context and captures even when this unit lowers concretely.
       let retained ← retain none
       let (ast, sites) := numberSites origin format.scripts j
@@ -343,10 +343,10 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         if let .ok stmt := FromESTree.linkedUnit imports ast profile then
           return (stmt, [], [])
       return retained
-    if !exported && ["SwitchStatement", "LabeledStatement", "ThrowStatement"].contains (Lower.typ j) then
+    if !exported && ["SwitchStatement", "LabeledStatement", "ThrowStatement"].contains (LowerJson.typ j) then
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
-      checkOperationsDeclarationContext j (Lower.typ j)
+      checkOperationsDeclarationContext j (LowerJson.typ j)
       let (ast, sites) := numberSites origin format.scripts j
       let concrete :=
         if sites.templates.isEmpty then FromESTree.linkedUnit imports ast profile
@@ -357,12 +357,12 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         return ← (retain none).mapError
           (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
     if (!exported && ["IfStatement", "BlockStatement", "TryStatement", "ForStatement", "ForInStatement",
-          "ForOfStatement", "WhileStatement", "DoWhileStatement"].contains (Lower.typ j)) ||
+          "ForOfStatement", "WhileStatement", "DoWhileStatement"].contains (LowerJson.typ j)) ||
         opaqueConstInitializer j then
       return ← retain none
     -- Concrete lowering resolves names statically, so it never sees the cells a
     -- direct `eval` reaches.
-    checkOperationsDeclarationContext j ((checkedDeclarationSyntax j).getD (Lower.typ j))
+    checkOperationsDeclarationContext j ((checkedDeclarationSyntax j).getD (LowerJson.typ j))
   | .linked | .deferredClass _ =>
     pure ()
   let (ast, sites) := numberSites origin format.scripts j
@@ -388,8 +388,8 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
   if let .structural pivots _ _ := format then
     unless pivots.contains origin do
       unless
-        ["FunctionDeclaration", "ClassDeclaration"].contains (Lower.typ j) &&
-          Lower.typ (Lower.fld j "id") == "Identifier" do
+        ["FunctionDeclaration", "ClassDeclaration"].contains (LowerJson.typ j) &&
+          LowerJson.typ (LowerJson.fld j "id") == "Identifier" do
         throw (.unclassified "unsupported opaque default export")
       let name ←
         (j.getObjVal? "id" >>= FromESTree.moduleBinding).mapError StructuralRefusal.unclassified
@@ -429,12 +429,12 @@ private def namespaceImport (fixed : Json) (path : String) (j sp : Json) :
   let localName ← FromESTree.identifier (← sp.getObjVal? "local")
   let mut exports := #[]
   for node in ← ESTreeUnits.nodes file do
-    match Lower.typ node with
+    match LowerJson.typ node with
     | "ExportNamedDeclaration" =>
-      let decl := Lower.fld node "declaration"
-      unless Lower.isNull (Lower.fld node "source") && !Lower.isNull decl do
+      let decl := LowerJson.fld node "declaration"
+      unless LowerJson.isNull (LowerJson.fld node "source") && !LowerJson.isNull decl do
         throw "namespace provider requires inline named exports"
-      exports := exports ++ (Lower.topDefs decl).toArray
+      exports := exports ++ (LowerJson.topDefs decl).toArray
     | "ExportAllDeclaration" | "ExportDefaultDeclaration" =>
       throw "namespace provider requires inline named exports"
     | _ =>
@@ -464,8 +464,8 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
   for j in nodes do
     if (← (typ j).mapError StructuralRefusal.unclassified) == "ImportDeclaration" then
       if let .structural _ _ fixed := format then
-        if let #[sp] := Lower.items (Lower.fld j "specifiers") then
-          if Lower.typ sp == "ImportNamespaceSpecifier" then
+        if let #[sp] := LowerJson.items (LowerJson.fld j "specifiers") then
+          if LowerJson.typ sp == "ImportNamespaceSpecifier" then
             let (req, capture) ←
               (namespaceImport fixed path j sp).mapError StructuralRefusal.unclassified
             imports := imports.push req
@@ -570,8 +570,8 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array Json) (ids : Li
       let actual := unwrapExportedDeclaration ast
       let checkedKind := match stmt with
         | .opaque .. => some "opaque unit"
-        | _ => if Lower.typ actual == "ExpressionStatement" then some "expression statement"
-          else if Lower.isDefaultExpression ast then some "default export expression"
+        | _ => if LowerJson.typ actual == "ExpressionStatement" then some "expression statement"
+          else if LowerJson.isDefaultExpression ast then some "default export expression"
           else checkedDeclarationSyntax actual
       if let some kind := checkedKind then
         let some expected := original[id]? | throw s!"source unit {id} is missing"

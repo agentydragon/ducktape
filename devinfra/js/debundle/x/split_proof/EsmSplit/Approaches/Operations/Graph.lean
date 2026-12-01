@@ -28,7 +28,7 @@ as ES modules. Reject unsupported paths before opening them. -/
 def GraphModule.dependencies (file : GraphModule) : Except String (List String) := do
   let mut deps := #[]
   for node in file.nodes do
-    match Lower.typ node with
+    match LowerJson.typ node with
     | "ImportDeclaration" =>
       let req ← ModuleInput.importDecl file.name node
       validateModulePaths [req.source]
@@ -46,13 +46,13 @@ with the static import rules. Other requests stay under the deployment premise
 in the README's dynamic import section. -/
 private partial def literalDynamicTargets (importer : String) (j : Lean.Json) :
     Except String (List String) := do
-  let own ← if Lower.typ j == "ImportExpression" && Lower.typ (Lower.fld j "source") == "Literal" then do
-      let request ← FromESTree.stringLiteral (Lower.fld j "source")
+  let own ← if LowerJson.typ j == "ImportExpression" && LowerJson.typ (LowerJson.fld j "source") == "Literal" then do
+      let request ← FromESTree.stringLiteral (LowerJson.fld j "source")
       if request.startsWith "./" || request.startsWith "../" then
         pure [← (ModuleInput.resolve importer request).mapError fun why => s!"dynamic import {request}: {why}"]
       else pure []
     else pure []
-  return own ++ (← (Lower.children j).toList.flatMapM (literalDynamicTargets importer))
+  return own ++ (← (LowerJson.children j).toList.flatMapM (literalDynamicTargets importer))
 
 /-- On an acyclic graph the loader's evaluation schedule places every dependency
 strictly before its importer. Require all modules to participate in that schedule. -/
@@ -90,8 +90,8 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
     let summary ← match rows[i]? with
       | some stmt => pure (summarizeUnit [] node stmt)
       | none => do
-        unless Lower.typ node == "ImportDeclaration" ||
-            (Lower.typ node == "ExportNamedDeclaration" && Lower.isNull (Lower.fld node "declaration")) do
+        unless LowerJson.typ node == "ImportDeclaration" ||
+            (LowerJson.typ node == "ExportNamedDeclaration" && LowerJson.isNull (LowerJson.fld node "declaration")) do
           throw s!"unsupported omitted source node {i}"
         pure default
     summaries := summaries.push summary

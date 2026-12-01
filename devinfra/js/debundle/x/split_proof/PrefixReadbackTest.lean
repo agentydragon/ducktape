@@ -11,14 +11,14 @@ private def check (sourceName : String) (source outputRoot : System.FilePath) (r
     (work : System.FilePath) : IO (CoreJS.Program × CoreJS.Program) := do
   let original ← readBundle source work true false
   let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes original.program original.source)
-  let cut := (nodes.toList.takeWhile fun n => Lower.typ n == "VariableDeclaration").length
-  unless nodes.size == cut + 2 && nodes[cut]?.any (fun n => Lower.typ n == "ExpressionStatement") do
+  let cut := (nodes.toList.takeWhile fun n => LowerJson.typ n == "VariableDeclaration").length
+  unless nodes.size == cut + 2 && nodes[cut]?.any (fun n => LowerJson.typ n == "ExpressionStatement") do
     throw
         (IO.userError "expected a declaration prefix, one retained operation, and terminal exports")
   let some exports := nodes[cut + 1]? | throw (IO.userError "missing terminal exports")
   unless
-    Lower.typ exports == "ExportNamedDeclaration" &&
-      Lower.isNull (Lower.fld exports "declaration") do
+    LowerJson.typ exports == "ExportNamedDeclaration" &&
+      LowerJson.isNull (LowerJson.fld exports "declaration") do
     throw (IO.userError "expected a standalone terminal export row")
   let paths := request.entry :: request.order
   unless paths.Nodup && paths.Perm (request.modules.map Prod.fst) && !request.sequential do

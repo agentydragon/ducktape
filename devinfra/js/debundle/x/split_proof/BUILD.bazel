@@ -172,6 +172,7 @@ test_runner(
 lean_library(
     name = "estree_source",
     srcs = ["EsmSplit/ESTreeSource.lean"],
+    deps = [":estree_syntax"],
 )
 
 lean_library(
@@ -183,12 +184,20 @@ lean_library(
 lean_library(
     name = "effects_domain",
     srcs = ["EsmSplit/Effects/Domain.lean"],
+    deps = [":estree_syntax"],
+)
+
+lean_library(
+    name = "lower_json",
+    srcs = ["EsmSplit/LowerJson.lean"],
+    deps = [":lower_module"],
 )
 
 lean_library(
     name = "lower_module",
     srcs = ["EsmSplit/Lower.lean"],
     visibility = ["//devinfra/js/debundle/x/split_proof/mutants:__subpackages__"],
+    deps = [":estree_node"],
 )
 
 lean_library(
@@ -231,6 +240,7 @@ lean_library(
     visibility = ["//visibility:private"],
     deps = [
         ":effects",
+        ":estree_decode",
         ":estree_units",
     ],
 )
@@ -278,6 +288,7 @@ lean_library(
         ":cli",
         ":correct",
         ":effects",
+        ":estree_decode",
         ":translate_input",
     ],
 )
@@ -310,6 +321,7 @@ lean_library(
     deps = [
         ":cli",
         ":effects",
+        ":estree_decode",
         ":translate_input",
     ],
 )
@@ -358,6 +370,7 @@ lean_library(
     deps = [
         ":corejs_module_input",
         ":estree_units",
+        ":lower_json",
         ":lower_module",
         ":module_path",
         ":plan",
@@ -436,6 +449,7 @@ lean_library(
     deps = [
         ":corejs_from_estree",
         ":corejs_structural_refusal",
+        ":lower_json",
         ":lower_module",
     ],
 )
@@ -755,6 +769,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_module_input",
         ":estree_units",
+        ":lower_json",
         ":lower_module",
     ],
 )
@@ -1143,6 +1158,7 @@ lean_library(
     srcs = ["EsmSplit/ESTreeEmit.lean"],
     deps = [
         ":corejs_syntax",
+        ":lower_json",
         ":lower_module",
         ":module_path",
         ":plan",
@@ -1658,6 +1674,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_module_location",
         ":corejs_primitive_rhs",
+        ":lower_json",
         ":lower_module",
         ":module_path",
         ":operations_hoisted",
@@ -1784,6 +1801,9 @@ lean_library(
         ":cli",
         ":corejs_split",
         ":effects",
+        ":estree_decode",
+        ":estree_node",
+        ":lower_json",
         ":split_files",
     ],
 )

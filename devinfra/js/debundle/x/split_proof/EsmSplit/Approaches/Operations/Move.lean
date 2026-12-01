@@ -6,7 +6,7 @@ import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.PrimitiveRhs
-import EsmSplit.Lower
+import EsmSplit.LowerJson
 import EsmSplit.ModulePath
 
 /-!
@@ -91,14 +91,14 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | stmt => primitiveConst stmt
 
 private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
-  nodes[id]?.any fun node => Lower.typ node == "ExpressionStatement"
+  nodes[id]?.any fun node => LowerJson.typ node == "ExpressionStatement"
 
 def summarizeUnit (exports : List (Name × Name)) (node : Lean.Json) (stmt : CoreJS.Stmt) :
     EsmSplit.Stmt :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
   -- only guides planning: the linked schedule check proves each placement.
   let summary := CheckedSplit.summarizeStmt exports stmt
-  let writes := Lower.analyzeTop node
+  let writes := LowerJson.analyzeTop node
   let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
   let hoisted := !stmt.unhoisted
   { summary with
@@ -114,7 +114,7 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
   unless !decoded.hasTemplates do
     throw "checked construction does not install template objects"
   -- Only literal and alias declarations use the commuting-move proof.
-  if decoded.localExports.isEmpty && !decoded.nodes.any Lower.isDefaultExpression &&
+  if decoded.localExports.isEmpty && !decoded.nodes.any LowerJson.isDefaultExpression &&
       decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
     return initial decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
@@ -247,7 +247,7 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any Lower.isDefaultExpression) then
+    if sourceNodes.any (fun nodes => nodes[unit]?.any LowerJson.isDefaultExpression) then
       throw s!"default export expression at unit {unit} must stay in its original module"
     if sourceNodes.any (fun nodes => nodes[unit]?.any ModuleLocation.dependent) then
       throw s!"unit {unit} uses import() or import.meta and must stay in its original module"

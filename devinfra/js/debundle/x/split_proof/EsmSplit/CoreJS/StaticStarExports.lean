@@ -2,7 +2,7 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.ESTreeUnits
-import EsmSplit.Lower
+import EsmSplit.LowerJson
 
 /-!
 Resolve ordinary star exports in an explicit finite DAG of parsed ESM files.
@@ -36,7 +36,7 @@ private structure Record where
 
 private def readRequest (path : String) (node : Json) : Except String Request := do
   let specs ← node.getObjValAs? (Array Json) "specifiers"
-  if specs.any (fun sp => Lower.typ sp == "ImportNamespaceSpecifier") then
+  if specs.any (fun sp => LowerJson.typ sp == "ImportNamespaceSpecifier") then
     let #[sp] := specs | throw "unsupported mixed namespace import"
     return .namespaceImport (← ModuleInput.importSource path node)
       (← sp.getObjVal? "local" >>= FromESTree.identifier)
@@ -49,9 +49,9 @@ private def readRecord (path : String) (ast : Json) : Except String Record := do
   let nodes ← ESTreeUnits.checkedNodes ast (← ast.getObjValAs? String "sourceText")
   let mut requests := #[]
   let mut explicit := #[]
-  let mut locals := nodes.toList.flatMap Lower.topDefs
+  let mut locals := nodes.toList.flatMap LowerJson.topDefs
   for (node, id) in nodes.zipIdx do
-    match Lower.typ node with
+    match LowerJson.typ node with
     | "ImportDeclaration" => requests := requests.push (id, ← readRequest path node)
     | "ExportAllDeclaration" =>
       ModuleInput.noAttributes node
@@ -71,9 +71,9 @@ private def readRecord (path : String) (ast : Json) : Except String Record := do
         for sp in ← node.getObjValAs? (Array Json) "specifiers" do
           explicit := explicit.push (← FromESTree.exportSpec sp)
       else
-        explicit := explicit ++ ((Lower.topDefs node).map fun x => (x, x)).toArray
+        explicit := explicit ++ ((LowerJson.topDefs node).map fun x => (x, x)).toArray
     | "ExportDefaultDeclaration" =>
-      let localName := (Lower.topDefs node).headD "default"
+      let localName := (LowerJson.topDefs node).headD "default"
       explicit := explicit.push ("default", localName)
       locals := localName :: locals
     | _ => pure ()
@@ -198,12 +198,12 @@ private def lowerRecord (graph : Graph) (row : Record) (identify : Nat → Nat) 
   let mut nodes := #[]
   let mut ids := #[]
   for (node, id) in row.nodes.zipIdx do
-    let kind := Lower.typ node
+    let kind := LowerJson.typ node
     if kind == "ExportAllDeclaration" ||
-        (kind == "ExportNamedDeclaration" && !Lower.isNull (Lower.fld node "source")) then continue
+        (kind == "ExportNamedDeclaration" && !LowerJson.isNull (LowerJson.fld node "source")) then continue
     nodes := nodes.push node
     if !["ImportDeclaration", "EmptyStatement", "DebuggerStatement"].contains kind &&
-        !(kind == "ExportNamedDeclaration" && Lower.isNull (Lower.fld node "declaration")) then
+        !(kind == "ExportNamedDeclaration" && LowerJson.isNull (LowerJson.fld node "declaration")) then
       ids := ids.push (identify id)
   let ordinary ← LinkedInput.parseLinkedModuleWithOrdinals row.path nodes ids.toList
   let expected := row.requests.filterMap fun (_, req) =>
