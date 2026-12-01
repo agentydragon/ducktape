@@ -153,6 +153,16 @@ common:ci --noannounce_rc
 #   builds). Once .bazelversion pins a release containing it, drop this override
 #   and return to the default retry count.
 build:ci --remote_retries=1
+# Deviation from RBE-by-default: CI runs Lean compiles, axiom audits and links on its
+# 8-CU remote runner. On RBE each Lean action gets a fresh Firecracker VM that
+# materializes the 2.6 GB toolchain and reads ~1.4 GB of imports cold, so a 15 s
+# compile takes 40-135 s. Same inputs, 2026-11-30, //devinfra/js/debundle/x/split_proof/...:
+# a leaf-ish change 267 -> 53 s critical path, a root (JSString.lean) change 1047 -> 396 s.
+# Results still upload to the remote cache; tests stay on RBE.
+build:ci --strategy=LeanCompile=local
+build:ci --strategy=LeanProofCheck=local
+build:ci --strategy=LeanCc=local
+build:ci --strategy=LeanLink=local
 # One in-invocation retry for every test. A pass on retry reports FLAKY and keeps
 # both attempts in BES; the ci_reliability report counts those. Since 22 Nov 2026,
 # 65 red PR heads went green on a plain rerun (Agentplane browser, MCP and
