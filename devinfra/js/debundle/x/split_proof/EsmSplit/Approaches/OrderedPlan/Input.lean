@@ -126,8 +126,7 @@ structure BundleInput where
 def readBundle (bundlePath work : System.FilePath) (validateSnapshot timings : Bool)
     (sourceHash : Option String := none) : IO BundleInput := do
   let program ←
-    timePhase timings "input_parse" fun _ => do
-      IO.ofExcept (ESTree.Decode.program (← loadProgram bundlePath work validateSnapshot sourceHash))
+    timePhase timings "input_parse" fun _ => loadProgram bundlePath work validateSnapshot sourceHash
   let some source := program.sourceText | throw (IO.userError "expected a Program with sourceText")
   let input := work / "source.mjs"
   IO.FS.writeFile input source
