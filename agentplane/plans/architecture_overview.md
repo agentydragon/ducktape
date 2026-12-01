@@ -30,6 +30,17 @@ registrations, so moving Identities alone leaves the API server on both paths.
   already writes best-effort admission decisions to PostgreSQL independently of Session History.
   [Egress decision history](../egress/README.md#decision-history)
 
+### Proxy revocation requirement
+
+When an Identity disappears or an egress permission is revoked or expires, every proxy replica
+must abort the open connections and streams authorized by that Identity or permission. For
+example, open a Kubernetes watch through the proxy and revoke its binding while the watch is
+idle. The proxy must close the watch even if the client never sends another request.
+
+This requirement applies with any store or binary layout. A database lookup at admission can
+protect new requests. What revocation delay can we allow for open connections, including on a
+replica that has lost contact with the authority?
+
 ### Cases to explore
 
 - Run a hosted harness in a Sandbox with network access set by its host. Can a Session use
@@ -48,7 +59,7 @@ An open Session could block deletion of its Identity, or its harness could keep 
 deletion and lose the ability to act as that Identity. Ideally, once deletion succeeds, every
 proxy replica would refuse a new request from that Identity. Reading the PostgreSQL primary at
 admission can give that guarantee at the cost of a database lookup per request. Today's Identity
-watch has a propagation delay. What should happen to a stream the proxy already admitted?
+watch has a propagation delay.
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
 Which changes to Identities, workload credentials, policies and bindings need one transaction?
