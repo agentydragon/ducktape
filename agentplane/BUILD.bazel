@@ -62,11 +62,6 @@ py_library(
 )
 
 py_library(
-    name = "policy_sets",
-    srcs = ["policy_sets.py"],
-)
-
-py_library(
     name = "sandbox_resource",
     srcs = ["sandbox_resource.py"],
     deps = [

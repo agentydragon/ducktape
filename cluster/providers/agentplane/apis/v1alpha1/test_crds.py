@@ -39,12 +39,6 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         for kind, plural, valid, invalid in (
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
-            (
-                "PolicyBinding",
-                "policybindings",
-                {"subject": {"identity": {"name": "test-agent"}}, "policySets": ["test-policy"]},
-                {"subject": {"name": "test-sa", "identity": {"name": "test-agent"}}, "policySets": ["test-policy"]},
-            ),
         ):
             admitted = await api.create_namespaced_custom_object(
                 GROUP, "v1alpha1", "test", plural, _resource(kind, "valid", valid)
@@ -57,6 +51,7 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
             assert rejected.value.status == 422
 
         await _check_policy_set_rules(api)
+        await _check_policy_bindings(api)
 
 
 async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
@@ -153,6 +148,42 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         with pytest.raises(ApiException) as rejected:
             await create("invalid-rule", rule)
         assert rejected.value.status == 422, rejected.value.body
+
+
+async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
+
+    async def create(name: str, spec: dict[str, Any]) -> Any:
+        return await api.create_namespaced_custom_object(
+            GROUP, "v1alpha1", "test", "policybindings", _resource("PolicyBinding", name, spec)
+        )
+
+    async def rejects_create(spec: dict[str, Any]) -> None:
+        with pytest.raises(ApiException) as rejected:
+            await create("invalid-binding", spec)
+        assert rejected.value.status == 422, rejected.value.body
+
+    service_account: dict[str, Any] = {"namespace": "test", "name": "test-workload"}
+    identity: dict[str, Any] = {"identity": {"name": "test-agent"}}
+    for name, subject in (("test-service-account", service_account), ("test-identity", identity)):
+        created = await create(name, {"subject": subject, "policySets": ["basic"]})
+        assert created["spec"]["forProvider"]["subject"] == subject
+
+    for subject in (
+        {**service_account, **identity},
+        {"namespace": "test", **identity},
+        {},
+        {"namespace": "test"},
+        {"name": "test-workload"},
+        {**service_account, "name": ""},
+        {**service_account, "namespace": ""},
+        {"identity": {"name": ""}},
+    ):
+        await rejects_create({"subject": subject, "policySets": ["basic"]})
+
+    for spec in ({"policySets": ["basic"]}, {"subject": service_account}):
+        await rejects_create(spec)
+    for policy_sets in ([], [""]):
+        await rejects_create({"subject": service_account, "policySets": policy_sets})
 
 
 if __name__ == "__main__":
