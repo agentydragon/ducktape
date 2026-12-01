@@ -46,10 +46,9 @@ startup and configuration boilerplate, and a SPIFFE identity whose permissions m
 provisioned and maintained. Sharing a migration mechanism would still leave each component
 responsible for its schema changes.
 
-For each proposed split, name the benefit that needs a process boundary. For example, the
-proxy could run with permission to read grants while only the policy service can change them.
-Independent scaling or failure isolation might justify other splits. Components that ship
-together can still have explicit interfaces and keep their tables private.
+For each proposed split, name the benefit that needs a process boundary, such as distinct
+privileges, independent scaling or failure isolation. Components that ship together can still
+have explicit interfaces and keep their tables private.
 
 ### Delete one Session by ID
 
@@ -117,6 +116,12 @@ The Kubernetes design can proceed while both possibilities remain open.
   retain to continue? Which raw harness events can go to an optional History service?
 
 ### Open boundary decisions
+
+**Where should the egress proxy run?** An optional listener in the Identity and policy
+control-plane process would save a deployment and a service identity. A separate deployment
+could give the proxy permission to read grants while reserving grant changes for the control
+plane. Both layouts must support Actions over MCP with the proxy disabled. The deployment
+choice remains open.
 
 An open Session could block deletion of its Identity, or its harness could keep running after
 deletion and lose the ability to act as that Identity. Reading the PostgreSQL primary at
