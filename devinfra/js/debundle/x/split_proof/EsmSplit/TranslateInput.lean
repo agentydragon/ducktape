@@ -2,11 +2,9 @@ import EsmSplit.ESTreeUnits
 import EsmSplit.Lower
 import Std.Data.HashMap
 
-open Lean
+open ESTree
 
 namespace TranslateInput
-
-open Lower (fld typ)
 
 /-- A module's ordered imports, including imports for side effects. -/
 structure Import where
@@ -15,104 +13,66 @@ structure Import where
   deriving Inhabited
 
 structure Module where
-  units : Array Json := #[]
+  units : Array Stmt := #[]
   imports : Array Import := #[]
   exports : Array (String × String) := #[]
   deriving Inhabited
 
 structure Bundle where
-  units : Array Json
+  units : Array Stmt
   imports : Std.HashMap String (String × String)
   exports : Array (String × String)
 
-/-- Canonicalize nodes for structural comparison, keeping binder identities and literal meanings. -/
-partial def compact (j : Json) : Json :=
-  match j with
-  | .arr xs => .arr (xs.map compact)
-  | .obj fields =>
-    match typ j with
-    | "Identifier" =>
-      if fld j "k" == .null then Json.mkObj [("type", "Name"), ("name", fld j "name")] else j
-    | "Literal" => Json.mkObj [("type", "Literal"), ("lit", fld j "lit")]
-    | "TemplateElement" =>
-      let value := fld j "value"
-      Json.mkObj
-        [("type", "TemplateElement"), ("cooked", fld value "cooked"), ("raw", fld value "raw"),
-          ("tail", fld j "tail")]
-    | t =>
-      Json.mkObj
-        (fields.foldl
-          (fun acc k v =>
-            if ["start", "end", "range", "loc", "raw", "sourceType", "sourceText"].contains k then
-              acc
-            else (k, if t == "Property" && k == "shorthand" then .bool false else compact v) :: acc)
-          [])
-  | _ => j
+private def stringName (l : Literal) : Except String String := do
+  let some key := l.key | throw "expected a string literal in import or export"
+  let some text := key.dropPrefix? "s:" | throw "expected a string literal in import or export"
+  return text.toString
 
-private def specName (j : Json) : Except String String := do
-  match typ j with
-  | "Identifier" =>
-    (fld j "name").getStr?
-  | "Literal" =>
-    let lit ← (fld j "lit").getStr?
-    unless lit.startsWith "s:" do
-      throw "expected a string literal in import or export"
-    return (lit.drop 2).toString
-  | _ =>
-    throw "expected a name in import or export"
+private def specName : ModuleExportName → Except String String
+  | .identifier id => pure id.name
+  | .string l => stringName l
 
-private def importSpec (j : Json) : Except String (String × String) := do
-  let localName ← specName (fld j "local")
-  let imported ←
-    match typ j with
-    | "ImportDefaultSpecifier" =>
-      pure "default"
-    | "ImportNamespaceSpecifier" =>
-      pure "*"
-    | "ImportSpecifier" =>
-      specName (fld j "imported")
-    | _ =>
-      throw "unsupported import specifier"
-  return (localName, imported)
+private def importSpec : ImportSpecifier → Except String (String × String)
+  | .default l => pure (l.name, "default")
+  | .namespace l => pure (l.name, "*")
+  | .named imported l => return (l.name, ← specName imported)
 
 /-- Translation certificates number executable body units. Import declarations and export lists supply
 linkage, while inline named exports also contribute a body unit for each declaration. -/
-def readModule (input : Json) : Except String Module := do
-  let nodes ← ESTreeUnits.nodes (fld input "program")
+def readModule (program : Program) : Except String Module := do
+  let nodes ← ESTreeUnits.nodes program
   let mut result : Module := {}
   for node in nodes do
-    match typ node with
-    | "ImportDeclaration" =>
-      let source ← specName (fld node "source")
-      let specs ← (← (fld node "specifiers").getArr?).mapM importSpec
+    match node.item with
+    | .import_ d =>
+      let source ← stringName d.source
+      let specs ← d.specifiers.mapM importSpec
       result := { result with imports := result.imports.push { source, specs } }
-    | "ExportNamedDeclaration" =>
-      unless fld node "source" == .null do
+    | .exportNamed d =>
+      if d.source.isSome then
         throw "unsupported ExportNamedDeclaration with a source"
-      let decl := fld node "declaration"
-      if decl == .null then
+      match d.declaration with
+      | none =>
         let exps ←
-          (← (fld node "specifiers").getArr?).mapM fun sp => do
-              let exported ← specName (fld sp "exported")
-              let localName ← specName (fld sp "local")
-              return (exported, localName)
+          d.specifiers.mapM fun sp => do
+              return (← specName sp.exported, ← specName sp.local_)
         result := { result with exports := result.exports ++ exps }
-      else
-        let names := Lower.topDefs decl
+      | some decl =>
+        let names := Lower.declarationDefs decl
         result :=
           { result with
-            units := result.units.push (compact decl)
+            units := result.units.push (.declaration decl)
             exports := names.foldl (fun acc name => acc.push (name, name)) result.exports }
-    | "ExportDefaultDeclaration" =>
+    | .exportDefault _ =>
       throw "unsupported ExportDefaultDeclaration"
-    | "ExportAllDeclaration" =>
+    | .exportAll _ =>
       throw "unsupported ExportAllDeclaration with a source"
-    | _ =>
-      result := { result with units := result.units.push (compact node) }
+    | .statement s =>
+      result := { result with units := result.units.push s }
   return result
 
-def bundle (input : Json) : Except String Bundle := do
-  let m ← readModule input
+def bundle (program : Program) : Except String Bundle := do
+  let m ← readModule program
   let imports :=
     m.imports.foldl
       (fun acc d =>

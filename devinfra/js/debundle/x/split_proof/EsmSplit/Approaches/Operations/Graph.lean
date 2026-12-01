@@ -14,12 +14,12 @@ open CoreJS CoreJS.LinkedBehavior
 
 structure GraphModule where
   name : String
-  ast : Lean.Json
+  ast : ESTree.Program
   source : String
-  nodes : Array Lean.Json
+  nodes : Array ESTree.TopLevel
 
-def GraphModule.fromAST (name : String) (ast : Lean.Json) : Except String GraphModule := do
-  let source ← ast.getObjValAs? String "sourceText"
+def GraphModule.fromAST (name : String) (ast : ESTree.Program) : Except String GraphModule := do
+  let some source := ast.sourceText | throw "missing source text"
   return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source }
 
 /-- Resolve only ordinary static requests from the parsed source, with the same
@@ -28,31 +28,31 @@ as ES modules. Reject unsupported paths before opening them. -/
 def GraphModule.dependencies (file : GraphModule) : Except String (List String) := do
   let mut deps := #[]
   for node in file.nodes do
-    match Lower.typ node with
-    | "ImportDeclaration" =>
-      let req ← ModuleInput.importDecl file.name node
+    match node.item with
+    | .import_ d =>
+      let req ← ModuleInput.importDecl file.name d
       validateModulePaths [req.source]
       unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
         throw s!"expected a local .mjs or .js dependency: {req.source}"
       deps := deps.push req.source
-    | "ExportAllDeclaration" => throw "unsupported re-export from another module"
-    | "ExportNamedDeclaration" =>
-      unless (← node.getObjVal? "source") == .null do throw "unsupported re-export from another module"
+    | .exportAll _ => throw "unsupported re-export from another module"
+    | .exportNamed d =>
+      if d.source.isSome then throw "unsupported re-export from another module"
     | _ => pure ()
   return deps.toList
 
 /-- Relative string-literal `import()` targets in one source unit, resolved
 with the static import rules. Other requests stay under the deployment premise
 in the README's dynamic import section. -/
-private partial def literalDynamicTargets (importer : String) (j : Lean.Json) :
+private partial def literalDynamicTargets (importer : String) (n : ESTree.Node) :
     Except String (List String) := do
-  let own ← if Lower.typ j == "ImportExpression" && Lower.typ (Lower.fld j "source") == "Literal" then do
-      let request ← FromESTree.stringLiteral (Lower.fld j "source")
+  let own ← if let .expr (.importCall (.literal l) _) := n then do
+      let request ← ESTreeName.stringLiteral l
       if request.startsWith "./" || request.startsWith "../" then
         pure [← (ModuleInput.resolve importer request).mapError fun why => s!"dynamic import {request}: {why}"]
       else pure []
     else pure []
-  return own ++ (← (Lower.children j).toList.flatMapM (literalDynamicTargets importer))
+  return own ++ (← n.children.toList.flatMapM (literalDynamicTargets importer))
 
 /-- On an acyclic graph the loader's evaluation schedule places every dependency
 strictly before its importer. Require all modules to participate in that schedule. -/
@@ -89,8 +89,7 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
     let summary ← match rows[i]? with
       | some stmt => pure (summarizeUnit [] node stmt)
       | none => do
-        unless Lower.typ node == "ImportDeclaration" ||
-            (Lower.typ node == "ExportNamedDeclaration" && Lower.isNull (Lower.fld node "declaration")) do
+        unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
           throw s!"unsupported omitted source node {i}"
         pure default
     summaries := summaries.push summary
@@ -130,14 +129,14 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
   for m in modules do
     if m.name != part.file.name then
       for (id, _) in m.body do
-        if part.file.nodes[id - part.base]?.any ModuleLocation.dependent then
+        if part.file.nodes[id - part.base]?.any (ModuleLocation.dependent <| .ofModuleItem ·.item) then
           throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
   return { part with modules }
 
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
-  nodes : Array Lean.Json
+  nodes : Array ESTree.TopLevel
 
 /-- `existing` lists the requested targets that already exist next to the
 input. A graph that uses `import()` or `import.meta` may request them at run
@@ -151,9 +150,9 @@ def checkedGraph (entry : String) (files : List GraphModule)
   let mut dynamicTargets : List String := []
   for file in files do
     for node in file.nodes do
-      if ModuleLocation.dependent node then
+      if ModuleLocation.dependent (.ofModuleItem node.item) then
         locationDependent := true
-        dynamicTargets := dynamicTargets ++ (← (literalDynamicTargets file.name node).mapError
+        dynamicTargets := dynamicTargets ++ (← (literalDynamicTargets file.name (.ofModuleItem node.item)).mapError
           fun why => s!"{file.name}: {why}")
     let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes nodes.size).mapError
       fun why => s!"{file.name}: {why}"

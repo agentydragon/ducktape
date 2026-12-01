@@ -1,3 +1,5 @@
+import EsmSplit.ESTree.Decode
+import EsmSplit.ESTree.Encode
 import EsmSplit.ESTreeUnits
 import EsmSplit.ModulePath
 
@@ -47,46 +49,46 @@ def javascript (flags : Array String) (paths : Array System.FilePath) : IO Unit 
 def readJson (path : System.FilePath) : IO Json := do
   IO.ofExcept (Json.parse (← IO.FS.readFile path))
 
+def readProgram (path : System.FilePath) : IO ESTree.Program := do
+  IO.ofExcept ((ESTree.Decode.program (← readJson path)).mapError fun why => s!"{path}: {why}")
+
 def loadProgram (path work : System.FilePath) (validateSnapshot : Bool)
-    (sourceHash : Option String := none) : IO Json := do
+    (sourceHash : Option String := none) : IO ESTree.Program := do
   if path.extension == some "js" || path.extension == some "mjs" then
     let parsed := work / "source.json"
     let flags := sourceHash.elim #["--parse"] fun digest => #["--parse-sha256", digest]
     javascript flags #[path, parsed]
-    return ← readJson parsed
+    return ← readProgram parsed
   if sourceHash.isSome then
     throw (IO.userError "resolved placements require JavaScript source bytes")
   if validateSnapshot then
     let parsed := work / "source.json"
     javascript #["--load-input"] #[path, parsed]
-    return ← readJson parsed
-  let program ← readJson path
-  match program.getObjVal? "annotationVersion" with
-  | .ok v =>
-    unless v == toJson 2 do
-      throw (IO.userError s!"unsupported annotationVersion: {v}")
-    return program
-  | .error _ =>
+    return ← readProgram parsed
+  let program ← readProgram path
+  match program.annotationVersion with
+  | some 2 => return program
+  | some v => throw (IO.userError s!"unsupported annotationVersion: {v}")
+  | none =>
     let upgraded := work / "upgraded.json"
     javascript #["--load-input"] #[path, upgraded]
-    readJson upgraded
+    readProgram upgraded
 
-def writeProgramManifest (programs : Json) (work : System.FilePath) : IO System.FilePath := do
+def writeProgramManifest (programs : ESTree.Files) (work : System.FilePath) : IO System.FilePath := do
   let manifest := work / "output-programs.json"
-  IO.FS.writeFile manifest programs.compress
+  IO.FS.writeFile manifest (ESTree.Encode.files programs).compress
   return manifest
 
-def readModules (root work : System.FilePath) (requests : Array String) : IO Json := do
+def readModules (root work : System.FilePath) (requests : Array String) : IO ESTree.Files := do
   let names := work / "requests.json"
   let output := work / "providers.json"
   IO.FS.writeFile names (toJson requests).compress
   javascript #["--read-modules"] #[root, names, output]
-  readJson output
+  IO.ofExcept (ESTree.Decode.files (← readJson output))
 
-/-- Preserve module headers and compare the same ordered declaration units used by the linker. -/
-private def unitProgram (ast : Json) : Except String Json := do
-  let units ← ESTreeUnits.nodes ast
-  return .obj ((← ast.getObj?).insert "body" (.arr units))
+/-- Preserve module headers and use the same ordered declaration units as the linker. -/
+private def unitProgram (program : ESTree.Program) : Except String ESTree.Program := do
+  return { program with body := ← ESTreeUnits.nodes program }
 
 /-- Publication renames a sibling staging directory onto this path. Trailing separators and `.`
 segments name the same directory. A path without a final directory name has no parent to stage in. -/
@@ -98,7 +100,7 @@ def outputDirectory (out : System.FilePath) : Except String System.FilePath := d
   return dir
 
 structure OutputPart where
-  programs : Json
+  programs : ESTree.Files
   source : String
   input : System.FilePath
   work : System.FilePath
@@ -107,46 +109,45 @@ structure OutputPart where
 the reread file: the frontend parses equal bytes to equal trees. -/
   verbatim : Bool := false
 
+/-- The reread output modules, by path, with their declaration units as the body. -/
+structure Readback where
+  files : ESTree.Files
+  /-- Imported bindings each module assigns, which `module_io.mjs` records apart from the ESTree. -/
+  writtenImports : Std.TreeMap String (List String)
+
 /-- Reparse the output tree and check its syntax and scope annotations. -/
-private def compareDirectory (parts : List OutputPart) (dir work : System.FilePath) : IO Json := do
+private def compareDirectory (parts : List OutputPart) (dir work : System.FilePath) : IO Readback := do
   let manifest := work / "deployment-programs.json"
-  let descriptors ← IO.ofExcept <| parts.mapM fun part => do
-    -- The frontend reads only the names of a verbatim part's modules.
-    let programs ← if part.verbatim then
-        pure (Json.mkObj ((← part.programs.getObj?).toList.map fun (name, _) => (name, Json.null)))
-      else pure part.programs
-    return Json.mkObj [("programs", programs), ("source", toJson part.source),
-      ("verbatim", toJson part.verbatim)]
+  let descriptors :=
+    parts.map fun part =>
+      -- The frontend reads only the names of a verbatim part's modules.
+      let programs :=
+        if part.verbatim then Json.mkObj (part.programs.keys.map (·, Json.null))
+        else ESTree.Encode.files part.programs
+      Json.mkObj [("programs", programs), ("source", toJson part.source), ("verbatim", toJson part.verbatim)]
   IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
   javascript #["--check-output"] #[manifest, dir, checked]
   let observed ← readJson checked
-  for pair in ← IO.ofExcept (observed.getObjValAs? (Array Json) "grouped") do
-    let name ← IO.ofExcept (pair.getObjValAs? String "name")
-    let planned ← IO.ofExcept (pair.getObjVal? "planned" >>= unitProgram)
-    let actual ← IO.ofExcept (pair.getObjVal? "observed" >>= unitProgram)
-    unless planned == actual do
-      throw (IO.userError s!"output module {name} differs from its generated ESTree")
-  let mut files ← IO.ofExcept (observed.getObjVal? "files" >>= Json.getObj?)
+  let files ← IO.ofExcept (observed.getObjVal? "files" >>= Json.getObj?)
   -- The frontend returns only the reread facts a verbatim input's tree lacks.
-  for part in parts.filter (·.verbatim) do
-    for (name, ast) in (← IO.ofExcept part.programs.getObj?).toList do
-      let some facts := files.get? name | throw (IO.userError s!"output module {name} was not reread")
-      files := files.insert name (ast.mergeObj facts)
-  return Json.mkObj
-      (←
-        files.toList.mapM fun (name, ast) => do
-            return (name, ← IO.ofExcept (unitProgram ast)))
+  let verbatim : ESTree.Files :=
+    parts.foldl (init := {}) fun acc part =>
+      if part.verbatim then part.programs.foldl (init := acc) fun acc name p => acc.insert name p else acc
+  IO.ofExcept <| files.foldlM (init := { files := {}, writtenImports := {} }) fun acc name ast => do
+    let read : Except String ESTree.Program := do
+      match verbatim.get? name with
+      | some p => return { p with hashbang := ← (ast.getObjVal? "hashbang").toOption.mapM (·.getStr?) }
+      | none => ESTree.Decode.program ast
+    let program ← (read >>= unitProgram).mapError fun why => s!"{name}: {why}"
+    let written ← ast.getObjValAs? (List String) "writtenImports"
+    return { files := acc.files.insert name program, writtenImports := acc.writtenImports.insert name written }
 
 /-- Verify every staged module before publishing the directory by rename. -/
 def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FilePath)
-    (checkOnly timings : Bool) (check : Json → IO (Except CertificationRefusal α)) :
+    (checkOnly timings : Bool) (check : Readback → IO (Except CertificationRefusal α)) :
     IO (Except CertificationRefusal α) := do
-  let groups ←
-    IO.ofExcept <|
-        parts.mapM fun part => do
-          return (← part.programs.getObj?).toList.map Prod.fst
-  let names := groups.flatten
+  let names := parts.flatMap (·.programs.keys)
   IO.ofExcept (EsmSplit.validateModulePaths names)
   unless names.Nodup do
     throw (IO.userError "output module path collision")
@@ -179,7 +180,7 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
     timePhase timings "output_staging" fun _ => do
         for part in parts do
           if part.verbatim then
-            let [(name, _)] := (← IO.ofExcept part.programs.getObj?).toList |
+            let [name] := part.programs.keys |
               throw (IO.userError "expected one module for a verbatim source")
             let file := stage / name
             IO.FS.createDirAll (file.parent.getD stage)

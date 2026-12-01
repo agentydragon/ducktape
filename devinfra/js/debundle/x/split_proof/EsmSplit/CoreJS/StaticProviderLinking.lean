@@ -379,12 +379,12 @@ def certify (source candidate : Program) (pair : CheckedProbePair source candida
 files, authored plan, and HostProfile accepted by `decodeSingleton`. Its
 assignment is part of the returned deployment. -/
 
-structure DecodedProviderInput (profile : HostProfile) (source providers files : Lean.Json)
+structure DecodedProviderInput (profile : HostProfile) (source : ESTree.Program) (providers files : ESTree.Files)
     (P : EsmSplit.Plan) where
   deployment : LinkedInput.DecodedDeployment
   decodedFromInput : LinkedInput.decodeSingleton source providers files P profile = .ok deployment
 
-structure DecodedProviderCertificate {profile : HostProfile} {source providers files : Lean.Json}
+structure DecodedProviderCertificate {profile : HostProfile} {source : ESTree.Program} {providers files : ESTree.Files}
     {P : EsmSplit.Plan} (input : DecodedProviderInput profile source providers files P) where
   links : ProviderLinkCertificate input.deployment.before input.deployment.after
 
@@ -393,20 +393,20 @@ providers, emitted files, authored plan, and profile. This is link evidence
 about that pair, not a publication constructor: callers must separately prove
 that their source/placement constructor returns the candidate and that reread
 files equal it. The checker does not decode or link again. -/
-def certifyDecoded {profile : HostProfile} {source providers files : Lean.Json} {P : EsmSplit.Plan}
+def certifyDecoded {profile : HostProfile} {source : ESTree.Program} {providers files : ESTree.Files} {P : EsmSplit.Plan}
     (input : DecodedProviderInput profile source providers files P)
     (pair : CheckedProbePair input.deployment.before input.deployment.after) (providerName : String)
     (providerExport : Name) : Except String (DecodedProviderCertificate input) := do
   return ⟨← certify input.deployment.before input.deployment.after pair providerName providerExport⟩
 
 theorem DecodedProviderCertificate.sameExports {profile : HostProfile}
-    {source providers files : Lean.Json} {P : EsmSplit.Plan}
+    {source : ESTree.Program} {providers files : ESTree.Files} {P : EsmSplit.Plan}
     {input : DecodedProviderInput profile source providers files P}
     (certificate : DecodedProviderCertificate input) :
     SameExports input.deployment.before input.deployment.after :=
   certificate.links.sameExports
 
-theorem certifyDecoded_sameExports {profile : HostProfile} {source providers files : Lean.Json}
+theorem certifyDecoded_sameExports {profile : HostProfile} {source : ESTree.Program} {providers files : ESTree.Files}
     {P : EsmSplit.Plan} {input : DecodedProviderInput profile source providers files P}
     {pair : CheckedProbePair input.deployment.before input.deployment.after} {providerName : String}
     {providerExport : Name} {certificate : DecodedProviderCertificate input}

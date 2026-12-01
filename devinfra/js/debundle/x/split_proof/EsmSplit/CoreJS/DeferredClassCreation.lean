@@ -11,7 +11,7 @@ namespace CoreJS.DeferredClassCreation
 
 open Lean LinkedBehavior
 
-structure Checked (source files : Json) (plan : EsmSplit.Plan) (ordinal fuel : Nat) where
+structure Checked (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) (ordinal fuel : Nat) where
   before : Program
   after : Program
   decoded : LinkedInput.decodeDeferredClassPair source files plan ordinal = .ok (before, after)
@@ -20,7 +20,7 @@ structure Checked (source files : Json) (plan : EsmSplit.Plan) (ordinal fuel : N
   final : State World.probe
   created : ∀ w, runProgram w fuel before = .ok () (replaceWorld w final)
 
-def check (source files : Json) (plan : EsmSplit.Plan) (ordinal fuel : Nat) :
+def check (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) (ordinal fuel : Nat) :
     Except String (Checked source files plan ordinal fuel) := do
   match decoded : LinkedInput.decodeDeferredClassPair source files plan ordinal with
   | .error reason => throw reason

@@ -1,5 +1,7 @@
 import EsmSplit.Cli
 import EsmSplit.CoreJS.Split
+import EsmSplit.ESTree.Decode
+import EsmSplit.ESTree.Node
 import EsmSplit.Effects
 import EsmSplit.SplitFiles
 
@@ -10,22 +12,17 @@ namespace EsmSplit.Approaches.OrderedPlan
 open Lean EsmSplit.SplitFiles
 
 /-- What a top-level `export` statement publishes: each public name, with the local binding it stands for, if any. -/
-def published (s : Json) : List (String × Option String) :=
-  match Lower.typ s with
-  | "ExportNamedDeclaration" =>
-    if !Lower.isNull (Lower.fld s "declaration") then
-      (Lower.topDefs (Lower.fld s "declaration")).map fun n => (n, some n)
-    else
-      (Lower.items (Lower.fld s "specifiers")).toList.map fun sp =>
-        (Lower.specName (Lower.fld sp "exported"),
-          if Lower.isNull (Lower.fld s "source") then some (Lower.specName (Lower.fld sp "local"))
-          else none)
-  | "ExportDefaultDeclaration" => [("default", none)]
+def published : ESTree.ModuleItem → List (String × Option String)
+  | .exportNamed { declaration := some decl, .. } => (Lower.declarationDefs decl).map fun n => (n, some n)
+  | .exportNamed d =>
+    d.specifiers.toList.map fun sp =>
+      (Lower.specName sp.exported, if d.source.isNone then some (Lower.specName sp.local_) else none)
+  | .exportDefault _ => [("default", none)]
   | _ => []
 
-private def toStmt (ast : Json) (f : Lower.Footprint) : Stmt :=
+private def toStmt (ast : ESTree.TopLevel) (f : Lower.Footprint) : Stmt :=
   { src := "", defs := f.defs, writes := f.writes, assigns := f.assigns, deps := f.deps,
-    eager := f.eager, lazy := f.lazy, exports := published ast, hoisted := f.hoisted,
+    eager := f.eager, lazy := f.lazy, exports := published ast.item, hoisted := f.hoisted,
     effect := f.effect }
 
 /-- `FootprintsOfSyntax`, decided once. Inlined into the verdict, a stack sample on the large bundle found it re-run
@@ -122,74 +119,69 @@ def javascriptSource (path : System.FilePath) : Bool :=
   path.extension == some "js" || path.extension == some "mjs"
 
 structure BundleInput where
-  program : Json
+  program : ESTree.Program
   source : String
   input : System.FilePath
 
 def readBundle (bundlePath work : System.FilePath) (validateSnapshot timings : Bool)
     (sourceHash : Option String := none) : IO BundleInput := do
   let program ←
-    timePhase timings "input_parse" fun _ => loadProgram bundlePath work validateSnapshot sourceHash
-  let source ← IO.ofExcept (program.getObjValAs? String "sourceText")
+    timePhase timings "input_parse" fun _ => do
+      IO.ofExcept (ESTree.Decode.program (← loadProgram bundlePath work validateSnapshot sourceHash))
+  let some source := program.sourceText | throw (IO.userError "expected a Program with sourceText")
   let input := work / "source.mjs"
   IO.FS.writeFile input source
   return { program, source, input }
 
-def unsupportedStatement (s : Json) : Option String :=
+def unsupportedStatement (s : ESTree.TopLevel) : Option String :=
+  match s.item with
   -- `export * from` publishes names that only the other module knows: a glue export could shadow one.
-  if Lower.typ s == "ExportAllDeclaration" then
-    some "unsupported top-level statement: ExportAllDeclaration"
-  else
-    if
-        Lower.typ s == "ImportDeclaration" &&
-          Lower.isNull (Lower.fld (Lower.fld s "source") "lit") then
-      some
-        "unsupported top-level statement: an ImportDeclaration whose source has no literal annotation"
-    else (Lower.outsideModel false s).map fun what => s!"unsupported: {what}"
+  | .exportAll _ => some "unsupported top-level statement: ExportAllDeclaration"
+  | .import_ { source := { key := none, .. }, .. } =>
+    some "unsupported top-level statement: an ImportDeclaration whose source has no literal annotation"
+  | item => (Lower.outsideModel item).map fun what => s!"unsupported: {what}"
 
-def analyzeFootprints (asts units : Array Json) (prem : Effects.Premises) (timings : Bool) :
-    IO (Array Lower.Footprint × Effects.Result) :=
+def analyzeFootprints (asts : Array ESTree.TopLevel) (units : Array ESTree.ModuleItem) (prem : Effects.Premises)
+    (timings : Bool) : IO (Array Lower.Footprint × Effects.Result) :=
   let exported := units.toList.flatMap Lower.exportedBindings
   timePhase timings "footprints" fun _ =>
-    IO.lazyPure fun _ => Effects.footprints units (Effects.importsOf asts) prem exported.toArray
+    IO.lazyPure fun _ => Effects.footprints units (Effects.importsOf (asts.map (·.item))) prem exported.toArray
 
-def bundleOfFootprints (asts : Array Json) (fps : Array Lower.Footprint) : Bundle :=
+def bundleOfFootprints (asts : Array ESTree.TopLevel) (fps : Array Lower.Footprint) : Bundle :=
   (asts.zip fps).toList.map fun (ast, f) => toStmt ast f
 
 /-- The raw anonymous default function declares a reserved internal binding
 in linked CoreJS. An expression (including a parenthesized function) does not
 have declaration-time function instantiation. -/
-private def anonymousDefaultFunction (ast : Json) : Bool :=
-  let declaration := Lower.fld ast "declaration"
-  Lower.typ ast == "ExportDefaultDeclaration" && Lower.typ declaration == "FunctionDeclaration" &&
-    Lower.isNull (Lower.fld declaration "id")
+private def anonymousDefaultFunction : ESTree.ModuleItem → Bool
+  | .exportDefault (.function_ { id := none, .. }) => true
+  | _ => false
 
 /-- The linked execution theorem checks the schedules themselves. Its planner needs only the
 bindings each unit declares, mentions, assigns and exports. Promoting lazy reads to eager in
 the effect analysis leaves their first-occurrence order in `eager ++ lazy` unchanged. -/
-def linkedLayoutBundle (asts units : Array Json) : Bundle :=
+def linkedLayoutBundle (asts : Array ESTree.TopLevel) (units : Array ESTree.ModuleItem) : Bundle :=
   let tops := units.map Lower.analyzeTop
   let declared := Effects.declaredNames tops
   (asts.zip tops).toList.map fun (ast, t) =>
     let row : Stmt :=
       { src := "", defs := t.defs, eager := (Effects.dedupeArr t.rawEager).toList,
         lazy := (Effects.dedupeArr t.rawLazy).toList, assigns := Effects.assignedNames t declared,
-        exports := published ast, hoisted := t.hoisted }
-    if anonymousDefaultFunction ast then
+        exports := published ast.item, hoisted := t.hoisted }
+    if anonymousDefaultFunction ast.item then
       { row with
         defs := ["default"], exports := [("default", some "default")], hoisted := true }
     else row
 
 /-- Build the planner bundle from all checked source nodes, including export metadata. -/
-def sourceBundle (nodes : Array Json) : EsmSplit.Bundle :=
-  linkedLayoutBundle nodes (Effects.footprintUnits nodes)
+def sourceBundle (nodes : Array ESTree.TopLevel) : EsmSplit.Bundle :=
+  linkedLayoutBundle nodes (Effects.footprintUnits (nodes.map (·.item)))
 
 /-- The entry module keeps the published interface and loads outside imports before the rest of the bundle. -/
-def entryPlacementProblem (B : Bundle) (S : Spec) (ast : Json) (i : Nat) : Option String :=
-  let t := Lower.typ ast
+def entryPlacementProblem (B : Bundle) (S : Spec) (ast : ESTree.TopLevel) (i : Nat) : Option String :=
+  let t := (ESTree.Node.ofModuleItem ast.item).type
   if
-      (t == "ImportDeclaration" || t == "ExportNamedDeclaration" ||
-          t == "ExportDefaultDeclaration") &&
+      (ast.item matches .import_ _ | .exportNamed _ | .exportDefault _) &&
         S.moduleOf B i != some S.entry then
     some s!"statement {i} is an `{t}` outside the entry module"
   else none

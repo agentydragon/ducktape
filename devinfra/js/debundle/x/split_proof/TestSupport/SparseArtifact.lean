@@ -8,23 +8,19 @@ The ordinary emitter writes the candidate; the ordinary decoder rechecks it. -/
 
 namespace TestSupport.SparseArtifact
 
-open Lean (Json)
 open EsmSplit.Approaches.OrderedPlan (sourceBundle)
 open CoreJS CoreJS.LinkedBehavior
 
 /-- Refuse every omitted node except a local named-export list. Executable
 nodes are restricted to const declarations in this bounded bridge. -/
-def classify (ids : List Nat) (nodes : Array Json) : Except String (List Nat) := do
+def classify (ids : List Nat) (nodes : Array ESTree.TopLevel) : Except String (List Nat) := do
   let mut metadata : List Nat := []
   for (node, ordinal) in nodes.zipIdx do
     if ids.contains ordinal then
-      unless
-        Lower.typ node == "VariableDeclaration" && Lower.str (Lower.fld node "kind") == "const" do
+      unless node.item matches .statement (.declaration (.variable { kind := .const, .. })) do
         throw s!"executable source node {ordinal} is not a const declaration"
     else
-      unless
-        Lower.typ node == "ExportNamedDeclaration" && Lower.isNull (Lower.fld node "declaration") &&
-          Lower.isNull (Lower.fld node "source") do
+      unless node.item matches .exportNamed { declaration := none, source := none, .. } do
         throw s!"unsupported omitted source node {ordinal}"
       metadata := metadata ++ [ordinal]
   return metadata
@@ -41,9 +37,9 @@ def executableLabels (plan : EsmSplit.Plan) (ids : List Nat) : List UnitPlacemen
 
 /-- Exact original-node mapping, with the original bundle used for imports,
 glue and published aliases. Final behavior is established by `verify`. -/
-structure Prepared {source request} (original : Json) (sourceText : String)
+structure Prepared {source request} (original : ESTree.Program) (sourceText : String)
     (placement : SparseCheckedSplit.Placement source request) where
-  nodes : Array Json
+  nodes : Array ESTree.TopLevel
   nodesMatch : ESTreeUnits.checkedNodes original sourceText = .ok nodes
   sourceMatch : LinkedInput.decodeSingletonSource original placement.module.name = .ok source
   metadata : List Nat
@@ -57,7 +53,7 @@ structure Prepared {source request} (original : Json) (sourceText : String)
   metadataInEntry : metadata.all entry.stmts.contains = true
   labelsMatch :
     (executableLabels plan (placement.module.body.map Prod.fst)).Perm placement.assignment
-  programs : Json
+  programs : ESTree.Files
   generated : EsmSplit.ESTreeEmit.programs nodes (sourceBundle nodes) plan sourceText = .ok programs
 
 private def witness {α : Type} (result : Except String α) :
@@ -69,7 +65,7 @@ private def witness {α : Type} (result : Except String α) :
     throw why
 
 /-- Build a plan from the original AST bundle, never from compact unit IDs. -/
-def prepare {source request} (original : Json) (sourceText : String)
+def prepare {source request} (original : ESTree.Program) (sourceText : String)
     (placement : SparseCheckedSplit.Placement source request) :
     Except String (Prepared original sourceText placement) := do
   let ⟨lowered, ⟨loweredEq⟩⟩ ←
@@ -123,12 +119,12 @@ def prepare {source request} (original : Json) (sourceText : String)
   else
     throw "original-node plan does not cover each source node"
 
-private def noProviders :=
-  Json.mkObj []
+private def noProviders : ESTree.Files :=
+  {}
 
 /-- The exact re-read decoder is part of the guarantee, including its original
 source match and the constructed output's strict placement and behavior. -/
-def Verified (original files : Json) {source request requested}
+def Verified (original : ESTree.Program) (files : ESTree.Files) {source request requested}
     {placement : SparseCheckedSplit.Placement source request}
     (built : { output : Program // ResolvedPlacement.Sound placement requested output })
     (plan : EsmSplit.Plan) : Prop :=
@@ -139,7 +135,7 @@ def Verified (original files : Json) {source request requested}
 
 /-- Re-read output must decode to the original source and exact constructed
 CoreJS program. This comparison is not an execution-equality oracle. -/
-def verify (original files : Json) {source request requested}
+def verify (original : ESTree.Program) (files : ESTree.Files) {source request requested}
     {placement : SparseCheckedSplit.Placement source request}
     (built : { output : Program // ResolvedPlacement.Sound placement requested output })
     (plan : EsmSplit.Plan) : Except String (PLift (Verified original files built plan)) :=

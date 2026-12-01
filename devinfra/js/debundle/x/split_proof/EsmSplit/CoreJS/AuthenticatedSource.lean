@@ -6,7 +6,6 @@ for authored construction. Classification uses the shared linked parser. -/
 
 namespace CoreJS.AuthenticatedSource
 
-open Lean (Json)
 
 /-- Executable units and standalone export rows account for separate source
 ordinals. An empty export row still contributes its ordinal. -/
@@ -42,14 +41,14 @@ def checkIndexedSource (decoded : LinkedInput.DecodedSource) : Except String Ind
 
 /-- Decode the CoreJS source and complete source-item trace once, before
 construction-specific coverage is applied. -/
-def decodeSourceClassification (original : Json) (sourceText entry : String)
+def decodeSourceClassification (original : ESTree.Program) (sourceText entry : String)
     (importer := "bundle.mjs") (profile : HostProfile := .empty) : Except String LinkedInput.DecodedSource := do
   let nodes ← ESTreeUnits.checkedNodes original sourceText
   LinkedInput.decodeSingletonSourceNodes nodes entry importer profile
 
 /-- Retain the full source ordinals for an authored constructor. A node the
 linked model skips, such as a debugger or empty statement, prevents coverage. -/
-def decodeIndexedSource (original : Json) (sourceText entry : String) :
+def decodeIndexedSource (original : ESTree.Program) (sourceText entry : String) :
     Except String IndexedSource := do
   let source ← decodeSourceClassification original sourceText entry (profile := .worldReferences)
   checkIndexedSource source

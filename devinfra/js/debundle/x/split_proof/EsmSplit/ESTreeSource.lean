@@ -1,4 +1,4 @@
-import Lean.Data.Json
+import EsmSplit.ESTree.Syntax
 
 /-- Acorn uses UTF-16 code units. Only the offset between the two halves of a
 supplementary character is invalid within the source. -/
@@ -27,9 +27,8 @@ private def validateOffset (source : ESTreeSource) (i : Nat) : Except String Uni
   if source.surrogateInteriors.binSearchContains i (· < ·) then
     throw s!"source offset {i} splits a surrogate pair"
 
-def validate (source : ESTreeSource) (node : Lean.Json) : Except String Unit := do
-  let start ← node.getObjValAs? Nat "start"
-  let stop ← node.getObjValAs? Nat "end"
+def validate (source : ESTreeSource) (span : Option ESTree.Span) : Except String Unit := do
+  let some ⟨start, stop⟩ := span | throw "source unit has no range"
   source.validateOffset start
   source.validateOffset stop
   if start > stop then

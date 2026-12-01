@@ -9,7 +9,6 @@ body. It compares complete results of existing dispatch, not inferred
 behavior of the foreign source. -/
 namespace CoreJS.OpaqueCaller
 
-open Lean (Json)
 open SyntaxMatch (MatchEq listEq scalarEq)
 
 structure CodeIdentity where
@@ -21,23 +20,21 @@ structure CodeIdentity where
 /-- The frontend supplies actual parsed source bytes and positions. The trial
 selects one original ASCII-prefixed unit and reads it back in its owner module. Both copies use the same recorded
 ordinal and callable index; fixed module metadata supplies captured imports. -/
-def authenticate (pinned source reread : Json) (ordinal : Nat) (part : Nat := 1) (ownerOrdinal : Nat := 0)
-    (providers : Json := Json.mkObj []) : Except String CodeIdentity := do
-  let text ← pinned.getObjValAs? String "sourceText"
+def authenticate (pinned source reread : ESTree.Program) (ordinal : Nat) (part : Nat := 1)
+    (ownerOrdinal : Nat := 0) (providers : ESTree.Files := {}) : Except String CodeIdentity := do
+  let some text := pinned.sourceText | throw "missing source text"
   let nodes ← ESTreeUnits.checkedNodes pinned text
   let some node := nodes[ordinal]? | throw "missing original callable row"
-  let start ← node.getObjValAs? Nat "start"
-  let stop ← node.getObjValAs? Nat "end"
+  let some ⟨start, stop⟩ := node.span | throw "missing original callable range"
   let through := (text.take stop).toString
   unless through.length == stop && through.toList.all (fun c => c.toNat ≤ 0x7f) do
     throw "callable source prefix is not ASCII"
   let expected := (through.drop start).toString
-  let lower (ast : Json) : Except String (Stmt × Func) := do
-    let actual ← ast.getObjValAs? String "sourceText"
+  let lower (ast : ESTree.Program) : Except String (Stmt × Func) := do
+    let some actual := ast.sourceText | throw "missing source text"
     let ownerRows ← ESTreeUnits.checkedNodes ast actual
     let some unit := ownerRows[ownerOrdinal]? | throw "missing caller owner row"
-    let a ← unit.getObjValAs? Nat "start"
-    let b ← unit.getObjValAs? Nat "end"
+    let some ⟨a, b⟩ := unit.span | throw "missing caller owner range"
     let ownerPrefix := (actual.take b).toString
     unless ownerPrefix.length == b && ownerPrefix.toList.all (fun c => c.toNat ≤ 0x7f) &&
         (ownerPrefix.drop a).toString == expected do

@@ -47,7 +47,7 @@ theorem erase_does_not_determine_checkpoint (s : State W) (job : Job) :
 
 /-- Require the proof on the exact independently decoded output, retaining
 the existing file identity check and carrying its equation into the verdict. -/
-def checkTurnPublication (files : Lean.Json) (source constructed : Program)
+def checkTurnPublication (files : ESTree.Files) (source constructed : Program)
     (h : TurnPublication source constructed) :
     Except String
       (PLift
@@ -60,7 +60,7 @@ def checkTurnPublication (files : Lean.Json) (source constructed : Program)
 
 /-- Attaching the semantic proof does not change which staged files pass
 the identity check. The proof itself is not built from that check. -/
-theorem checkTurnPublication_sameAcceptance (files : Lean.Json) (source constructed : Program)
+theorem checkTurnPublication_sameAcceptance (files : ESTree.Files) (source constructed : Program)
     (h : TurnPublication source constructed) :
     (checkTurnPublication files source constructed h).isOk =
       (ConstructedOutput.checkConstructedOutput files constructed).isOk := by

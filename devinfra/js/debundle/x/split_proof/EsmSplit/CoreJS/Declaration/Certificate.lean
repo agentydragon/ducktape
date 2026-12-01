@@ -5,18 +5,18 @@ import EsmSplit.CoreJS.Declaration.Program
 namespace CoreJS.DeclarationCertificate
 
 /-- Evaluate the declaration lists of a closed, annotated source module without going through unit extraction. -/
-def eval (W : World) (fuel : Nat) (source : Lean.Json) : Except String (Res W Unit) :=
+def eval (W : World) (fuel : Nat) (source : ESTree.Program) : Except String (Res W Unit) :=
   match DeclarationInput.decode source with
   | .ok groups => .ok (DeclarationProgram.run W fuel groups)
   | .error reason => .error reason
 
 /-- The input decoded by the independent declaration-list evaluator matches the checker's actual units. -/
-def covers (source : Lean.Json) (ss : List Stmt) : Bool :=
+def covers (source : ESTree.Program) (ss : List Stmt) : Bool :=
   match DeclarationInput.decode source with
   | .ok groups => DeclarationInput.matchesStatements groups ss
   | .error _ => false
 
-theorem eval_eq_single {W : World} {source : Lean.Json} {ss : List Stmt}
+theorem eval_eq_single {W : World} {source : ESTree.Program} {ss : List Stmt}
     (covered : covers source ss = true) (fuel : Nat) :
     eval W fuel source = .ok (runProgram W fuel (Program.single ss)) := by
   unfold covers at covered
@@ -29,7 +29,7 @@ theorem eval_eq_single {W : World} {source : Lean.Json} {ss : List Stmt}
 
 /-- An order-preserving checked placement agrees with evaluation of the original declaration lists,
 including abrupt completion. The endpoint is the modeled split plan. -/
-theorem order_kept {W : World} {source : Lean.Json} {ss : List Stmt} {B : EsmSplit.Bundle}
+theorem order_kept {W : World} {source : ESTree.Program} {ss : List Stmt} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (covered : covers source ss = true)
     (valid : EsmSplit.Valid B S P) (footprints : FootprintsOfSyntax ss B) (order : OrderKept ss P)
     (fuel : Nat) : eval W fuel source = .ok (runProgram W fuel (splitProgram ss B P)) := by
@@ -38,7 +38,7 @@ theorem order_kept {W : World} {source : Lean.Json} {ss : List Stmt} {B : EsmSpl
   exact congrArg Except.ok (run_same regions tops (split_scopes_agree valid footprints order) fuel)
 
 /-- The syntax and binding move checks preserve successful outcomes of the original declaration module. -/
-theorem moves {W : World} {source : Lean.Json} {ss : List Stmt} {B : EsmSplit.Bundle}
+theorem moves {W : World} {source : ESTree.Program} {ss : List Stmt} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {P : EsmSplit.Plan} (covered : covers source ss = true)
     (valid : EsmSplit.Valid B S P) (footprints : FootprintsOfSyntax ss B)
     (order : movesOk ss.toArray P.execOrder = true ∨ certifiedMovesOk ss B P.execOrder = true)

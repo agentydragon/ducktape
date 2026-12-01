@@ -36,7 +36,7 @@ def SamePublicCells (paths : List String) (before after : Program) : Prop :=
 actual output modules. The entry-rooted schedules agree at the stated level
 under the returned stable-intrinsic premises. -/
 def DeploymentEquivalent (entry : String) (parts : List LinkedInput.StaticSplit)
-    (shared : Lean.Json) (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
+    (shared : ESTree.Files) (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
     (offered used : List StableIntrinsic) (level : Guarantee) : Prop :=
   used ⊆ offered ∧
     ∃ hints deployment paths,
@@ -47,7 +47,7 @@ def DeploymentEquivalent (entry : String) (parts : List LinkedInput.StaticSplit)
         SameExports deployment.before deployment.after ∧
         SamePublicCells paths deployment.before deployment.after
 
-abbrev DeploymentResult (entry : String) (parts : List LinkedInput.StaticSplit) (shared : Lean.Json)
+abbrev DeploymentResult (entry : String) (parts : List LinkedInput.StaticSplit) (shared : ESTree.Files)
     (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
     (offered : List StableIntrinsic) :=
   (used : List StableIntrinsic) ×
@@ -55,7 +55,7 @@ abbrev DeploymentResult (entry : String) (parts : List LinkedInput.StaticSplit) 
     StructuralProof ×
       PLift (DeploymentEquivalent entry parts shared inputs profile offered used level)
 
-def certifyDeployment (entry : String) (parts : List LinkedInput.StaticSplit) (shared : Lean.Json)
+def certifyDeployment (entry : String) (parts : List LinkedInput.StaticSplit) (shared : ESTree.Files)
     (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
     (offered : List StableIntrinsic) :
     Except StructuralRefusal (DeploymentResult entry parts shared inputs profile offered) := do

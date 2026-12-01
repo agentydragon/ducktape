@@ -6,13 +6,13 @@ namespace CoreJS.LinkedBehavior
 
 /-- Lower every source unit that overtakes a smaller ordinal in the planned
 order. These hints select syntax to lower; the proof checks the linked orders. -/
-def pivotHints (source : Lean.Json) (plan : EsmSplit.Plan) : Except String (List Nat) := do
+def pivotHints (source : ESTree.Program) (plan : EsmSplit.Plan) : Except String (List Nat) := do
   let nodes ← ESTreeUnits.nodes source
   let body :=
-    nodes.map fun j =>
-      match (j.getObjValAs? String "type").toOption with
-      | some "ImportDeclaration" => false
-      | some "ExportNamedDeclaration" => (j.getObjVal? "declaration").toOption != some .null
+    nodes.map fun u =>
+      match u.item with
+      | .import_ _ => false
+      | .exportNamed d => d.declaration.isSome
       | _ => true
   let mut smallest := nodes.size
   let mut moved := []
@@ -24,50 +24,41 @@ def pivotHints (source : Lean.Json) (plan : EsmSplit.Plan) : Except String (List
         smallest := id
   return moved
 
-private def declarator? (node : Lean.Json) : Option Lean.Json := do
-  let node :=
-    if Lower.typ node == "ExportNamedDeclaration" then Lower.fld node "declaration" else node
-  guard (Lower.typ node == "VariableDeclaration")
-  let #[d] := Lower.items (Lower.fld node "declarations") | none
+private def declarator? (unit : ESTree.TopLevel) : Option ESTree.VariableDeclarator := do
+  let #[d] := ESTreeUnits.declarators unit | none
   return d
 
 /-- Producer hints for local Number operands. Only the checked linked prefix
 can supply a value for a name; the parse tree chooses units to lower. -/
-private partial def numericNames (node : Lean.Json) : List String :=
-  match Lower.typ node with
-  | "Identifier" =>
-    if Lower.str (Lower.fld node "k") == "T" then [Lower.str (Lower.fld node "name")] else []
-  | "BinaryExpression" =>
-    if ["+", "-", "*", "/", "%"].contains (Lower.str (Lower.fld node "operator")) then
-      numericNames (Lower.fld node "left") ++ numericNames (Lower.fld node "right")
-    else []
+private partial def numericNames : ESTree.Expr → List String
+  | .identifier { name, binding := some .module, .. } => [name]
+  | .binary op left right =>
+    if [.add, .sub, .mul, .div, .mod].contains op then numericNames left ++ numericNames right else []
   | _ => []
 
 /-- Lower nearby prefix units, including an unmoved producer, on a second
 attempt. The hint only selects ASTs: the prefix proof checks actual linked
 cells and every intervening step in both complete schedules. -/
-def projectionHints (source : Lean.Json) (pivots : List Nat) : Except String (List Nat) := do
+def projectionHints (source : ESTree.Program) (pivots : List Nat) : Except String (List Nat) := do
   let nodes ← ESTreeUnits.nodes source
   let mut extra := #[]
   for id in pivots do
     let some node := nodes[id]? | continue
     let some d := declarator? node | continue
-    let init := Lower.fld d "init"
-    let base := Lower.fld init "object"
-    let objectRead :=
-      Lower.typ init == "MemberExpression" && !Lower.flag init "computed" &&
-        Lower.typ base == "Identifier" &&
-        Lower.str (Lower.fld base "k") == "T"
-    let names :=
-      if objectRead then [Lower.str (Lower.fld base "name")]
-      else if Lower.typ init == "BinaryExpression" then numericNames init else []
+    let (objectRead, names) :=
+      match d.init with
+      | some (.member { object := .identifier { name, binding := some .module, .. }, property, .. }) =>
+        if property matches .computed _ then (false, []) else (true, [name])
+      | some e@(.binary ..) => (false, numericNames e)
+      | _ => (false, [])
     if names.isEmpty then
       continue
     for i in [id - 32:id] do
       let some producer := nodes[i]?.bind declarator? | continue
-      unless names.contains (Lower.str (Lower.fld (Lower.fld producer "id") "name")) do
+      let .identifier produced := producer.id | continue
+      unless names.contains produced.name do
         continue
-      if objectRead && Lower.typ (Lower.fld producer "init") != "ObjectExpression" then
+      if objectRead && !(producer.init matches some (.object _)) then
         continue
       extra := extra ++ (Array.range (id - i)).map (i + ·)
       break
@@ -76,7 +67,7 @@ def projectionHints (source : Lean.Json) (pivots : List Nat) : Except String (Li
 /-- The checked executions are exactly the original and generated graphs.
 Unchanged units run against the same opaque-code world in both graphs. -/
 def StructuralASTEquivalent (profile : HostProfile) (offered used : List StableIntrinsic)
-    (source providers files : Lean.Json) (plan : EsmSplit.Plan)
+    (source : ESTree.Program) (providers files : ESTree.Files) (plan : EsmSplit.Plan)
     (deployment : Option LinkedDeployment.Input) (level : Guarantee) : Prop :=
   used ⊆ offered ∧
     ∃ pivots original candidate,
@@ -100,7 +91,7 @@ theorem usedIntrinsics_subset (offered : List StableIntrinsic) (original : Progr
 /-- Compute the certificate directly with the executable, proof-carrying
 checks. The proof relates the same concrete ASTs later sent to the printer. -/
 private def certifyWith (recordPivots : Std.HashSet Nat) (pivots : List Nat) (profile : HostProfile)
-    (offered : List StableIntrinsic) (source providers files : Lean.Json) (plan : EsmSplit.Plan)
+    (offered : List StableIntrinsic) (source : ESTree.Program) (providers files : ESTree.Files) (plan : EsmSplit.Plan)
     (deployment : Option LinkedDeployment.Input) :
     Except StructuralRefusal
       ((used : List StableIntrinsic) ×
@@ -121,7 +112,7 @@ private def certifyWith (recordPivots : Std.HashSet Nat) (pivots : List Nat) (pr
         ⟨usedIntrinsics_subset offered original, pivots, original, candidate, decoded, certified⟩⟩
 
 def certifyStructuralASTs (profile : HostProfile) (offered : List StableIntrinsic)
-    (source providers files : Lean.Json) (plan : EsmSplit.Plan)
+    (source : ESTree.Program) (providers files : ESTree.Files) (plan : EsmSplit.Plan)
     (deployment : Option LinkedDeployment.Input) :
     Except StructuralRefusal
       ((used : List StableIntrinsic) ×

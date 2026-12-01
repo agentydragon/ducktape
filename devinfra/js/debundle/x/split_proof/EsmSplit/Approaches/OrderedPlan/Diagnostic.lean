@@ -11,7 +11,7 @@ open Lean EsmSplit.SplitFiles
 /-- The footprints `lower` printed for this bundle (one JSON object per statement). The analysis takes minutes on a
 large bundle and does not depend on the split, so a run of many splits computes it once. The scan of the statements is
 cheap: a file that does not agree with it was made for another bundle. -/
-private def loadFootprints (path : String) (asts : Array Json) : IO (Array Lower.Footprint) := do
+private def loadFootprints (path : String) (asts : Array ESTree.ModuleItem) : IO (Array Lower.Footprint) := do
   let lines := ((← IO.FS.readFile path).splitOn "\n").filter (· != "")
   unless lines.length == asts.size do
     throw (IO.userError s!"{path}: {lines.length} footprints for {asts.size} statements")
@@ -32,30 +32,19 @@ private def loadFootprints (path : String) (asts : Array Json) : IO (Array Lower
 
 /-! ## CoreJS model diagnostics -/
 
-private partial def anyNode (p : Json → Bool) (j : Json) : Bool :=
-  p j || (Lower.children j).any (anyNode p)
+private partial def anyNode (p : ESTree.Node → Bool) (n : ESTree.Node) : Bool :=
+  p n || n.children.any (anyNode p)
 
-/-- Does `j` read `import.meta` other than in `new URL("/absolute", import.meta.url)`? That one resolves against the
+/-- Does `n` read `import.meta` other than in `new URL("/absolute", import.meta.url)`? That one resolves against the
 origin, whichever file the statement is in (as `translate` reads it). -/
-private partial def readsMeta (j : Json) : Bool :=
-  let args := Lower.items (Lower.fld j "arguments")
-  let callee := Lower.fld j "callee"
-  if
-      Lower.typ j == "NewExpression" && Lower.typ callee == "Identifier" &&
-        Lower.str (Lower.fld callee "name") == "URL" &&
-        Lower.str (Lower.fld callee "k") == "G" &&
-        args.size == 2 &&
-        Lower.typ args[0]! == "Literal" &&
-        (Lower.str (Lower.fld args[0]! "lit")).startsWith "s:/" &&
-        Lower.typ args[1]! == "MemberExpression" &&
-        Lower.fld args[1]! "computed" == Json.bool false &&
-        Lower.typ (Lower.fld args[1]! "object") == "MetaProperty" &&
-        Lower.str (Lower.fld (Lower.fld args[1]! "property") "name") == "url" then
-    false
-  else
-    (Lower.typ j == "MetaProperty" &&
-        Lower.str (Lower.fld (Lower.fld j "meta") "name") == "import") ||
-      (Lower.children j).any readsMeta
+private partial def readsMeta (n : ESTree.Node) : Bool :=
+  match n with
+  | .expr (.new (.identifier { name := "URL", binding := some .global, .. })
+      #[.expr (.literal { key := some lit, .. }),
+        .expr (.member { object := .metaProperty .., property := .identifier { name := "url", .. }, .. })]) =>
+    if lit.startsWith "s:/" then false else n.children.any readsMeta
+  | .expr (.metaProperty { name := "import", .. } _) => true
+  | _ => n.children.any readsMeta
 
 /-- The bundle as the order-kept slice reads it: without its `import`s of outside modules. Such an `import` binds names
 of the world before any statement runs, wherever it stands, and is an empty statement to the analysis
@@ -71,9 +60,9 @@ private structure WithoutImports where
   S : Spec
   P : Plan
 
-private def withoutImports (asts : Array Json) (B : Bundle) (S : Spec) : WithoutImports :=
+private def withoutImports (asts : Array ESTree.TopLevel) (B : Bundle) (S : Spec) : WithoutImports :=
   let kept :=
-    (List.range asts.size).filter fun i => Lower.typ (asts.getD i Json.null) != "ImportDeclaration"
+    (List.range asts.size).filter fun i => !(asts[i]?.any (·.item matches .import_ _))
   let rank :=
     kept.zipIdx.foldl (fun (r : Array (Option Nat)) (i, k) => r.set! i (some k))
       (Array.replicate asts.size none)
@@ -110,11 +99,11 @@ private structure ModelBody where
   empty : Nat
 
 /-- Lower the source AST itself. Unsupported units make the diagnostic unavailable. -/
-private def modelBody (asts : Array Json) : Except String ModelBody := do
+private def modelBody (asts : Array ESTree.TopLevel) : Except String ModelBody := do
   let mut stmts := #[]
   let mut empty := 0
   for (ast, i) in asts.zipIdx do
-    if Lower.typ ast == "ImportDeclaration" then
+    if ast.item matches .import_ _ then
       continue
     match CoreJS.FromESTree.unit ast with
     | .ok (some s, _) =>
@@ -163,10 +152,10 @@ private def movesFailures (allows : Nat → Nat → Bool) (order : Array Nat) :
     return (inverted, failed, first)
 
 /-- Diagnostic evidence only: pair permissions do not establish the frontend and plan premises. -/
-private def moveReport (asts : Array Json) (B : Bundle) (S : Spec) (P : Plan) (body : ModelBody) :
+private def moveReport (asts : Array ESTree.TopLevel) (B : Bundle) (S : Spec) (P : Plan) (body : ModelBody) :
     Except String Json := do
   let w :=
-    if asts.any (Lower.typ · == "ImportDeclaration") then withoutImports asts B S
+    if asts.any (·.item matches .import_ _) then withoutImports asts B S
     else { rank := (Array.range asts.size).map some, kept := Array.range asts.size, B, S, P }
   let ss := body.stmts
   let certs := CoreJS.bindingCertificateTab ss w.B
@@ -221,22 +210,24 @@ the bundle without its outside `import`s
   total coverage check and do not conflict.
 - `CoreJS.moves_preserve_of_heritageMovesOk` moves a derived class across a block after checking an earlier
   class declaration establishes its superclass and intervening steps preserve it. -/
-private def modelDiagnostics (program : Json) (asts : Array Json) (B : Bundle) (S : Spec) (P : Plan)
+private def modelDiagnostics (program : ESTree.Program) (asts : Array ESTree.TopLevel) (B : Bundle) (S : Spec)
+    (P : Plan)
     (checked : Bool) (model : Except String ModelBody) : List String :=
   let kept := "order kept (`CoreJS.valid_order_kept_preserves`)"
   let moves := "moves (`CoreJS.moves_preserve`)"
-  let dynamicImport := asts.any (anyNode (Lower.typ · == "ImportExpression"))
-  let metaUrl := asts.any (anyNode (Lower.typ · == "MetaProperty"))
+  let nodes := asts.map (ESTree.Node.ofModuleItem ·.item)
+  let dynamicImport := nodes.any (anyNode (· matches .expr (.importCall ..)))
+  let metaUrl := nodes.any (anyNode (· matches .expr (.metaProperty ..)))
   let covered : Except String (List String) := do
     unless checked do
       throw "the split to pass the checks above"
-    if let some i := asts.findIdx? readsMeta then
+    if let some i := nodes.findIdx? readsMeta then
       throw
           s!"a bundle that does not read `import.meta`, which names the file a statement is in (statement {i}), other than in `new URL(\"/absolute\", import.meta.url)`"
     if dynamicImport && P.mods.any (·.name.contains '/') then
       throw
           "every module in one directory, since the bundle has `import()`, which resolves against the file"
-    let imports := (asts.filter (Lower.typ · == "ImportDeclaration")).size
+    let imports := (asts.filter (·.item matches .import_ _)).size
     let w :=
       if imports == 0 then
         { rank := (Array.range asts.size).map some, kept := Array.range asts.size, B, S, P }
@@ -368,7 +359,7 @@ private def runDiagnostic (chunk : DeploymentChunk) (_out : System.FilePath)
   if let some reason := asts.findSome? unsupportedStatement then
     IO.eprintln reason
     return 3
-  let units := Effects.footprintUnits asts
+  let units := Effects.footprintUnits (asts.map (·.item))
   let fps ←
     match options.footprintPath with
     | some p =>

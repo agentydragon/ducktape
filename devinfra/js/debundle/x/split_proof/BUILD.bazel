@@ -143,6 +143,7 @@ lean_library(
 lean_library(
     name = "estree_decode",
     srcs = ["EsmSplit/ESTree/Decode.lean"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/mutants:__subpackages__"],
     deps = [":estree_syntax"],
 )
 
@@ -172,6 +173,7 @@ test_runner(
 lean_library(
     name = "estree_source",
     srcs = ["EsmSplit/ESTreeSource.lean"],
+    deps = [":estree_syntax"],
 )
 
 lean_library(
@@ -183,12 +185,14 @@ lean_library(
 lean_library(
     name = "effects_domain",
     srcs = ["EsmSplit/Effects/Domain.lean"],
+    deps = [":estree_syntax"],
 )
 
 lean_library(
     name = "lower_module",
     srcs = ["EsmSplit/Lower.lean"],
     visibility = ["//devinfra/js/debundle/x/split_proof/mutants:__subpackages__"],
+    deps = [":estree_node"],
 )
 
 lean_library(
@@ -231,6 +235,7 @@ lean_library(
     visibility = ["//visibility:private"],
     deps = [
         ":effects",
+        ":estree_decode",
         ":estree_units",
     ],
 )
@@ -278,6 +283,7 @@ lean_library(
         ":cli",
         ":correct",
         ":effects",
+        ":estree_decode",
         ":translate_input",
     ],
 )
@@ -310,6 +316,7 @@ lean_library(
     deps = [
         ":cli",
         ":effects",
+        ":estree_decode",
         ":translate_input",
     ],
 )
@@ -349,7 +356,16 @@ splitter_binary(
 lean_library(
     name = "corejs_module_input",
     srcs = ["EsmSplit/CoreJS/ModuleInput.lean"],
-    deps = [":corejs_from_estree"],
+    deps = [":corejs_estree_name"],
+)
+
+lean_library(
+    name = "corejs_estree_name",
+    srcs = ["EsmSplit/CoreJS/ESTreeName.lean"],
+    deps = [
+        ":corejs_syntax",
+        ":estree_syntax",
+    ],
 )
 
 lean_library(
@@ -1153,6 +1169,8 @@ lean_library(
     name = "split_files",
     srcs = ["EsmSplit/SplitFiles.lean"],
     deps = [
+        ":estree_decode",
+        ":estree_encode",
         ":estree_units",
         ":module_path",
     ],
@@ -1784,6 +1802,8 @@ lean_library(
         ":cli",
         ":corejs_split",
         ":effects",
+        ":estree_decode",
+        ":estree_node",
         ":split_files",
     ],
 )

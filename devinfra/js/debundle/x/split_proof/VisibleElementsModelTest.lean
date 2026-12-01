@@ -204,11 +204,11 @@ private def inspect (input : Json) : IO Json := do
         IO.ofExcept (ESTreeEmit.programs decoded.nodes bundle schedule.plan src.source spec.entry)
       let part : OutputPart := { programs, source := src.source, input := src.input, work }
       let gate ←
-        certifyOutput (α := Json) [part] output work checkOnly false fun files =>
+        certifyOutput (α := Json) [part] output work checkOnly false fun readback =>
             pure <|
               (do
-                    let _ ← OrderedArrowInit.checkReadback proof files
-                    let observed ← ConstructedOutput.decodeConstructedOutput files candidate
+                    let _ ← OrderedArrowInit.checkReadback proof readback.files
+                    let observed ← ConstructedOutput.decodeConstructedOutput readback.files candidate
                     let flat ← audit decoded.program
                     let actual ← audit observed
                     ensure (flat == actual) "the concrete observations differ"
