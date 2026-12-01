@@ -627,8 +627,12 @@ py_library(
         ":policy_service",
         "//agentplane:crd_group",
         "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
+        "@pypi//googleapis_common_protos",
+        "@pypi//grpcio",
         "@pypi//protobuf",
+        "@pypi//tenacity",
     ],
 )
 
