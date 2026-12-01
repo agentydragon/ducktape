@@ -497,9 +497,9 @@ js_library(
 js_test(
     name = "estree_round_trip_test",
     data = [
-        "testdata/estree_syntax.mjs",
-        "testdata/estree_syntax_default.mjs",
-        "testdata/estree_syntax_function.mjs",
+        "testdata/estree_syntax.mjs.txt",
+        "testdata/estree_syntax_default.mjs.txt",
+        "testdata/estree_syntax_function.mjs.txt",
         ":parser",
         ":scope_metadata",
         "//devinfra/js/debundle/x/split_proof:estree_round_trip_test_runner",
