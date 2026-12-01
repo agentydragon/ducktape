@@ -238,9 +238,9 @@ Handling ideas below are untested sketches, not decisions.
       function; moving both refuses, moving one is accepted. This stops the
       probed entry's peel at 90.5%
       ([measurements](debug/production_app_inventory/README.md#peel-with-origin-relative-importmetaurl-21199)).
-      JavaScript allocates template objects lazily at the site. Sketch: link
-      the provider first in every graph's evaluation order, or let template
-      allocations commute with any unit.
+      JavaScript allocates template objects lazily at the site. Fix in
+      progress: link the provider first in `LinkedInput.installTemplates`,
+      with this repro as its fixture.
 - [ ] **Name the modules in exchange refusals.** `cannot exchange units A and
 B` reports only linked unit ids, including synthetic ones (template
       objects take ids above the input). Report each exchanged unit's module
