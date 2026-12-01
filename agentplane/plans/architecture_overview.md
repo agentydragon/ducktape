@@ -37,6 +37,19 @@ into PolicyService's database is selected. The store for credential registration
 One binary with optional listeners could satisfy both cases if enabling one capability requires
 only its own configuration and the dependencies it uses.
 
+### Delete one Session by ID
+
+One Session's records span several owners. Dispatcher holds the Session row, commands and
+mailbox. Notifications holds subscriptions. History retains events. A native harness has
+continuation state in its Sandbox, and a centrally sampled Session has continuation state in
+the sampler's database. Implementing “delete this Session” today would mean coordinating writes
+across those stores, even if the operator saw a single button.
+
+Use deletion to compare proposed boundaries. Which records share the Session's lifetime and can
+be deleted in one transaction? Which should survive, such as an authored thread? If an owner is
+offline halfway through deletion, what can the operator rely on, and who finishes the cleanup?
+[Session and inbox lifetime](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
+
 ### Proxy revocation requirement
 
 When an Identity disappears or an egress permission is revoked or expires, every proxy replica
