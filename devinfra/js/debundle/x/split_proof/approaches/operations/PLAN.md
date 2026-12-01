@@ -167,8 +167,9 @@ Handling ideas below are untested sketches, not decisions.
       at link, and the units before it are isolated from its region). Object
       literal methods and static fields whose initializers read no binding
       are covered too (`evalMembers_keys`, `staticInitializers_noThrow`).
-      Opaque `var` closures, static field initializers that read a binding
-      and fields named `prototype` still rely on the syntactic
+      So are opaque `var` closures (`initClosures_noThrow` over bindings
+      writable at link). Static field initializers that read a binding and
+      fields named `prototype` still rely on the syntactic
       `throwingAdvance?` gate in `Hoisted.lean`.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
