@@ -32,7 +32,7 @@ structure MoveOperation where
 
 structure Transition (source : Program) where
   output : Program
-  preserves : NormalEquivalent (fun _ => True) source output
+  preserves : Preserves (fun _ => True) source output
 
 private structure IndexedBaseline (baseline : Program) where
   source : AuthenticatedSource.IndexedSource
@@ -43,25 +43,13 @@ structure ProvenCoreJS where
   private mk ::
   baseline : Program
   program : Program
-  preserves : NormalEquivalent (fun _ => True) baseline program
+  preserves : Preserves (fun _ => True) baseline program
   private indexed : Option (IndexedBaseline baseline) := none
-
-theorem normalEquivalent_trans {worlds : World → Prop} {a b c : Program}
-    (ab : NormalEquivalent worlds a b) (bc : NormalEquivalent worlds b c) :
-    NormalEquivalent worlds a c := by
-  intro world allowed final
-  exact (ab world allowed final).trans (bc world allowed final)
-
-private theorem normalEquivalent_symm {worlds : World → Prop} {a b : Program}
-    (ab : NormalEquivalent worlds a b) : NormalEquivalent worlds b a :=
-  fun world allowed final => (ab world allowed final).symm
 
 def initial (program : Program) : ProvenCoreJS :=
   { baseline := program
     program
-    preserves := by
-      intro world _ final
-      rfl }
+    preserves := Preserves.refl _ program }
 
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
@@ -205,9 +193,7 @@ private def checkPlanSchedule {baseline : Program} (indexed : IndexedBaseline ba
     let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
     return {
       output := built.program
-      preserves := by
-        apply normalEquivalent_of_bounded
-        intro world _ fuel final
+      preserves := preserves_of_runs fun world _ fuel => by
         have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
 
@@ -285,7 +271,10 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
   let denseMove (_ : Unit) : Except String (Transition state.baseline) := do
     let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
       (planMove state.program operation spec)
-    return ({ output := built.program, preserves := built.sound.2.2 } : Transition state.baseline)
+    -- The simple-constant proof relates normal completions only; the linked
+    -- schedule check adds uncaught exceptions.
+    let ⟨_, preserves⟩ ← checkHoistedMove state.baseline built.program (allowInitializerSwap := true)
+    return ({ output := built.program, preserves } : Transition state.baseline)
   let result : Transition state.baseline ←
     match state.indexed with
     | none => denseMove ()
@@ -304,7 +293,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
   -- current state's proof to obtain the current-to-next transition.
   return {
     output := result.output
-    preserves := normalEquivalent_trans (normalEquivalent_symm state.preserves) result.preserves }
+    preserves := state.preserves.symm.trans result.preserves }
 
 def apply (source : Program) (operation : MoveOperation) :
     Except String (Transition source) :=
@@ -317,10 +306,10 @@ def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     baseline := state.baseline
     indexed := state.indexed
     program := transition.output
-    preserves := normalEquivalent_trans state.preserves transition.preserves }
+    preserves := state.preserves.trans transition.preserves }
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS) (transition : Transition state.program) :
-    NormalEquivalent (fun _ => True) state.baseline transition.output :=
-  normalEquivalent_trans state.preserves transition.preserves
+    Preserves (fun _ => True) state.baseline transition.output :=
+  state.preserves.trans transition.preserves
 
 end EsmSplit.Approaches.Operations

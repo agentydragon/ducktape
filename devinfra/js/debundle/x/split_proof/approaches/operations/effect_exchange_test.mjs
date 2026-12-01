@@ -161,3 +161,13 @@ test("refuse an object literal key with an isolated surrogate before the move ch
     /string literal differs from its annotation/
   );
 });
+
+test("refuse a move that would change which uncaught exception escapes", () => {
+  // The original throws naming `first`; running `second` first would throw
+  // naming `second`. The guarantee relates uncaught exceptions, so it stays.
+  rejectMove(
+    "const first = first; const second = second; export const result = second;",
+    [1],
+    /may not complete ahead of crossed units/
+  );
+});

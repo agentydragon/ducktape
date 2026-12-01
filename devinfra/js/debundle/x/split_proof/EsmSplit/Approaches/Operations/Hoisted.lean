@@ -98,27 +98,28 @@ crossed unit writes it. -/
 def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source candidate)
     (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
-      NormalEquivalent (fun _ => True) source candidate)) :=
+      Preserves (fun _ => True) source candidate)) :=
   match checkExactMove pair allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
-    return ⟨exports, normalEquivalent_of_bounded fun w _ n final => by rw [runs w n]⟩
+    return ⟨exports, preserves_of_runs fun w _ n => runs w n⟩
   | .error exact => do
     unless allowInitializerSwap do throw exact
     if let some id := throwingAdvance? (unitsOf pair.before.linked) (unitsOf pair.after.linked) then
       throw s!"{exact}; unit {id} may throw ahead of units it follows in the source"
     match checkLinkedSchedules [] pair.before pair.after {} with
-    | .ok ⟨level, _, ⟨equivalent, exports⟩⟩ =>
+    | .ok ⟨level, _, ⟨equivalent, exports, throws⟩⟩ =>
       have anyWorld (w : World) : StableIntrinsic.Worlds [] w := by simp [StableIntrinsic.Worlds]
       match level, equivalent with
       | .allOutcomes, runs =>
-        return ⟨exports, normalEquivalent_of_bounded fun w _ n final => by rw [runs w (anyWorld w) n]⟩
+        return ⟨exports, preserves_of_runs fun w _ n => runs w (anyWorld w) n⟩
       | .normalCompletion, normal =>
-        return ⟨exports, fun w _ final => normal w (anyWorld w) final⟩
+        return ⟨exports, fun w _ final => normal w (anyWorld w) final,
+          fun w _ v out world => throws w (anyWorld w) v out world⟩
     | .error pivot => throw s!"{exact}; {pivot.reason}"
 
 def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
-      NormalEquivalent (fun _ => True) source candidate)) := do
+      Preserves (fun _ => True) source candidate)) := do
   checkLinkedMove (← checkProbePair source candidate) allowInitializerSwap
 
 end EsmSplit.Approaches.Operations
