@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.AsyncPrefix
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.Iterator
+module
+
+public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Iterator
+
+@[expose] public section
 
 /-!
 # CoreJS: more fuel never changes a run that finished
@@ -698,3 +702,5 @@ theorem Ends.unique {P : Program} {r r' : Res W Unit} (h : Ends W P r) (h' : End
   rw [← fuel_mono hn hr (Nat.le_max_left n n'), ← fuel_mono hn' hr' (Nat.le_max_right n n')]
 
 end CoreJS
+
+end
