@@ -395,7 +395,7 @@ js_test(
     data = [
         "fixtures/template_provider_first/entry.mjs",
         "fixtures/template_provider_first/operations.json",
-        "fixtures/template_provider_first/vendor.mjs",
+        "fixtures/template_provider_first/vendor.js",
         "//devinfra/js/debundle/x/split_proof:operations",
     ],
     entry_point = "template_provider_first_test.mjs",

@@ -8,7 +8,7 @@ const fixture = path.join(import.meta.dirname, "fixtures/template_provider_first
 
 const probe = `
 const entry = await import(process.argv[1]);
-console.log(entry.label(), entry.limit);
+console.log(entry.result.map((f) => f()).join(" "));
 `;
 
 function observe(tree) {
@@ -19,10 +19,9 @@ function observe(tree) {
   );
 }
 
-// The entry's only tagged template moves into a worker the entry imports after an
-// untouched module, which lowers as an opaque stand-in that may throw. The model's
-// template objects still run first in both layouts.
-test("move the entry's only tagged template site behind an opaque stand-in", () => {
+// Every tagged template site leaves the entry. The untouched provider of the tag
+// is an opaque stand-in, and the model's template objects still run first.
+test("move every tagged template site out of the entry", () => {
   const out = path.join(process.env.TEST_TMPDIR, "split");
   const run = spawnSync(
     process.env.OPERATIONS,
@@ -30,8 +29,8 @@ test("move the entry's only tagged template site behind an opaque stand-in", () 
     { encoding: "utf8" }
   );
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "labels/label.mjs", "vendor.mjs"]);
+  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "templates.mjs", "vendor.js"]);
   const original = observe(fixture);
-  assert.equal(original, "vendor\nentry a|b:1 2\na|b:1 2\n");
+  assert.equal(original, "a|b:1 c|d:2\n");
   assert.equal(observe(out), original);
 });

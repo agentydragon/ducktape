@@ -1,5 +1,9 @@
-import { tag } from "./vendor.mjs";
+import { tag } from "./vendor.js";
 
-export const label = () => tag`a${1}b`;
-export const limit = 2;
-console.log("entry", label(), limit);
+function early() {
+  return tag`a${1}b`;
+}
+function late() {
+  return tag`c${2}d`;
+}
+export const result = [early, late];

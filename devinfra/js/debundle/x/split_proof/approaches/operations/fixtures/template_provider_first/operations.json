@@ -1,1 +1,1 @@
-[{ "source": "entry.mjs", "target": "labels/label.mjs", "units": [1], "importOrder": ["vendor.mjs"] }]
+[{ "source": "entry.mjs", "target": "templates.mjs", "units": [1, 2], "importOrder": ["vendor.js"] }]
