@@ -1,16 +1,19 @@
 load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@io_bazel_rules_go//go:def.bzl", "go_library")
 
-# Some Go fixtures still seed policy objects against an isolated API server.
+# Some Go fixtures still exercise the Kubernetes PolicyService backend. Install
+# its CRDs only in the isolated API server, independently of the GitOps bundle.
 genrule(
     name = "test_policy_crds",
     testonly = True,
     srcs = ["//agentplane/policy/api/v1alpha1:generated_crds"],
     outs = [
+        "fixtures/identities.yaml",
         "fixtures/policybindings.yaml",
         "fixtures/policysets.yaml",
     ],
     cmd = """
+cp $(location //agentplane/policy/api/v1alpha1:generated_crds)/agentplane.allegedly.works_identities.yaml $(location fixtures/identities.yaml)
 cp $(location //agentplane/policy/api/v1alpha1:generated_crds)/agentplane.allegedly.works_policybindings.yaml $(location fixtures/policybindings.yaml)
 cp $(location //agentplane/policy/api/v1alpha1:generated_crds)/agentplane.allegedly.works_policysets.yaml $(location fixtures/policysets.yaml)
 """,
