@@ -407,10 +407,11 @@ A move whose cycle would run a read before its binding's initialization is
 refused by the schedule check. A worker may read a binding left in an original
 module only if that module already exports it.
 
-**Facade pattern.** To peel blocks whose functions read later bindings, first
-move the whole body of the original module into a new module (say
+**Facade pattern** (the supported route for back edges). To peel blocks whose
+functions read later or private bindings, first move the whole movable body of the original module into a new module (say
 `main.mjs`), leaving only its imports and export lists. Then peel from
-`main.mjs`: a worker's back edge reads `main.mjs`, whose exports are free.
+`main.mjs`: a worker's back edge reads `main.mjs`, whose exports are free, so
+the original module gains no export ([fixture](fixtures/import_cycles/facade/)).
 Units pinned for `import()` or `import.meta` stay in the original module.
 
 ### Dynamic imports and `import.meta`
