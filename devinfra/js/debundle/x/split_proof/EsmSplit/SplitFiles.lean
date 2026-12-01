@@ -23,26 +23,43 @@ def timePhase (enabled : Bool) (phase : String) (action : Unit → IO α) : IO �
     let elapsed := (← IO.monoMsNow) - start
     IO.eprintln (Json.mkObj [("phase", toJson phase), ("elapsed_ms", toJson elapsed)]).compress
 
-/-- Run the shared Acorn frontend and ESTree printer. Bazel supplies the runfile and
+/-- A frontend process in flight. Its stderr is drained concurrently. -/
+structure FrontendRun where
+  child : IO.Process.Child ⟨.null, .null, .piped⟩
+  stderr : Task (Except IO.Error String)
+
+/-- Start the shared Acorn frontend and ESTree printer. Bazel supplies the runfile and
 the native Lake binary locates the same entry point beside the project. -/
-def javascript (flags : Array String) (paths : Array System.FilePath) : IO Unit := do
+def startJavascript (flags : Array String) (paths : Array System.FilePath) : IO FrontendRun := do
   let cwd ← IO.currentDir
   let args := flags ++ paths.map fun p => (if p.isAbsolute then p else cwd / p).toString
-  let frontend ← IO.getEnv "SPLIT_PROOF_MODULE_IO"
-  let proc ←
-    match frontend with
-    | some exe =>
-      IO.Process.output { cmd := exe, args }
+  let (cmd, args) ←
+    match ← IO.getEnv "SPLIT_PROOF_MODULE_IO" with
+    | some exe => pure (exe, args)
     | none =>
       do
         -- Lake builds the executable at <project>/.lake/build/bin/<name>.
         let mut root ← IO.appPath
         for _ in [:4] do
           root := root.parent.getD "."
-        IO.Process.output
-            { cmd := "node", args := #[toString (root / "translation" / "module_io.mjs")] ++ args }
-  unless proc.exitCode == 0 do
-    throw (IO.userError s!"JavaScript frontend failed: {proc.stderr.trimAscii}")
+        pure ("node", #[toString (root / "translation" / "module_io.mjs")] ++ args)
+  let child ← IO.Process.spawn { cmd, args, stdin := .null, stdout := .null, stderr := .piped }
+  let stderr ← IO.asTask child.stderr.readToEnd Task.Priority.dedicated
+  return { child, stderr }
+
+def FrontendRun.finish (run : FrontendRun) : IO Unit := do
+  let exitCode ← run.child.wait
+  let stderr ← IO.ofExcept run.stderr.get
+  unless exitCode == 0 do
+    throw (IO.userError s!"JavaScript frontend failed: {stderr.trimAscii}")
+
+/-- Stop a run whose result is no longer needed. -/
+def FrontendRun.cancel (run : FrontendRun) : IO Unit := do
+  run.child.kill
+  let _ ← run.child.wait
+
+def javascript (flags : Array String) (paths : Array System.FilePath) : IO Unit := do
+  (← startJavascript flags paths).finish
 
 def readJson (path : System.FilePath) : IO Json := do
   IO.ofExcept (Json.parse (← IO.FS.readFile path))
@@ -76,12 +93,25 @@ def writeProgramManifest (programs : Json) (work : System.FilePath) : IO System.
   IO.FS.writeFile manifest programs.compress
   return manifest
 
-def readModules (root work : System.FilePath) (requests : Array String) : IO Json := do
+/-- Parsing of requested modules, in flight. -/
+structure ModuleRead where
+  run : FrontendRun
+  output : System.FilePath
+
+/-- Start parsing `requests` under `root`. The work files are reused by the next
+read, so finish one read before starting another. -/
+def startReadModules (root work : System.FilePath) (requests : Array String) : IO ModuleRead := do
   let names := work / "requests.json"
   let output := work / "providers.json"
   IO.FS.writeFile names (toJson requests).compress
-  javascript #["--read-modules"] #[root, names, output]
-  readJson output
+  return { run := ← startJavascript #["--read-modules"] #[root, names, output], output }
+
+def ModuleRead.finish (read : ModuleRead) : IO Json := do
+  read.run.finish
+  readJson read.output
+
+def readModules (root work : System.FilePath) (requests : Array String) : IO Json := do
+  (← startReadModules root work requests).finish
 
 /-- Preserve module headers and compare the same ordered declaration units used by the linker. -/
 private def unitProgram (ast : Json) : Except String Json := do

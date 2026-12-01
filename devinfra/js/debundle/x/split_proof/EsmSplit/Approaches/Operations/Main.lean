@@ -59,26 +59,37 @@ private def publish (parts : List OutputPart) (nodes : Array Json) (out work : S
   if let .error refusal := result then throw (IO.userError refusal.reason)
 
 /-- Read a layer of newly encountered dependencies at a time. Requests come
-from the parsed modules. A shared dependency or cycle never causes a reread. -/
+from the parsed modules. A shared dependency or cycle never causes a reread.
+The frontend parses the next layer while this one decodes; a decoding refusal
+stops it. -/
 private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath) :
     IO GraphInput := do
-  let mut result ← IO.ofExcept (({} : GraphInput).push entry)
+  let mut result : GraphInput := {}
   let mut seen := ({} : Std.HashSet String).insert entry.name
+  let mut layer := #[entry]
   let mut pending := deps
-  while !pending.isEmpty do
+  repeat
     let mut names := #[]
     for name in pending do
       unless seen.contains name do
         seen := seen.insert name
         names := names.push name
-    if names.isEmpty then break
-    let files ← readModules root work names
+    let reading ← if names.isEmpty then pure none else some <$> startReadModules root work names
+    try
+      for file in layer do
+        result ← IO.ofExcept (result.push file)
+    catch error =>
+      if let some read := reading then read.run.cancel
+      throw error
+    let some read := reading | break
+    let files ← read.finish
+    layer := #[]
     pending := []
     for name in names do
       let file ← IO.ofExcept (files.getObjVal? name >>= GraphModule.fromAST name)
       let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
       pending := dependencies ++ pending
-      result ← IO.ofExcept (result.push file)
+      layer := layer.push file
   return result
 
 private def runSource (path out work : System.FilePath) (requests : List MoveOperation) :
