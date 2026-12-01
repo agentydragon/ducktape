@@ -25,7 +25,7 @@ rules = [  # (phase, substring) checked innermost-first priority order list belo
     ("entry:fromAST", "GraphModule_fromAST"),
     ("publish:other", "certifyOutput"),
 ]
-c = collections.Counter()
+c: collections.Counter[str] = collections.Counter()
 n = 0
 for s in txt.split("=== ")[1:]:
     th = [s] if "Operations_main" in s else []
