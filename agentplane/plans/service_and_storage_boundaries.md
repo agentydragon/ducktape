@@ -149,12 +149,11 @@ for the value; policy determines which workloads can use it for which requests. 
 Kubernetes installation the source might name a Secret and key that the proxy can read.
 The Secret can remain in Kubernetes even though its Agentplane definition lives elsewhere.
 
-Consider the OpenClaw use case above with no Kubernetes cluster at all. An operator should be
-able to put the proxy in front of the workload and have it present an upstream API key without
-configuring a Kubernetes client. One candidate source is an Agentplane-managed secret stored
-in PostgreSQL. A definition could reference that secret by ID, so listing definitions or
-granting use of the credential need not reveal the value. Whether to build that source, how
-operators would rotate its values, and who would hold its encryption keys remain open.
+Use the OpenClaw workload without a Kubernetes cluster as a design check: adding another
+source later should require no changes to workload grants or to how the workload uses the
+proxy. Kubernetes Secrets can be the only static secret source we implement for now. A future
+source might resolve an ID to a secret held by Agentplane in PostgreSQL; the review neither
+requires that store nor selects it over an external secret store.
 
 ## Where should the proxy run?
 
