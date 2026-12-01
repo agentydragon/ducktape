@@ -80,6 +80,24 @@ js_test(
 )
 
 js_test(
+    name = "import_cycles_test",
+    data = [
+        "fixtures/import_cycles/early_read/entry.mjs",
+        "fixtures/import_cycles/early_read/operations.json",
+        "fixtures/import_cycles/facade/entry.mjs",
+        "fixtures/import_cycles/facade/operations.json",
+        "fixtures/import_cycles/hoisted/entry.mjs",
+        "fixtures/import_cycles/hoisted/odd.mjs",
+        "fixtures/import_cycles/hoisted/operations.json",
+        "fixtures/import_cycles/lazy_const/entry.mjs",
+        "fixtures/import_cycles/lazy_const/operations.json",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "import_cycles_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "static_graph_test",
     data = [
         "fixtures/js_graph/entry.js",

@@ -83,7 +83,8 @@ for (const [name, change, refusal] of [
     "introduced-cycle",
     // `advance` reads the hoisted `tick` declared after it, which stays behind.
     ([first, second, third]) => [first, { ...second, units: [0], importOrder: ["lib/api.mjs"] }, third],
-    /operation 2: cyclic static module request: shared\/advance\.mjs imports lib\/api\.mjs for \[tick\]/,
+    // The worker's lazy read closes a cycle, but `lib/api.mjs` would have to export `tick`.
+    /operation 2: lib\/api\.mjs: entry exports resolve to different linked cells; extra 1: "tick"/,
   ],
   [
     "writer-left-behind",
@@ -102,16 +103,6 @@ for (const [name, change, refusal] of [
     assert.equal(existsSync(out), false);
   });
 }
-
-test("refuse an original import cycle before publishing any files", () => {
-  const input = copyInput("cycle");
-  writeFileSync(path.join(input, "before.mjs"), 'import "./consumer.mjs";\n');
-  const out = path.join(tmp, "refused-cycle");
-  const result = split(input, out);
-  assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.match(JSON.parse(result.stdout).reason, /cyclic static module request/);
-  assert.equal(existsSync(out), false);
-});
 
 test("a standalone input keeps the logical entry name from its operation", () => {
   const input = copyInput("singleton");

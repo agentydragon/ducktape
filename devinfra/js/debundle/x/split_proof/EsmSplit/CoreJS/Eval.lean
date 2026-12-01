@@ -1312,6 +1312,13 @@ divided into modules.
 **Evaluation** follows the specification for modules without a top-level `await`: depth-first over the `import`s in
 source order, a module after the modules it imports, a module that was entered already skipped (that is how a cycle
 ends). The order does not depend on what the modules do, so it is computed first (`Program.evalOrder`).
+
+**Cycles.** This is ECMA-262's InnerModuleLinking and InnerModuleEvaluation on a cyclic graph too. Every binding exists
+and every function declaration has its value before any module of a cycle runs; an import names the exporter's cell
+itself, so it reads whatever that cell holds when it runs. `let`, `const` and `class` bindings stay uninitialized
+until their statement runs, and reading one earlier throws. The specification's strongly connected component
+bookkeeping (`[[DFSAncestorIndex]]`, `[[CycleRoot]]`) only records which modules share an error or wait for an
+asynchronous one. A throw ends the run here, and the frontends refuse a top-level `await`.
 -/
 
 def initialState (W : World) (regions : Nat) : State W where

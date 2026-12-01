@@ -227,9 +227,10 @@ Forward references in the entry (eslint-scope, module-level bindings):
 
 So the cycles involve only hoisted function declarations (initialized at
 instantiation) and reads inside function bodies (live bindings, resolved at
-call time). Real ESM handles exactly those cycles; the graph route refuses any
-import cycle (acyclic graph required). PLAN.md: "Import cycles whose cross
-edges are hoisted functions or lazy reads".
+call time). Real ESM handles exactly those cycles. The graph route now admits
+cycles, but each such edge reads a binding the entry does not export, and an
+original module must keep its exact public names. PLAN.md: "Worker →
+original-module edges for non-public bindings".
 
 A source-order boundary before unit `p` is cycle-free iff no unit before `p`
 reads a non-function binding at or after `p`. 4,434 of 9,708 boundaries
@@ -248,7 +249,7 @@ reads a namespace object defined 4,313 units later.
 The entry peels front to back up to the first unit whose lazy forward reference
 spans the gap (~4% of the entry). Beyond it, either move units containing
 literal `import()` (dynamic-import step 3) so the gap moves as one block, or
-admit import cycles whose back edges are only read lazily.
+let the entry export the bindings that lazy back edges read.
 
 ## Timing and memory
 
