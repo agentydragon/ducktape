@@ -168,11 +168,12 @@ Handling ideas below are untested sketches, not decisions.
       field (the parser refuses a static `prototype` member as the early
       SyntaxError it is), and `var` declarations of such initializers whose
       reads are their own (`checkedVar_noThrow`: the binding is initialized
-      at link, and the units before it are isolated from its region). Classes
-      with static fields, opaque `var` closures and `var` declarations of
-      other initializers still rely on the syntactic `throwingAdvance?` gate
-      in `Hoisted.lean`. Static field keys must be tracked from
-      `evalMembers` to `evalStaticInitializers`.
+      at link, and the units before it are isolated from its region). Object
+      literal methods and static fields whose initializers read no binding
+      are covered too (`evalMembers_keys`, `staticInitializers_noThrow`).
+      Opaque `var` closures, static field initializers that read a binding
+      and fields named `prototype` still rely on the syntactic
+      `throwingAdvance?` gate in `Hoisted.lean`.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The

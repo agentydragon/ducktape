@@ -135,30 +135,6 @@ private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryO
       cases run
       simp [unop, toNumber, Functor.map, Except.map, pure, Except.pure]
 
-/-- Members with string-literal keys, no static field or block, and no static `prototype`. -/
-def classMembersReady : List ClassMember → Bool
-  | [] => true
-  | .method static (.str k) _ :: ms | .getter static (.str k) _ :: ms
-  | .setter static (.str k) _ :: ms =>
-    (!static || k.toString? != some "prototype") && classMembersReady ms
-  | .field false (.str _) _ :: ms => classMembersReady ms
-  | _ :: _ => false
-
-theorem staticInitializers_ready {ms : List ClassMember} (h : classMembersReady ms = true) :
-    ∀ keys, staticInitializers ms keys = [] := by
-  induction ms with
-  | nil => intro keys; simp [staticInitializers]
-  | cons m ms ih =>
-    intro keys
-    cases m with
-    | method static k f | getter static k f | setter static k f =>
-      cases k <;> simp only [classMembersReady, Bool.false_eq_true, Bool.and_eq_true] at h
-      simp [staticInitializers, ih h.2]
-    | field static k init =>
-      cases static <;> cases k <;> simp only [classMembersReady, Bool.false_eq_true] at h
-      cases keys <;> simp [staticInitializers, ih h]
-    | staticBlock body => simp [classMembersReady] at h
-
 mutual
 /-- The initializer fragment: primitives, binding reads, functions, regular
 expressions, literal arithmetic, local unary operators, classes with literal
@@ -179,8 +155,67 @@ def readyAll : List Expr → Bool
 def readyProps : List PropDef → Bool
   | [] => true
   | .init (.str _) v :: ps => v.ready && readyProps ps
+  | .method (.str _) _ :: ps => readyProps ps
+  | _ :: _ => false
+/-- Members with string-literal keys and no static block, none named
+`prototype` but an instance method or accessor, and static field
+initializers in the fragment that read no binding. -/
+def classMembersReady : List ClassMember → Bool
+  | [] => true
+  | .method static (.str k) _ :: ms | .getter static (.str k) _ :: ms
+  | .setter static (.str k) _ :: ms =>
+    (!static || k.toString? != some "prototype") && classMembersReady ms
+  | .field static (.str k) init :: ms =>
+    k.toString? != some "prototype" && (!static || (init.ready && init.readsNow.isEmpty)) &&
+      classMembersReady ms
   | _ :: _ => false
 end
+
+theorem classMembersReady_tail {m : ClassMember} {ms : List ClassMember}
+    (h : classMembersReady (m :: ms) = true) : classMembersReady ms = true := by
+  cases m with
+  | method static k f | getter static k f | setter static k f =>
+    cases k <;> simp only [classMembersReady, Bool.false_eq_true, Bool.and_eq_true] at h
+    exact h.2
+  | field static k init =>
+    cases k <;> simp only [classMembersReady, Bool.false_eq_true, Bool.and_eq_true] at h
+    exact h.2
+  | staticBlock body => simp [classMembersReady] at h
+
+/-- Each static initializer has a key among the evaluated field keys and a
+ready initializer that reads no binding. -/
+theorem staticInitializers_mem {ms : List ClassMember} (h : classMembersReady ms = true) :
+    ∀ (keys : List (Bool × PropertyKey)) {step : Option PropertyKey × Expr},
+      step ∈ staticInitializers ms keys →
+        (∃ key, step.1 = some key ∧ ∃ b, (b, key) ∈ keys) ∧ step.2.ready = true ∧
+          step.2.readsNow = [] := by
+  induction ms with
+  | nil => intro keys step hs; simp [staticInitializers] at hs
+  | cons m ms ih =>
+    intro keys step hs
+    have tail := ih (classMembersReady_tail h)
+    cases m with
+    | method static k f | getter static k f | setter static k f =>
+      simp only [staticInitializers] at hs
+      exact tail keys hs
+    | field static k init =>
+      cases keys with
+      | nil =>
+        simp only [staticInitializers] at hs
+        exact tail [] hs
+      | cons kv ks =>
+        obtain ⟨b, key⟩ := kv
+        simp only [staticInitializers, List.mem_append] at hs
+        rcases hs with here | later
+        · cases static <;> simp only [Bool.false_eq_true, ↓reduceIte, List.not_mem_nil,
+            List.mem_singleton] at here
+          subst here
+          cases k <;> simp only [classMembersReady, Bool.false_eq_true, Bool.and_eq_true,
+            Bool.not_true, Bool.false_or, List.isEmpty_iff] at h
+          exact ⟨⟨key, rfl, b, List.mem_cons_self⟩, h.1.2.1, h.1.2.2⟩
+        · obtain ⟨⟨key', hk, b', hb⟩, rest⟩ := tail ks later
+          exact ⟨⟨key', hk, b', List.mem_cons_of_mem _ hb⟩, rest⟩
+    | staticBlock body => simp [classMembersReady] at h
 
 /-- Each name resolves to a binding outside its TDZ. -/
 def Initialized (s : State W) (env : Env) (names : List Name) : Prop :=
@@ -358,6 +393,15 @@ theorem createData_open {a : Addr} {k : PropertyKey} {v : Val} {s : State W} (h 
   obtain ⟨safe, after⟩ := defineOwn_open (d := dataDesc v) (k := k) h (by simp) rfl
   exact ⟨safe, fun s' hs' => ⟨(after s' hs').1, (after s' hs').2.1⟩⟩
 
+theorem evalExpr_str_ok' {n : Nat} {env : Env} {str : JSString} {s s' : State W} {v : Val}
+    (h : evalExpr n env (.str str) s = .ok v s') : v = .str str ∧ s' = s := by
+  cases n with
+  | zero => simp [evalExpr, outOfFuel] at h
+  | succ n =>
+    simp only [evalExpr] at h
+    cases h
+    exact ⟨rfl, rfl⟩
+
 /-- A computation that does not throw from a state satisfying `P`, and keeps `P` when it succeeds. -/
 def SafeOn {α : Type} (P : State W → Prop) (m : M W α) : Prop :=
   ∀ s, P s → (m s).NoThrow ∧ ∀ a s', m s = .ok a s' → P s'
@@ -470,16 +514,8 @@ theorem evalMembers_noThrow (env : Env) (proto c : Addr) :
         SafeOn (ClassOpen proto c)
           ((evalMembers n env proto c ms : M W _) >>= fun tail => pure (field.toList ++ tail)) := by
       intro field
-      have hms : classMembersReady ms = true := by
-        cases m with
-        | method static k f | getter static k f | setter static k f =>
-          cases k <;> simp only [classMembersReady, Bool.false_eq_true, Bool.and_eq_true] at h
-          exact h.2
-        | field static k init =>
-          cases static <;> cases k <;> simp only [classMembersReady, Bool.false_eq_true] at h
-          exact h
-        | staticBlock body => simp [classMembersReady] at h
-      exact (evalMembers_noThrow env proto c n ms hms).bind fun _ => safeOn_pure _ _
+      exact (evalMembers_noThrow env proto c n ms (classMembersReady_tail h)).bind fun _ =>
+        safeOn_pure _ _
     cases m with
     | method static k f | getter static k f | setter static k f =>
       cases k <;> simp only [classMembersReady, Bool.false_eq_true, Bool.and_eq_true,
@@ -495,11 +531,111 @@ theorem evalMembers_noThrow (env : Env) (proto c : Addr) :
         (safeOn_defineOwn static name hk _ rfl).bind fun _ =>
           (safeOn_pure _ _).bind fun field => rest field
     | field static k init =>
-      cases static <;> cases k <;> simp only [classMembersReady, Bool.false_eq_true] at h
+      cases k <;> simp only [classMembersReady, Bool.false_eq_true] at h
       rename_i key
       exact safeOn_literalKey n env key fun name _ =>
         (safeOn_pure _ _).bind fun field => rest field
     | staticBlock body => simp [classMembersReady] at h
+
+/-- No field key that member definition produces is `prototype`. -/
+theorem evalMembers_keys (env : Env) (proto c : Addr) :
+    ∀ n (ms : List ClassMember) (s s' : State W) (keys : List (Bool × PropertyKey)),
+      classMembersReady ms = true → evalMembers n env proto c ms s = .ok keys s' →
+        ∀ kv ∈ keys, ∀ k' ∈ ["prototype"], kv.2 ≠ .str k'
+  | 0, _, _, _, _, _, run => by simp [evalMembers, outOfFuel] at run
+  | n + 1, [], _, _, _, _, run => by
+    simp only [evalMembers, pure] at run
+    cases run
+    simp
+  | n + 1, m :: ms, s, s', keys, h, run => by
+    have tailOk := classMembersReady_tail h
+    unfold evalMembers at run
+    have rest : ∀ (field : Option (Bool × PropertyKey)) (s1 : State W),
+        (((evalMembers n env proto c ms : M W _) >>= fun tail => pure (field.toList ++ tail)) s1 =
+          .ok keys s') →
+          (∀ kv ∈ field.toList, ∀ k' ∈ ["prototype"], kv.2 ≠ .str k') →
+            ∀ kv ∈ keys, ∀ k' ∈ ["prototype"], kv.2 ≠ .str k' := by
+      intro field s1 hrun hfield kv hkv
+      obtain ⟨tail, s2, htail, hpure⟩ := bind_ok hrun
+      change Res.ok (field.toList ++ tail) s2 = Res.ok keys s' at hpure
+      injection hpure with hk _
+      subst hk
+      rcases List.mem_append.mp hkv with here | later
+      · exact hfield kv here
+      · exact evalMembers_keys env proto c n ms _ _ tail tailOk htail kv later
+    cases m with
+    | method static k f | getter static k f | setter static k f =>
+      obtain ⟨_, s1, _, run⟩ := bind_ok run
+      obtain ⟨_, s2, _, run⟩ := bind_ok run
+      obtain ⟨_, s3, _, run⟩ := bind_ok run
+      obtain ⟨_, s4, _, run⟩ := bind_ok run
+      obtain ⟨field, s5, hfield, run⟩ := bind_ok run
+      change Res.ok none s4 = Res.ok field s5 at hfield
+      injection hfield with hf hs
+      subst hf hs
+      exact rest none s4 run (by simp)
+    | field static k init =>
+      cases k <;> simp only [classMembersReady, Bool.false_eq_true, Bool.and_eq_true,
+        bne_iff_ne, ne_eq] at h
+      rename_i key
+      obtain ⟨kv0, s1, h1, run1⟩ := bind_ok run
+      obtain ⟨name, s2, h2, run2⟩ := bind_ok run1
+      obtain ⟨field, s3, hfield, run3⟩ := bind_ok run2
+      obtain ⟨rfl, rfl⟩ := evalExpr_str_ok' h1
+      change Res.ok (some (static, name)) s2 = Res.ok field s3 at hfield
+      injection hfield with hf hs
+      subst hf hs
+      refine rest _ s2 run3 ?_
+      rcases toKey_str_cases key s1 with ⟨why, hu⟩ | ⟨name', hn, hok⟩
+      · rw [hu] at h2; cases h2
+      · rw [hok] at h2
+        cases h2
+        intro kv hkv k' hk' heq
+        simp only [Option.toList_some, List.mem_singleton] at hkv
+        simp only [List.mem_singleton] at hk'
+        subst hkv hk'
+        simp only [PropertyKey.str.injEq] at heq
+        exact h.1.1 (by rw [hn, heq])
+    | staticBlock body => simp [classMembersReady] at h
+
+theorem initSelf_objAt {env : Env} {self : Bool} {name : Name} {v : Val} {s t : State W}
+    (h : initSelf env self name v s = .ok () t) : ∀ a, t.objAt a = s.objAt a := by
+  intro a
+  unfold initSelf at h
+  cases self with
+  | false => cases h; rfl
+  | true =>
+    unfold initVar at h
+    cases hl : env.vars.lookup name with
+    | none => simp [hl, unknown] at h
+    | some c =>
+      simp only [hl] at h
+      cases h
+      rfl
+
+/-- Static fields, each defined on the open constructor under a key other
+than `prototype`, by an initializer that does not throw and keeps every
+existing object. -/
+theorem staticInitializers_noThrow {eval : Expr → M W Val} {c : Addr}
+    (heval : ∀ init (s : State W), init.ready = true → init.allocOnly = true →
+      init.readsNow = [] → (eval init s).NoThrow ∧ ∀ v s', eval init s = .ok v s' → Extends s s') :
+    ∀ (steps : List (Option PropertyKey × Expr)) (s : State W),
+      (∀ step ∈ steps, (∃ key, step.1 = some key ∧ ∀ k' ∈ ["prototype"], key ≠ .str k') ∧
+        step.2.ready = true ∧ step.2.allocOnly = true ∧ step.2.readsNow = []) →
+      Open s c ["prototype"] → (evalStaticInitializers eval c steps s).NoThrow
+  | [], s, _, _ => by unfold evalStaticInitializers; trivial
+  | (key?, init) :: rest, s, ok, opened => by
+    obtain ⟨⟨key, hkey, away⟩, ready, alloc, reads⟩ := ok _ List.mem_cons_self
+    simp only at hkey
+    subst hkey
+    unfold evalStaticInitializers
+    obtain ⟨safe, keeps⟩ := heval init s ready alloc reads
+    refine noThrow_bind safe fun v s1 h1 => ?_
+    have opened1 := opened.of_objs (keeps v s1 h1).objs
+    obtain ⟨safe2, after⟩ := defineOwn_open (d := dataDesc v) opened1 away rfl
+    refine noThrow_bind safe2 fun _ s2 h2 => ?_
+    exact staticInitializers_noThrow heval rest s2 (fun step hs => ok step (List.mem_cons_of_mem _ hs))
+      (after s2 h2).1
 
 theorem evalExpr_str_ok {n : Nat} {env : Env} {str : JSString} {s s' : State W} {v : Val}
     (h : evalExpr n env (.str str) s = .ok v s') : v = .str str ∧ s' = s := by
@@ -576,13 +712,29 @@ theorem ready_noThrow (n : Nat) :
             ⟨_, modifyObj_self ((alloc_ok h3).2.objs _ _ protoAt) h4, rfl, rfl,
               by simp [Property.configurable]⟩,
             ⟨_, hc4, rfl, rfl, by simp [Property.configurable]⟩⟩
-        refine noThrow_bind ((evalMembers_noThrow env1 proto c n members hr s4 opened).1)
-          fun keys s5 _ => ?_
-        refine noThrow_bind (neverThrows_modifyObj _ _ s5) fun _ s6 _ => ?_
-        refine noThrow_bind (neverThrows_initSelf _ _ _ _ s6) fun _ s7 _ => ?_
-        rw [staticInitializers_ready hr keys]
-        unfold evalStaticInitializers
-        exact noThrow_bind (noThrow_pure _ s7) fun _ _ _ => noThrow_pure _ _
+        obtain ⟨membersSafe, membersKeep⟩ := evalMembers_noThrow env1 proto c n members hr s4 opened
+        refine noThrow_bind membersSafe fun keys s5 h5 => ?_
+        have keysOk := evalMembers_keys env1 proto c n members s4 s5 keys hr h5
+        obtain ⟨-, -, o, ho, frozen, array, conf⟩ := membersKeep keys s5 h5
+        refine noThrow_bind (neverThrows_modifyObj _ _ s5) fun _ s6 h6 => ?_
+        have opened6 : Open s6 c ["prototype"] := ⟨_, modifyObj_self ho h6, frozen, array, conf⟩
+        refine noThrow_bind (neverThrows_initSelf _ _ _ _ s6) fun _ s7 h7 => ?_
+        have opened7 : Open s7 c ["prototype"] := opened6.of_eq (initSelf_objAt h7 c)
+        refine noThrow_bind ?_ fun _ _ _ => noThrow_pure _ _
+        have classAlloc : allocOnlyClassMembers members = true := by
+          simpa [Expr.allocOnly] using he
+        refine staticInitializers_noThrow ?_ _ s7 ?_ opened7
+        · intro init st ready alloc reads
+          refine ⟨ihE { env1 with this := .obj c, home := some c } init st ready alloc
+            (by simp [reads, Initialized]), fun v s' hv => ?_⟩
+          have k := (allocOnly_keeps n).1 { env1 with this := .obj c, home := some c } init st st
+            alloc (Extends.refl st)
+          rw [hv] at k
+          exact k
+        · intro step hs
+          obtain ⟨⟨key, hk, b, hb⟩, ready, reads⟩ := staticInitializers_mem hr keys hs
+          exact ⟨⟨key, hk, keysOk (b, key) hb⟩, ready,
+            (staticInitializers_allocOnly classAlloc keys hs).1, reads⟩
       case arr elems =>
         refine noThrow_bind (ihA env elems s hr he (by simpa [Expr.readsNow] using hi))
           fun vs s1 _ => ?_
@@ -652,7 +804,40 @@ theorem ready_noThrow (n : Nat) :
               ((hips.of_cells keep.cells).of_cells
                 fun c b hc => by rw [State.cellAt, cells4]; exact hc)
               opened4
-        | method _ _ => simp [readyProps] at hr
+        | method k f =>
+          cases k <;> simp only [readyProps, Bool.false_eq_true] at hr
+          rename_i key
+          simp only [allocOnlyProps] at he
+          unfold evalProps
+          refine noThrow_bind (ihE env (.str key) s rfl rfl (by simp [Expr.readsNow, Initialized]))
+            fun kv s1 h1 => ?_
+          obtain ⟨rfl, rfl⟩ := evalExpr_str_ok h1
+          refine noThrow_bind (toKey_str_noThrow key s1) fun name s2 h2 => ?_
+          have s2eq : s2 = s1 := by
+            unfold toKey at h2
+            exact lift_ok_state h2
+          subst s2eq
+          have hips : Initialized s2 env (readsNowProps ps) := by simpa [readsNowProps] using hi
+          have made : (makeClassMethod env a name "" f s2).NoThrow := by
+            cases name with
+            | str => exact neverThrows_makeFunc _ f _ s2
+            | wellKnownSymbol => exact neverThrows_makeFunc _ f _ s2
+            | symbol => trivial
+          refine noThrow_bind made fun vv s3 h3 => ?_
+          have keep : Extends s2 s3 := by
+            have k := makeClassMethod_keeps env a name "" f (Extends.refl s2)
+            rw [h3] at k
+            exact k
+          obtain ⟨o, hobj, frozen, array, conf⟩ := ho
+          have opened : Open s3 a [] := ⟨o, keep.objs a o hobj, frozen, array, conf⟩
+          obtain ⟨safe, after⟩ := createData_open (k := name) (v := vv) opened
+          refine noThrow_bind safe fun _ s4 h4 => ?_
+          obtain ⟨opened4, cells4⟩ := after s4 h4
+          exact
+            ihP env a ps s4 hr he
+              ((hips.of_cells keep.cells).of_cells
+                fun c b hc => by rw [State.cellAt, cells4]; exact hc)
+              opened4
         | getter _ _ => simp [readyProps] at hr
         | setter _ _ => simp [readyProps] at hr
         | proto _ => simp [readyProps] at hr
