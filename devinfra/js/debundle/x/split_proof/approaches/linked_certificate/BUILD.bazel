@@ -1,6 +1,6 @@
 load("@rules_lean//lean:defs.bzl", "lean_proof_test")
 
-# `manual`: the retired approach stays out of routine CI (README.md).
+# `manual`, like its libraries: the retired approach stays out of routine CI (README.md).
 lean_proof_test(
     name = "axioms_test",
     modules = [
