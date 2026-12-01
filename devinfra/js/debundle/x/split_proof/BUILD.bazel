@@ -1172,6 +1172,7 @@ lean_library(
         ":corejs_prefix_projection",
         ":corejs_state_match",
         ":corejs_structural_refusal",
+        ":corejs_throw_pivot",
     ],
 )
 
