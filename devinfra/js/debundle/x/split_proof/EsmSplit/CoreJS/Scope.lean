@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Frame
+module
+
+public import EsmSplit.CoreJS.Frame
+
+@[expose] public section
 
 /-!
 # CoreJS: code sees a scope only through the names that are free in it
@@ -1031,3 +1035,5 @@ theorem capture_faithful (n : Nat) (env : Env) (s : Stmt) (N : List Name)
   simp only [lookup_filterMap, List.mem_eraseDups, hN x hx, ite_true]
 
 end CoreJS
+
+end

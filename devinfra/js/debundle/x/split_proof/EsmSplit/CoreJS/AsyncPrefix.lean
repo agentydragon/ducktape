@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! The synchronous completion boundary of an async call.
 
@@ -78,3 +82,5 @@ theorem invoke_after_allocate {prototype promise : Addr} {body : Nat → M W Val
   cases body n allocated <;> rfl
 
 end CoreJS.AsyncPrefix
+
+end
