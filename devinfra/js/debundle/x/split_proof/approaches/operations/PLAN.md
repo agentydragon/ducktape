@@ -147,15 +147,21 @@ Handling ideas below are untested sketches, not decisions.
       exercised on this path. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
-- [ ] **Trusted base: the TDZ gate.** The pivot proof relates normal
-      completions only, so it does not show that a moved declaration cannot
-      throw ahead of crossed effects. `throwingAdvance?` in `Hoisted.lean`
-      checks that syntactically and is not proven: it accepts `var` reads and
-      reads of `.decl` bindings declared earlier in the candidate. A bug
-      there cannot make the Lean theorem false, but could accept a move that
-      suppresses effects before an uncaught exception. Sketch: prove each
-      read cell initialized in the prefix state and strengthen the guarantee
-      past normal completion.
+- [ ] **Trusted base: the no-throw gate for pivots that read nothing
+      foreign.** The pivot proof relates normal completions only, so it does
+      not show that a moved declaration cannot throw ahead of crossed
+      effects. For a declaration that reads other units' bindings, Lean
+      proves it (`checkedInit_noThrow` in
+      [`LinkedPivotInit.lean`](../../EsmSplit/CoreJS/LinkedPivotInit.lean)):
+      its initializer is primitives, binding reads, arrays and string-keyed
+      object literals, and each read binding is initialized before it runs.
+      The proof is checked per move but not yet part of the transition's
+      stated guarantee, which stays `NormalEquivalent`; exporting it needs a
+      guarantee that composes across transitions. Inert units, functions,
+      classes and opaque closure declarations still rely on the syntactic
+      `throwingAdvance?` gate in `Hoisted.lean`. Their no-throw proofs need
+      `makeFunc`, class definition (a static `prototype` member throws in the
+      model) and opaque closure lemmas.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The

@@ -69,9 +69,9 @@ source, unless it is inert or an allocation-only declaration whose reads are
 all initialized. Such a unit cannot throw, so a crossed effect that the source
 runs before a failure still runs. The pivot proof relates normal completions
 only and would otherwise accept suppressing output before an uncaught
-exception. A `var` binding is initialized at link. Another read binding counts
-as initialized once a declaration of it has completed earlier in the
-candidate; otherwise the read may throw in its TDZ. -/
+exception. A read of another unit's binding passes here; the linked pivot
+check proves it initialized. A read of the unit's own binding counts as
+initialized only for a `var`, which is initialized at link. -/
 private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat × String) := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}
@@ -90,8 +90,12 @@ private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat 
     if done < i && !u.stmt.inert then
       match u.stmt.allocs with
       | some (_, reads) =>
+        -- A read of another unit's binding is left to the linked pivot
+        -- check, which proves it initialized (`checkedInit_noThrow`).
         let uninitialized := reads.find? fun x =>
-          !((u.env.vars.lookup x).any initialized.contains)
+          match u.env.vars.lookup x with
+          | some a => a.region == u.id + 1 && !initialized.contains a
+          | none => true
         if let some x := uninitialized then
           return some (u.id, s!"it may read {x} before its initialization (TDZ)")
       | none =>
@@ -99,9 +103,6 @@ private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat 
     seen := seen.insert i
     while seen.contains done do
       done := done + 1
-    if let .decl _ x _ := u.stmt then
-      if let some a := u.env.vars.lookup x then
-        initialized := initialized.insert a
   return none
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
