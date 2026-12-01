@@ -20,7 +20,8 @@ The operator listed the directions without ranking them. The DAG also tracks the
 - [Architecture overview](architecture_overview.md) — four whole directions for where Agentplane's
   objects and data live, the operator's workflows through each, what Agentplane borrows from
   Kubernetes and what each direction keeps or replaces, what is right under every direction, and the
-  experiments that would narrow the choice; no direction chosen
+  experiments that would narrow the choice. The [use cases after the Identity move](architecture_overview.md#use-cases-after-the-identity-move-to-postgresql)
+  include standalone MCP Actions and standalone egress for OpenClaw.
 - [Decoupling from Kubernetes](kubernetes_decoupling.md) — what ties Agentplane to Kubernetes, which
   tests need it, and four composable options (API-server-only test tier, seams behind service APIs,
   environments without Kubernetes, moving the record store); no direction chosen

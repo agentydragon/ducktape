@@ -12,6 +12,50 @@ right under every direction and the experiments that would narrow the choice. Ea
 [task DAG](task_dag.md) node stays authoritative until a direction is chosen; the chosen parts then
 land in their owning docs and DAG nodes, and this file is deleted.
 
+## Use cases after the Identity move to PostgreSQL
+
+Two deployments should work independently. Both need Identities and policy bindings. Identities
+now live in PostgreSQL. Kubernetes still holds policy sets, bindings and workload credential
+registrations, so moving Identities alone leaves the API server on both paths.
+
+- **Actions over MCP only, without an egress proxy.** An external MCP client submits an Action
+  through its authenticated Connection. The Action Service evaluates the bound Identity's
+  auto-approval policy or asks the operator for a decision, then records the outcome. The client
+  manages its own network. An operator should be able to run this with the proxy disabled and
+  with no proxy CA, Sandbox, Session, central sampler or Session History. [MCP edge](../mcp_edge/README.md)
+- **Egress only for an external workload.** OpenClaw runs under its own supervisor, presents a
+  workload credential for its Agentplane Identity, and sends a request through the proxy. The
+  proxy checks the Identity's egress rules and substitutes the upstream credential when the rule
+  calls for it. This should work without MCP, Actions or any Agentplane-hosted agent. The proxy
+  already writes best-effort admission decisions to PostgreSQL independently of Session History.
+  [Egress decision history](../egress/README.md#decision-history)
+
+### Cases to explore
+
+- Run a hosted harness in a Sandbox with network access set by its host. Can a Session use
+  ordinary host-provided networking, or run offline when its harness and model permit it,
+  without configuring credential substitution?
+- Use Kubernetes to run a Sandbox, or to give an Identity temporary access to a cluster. These
+  can be separate choices. For a grant, Agentplane can record what access was requested and a
+  controller can report when the ServiceAccount and RoleBinding actually exist. Could the two
+  external-client cases above be integration-tested with PostgreSQL and no API server?
+- If a Session uses an [authored thread](../x/authored_conversation/README.md), what must it
+  retain to continue? Which raw harness events can go to an optional History service?
+
+### Open boundary decisions
+
+An open Session could block deletion of its Identity, or its harness could keep running after
+deletion and lose the ability to act as that Identity. Ideally, once deletion succeeds, every
+proxy replica would refuse a new request from that Identity. Reading the PostgreSQL primary at
+admission can give that guarantee at the cost of a database lookup per request. Today's Identity
+watch has a propagation delay. What should happen to a stream the proxy already admitted?
+[Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
+
+Which changes to Identities, workload credentials, policies and bindings need one transaction?
+Then consider what to ship together. One binary with an optional proxy listener could serve
+both deployments. Running that same binary as a separate proxy process would let it read
+authorization state without holding credentials to change grants.
+
 ## Why the questions are one cluster
 
 Each of these changes the others:
