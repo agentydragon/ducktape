@@ -120,3 +120,24 @@ test("move a subclass whose constructor destructures a defaulted object with res
   });
   assert.deepEqual(observed, original);
 });
+
+test("move subclasses whose constructors branch, throw or read `this` before super", () => {
+  const { modules, original, observed } = moveFixture("super_prefix", [
+    { source: "entry.mjs", target: "base.mjs", units: [0, 1] },
+    { source: "entry.mjs", target: "classes.mjs", units: [2, 3, 4], importOrder: ["base.mjs"] },
+  ]);
+  assert.deepEqual(modules, ["base.mjs", "classes.mjs", "entry.mjs"]);
+  assert.deepEqual(original, {
+    output:
+      '{"value":"named"}\n' +
+      "TypeError\n" +
+      '{"value":"item-7","label":"item-7"}\n' +
+      '{"value":"then","flag":true}\n' +
+      '{"value":"else","flag":false}\n' +
+      '{"value":"late"}\n' +
+      "ReferenceError\n" +
+      "base named,lenient,base item-7,then,base then,else,base else,base late\n",
+    exports: {},
+  });
+  assert.deepEqual(observed, original);
+});

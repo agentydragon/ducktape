@@ -778,14 +778,17 @@ private def prepareNewTargetFunction (j : Json) : Except String Json := do
   let body := prepareNewTarget (← j.getObjVal? "body")
   return .obj ((fields.insert "params" params).insert "body" body)
 
-/-- Resolve lexical `this` in prefix and argument arrows to the constructor's
-receiver cell. Ordinary functions, including object methods, bind their own receiver. -/
-private partial def prepareBeforeSuper (j : Json) (allowFunctions : Bool) (underArrow := false) :
-    Except String Json := do
+/-- Resolve `this` in the prefix, superclass arguments and their arrows to the constructor's
+receiver cell, which stays in its dead zone until the superclass call returns: reading it
+throws a `ReferenceError`, as the unbound `this` does. Ordinary functions, including object
+methods, bind their own receiver. Without `readsReceiver` (parameter defaults, which run
+before the cell exists) `this` is refused. A prefix `return` is refused outside arrows. -/
+private partial def prepareBeforeSuper (j : Json) (allowFunctions readsReceiver : Bool)
+    (underArrow := false) : Except String Json := do
   match j with
   | .obj fields =>
     let kind := (field j "type").toOption.getD ""
-    if kind == "ThisExpression" && underArrow then
+    if kind == "ThisExpression" && readsReceiver then
       return Json.mkObj [("type", .str "CoreJSDerivedReceiver")]
     if kind == "FunctionExpression" && allowFunctions then
       return j
@@ -793,7 +796,8 @@ private partial def prepareBeforeSuper (j : Json) (allowFunctions : Bool) (under
         ["ThisExpression", "Super", "MetaProperty", "FunctionDeclaration", "ClassExpression",
                 "ClassDeclaration"].contains
             kind ||
-          (["ArrowFunctionExpression", "FunctionExpression"].contains kind && !allowFunctions) then
+          (["ArrowFunctionExpression", "FunctionExpression"].contains kind && !allowFunctions) ||
+          (kind == "ReturnStatement" && !underArrow) then
       throw s!"unsupported {kind} before super"
     if
         kind == "CallExpression" &&
@@ -802,10 +806,10 @@ private partial def prepareBeforeSuper (j : Json) (allowFunctions : Bool) (under
     let capturesReceiver := underArrow || kind == "ArrowFunctionExpression"
     let entries ←
       fields.toList.mapM fun (key, value) => do
-          pure (key, ← prepareBeforeSuper value allowFunctions capturesReceiver)
+          pure (key, ← prepareBeforeSuper value allowFunctions readsReceiver capturesReceiver)
     return Json.mkObj entries
   | .arr items =>
-    return .arr (← items.mapM (prepareBeforeSuper · allowFunctions underArrow))
+    return .arr (← items.mapM (prepareBeforeSuper · allowFunctions readsReceiver underArrow))
   | _ =>
     return j
 
@@ -1638,35 +1642,24 @@ private partial def linkedBeforeSuper (profile : HostProfile) (imports : List Na
   for stmt in statements do
     match ← field stmt "type" with
     | "VariableDeclaration" =>
-      let prepared ← prepareBeforeSuper stmt true
+      let prepared ← prepareBeforeSuper stmt true true
       let kind ← field prepared "kind"
       for d in ← prepared.getObjValAs? (Array Json) "declarations" do
         before :=
           before ++ (← linkedPrefixDeclarator (linkedExpr profile imports true) kind d before.size)
     | "ExpressionStatement" =>
-      let expr ← prepareBeforeSuper (← stmt.getObjVal? "expression") true
+      let expr ← prepareBeforeSuper (← stmt.getObjVal? "expression") true true
       before := before.push (.expr (← linkedExpr profile imports true "" expr))
-    | "IfStatement" =>
-      let consequent ← stmt.getObjVal? "consequent"
-      let branch ←
-        if (← field consequent "type") == "BlockStatement" then
-          consequent.getObjValAs? (List Json) "body"
-        else
-          pure [consequent]
-      unless
-        (← stmt.getObjVal? "alternate") == .null && branch.length == 1 &&
-          branch.head?.any (fun arm => (field arm "type").toOption == some "ThrowStatement") do
-        throw "unsupported IfStatement before super"
-      -- The guard either falls through or throws before selecting the superclass.
+    | _ =>
+      -- Any other statement runs to completion or throws before the superclass call; a
+      -- non-normal completion makes the derived constructor's evaluation unknown.
       before :=
-        before.push (← linkedStatement profile imports .function (← prepareBeforeSuper stmt true))
-    | other =>
-      throw s!"unsupported {other} before super"
+        before.push (← linkedStatement profile imports .function (← prepareBeforeSuper stmt true true))
   return before.toList
 private partial def linkedSuperArguments (profile : HostProfile) (imports : List Name)
     (rawArgs : List Json) : Except String (List Expr) :=
   rawArgs.mapM fun arg => do
-    linkedArgument (linkedExpr profile imports true "") (← prepareBeforeSuper arg true)
+    linkedArgument (linkedExpr profile imports true "") (← prepareBeforeSuper arg true true)
 private partial def linkedSuperArm (profile : HostProfile) (imports : List Name) (arm : Nat)
     (statements : List Json) (call : Json) : Except String (List Name × Stmt × List Expr) := do
   let before ← linkedBeforeSuper profile imports statements
@@ -1681,12 +1674,12 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
   for param in ← fn.getObjValAs? (Array Json) "params" do
     let (target, fallback) ← splitBindingDefault param
     if let some e := fallback then
-      discard <| prepareBeforeSuper e false
+      discard <| prepareBeforeSuper e false false
     match ← field target "type" with
     | "ObjectPattern" =>
       for (_, propertyDefault) in ← objectParameterBindings target do
         if let some e := propertyDefault then
-          discard <| prepareBeforeSuper e false
+          discard <| prepareBeforeSuper e false false
     | "RestElement" =>
       discard <| localBinding (← target.getObjVal? "argument")
     | _ =>
@@ -1718,7 +1711,7 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
       conditionalSuper? first then
       do
         let before ← linkedBeforeSuper profile imports prefixStmts
-        let test ← linkedExpr profile imports true "" (← prepareBeforeSuper test true)
+        let test ← linkedExpr profile imports true "" (← prepareBeforeSuper test true true)
         let (yesSlots, yes, yesArgs) ← linkedSuperArm profile imports 0 yesPrefix yesCall
         let (noSlots, no, noArgs) ← linkedSuperArm profile imports 1 noPrefix noCall
         let choice := ":super-branch"
