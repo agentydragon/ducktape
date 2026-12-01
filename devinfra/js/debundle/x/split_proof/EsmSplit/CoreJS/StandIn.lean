@@ -34,6 +34,10 @@ private def pairs (j : Json) (key : String) : Except String (List (String × Str
     let #[a, b] ← pair.getArr? | throw s!"expected pairs in {key}"
     return (← a.getStr?, ← b.getStr?)
 
+/-- The set of `names`, if no name occurs twice. -/
+private def distinct (names : List String) : Option (Std.HashSet String) :=
+  names.foldlM (init := {}) fun seen x => if seen.contains x then none else some (seen.insert x)
+
 /-- Build the stand-in for module `name` from its frontend summary. `id` is
 the unit's graph-wide identity, which is also its opaque code. -/
 def decode (name : String) (summary : Json) (id : Nat) : Except String Module := do
@@ -51,14 +55,16 @@ def decode (name : String) (summary : Json) (id : Nat) : Except String Module :=
     throw s!"{name}: assignment to imported binding {x}"
   let imported := imports.flatMap fun i => i.names.map Prod.snd
   let declared := decls.map Prod.fst ++ funs.map (·.1)
-  unless (declared ++ imported).Nodup do
+  -- A large chunk declares tens of thousands of names, so check with sets.
+  let some bindings := distinct (declared ++ imported) |
     throw s!"{name}: a stand-in binding is declared twice"
-  unless free.Nodup && free.all imported.contains do
+  let importSet := Std.HashSet.ofList imported
+  unless (distinct free).isSome && free.all importSet.contains do
     throw s!"{name}: stand-in captures must be imported bindings"
-  unless (exports.map Prod.fst).Nodup do
+  unless (distinct (exports.map Prod.fst)).isSome do
     throw s!"{name}: duplicate export"
   for (pub, loc) in exports do
-    unless declared.contains loc || imported.contains loc do
+    unless bindings.contains loc do
       throw s!"{name}: export {pub} names no module binding"
   return { name, imports, exports, body := [(id, .opaque id decls funs free .world)] }
 
