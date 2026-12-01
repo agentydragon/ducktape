@@ -109,7 +109,7 @@ structure GraphPart where
 private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except String GraphPart := do
   let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
   let current : Program := ⟨part.file.name, part.modules.map fun m => { m with body := localRows m }⟩
-  request.checkSelection current (some part.file.nodes)
+  request.checkSelection current part.file.name (some part.file.nodes)
 
   -- Plan inside the original lexical scope. The extra planner row keeps the
   -- public interface in the original module, even for moved inline exports.
@@ -156,11 +156,14 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
       if let some name := (bundle.stmt id).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
-  -- Keep every unit that uses `import()` or `import.meta` at its original module path.
+  -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
   for m in modules do
     if m.name != part.file.name then
-      for (id, _) in m.body do
-        if part.file.nodes[id - part.base]?.any (ModuleLocation.dependent <| .ofModuleItem ·.item) then
+      for (id, stmt) in m.body do
+        if part.file.nodes[id - part.base]?.any fun node =>
+            let n := ESTree.Node.ofModuleItem node.item
+            ModuleLocation.dependent n &&
+              !(ModuleLocation.relocatable part.file.name n && !stmt matches .opaque ..) then
           throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
   return { part with modules }
 

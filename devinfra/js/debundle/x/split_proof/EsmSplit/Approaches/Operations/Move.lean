@@ -244,8 +244,9 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
     if retained.execOrder == plan.execOrder then throw reason
     (checkIndexedPlan indexed spec retained).mapError (fun _ => reason)
 
-def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (sourceNodes : Option (Array ESTree.TopLevel)) :
-    Except String Unit := do
+/-- `origin` is the path of the original module that `sourceNodes` come from. -/
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : String)
+    (sourceNodes : Option (Array ESTree.TopLevel)) : Except String Unit := do
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
   unless (program.find operation.target).isNone do
@@ -261,7 +262,9 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       | none => throw s!"unknown source unit {unit}"
     if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)) then
       throw s!"default export expression at unit {unit} must stay in its original module"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any (ModuleLocation.dependent <| .ofModuleItem ·.item)) then
+    if sourceNodes.any (fun nodes => nodes[unit]?.any fun node =>
+        let n := ESTree.Node.ofModuleItem node.item
+        ModuleLocation.dependent n && !(ModuleLocation.relocatable origin n && !stmt matches .opaque ..)) then
       throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
     let movable := match sourceNodes with
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
@@ -277,7 +280,7 @@ def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.
 
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String (Transition state.program) := do
-  operation.checkSelection state.program (state.indexed.map (·.source.nodes))
+  operation.checkSelection state.program state.program.entry (state.indexed.map (·.source.nodes))
   let spec := placement state.program operation
   let denseMove (_ : Unit) : Except String (Transition state.baseline) := do
     let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion

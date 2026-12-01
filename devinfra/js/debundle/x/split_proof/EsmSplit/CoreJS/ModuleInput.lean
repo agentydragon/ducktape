@@ -1,4 +1,5 @@
 import EsmSplit.CoreJS.ESTreeName
+import EsmSplit.ModulePath
 
 /-! Static module requests in parsed ESTree and emitted glue. -/
 
@@ -38,6 +39,16 @@ def literalImportTarget (importer : String) : ESTree.Expr → Option String
     let request ← (ESTreeName.stringLiteral l).toOption
     (resolve importer request).toOption
   | _ => none
+
+/-- The specifier `l` of an `import()` at `origin`, rewritten to request the same module path from `importer`. -/
+def rebaseImportSpecifier (origin importer : String) (l : ESTree.Literal) : ESTree.Literal :=
+  match literalImportTarget origin (.importCall (.literal l) none) with
+  | some target =>
+    let request := EsmSplit.relativeUrlSpecifier importer target
+    if l.string? == some request then l
+    else { key := some ("s:" ++ request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
+           span := l.span }
+  | none => l
 
 /-- A non-optional `import.meta.url` read. -/
 def isImportMetaUrl : ESTree.Expr → Bool

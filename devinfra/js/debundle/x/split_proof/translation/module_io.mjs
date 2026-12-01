@@ -5,6 +5,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { dumpParsed } from "./annotated_estree.mjs";
 import { acorn, dump, eslintScope, loadSnapshot } from "./parser.mjs";
+import { callableText } from "./print.mjs";
 import { literalKey, needsPrintRange, parseModule, topLevelStatements } from "./scope_metadata.mjs";
 import { summarize } from "./stand_in_summary.mjs";
 
@@ -80,7 +81,7 @@ function callableSource(node, source, description) {
     node.end > source.length
   )
     throw new Error(`${description}: expected source offsets for ${node.type}`);
-  return source.slice(node.start, node.end);
+  return callableText(node, source);
 }
 
 function comparableAst(node, source, description, taggedTemplateQuasi = false) {

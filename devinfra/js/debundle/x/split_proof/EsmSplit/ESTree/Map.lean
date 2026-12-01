@@ -20,6 +20,8 @@ structure Hooks (m : Type → Type) where
   function : Function → m Function
   /-- Runs on the quasi of a tagged template, before the quasi and the tag are rebuilt. -/
   taggedQuasi : TemplateLiteral → m TemplateLiteral
+  /-- Runs on the string literal specifier of an `import()` without options, before `literal`. -/
+  importSpecifier : Literal → Literal := id
 
 variable {m : Type → Type} [Monad m] (h : Hooks m)
 
@@ -31,7 +33,7 @@ mutual
 
 partial def expr : Expr → m Expr
   | .identifier id => pure (.identifier (h.identifier id))
-  | .literal l => pure (.literal (h.literal l))
+  | .literal l => pure (.literal (h.literal { l with span := h.span l.span }))
   | .this_ => pure .this_
   | .super => pure .super
   | .array elements => .array <$> elements.mapM (·.mapM element)
@@ -71,6 +73,9 @@ partial def expr : Expr → m Expr
   | .await argument => .await <$> expr argument
   | .chain expression => .chain <$> expr expression
   | .importCall source options => do
+    let source := match source, options with
+      | .literal l, none => .literal (h.importSpecifier l)
+      | _, _ => source
     let options ← options.mapM expr
     return .importCall (← expr source) options
   | .metaProperty meta_ property => pure (.metaProperty (h.identifier meta_) (h.identifier property))

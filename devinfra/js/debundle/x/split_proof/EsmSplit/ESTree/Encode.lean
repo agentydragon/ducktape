@@ -51,7 +51,7 @@ def literal (l : Literal) : Json :=
     | some (.bool b) => [("value", .bool b)]
     | some (.number n) => [("value", .num n)]
     | some (.string s) => [("value", .str s)]
-  node "Literal"
+  withSpan l.span <| node "Literal"
     ((l.key.toList.map fun k => ("lit", .str k)) ++ (l.raw.toList.map fun r => ("raw", .str r)) ++ value ++
       (l.regex.toList.map fun r => ("regex", Json.mkObj [("pattern", .str r.pattern), ("flags", .str r.flags)])) ++
       (l.bigint.toList.map fun b => ("bigint", .str b)))

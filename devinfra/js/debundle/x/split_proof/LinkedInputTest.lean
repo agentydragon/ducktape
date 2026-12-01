@@ -113,7 +113,7 @@ private def expressionReadback (input : Json) : Except String Json := do
   let decoded ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs"
   let files := singleFile "entry.mjs" (← programField input "observed")
   let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files decoded.program .openWorldReferences
-    (sourceNodes := some nodes)
+    (sourceNodes := some (.single "entry.mjs" nodes))
   return toJson true
 
 private def structural (input : Json) : Except String Json := do

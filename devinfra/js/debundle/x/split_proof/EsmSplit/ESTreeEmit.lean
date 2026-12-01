@@ -1,4 +1,6 @@
+import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.Syntax
+import EsmSplit.ESTree.Map
 import EsmSplit.Lower
 import EsmSplit.ModulePath
 import EsmSplit.Plan
@@ -129,10 +131,25 @@ private def coreIdentifier (name : String) : Except String Identifier := do
     throw s!"unsupported CoreJS binding name `{name}`"
   return identifier name
 
+/-- Each `import()` specifier of a unit moved from `origin` to `importer` requests the same module path. -/
+private def rebaseImports (origin : Option String) (importer : String) (ast : TopLevel) : TopLevel :=
+  match origin with
+  | some origin =>
+    if origin == importer then ast
+    else
+      { ast with
+        item := Id.run <| ESTree.Map.moduleItem {
+          function := pure, taggedQuasi := pure
+          importSpecifier := CoreJS.ModuleInput.rebaseImportSpecifier origin importer } ast.item }
+  | none => ast
+
 /-- Each constructed row keeps its authenticated source ordinal. Take the
-executable syntax from that row and publish exports from the constructed graph. -/
-private def sourceStatement (nodes : Array TopLevel) (id : Nat) : Except String TopLevel := do
+executable syntax from that row, as a request from `importer` for a unit of the
+original module at `origin`, and publish exports from the constructed graph. -/
+private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (importer : String) (id : Nat) :
+    Except String TopLevel := do
   let some ast := nodes[id]? | throw s!"source unit {id} is missing"
+  let ast := rebaseImports origin importer ast
   match ast.item with
   | .exportDefault (.expression _) => return ast
   -- The declaration node has no span of its own; a function or class keeps its print range.
@@ -142,7 +159,8 @@ private def sourceStatement (nodes : Array TopLevel) (id : Nat) : Except String 
   | .exportNamed _ => throw s!"source unit {id} has no declaration to emit"
   | _ => return ast
 
-private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (hashbang : Option String) :
+private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Option String)
+    (hashbang : Option String) :
     Except String Program := do
   let imports ←
     m.imports.mapM fun req => do
@@ -151,7 +169,7 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (hashbang : 
               return ImportSpecifier.named (moduleName published) (← coreIdentifier localName)
         return ModuleItem.import_
           { specifiers := specs.toArray, source := literal (relativeUrlSpecifier m.name req.source), attributes := #[] }
-  let body ← m.body.mapM fun (id, _) => sourceStatement nodes id
+  let body ← m.body.mapM fun (id, _) => sourceStatement nodes origin m.name id
   let exportList (pairs : List (String × String)) : Except String (List ModuleItem) := do
     if pairs.isEmpty then return []
     let specs ← pairs.mapM fun (published, localName) => do
@@ -169,13 +187,16 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (hashbang : 
     sourceType := .module, hashbang }
 
 /-- Adapt the constructor's actual CoreJS modules to the existing ESTree
-printer. No plan is reconstructed here. -/
-def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : String) : Except String Files := do
+printer. No plan is reconstructed here. With `origin`, every unit comes from the original module at that path,
+and a moved unit's `import()` specifiers are rewritten to request the same module paths; otherwise the units keep
+their specifiers. -/
+def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : String) (origin : Option String) :
+    Except String Files := do
   let names := program.modules.map (·.name)
   validateModulePaths names
   unless names.Nodup && names.contains program.entry do
     throw "invalid CoreJS output module paths"
   program.modules.foldlM (init := {}) fun files m => do
-    return files.insert m.name (← coreModule m nodes (if m.name == program.entry then hashbangOf source else none))
+    return files.insert m.name (← coreModule m nodes origin (if m.name == program.entry then hashbangOf source else none))
 
 end EsmSplit.ESTreeEmit

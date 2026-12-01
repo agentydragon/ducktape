@@ -26,17 +26,48 @@ const expressionsPrecedence = {
   ParenthesizedExpression: EXPRESSIONS_PRECEDENCE.SequenceExpression,
 };
 
+// Each import() specifier a move rewrote keeps its original source range and its new spelling.
+function rewrittenSpecifiers(node, source, out = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) rewrittenSpecifiers(child, source, out);
+  } else if (node && typeof node === "object") {
+    if (
+      node.type === "Literal" &&
+      Number.isInteger(node.start) &&
+      typeof node.raw === "string" &&
+      source.slice(node.start, node.end) !== node.raw
+    )
+      out.push(node);
+    for (const [key, child] of Object.entries(node)) if (key !== "type") rewrittenSpecifiers(child, source, out);
+  }
+  return out;
+}
+
+/** The source text of a callable with a source range, with its rewritten import() specifiers. */
+export function callableText(node, source) {
+  let text = "";
+  let at = node.start;
+  for (const literal of rewrittenSpecifiers(node, source).toSorted((a, b) => a.start - b.start)) {
+    if (literal.start < at || literal.end > node.end)
+      throw new Error("expected a rewritten import() specifier inside the callable");
+    text += source.slice(at, literal.start) + literal.raw;
+    at = literal.end;
+  }
+  return text + source.slice(at, node.end);
+}
+
 export function printProgram(program, source) {
   if (program.type !== "Program" || program.sourceType !== "module")
     throw new Error("expected an ESTree module Program");
 
   // ECMAScript exposes a callable's exact source, including comments and whitespace,
-  // through Function.prototype.toString. The splitter moves these nodes intact.
+  // through Function.prototype.toString. The splitter moves these nodes intact, except
+  // for import() specifiers it rewrote to request the same module from a new location.
   function writeCallable(node, state) {
     const { start, end } = node;
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > source.length)
       throw new Error(`expected a source range for ${node.type}`);
-    state.write(source.slice(start, end));
+    state.write(callableText(node, source));
   }
 
   const generator = {

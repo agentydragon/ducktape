@@ -74,6 +74,9 @@ structure Literal where
   value : Option LiteralValue := none
   regex : Option RegExp := none
   bigint : Option String := none
+  /-- Kept only for the specifier of an `import()`, which a move can rewrite inside a callable printed
+  verbatim (`translation/print.mjs`). -/
+  span : Option Span := none
   deriving Repr, BEq, Hashable, Inhabited
 
 /-- The text of a string literal: its `lit` key without the `s:` tag, or the value of Lean-built glue. `none` for any

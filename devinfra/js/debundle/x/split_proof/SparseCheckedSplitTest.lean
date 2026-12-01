@@ -148,7 +148,7 @@ def test : IO Unit := do
     throw (IO.userError "fuel exhaustion changed")
   checkEmitterBoundary
   expectError "source unit 0 is missing"
-      (EsmSplit.ESTreeEmit.corePrograms original #[] "")
+      (EsmSplit.ESTreeEmit.corePrograms original #[] "" none)
 
 end SparseCheckedSplitTest
 
