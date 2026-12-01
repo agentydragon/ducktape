@@ -318,11 +318,44 @@ refusal names units of the already moved blocks 39c and 39d, not of 39e.
 Each block's import list (the predicted `importOrder`, which the CLI
 accepted) names only earlier blocks and the original providers. So ECMA-262
 evaluation order would keep 39c before 39d. The schedule the checker compares
-puts unit 8825 (39d) ahead of 8809 (39c). Not yet classified: either the
-linked schedule orders the new modules differently from their import lists,
-or the refusal reports units other than the reordered ones. The refusal
-names only unit ids, which here include ids outside the input. See the PLAN
-item "Name the modules in exchange refusals".
+puts unit 8825 (39d) ahead of 8809 (39c). Root cause: the
+synthetic template-object provider. `LinkedInput.installTemplates` gives each
+live tagged-template site a `const` in a provider module, with ids from the
+input size (9710) upward. The entry's 37 sites, in source order, take ids
+9710–9746. Id 9727 is the 18th site, inside a block-39 unit whose 14 sites
+are all inside a function body. The provider is linked into every module
+that reads a site. Moving a module's sites out changes where the provider
+evaluates relative to that module's other imports. The checker then has to
+commute template allocations with the imported unit (here the vendor
+stand-in) and refuses (`may throw ahead`). In JavaScript a template object
+is allocated lazily, at the site, so the provider's position is a modelling
+artifact.
+
+Minimal repro, independent of the app:
+
+```js
+// vendor.js
+export const tag = (s) => s.raw.join("|");
+// entry.mjs
+import { tag } from "./vendor.js";
+function early() {
+  return tag`a${1}b`;
+}
+function late() {
+  return tag`c${2}d`;
+}
+export const result = [early, late];
+```
+
+Moving `early` alone is accepted. Moving both is refused with `cannot exchange
+units 6 and 4; unit 4 may throw ahead` (4 = the vendor module, 6 = a template
+object). It is refused the same way when the vendor module has no other
+statement, and with `--lower-all`.
+
+Keeping block 39's template-site units in the entry avoids the provider
+refusal, but the block's effectful initializers then cannot run ahead of the
+kept arrow `const` (`cannot exchange units … may throw ahead`). The peel stays
+at 90.5%. PLAN.md: "Template-object provider ordering".
 
 ## Timing and memory
 
