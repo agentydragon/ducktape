@@ -37,11 +37,12 @@ type Service struct {
 	objects            client.WithWatch
 	informers          informers
 	// identities holds the Identity record: Kubernetes or the Policy Controller's database.
-	identities       identityBackend
-	sandboxes        *sandboxreader.Reader
-	readerServiceIDs []string
-	readerServices   sets.Set[string]
-	writerServices   []string
+	identities            identityBackend
+	sandboxes             *sandboxreader.Reader
+	readerServiceIDs      []string
+	readerServices        sets.Set[string]
+	writerServices        []string
+	policyManagerServices []string
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
@@ -84,7 +85,7 @@ func New(
 	namespace string,
 	workloadNamespaces []string,
 	objects client.WithWatch,
-	readerServices, writerServices []string,
+	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
 ) (*Service, error) {
@@ -96,6 +97,9 @@ func New(
 	}
 	if err := auth.ValidateServiceCallers(writerServices); err != nil {
 		return nil, errors.New("invalid PolicyService writer service allowlist")
+	}
+	if err := auth.ValidateServiceCallers(policyManagerServices); err != nil {
+		return nil, errors.New("invalid PolicyService policy manager allowlist")
 	}
 	if err := ValidateClaimOwners(claimOwners); err != nil {
 		return nil, err
@@ -122,7 +126,7 @@ func New(
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
 		informers: shared, identities: identities, sandboxes: sandboxes,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
-		claimOwners: maps.Clone(claimOwners),
+		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil
 }
 
@@ -170,6 +174,8 @@ func (*Service) NeedLeaderElection() bool { return false }
 
 var (
 	readerServiceMethods = []string{
+		policypb.PolicyService_GetPolicySet_FullMethodName,
+		policypb.PolicyService_GetPolicyBinding_FullMethodName,
 		policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 		policypb.PolicyService_WatchPolicySets_FullMethodName,
 		policypb.PolicyService_ListPolicySetNames_FullMethodName,
@@ -190,12 +196,12 @@ var (
 	}
 )
 
-var declarationServiceMethods = []string{
-	policypb.PolicyService_GetPolicySet_FullMethodName,
-	policypb.PolicyService_PutPolicySet_FullMethodName,
+var policyMutationMethods = []string{
+	policypb.PolicyService_CreatePolicySet_FullMethodName,
+	policypb.PolicyService_UpdatePolicySet_FullMethodName,
 	policypb.PolicyService_DeletePolicySet_FullMethodName,
-	policypb.PolicyService_GetPolicyBinding_FullMethodName,
-	policypb.PolicyService_PutPolicyBinding_FullMethodName,
+	policypb.PolicyService_CreatePolicyBinding_FullMethodName,
+	policypb.PolicyService_UpdatePolicyBinding_FullMethodName,
 	policypb.PolicyService_DeletePolicyBinding_FullMethodName,
 }
 
@@ -229,10 +235,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 	for _, method := range claimServiceMethods {
 		methods[method] = claimants
 	}
-	var providers, launchers, reporters []string
-	if slices.Contains(s.writerServices, peertls.CrossplaneProviderAgentplaneURI) {
-		providers = append(providers, peertls.CrossplaneProviderAgentplaneURI)
-	}
+	var launchers, reporters []string
 	if slices.Contains(s.writerServices, peertls.ActionsURI) {
 		launchers = append(launchers, peertls.ActionsURI)
 	}
@@ -241,7 +244,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 			reporters = append(reporters, id)
 		}
 	}
-	declaration, err := auth.Services(providers)
+	manager, err := auth.Services(s.policyManagerServices)
 	if err != nil {
 		return nil, err
 	}
@@ -253,8 +256,8 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, method := range declarationServiceMethods {
-		methods[method] = declaration
+	for _, method := range policyMutationMethods {
+		methods[method] = manager
 	}
 	methods[policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName] = launcher
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter

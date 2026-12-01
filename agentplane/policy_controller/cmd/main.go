@@ -160,7 +160,7 @@ func run(c config) error {
 		}
 		records = store
 	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.ClaimOwners, records)
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, records)
 	if err != nil {
 		return err
 	}

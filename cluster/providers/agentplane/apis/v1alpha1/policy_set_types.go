@@ -8,9 +8,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// AdoptLegacyAnnotation opts a declaration into taking ownership of a matching imported GitOps record.
-const AdoptLegacyAnnotation = Group + "/adopt-legacy"
-
 type PolicyObservation struct {
 	// UID identifies the PolicyService record independently of the Kubernetes declaration's UID.
 	UID string `json:"uid,omitempty"`

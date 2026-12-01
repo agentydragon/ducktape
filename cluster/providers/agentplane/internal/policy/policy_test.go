@@ -33,54 +33,50 @@ const (
 )
 
 type testStore[S proto.Message] struct {
-	current record[S]
-	puts    []mutation[S]
-	deletes []recordKey
+	current     record[S]
+	createdWith string
+	creates     []string
+	updates     []recordKey
+	deletes     []recordKey
 }
 
-func (f *testStore[S]) seed(spec S, owner string, legacy bool) {
-	f.current = record[S]{
-		identity:       &policypb.PolicyResourceIdentity{Namespace: namespace, Name: name, Uid: recordUID},
-		declarationUID: owner, legacy: legacy, spec: spec,
-	}
+func (f *testStore[S]) seed(spec S, createKey string) {
+	f.current = record[S]{identity: &policypb.PolicyResourceIdentity{Namespace: namespace, Name: name, Uid: recordUID}, spec: spec}
+	f.createdWith = createKey
 }
 
-func (f *testStore[S]) get(name string) (record[S], error) {
-	if f.current.identity == nil || f.current.identity.GetName() != name {
+func (f *testStore[S]) get(name, createKey string) (record[S], error) {
+	if f.current.identity.GetName() != name || (createKey != "" && createKey != f.createdWith) {
 		return record[S]{}, status.Error(codes.NotFound, "record does not exist")
 	}
 	return f.current, nil
 }
 
-func (f *testStore[S]) put(in mutation[S]) error {
-	f.puts = append(f.puts, in)
-	if f.current.identity == nil {
-		if in.recordUID != "" || in.adoptLegacy {
-			return status.Error(codes.NotFound, "record does not exist")
+func (f *testStore[S]) create(name, key string, spec S) error {
+	f.creates = append(f.creates, key)
+	if f.current.identity != nil {
+		if key != "" && key == f.createdWith && f.current.identity.GetName() == name && proto.Equal(f.current.spec, spec) {
+			return nil
 		}
-		f.seed(in.spec, in.declarationUID, false)
-		return nil
+		return status.Error(codes.AlreadyExists, "name in use")
 	}
-	if f.current.identity.GetName() != in.name || f.current.identity.GetUid() != in.recordUID {
+	f.seed(spec, key)
+	return nil
+}
+
+func (f *testStore[S]) update(key recordKey, spec S) error {
+	f.updates = append(f.updates, key)
+	if f.current.identity.GetName() != key.name || f.current.identity.GetUid() != key.recordUID {
 		return status.Error(codes.FailedPrecondition, "record UID changed")
 	}
-	if in.adoptLegacy && f.current.legacy && f.current.declarationUID == "" &&
-		in.declarationNamespace == f.current.identity.GetNamespace() && proto.Equal(in.spec, f.current.spec) {
-		f.current.declarationUID = in.declarationUID
-		f.current.legacy = false
-		return nil
-	}
-	if f.current.declarationUID != in.declarationUID {
-		return status.Error(codes.FailedPrecondition, "declaration UID changed")
-	}
-	f.current.spec = in.spec
+	f.current.spec = spec
 	return nil
 }
 
 func (f *testStore[S]) delete(key recordKey) error {
 	f.deletes = append(f.deletes, key)
-	if f.current.identity.GetName() != key.name || f.current.identity.GetUid() != key.recordUID || f.current.declarationUID != key.declarationUID {
-		return status.Error(codes.FailedPrecondition, "record identity changed")
+	if f.current.identity.GetName() != key.name || f.current.identity.GetUid() != key.recordUID {
+		return status.Error(codes.FailedPrecondition, "record UID changed")
 	}
 	f.current = record[S]{}
 	return nil
@@ -92,22 +88,20 @@ type setService struct {
 }
 
 func (f setService) GetPolicySet(_ context.Context, in *policypb.GetPolicySetRequest, _ ...grpc.CallOption) (*policypb.GetPolicySetResponse, error) {
-	got, err := f.get(in.GetName())
-	return &policypb.GetPolicySetResponse{
-		PolicySet:      &policypb.PolicySet{Identity: got.identity, Spec: got.spec},
-		DeclarationUid: got.declarationUID, LegacyDeclaration: got.legacy,
-	}, err
+	got, err := f.get(in.GetName(), in.GetCreateIdempotencyKey())
+	return &policypb.GetPolicySetResponse{PolicySet: &policypb.PolicySet{Identity: got.identity, Spec: got.spec}}, err
 }
 
-func (f setService) PutPolicySet(_ context.Context, in *policypb.PutPolicySetRequest, _ ...grpc.CallOption) (*policypb.PutPolicySetResponse, error) {
-	return &policypb.PutPolicySetResponse{}, f.put(mutation[*resourcepb.PolicySetSpec]{
-		recordKey:            recordKey{in.GetName(), in.GetDeclarationUid(), in.GetRecordUid()},
-		declarationNamespace: in.GetDeclarationNamespace(), adoptLegacy: in.GetAdoptLegacy(), spec: in.GetSpec(),
-	})
+func (f setService) CreatePolicySet(_ context.Context, in *policypb.CreatePolicySetRequest, _ ...grpc.CallOption) (*policypb.CreatePolicySetResponse, error) {
+	return &policypb.CreatePolicySetResponse{}, f.create(in.GetName(), in.GetIdempotencyKey(), in.GetSpec())
+}
+
+func (f setService) UpdatePolicySet(_ context.Context, in *policypb.UpdatePolicySetRequest, _ ...grpc.CallOption) (*policypb.UpdatePolicySetResponse, error) {
+	return &policypb.UpdatePolicySetResponse{}, f.update(recordKey{in.GetName(), in.GetRecordUid()}, in.GetSpec())
 }
 
 func (f setService) DeletePolicySet(_ context.Context, in *policypb.DeletePolicySetRequest, _ ...grpc.CallOption) (*policypb.DeletePolicySetResponse, error) {
-	return &policypb.DeletePolicySetResponse{}, f.delete(recordKey{in.GetName(), in.GetDeclarationUid(), in.GetRecordUid()})
+	return &policypb.DeletePolicySetResponse{}, f.delete(recordKey{in.GetName(), in.GetRecordUid()})
 }
 
 type bindingService struct {
@@ -116,22 +110,20 @@ type bindingService struct {
 }
 
 func (f bindingService) GetPolicyBinding(_ context.Context, in *policypb.GetPolicyBindingRequest, _ ...grpc.CallOption) (*policypb.GetPolicyBindingResponse, error) {
-	got, err := f.get(in.GetName())
-	return &policypb.GetPolicyBindingResponse{
-		Binding:        &policypb.PolicyBinding{Identity: got.identity, Spec: got.spec},
-		DeclarationUid: got.declarationUID, LegacyDeclaration: got.legacy,
-	}, err
+	got, err := f.get(in.GetName(), in.GetCreateIdempotencyKey())
+	return &policypb.GetPolicyBindingResponse{Binding: &policypb.PolicyBinding{Identity: got.identity, Spec: got.spec}}, err
 }
 
-func (f bindingService) PutPolicyBinding(_ context.Context, in *policypb.PutPolicyBindingRequest, _ ...grpc.CallOption) (*policypb.PutPolicyBindingResponse, error) {
-	return &policypb.PutPolicyBindingResponse{}, f.put(mutation[*resourcepb.PolicyBindingSpec]{
-		recordKey:            recordKey{in.GetName(), in.GetDeclarationUid(), in.GetRecordUid()},
-		declarationNamespace: in.GetDeclarationNamespace(), adoptLegacy: in.GetAdoptLegacy(), spec: in.GetSpec(),
-	})
+func (f bindingService) CreatePolicyBinding(_ context.Context, in *policypb.CreatePolicyBindingRequest, _ ...grpc.CallOption) (*policypb.CreatePolicyBindingResponse, error) {
+	return &policypb.CreatePolicyBindingResponse{}, f.create(in.GetName(), in.GetIdempotencyKey(), in.GetSpec())
+}
+
+func (f bindingService) UpdatePolicyBinding(_ context.Context, in *policypb.UpdatePolicyBindingRequest, _ ...grpc.CallOption) (*policypb.UpdatePolicyBindingResponse, error) {
+	return &policypb.UpdatePolicyBindingResponse{}, f.update(recordKey{in.GetName(), in.GetRecordUid()}, in.GetSpec())
 }
 
 func (f bindingService) DeletePolicyBinding(_ context.Context, in *policypb.DeletePolicyBindingRequest, _ ...grpc.CallOption) (*policypb.DeletePolicyBindingResponse, error) {
-	return &policypb.DeletePolicyBindingResponse{}, f.delete(recordKey{in.GetName(), in.GetDeclarationUid(), in.GetRecordUid()})
+	return &policypb.DeletePolicyBindingResponse{}, f.delete(recordKey{in.GetName(), in.GetRecordUid()})
 }
 
 type testManager struct {
@@ -209,17 +201,17 @@ func checkLifecycle[M declaration, S proto.Message](t *testing.T, declarationFor
 		if observed := stored.PolicyObservation().UID; observed != recordUID || stored.GetCondition(xpv2.TypeReady).Status != corev1.ConditionTrue {
 			t.Fatalf("observed UID %q, conditions %v", observed, stored.GetCondition(xpv2.TypeReady))
 		}
-		if puts := f.store.puts; len(puts) != 1 || puts[0].recordKey != (recordKey{name: name, declarationUID: declarationUID}) || !proto.Equal(f.store.current.spec, initial) {
-			t.Fatalf("create calls %+v, current spec %v", puts, f.store.current.spec)
+		if keys := f.store.creates; len(keys) != 1 || keys[0] != "crossplane-provider-agentplane/"+declarationUID || !proto.Equal(f.store.current.spec, initial) {
+			t.Fatalf("create keys %+v, current spec %v", keys, f.store.current.spec)
 		}
 		revise(stored)
 		if err := f.kube.Update(context.Background(), stored); err != nil {
 			t.Fatal(err)
 		}
 		f.reconcile(t, 2)
-		wantKey := recordKey{name, declarationUID, recordUID}
-		if puts := f.store.puts; len(puts) != 2 || puts[1].recordKey != wantKey || !proto.Equal(f.store.current.spec, revised) {
-			t.Fatalf("after update calls %+v, current spec %v", puts, f.store.current.spec)
+		wantKey := recordKey{name, recordUID}
+		if updates := f.store.updates; len(updates) != 1 || updates[0] != wantKey || !proto.Equal(f.store.current.spec, revised) {
+			t.Fatalf("after update calls %+v, current spec %v", updates, f.store.current.spec)
 		}
 		// The record name comes from immutable Kubernetes metadata, even if an annotation has been edited.
 		stored = f.stored(t)
@@ -237,58 +229,30 @@ func checkLifecycle[M declaration, S proto.Message](t *testing.T, declarationFor
 		f := fixture(t, func(cr M, store *testStore[S]) {
 			meta.SetExternalCreatePending(cr, time.Now())
 			meta.SetExternalName(cr, name)
-			store.seed(initial, declarationUID, false)
+			store.seed(initial, "crossplane-provider-agentplane/"+declarationUID)
 		})
 		f.reconcile(t, 3)
-		if uid := f.stored(t).PolicyObservation().UID; uid != recordUID || len(f.store.puts) != 0 {
-			t.Fatalf("observed UID %q after %d writes", uid, len(f.store.puts))
+		if uid := f.stored(t).PolicyObservation().UID; uid != recordUID || len(f.store.creates)+len(f.store.updates) != 0 {
+			t.Fatalf("observed UID %q after %d writes", uid, len(f.store.creates)+len(f.store.updates))
 		}
 	})
 
-	t.Run("adopt imported GitOps record", func(t *testing.T) {
+	t.Run("same name with another create key", func(t *testing.T) {
 		f := fixture(t, func(cr M, store *testStore[S]) {
-			cr.SetAnnotations(map[string]string{v1alpha1.AdoptLegacyAnnotation: "true"})
-			store.seed(initial, "", true)
+			// A previous successful create does not identify a same-name replacement.
+			meta.SetExternalCreateSucceeded(cr, time.Now())
+			store.seed(initial, "another-key")
 		})
-		f.reconcile(t, 3)
-		puts := f.store.puts
-		if uid := f.stored(t).PolicyObservation().UID; uid != recordUID || len(puts) != 1 || !puts[0].adoptLegacy || puts[0].recordUID != recordUID || f.store.current.declarationUID != declarationUID {
-			t.Fatalf("observed UID %q with writes %+v and declaration UID %q", uid, puts, f.store.current.declarationUID)
+		f.reconcile(t, 1)
+		stored := f.stored(t)
+		if cond := stored.GetCondition(xpv2.TypeSynced); cond.Status != corev1.ConditionFalse || stored.PolicyObservation().UID != "" {
+			t.Fatalf("Synced condition %+v, observed record %q", cond, stored.PolicyObservation().UID)
+		}
+		f.delete(t)
+		if len(f.store.creates) != 0 || len(f.store.updates) != 0 || len(f.store.deletes) != 0 || f.store.current.identity.GetUid() != recordUID {
+			t.Fatalf("foreign record changed: %+v", f.store)
 		}
 	})
-
-	for _, tc := range []struct {
-		name   string
-		legacy bool
-		adopt  bool
-		owner  string
-		spec   S
-	}{
-		{name: "runtime grant", adopt: true, spec: initial},
-		{name: "another declaration", adopt: true, owner: "other-test-declaration", spec: initial},
-		{name: "legacy without opt in", legacy: true, spec: initial},
-		{name: "legacy differs", legacy: true, adopt: true, spec: revised},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := fixture(t, func(cr M, store *testStore[S]) {
-				if tc.adopt {
-					cr.SetAnnotations(map[string]string{v1alpha1.AdoptLegacyAnnotation: "true"})
-				}
-				// A past successful create does not grant ownership of the current record.
-				meta.SetExternalCreateSucceeded(cr, time.Now())
-				store.seed(tc.spec, tc.owner, tc.legacy)
-			})
-			f.reconcile(t, 1)
-			stored := f.stored(t)
-			if cond := stored.GetCondition(xpv2.TypeSynced); cond.Status != corev1.ConditionFalse || stored.PolicyObservation().UID != "" {
-				t.Fatalf("Synced condition %+v, observed record %q", cond, stored.PolicyObservation().UID)
-			}
-			f.delete(t)
-			if len(f.store.puts) != 0 || len(f.store.deletes) != 0 || f.store.current.identity.GetUid() != recordUID {
-				t.Fatalf("foreign record was mutated: %d puts and %d deletes", len(f.store.puts), len(f.store.deletes))
-			}
-		})
-	}
 }
 
 func TestPolicySetLifecycle(t *testing.T) {

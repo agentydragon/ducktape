@@ -109,7 +109,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, claimOwners, nil)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, nil, claimOwners, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,12 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI,
 		peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI,
 	}
-	_, methods, _ := newTestService(t, ids, ids)
+	service, _, _ := newTestService(t, ids, ids)
+	service.policyManagerServices = []string{peertls.CrossplaneProviderAgentplaneURI, peertls.AppURI}
+	methods, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ca := transporttesting.NewCA(t)
 	for _, id := range ids {
 		files := ca.Issue(t, id)
@@ -248,9 +253,9 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
 			State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
 		}})
-		for _, method := range declarationServiceMethods {
+		for _, method := range policyMutationMethods {
 			_, err := methods.AdmitContext(ctx, method, time.Second)
-			if (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI) {
+			if (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI || id == peertls.AppURI) {
 				t.Errorf("%s admission of %s: %v", method, id, err)
 			}
 		}

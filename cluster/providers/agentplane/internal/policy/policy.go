@@ -25,141 +25,125 @@ type declaration interface {
 }
 
 type recordKey struct {
-	name           string
-	declarationUID string
-	recordUID      string
+	name      string
+	recordUID string
 }
 
 type record[S proto.Message] struct {
-	identity       *policypb.PolicyResourceIdentity
-	declarationUID string
-	legacy         bool
-	spec           S
-}
-
-type mutation[S proto.Message] struct {
-	recordKey
-	declarationNamespace string
-	adoptLegacy          bool
-	spec                 S
+	identity *policypb.PolicyResourceIdentity
+	spec     S
 }
 
 type operations[M declaration, S proto.Message] struct {
 	kind    schema.GroupVersionKind
 	desired func(M) (S, error)
-	get     func(context.Context, string) (record[S], error)
-	put     func(context.Context, mutation[S]) error
+	get     func(ctx context.Context, name, createKey string) (record[S], error)
+	create  func(ctx context.Context, name, key string, spec S) error
+	update  func(context.Context, recordKey, S) error
 	delete  func(context.Context, recordKey) error
 }
 
 func (o operations[M, S]) Connect(context.Context, M) (managed.TypedExternalClient[M], error) {
-	return &external[M, S]{operations: o}, nil
+	return o, nil
 }
 
-type external[M declaration, S proto.Message] struct {
-	operations[M, S]
-	// Adoption is authorized only for the record seen during this reconcile's Observe.
-	adoptUID string
+func createKey(cr declaration) (string, error) {
+	if cr.GetUID() == "" {
+		return "", fmt.Errorf("metadata.uid is required")
+	}
+	return "crossplane-provider-agentplane/" + string(cr.GetUID()), nil
 }
 
-func (e *external[M, S]) Observe(ctx context.Context, cr M) (managed.ExternalObservation, error) {
-	e.adoptUID = ""
+func (o operations[M, S]) Observe(ctx context.Context, cr M) (managed.ExternalObservation, error) {
 	name := cr.GetName()
 	deleting := meta.WasDeleted(cr)
 	if externalName := meta.GetExternalName(cr); !deleting && externalName != "" && externalName != name {
 		return managed.ExternalObservation{}, fmt.Errorf("external name %q must match metadata.name %q", externalName, name)
 	}
-	got, err := e.get(ctx, name)
+	got, err := o.get(ctx, name, "")
 	recordedUID := cr.PolicyObservation().UID
 	if status.Code(err) == codes.NotFound {
 		if recordedUID == "" || deleting {
 			return managed.ExternalObservation{}, nil
 		}
-		return managed.ExternalObservation{}, fmt.Errorf("%s %q (UID %s) no longer exists", e.kind.Kind, name, recordedUID)
+		return managed.ExternalObservation{}, fmt.Errorf("%s %q (UID %s) no longer exists", o.kind.Kind, name, recordedUID)
 	}
 	if err != nil {
-		return managed.ExternalObservation{}, fmt.Errorf("get %s %q: %w", e.kind.Kind, name, err)
+		return managed.ExternalObservation{}, fmt.Errorf("get %s %q: %w", o.kind.Kind, name, err)
 	}
 	uid := got.identity.GetUid()
 	if uid == "" || got.identity.GetName() != name || !got.spec.ProtoReflect().IsValid() {
-		return managed.ExternalObservation{}, fmt.Errorf("PolicyService returned an incomplete %s %q", e.kind.Kind, name)
+		return managed.ExternalObservation{}, fmt.Errorf("PolicyService returned an incomplete %s %q", o.kind.Kind, name)
 	}
-	owned := got.declarationUID == string(cr.GetUID()) && got.declarationUID != "" && (recordedUID == "" || recordedUID == uid)
-	if deleting && !owned {
-		return managed.ExternalObservation{}, nil
+	if recordedUID == "" {
+		// Crossplane may restart after Create commits but before status records its UID.
+		key, err := createKey(cr)
+		if err != nil {
+			return managed.ExternalObservation{}, err
+		}
+		created, err := o.get(ctx, name, key)
+		if err != nil && status.Code(err) != codes.NotFound {
+			return managed.ExternalObservation{}, fmt.Errorf("resolve the create of %s %q: %w", o.kind.Kind, name, err)
+		}
+		recordedUID = created.identity.GetUid()
 	}
-	if owned {
-		cr.PolicyObservation().UID = uid
+	if recordedUID != uid {
 		if deleting {
-			return managed.ExternalObservation{ResourceExists: true}, nil
+			return managed.ExternalObservation{}, nil
 		}
+		return managed.ExternalObservation{}, fmt.Errorf("%s %q (UID %s) was created by another caller", o.kind.Kind, name, uid)
 	}
-	adopt := !owned && got.legacy && got.declarationUID == "" && recordedUID == "" && cr.GetNamespace() == got.identity.GetNamespace() &&
-		cr.GetAnnotations()[v1alpha1.AdoptLegacyAnnotation] == "true"
-	if !owned && !adopt {
-		return managed.ExternalObservation{}, fmt.Errorf("%s %q (UID %s) belongs to another owner", e.kind.Kind, name, uid)
-	}
-	desired, err := e.desired(cr)
-	if err != nil {
-		return managed.ExternalObservation{}, fmt.Errorf("encode %s %q: %w", e.kind.Kind, name, err)
-	}
-	upToDate := proto.Equal(got.spec, desired)
-	if adopt {
-		if !upToDate {
-			return managed.ExternalObservation{}, fmt.Errorf("%s %q differs from the imported declaration", e.kind.Kind, name)
-		}
-		e.adoptUID = uid
+	cr.PolicyObservation().UID = uid
+	if deleting {
 		return managed.ExternalObservation{ResourceExists: true}, nil
 	}
+	desired, err := o.desired(cr)
+	if err != nil {
+		return managed.ExternalObservation{}, fmt.Errorf("encode %s %q: %w", o.kind.Kind, name, err)
+	}
+	upToDate := proto.Equal(got.spec, desired)
 	if upToDate {
 		cr.SetConditions(xpv2.Available())
 	}
 	return managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: upToDate}, nil
 }
 
-func (e *external[M, S]) Create(ctx context.Context, cr M) (managed.ExternalCreation, error) {
-	return managed.ExternalCreation{}, e.write(ctx, cr, "", false)
-}
-
-func (e *external[M, S]) Update(ctx context.Context, cr M) (managed.ExternalUpdate, error) {
-	uid := cr.PolicyObservation().UID
-	adopt := e.adoptUID != ""
-	if adopt {
-		uid = e.adoptUID
-	}
-	if uid == "" {
-		return managed.ExternalUpdate{}, fmt.Errorf("update %s %q requires an observed record UID", e.kind.Kind, cr.GetName())
-	}
-	return managed.ExternalUpdate{}, e.write(ctx, cr, uid, adopt)
-}
-
-func (e *external[M, S]) write(ctx context.Context, cr M, recordUID string, adopt bool) error {
-	key := recordKey{name: cr.GetName(), declarationUID: string(cr.GetUID()), recordUID: recordUID}
-	if key.name == "" || key.declarationUID == "" {
-		return fmt.Errorf("metadata.name and metadata.uid are required to write a %s", e.kind.Kind)
-	}
-	spec, err := e.desired(cr)
+func (o operations[M, S]) Create(ctx context.Context, cr M) (managed.ExternalCreation, error) {
+	key, err := createKey(cr)
 	if err != nil {
-		return fmt.Errorf("encode %s %q: %w", e.kind.Kind, key.name, err)
+		return managed.ExternalCreation{}, err
 	}
-	if err := e.put(ctx, mutation[S]{recordKey: key, declarationNamespace: cr.GetNamespace(), adoptLegacy: adopt, spec: spec}); err != nil {
-		return fmt.Errorf("put %s %q: %w", e.kind.Kind, key.name, err)
+	spec, err := o.desired(cr)
+	if err != nil {
+		return managed.ExternalCreation{}, err
 	}
-	return nil
+	return managed.ExternalCreation{}, o.create(ctx, cr.GetName(), key, spec)
 }
 
-func (e *external[M, S]) Delete(ctx context.Context, cr M) (managed.ExternalDelete, error) {
-	key := recordKey{name: cr.GetName(), declarationUID: string(cr.GetUID()), recordUID: cr.PolicyObservation().UID}
-	if key.declarationUID == "" || key.recordUID == "" {
-		return managed.ExternalDelete{}, fmt.Errorf("delete %s %q requires a declaration UID and observed record UID", e.kind.Kind, key.name)
+func (o operations[M, S]) Update(ctx context.Context, cr M) (managed.ExternalUpdate, error) {
+	key := recordKey{cr.GetName(), cr.PolicyObservation().UID}
+	if key.recordUID == "" {
+		return managed.ExternalUpdate{}, fmt.Errorf("update %s %q requires an observed record UID", o.kind.Kind, key.name)
 	}
-	if err := e.delete(ctx, key); err != nil && status.Code(err) != codes.NotFound {
-		return managed.ExternalDelete{}, fmt.Errorf("delete %s %q: %w", e.kind.Kind, key.name, err)
+	spec, err := o.desired(cr)
+	if err != nil {
+		return managed.ExternalUpdate{}, err
+	}
+	return managed.ExternalUpdate{}, o.update(ctx, key, spec)
+}
+
+func (o operations[M, S]) Delete(ctx context.Context, cr M) (managed.ExternalDelete, error) {
+	key := recordKey{cr.GetName(), cr.PolicyObservation().UID}
+	if key.recordUID == "" {
+		return managed.ExternalDelete{}, fmt.Errorf("delete %s %q requires an observed record UID", o.kind.Kind, key.name)
+	}
+	if err := o.delete(ctx, key); err != nil && status.Code(err) != codes.NotFound {
+		return managed.ExternalDelete{}, fmt.Errorf("delete %s %q: %w", o.kind.Kind, key.name, err)
 	}
 	return managed.ExternalDelete{}, nil
 }
 
-func (*external[M, S]) Disconnect(context.Context) error { return nil }
+func (operations[M, S]) Disconnect(context.Context) error { return nil }
 
 func newReconciler[M declaration, S proto.Message](mgr ctrl.Manager, ops operations[M, S]) *managed.Reconciler {
 	return managed.NewReconciler(
@@ -167,7 +151,7 @@ func newReconciler[M declaration, S proto.Message](mgr ctrl.Manager, ops operati
 		managed.WithTypedExternalConnector[M](ops),
 		managed.WithPollInterval(time.Minute),
 		managed.WithInitializers(managed.NewNameAsExternalName(mgr.GetClient())),
-		// The declaration UID fences repeated creates after an ambiguous result.
+		// Creates use a stable idempotency key for this managed object.
 		managed.WithDeterministicExternalName(true),
 		managed.WithCreationGracePeriod(0),
 		managed.WithManagementPolicies(),

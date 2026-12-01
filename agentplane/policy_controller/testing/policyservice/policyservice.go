@@ -136,7 +136,7 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 
 func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string) identitycache.Peer {
 	t.Helper()
-	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, claimOwners, records)
+	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, nil, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}

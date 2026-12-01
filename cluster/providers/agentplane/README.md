@@ -38,10 +38,11 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
 ## PolicySet and PolicyBinding
 
 - `spec.forProvider` uses the policy API spec, including its rule and subject validation. The record name is `metadata.name`.
-- PolicyService records the declaration's Kubernetes UID. The provider can recover a completed create by reading that UID
-  from PolicyService, even if the controller stopped before it wrote status. Updates and deletes also pin the record UID.
-- During migration, `agentplane.m.allegedly.works/adopt-legacy: "true"` lets Update take ownership of a matching imported
-  GitOps record. The legacy record must have the same name, namespace and spec, and PolicyService must confirm its provenance.
+- Crossplane creates the policy record through the same CRUD API as any authorized client. It uses the Kubernetes
+  object's UID as part of a stable create idempotency key. After an interrupted create it can look up that request's
+  record and recover the UID. Updates and deletes require the observed record UID.
+- PolicyService admits reads from `reader_services` and policy mutations from `policy_manager_services`. Configure the
+  provider's SVID in both lists to manage policy sets and bindings.
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
 

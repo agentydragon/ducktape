@@ -58,6 +58,11 @@ class Settings(BaseModel):
         default_factory=frozenset,
         description="Exact service SPIFFE IDs allowed to create and revoke operator policy resources; requires grpc_tls.client_ca_file.",
     )
+    policy_manager_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description="Exact service SPIFFE IDs allowed to create, update and delete policy sets and bindings.",
+    )
     claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] = Field(
         exclude_if=lambda value: not value,
         default_factory=dict,
@@ -94,13 +99,17 @@ class Settings(BaseModel):
         ),
     )
 
-    @field_serializer("subject_namespaces", "reader_services", "writer_services", "workload_namespaces")
+    @field_serializer(
+        "subject_namespaces", "reader_services", "writer_services", "policy_manager_services", "workload_namespaces"
+    )
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
 
     @model_validator(mode="after")
     def service_client_trust(self) -> Self:
-        if (self.reader_services or self.writer_services or self.claim_owners) and self.grpc_tls.client_ca_file is None:
+        if (
+            self.reader_services or self.writer_services or self.policy_manager_services or self.claim_owners
+        ) and self.grpc_tls.client_ca_file is None:
             raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
         return self
 

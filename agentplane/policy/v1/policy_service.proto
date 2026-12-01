@@ -38,12 +38,14 @@ service PolicyService {
   }
   // Creates the set and binding for the caller that launched one exact Sandbox.
   rpc PutSandboxLauncherGrant(PutSandboxLauncherGrantRequest) returns (PutSandboxLauncherGrantResponse);
-  // Crossplane declarations use these methods to manage the exact record incarnation they own.
+  // CRUD for policy records in the policy namespace.
   rpc GetPolicySet(GetPolicySetRequest) returns (GetPolicySetResponse);
-  rpc PutPolicySet(PutPolicySetRequest) returns (PutPolicySetResponse);
+  rpc CreatePolicySet(CreatePolicySetRequest) returns (CreatePolicySetResponse);
+  rpc UpdatePolicySet(UpdatePolicySetRequest) returns (UpdatePolicySetResponse);
   rpc DeletePolicySet(DeletePolicySetRequest) returns (DeletePolicySetResponse);
   rpc GetPolicyBinding(GetPolicyBindingRequest) returns (GetPolicyBindingResponse);
-  rpc PutPolicyBinding(PutPolicyBindingRequest) returns (PutPolicyBindingResponse);
+  rpc CreatePolicyBinding(CreatePolicyBindingRequest) returns (CreatePolicyBindingResponse);
+  rpc UpdatePolicyBinding(UpdatePolicyBindingRequest) returns (UpdatePolicyBindingResponse);
   rpc DeletePolicyBinding(DeletePolicyBindingRequest) returns (DeletePolicyBindingResponse);
   // Reports the health of one reader's interpretation of a binding. The authenticated
   // service determines the condition type it may write.
@@ -218,53 +220,53 @@ message PutSandboxLauncherGrantRequest {
 }
 message PutSandboxLauncherGrantResponse {}
 
-message GetPolicySetRequest { string name = 1; }
-message GetPolicySetResponse {
-  PolicySet policy_set = 1;
-  string declaration_uid = 2;
-  bool legacy_declaration = 3;
-}
-message PutPolicySetRequest {
+message GetPolicySetRequest {
   string name = 1;
-  string declaration_uid = 2;
-  // Empty for create. Updates and migration adoption require the current record UID.
-  string record_uid = 3;
-  agentplane.policy.resource.v1.PolicySetSpec spec = 4;
-  bool adopt_legacy = 5;
-  string declaration_namespace = 6;
+  // When supplied, return only the live record created by this caller's keyed Create.
+  string create_idempotency_key = 2;
 }
-message PutPolicySetResponse {
-  PolicySet policy_set = 1;
-  string declaration_uid = 2;
+message GetPolicySetResponse { PolicySet policy_set = 1; }
+message CreatePolicySetRequest {
+  string name = 1;
+  agentplane.policy.resource.v1.PolicySetSpec spec = 2;
+  // Optional. An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS.
+  string idempotency_key = 3;
 }
+message CreatePolicySetResponse { PolicySet policy_set = 1; }
+message UpdatePolicySetRequest {
+  string name = 1;
+  string record_uid = 2;
+  agentplane.policy.resource.v1.PolicySetSpec spec = 3;
+}
+message UpdatePolicySetResponse { PolicySet policy_set = 1; }
 message DeletePolicySetRequest {
   string name = 1;
-  string declaration_uid = 2;
-  string record_uid = 3;
+  string record_uid = 2;
 }
 message DeletePolicySetResponse {}
-message GetPolicyBindingRequest { string name = 1; }
-message GetPolicyBindingResponse {
-  PolicyBinding binding = 1;
-  string declaration_uid = 2;
-  bool legacy_declaration = 3;
-}
-message PutPolicyBindingRequest {
+
+message GetPolicyBindingRequest {
   string name = 1;
-  string declaration_uid = 2;
-  string record_uid = 3;
-  agentplane.policy.resource.v1.PolicyBindingSpec spec = 4;
-  bool adopt_legacy = 5;
-  string declaration_namespace = 6;
+  // When supplied, return only the live record created by this caller's keyed Create.
+  string create_idempotency_key = 2;
 }
-message PutPolicyBindingResponse {
-  PolicyBinding binding = 1;
-  string declaration_uid = 2;
+message GetPolicyBindingResponse { PolicyBinding binding = 1; }
+message CreatePolicyBindingRequest {
+  string name = 1;
+  agentplane.policy.resource.v1.PolicyBindingSpec spec = 2;
+  // Optional. An identical retry returns the original live record. A name or key conflict is ALREADY_EXISTS.
+  string idempotency_key = 3;
 }
+message CreatePolicyBindingResponse { PolicyBinding binding = 1; }
+message UpdatePolicyBindingRequest {
+  string name = 1;
+  string record_uid = 2;
+  agentplane.policy.resource.v1.PolicyBindingSpec spec = 3;
+}
+message UpdatePolicyBindingResponse { PolicyBinding binding = 1; }
 message DeletePolicyBindingRequest {
   string name = 1;
-  string declaration_uid = 2;
-  string record_uid = 3;
+  string record_uid = 2;
 }
 message DeletePolicyBindingResponse {}
 message ReportPolicyBindingConditionRequest {
