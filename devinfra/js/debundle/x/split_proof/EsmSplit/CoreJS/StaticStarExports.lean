@@ -2,7 +2,7 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.ESTreeUnits
-import EsmSplit.LowerJson
+import EsmSplit.Lower
 
 /-!
 Resolve ordinary star exports in an explicit finite DAG of parsed ESM files.
@@ -11,7 +11,6 @@ nor admits a deployment to the ordinary splitter.
 -/
 namespace CoreJS.StaticStarExports
 
-open Lean (Json)
 open EsmSplit
 
 abbrev Origin := String × Name
@@ -29,51 +28,49 @@ private def Request.source : Request → String
 
 private structure Record where
   path : String
-  nodes : Array Json
+  nodes : Array ESTree.TopLevel
   requests : List (Nat × Request)
   explicit : List (Name × Name)
   locals : List Name
 
-private def readRequest (path : String) (node : Json) : Except String Request := do
-  let specs ← node.getObjValAs? (Array Json) "specifiers"
-  if specs.any (fun sp => LowerJson.typ sp == "ImportNamespaceSpecifier") then
-    let #[sp] := specs | throw "unsupported mixed namespace import"
-    return .namespaceImport (← ModuleInput.importSource path node)
-      (← sp.getObjVal? "local" >>= FromESTree.identifier)
-  return .named (← ModuleInput.importDecl path node)
+private def readRequest (path : String) (d : ESTree.ImportDeclaration) : Except String Request := do
+  if d.specifiers.any (· matches .namespace _) then
+    let #[.namespace l] := d.specifiers | throw "unsupported mixed namespace import"
+    return .namespaceImport (← ModuleInput.importSource path d) (← ESTreeName.identifier l)
+  return .named (← ModuleInput.importDecl path d)
 
 private def forwardingLocal (kind : String) (slot : Nat) (name : Name) : Name := s!":{kind}:{slot}:{name}"
 
-private def readRecord (path : String) (ast : Json) : Except String Record := do
+private def readRecord (path : String) (ast : ESTree.Program) : Except String Record := do
   unless ModuleInput.supportedFilename path do throw "unsupported module path"
-  let nodes ← ESTreeUnits.checkedNodes ast (← ast.getObjValAs? String "sourceText")
+  let some text := ast.sourceText | throw "missing source text"
+  let nodes ← ESTreeUnits.checkedNodes ast text
   let mut requests := #[]
   let mut explicit := #[]
-  let mut locals := nodes.toList.flatMap LowerJson.topDefs
+  let mut locals := nodes.toList.flatMap (Lower.topDefs ·.item)
   for (node, id) in nodes.zipIdx do
-    match LowerJson.typ node with
-    | "ImportDeclaration" => requests := requests.push (id, ← readRequest path node)
-    | "ExportAllDeclaration" =>
-      ModuleInput.noAttributes node
-      unless (← node.getObjVal? "exported") == .null do throw "unsupported namespace re-export"
-      let source ← node.getObjVal? "source" >>= FromESTree.stringLiteral >>= ModuleInput.resolve path
+    match node.item with
+    | .import_ d => requests := requests.push (id, ← readRequest path d)
+    | .exportAll d =>
+      ModuleInput.noAttributes d.attributes
+      if d.exported.isSome then throw "unsupported namespace re-export"
+      let source ← ESTreeName.stringLiteral d.source >>= ModuleInput.resolve path
       requests := requests.push (id, .star source)
-    | "ExportNamedDeclaration" =>
-      ModuleInput.noAttributes node
-      let source ← node.getObjVal? "source"
-      if source != .null then
-        let target ← FromESTree.stringLiteral source >>= ModuleInput.resolve path
-        let names ← (← node.getObjValAs? (List Json) "specifiers").mapM FromESTree.exportSpec
+    | .exportNamed d =>
+      ModuleInput.noAttributes d.attributes
+      if let some source := d.source then
+        let target ← ESTreeName.stringLiteral source >>= ModuleInput.resolve path
+        let names ← d.specifiers.toList.mapM ESTreeName.exportSpecifier
         requests := requests.push (id, .indirect target names)
         for (publicName, _) in names do
           explicit := explicit.push (publicName, forwardingLocal "indirect" id publicName)
-      else if (← node.getObjVal? "declaration") == .null then
-        for sp in ← node.getObjValAs? (Array Json) "specifiers" do
-          explicit := explicit.push (← FromESTree.exportSpec sp)
+      else if d.declaration.isNone then
+        for sp in d.specifiers do
+          explicit := explicit.push (← ESTreeName.exportSpecifier sp)
       else
-        explicit := explicit ++ ((LowerJson.topDefs node).map fun x => (x, x)).toArray
-    | "ExportDefaultDeclaration" =>
-      let localName := (LowerJson.topDefs node).headD "default"
+        explicit := explicit ++ ((Lower.topDefs node.item).map fun x => (x, x)).toArray
+    | .exportDefault _ =>
+      let localName := (Lower.topDefs node.item).headD "default"
       explicit := explicit.push ("default", localName)
       locals := localName :: locals
     | _ => pure ()
@@ -149,8 +146,8 @@ def Graph.origin (graph : Graph) (path name : String) : Except String Origin := 
 
 /-- Refuse cycles explicitly; no prefix of a cyclic graph is admitted.
 Lookup uses normalized relative paths, with no host or package resolution. -/
-def resolve (files : Json) : Except String Graph := do
-  let records ← (← files.getObj?).toList.mapM fun (path, ast) =>
+def resolve (files : ESTree.Files) : Except String Graph := do
+  let records ← files.toList.mapM fun (path, ast) =>
     (readRecord path ast).mapError (fun why => s!"{path}: {why}")
   let paths := records.map (·.path)
   for row in records do
@@ -198,13 +195,12 @@ private def lowerRecord (graph : Graph) (row : Record) (identify : Nat → Nat) 
   let mut nodes := #[]
   let mut ids := #[]
   for (node, id) in row.nodes.zipIdx do
-    let kind := LowerJson.typ node
-    if kind == "ExportAllDeclaration" ||
-        (kind == "ExportNamedDeclaration" && !LowerJson.isNull (LowerJson.fld node "source")) then continue
-    nodes := nodes.push node
-    if !["ImportDeclaration", "EmptyStatement", "DebuggerStatement"].contains kind &&
-        !(kind == "ExportNamedDeclaration" && LowerJson.isNull (LowerJson.fld node "declaration")) then
-      ids := ids.push (identify id)
+    match node.item with
+    | .exportAll _ | .exportNamed { source := some _, .. } => continue
+    | _ => nodes := nodes.push node
+    match node.item with
+    | .import_ _ | .statement .empty | .statement .debugger | .exportNamed { declaration := none, .. } => pure ()
+    | _ => ids := ids.push (identify id)
   let ordinary ← LinkedInput.parseLinkedModuleWithOrdinals row.path nodes ids.toList
   let expected := row.requests.filterMap fun (_, req) =>
     if let .named edge := req then some edge else none
