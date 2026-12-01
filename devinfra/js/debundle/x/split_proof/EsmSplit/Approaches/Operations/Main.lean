@@ -57,12 +57,13 @@ private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
 /-- `pinned` names the original modules, which keep their paths and may hold
 units that use `import()` or `import.meta`. -/
 private def publish (parts : List OutputPart) (nodes : Array ESTree.TopLevel) (out work : System.FilePath)
-    (program : CoreJS.Program) (pinned : List String := []) : IO Unit := do
+    (program : CoreJS.Program) (pinned : List String := []) (standIns : List CoreJS.Module := []) :
+    IO Unit := do
   let result ← certifyOutput parts out work false false fun readback => do
     let verified : Except String Unit := do
       CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
       let _ ← CoreJS.ConstructedOutput.checkConstructedOutput readback.files program .openWorldReferences
-        (sourceNodes := some nodes) (pinned := pinned)
+        (sourceNodes := some nodes) (pinned := pinned) (standIns := standIns)
       return ()
     pure (verified.mapError fun reason => { reason })
   if let .error refusal := result then throw (IO.userError refusal.reason)
@@ -70,39 +71,56 @@ private def publish (parts : List OutputPart) (nodes : Array ESTree.TopLevel) (o
 /-- Read a layer of newly encountered dependencies at a time. Requests come
 from the parsed modules. A shared dependency or cycle never causes a reread.
 The frontend parses the next layer while this one decodes; a decoding refusal
-stops it. -/
-private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath) :
-    IO GraphInput := do
+stops it. With `standIns`, a dependency that no operation names as its source
+is summarized and becomes an opaque stand-in instead. -/
+private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath)
+    (standIns : Bool) (sources : List String) : IO GraphInput := do
   let mut result : GraphInput := {}
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut layer := #[entry]
   let mut pending := deps
   repeat
     let mut names := #[]
+    let mut summarized := #[]
     for name in pending do
       unless seen.contains name do
         seen := seen.insert name
-        names := names.push name
+        if standIns && !sources.contains name then summarized := summarized.push name
+        else names := names.push name
     let reading ← if names.isEmpty then pure none else some <$> startReadModules root work names
+    let summarizing ← if summarized.isEmpty then pure none
+      else some <$> startSummarizeModules root work summarized
+    let cancel := do
+      if let some read := reading then read.run.cancel
+      if let some read := summarizing then read.run.cancel
     try
       for file in layer do
         result ← IO.ofExcept (result.push file)
     catch error =>
-      if let some read := reading then read.run.cancel
+      cancel
       throw error
-    let some read := reading | break
-    let files ← read.finish
+    if reading.isNone && summarizing.isNone then break
     layer := #[]
     pending := []
-    for name in names do
-      let some ast := files.get? name | throw (IO.userError s!"missing parsed module {name}")
-      let file ← IO.ofExcept (GraphModule.fromAST name ast)
-      let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
-      pending := dependencies ++ pending
-      layer := layer.push file
+    if let some read := summarizing then
+      let summaries ← try read.finishSummaries catch error => cancel; throw error
+      for name in summarized do
+        let some summary := summaries.get? name |
+          throw (IO.userError s!"missing summarized module {name}")
+        let (next, dependencies) ← IO.ofExcept (result.pushStandIn name summary)
+        result := next
+        pending := dependencies ++ pending
+    if let some read := reading then
+      let files ← read.finish
+      for name in names do
+        let some ast := files.get? name | throw (IO.userError s!"missing parsed module {name}")
+        let file ← IO.ofExcept (GraphModule.fromAST name ast)
+        let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
+        pending := dependencies ++ pending
+        layer := layer.push file
   return result
 
-private def runSource (path out work : System.FilePath) (requests : List MoveOperation) :
+private def runSource (path out work : System.FilePath) (requests : List MoveOperation) (standIns : Bool) :
     IO CoreJS.Program := do
   let source ← IO.FS.readFile path
   let input := work / "input.mjs"
@@ -121,7 +139,7 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
       publish [{ programs, source, input, work }] entry.nodes out work program [name]
       return program
   IO.ofExcept (validateModulePaths [name])
-  let files ← discover entry deps root work
+  let files ← discover entry deps root work standIns (requests.map (·.source))
   let graph ← IO.ofExcept (checkedGraph name files requests existing)
   let mut parts := #[]
   for (part, i) in graph.parts.zipIdx do
@@ -132,17 +150,24 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
       else do
         IO.FS.writeFile input file.source
         IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source)
-    parts := parts.push ({ programs, source := file.source, input, work, verbatim } : OutputPart)
+    parts := parts.push
+      ({ programs, source := file.source, input, work, verbatim, standIn := part.standIn } : OutputPart)
   publish parts.toList graph.nodes out work graph.program (graph.parts.map (·.file.name))
+    (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
   return graph.program
 
 def main (args : List String) : IO UInt32 := do
   try
+    -- `--stand-ins` reads unchanged graph dependencies as opaque stand-ins (`CoreJS.StandIn`).
+    let (standIns, args) := match args with
+      | "--stand-ins" :: rest => (true, rest)
+      | _ => (false, args)
     let (sourcePath, operationPath, output) ←
       match args with
       | [ast, op] => pure (ast, op, none)
       | [js, op, out] => pure (js, op, some out)
-      | _ => throw (IO.userError "usage: operations SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
+      | _ => throw (IO.userError
+          "usage: operations [--stand-ins] SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
     let requests ← IO.ofExcept (operations (← readJson operationPath))
     let program ← IO.FS.withTempDir fun work => do
       match output with
@@ -159,7 +184,7 @@ def main (args : List String) : IO UInt32 := do
           return (← IO.ofExcept (checkedGraph first.source input requests)).program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
-        runSource sourcePath out work requests
+        runSource sourcePath out work requests standIns
     let single := match requests with
       | [request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []

@@ -17,16 +17,20 @@ def checkNoWrittenImports (written : Std.TreeMap String (List String)) : Except 
 /-- Lower the independently parsed files using the constructor's file names
 and source ordinals. Bodies, binding names, imports and exports come from the
 reread files. The staged ESTree comparison still checks the full artifact.
-Only the `pinned` modules may lower units that use `import()` or `import.meta`. -/
+Only the `pinned` modules may lower units that use `import()` or `import.meta`.
+A module in `standIns` is an opaque stand-in (`CoreJS.StandIn`) whose staged
+bytes the frontend compared with its input, so it rereads as the stand-in
+built from that input. -/
 def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array ESTree.TopLevel) := none)
-    (pinned : List String := []) : Except String Program := do
+    (pinned : List String := []) (standIns : List Module := []) : Except String Program := do
   let names := files.keys
   unless names.Perm (constructed.modules.map (·.name)) do
     throw "output filenames differ from the constructed modules"
   -- Modules lower independently, so each gets a task. `Task.get` of a spawned
   -- task is the function's value, and the first error in module order wins.
   let lowered := constructed.modules.map fun m => Task.spawn fun _ => do
+    if let some standIn := standIns.find? (·.name == m.name) then return standIn
     let some file := files.get? m.name | throw s!"missing output module {m.name}"
     let nodes ← ESTreeUnits.nodes file
     LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
@@ -38,10 +42,10 @@ def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array ESTree.TopLevel) := none)
-    (pinned : List String := []) :
+    (pinned : List String := []) (standIns : List Module := []) :
     Except String
-      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned = .ok constructed)) := do
-  match lowered : decodeConstructedOutput files constructed profile sourceNodes pinned with
+      (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns = .ok constructed)) := do
+  match lowered : decodeConstructedOutput files constructed profile sourceNodes pinned standIns with
   | .error reason =>
     throw reason
   | .ok actual =>

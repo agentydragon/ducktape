@@ -14,11 +14,27 @@ function copyInput(name, fixture = "static_graph") {
   return dir;
 }
 
-function split(input, out, entry = "consumer.mjs") {
-  return spawnSync(process.env.OPERATIONS, [path.join(input, entry), path.join(input, "operations.json"), out], {
-    encoding: "utf8",
-  });
+function split(input, out, entry = "consumer.mjs", flags = []) {
+  return spawnSync(
+    process.env.OPERATIONS,
+    [...flags, path.join(input, entry), path.join(input, "operations.json"), out],
+    { encoding: "utf8" }
+  );
 }
+
+test("an unchanged dependency the model cannot lower takes part as an opaque stand-in", () => {
+  const input = copyInput("stand-in", "stand_in");
+  const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs");
+  assert.equal(refused.status, 1);
+  assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
+  const out = path.join(tmp, "stand-in-emitted");
+  const result = split(input, out, "entry.mjs", ["--stand-ins"]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(readFileSync(path.join(out, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));
+  const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "entry.mjs")], { encoding: "utf8" });
+  assert.equal(execute(input), "total 18\n");
+  assert.equal(execute(out), execute(input));
+});
 
 test("split a provider, an importer and its worker while the original consumer observes the live export", async () => {
   const input = copyInput("source");

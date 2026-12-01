@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
+import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTreeUnits
 
 /-! Each original module owns a disjoint interval of source IDs. Its output
@@ -101,6 +102,9 @@ structure GraphPart where
   base : Nat
   original : CoreJS.Module
   modules : List CoreJS.Module
+  /-- The module is an opaque stand-in (`CoreJS.StandIn`): it cannot be a
+  move's source, and its output is its input bytes. -/
+  standIn : Bool := false
 
 private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except String GraphPart := do
   let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
@@ -166,11 +170,45 @@ unsupported unit refuse before the rest of the graph is parsed. -/
 structure GraphInput where
   files : Array (GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) := #[]
   size : Nat := 0
+  /-- Names of the files that are opaque stand-ins. -/
+  standIns : List String := []
+  /-- `import()` and `import.meta` uses of the stand-ins, which have no units to scan. -/
+  standInUses : LocationUses := {}
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size).mapError
     fun why => s!"{file.name}: {why}"
-  return { files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
+  return { input with files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
+
+/-- Add module `name` as one opaque unit built from its frontend summary
+(`module_io.mjs --summarize-modules`). It occupies one graph-wide identity,
+held by a placeholder node that no check reads. -/
+def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : Lean.Json) :
+    Except String (GraphInput × List String) := (do
+  let source ← summary.getObjValAs? String "sourceText"
+  let original ← StandIn.decode name summary input.size
+  let mut deps := #[]
+  for req in original.imports do
+    validateModulePaths [req.source]
+    unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
+      throw s!"expected a local .mjs or .js dependency: {req.source}"
+    deps := deps.push req.source
+  let targets ← (← summary.getObjValAs? (List String) "dynamicImports").mapM fun request =>
+    (ModuleInput.resolve name request).mapError fun why => s!"dynamic import {request}: {why}"
+  let uses := input.standInUses
+  let dependent ← summary.getObjValAs? Bool "dependent"
+  let uses : LocationUses :=
+    { dependent := uses.dependent || dependent
+      targets := uses.targets ++ targets }
+  let file : GraphModule :=
+    { name, source, nodes := #[default]
+      ast := { body := #[], sourceType := .module, sourceText := source } }
+  let next : GraphInput :=
+    { input with
+      files := input.files.push (file, original, []), size := input.size + 1
+      standIns := input.standIns ++ [name], standInUses := uses }
+  return (next, deps.toList)).mapError
+  fun why => s!"{name}: {why}"
 
 structure CheckedGraph where
   program : Program
@@ -185,10 +223,17 @@ def checkedGraph (entry : String) (input : GraphInput)
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
-  let uses ← LocationUses.scan (input.files.toList.map fun (file, _, _) => (file.name, file.nodes))
+  let scanned ← LocationUses.scan (input.files.toList.filterMap fun (file, _, _) =>
+    if input.standIns.contains file.name then none else some (file.name, file.nodes))
+  let uses : LocationUses :=
+    { dependent := scanned.dependent || input.standInUses.dependent
+      targets := scanned.targets ++ input.standInUses.targets }
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
-    parts := parts.push ({ file, base := nodes.size, original, modules := [original] } : GraphPart)
+    let part : GraphPart :=
+      { file, base := nodes.size, original, modules := [original]
+        standIn := input.standIns.contains file.name }
+    parts := parts.push part
     nodes := nodes ++ file.nodes
   let together (ps : Array GraphPart) : Program := ⟨entry, ps.toList.flatMap (·.modules)⟩
   -- A site keeps its binding wherever its unit moves, so both layouts read the
@@ -207,6 +252,8 @@ def checkedGraph (entry : String) (input : GraphInput)
       let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
           pair.1.modules.any (·.name == request.source)) |
         throw s!"the operation source `{request.source}` does not name a current module"
+      if part.standIn then
+        throw s!"the operation source `{request.source}` was read as an opaque stand-in"
       let next := parts.set! index (← (part.move request).mapError fun why => s!"{part.file.name}: {why}")
       let after := together next
       checkGraph after
