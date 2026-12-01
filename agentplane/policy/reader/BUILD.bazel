@@ -36,6 +36,7 @@ go_library(
 
 go_test(
     name = "reader_test",
+    size = "medium",
     srcs = [
         "fixture_test.go",
         "identities_test.go",
@@ -44,10 +45,12 @@ go_test(
         "rules_test.go",
     ],
     embed = [":reader"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/policy_controller/testing/policyservice",
@@ -62,7 +65,7 @@ go_test(
         "@io_k8s_apimachinery//pkg/types",
         "@io_k8s_client_go//kubernetes/scheme",
         "@io_k8s_client_go//rest",
-        "@io_k8s_sigs_controller_runtime//pkg/client",
+        "@io_k8s_sigs_controller_runtime//pkg/client/fake",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

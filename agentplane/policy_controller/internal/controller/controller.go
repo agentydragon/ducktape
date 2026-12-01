@@ -13,7 +13,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -25,8 +24,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyapply "github.com/agentydragon/ducktape/agentplane/policy/client/apply"
-	policyapplyv1 "github.com/agentydragon/ducktape/agentplane/policy/client/applyconfigurations/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 )
 
@@ -45,11 +42,7 @@ const (
 	ManagedAccountAnnotation = "policy.agentplane.allegedly.works/managed-service-account"
 	ManagedAccountUIDLabel   = "policy.agentplane.allegedly.works/managed-service-account-uid"
 
-	setsIndex          = "spec.policySets"
-	subjectIndex       = "spec.subject"
 	nativeBindingIndex = "metadata.annotations[" + BindingAnnotation + "]"
-	// Bindings and grants by each role in status.missingRoles; that role's creation retries them.
-	missingRoleIndex = "status.missingRoles"
 )
 
 // owner is a kind native bindings are kept for: the annotations naming the owning object on each
@@ -126,21 +119,6 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (resu
 		return ctrl.Result{}, errors.Join(err, r.applyStatus(ctx, &binding, e))
 	}
 	return ctrl.Result{}, r.applyStatus(ctx, &binding, e)
-}
-
-// expire deletes obj once expiresAt has passed, reporting expired. Before then it returns how long
-// remains: no event marks the deadline, so a successful reconcile asks to be run again at it (a
-// failed one is retried with backoff anyway). Without expiresAt it returns zero.
-func (r *Reconciler) expire(ctx context.Context, obj client.Object, expiresAt *metav1.Time) (time.Duration, bool, error) {
-	now := time.Now()
-	if expiresAt == nil {
-		return 0, false, nil
-	}
-	if policyapi.Live(expiresAt, now) {
-		return expiresAt.Sub(now), false, nil
-	}
-	uid := obj.GetUID()
-	return 0, true, client.IgnoreNotFound(r.Delete(ctx, obj, client.Preconditions{UID: &uid}))
 }
 
 // ConflictingExpiry is the reason a binding's or grant's condition gives when it sets expiresAt while a
@@ -545,19 +523,9 @@ func matchesIdentity(actual, wanted client.Object) bool {
 	return true
 }
 
-// applyStatus server-side applies the status this controller owns, KubernetesReady and
-// missingRoles, in one configuration; other readers' conditions stay.
+// applyStatus reports KubernetesReady and missingRoles, preserving other readers’ conditions.
 func (r *Reconciler) applyStatus(ctx context.Context, binding *policyapi.PolicyBinding, e expansion) error {
-	if !kubePolicyFixtures || r.Policies != nil {
-		return r.databaseBindingStatus(ctx, binding, e)
-	}
-	configuration, changed := policyapply.ConditionApply(binding, e.condition())
-	if !changed && slices.Equal(binding.Status.MissingRoles, e.missingRoles) {
-		return nil
-	}
-	configuration.Status.WithMissingRoles(e.missingRoleConfigurations()...)
-	return r.Status().Apply(ctx, configuration,
-		client.FieldOwner(FieldManager), client.ForceOwnership)
+	return r.databaseBindingStatus(ctx, binding, e)
 }
 
 func (e expansion) condition() metav1.Condition {
@@ -568,89 +536,20 @@ func (e expansion) condition() metav1.Condition {
 	return metav1.Condition{Type: KubernetesReady, Status: status, Reason: e.reason, Message: e.message}
 }
 
-func (e expansion) missingRoleConfigurations() []*policyapplyv1.MissingRoleApplyConfiguration {
-	var out []*policyapplyv1.MissingRoleApplyConfiguration
-	for _, role := range e.missingRoles {
-		missing := policyapplyv1.MissingRole().WithKind(role.Kind).WithName(role.Name)
-		if role.Namespace != "" {
-			missing.WithNamespace(role.Namespace)
-		}
-		out = append(out, missing)
-	}
-	return out
-}
-
-// IndexFields registers the field indexes the reconcilers list by.
+// IndexFields registers the native binding index.
 func (r *Reconciler) IndexFields(ctx context.Context, indexer client.FieldIndexer) error {
-	byAnnotation := func(key string) client.IndexerFunc {
-		return func(obj client.Object) []string {
-			if name := obj.GetAnnotations()[key]; name != "" {
-				return []string{name}
-			}
-			return nil
+	byBinding := func(obj client.Object) []string {
+		if name := obj.GetAnnotations()[BindingAnnotation]; name != "" {
+			return []string{name}
 		}
+		return nil
 	}
-	missingRoles := func(roles []policyapi.MissingRole) []string {
-		var out []string
-		for _, role := range roles {
-			out = append(out, missingRoleKey(role))
-		}
-		return out
-	}
-	for _, index := range []struct {
-		obj   client.Object
-		field string
-		value client.IndexerFunc
-	}{
-		{&rbacv1.RoleBinding{}, nativeBindingIndex, byAnnotation(BindingAnnotation)},
-		{&rbacv1.ClusterRoleBinding{}, nativeBindingIndex, byAnnotation(BindingAnnotation)},
-		{&policyapi.PolicyBinding{}, setsIndex, func(obj client.Object) []string {
-			return obj.(*policyapi.PolicyBinding).Spec.PolicySets
-		}},
-		{&policyapi.PolicyBinding{}, subjectIndex, func(obj client.Object) []string {
-			subject := obj.(*policyapi.PolicyBinding).Spec.Subject
-			if subject.Identity != nil {
-				return nil
-			}
-			return []string{subject.Namespace + "/" + subject.Name}
-		}},
-		{&policyapi.PolicyBinding{}, missingRoleIndex, func(obj client.Object) []string {
-			return missingRoles(obj.(*policyapi.PolicyBinding).Status.MissingRoles)
-		}},
-	} {
-		if _, legacy := index.obj.(*policyapi.PolicyBinding); legacy && (!kubePolicyFixtures || r.Policies != nil) {
-			continue
-		}
-		if err := indexer.IndexField(ctx, index.obj, index.field, index.value); err != nil {
+	for _, obj := range []client.Object{&rbacv1.RoleBinding{}, &rbacv1.ClusterRoleBinding{}} {
+		if err := indexer.IndexField(ctx, obj, nativeBindingIndex, byBinding); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// enqueueByIndex maps an object to the policy-namespace objects of list type L whose index holds
-// value(obj).
-func enqueueByIndex[T any, L interface {
-	*T
-	client.ObjectList
-}](r *Reconciler, index string, value func(client.Object) string) handler.EventHandler {
-	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		list := L(new(T))
-		if err := r.List(ctx, list, client.InNamespace(r.PolicyNamespace), client.MatchingFields{index: value(obj)}); err != nil {
-			ctrl.LoggerFrom(ctx).Error(err, "listing objects to reconcile", "index", index)
-			return nil
-		}
-		items, err := apimeta.ExtractList(list)
-		if err != nil {
-			ctrl.LoggerFrom(ctx).Error(err, "listing objects to reconcile", "index", index)
-			return nil
-		}
-		var out []reconcile.Request
-		for _, item := range items {
-			out = append(out, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(item.(client.Object))})
-		}
-		return out
-	})
 }
 
 // toOwner maps a native binding back to its owner by annotation, including to one deleted while the
@@ -665,8 +564,6 @@ func (r *Reconciler) toOwner(o owner) handler.EventHandler {
 	})
 }
 
-func accountKey(obj client.Object) string { return obj.GetNamespace() + "/" + obj.GetName() }
-
 func roleKey(obj client.Object) string {
 	return missingRoleKey(policyapi.MissingRole{Kind: "Role", Namespace: obj.GetNamespace(), Name: obj.GetName()})
 }
@@ -680,24 +577,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := r.IndexFields(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
-	if !kubePolicyFixtures || r.Policies != nil {
-		if err := r.setupDatabaseBindings(mgr); err != nil {
-			return err
-		}
-	} else if err := ctrl.NewControllerManagedBy(mgr).
-		For(&policyapi.PolicyBinding{}).
-		Watches(&policyapi.PolicySet{}, enqueueByIndex[policyapi.PolicyBindingList](r, setsIndex, client.Object.GetName)).
-		Watches(&corev1.ServiceAccount{}, enqueueByIndex[policyapi.PolicyBindingList](r, subjectIndex, accountKey)).
-		Watches(&rbacv1.RoleBinding{}, r.toOwner(bindingOwner)).
-		Watches(&rbacv1.ClusterRoleBinding{}, r.toOwner(bindingOwner)).
-		// Metadata only: whether a role exists is all a binding depends on.
-		WatchesMetadata(&rbacv1.Role{}, enqueueByIndex[policyapi.PolicyBindingList](r, missingRoleIndex, roleKey)).
-		WatchesMetadata(&rbacv1.ClusterRole{}, enqueueByIndex[policyapi.PolicyBindingList](r, missingRoleIndex, clusterRoleKey)).
-		Complete(r); err != nil {
+	if err := r.setupDatabaseBindings(mgr); err != nil {
 		return err
 	}
-	if r.Policies != nil {
-		return mgr.Add(kubernetesIntentWorker{r})
-	}
-	return nil
+	return mgr.Add(kubernetesIntentWorker{r})
 }

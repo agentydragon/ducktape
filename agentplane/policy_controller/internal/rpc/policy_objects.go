@@ -15,7 +15,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type policyObject interface {
@@ -45,11 +44,6 @@ func decodeRecords[T any, O interface {
 }
 
 func (s *Service) listSets(ctx context.Context) ([]policyapi.PolicySet, error) {
-	if kubePolicyFixtures && s.policies == nil {
-		var list policyapi.PolicySetList
-		err := s.objects.List(ctx, &list, client.InNamespace(s.namespace))
-		return list.Items, err
-	}
 	records, err := s.policies.Policies(ctx, identitystore.Set)
 	if err != nil {
 		return nil, err

@@ -16,8 +16,5 @@ Identity the Sandbox acts as into automatic wake of idle suspension, together wi
 grants no explicit resume ([lifecycle contract](../environments/lifecycle/SPEC.md#authority)).
 
 Identity, PolicySet, PolicyBinding, ManagedServiceAccount, ServiceAccountGrant, and KubernetesRoleSet
-are declared using the
+are PostgreSQL records exposed through PolicyService. GitOps declares them through the
 [Agentplane Crossplane provider](../../cluster/providers/agentplane/README.md).
-
-Isolated Go tests for the old policy backend use fixture CRDs from
-[`testing/kubeapiserver`](../testing/kubeapiserver/BUILD.bazel). Flux does not install them.

@@ -18,11 +18,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func (s *Service) GrantSandboxPolicyBinding(ctx context.Context, request *policypb.GrantSandboxPolicyBindingRequest) (*policypb.GrantSandboxPolicyBindingResponse, error) {
@@ -93,27 +91,17 @@ func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.Po
 		converted := metav1.NewTime(expiresAt.AsTime().UTC())
 		binding.Spec.ExpiresAt = &converted
 	}
-	if !kubePolicyFixtures || s.policies != nil {
-		err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-			expected, err := uuid.Parse(identity.UID)
-			if err != nil {
-				return errIdentityNotFound
-			}
-			return insertBinding(tx, binding, expected)
-		})
-		if errors.Is(err, identitystore.ErrPolicyExists) {
-			return errBindingNameTaken
+	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		expected, err := uuid.Parse(identity.UID)
+		if err != nil {
+			return errIdentityNotFound
 		}
-		return policyError(ctx, err)
+		return insertBinding(tx, binding, expected)
+	})
+	if errors.Is(err, identitystore.ErrPolicyExists) {
+		return errBindingNameTaken
 	}
-	if err := s.objects.Create(ctx, binding); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			return errBindingNameTaken
-		}
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding creation failed", "error", err)
-		return status.Error(codes.Unavailable, "PolicyBinding could not be created")
-	}
-	return nil
+	return policyError(ctx, err)
 }
 
 // insertBinding checks and pins the subject Identity in the same transaction that commits the grant.
@@ -150,40 +138,14 @@ func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding,
 
 func (s *Service) getBinding(ctx context.Context, name string) (*policyapi.PolicyBinding, error) {
 	binding := &policyapi.PolicyBinding{}
-	if !kubePolicyFixtures || s.policies != nil {
-		record, err := s.policies.Policy(ctx, identitystore.Binding, name)
-		if err != nil {
-			return nil, policyError(ctx, err)
-		}
-		return binding, policyError(ctx, record.Decode(binding))
+	record, err := s.policies.Policy(ctx, identitystore.Binding, name)
+	if err != nil {
+		return nil, policyError(ctx, err)
 	}
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: name}, binding); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "PolicyBinding not found")
-		}
-		return nil, unavailable(ctx, err)
-	}
-	return binding, nil
+	return binding, policyError(ctx, record.Decode(binding))
 }
 
 func (s *Service) removeBinding(ctx context.Context, binding *policyapi.PolicyBinding, compareRevision bool) error {
-	if kubePolicyFixtures && s.policies == nil {
-		options := client.Preconditions{UID: &binding.UID}
-		if compareRevision {
-			options.ResourceVersion = &binding.ResourceVersion
-		}
-		err := s.objects.Delete(ctx, binding, options)
-		switch {
-		case err == nil:
-			return nil
-		case apierrors.IsNotFound(err):
-			return status.Error(codes.NotFound, "PolicyBinding not found")
-		case apierrors.IsConflict(err):
-			return status.Error(codes.Aborted, "PolicyBinding changed; refresh the Sandbox policy view")
-		default:
-			return unavailable(ctx, err)
-		}
-	}
 	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(identitystore.Binding, binding.Name)
 		if err != nil {

@@ -46,8 +46,8 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	bound := f.identity("test-bound-agent")
-	f.Create(f.policySet("test-set", exactActions()))
-	f.Create(&policyapi.PolicyBinding{
+	f.seed(f.policySet("test-set", exactActions()))
+	f.seed(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySets: []string{"test-set"},
@@ -79,14 +79,14 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 	bound := f.identity("test-bound-agent")
 	unbound := f.identity("test-unbound-agent")
 	// A binding grants the Identity no Action rule, yet names it: it may call, and every request waits for an operator.
-	f.Create(f.policySet("test-other-readers", otherReaders()))
+	f.seed(f.policySet("test-other-readers", otherReaders()))
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: "test-identity-grant"},
 		Spec: policyapi.PolicyBindingSpec{
 			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Name}}, PolicySets: []string{"test-other-readers"},
 		},
 	}
-	f.Create(binding)
+	f.seed(binding)
 	f.start()
 
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
@@ -100,7 +100,7 @@ func TestAnIdentityIsAdmittedWhileABindingNamesItsIncarnation(t *testing.T) {
 		}
 	}
 
-	f.Delete(binding)
+	f.identities.DeleteDatabasePolicyBinding(t, binding.Name)
 	f.eventually("the unbound Identity to be refused", func() bool { return !f.index.AdmitsIdentity(admitted) })
 }
 
@@ -108,12 +108,12 @@ func TestBindingsResolveAsAdmissionDecidesFromThem(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	subject := reader.ServiceAccount{Namespace: f.callers, Name: "test-workload"}
-	f.Create(f.policySet("test-auto", otherReaders(), exactActions()))
-	f.Create(f.policySet("test-other-reader", otherReaders()))
-	f.Create(f.policySet("test-refused", refusedSchema()))
-	f.Create(f.policyBinding(f.policy, "test-b", subject, "test-refused", "test-auto", "test-missing"))
-	f.Create(f.policyBinding(f.policy, "test-a", subject, "test-other-reader"))
-	f.Create(f.policyBinding(f.policy, "test-someone-else", reader.ServiceAccount{Namespace: f.callers, Name: "test-other"}, "test-auto"))
+	f.seed(f.policySet("test-auto", otherReaders(), exactActions()))
+	f.seed(f.policySet("test-other-reader", otherReaders()))
+	f.seed(f.policySet("test-refused", refusedSchema()))
+	f.seed(f.policyBinding(f.policy, "test-b", subject, "test-refused", "test-auto", "test-missing"))
+	f.seed(f.policyBinding(f.policy, "test-a", subject, "test-other-reader"))
+	f.seed(f.policyBinding(f.policy, "test-someone-else", reader.ServiceAccount{Namespace: f.callers, Name: "test-other"}, "test-auto"))
 	f.start()
 
 	// Once ActionsReady is written on both, the bindings stay as they are.
@@ -156,12 +156,12 @@ func TestActionsReadyIsAppliedOnlyOnThePolicyNamespacesBindings(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	subject := reader.ServiceAccount{Namespace: f.callers, Name: "test-workload"}
-	f.Create(f.policySet("test-auto", exactActions()))
-	f.Create(f.policySet("test-refused", refusedSchema()))
-	f.Create(f.policyBinding(f.policy, "test-ready", subject, "test-auto"))
-	f.Create(f.policyBinding(f.policy, "test-unready", subject, "test-auto", "test-refused"))
+	f.seed(f.policySet("test-auto", exactActions()))
+	f.seed(f.policySet("test-refused", refusedSchema()))
+	f.seed(f.policyBinding(f.policy, "test-ready", subject, "test-auto"))
+	f.seed(f.policyBinding(f.policy, "test-unready", subject, "test-auto", "test-refused"))
 	// A binding of the same name outside the policy namespace, which this service does not judge.
-	f.Create(f.policyBinding(f.elsewhere, "test-ready", subject, "test-auto"))
+	f.seed(f.policyBinding(f.elsewhere, "test-ready", subject, "test-auto"))
 	f.start()
 
 	ready := f.eventuallyActionsReady("test-ready", func(*metav1.Condition) bool { return true })

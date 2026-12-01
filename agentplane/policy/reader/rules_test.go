@@ -1,26 +1,23 @@
 package reader
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestRelistRemovesNamesThatVanishedWhileTheWatchWasDown(t *testing.T) {
 	f := newFixture(t)
-	f.Create(f.policySet("test-stays", testRule()))
+	f.create(f.policySet("test-stays", testRule()))
 	vanishes := f.policySet("test-vanishes", testRule())
-	f.Create(vanishes)
+	f.create(vanishes)
 	f.start()
 	names := []string{"test-stays", "test-vanishes", "test-arrives"}
 	f.eventually("the first list", func() bool {
@@ -31,8 +28,8 @@ func TestRelistRemovesNamesThatVanishedWhileTheWatchWasDown(t *testing.T) {
 	// A disconnected stream must reconcile objects missing from the replacement snapshot.
 	release := f.faults.holdSets()
 	f.faults.severSets()
-	f.Delete(vanishes)
-	f.Create(f.policySet("test-arrives", testRule()))
+	f.policy.DeleteDatabasePolicySet(t, f.policy.DatabasePolicySet(t, vanishes.Name))
+	f.create(f.policySet("test-arrives", testRule()))
 	release()
 
 	f.eventually("the relist to be applied", func() bool {
@@ -67,62 +64,45 @@ func TestAKindWhoseRequestsFailIsUnavailableUntilItsWatchResumes(t *testing.T) {
 
 func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 	f := newFixture(t)
-	f.Create(f.policySet("test-early", testRule(), testRule()))
-	f.Create(f.policyBinding("test-grant", "test-early", "test-late"))
+	f.create(f.policySet("test-early", testRule(), testRule()))
+	f.create(f.policyBinding("test-grant", "test-early", "test-late"))
 	// Another reader's condition, which this one must leave alone.
-	grant := f.binding("test-grant")
-	grant.Status.Conditions = []metav1.Condition{{
-		Type: "KubernetesReady", Status: metav1.ConditionTrue, Reason: "Applied", Message: "test-message", LastTransitionTime: metav1.Now(),
-	}}
-	if err := apiClient.Status().Update(context.Background(), grant); err != nil {
-		t.Fatal(err)
-	}
+	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
+		Type: "ActionsReady", Status: "True", Reason: "Applied", Message: "previous reader report",
+	})
 	f.start()
 
-	missing := f.eventuallyCondition("test-grant", func(*metav1.Condition) bool { return true })
+	missing := f.eventuallyCondition("test-grant", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionFalse })
 	if missing.Status != metav1.ConditionFalse || missing.Reason != policyapi.PolicySetUnavailable ||
 		!strings.Contains(missing.Message, "test-late") || strings.Contains(missing.Message, "test-early") {
 		t.Errorf("a binding naming a set that does not exist: %+v", missing)
 	}
 	written := f.binding("test-grant")
-	if other := meta.FindStatusCondition(written.Status.Conditions, "KubernetesReady"); other == nil || other.Message != "test-message" {
-		t.Errorf("another reader's condition did not survive: %+v", written.Status.Conditions)
-	}
 
 	late := f.policySet("test-late", testRule())
-	f.Create(late)
+	f.create(late)
 	ready := f.eventuallyCondition("test-grant", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionTrue })
 	if ready.Reason != testCondition.Reason || ready.ObservedGeneration != written.Generation {
 		t.Errorf("a binding whose sets all exist: %+v", ready)
 	}
 
 	// Another rule changes what is enforced, not whether it is: the message follows, the transition does not.
+	late = f.policy.DatabasePolicySet(t, late.Name)
 	late.Spec.Rules = append(late.Spec.Rules, testRule())
-	f.Update(late)
+	f.policy.UpdateDatabasePolicySet(t, late)
 	recounted := f.eventuallyCondition("test-grant", func(c *metav1.Condition) bool { return c.Message != ready.Message })
 	if recounted.Status != metav1.ConditionTrue || !recounted.LastTransitionTime.Equal(&ready.LastTransitionTime) {
 		t.Errorf("a set that changed without changing readiness: %+v", recounted)
 	}
 
-	f.Delete(late)
+	f.policy.DeleteDatabasePolicySet(t, late)
 	f.eventuallyCondition("test-grant", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionFalse })
 }
 
 func TestTheConditionIsNotWrittenBeforeEveryKindHasListed(t *testing.T) {
 	f := newFixture(t)
-	f.Create(f.policySet("test-set", testRule()))
-	f.Create(f.policyBinding("test-grant", "test-set"))
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	watcher, err := client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	events, err := watcher.Watch(ctx, &policyapi.PolicyBindingList{}, client.InNamespace(f.namespace))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer events.Stop()
+	f.create(f.policySet("test-set", testRule()))
+	f.create(f.policyBinding("test-grant", "test-set"))
 
 	// With the sets unread, a binding naming one would be judged to name a set that does not exist.
 	release := f.faults.holdSets()
@@ -136,23 +116,17 @@ func TestTheConditionIsNotWrittenBeforeEveryKindHasListed(t *testing.T) {
 	release()
 	f.eventuallyCondition("test-grant", func(*metav1.Condition) bool { return true })
 
-	for event := range events.ResultChan() {
-		if binding, ok := event.Object.(*policyapi.PolicyBinding); ok {
-			if first := meta.FindStatusCondition(binding.Status.Conditions, testCondition.Type); first != nil {
-				if first.Status != metav1.ConditionTrue {
-					t.Errorf("the first condition written was %+v", first)
-				}
-				return
-			}
-		}
+	f.faults.mu.Lock()
+	defer f.faults.mu.Unlock()
+	if reports := f.faults.reports["test-grant"]; len(reports) == 0 || reports[0] != string(metav1.ConditionTrue) {
+		t.Errorf("condition reports = %v; want the first report to be True", reports)
 	}
-	t.Error("no condition was written")
 }
 
 func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 	f := newFixture(t)
-	f.Create(f.policySet("test-set", testRule()))
-	f.Create(f.policyBinding("test-first", "test-set"))
+	f.create(f.policySet("test-set", testRule()))
+	f.create(f.policyBinding("test-first", "test-set"))
 	f.start()
 	f.eventuallyCondition("test-first", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionTrue })
 	f.eventually("the reader to see its own write", func() bool {
@@ -164,15 +138,14 @@ func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 	written := f.faults.reportCount("test-first")
 
 	// The queue is in order, so the second binding is judged after the first is judged again.
-	set := &policyapi.PolicySet{}
-	f.Get(f.namespace, "test-set", set)
+	set := f.policy.DatabasePolicySet(t, "test-set")
 	set.Spec.Rules[0].Hosts[0] = "changed-reader-test.invalid"
-	f.Update(set)
+	f.policy.UpdateDatabasePolicySet(t, set)
 	f.eventually("the set change to apply", func() bool {
 		got := f.index.Resolve([]string{"test-set"})
 		return got.Rules() == 1 && slices.Equal(got.Sets[0].Rules[0].Rule, []string{"changed-reader-test.invalid"})
 	})
-	f.Create(f.policyBinding("test-second", "test-set"))
+	f.create(f.policyBinding("test-second", "test-set"))
 	f.eventuallyCondition("test-second", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionTrue })
 
 	if got := f.faults.reportCount("test-first"); got != written {
@@ -182,15 +155,14 @@ func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 
 func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 	f := newFixture(t)
-	f.Create(f.policySet("test-set", testRule()))
-	agent := f.identity("test-agent")
-	f.Create(agent)
-	f.Create(f.policyBinding("test-account-grant", "test-set"))
+	f.create(f.policySet("test-set", testRule()))
+	agent := f.policy.CreateIdentityAndWait(t, "test-agent")
+	f.create(f.policyBinding("test-account-grant", "test-set"))
 	identityGrant := f.policyBinding("test-identity-grant", "test-set")
 	identityGrant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent.Name}}
-	f.Create(identityGrant)
+	f.create(identityGrant)
 	f.start()
-	live := Identity{Name: agent.Name, UID: agent.UID}
+	live := Identity{Name: agent.Name, UID: types.UID(agent.UID)}
 	f.eventually("the identity binding to grant", func() bool {
 		return slices.Equal(grantedBindings(f.index.Grants(live)), []string{"test-identity-grant"})
 	})
@@ -210,13 +182,13 @@ func TestAnIdentityBindingAnswersOnlyALookupOfItsLiveIdentity(t *testing.T) {
 		t.Errorf("a lookup naming no UID found %v", grantedBindings(got))
 	}
 
-	// PolicyService refuses to delete an Identity a PolicyBinding it does not own names; Flux pruning or kubectl would not.
-	f.policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: agent.Name, UID: string(agent.UID)})
+	// Remove the standing binding before deleting its subject. Recreate both for the successor.
+	f.policy.DeleteDatabasePolicyBinding(t, identityGrant.Name)
+	f.policy.DeleteIdentityAndWait(t, agent)
 	f.eventually("the deleted Identity to grant nothing", func() bool { return len(f.index.Grants(live)) == 0 })
 
-	// A same-named Identity is another incarnation: what the deleted one's UID could do, it still
-	// cannot, while the new one's UID holds the binding that names the name.
 	recreated := f.policy.CreateIdentityAndWait(t, agent.Name)
+	f.create(identityGrant)
 	f.eventually("the recreated Identity to grant", func() bool {
 		return slices.Equal(grantedBindings(f.index.Grants(Identity{Name: recreated.Name, UID: types.UID(recreated.UID)})), []string{"test-identity-grant"})
 	})

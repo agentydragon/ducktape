@@ -26,9 +26,10 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	credential := f.credential("test-cred", "test-secret")
 	f.Create(credential)
 	f.Create(f.credential("test-cred-elsewhere", "test-elsewhere"))
-	f.Create(f.policySet("test-egress", egressRule("test-cred"), egressRule("test-cred-elsewhere")))
+	set := f.policySet("test-egress", egressRule("test-cred"), egressRule("test-cred-elsewhere"))
+	f.policy.SeedDatabasePolicySet(t, set.Name, set.Spec)
 	grant := f.policyBinding("test-grant", "test-egress")
-	f.Create(grant)
+	f.policy.SeedDatabasePolicyBinding(t, grant.Name, grant.Spec)
 	f.start()
 
 	allowed := func(substitution string) policy.Decision {
@@ -50,7 +51,7 @@ func TestIndexFollowsTheAPIServer(t *testing.T) {
 	f.Delete(credential)
 	f.eventuallyDecides("test-cred", allowed(""))
 
-	f.Delete(grant)
+	f.policy.DeleteDatabasePolicyBinding(t, grant.Name)
 	f.eventuallyDecides("test-cred", policy.Denied{Reason: decision.NoBinding})
 }
 

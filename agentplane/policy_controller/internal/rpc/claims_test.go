@@ -1,8 +1,6 @@
 package rpc
 
 import (
-	"errors"
-	"io"
 	"slices"
 	"testing"
 
@@ -16,7 +14,7 @@ import (
 
 func newDatabaseFixture(t *testing.T) *backendFixture {
 	t.Helper()
-	return newBackendFixture(t, newKubeClient(t, policySetObject("base")), true, integrationDatabase.Clone(t))
+	return newBackendFixture(t, newKubeClient(t), integrationDatabase.Clone(t))
 }
 
 func (f *backendFixture) claim(t *testing.T, kind ClaimOwnerKind, identity *policypb.Identity, key string) {
@@ -52,18 +50,15 @@ func (f *backendFixture) exists(t *testing.T, name string) bool {
 	return err == nil
 }
 
-// The refusals of the Kubernetes-side checks are not claims: they stay advisory, run first, and are the same in both
-// backends.
-func TestNonClaimRefusalsAreTheSameInBothBackends(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+// A standing binding blocks deletion independently of claims.
+func TestStandingBindingRefusesIdentityDeletion(t *testing.T) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		identity := f.create(t, "referenced")
 		binding := &policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "unowned-grant"},
 			Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "referenced"}}, PolicySets: []string{"base"}},
 		}
-		if err := f.kube.Create(t.Context(), binding); err != nil {
-			t.Fatal(err)
-		}
+		seedPolicy(t, f.store, binding)
 		for _, validateOnly := range []bool{true, false} {
 			err := f.tryDelete(t, identity, validateOnly)
 			wantCode(t, "delete of an Identity an unowned binding names", err, codes.FailedPrecondition)
@@ -72,25 +67,6 @@ func TestNonClaimRefusalsAreTheSameInBothBackends(t *testing.T) {
 			}
 		}
 	})
-}
-
-func TestClaimMethodsAreUnimplementedWhileKubernetesHoldsTheRecord(t *testing.T) {
-	f := newBackendFixture(t, newKubeClient(t), false, "")
-	owner := f.owners[ClaimOwnerSandbox]
-	_, err := owner.RegisterIdentityClaim(testContext(t), &policypb.RegisterIdentityClaimRequest{IdentityName: "x", IdentityUid: uuid.NewString(), ClaimKey: "k"})
-	wantCode(t, "register against Kubernetes", err, codes.Unimplemented)
-	_, err = owner.ReleaseIdentityClaim(testContext(t), &policypb.ReleaseIdentityClaimRequest{IdentityUid: uuid.NewString(), ClaimKey: "k"})
-	wantCode(t, "release against Kubernetes", err, codes.Unimplemented)
-	stream, err := owner.SyncIdentityClaims(testContext(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The server answers without reading, so the send may find the stream already ended; the status is on receive.
-	if err := stream.Send(&policypb.SyncIdentityClaimsRequest{Last: true}); err != nil && !errors.Is(err, io.EOF) {
-		t.Fatal(err)
-	}
-	_, err = stream.CloseAndRecv()
-	wantCode(t, "sync against Kubernetes", err, codes.Unimplemented)
 }
 
 func TestClaimsRefuseDeleteAndWithdrawUntilReleased(t *testing.T) {

@@ -40,15 +40,17 @@ var (
 
 // TestMain runs one API server for every test; each test works in namespaces of its own.
 func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
-		apiConfig = server.Config
-		for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme, egressapi.AddToScheme} {
-			if err := add(apiScheme); err != nil {
-				return err
+	os.Exit(policyservice.RunTests(func() int {
+		return kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
+			apiConfig = server.Config
+			for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme, egressapi.AddToScheme} {
+				if err := add(apiScheme); err != nil {
+					return err
+				}
 			}
-		}
-		apiClient, err = client.New(apiConfig, client.Options{Scheme: apiScheme})
-		return err
+			apiClient, err = client.New(apiConfig, client.Options{Scheme: apiScheme})
+			return err
+		})
 	}))
 }
 
@@ -58,6 +60,7 @@ type fixture struct {
 	t        *testing.T
 	index    *policy.Index
 	informer *Informer
+	policy   *policyservice.Fixture
 
 	rules, credentials, elsewhere string
 }
@@ -71,6 +74,7 @@ func newFixture(t *testing.T) *fixture {
 	for _, namespace := range []string{f.rules, f.credentials, f.elsewhere} {
 		f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
 	}
+	f.policy = policyservice.NewFromConfig(t, apiConfig, f.rules, peertls.EgressProxyURI)
 	return f
 }
 
@@ -84,14 +88,10 @@ func (f *fixture) start() {
 func (f *fixture) startThrough(base *rest.Config) {
 	f.t.Helper()
 	f.index = policy.NewIndex()
-	objects, err := client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	service := policyservice.New(f.t, objects, f.rules, peertls.EgressProxyURI)
+	var err error
 	f.informer, err = New(base, Config{
 		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
-		Identities: service.View(), PolicyService: service.Policy(),
+		Identities: f.policy.View(), PolicyService: f.policy.Policy(),
 	})
 	if err != nil {
 		f.t.Fatal(err)

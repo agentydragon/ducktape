@@ -148,12 +148,6 @@ func TestLauncherGrantsFollowTheSandboxThroughDatabasePolicies(t *testing.T) {
 	if again := f.launch(t, "test-worker", contract.GrantSendMessage, contract.ActionSubmitInput); first != again {
 		t.Fatalf("retry launched %+v, want %+v", again, first)
 	}
-	for _, object := range []client.Object{&policyapi.PolicySet{}, &policyapi.PolicyBinding{}} {
-		key := client.ObjectKey{Namespace: f.namespace, Name: "test-worker.launcher"}
-		if err := kube.Get(t.Context(), key, object); !apierrors.IsNotFound(err) {
-			t.Fatalf("Kubernetes %T %s: error = %v, want NotFound", object, key, err)
-		}
-	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()

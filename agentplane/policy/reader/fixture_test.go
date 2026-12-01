@@ -3,10 +3,8 @@ package reader
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -20,13 +18,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // testRuleType is a real rule type, so the API server admits the sets these tests create. What its
@@ -37,30 +32,11 @@ const testRuleType = "egress"
 var testCondition = Condition{Type: "ActionsReady", Rules: "test rules", Reason: "TestEnforced"}
 
 var (
-	fixtures atomic.Int32
-
-	subject = ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
-	// bindingSubject is subject as a binding names it.
+	subject        = ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
 	bindingSubject = policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}
-
-	apiConfig *rest.Config
-	apiClient client.WithWatch
-	apiScheme = runtime.NewScheme()
 )
 
-// TestMain runs one API server for every test; each test works in namespaces of its own.
-func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
-		apiConfig = server.Config
-		for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme} {
-			if err := add(apiScheme); err != nil {
-				return err
-			}
-		}
-		apiClient, err = client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
-		return err
-	}))
-}
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
 // faults can break or hold the PolicySet stream without interrupting the binding and Identity streams.
 type faults struct {
@@ -71,7 +47,7 @@ type faults struct {
 	failing bool
 	sever   context.CancelFunc
 	// reports counts the condition RPCs for each binding.
-	reports map[string]int
+	reports map[string][]string
 }
 
 func (f *faults) WatchPolicySets(ctx context.Context, request *policypb.WatchPolicySetsRequest, options ...grpc.CallOption) (grpc.ServerStreamingClient[policypb.WatchPolicySetsResponse], error) {
@@ -97,7 +73,7 @@ func (f *faults) WatchPolicySets(ctx context.Context, request *policypb.WatchPol
 
 func (f *faults) ReportPolicyBindingCondition(ctx context.Context, request *policypb.ReportPolicyBindingConditionRequest, options ...grpc.CallOption) (*policypb.ReportPolicyBindingConditionResponse, error) {
 	f.mu.Lock()
-	f.reports[request.GetName()]++
+	f.reports[request.GetName()] = append(f.reports[request.GetName()], request.GetCondition().GetStatus())
 	f.mu.Unlock()
 	return f.PolicyServiceClient.ReportPolicyBindingCondition(ctx, request, options...)
 }
@@ -135,12 +111,11 @@ func (f *faults) severSets() {
 func (f *faults) reportCount(binding string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.reports[binding]
+	return len(f.reports[binding])
 }
 
 // fixture is one test's namespace, and a reader of it against the shared API server.
 type fixture struct {
-	kubeapiserver.TestClient
 	t         *testing.T
 	faults    *faults
 	health    *watchhealth.Health
@@ -152,16 +127,33 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, TestClient: kubeapiserver.NewTestClient(t, apiClient), faults: &faults{reports: map[string]int{}}, namespace: fmt.Sprintf("test-%d", fixtures.Add(1))}
-	f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
-	return f
+	scheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	const namespace = "test-policy"
+	return &fixture{
+		t: t, faults: &faults{reports: map[string][]string{}}, namespace: namespace,
+		policy: policyservicetesting.New(t, fake.NewClientBuilder().WithScheme(scheme).Build(), namespace, peertls.ActionsURI),
+	}
+}
+
+func (f *fixture) create(object any) {
+	f.t.Helper()
+	switch resource := object.(type) {
+	case *policyapi.PolicySet:
+		f.policy.SeedDatabasePolicySet(f.t, resource.Name, resource.Spec)
+	case *policyapi.PolicyBinding:
+		f.policy.SeedDatabasePolicyBinding(f.t, resource.Name, resource.Spec)
+	default:
+		f.t.Fatalf("unsupported policy fixture resource %T", object)
+	}
 }
 
 // start runs a reader of the fixture's namespace, its Identities from a real PolicyService over the
 // namespace, until the test ends.
 func (f *fixture) start() {
 	f.t.Helper()
-	f.policy = policyservicetesting.New(f.t, apiClient, f.namespace, peertls.ActionsURI)
 	f.startWith(f.policy.View())
 }
 
@@ -171,9 +163,6 @@ func (f *fixture) startWith(identities *identitycache.Cache) {
 	f.t.Helper()
 	f.health = watchhealth.New()
 	f.index = NewIndex(testRuleType, parseHosts)
-	if f.policy == nil {
-		f.policy = policyservicetesting.New(f.t, apiClient, f.namespace, peertls.ActionsURI)
-	}
 	f.faults.PolicyServiceClient = f.policy.Policy()
 	watches := NewWatches(f.health)
 	policy, err := WatchPolicy(watches, f.faults, f.namespace, identities)
@@ -191,9 +180,7 @@ func (f *fixture) eventually(what string, condition func() bool) {
 
 func (f *fixture) binding(name string) *policyapi.PolicyBinding {
 	f.t.Helper()
-	binding := &policyapi.PolicyBinding{}
-	f.Get(f.namespace, name, binding)
-	return binding
+	return f.policy.DatabasePolicyBinding(f.t, name)
 }
 
 // eventuallyCondition waits for the binding's condition to satisfy accept, and returns it.
@@ -218,13 +205,6 @@ func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBi
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
 		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySets: sets},
-	}
-}
-
-func (f *fixture) identity(name string) *policyapi.Identity {
-	return &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
-		Spec:       policyapi.IdentitySpec{Description: "test identity"},
 	}
 }
 

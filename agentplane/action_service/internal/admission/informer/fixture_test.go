@@ -56,7 +56,7 @@ type fixture struct {
 	// the Informer does not read.
 	policy, callers, elsewhere string
 	// identities is PolicyService over the policy namespace; the Informer's Identity view and f.identity use it.
-	identities *policyservicetesting.Fixture
+	identities, otherPolicies *policyservicetesting.Fixture
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -70,6 +70,7 @@ func newFixture(t *testing.T) *fixture {
 		f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
 	}
 	f.identities = policyservicetesting.New(t, apiClient, f.policy, peertls.ActionsURI)
+	f.otherPolicies = policyservicetesting.New(t, apiClient, f.elsewhere, peertls.ActionsURI)
 	return f
 }
 
@@ -113,18 +114,28 @@ func (f *fixture) policyBinding(namespace, name string, subject reader.ServiceAc
 	}
 }
 
+// seed writes policy to the fixture for the given namespace; each has its own database.
+func (f *fixture) seed(object client.Object) {
+	f.t.Helper()
+	service := f.identities
+	if object.GetNamespace() == f.elsewhere {
+		service = f.otherPolicies
+	}
+	service.SeedPolicies(f.t, object)
+}
+
 func (f *fixture) set(name string) *policyapi.PolicySet {
 	f.t.Helper()
-	set := &policyapi.PolicySet{}
-	f.Get(f.policy, name, set)
-	return set
+	return f.identities.DatabasePolicySet(f.t, name)
 }
 
 func (f *fixture) binding(namespace, name string) *policyapi.PolicyBinding {
 	f.t.Helper()
-	binding := &policyapi.PolicyBinding{}
-	f.Get(namespace, name, binding)
-	return binding
+	service := f.identities
+	if namespace == f.elsewhere {
+		service = f.otherPolicies
+	}
+	return service.DatabasePolicyBinding(f.t, name)
 }
 
 // eventuallyActionsReady waits for the policy namespace's binding to carry an ActionsReady that satisfies accept, and

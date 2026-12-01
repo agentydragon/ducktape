@@ -24,7 +24,6 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -46,7 +45,7 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 	if err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Binding, s.informers.bindings,
+	return servePolicyWatch(stream, s.policies, identitystore.Binding,
 		func(binding *policyapi.PolicyBinding) bool { return selected(binding.Spec.Subject) }, bindingMessage, "invalid policy binding",
 		watchFrames[*policypb.PolicyBinding, policypb.WatchPolicyBindingsResponse]{
 			snapshot: func(items []*policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
@@ -108,7 +107,7 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Set, s.informers.sets, every, policySetMessage, "invalid policy set",
+	return servePolicyWatch(stream, s.policies, identitystore.Set, every, policySetMessage, "invalid policy set",
 		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
 			snapshot: func(items []*policypb.PolicySet) *policypb.WatchPolicySetsResponse {
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
@@ -141,82 +140,15 @@ type policyResource interface {
 
 // serveWatch streams the policy namespace's objects of one kind that keep admits, from informer's store: a snapshot,
 // then upserts and removals as they change. invalid names the Internal error for an object that does not convert.
-func serveWatch[O client.Object, T policyResource, F any](stream grpc.ServerStreamingServer[F], informer *policyInformer, keep func(O) bool, convert func(O) (T, error), invalid string, frames watchFrames[T, F]) error {
-	ctx, cancel := context.WithCancel(stream.Context())
-	defer cancel()
-	// Registered before the first read, so no change between that read and the wait is missed. The buffer of one
-	// coalesces a burst into one re-read.
-	wake := make(chan struct{}, 1)
-	signal := func(any) {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	}
-	registration, err := informer.AddEventHandler(toolscache.ResourceEventHandlerFuncs{
-		AddFunc: signal, UpdateFunc: func(_, current any) { signal(current) }, DeleteFunc: signal,
-	})
-	if err != nil {
-		return status.Error(codes.Internal, "policy watch could not subscribe")
-	}
-	defer func() { _ = informer.RemoveEventHandler(registration) }()
-	if !toolscache.WaitForCacheSync(ctx.Done(), informer.HasSynced, registration.HasSynced) {
-		return status.FromContextError(ctx.Err()).Err()
-	}
-	go func() {
-		for {
-			changed := informer.health.Changed()
-			if !informer.health.Available() {
-				signal(nil)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-changed:
-			}
-		}
-	}()
-	read := func() (map[string]T, error) {
-		if !informer.health.Available() {
-			return nil, status.Error(codes.Unavailable, "Kubernetes policy watch unavailable; reconnect for a snapshot")
-		}
-		out := make(map[string]T)
-		for _, item := range informer.GetStore().List() {
-			object, ok := item.(O)
-			if !ok {
-				return nil, status.Error(codes.Internal, invalid)
-			}
-			if !keep(object) {
-				continue
-			}
-			converted, err := convert(object)
-			if err != nil {
-				return nil, status.Error(codes.Internal, invalid)
-			}
-			out[object.GetName()] = converted
-		}
-		return out, nil
-	}
-	return follow(ctx, wake, read, func(frame *F) error {
-		if !informer.health.Available() {
-			return status.Error(codes.Unavailable, "Kubernetes policy watch unavailable; reconnect for a snapshot")
-		}
-		return send(ctx, stream, frame)
-	}, frames, false)
-}
-
 func servePolicyWatch[T any, O interface {
 	*T
 	policyObject
 	client.Object
 }, W policyResource, F any](
 	stream grpc.ServerStreamingServer[F], store *identitystore.Store, kind identitystore.PolicyKind,
-	informer *policyInformer, keep func(O) bool, convert func(O) (W, error),
+	keep func(O) bool, convert func(O) (W, error),
 	invalid string, frames watchFrames[W, F],
 ) error {
-	if kubePolicyFixtures && store == nil {
-		return serveWatch(stream, informer, keep, convert, invalid, frames)
-	}
 	ctx := stream.Context()
 	wake, closeWatch, err := store.SubscribePolicies()
 	if err != nil {

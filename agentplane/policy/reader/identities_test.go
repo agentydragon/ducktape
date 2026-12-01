@@ -81,10 +81,13 @@ func sendFrames(session chan *policypb.WatchIdentitiesResponse, frames ...*polic
 
 // identityGranted creates a set and a binding of the Identity named agent to it.
 func (f *fixture) identityGranted(agent string) {
-	f.Create(f.policySet("test-set", testRule()))
+	// The manager requires a live subject when it creates the binding. The fake
+	// Identity watch below drives the reader independently of this seed record.
+	f.policy.CreateIdentityAndWait(f.t, agent)
+	f.create(f.policySet("test-set", testRule()))
 	grant := f.policyBinding("test-identity-grant", "test-set")
 	grant.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: agent}}
-	f.Create(grant)
+	f.create(grant)
 }
 
 func TestACachedIdentityViewFeedsTheIndex(t *testing.T) {

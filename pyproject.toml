@@ -235,6 +235,9 @@ dependencies = [
     "pint>=0.26.1",
     "tqdm>=4.70.1",
 
+    # tgarchive
+    "telethon>=1.40",
+
     # qr_codes
     "qrcode>=7.4",
 

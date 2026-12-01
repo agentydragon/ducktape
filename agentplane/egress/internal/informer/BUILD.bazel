@@ -24,11 +24,13 @@ go_library(
 
 go_test(
     name = "informer_test",
+    size = "medium",
     srcs = [
         "fixture_test.go",
         "informer_test.go",
     ],
     embed = [":informer"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/egress/api/v1alpha1",
         "//agentplane/egress/internal/decision",
