@@ -143,6 +143,7 @@ lean_library(
 lean_library(
     name = "estree_decode",
     srcs = ["EsmSplit/ESTree/Decode.lean"],
+    visibility = [":__subpackages__"],
     deps = [":estree_syntax"],
 )
 
