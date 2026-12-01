@@ -11,10 +11,10 @@ framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
 
-private def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
+def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
   (env.vars.lookup name).all fun a => a.region == region
 
-private theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
+theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
     (found : env.vars.lookup name = some c) : c.region = region := by
   simpa [inRegion, found] using h
 
@@ -128,10 +128,10 @@ def checkedLocal? (intrinsics : List StableIntrinsic) (pivot : LinkedUnit) :
   | _ =>
     none
 
-private def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
+def outsideRegion (r : Nat) (node : HeapNode) : Bool :=
   node.addr.region != r
 
-private theorem outsideRegion_iff (r : Nat) (node : HeapNode) :
+theorem outsideRegion_iff (r : Nat) (node : HeapNode) :
     outsideRegion r node = true ↔ Unprotected r (fun _ => False) node := by
   cases node <;> simp [outsideRegion, HeapNode.addr, Unprotected]
 
@@ -146,10 +146,10 @@ structure PreparedUnit where
 def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
   ⟨u, Thunk.mk (fun _ => (u.env.capture u.stmt.free).nodes), rfl⟩
 
-private def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
+def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
   u.unit.id + 1 != r && u.nodes.get.all (outsideRegion r)
 
-private theorem isolatedUnits_of_check {r} {units : List PreparedUnit}
+theorem isolatedUnits_of_check {r} {units : List PreparedUnit}
     (ok : units.all (unitEnvOk r) = true) :
     ∀ u ∈ units.map PreparedUnit.unit, IsolatedUnit r u := by
   intro u hu
@@ -157,7 +157,7 @@ private theorem isolatedUnits_of_check {r} {units : List PreparedUnit}
   simpa only [IsolatedUnit, Outside, unitEnvOk, Bool.and_eq_true, bne_iff_ne, v.exactNodes,
     List.all_eq_true, outsideRegion_iff] using List.all_eq_true.mp ok v hv
 
-private theorem accessOk_outsideRegion {r : Nat} {W : World} {s : State W}
+theorem accessOk_outsideRegion {r : Nat} {W : World} {s : State W}
     {cells : List (Option Addr)} (ok : accessOk s cells (outsideRegion r) = true) :
     Access cells (Unprotected r (fun _ => False)) s := by
   have allowed : (fun node => outsideRegion r node = true) = Unprotected r (fun _ => False) :=

@@ -99,8 +99,9 @@ the same startup call and exported result in both layouts.
 
 When no such exchange applies, Lean can still run an allocation-only
 declaration (see below) ahead of any units, including effectful or opaque ones.
-Its initializer may read no bindings, so it cannot throw and suppress an
-effect the source runs first, and it cannot observe the crossed units. Each object and
+It cannot throw and suppress an effect the source runs first: each binding
+its initializer reads is a `var` or was declared earlier in the new order, so
+it is out of its TDZ. Each object and
 binding it allocates lives in its statement's own region
 ([`Value.lean`](../../EsmSplit/CoreJS/Value.lean)), so allocation order does
 not change any address. The checker refuses the move if, in the linked state,
@@ -115,6 +116,16 @@ The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
 writes a global registry first in the entry, and moves a table, an arrow and a
 class past it one at a time. Its consumer observes the same registry, values
 and identities.
+
+An initializer may read bindings of other statements, such as an index object
+over moved tables. Lean then also protects each read binding's region
+([`LinkedPivotReads.lean`](../../EsmSplit/CoreJS/LinkedPivotReads.lean)): no
+crossed unit may capture a binding there, and the linked state may hold no
+pointer into it. Before the moved declaration, only the region's own
+allocation-only declaration may touch it. So crossed code cannot write the
+read bindings, and the moved initializer reads the same values. The
+[index exchange fixture](fixtures/index_exchange/) moves two tables past an
+effectful prologue, then the index object over both.
 
 A supported `export default <expression>` stays in its original module and
 evaluates once, in the checked statement order. The default import sees the
@@ -223,8 +234,7 @@ reads of other bindings. The [data tables fixture](fixtures/data_tables/)
 moves three tables into one worker and an index object that aliases them into
 another. Its consumer checks the shared identities, a mutation seen through the
 index, and regular expression state. Such a declaration can cross earlier
-statements with effects under the rule above, unless its initializer reads
-a binding.
+statements with effects under the rule above.
 
 A class declaration and a class expression bound by `const`, `let` or `var`
 move alike: the definition is one unit of the linked schedule. Its heritage,

@@ -65,32 +65,53 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
     throw "entry exports do not resolve to the same live cells"
 
 /-- The first executable unit that runs ahead of a unit it followed in the
-source, unless it is inert or allocates without reading a binding. Such a
-unit cannot throw, so a crossed effect that the source runs before a failure
-still runs. The pivot proof relates normal completions only and would
-otherwise accept suppressing output before an uncaught exception. -/
-private def throwingAdvance? (source candidate : List LinkedUnit) : Option Nat := Id.run do
+source, unless it is inert or an allocation-only declaration whose reads are
+all initialized. Such a unit cannot throw, so a crossed effect that the source
+runs before a failure still runs. The pivot proof relates normal completions
+only and would otherwise accept suppressing output before an uncaught
+exception. A `var` binding is initialized at link. Another read binding counts
+as initialized once a declaration of it has completed earlier in the
+candidate; otherwise the read may throw in its TDZ. -/
+private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat × String) := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}
+  let mut initialized : Std.HashSet Addr := {}
+  for u in source do
+    let declared? : Option Name :=
+      match u.stmt with
+      | .decl .var x _ | .varDecl x => some x
+      | _ => none
+    if let some a := declared?.bind (fun x => u.env.vars.lookup x) then
+      initialized := initialized.insert a
   -- Every source unit before `done` has already run in the candidate.
   let mut done := 0
   for u in candidate do
     let i := position.getD u.id 0
-    let quiet := u.stmt.inert || (u.stmt.allocs.any fun (_, reads) => reads.isEmpty)
-    if done < i && !quiet then
-      return some u.id
+    if done < i && !u.stmt.inert then
+      match u.stmt.allocs with
+      | some (_, reads) =>
+        let uninitialized := reads.find? fun x =>
+          !((u.env.vars.lookup x).any initialized.contains)
+        if let some x := uninitialized then
+          return some (u.id, s!"it may read {x} before its initialization (TDZ)")
+      | none =>
+        return some (u.id, "it is not an allocation-only declaration")
     seen := seen.insert i
     while seen.contains done do
       done := done + 1
+    if let .decl _ x _ := u.stmt then
+      if let some a := u.env.vars.lookup x then
+        initialized := initialized.insert a
   return none
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
-allocation-only declarations that read no bindings ahead of crossed units by
-the linked pivot rule:
-each moved initializer reads and writes only its own region, the linked heap
-holds no pointer into that region, and no crossed unit captures a cell there.
-So a crossed unit cannot read the declared binding (TDZ), observe its objects,
-or call code that does. -/
+allocation-only declarations ahead of crossed units by the linked pivot rule:
+each moved initializer writes only its own region, the linked heap holds no
+pointer into that region, and no crossed unit captures a cell there. So a
+crossed unit cannot read the declared binding (TDZ), observe its objects, or
+call code that does. A binding the initializer reads in another region gets
+the same protection, except from that region's own local declaration, so no
+crossed unit writes it. -/
 def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source candidate)
     (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
@@ -100,8 +121,8 @@ def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source
     return ⟨exports, normalEquivalent_of_bounded fun w _ n final => by rw [runs w n]⟩
   | .error exact => do
     unless allowInitializerSwap do throw exact
-    if let some id := throwingAdvance? (unitsOf pair.before.linked) (unitsOf pair.after.linked) then
-      throw s!"{exact}; unit {id} may throw ahead of units it follows in the source"
+    if let some (id, why) := throwingAdvance? (unitsOf pair.before.linked) (unitsOf pair.after.linked) then
+      throw s!"{exact}; unit {id} may throw ahead of units it follows in the source: {why}"
     match checkLinkedSchedules [] pair.before pair.after {} with
     | .ok ⟨level, _, ⟨equivalent, exports⟩⟩ =>
       have anyWorld (w : World) : StableIntrinsic.Worlds [] w := by simp [StableIntrinsic.Worlds]

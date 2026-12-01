@@ -1065,6 +1065,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_linked_pivot_reads",
+    srcs = ["EsmSplit/CoreJS/LinkedPivotReads.lean"],
+    deps = [
+        ":corejs_hidden_region",
+        ":corejs_link_world",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_certificate",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
     deps = [
@@ -1072,6 +1081,7 @@ lean_library(
         ":corejs_hidden_region",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
+        ":corejs_linked_pivot_reads",
         ":corejs_prefix_projection",
         ":corejs_state_match",
         ":corejs_structural_refusal",
@@ -2459,6 +2469,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedPivot",
         "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.LinkedPivotCheck",
+        "EsmSplit.CoreJS.LinkedPivotReads",
         "EsmSplit.CoreJS.LiteralRecord",
         "EsmSplit.CoreJS.MetadataCell",
         "EsmSplit.CoreJS.MetadataLink",
