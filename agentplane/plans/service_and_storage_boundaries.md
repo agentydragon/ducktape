@@ -40,7 +40,7 @@ Staging configures nine logical databases on one CloudNativePG cluster. The name
 database names. Sharing the cluster alone does not give two databases a common transaction.
 [Database catalog](../../cluster/cdk8s/agentplane/service_database.py) · [Cluster and role configuration](../../cluster/cdk8s/agentplane/database.py)
 
-- [ ] **Policy Controller / PolicyService — `policy`.** The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. Should the policy API and Kubernetes reconciliation workers run together?
+- [ ] **Policy Controller / PolicyService — `policy`.** The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. The same process serves the policy API and, on the elected leader, reconciles Kubernetes access. [Worker placement remains open](#who-owns-requests-for-kubernetes-accounts-and-access).
 - [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials?
 - [ ] **MCP edge — `mcp_edge`.** External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Should logging, the admin/rules API and traffic handling share a process? [Proxy placement](#where-should-the-proxy-run)
@@ -56,7 +56,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Environment Runtime and native harnesses.** The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
-- [ ] **Kubernetes credentials and grants.** Review `WorkloadCredential`, `EgressCredential`, `ManagedServiceAccount`, `ServiceAccountGrant` and `KubernetesRoleSet`. Who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
+- [ ] **Kubernetes credentials and grants.** The proposed home for account requests, grants and role sets is [PostgreSQL](#who-owns-requests-for-kubernetes-accounts-and-access). Review `WorkloadCredential` and `EgressCredential` separately: who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** Inference forwarding and ModelConfig share a listener. Model settings and upstream key material come from deployment configuration and Secrets. Should model configuration travel with this gateway, the sampler or the harnesses that consume it?
 
@@ -80,6 +80,27 @@ bindings through ordinary policy CRUD. Kubernetes holds the managed resources an
 status. Existing Identity records retain their UIDs. Core policy operations should be testable
 against PostgreSQL without starting a Kubernetes API server.
 [Policy migration](https://github.com/agentydragon/ducktape/pull/21170) · [Task DAG](task_dag.md#grant_objects_db_design--plan-the-policybinding-and-policyset-cutovers)
+
+### Who owns requests for Kubernetes accounts and access?
+
+The proposed direction is to store the intent expressed by `ManagedServiceAccount`,
+`ServiceAccountGrant` and `KubernetesRoleSet` in Agentplane's PostgreSQL database. Today all
+three are Kubernetes custom resources. They describe an account Agentplane should manage, the
+roles to grant it and where those roles apply. For example, granting an agent log access in one
+namespace asks Agentplane to maintain a ServiceAccount and a RoleBinding in the target cluster.
+Kubernetes owns those native objects and enforces the resulting access.
+
+The same distinction would apply if Agentplane provisioned an account and group membership in
+a directory service: Agentplane would store the request and call the directory's API to fulfill
+it. This does not require choosing a common schema for different systems. A Crossplane resource
+could submit Git-authored requests through the same Agentplane API as other callers.
+
+Recording or revoking a grant and changing a target cluster take separate commits. If the
+cluster is unreachable at expiry, Agentplane can record that the grant expired while the
+RoleBinding still allows access. The worker needs to retry removing it and distinguish pending
+cleanup from confirmed removal. Keeping the worker with PolicyService saves a deployment;
+separating it would let the API run without Kubernetes RBAC or during a worker rollout. The
+storage direction leaves that process decision open.
 
 ### Which Identity dependencies justify sharing a database?
 
