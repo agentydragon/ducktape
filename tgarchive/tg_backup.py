@@ -7,11 +7,14 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 
 import yaml
+from python.runfiles import Runfiles
 from telethon import TelegramClient
 from telethon.errors import TakeoutInitDelayError
-from telethon.tl import functions
+from telethon.helpers import TotalList
+from telethon.tl import functions, types
 from telethon.tl.custom import Message
 from telethon.tl.types import Channel, Chat, User
 from tqdm import tqdm
@@ -21,11 +24,14 @@ from tqdm.asyncio import tqdm as atqdm
 type Entity = User | Chat | Channel
 
 _MEDIA_PARALLELISM = 5
-_DEFAULT_SECRET = Path(__file__).resolve().parent.parent / "secrets/shared/telegram-api.yaml"
 
 
-def _load_credentials(secret_path: Path) -> tuple[int, str]:
-    plaintext = subprocess.run(["sops", "-d", str(secret_path)], check=True, capture_output=True, text=True).stdout
+def _load_credentials(secret: str) -> tuple[int, str]:
+    # `secret` is a runfiles path (Bazel `$(rlocationpath ...)`) or an absolute filesystem path.
+    secret_path = Runfiles.CreateOrRaise().Rlocation(secret)
+    if secret_path is None:
+        raise FileNotFoundError(f"{secret=} not found in runfiles")
+    plaintext = subprocess.run(["sops", "-d", secret_path], check=True, capture_output=True, text=True).stdout
     data = yaml.safe_load(plaintext)
     return int(data["api_id"]), data["api_hash"]
 
@@ -41,9 +47,11 @@ def _json_default(obj: object) -> object:
 async def _resolve_entity(client: TelegramClient, name: str) -> Entity:
     # Try direct lookup first (handles @username, numeric IDs, t.me/... links).
     try:
-        return await client.get_entity(name)
+        entity = await client.get_entity(name)
     except ValueError, TypeError:
-        pass
+        entity = None
+    if isinstance(entity, (User, Chat, Channel)):
+        return entity
     matches: list[Entity] = [d.entity async for d in client.iter_dialogs() if d.title == name]
     if len(matches) == 1:
         return matches[0]
@@ -72,7 +80,9 @@ def _filename_for(msg: Message) -> str:
 
 async def _download_one(client: TelegramClient, msg: Message, dest: Path, sem: asyncio.Semaphore) -> None:
     async with sem:
-        await client.download_media(msg, file=dest)
+        # Telethon's stub types `download_media` as taking `types.Message`; `iter_messages` yields
+        # `custom.Message`, which it accepts at runtime.
+        await client.download_media(cast(types.Message, msg), file=str(dest))
 
 
 def _prepare_export_dir(out_dir: Path, entity: Entity) -> Path:
@@ -93,7 +103,10 @@ async def _export(takeout: TelegramClient, client: TelegramClient, entity: Entit
     media_dir = await asyncio.to_thread(_prepare_export_dir, out_dir, entity)
 
     desc = _entity_slug(entity)
-    total = (await takeout.get_messages(entity, limit=0)).total
+    page = await takeout.get_messages(entity, limit=0)
+    if not isinstance(page, TotalList):
+        raise TypeError(f"expected a message count from get_messages(limit=0), got {page=}")
+    total = page.total
     sem = asyncio.Semaphore(_MEDIA_PARALLELISM)
     media_tasks: list[asyncio.Task[None]] = []
     messages: list[dict] = []
@@ -119,38 +132,37 @@ async def _export(takeout: TelegramClient, client: TelegramClient, entity: Entit
 
 
 async def _abort_dangling_takeout(client: TelegramClient) -> None:
-    tid = client.session.takeout_id
-    if tid is None:
+    session = client.session
+    if session is None or session.takeout_id is None:
         return
-    if isinstance(tid, int):
+    if isinstance(session.takeout_id, int):
         await client(
-            functions.InvokeWithTakeoutRequest(tid, functions.account.FinishTakeoutSessionRequest(success=False))
+            functions.InvokeWithTakeoutRequest(
+                session.takeout_id, functions.account.FinishTakeoutSessionRequest(success=False)
+            )
         )
-    client.session.takeout_id = None
+    session.takeout_id = None
 
 
 async def async_main(args: argparse.Namespace) -> None:
     api_id, api_hash = _load_credentials(args.secret)
-    client = TelegramClient(args.session, api_id, api_hash)
-    await client.start()
-    try:
-        await _abort_dangling_takeout(client)
-        resolved = [await _resolve_entity(client, name) for name in args.entities]
-        async with client.takeout(
-            contacts=False, users=True, chats=True, megagroups=True, channels=True, files=True, max_file_size=2**31
-        ) as takeout:
-            for entity in resolved:
-                await _export(takeout, client, entity, args.output / _entity_slug(entity))
-    except TakeoutInitDelayError as e:
-        print(f"error: takeout rate limited, retry in {e.seconds}s", file=sys.stderr)
-        sys.exit(1)
-    finally:
-        await client.disconnect()
+    async with TelegramClient(args.session, api_id, api_hash) as client:
+        try:
+            await _abort_dangling_takeout(client)
+            resolved = [await _resolve_entity(client, name) for name in args.entities]
+            async with client.takeout(
+                contacts=False, users=True, chats=True, megagroups=True, channels=True, files=True, max_file_size=2**31
+            ) as takeout:
+                for entity in resolved:
+                    await _export(takeout, client, entity, args.output / _entity_slug(entity))
+        except TakeoutInitDelayError as e:
+            print(f"error: takeout rate limited, retry in {e.seconds}s", file=sys.stderr)
+            sys.exit(1)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Backup Telegram chats via Takeout API")
-    parser.add_argument("--secret", type=Path, default=_DEFAULT_SECRET, help="Path to SOPS-encrypted telegram-api.yaml")
+    parser.add_argument("--secret", required=True, help="Runfiles or absolute path of SOPS-encrypted telegram-api.yaml")
     parser.add_argument("--session", default="session")
     parser.add_argument("--output", type=Path, default=Path("backup"))
     parser.add_argument(

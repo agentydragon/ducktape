@@ -327,6 +327,7 @@ manifest:
     publication: publication
     publicsuffix2: publicsuffix2
     py: pytest
+    pyaes: pyaes
     pyasn1: pyasn1
     pyasn1_modules: pyasn1_modules
     pycparser: pycparser
@@ -365,6 +366,7 @@ manifest:
     rich: rich
     rich_rst: rich_rst
     rpds: rpds_py
+    rsa: rsa
     ruamel.yaml: ruamel_yaml
     s3fs: s3fs
     s3transfer: s3transfer
@@ -388,6 +390,7 @@ manifest:
     structlog: structlog
     syrupy: syrupy
     tabulate: tabulate
+    telethon: telethon
     tenacity: tenacity
     termcolor: termcolor
     testcontainers: testcontainers
@@ -430,4 +433,4 @@ manifest:
     zstandard: zstandard
   pip_repository:
     name: pypi
-integrity: b8075382547a79ffab67c095a60b75b8bf5b4a5c60e0784a5a874b27586cbd77
+integrity: dddf227fd839efdf35a6a72f5b65c06a51e6b586fa78be83374b88ca4112bd81
