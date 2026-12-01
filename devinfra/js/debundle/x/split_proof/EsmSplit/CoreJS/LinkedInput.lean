@@ -168,10 +168,6 @@ private def ParsedSourceItem.sourceItem (ordinal : Nat) : ParsedSourceItem → S
 private theorem ParsedSourceItem.sourceItem_ordinal (ordinal : Nat) (item : ParsedSourceItem) :
     (item.sourceItem ordinal).ordinal = ordinal := by cases item <;> rfl
 
-private def ParsedSourceItem.executable? : ParsedSourceItem → Bool
-  | .executable _ _ => true
-  | .localExport _ | .omitted => false
-
 private def ParsedSourceItem.unit? (ordinal : Nat) : ParsedSourceItem → Option (Nat × Stmt × Json)
   | .executable statement syntaxNode => some (ordinal, statement, syntaxNode)
   | .localExport _ | .omitted => none
@@ -468,12 +464,14 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
   let mut exports := #[]
   let mut sourceItems : Array ParsedSourceItem := Array.replicate nodes.size .omitted
   let mut templates := #[]
+  -- The executable items among `sourceItems`, all at indices before the current node.
+  let mut executables := 0
   for (j, i) in nodes.zipIdx do
     let origin : Except StructuralRefusal Nat :=
       match origins with
       | none => pure (base + i)
       | some ids =>
-        match ids[(sourceItems.toList.filter ParsedSourceItem.executable?).length]? with
+        match ids[executables]? with
         | some id => pure id
         | none => throw (.unclassified "emitted body length differs from the placement")
     let decode (ast : Json) (exported : Bool) :
@@ -505,6 +503,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
         let s ← (namespaceCaptures namespaces.toList s).mapError StructuralRefusal.unclassified
         templates := templates ++ sites.toArray
         sourceItems := sourceItems.set! i (.executable s declaration)
+        executables := executables + 1
         for name in names do
           exports := exports.push (name, name)
     | "ExportDefaultDeclaration" =>
@@ -518,6 +517,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
       let s ← (namespaceCaptures namespaces.toList s).mapError StructuralRefusal.unclassified
       templates := templates ++ sites.toArray
       sourceItems := sourceItems.set! i (.executable s j)
+      executables := executables + 1
       exports := exports.push ("default", name)
     | _ =>
       let (s, _, sites) ←
@@ -525,6 +525,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
       let s ← (namespaceCaptures namespaces.toList s).mapError StructuralRefusal.unclassified
       templates := templates ++ sites.toArray
       sourceItems := sourceItems.set! i (.executable s j)
+      executables := executables + 1
   return {
       imports := imports.toList
       exports := exports.toList
