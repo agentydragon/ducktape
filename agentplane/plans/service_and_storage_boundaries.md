@@ -160,6 +160,20 @@ proxy. Kubernetes Secrets can be the only static secret source we implement for 
 source might resolve an ID to a secret held by Agentplane in PostgreSQL; the review neither
 requires that store nor selects it over an external secret store.
 
+## What happens if the proxy cannot record a decision?
+
+**Decision:** keep the egress history database required. Today the proxy queues decisions for
+best-effort writes. Change admission so that before forwarding a request, the proxy has
+confirmation that PostgreSQL committed its admission record. If the write fails or its
+outcome is unknown, refuse the request. Report the proxy unready while it cannot write
+history; the request path must enforce this even if a readiness probe has not yet noticed
+the failure. Resume forwarding once the proxy can record decisions again.
+
+The record describes admission. A proxy can crash after the commit and before forwarding,
+so the record alone cannot establish that the upstream received the request. Preserve the
+option of an explicitly configured history-off mode for a future installation. There is no
+requirement to build that mode now or to enter it automatically during an outage.
+
 ## Where should the proxy run?
 
 **Open.** An optional listener in the Identity and policy process would save a deployment and
