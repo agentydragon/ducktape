@@ -189,11 +189,22 @@ theorem instanceOf_le {call call' : Call W} (h : Call.le call call') (value ctor
     | exact h _ _ _
     | mono_step
 
+theorem privateSlot_le {call call' : Call W} (h : Call.le call call') (op : PrivateOp)
+    (table receiver value setter : Val) :
+    privateSlot call op table receiver value setter ⊑
+      privateSlot call' op table receiver value setter := by
+  unfold privateSlot
+  repeat'
+    first
+    | exact h _ _ _
+    | mono_step
+
 theorem prim_le {call call' : Call W} (h : Call.le call call') (p : Prim) (args : List Val) :
     prim call p args ⊑ prim call' p args := by
   unfold prim
   repeat'
     first
+    | exact privateSlot_le h _ _ _ _ _
     | exact instanceOf_le h _ _
     | exact h _ _ _
     | exact toDesc_le h _

@@ -463,6 +463,13 @@ private def privateTable (name : String) :=
 private def privateMethodValue (name : String) :=
   ":private-method:" ++ name
 
+/-- A static private element is installed on the class by a static block in its
+place: ECMA-262 adds static private methods and accessors before any static
+field or block runs, and defines static fields in source order. The block, like
+a field initializer, runs with the class as `this` and home object. -/
+private def privateStaticBlock (install : Expr) : ClassMember :=
+  .staticBlock (.mk "" .arrow false [] [.expr install])
+
 private def privateName? (node : Json) : Option String := do
   guard
       (["PrivateIdentifier", "CoreJSInstancePrivateIdentifier"].contains
@@ -547,6 +554,27 @@ private def privateMember? (j : Json) : Option String := do
   let prop ← (j.getObjVal? "property").toOption
   guard ((field prop "type").toOption == some "CoreJSInstancePrivateIdentifier")
   (field prop "name").toOption
+
+/-- The arithmetic operator of a compound assignment. -/
+private def compoundOperator? : String → Option BinOp
+  | "+=" => some .add
+  | "-=" => some .sub
+  | "*=" => some .mul
+  | "/=" => some .div
+  | "%=" => some .mod
+  | "&=" => some .bitAnd
+  | "|=" => some .bitOr
+  | "^=" => some .bitXor
+  | "<<=" => some .shl
+  | ">>=" => some .shr
+  | ">>>=" => some .ushr
+  | _ => none
+
+private def privateBrandCheck? (j : Json) : Option String := do
+  guard ((field j "operator").toOption == some "in")
+  let left ← (j.getObjVal? "left").toOption
+  guard ((field left "type").toOption == some "CoreJSInstancePrivateIdentifier")
+  (field left "name").toOption
 
 private def memberKey (lower : Json → Except String Expr) (j : Json) : Except String Expr := do
   let prop ← j.getObjVal? "property"
@@ -1062,11 +1090,27 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
     let lower := linkedExprScoped profile imports scope ""
     let left ← j.getObjVal? "left"
     if let some name := privateMember? left then
-      unless op == "=" do
-        throw "unsupported compound private field assignment"
-      return .prim (.privateSlot .set)
-          [.var (privateTable name), ← lower (← left.getObjVal? "object"),
-            ← lower (← j.getObjVal? "right")]
+      let receiver ← lower (← left.getObjVal? "object")
+      let rhs ← lower (← j.getObjVal? "right")
+      if op == "=" then
+        return .prim (.privateSlot .set) [.var (privateTable name), receiver, rhs]
+      -- Evaluate the receiver once, read the element (brand check first), then
+      -- the right-hand side, and write through the same receiver. A logical
+      -- assignment writes only when it does not short-circuit.
+      let bound := ":private-receiver"
+      let old := ":private-assign"
+      let access := [Expr.var (privateTable name), .var bound]
+      let get := Expr.prim (.privateSlot .get) access
+      let set (value : Expr) := Expr.prim (.privateSlot .set) (access ++ [value])
+      let body ←
+        match op, compoundOperator? op with
+        | _, some binop =>
+          pure [Stmt.decl .let_ old get, .ret (set (.assignOp (.var old) binop rhs))]
+        | "&&=", none => pure [.ret (.logical .and get (set rhs))]
+        | "||=", none => pure [.ret (.logical .or get (set rhs))]
+        | "??=", none => pure [.ret (.logical .nullish get (set rhs))]
+        | _, none => throw s!"unsupported linked assignment operator {op}"
+      return .call (.func (.mk "" .arrow false [bound] body)) [receiver]
     let target ← linkedTarget profile imports scope lower left
     let rhs ← j.getObjVal? "right"
     let targetName :=
@@ -1077,28 +1121,6 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
     match op with
     | "=" =>
       return .assign target (← named rhs)
-    | "+=" =>
-      return .assignOp target .add (← lower rhs)
-    | "-=" =>
-      return .assignOp target .sub (← lower rhs)
-    | "*=" =>
-      return .assignOp target .mul (← lower rhs)
-    | "/=" =>
-      return .assignOp target .div (← lower rhs)
-    | "%=" =>
-      return .assignOp target .mod (← lower rhs)
-    | "&=" =>
-      return .assignOp target .bitAnd (← lower rhs)
-    | "|=" =>
-      return .assignOp target .bitOr (← lower rhs)
-    | "^=" =>
-      return .assignOp target .bitXor (← lower rhs)
-    | "<<=" =>
-      return .assignOp target .shl (← lower rhs)
-    | ">>=" =>
-      return .assignOp target .shr (← lower rhs)
-    | ">>>=" =>
-      return .assignOp target .ushr (← lower rhs)
     | "&&=" =>
       return .assignLogical target .and (← named rhs)
     | "||=" =>
@@ -1106,7 +1128,8 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
     | "??=" =>
       return .assignLogical target .nullish (← named rhs)
     | _ =>
-      throw s!"unsupported linked assignment operator {op}"
+      let some binop := compoundOperator? op | throw s!"unsupported linked assignment operator {op}"
+      return .assignOp target binop (← lower rhs)
   | "UpdateExpression" =>
     let inc ←
       match ← field j "operator" with
@@ -1203,6 +1226,9 @@ private partial def linkedExprScoped (profile : HostProfile) (imports : List Nam
   | "BinaryExpression" =>
     let op ← field j "operator"
     let lower := linkedExprScoped profile imports scope ""
+    -- `#x in o`: a brand check against the table of the enclosing class that declares `#x`.
+    if let some name := privateBrandCheck? j then
+      return .prim (.privateSlot .has) [.var (privateTable name), ← lower (← j.getObjVal? "right")]
     let left ← lower (← j.getObjVal? "left")
     let right ← lower (← j.getObjVal? "right")
     match op with
@@ -1732,15 +1758,27 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
     let mut derivedCtor := none
     let mut members := #[]
     let elements ← body.getObjValAs? (Array Json) "body"
-    let privateNames :=
-      elements.toList.filterMap fun m => (m.getObjVal? "key").toOption.bind privateName?
-    unless privateNames.Nodup do
-      throw "unsupported private accessor pair"
+    let privateKeys :=
+      elements.toList.filterMap fun m =>
+        ((m.getObjVal? "key").toOption.bind privateName?).map fun name =>
+          (name, (field m "kind").toOption.getD "", (m.getObjValAs? Bool "static").toOption.getD false)
+    let privateNames := (privateKeys.map (·.1)).eraseDups
+    -- Each private name is declared once, except a getter and a setter of the same placement.
+    unless privateNames.all fun n =>
+        match privateKeys.filter (·.1 == n) with
+        | [_] => true
+        | [(_, first, s1), (_, second, s2)] =>
+          s1 == s2 && ((first, second) == ("get", "set") || (first, second) == ("set", "get"))
+        | _ => false do
+      throw "duplicate private name"
     if (namesOfType "CoreJSInstancePrivateIdentifier" parent).any privateNames.contains then
       throw "shadowed private name in class heritage"
     let mut declarations :=
       privateNames.map fun n => Stmt.decl .const (privateTable n) (.obj [.proto .null])
     let mut brands := #[]
+    let mut staticBrands := #[]
+    -- Each private accessor: its name, whether it is static, and its getter and setter.
+    let mut accessors : Array (String × Bool × Option Func × Option Func) := #[]
     for raw in elements do
       let member := if privateNames.isEmpty then raw else markPrivateNames privateNames raw
       let tag ← field member "type"
@@ -1754,8 +1792,6 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
       let static ← member.getObjValAs? Bool "static"
       let value ← member.getObjVal? "value"
       if let some spelling := privateName? keyNode then
-        if static then
-          throw "unsupported static private member"
         let table := Expr.var (privateTable spelling)
         let label := "#" ++ spelling
         if tag == "PropertyDefinition" then
@@ -1764,15 +1800,28 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
               pure .undef
             else
               linkedExprScoped profile imports classScope label value
+          let install := Expr.prim (.privateSlot .addField) [table, .this, init]
           members :=
-            members.push
-              (.field false (.str "") (.prim (.privateSlot .addField) [table, .this, init]))
+            members.push (if static then privateStaticBlock install else .field false (.str "") install)
         else
-          unless (← field member "kind") == "method" do
-            throw "unsupported private accessor"
+          let kind ← field member "kind"
           unless (namesOfType "Super" value).isEmpty do
-            throw "unsupported super in private method"
+            throw "unsupported super in private method or accessor"
+          if kind == "get" || kind == "set" then
+            let f ← linkedFunction profile imports .method (kind ++ " " ++ label) false value
+            let (getter, setter) :=
+              match accessors.find? (·.1 == spelling) with
+              | some (_, _, getter, setter) => (getter, setter)
+              | none => (none, none)
+            let entry :=
+              if kind == "get" then (spelling, static, some f, setter) else (spelling, static, getter, some f)
+            accessors := (accessors.filter (·.1 != spelling)).push entry
+            continue
           let f ← linkedFunction profile imports .method label false value
+          if static then
+            staticBrands :=
+              staticBrands.push (privateStaticBlock (.prim (.privateSlot .addMethod) [table, .this, .func f]))
+            continue
           let binding := privateMethodValue spelling
           declarations := declarations ++ [.decl .let_ binding .undef]
           -- Class members see the inner class-name binding. Create the one shared
@@ -1830,7 +1879,24 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
                 (← linkedFunction profile imports .method ("set " ++ key) false value))
         | other =>
           throw s!"unsupported class method kind {other}"
-    let ordered := brands.toList ++ members.toList
+    for (spelling, static, getter, setter) in accessors do
+      let table := Expr.var (privateTable spelling)
+      let half (f : Option Func) := (f.map Expr.func).getD .undef
+      if static then
+        staticBrands :=
+          staticBrands.push
+            (privateStaticBlock (.prim (.privateSlot .addAccessor) [table, .this, half getter, half setter]))
+      else
+        -- Like a private method: one getter and one setter per class evaluation.
+        let get := privateMethodValue ("get " ++ spelling)
+        let set := privateMethodValue ("set " ++ spelling)
+        declarations := declarations ++ [.decl .let_ get .undef, .decl .let_ set .undef]
+        let make :=
+          Expr.seq (.assign (.var get) (half getter)) (.seq (.assign (.var set) (half setter)) (.str ""))
+        brands :=
+          brands.push
+            (.field false make (.prim (.privateSlot .addAccessor) [table, .this, .var get, .var set]))
+    let ordered := brands.toList ++ staticBrands.toList ++ members.toList
     let cls ←
       if parent == .null then
         pure (Expr.cls name (id != .null) ctor ordered)

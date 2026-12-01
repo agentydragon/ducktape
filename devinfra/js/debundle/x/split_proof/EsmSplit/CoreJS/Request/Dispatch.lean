@@ -196,42 +196,60 @@ private theorem reachFrame_checkForInWrite {r R cells A} (away : Away r R A) (ba
         · exact reachFrame_unknown r R cells A _ _
         · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
 
-private theorem reachFrame_privateSlot {r R cells A} (away : Away r R A) (op : PrivateOp)
-    (table receiver value : Val) (ht : SafeVal A table) (hr : SafeVal A receiver)
-    (hv : SafeVal A value) :
-    ReachFrame r R cells A (SafeVal A) (privateSlot op table receiver value : M W Val) := by
+private theorem reachFrame_privateSlot {r R cells A} (away : Away r R A) (call : Call W)
+    (hf : CallFramed r R cells A call) (op : PrivateOp) (table receiver value setter : Val)
+    (ht : SafeVal A table) (hr : SafeVal A receiver) (hv : SafeVal A value)
+    (hs : SafeVal A setter) :
+    ReachFrame r R cells A (SafeVal A)
+      (privateSlot call op table receiver value setter : M W Val) := by
   unfold privateSlot
   apply (reachFrame_requireObj "private name table" table ht).bind
   intro table ha
   apply (reachFrame_requireObj "private member receiver" receiver hr).bind
-  intro receiver _
-  apply (reachFrame_lookupProp away ha (.symbol receiver)).bind
+  intro key _
+  apply (reachFrame_lookupProp away ha (.symbol key)).bind
   intro present hp
-  have dataSafe : ∀ v, v ∈ some value → SafeVal A v := by
-    intro v h
-    cases h
-    exact hv
+  have someSafe {v : Val} (h : SafeVal A v) : ∀ x, x ∈ some v → SafeVal A x := by
+    intro x hx
+    cases hx
+    exact h
   have noneSafe : ∀ v, v ∈ (none : Option Val) → SafeVal A v := by
     intro v h
     cases h
   have save (w : Option Bool) :
     ReachFrame r R cells A (SafeVal A)
       (do
-        defineOwn table (.symbol receiver) { value := some value, writable := w };
+        defineOwn table (.symbol key) { value := some value, writable := w };
         pure value : M W Val) :=
-    (reachFrame_defineOwn away ha (.symbol receiver) { value := some value, writable := w }
-          ⟨dataSafe, noneSafe, noneSafe⟩).bind
+    (reachFrame_defineOwn away ha (.symbol key) { value := some value, writable := w }
+          ⟨someSafe hv, noneSafe, noneSafe⟩).bind
       fun _ _ => reachFrame_pure r R cells A value hv
-  cases op <;> cases present <;> try exact reachFrame_throwErr r R cells A _ _ _
-  all_goals
+  have install :
+    ReachFrame r R cells A (SafeVal A)
+      (do
+        defineOwn table (.symbol key) { get := some value, set := some setter };
+        pure Val.undef : M W Val) :=
+    (reachFrame_defineOwn away ha (.symbol key) { get := some value, set := some setter }
+          ⟨noneSafe, someSafe hv, someSafe hs⟩).bind
+      fun _ _ => reachFrame_pure r R cells A (P := SafeVal A) Val.undef (fun _ h => by cases h)
+  have dataSafe {v : Val} {w e c : Bool} (h : present = some (.data v w e c)) : SafeVal A v :=
+    fun n hn => hp _ h n (by simpa [Property.nodes] using hn)
+  have getterSafe {g s : Val} {e c : Bool} (h : present = some (.accessor g s e c)) :
+      SafeVal A g :=
+    fun n hn => hp _ h n (by simp [Property.nodes, hn])
+  have setterSafe {g s : Val} {e c : Bool} (h : present = some (.accessor g s e c)) :
+      SafeVal A s :=
+    fun n hn => hp _ h n (by simp [Property.nodes, hn])
+  split <;>
     first
+    | exact reachFrame_throwErr r R cells A _ _ _
     | exact save _
-    | rename_i property; cases property <;> try exact reachFrame_throwErr r R cells A _ _ _
-  · exact reachFrame_pure r R cells A _ (hp _ rfl)
-  · rename_i v writable enumerable configurable
-    cases writable
-    · exact reachFrame_throwErr r R cells A _ _ _
-    · exact save none
+    | exact install
+    | exact reachFrame_pure r R cells A (P := SafeVal A) (Val.bool _) (fun _ h => by cases h)
+    | exact reachFrame_pure r R cells A _ (dataSafe rfl)
+    | exact hf _ _ _ (getterSafe rfl) hr (by simp)
+    | exact (hf _ _ _ (setterSafe rfl) hr (by simpa using hv)).bind
+        fun _ _ => reachFrame_pure r R cells A value hv
 
 private theorem templateArray_nodes {A : HeapNode → Prop} (root : A (.obj arrayProto))
     (values : List Val) (raw : Option Val) (safe : ∀ v ∈ values, SafeVal A v)
@@ -298,7 +316,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | instanceOf =>
     exact reachFrame_instanceOf away call hf root _ _ (safe_arg safe 0) (safe_arg safe 1)
   | privateSlot op =>
-    exact reachFrame_privateSlot away op _ _ _ (safe_arg safe 0) (safe_arg safe 1) (safe_arg safe 2)
+    exact reachFrame_privateSlot away call hf op _ _ _ _ (safe_arg safe 0) (safe_arg safe 1)
+      (safe_arg safe 2) (safe_arg safe 3)
   | callWithReceiver =>
     exact hf _ _ _ (safe_arg safe 0) (safe_arg safe 1) (fun v h => safe v (List.mem_of_mem_drop h))
   | checkArrayFrom =>

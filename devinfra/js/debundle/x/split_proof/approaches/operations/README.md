@@ -256,6 +256,21 @@ class if the parent stays behind. The
 self-reference through the class's own name, `super`, static fields and
 blocks, a heritage call, a computed key) as a declaration and as `const`,
 `let` and `var` class expressions.
+
+Each evaluation of a class body allocates one table per private name, so two
+evaluations of the same body have distinct brands. A table maps a receiver to
+a field, a method or an accessor; reading, writing, compound or logical
+assignment and `#x in o` consult it.
+Static private elements are installed on the class itself, methods and
+accessors before any static field or block runs. The
+[private names fixture](fixtures/private_names/) moves classes with instance
+and static private fields, methods and accessors, a getter without a setter,
+`#x in o` in methods and in a static block, a subclass with a private field that
+calls `super`, and a factory evaluating one class body twice. Its consumer
+checks brands, counts and the `TypeError` for a foreign receiver or a missing
+setter. A class with private names allocates its tables in a call, so it never
+runs ahead of an earlier effect. `super` inside a private method or accessor
+still refuses its module.
 The [class fixture](fixtures/classes/) peels the entry front to back. It
 moves an error class, then the statement that patches its prototype, then a
 class with a static factory and a getter. A subclass that calls `super`
