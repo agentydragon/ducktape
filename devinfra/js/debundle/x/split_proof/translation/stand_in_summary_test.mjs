@@ -9,6 +9,7 @@ var legacy;
 for (var loopVar = 0; loopVar < 1; loopVar++) {}
 class Widget extends base {}
 function make(a, b = 1, ...rest) { count++; return h(a); }
+export function exported(parameter) { return parameter; }
 async function load() { return import("./lazy.js"); }
 export { table as rows, Widget, make };
 export default function render() {}
@@ -23,7 +24,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   new Set(summary.exports.map(String)),
-  new Set(["rows,table", "Widget,Widget", "make,make", "default,render"])
+  new Set(["exported,exported", "rows,table", "Widget,Widget", "make,make", "default,render"])
 );
 assert.deepEqual(
   new Map(summary.decls),
@@ -37,7 +38,7 @@ assert.deepEqual(
 );
 assert.deepEqual(
   new Set(summary.funs.map((f) => `${f.name}/${f.length}/${f.kind}`)),
-  new Set(["make/1/ordinary", "load/0/async", "render/0/ordinary"])
+  new Set(["make/1/ordinary", "exported/1/ordinary", "load/0/async", "render/0/ordinary"])
 );
 // Unreferenced imports are not captured.
 assert.deepEqual(summary.free, ["base", "h"]);

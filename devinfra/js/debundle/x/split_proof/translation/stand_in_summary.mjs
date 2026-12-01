@@ -53,6 +53,7 @@ function locationUses(ast) {
 export function summarize(source) {
   const parsed = parseModule(source, acorn.parse, eslintScope);
   const { ast, scopes } = parsed;
+  const moduleScope = scopes.acquire(ast, true);
   const imports = [];
   const exports = [];
   for (const statement of ast.body) {
@@ -65,8 +66,9 @@ export function summarize(source) {
       case "ExportNamedDeclaration":
         if (statement.source) throw new Error("unsupported re-export from another module");
         if (statement.declaration) {
+          // A function's declared variables include its parameters.
           for (const variable of scopes.getDeclaredVariables(statement.declaration))
-            exports.push([variable.name, variable.name]);
+            if (variable.scope === moduleScope) exports.push([variable.name, variable.name]);
         } else {
           for (const spec of statement.specifiers) exports.push([exportedName(spec.exported), spec.local.name]);
         }
@@ -80,7 +82,6 @@ export function summarize(source) {
       }
     }
   }
-  const moduleScope = scopes.acquire(ast, true);
   const decls = [];
   const funs = [];
   const free = [];
