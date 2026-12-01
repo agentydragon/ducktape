@@ -1,4 +1,8 @@
-import Lean.Data.Json
+module
+
+public import Lean.Data.Json
+
+@[expose] public section
 
 /-!
 # CoreJS: JavaScript string values
@@ -308,3 +312,5 @@ instance : Lean.ToJson JSString :=
 end JSString
 
 end CoreJS
+
+end

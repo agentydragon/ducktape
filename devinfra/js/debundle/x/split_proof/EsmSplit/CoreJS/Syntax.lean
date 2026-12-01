@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.JSString
+module
+
+public import EsmSplit.CoreJS.JSString
+
+@[expose] public section
 
 /-!
 # CoreJS: the syntax of a core fragment of JavaScript
@@ -496,7 +500,7 @@ as a mention of the name it declares: it is the scope around it that holds the b
 def lexNames (ss : List Stmt) : List Name :=
   (lexDecls ss).map (·.1)
 
-private def freeFunctionNames (params : List Name) (body : List Stmt) (names : List Name) :
+def freeFunctionNames (params : List Name) (body : List Stmt) (names : List Name) :
     List Name :=
   names.filter fun x =>
     !(params.contains x || (varNamesOf body).contains x || (lexNames body).contains x)
@@ -646,3 +650,5 @@ def Func.closes (f : Func) : List Name :=
   if f.self then f.name :: f.free else f.free
 
 end CoreJS
+
+end

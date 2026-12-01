@@ -11,7 +11,10 @@ archive_override(
     patch_strip = 1,
     # TODO: Drop these hunks as upstream supports our compiler flags and named axiom checks.
     # Removal criteria: devinfra/js/debundle/x/split_proof/TODO.md#lean-build-and-runtime-wiring
-    patches = ["//patches:martianoff_rules_lean_proof_gates.patch"],
+    patches = [
+        "//patches:martianoff_rules_lean_proof_gates.patch",
+        "//patches:martianoff_rules_lean_module_system.patch",
+    ],
     strip_prefix = "rules_lean-44fc4e4b299a32fd278865a45df24e0d05eb96a8",
     urls = ["https://github.com/martianoff/rules_lean/archive/44fc4e4b299a32fd278865a45df24e0d05eb96a8.tar.gz"],
 )
