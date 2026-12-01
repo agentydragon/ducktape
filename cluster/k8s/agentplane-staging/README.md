@@ -144,12 +144,12 @@ the paused managed declarations. Check the restored Git catalog and verify grant
 disposable Sandbox checks. Keep the PostgreSQL database and backup. On a later forward rollout,
 restore the database-backed PolicyService before unpausing the managed declarations.
 
-Retire the legacy `agentplane.allegedly.works` policy CRDs in a second reviewed change after grant
-parity and the rollback window. Check external declarations and clients first. Remove the legacy
-policy entries from the CRD install list and from the `claude-ai-sandbox-reader` diagnostic Role.
-The `agentplane-crds` Kustomization uses `prune: false`. Delete the two retired CRDs explicitly
-after verifying the installation change. Kubernetes deletes their remaining legacy objects with
-the CRDs. PolicyService uses the PostgreSQL records throughout this cleanup.
+The GitOps cutover removes the legacy `agentplane.allegedly.works` policy CRDs from the install list.
+The `agentplane-crds` Kustomization uses `prune: false`, so the reviewed rollout must also delete
+the two retired CRDs explicitly after verifying the PostgreSQL catalog and grant parity. Kubernetes
+deletes any remaining legacy objects with their CRDs. Check external declarations and clients before
+deleting the CRDs. To roll back after deletion, restore the previous CRD install list before restoring
+the previous Kubernetes policy declarations.
 
 ## Browser notifications
 

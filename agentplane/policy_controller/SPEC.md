@@ -2,8 +2,8 @@
 
 Grants ServiceAccounts access by named, reusable sets, so a person chooses "basic cluster
 diagnostics" rather than hundreds of per-namespace RoleBindings. It owns `PolicyBinding` expiry for
-every rule type, and is the reader of the Kubernetes rule types of `PolicySet`
-(`agentplane/crds/manifests/crd-policysets.yaml`), of `ServiceAccountGrant` and
+every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` records,
+`ServiceAccountGrant` and
 `KubernetesRoleSet`, and of `ManagedServiceAccount`.
 
 ## Settings

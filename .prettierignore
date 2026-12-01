@@ -53,8 +53,8 @@ agentplane/action_service/sandbox/golden.json
 agentplane/crds/manifests/crd-sandboxes.yaml
 agentplane/crds/manifests/crd-sandboxtemplates.yaml
 agentplane/crds/manifests/crd-egresscredentials.yaml
-agentplane/crds/manifests/crd-policysets.yaml
-agentplane/crds/manifests/crd-policybindings.yaml
+agentplane/crds/fixtures/crd-policysets.yaml
+agentplane/crds/fixtures/crd-policybindings.yaml
 agentplane/crds/manifests/crd-identities.yaml
 agentplane/crds/manifests/crd-kubernetesrolesets.yaml
 agentplane/crds/manifests/crd-serviceaccountgrants.yaml

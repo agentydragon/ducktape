@@ -100,8 +100,6 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     },
     "agentplane-crds": {
         "EgressCredential",
-        "PolicySet.agentplane.allegedly.works",
-        "PolicyBinding.agentplane.allegedly.works",
         "Identity",
         "KubernetesRoleSet",
         "ServiceAccountGrant",

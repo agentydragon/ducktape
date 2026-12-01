@@ -27,10 +27,17 @@ filegroup(
 
 copy_to_directory(
     name = "crds_tree",
-    srcs = [":crds"],
+    testonly = True,
+    srcs = [":crds"] + glob(["fixtures/crd-*.yaml"]),
     out = "crds_tree",
-    root_paths = [package_name() + "/manifests"],
-    visibility = ["//agentplane/testing/kubeapiserver:__pkg__"],
+    root_paths = [
+        package_name() + "/fixtures",
+        package_name() + "/manifests",
+    ],
+    visibility = [
+        "//agentplane/testing:__pkg__",
+        "//agentplane/testing/kubeapiserver:__pkg__",
+    ],
 )
 
 filegroup(
@@ -76,7 +83,7 @@ py_test(
     data = [
         ":controller_gen_outputs",
         ":crds",
-    ],
+    ] + glob(["fixtures/crd-*.yaml"]),
     deps = [
         ":generate",
         "//:conftest",
@@ -133,7 +140,7 @@ cdk8s_import(
 
 cdk8s_import(
     name = "policyset",
-    crd = "manifests/crd-policysets.yaml",
+    crd = "fixtures/crd-policysets.yaml",
     module_name = "agentplane_policyset_crds",
     module_path = "works/allegedly/agentplane",
     visibility = ["//visibility:public"],
@@ -141,7 +148,7 @@ cdk8s_import(
 
 cdk8s_import(
     name = "policybinding",
-    crd = "manifests/crd-policybindings.yaml",
+    crd = "fixtures/crd-policybindings.yaml",
     module_name = "agentplane_policybinding_crds",
     module_path = "works/allegedly/agentplane",
     visibility = ["//visibility:public"],
