@@ -249,6 +249,7 @@ py_test(
         ":transaction_views",
         "//:conftest",
         "@pypi//asyncpg",
+        "@pypi//httpx",
         "@pypi//pytest",
         "@pypi//pytest_asyncio",
         "@pypi//pytest_bazel",
