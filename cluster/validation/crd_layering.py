@@ -24,7 +24,11 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "Secret.buildbuddy.m.allegedly.works",
         "ProviderConfig.buildbuddy.m.allegedly.works",
     },
-    "crossplane-provider-agentplane": {"Identity.agentplane.m.allegedly.works"},
+    "crossplane-provider-agentplane": {
+        "Identity.agentplane.m.allegedly.works",
+        "PolicySet.agentplane.m.allegedly.works",
+        "PolicyBinding.agentplane.m.allegedly.works",
+    },
     "crossplane-provider-litellm": {
         "Key.litellm.m.crossplane.io",
         "Organization.litellm.m.crossplane.io",
@@ -96,8 +100,8 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     },
     "agentplane-crds": {
         "EgressCredential",
-        "PolicySet",
-        "PolicyBinding",
+        "PolicySet.agentplane.allegedly.works",
+        "PolicyBinding.agentplane.allegedly.works",
         "Identity",
         "KubernetesRoleSet",
         "ServiceAccountGrant",

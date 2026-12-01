@@ -1,8 +1,7 @@
 # Agentplane Crossplane provider
 
-Manages Agentplane records through PolicyService's ordinary RPCs, the ones every writer uses. Today it has one kind,
-`Identity.agentplane.m.allegedly.works` (`GetIdentity`, `CreateIdentity`, `DeleteIdentity`), which does not collide with the
-Kubernetes-stored `identities.agentplane.allegedly.works`. Build, codegen and image follow
+Manages Agentplane `Identity`, `PolicySet`, and `PolicyBinding` records through PolicyService. The managed kinds are in
+the `agentplane.m.allegedly.works` group. Build, codegen and image follow
 [the BuildBuddy provider](../buildbuddy/README.md); the types are adapted from the
 [Crossplane provider template](https://github.com/crossplane/provider-template), licensed under
 [Apache 2.0](LICENSE-APACHE-2.0).
@@ -36,17 +35,25 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   is ignored.
 - The settings file (`settings.py`, read by `internal/policyservice`) is the only configuration.
 
+## PolicySet and PolicyBinding
+
+- `spec.forProvider` uses the policy API spec, including its rule and subject validation. The record name is `metadata.name`.
+- PolicyService records the declaration's Kubernetes UID. The provider can recover a completed create by reading that UID
+  from PolicyService, even if the controller stopped before it wrote status. Updates and deletes also pin the record UID.
+- During migration, `agentplane.m.allegedly.works/adopt-legacy: "true"` lets Update take ownership of a matching imported
+  GitOps record. The legacy record must have the same name, namespace and spec, and PolicyService must confirm its provenance.
+- `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
+  error. A deleted declaration releases its finalizer without touching a foreign record.
+
 ## Layout and adding a kind
 
 - `apis/v1alpha1/`: one `<kind>_types.go` per kind, in the API group `agentplane.m.allegedly.works`.
-- `internal/<kind>/`: one package per kind with its `ExternalClient` and `Setup`.
+- `internal/identity/` and `internal/policy/`: Crossplane reconciliation and controller registration.
 - `internal/policyservice/`: the shared settings file and PolicyService connection.
 
-To add a kind: add `<kind>_types.go` and register it in `apis/v1alpha1/scheme.go`; add a CRD `genrule` and a
-`cdk8s_import` for it (`apis/v1alpha1/BUILD.bazel`, `cluster/cdk8s/providers/crossplane/BUILD.bazel`); add
-`internal/<kind>/` and call its `Setup` in `cmd/provider/main.go`; add the kind to
-`cluster/validation/crd_layering.py`. If the kind needs PolicyService methods beyond `GetIdentity`, `CreateIdentity` and `DeleteIdentity`,
-the Policy Controller's reader and writer method tables must admit them.
+Add the API type and register it in `apis/v1alpha1/scheme.go`. Add a CRD `genrule` in `apis/v1alpha1/BUILD.bazel` and
+a `cdk8s_import` in `cluster/cdk8s/providers/crossplane/BUILD.bazel`. Register the reconciler in `cmd/provider/main.go`
+and the kind in `cluster/validation/crd_layering.py`. PolicyService must admit the provider SVID on the kind's RPCs.
 
 ## TODO
 

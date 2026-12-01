@@ -36,6 +36,18 @@ service PolicyService {
   rpc ListPolicySetNames(ListPolicySetNamesRequest) returns (ListPolicySetNamesResponse) {
     option (google.api.http) = {get: "/v1/policy-set-names"};
   }
+  // Creates the set and binding for the caller that launched one exact Sandbox.
+  rpc PutSandboxLauncherGrant(PutSandboxLauncherGrantRequest) returns (PutSandboxLauncherGrantResponse);
+  // Crossplane declarations use these methods to manage the exact record incarnation they own.
+  rpc GetPolicySet(GetPolicySetRequest) returns (GetPolicySetResponse);
+  rpc PutPolicySet(PutPolicySetRequest) returns (PutPolicySetResponse);
+  rpc DeletePolicySet(DeletePolicySetRequest) returns (DeletePolicySetResponse);
+  rpc GetPolicyBinding(GetPolicyBindingRequest) returns (GetPolicyBindingResponse);
+  rpc PutPolicyBinding(PutPolicyBindingRequest) returns (PutPolicyBindingResponse);
+  rpc DeletePolicyBinding(DeletePolicyBindingRequest) returns (DeletePolicyBindingResponse);
+  // Reports the health of one reader's interpretation of a binding. The authenticated
+  // service determines the condition type it may write.
+  rpc ReportPolicyBindingCondition(ReportPolicyBindingConditionRequest) returns (ReportPolicyBindingConditionResponse);
   // Every Identity in the policy namespace. Reader services only.
   rpc WatchIdentities(WatchIdentitiesRequest) returns (stream WatchIdentitiesResponse) {
     option (google.api.http) = {get: "/v1/identities:watch"};
@@ -186,11 +198,82 @@ message WatchPolicyBindingsRequest {
     string identity = 2;
     // Every binding whose subject is an Identity; only true is valid.
     bool every_identity = 3;
+    // All bindings, including ServiceAccount subjects; only true is valid.
+    bool every_binding = 4;
   }
 }
 message WatchPolicySetsRequest {}
 message ListPolicySetNamesRequest {}
-message ListPolicySetNamesResponse { repeated string names = 1; }
+message ListPolicySetNamesResponse {
+  repeated string names = 1;
+  repeated string launcher_names = 2;
+}
+
+message PutSandboxLauncherGrantRequest {
+  string sandbox_name = 1;
+  string sandbox_uid = 2;
+  agentplane.policy.resource.v1.Subject subject = 3;
+  string identity_uid = 4;
+  repeated string grants = 5;
+}
+message PutSandboxLauncherGrantResponse {}
+
+message GetPolicySetRequest { string name = 1; }
+message GetPolicySetResponse {
+  PolicySet policy_set = 1;
+  string declaration_uid = 2;
+  bool legacy_declaration = 3;
+}
+message PutPolicySetRequest {
+  string name = 1;
+  string declaration_uid = 2;
+  // Empty for create. Updates and migration adoption require the current record UID.
+  string record_uid = 3;
+  agentplane.policy.resource.v1.PolicySetSpec spec = 4;
+  bool adopt_legacy = 5;
+  string declaration_namespace = 6;
+}
+message PutPolicySetResponse {
+  PolicySet policy_set = 1;
+  string declaration_uid = 2;
+}
+message DeletePolicySetRequest {
+  string name = 1;
+  string declaration_uid = 2;
+  string record_uid = 3;
+}
+message DeletePolicySetResponse {}
+message GetPolicyBindingRequest { string name = 1; }
+message GetPolicyBindingResponse {
+  PolicyBinding binding = 1;
+  string declaration_uid = 2;
+  bool legacy_declaration = 3;
+}
+message PutPolicyBindingRequest {
+  string name = 1;
+  string declaration_uid = 2;
+  string record_uid = 3;
+  agentplane.policy.resource.v1.PolicyBindingSpec spec = 4;
+  bool adopt_legacy = 5;
+  string declaration_namespace = 6;
+}
+message PutPolicyBindingResponse {
+  PolicyBinding binding = 1;
+  string declaration_uid = 2;
+}
+message DeletePolicyBindingRequest {
+  string name = 1;
+  string declaration_uid = 2;
+  string record_uid = 3;
+}
+message DeletePolicyBindingResponse {}
+message ReportPolicyBindingConditionRequest {
+  string name = 1;
+  string uid = 2;
+  int64 generation = 3;
+  agentplane.policy.resource.v1.Condition condition = 4;
+}
+message ReportPolicyBindingConditionResponse {}
 
 message PolicyResourceIdentity {
   string namespace = 1;
@@ -204,11 +287,13 @@ message PolicyBinding {
   repeated agentplane.proto.OwnerReference owner_references = 4;
   agentplane.policy.resource.v1.PolicyBindingSpec spec = 5;
   agentplane.policy.resource.v1.Status status = 6;
+  string resource_version = 7;
 }
 message PolicySet {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;
   agentplane.policy.resource.v1.PolicySetSpec spec = 3;
+  string resource_version = 4;
 }
 // An Identity's labels carry its provenance, such as Flux's.
 message Identity {

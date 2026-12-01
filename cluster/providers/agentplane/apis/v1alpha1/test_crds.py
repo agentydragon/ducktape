@@ -1,4 +1,4 @@
-"""Exercise the generated Identity CRD against Kubernetes admission."""
+"""Exercise the generated managed resource CRDs against Kubernetes admission."""
 
 from typing import Any
 
@@ -14,7 +14,7 @@ from agentplane.testing.kubernetes_apiserver import kubernetes_apiserver
 GROUP = "agentplane.m.allegedly.works"
 
 
-async def test_generated_crd_requires_a_description_and_does_not_collide_with_the_record_kind() -> None:
+async def test_generated_crds_validate_the_agentplane_specs() -> None:
     directory = Runfiles.CreateOrRaise().root() / "ducktape/cluster/providers/agentplane/apis/v1alpha1/crds"
     crd_paths = sorted(directory.glob("*.yaml"))
     assert crd_paths
@@ -24,20 +24,41 @@ async def test_generated_crd_requires_a_description_and_does_not_collide_with_th
         await k8s.CoreV1Api(server.api).create_namespace(k8s.V1Namespace(metadata=k8s.V1ObjectMeta(name="test")))
         api = k8s.CustomObjectsApi(server.api)
 
-        def identity(name: str, description: str) -> dict[str, Any]:
+        def resource(kind: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
             return {
                 "apiVersion": f"{GROUP}/v1alpha1",
-                "kind": "Identity",
+                "kind": kind,
                 "metadata": {"name": name},
-                "spec": {"forProvider": {"description": description}},
+                "spec": {"forProvider": spec},
             }
 
-        await api.create_namespaced_custom_object(
-            GROUP, "v1alpha1", "test", "identities", identity("valid", "An agent")
-        )
-        with pytest.raises(ApiException) as rejected:
-            await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "identities", identity("empty", ""))
-        assert rejected.value.status == 422
+        action_rule = {
+            "type": "action_auto_approve",
+            "policy": {
+                "type": "argument_schema",
+                "actions": {"testGroup": ["testAction"]},
+                "schema": {"properties": {"testArgument": {"type": "string"}}, "required": ["testArgument"]},
+            },
+        }
+        for kind, plural, valid, invalid in (
+            ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
+            ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
+            (
+                "PolicyBinding",
+                "policybindings",
+                {"subject": {"identity": {"name": "test-agent"}}, "policySets": ["test-policy"]},
+                {"subject": {"name": "test-sa", "identity": {"name": "test-agent"}}, "policySets": ["test-policy"]},
+            ),
+        ):
+            admitted = await api.create_namespaced_custom_object(
+                GROUP, "v1alpha1", "test", plural, resource(kind, "valid", valid)
+            )
+            assert admitted["spec"]["forProvider"] == valid
+            with pytest.raises(ApiException) as rejected:
+                await api.create_namespaced_custom_object(
+                    GROUP, "v1alpha1", "test", plural, resource(kind, "invalid", invalid)
+                )
+            assert rejected.value.status == 422
 
 
 if __name__ == "__main__":
