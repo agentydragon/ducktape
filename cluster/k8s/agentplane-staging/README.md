@@ -128,6 +128,12 @@ Verify the Policy Controller is ready and every managed policy declaration is `S
 Sandbox, verify Action policy, egress rules and Session access. Exercise native Kubernetes
 access and verify a short-lived grant stops authorizing requests after expiry.
 
+Policy Controller replicas report `agentplane_policy_binding_expiry_overdue_seconds` from
+PostgreSQL. Check that it is scraped and returns zero once expiration has caught up.
+`AgentplanePolicyBindingExpiryOverdue` fires after a binding is five minutes past its deadline.
+`AgentplanePolicyBindingExpiryUnobserved` fires when no replica has reported within five minutes,
+including when PostgreSQL cannot be queried. Check derived native grants when either alert fires.
+
 To roll back, first apply `crossplane.io/paused: "true"` to the managed policy declarations in
 Git and confirm Crossplane has paused reconciliation. Keep the declarations and their provider CRDs
 in Flux inventory, and record and verify their Kubernetes UIDs across the rollback. Pruning a

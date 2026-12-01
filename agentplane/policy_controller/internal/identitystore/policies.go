@@ -78,6 +78,15 @@ func (s *Store) Policies(ctx context.Context, kind PolicyKind) ([]PolicyRecord, 
 	return out, rows.Err()
 }
 
+// PolicyBindingExpiryOverdue reports the maximum age past the deadline among stored bindings.
+func (s *Store) PolicyBindingExpiryOverdue(ctx context.Context) (float64, error) {
+	var seconds float64
+	err := s.db.QueryRowContext(ctx, `SELECT GREATEST(0, MAX(EXTRACT(EPOCH FROM
+		statement_timestamp() - (object #>> '{spec,expiresAt}')::timestamptz)))
+		FROM policy_object WHERE kind = 'PolicyBinding'`).Scan(&seconds)
+	return seconds, err
+}
+
 func (s *Store) SubscribePolicies() (<-chan struct{}, func(), error) {
 	if s.changes == nil {
 		return nil, nil, errors.New("policy store is not listening")

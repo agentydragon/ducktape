@@ -9,6 +9,7 @@ from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -34,6 +35,7 @@ from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
@@ -45,6 +47,8 @@ _TLS_PORT = 8083
 # Per replica, and the service holds no other database connections.
 _DATABASE_CONNECTIONS = 8
 _BINDING_SWEEP_INTERVAL_SECONDS = 60
+_BINDING_EXPIRY_METRIC = "agentplane_policy_binding_expiry_overdue_seconds"
+_OVERDUE_SECONDS = 300
 _STARTUP_PERIOD_SECONDS = 5
 # migrate.Run allows two minutes to connect and two to migrate; /healthz answers only after both.
 _STARTUP_FAILURE_THRESHOLD = 60
@@ -178,7 +182,7 @@ class PolicyController(Construct):
         self.account = workload.account
 
     def add_platform_resources(self) -> None:
-        """Add fleet network policy and metrics scraping."""
+        """Add fleet network policy, metrics scraping and expiry alerts."""
         namespace = self.env.namespace
         endpoint = metrics(namespace)
         NetworkPolicy(
@@ -202,4 +206,39 @@ class PolicyController(Construct):
             "service-monitor",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             spec=endpoint.service_monitor_spec(),
+        )
+        expiry = f'{_BINDING_EXPIRY_METRIC}{{namespace="{namespace}"}}'
+        PrometheusRule(
+            self,
+            "prometheus-rule",
+            metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
+            spec=PrometheusRuleSpec(
+                groups=[
+                    group(
+                        NAME,
+                        [
+                            Rule.alert(
+                                "AgentplanePolicyBindingExpiryOverdue",
+                                f"max({expiry}) > {_OVERDUE_SECONDS}",
+                                labels={"severity": "warning", "namespace": namespace},
+                                summary="An Agentplane PolicyBinding is overdue for deletion",
+                                description=(
+                                    "A binding remains in PostgreSQL more than five minutes after its deadline. "
+                                    "Check Policy Controller reconciliation and any derived Kubernetes grants."
+                                ),
+                            ),
+                            Rule.alert(
+                                "AgentplanePolicyBindingExpiryUnobserved",
+                                f"absent_over_time({expiry}[5m])",
+                                labels={"severity": "warning", "namespace": namespace},
+                                summary="Agentplane PolicyBinding expiry is unobserved",
+                                description=(
+                                    "No Policy Controller replica reported binding expiry from PostgreSQL "
+                                    "in five minutes. Check the deployment, scrapes and database connectivity."
+                                ),
+                            ),
+                        ],
+                    )
+                ]
+            ),
         )

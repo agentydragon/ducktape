@@ -98,5 +98,17 @@ def test_only_crossplane_manages_the_catalog(settings: Settings) -> None:
     assert settings.policy_manager_services == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
 
 
+def test_binding_expiry_alerts_use_postgresql_metrics(staging_manifests: list[dict[str, Any]]) -> None:
+    [rule] = [
+        obj
+        for obj in staging_manifests
+        if obj["kind"] == "PrometheusRule" and obj["metadata"]["name"] == policy_controller.NAME
+    ]
+    expressions = {alert["alert"]: alert["expr"] for group in rule["spec"]["groups"] for alert in group["rules"]}
+    metric = f'agentplane_policy_binding_expiry_overdue_seconds{{namespace="{STAGING_NAMESPACE}"}}'
+    assert expressions["AgentplanePolicyBindingExpiryOverdue"] == f"max({metric}) > 300"
+    assert expressions["AgentplanePolicyBindingExpiryUnobserved"] == f"absent_over_time({metric}[5m])"
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

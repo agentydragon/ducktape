@@ -12534,6 +12534,32 @@ spec:
     matchLabels:
       app.kubernetes.io/name: policy-controller
 ---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: policy-controller
+  namespace: agentplane-staging
+spec:
+  groups:
+    - name: policy-controller
+      rules:
+        - alert: AgentplanePolicyBindingExpiryOverdue
+          annotations:
+            description: A binding remains in PostgreSQL more than five minutes after its deadline. Check Policy Controller reconciliation and any derived Kubernetes grants.
+            summary: An Agentplane PolicyBinding is overdue for deletion
+          expr: max(agentplane_policy_binding_expiry_overdue_seconds{namespace="agentplane-staging"}) > 300
+          labels:
+            namespace: agentplane-staging
+            severity: warning
+        - alert: AgentplanePolicyBindingExpiryUnobserved
+          annotations:
+            description: No Policy Controller replica reported binding expiry from PostgreSQL in five minutes. Check the deployment, scrapes and database connectivity.
+            summary: Agentplane PolicyBinding expiry is unobserved
+          expr: absent_over_time(agentplane_policy_binding_expiry_overdue_seconds{namespace="agentplane-staging"}[5m])
+          labels:
+            namespace: agentplane-staging
+            severity: warning
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:

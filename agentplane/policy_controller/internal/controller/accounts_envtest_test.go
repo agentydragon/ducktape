@@ -321,10 +321,9 @@ func TestManagedAccountUseIsNeverAdopted(t *testing.T) {
 	}
 }
 
-// The controller's real writes of an account's use pass the admission policy cdk8s renders over them
-// (cluster/cdk8s/agentplane/managed_account_admission.py), and one outside that shape does not, so
-// the controller and the policy cannot drift apart on the host, prefix or shape.
-func TestManagedAccountUseIsAdmitted(t *testing.T) {
+// The controller's credential passes the cdk8s admission policy. The same credential with a
+// different ServiceAccount source is refused.
+func TestManagedAccountCredentialIsAdmitted(t *testing.T) {
 	ctx := context.Background()
 	controllerUser := "system:serviceaccount:" + policyNamespace + ":test-policy-controller"
 	api, cached, r := startPolicyAPIServerAs(t, false, controllerUser)
@@ -336,20 +335,23 @@ func TestManagedAccountUseIsAdmitted(t *testing.T) {
 	create(t, api, account)
 	waitForCachedAccount(t, cached, account)
 
-	mismatched := &policyapi.PolicySet{
+	mismatched := &egressapi.EgressCredential{
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace: policyNamespace, Name: AccountCredentialName(account.Name),
 			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(account, policyapi.SchemeGroupVersion.WithKind("ManagedServiceAccount"))},
 		},
-		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-			Type: resources.EgressRuleType, Hosts: []string{"test.example"}, ClusterInternal: true,
-			CredentialRef: &policyapi.CredentialRef{Name: AccountCredentialName(account.Name)},
-		}}},
+		Spec: egressapi.EgressCredentialSpec{
+			Description: "A credential pointing at another account.",
+			Source: egressapi.CredentialSource{KubernetesServiceAccount: &egressapi.KubernetesServiceAccountSource{
+				Namespace: accountsNamespace, Name: "test-other-account",
+			}},
+			Targets: []egressapi.Target{{Header: "Authorization", Method: egressapi.SchemeToken, Scheme: "Bearer"}},
+		},
 	}
 	// The API server loads a new policy in the background, and shows no sign of having loaded it.
-	eventually(t, "the policy to refuse the controller a use set to another host", func() (bool, string) {
+	eventually(t, "the admission policy to refuse the controller a credential for another account", func() (bool, string) {
 		err := r.Create(ctx, mismatched.DeepCopy(), client.DryRunAll)
-		return apierrors.IsInvalid(err), fmt.Sprint(err)
+		return apierrors.IsInvalid(err) && strings.Contains(err.Error(), "EgressCredential acts as that account's ServiceAccount"), fmt.Sprint(err)
 	})
 
 	if _, err := r.ReconcileManagedServiceAccount(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(account)}); err != nil {

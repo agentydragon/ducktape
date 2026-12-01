@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
@@ -85,6 +86,11 @@ func run(c config) error {
 		return err
 	}
 	defer store.Close()
+	expiry := bindingExpiryCollector{store: store}
+	if err := ctrlmetrics.Registry.Register(expiry); err != nil {
+		return err
+	}
+	defer ctrlmetrics.Registry.Unregister(expiry)
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err

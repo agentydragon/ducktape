@@ -107,11 +107,17 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if seconds, err := store.PolicyBindingExpiryOverdue(ctx); err != nil || seconds < 59 {
+		t.Fatalf("expiry overdue before cleanup = %g, %v", seconds, err)
+	}
 	if _, err := r.Reconcile(ctx, req); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Policy(ctx, identitystore.Binding, binding.Name); !errors.Is(err, identitystore.ErrPolicyNotFound) {
 		t.Fatalf("expired binding survived: %v", err)
+	}
+	if seconds, err := store.PolicyBindingExpiryOverdue(ctx); err != nil || seconds != 0 {
+		t.Fatalf("expiry overdue after cleanup = %g, %v", seconds, err)
 	}
 	if err := kube.Get(ctx, client.ObjectKeyFromObject(priorNative), &native); !policyNotFound(err) {
 		t.Fatalf("expired native grant survived: %v", err)
