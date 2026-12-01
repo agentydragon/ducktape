@@ -23,6 +23,7 @@ go_library(
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/api/v1alpha1",
+        "//agentplane/net/peertls",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",

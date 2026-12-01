@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
@@ -189,6 +190,22 @@ var (
 	}
 )
 
+var declarationServiceMethods = []string{
+	policypb.PolicyService_GetPolicySet_FullMethodName,
+	policypb.PolicyService_PutPolicySet_FullMethodName,
+	policypb.PolicyService_DeletePolicySet_FullMethodName,
+	policypb.PolicyService_GetPolicyBinding_FullMethodName,
+	policypb.PolicyService_PutPolicyBinding_FullMethodName,
+	policypb.PolicyService_DeletePolicyBinding_FullMethodName,
+}
+
+var conditionTypes = map[string][]string{
+	peertls.ActionsURI:           {"ActionsReady"},
+	peertls.EgressProxyURI:       {"EgressReady"},
+	peertls.SandboxControllerURI: {"EnvironmentReady"},
+	peertls.SessionsURI:          {"EnvironmentReady", "SessionMailboxAccessReady"},
+}
+
 func (s *Service) Methods() (auth.Methods, error) {
 	reader, err := auth.Services(s.readerServiceIDs)
 	if err != nil {
@@ -212,6 +229,35 @@ func (s *Service) Methods() (auth.Methods, error) {
 	for _, method := range claimServiceMethods {
 		methods[method] = claimants
 	}
+	var providers, launchers, reporters []string
+	if slices.Contains(s.writerServices, peertls.CrossplaneProviderAgentplaneURI) {
+		providers = append(providers, peertls.CrossplaneProviderAgentplaneURI)
+	}
+	if slices.Contains(s.writerServices, peertls.ActionsURI) {
+		launchers = append(launchers, peertls.ActionsURI)
+	}
+	for _, id := range s.readerServiceIDs {
+		if len(conditionTypes[id]) != 0 {
+			reporters = append(reporters, id)
+		}
+	}
+	declaration, err := auth.Services(providers)
+	if err != nil {
+		return nil, err
+	}
+	launcher, err := auth.Services(launchers)
+	if err != nil {
+		return nil, err
+	}
+	reporter, err := auth.Services(reporters)
+	if err != nil {
+		return nil, err
+	}
+	for _, method := range declarationServiceMethods {
+		methods[method] = declaration
+	}
+	methods[policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName] = launcher
+	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil
 }
 

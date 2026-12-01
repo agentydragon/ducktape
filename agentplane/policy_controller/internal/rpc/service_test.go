@@ -226,6 +226,44 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	}
 }
 
+func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
+	// All identities in this test are allowed the existing reads and writes. That must not
+	// widen the new method scopes.
+	ids := []string{
+		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI,
+		peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI,
+	}
+	_, methods, _ := newTestService(t, ids, ids)
+	ca := transporttesting.NewCA(t)
+	for _, id := range ids {
+		files := ca.Issue(t, id)
+		pair, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaf, err := x509.ParseCertificate(pair.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
+			State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
+		}})
+		for _, method := range declarationServiceMethods {
+			_, err := methods.AdmitContext(ctx, method, time.Second)
+			if (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI) {
+				t.Errorf("%s admission of %s: %v", method, id, err)
+			}
+		}
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName, time.Second); (err == nil) != (id == peertls.ActionsURI) {
+			t.Errorf("launcher grant admission of %s: %v", id, err)
+		}
+		canReport := id != peertls.AppURI && id != peertls.CrossplaneProviderAgentplaneURI
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName, time.Second); (err == nil) != canReport {
+			t.Errorf("condition report admission of %s: %v", id, err)
+		}
+	}
+}
+
 func tokenContext(t *testing.T, token string) context.Context {
 	t.Helper()
 	return metadata.NewOutgoingContext(testContext(t), metadata.Pairs("authorization", "Bearer "+token))
