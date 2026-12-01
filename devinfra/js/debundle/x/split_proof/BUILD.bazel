@@ -1786,11 +1786,13 @@ lean_proof_test(
     deps = [":checked_artifact"],
 )
 
-# Retired linked-certificate approach, kept as evidence: approaches/linked_certificate/README.md.
+# Retired linked-certificate approach, kept as evidence and out of routine CI (`manual`):
+# approaches/linked_certificate/README.md.
 lean_library(
     name = "linked_certificate_proof",
     testonly = True,
     srcs = ["EsmSplit/Approaches/LinkedCertificate/Proof.lean"],
+    tags = ["manual"],
     deps = [
         ":corejs_batch_state",
         ":corejs_class_parents",
@@ -1807,6 +1809,7 @@ lean_library(
     name = "linked_certificate_quote_corejs",
     testonly = True,
     srcs = ["EsmSplit/Approaches/LinkedCertificate/QuoteCoreJS.lean"],
+    tags = ["manual"],
     deps = [":corejs_linked_behavior"],
 )
 
@@ -1814,6 +1817,7 @@ lean_library(
     name = "linked_certificate_probe",
     testonly = True,
     srcs = ["EsmSplit/Approaches/LinkedCertificate/Probe.lean"],
+    tags = ["manual"],
     deps = [
         ":corejs_link_world",
         ":corejs_probe_replay",
@@ -1827,6 +1831,7 @@ lean_library(
     name = "linked_certificate_examples",
     testonly = True,
     srcs = ["EsmSplit/Approaches/LinkedCertificate/Examples.lean"],
+    tags = ["manual"],
     visibility = ["//devinfra/js/debundle/x/split_proof/approaches/linked_certificate:__pkg__"],
     deps = [
         ":corejs_linked_pivot_certificate",

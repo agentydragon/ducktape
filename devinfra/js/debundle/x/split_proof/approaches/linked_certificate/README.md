@@ -15,10 +15,11 @@ Sources: [`EsmSplit/Approaches/LinkedCertificate/`](../../EsmSplit/Approaches/Li
 - `Probe.lean`, `QuoteCoreJS.lean`: concrete-world probes that refute equivalence.
 - `Examples.lean`: kernel-checked example splits.
 
-`:axioms_test` is tagged `manual`, so routine CI neither builds nor audits this approach:
+Its four `lean_library` targets in the package root and `:axioms_test` are tagged `manual`, so routine CI
+neither builds nor audits this approach. Build and audit it by label:
 
 ```bash
 bbr build //devinfra/js/debundle/x/split_proof/approaches/linked_certificate:axioms_test_check
 ```
 
-Remove the tag to put it back in CI.
+Remove the tags to put it back in CI.
