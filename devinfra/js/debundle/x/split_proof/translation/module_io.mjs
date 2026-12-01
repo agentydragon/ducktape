@@ -124,7 +124,9 @@ function readMap(file, description) {
 }
 
 function checkOutput(manifestPath, dir, checkedPath) {
-  const { parts } = readMap(manifestPath, "output manifest");
+  const parts = readMap(manifestPath, "output manifest").parts.map(({ programsFile, ...part }) =>
+    programsFile === undefined ? part : { ...part, programs: readMap(programsFile, "program manifest") }
+  );
   if (!fs.lstatSync(dir).isDirectory()) throw new Error(`expected a module directory at ${dir}`);
 
   const wanted = new Set();
