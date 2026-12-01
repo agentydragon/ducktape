@@ -16,34 +16,22 @@ prefix. The [graph fixture](fixtures/graph_exchange/) exercises both entry shape
 
 ## Reach production-scale application bundles
 
-Goal: the operations CLI splits large private Vite-built web apps. Probe
-2026-11-30 on one such app: 84 chunks, 46,725 top-level units, 7 MB entry chunk
-plus 10 MB vendor chunk, `browser-page` host profile. Each blocker below gets a
-minimal public fixture (no private source) before the fix, per
+Goal: the operations CLI splits large private Vite-built web apps. Each blocker
+below gets a minimal public fixture (no private source) before the fix, per
 [bug reproductions](../../../../docs/bug_reproductions.md).
 
-Inventory 2026-11-30 (all 84 chunks; stubbed results are counterfactual):
-
-- Real input: 8/84 chunks accept a trivial move, all import-free. Every run
-  lowers the whole static graph, not just the source chunk, so one vendor
-  unit refuses all 62 chunks that reach the vendor chunk.
-- With 15 lowering units and the tagged templates stubbed, 47 of the 71
-  refused chunks accept. The entry accepts after ~4% of its units (402) are
-  stubbed.
-- A front-to-back peel of the entry then stops after its first block (see
-  "Import cycles while peeling").
-- Cost on the entry graph: a refusal takes a median 31 s at ~1.7 GiB, an
-  accepted trivial move 116 s at ~3.1 GiB; a lazy chunk with the entry
-  92–134 s at ~3.3 GiB; import-free chunks 1–4 s.
-
-Evidence: trial moves on the app's chunks, plus a counterfactual peel of its
-only import-free ES module leaf (a 1,373-unit vendored math typesetting
-library): replace each refused unit with an inert placeholder and retry. With
-those stubs the leaf peels front-to-back into 22 modules in one 2.7 s run
-(explicit `importOrder` per move, learned from the refusal message).
-Refusing to reorder its ~1,000 registration calls into one shared table is
-correct, not a gap. For contrast, the separate `corejs --lowering-census` (not
-this CLI's gates) refuses 101 units (0.2%) across all chunks.
+[Production app inventory](debug/production_app_inventory/README.md),
+2026-11-30, 84 chunks / ~47k units, at `eb16667a34` vs `cdf8302bfa`:
+9/84 chunks accept a trivial move (was 8). The entry accepts after 2 stubbed
+units (was ~400). With those 2 stubbed, 66/71 refused chunks accept (was 47).
+First refusal now: `super.x` in opaque units (65 chunks via the vendor chunk).
+Peeling now first hits retained declarations that cannot move, then import
+cycles. A refusal costs 20–45 s; an accepted graph move 1–3 min at 2–3.4 GiB.
+Not yet measured: #21117 (destructuring moves), #21118 (class expressions and
+effectful class definitions).
+An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
+22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
+calls into one shared table is correct, not a gap.
 
 Handling ideas below are untested sketches, not decisions.
 
