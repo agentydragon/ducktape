@@ -17,6 +17,41 @@ move), #21118 (class expressions and effectful class definitions move), #21121
 (allocation-only declarations that read bindings cross effects). All target
 retained-declaration shapes or peel refusals below.
 
+## Latest run: devel `ba1432d497`
+
+Includes everything since `1810c1f664`: #21114/#21117/#21118 more movable
+declarations, #21119 dynamic-import step 2, #21120 retained statements, #21121
+and the no-throw stack #21135–#21161, #21122 concrete expression statements,
+#21128 statements before `super()`, #21152/#21158 private names and `super` in
+private members, the profiling speedups #21124–#21141.
+
+|                                             |     `cdf8302bfa` |  `1810c1f664` | `ba1432d497` |
+| ------------------------------------------- | ---------------: | ------------: | -----------: |
+| chunks accepting a trivial move, real input |             8/84 |          9/84 |        79/84 |
+| entry graph accepts a trivial move          | after ~400 stubs | after 2 stubs |      pending |
+| entry peel, units moved                     |                0 |             0 |      pending |
+
+Refused on real input at `ba1432d497`, each on its own units:
+
+| Refusal                                                                               |                                     Chunks |
+| ------------------------------------------------------------------------------------- | -----------------------------------------: |
+| `opaque unit requires source-module or method context` (`super.x` in an IIFE wrapper) | 3 (1 lazy chunk, 2 classic-script workers) |
+| direct `eval`                                                                         |                                          1 |
+| `plan failed the placement, linkage or scope checks` (no unit named)                  |                                          1 |
+
+No chunk is refused through the vendor chunk or the entry any more.
+
+Accepted trivial moves, wall time and peak RSS:
+
+| Graph                 | `1810c1f664`                        | `ba1432d497`                     |
+| --------------------- | ----------------------------------- | -------------------------------- |
+| entry + vendor        | 87–91 s, 3.3 GiB (after 2 stubs)    | 74 s, 2.4 GiB                    |
+| lazy + entry + vendor | 113–182 s (median 125), 3.0–3.4 GiB | 51–81 s (median 68), 2.0–2.1 GiB |
+| lazy + vendor         | 62–99 s (median 73), 1.8–2.3 GiB    | 36–68 s (median 40), 1.2–2.0 GiB |
+| import-free           | 0.7–3.9 s                           | 0.5–8.7 s                        |
+
+Sections below describe the `cdf8302bfa` and `1810c1f664` runs.
+
 Input: 84 chunks, 46,977 top-level units (`topLevelStatements` ordinals).
 
 - Entry: 9,709 units, ~7 MB. Statically imports a vendor chunk: 20,033 units, ~10 MB.
