@@ -54,11 +54,13 @@ lean_library(
 lean_library(
     name = "bundle",
     srcs = ["EsmSplit/Bundle.lean"],
+    module_system = True,
 )
 
 lean_library(
     name = "plan",
     srcs = ["EsmSplit/Plan.lean"],
+    module_system = True,
     deps = [
         ":bundle",
         ":module_order",
@@ -74,6 +76,7 @@ lean_library(
 lean_library(
     name = "semantics",
     srcs = ["EsmSplit/Semantics.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/x/split_proof/mutants:__subpackages__"],
     deps = [":bundle"],
 )
@@ -439,6 +442,7 @@ lean_library(
 lean_library(
     name = "corejs_fuel",
     srcs = ["EsmSplit/CoreJS/Fuel.lean"],
+    module_system = True,
     deps = [
         ":corejs_async_prefix",
         ":corejs_eval",

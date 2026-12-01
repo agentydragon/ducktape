@@ -1,5 +1,9 @@
-import Std.Data.TreeMap
-import Std.Data.TreeSet
+module
+
+public import Std.Data.TreeMap
+public import Std.Data.TreeSet
+
+@[expose] public section
 
 /-!
 # What we know about a bundle
@@ -486,3 +490,5 @@ instance (B : Bundle) : Decidable (UniqueDefs B) :=
   decidable_of_iff _ (uniqueDefsOf_iff B)
 
 end EsmSplit
+
+end

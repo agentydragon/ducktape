@@ -1,5 +1,9 @@
-import EsmSplit.Bundle
-import EsmSplit.ModuleOrder
+module
+
+public import EsmSplit.Bundle
+public import EsmSplit.ModuleOrder
+
+@[expose] public section
 
 /-!
 # The split program, and when it is valid
@@ -230,3 +234,5 @@ abbrev Valid (B : Bundle) (S : Spec) (P : Plan) : Prop :=
   ValidWithOrder B S P (OrderOk B P)
 
 end EsmSplit
+
+end
