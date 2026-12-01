@@ -272,6 +272,27 @@ effectful units cross block 1's. The facade only keeps back edges harmless
 while their targets stay in it. Forward blocks avoid the edge by pulling the
 functions forward (420 units, above).
 
+### Peel with dynamic-import step 3
+
+Built from #21184 (`3c884a85d5`): units with literal `import()` move, with
+specifiers rewritten. Real entry, no stubs, forward blocks of at least 100
+units with functions pulled forward, no span limit. Units containing
+`import.meta` or a computed `import()` stay in the entry, as do their
+transitive readers and writers (153 units in all).
+
+| Selection                                          | Result                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| first 4,800 units: 6 blocks, 523 functions pulled  | accepted in one run, 80 s, 1.15 GiB. The 4,313-unit lazy span moves as one block, `import()` loaders included                                                                                                                                                                                                          |
+| first 5,442 units: 12 blocks, 569 functions pulled | accepted in one run, 133 s, 1.16 GiB: **56% of the entry**                                                                                                                                                                                                                                                             |
+| whole entry: 54 blocks                             | operation 13 refused: `cannot exchange units N and M; the linked state already exposes the region of unit …`, then `… may throw ahead`. The block's units would run ahead of an effectful factory call that stays in the entry, because it reads an `import.meta.url` unit lazily. ~150 s and 0.9 GiB per refusing run |
+
+Without keeping them, a unit that reads `import.meta` is refused when moved
+(`uses import() or import.meta and must stay in its original module`).
+
+The entry's two `import.meta` units both compute `new URL("<absolute
+path>", import.meta.url)`, whose value is independent of the module path.
+PLAN.md: "Move base-independent `import.meta.url` readers".
+
 ## Timing and memory
 
 Wall time and peak RSS per CLI run.
