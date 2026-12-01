@@ -22,7 +22,7 @@ A module in `standIns` is an opaque stand-in (`CoreJS.StandIn`) whose staged
 bytes the frontend compared with its input, so it rereads as the stand-in
 built from that input. -/
 def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array ESTree.TopLevel) := none)
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) : Except String Program := do
   let names := files.keys
   unless names.Perm (constructed.modules.map (·.name)) do
@@ -34,14 +34,14 @@ def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
     let some file := files.get? m.name | throw s!"missing output module {m.name}"
     let nodes ← ESTreeUnits.nodes file
     LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
-      (pinned := if pinned.contains m.name then some m.name else none)
+      (pinned := pinned.contains m.name)
   let modules : List Module ← lowered.mapM Task.get
   return { entry := constructed.entry, modules }
 
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
 representation of the constructed program without evaluating either layout. -/
 def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array ESTree.TopLevel) := none)
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) :
     Except String
       (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned standIns = .ok constructed)) := do

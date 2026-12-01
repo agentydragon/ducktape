@@ -58,6 +58,16 @@ partial def unresolved (importer : String) (n : ESTree.Node) : Bool :=
     else e matches .importCall .. || importMeta e || n.children.any (unresolved importer)
   | _ => n.children.any (unresolved importer)
 
+/-- Whether a parsed node contains `import.meta`, including in nested function bodies. -/
+partial def readsImportMeta (n : ESTree.Node) : Bool :=
+  (match n with | .expr e => importMeta e | _ => false) || n.children.any readsImportMeta
+
+/-- A unit at `importer` that uses `import()`, each with a relative string literal and no options, and never
+`import.meta`. It can move to another module path: its requests lower to the module paths they resolve to, and
+the emitter rewrites each specifier so it resolves to the same path from the new module. -/
+def relocatable (importer : String) (n : ESTree.Node) : Bool :=
+  dependent n && !readsImportMeta n && !unresolved importer n
+
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :
     Except String (Array Use) := do

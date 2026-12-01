@@ -56,7 +56,7 @@ private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
 
 /-- `pinned` names the original modules, which keep their paths and may hold
 units that use `import()` or `import.meta`. -/
-private def publish (parts : List OutputPart) (nodes : Array ESTree.TopLevel) (out work : System.FilePath)
+private def publish (parts : List OutputPart) (nodes : CoreJS.LinkedInput.OriginalUnits) (out work : System.FilePath)
     (program : CoreJS.Program) (pinned : List String := []) (standIns : List CoreJS.Module := []) :
     IO Unit := do
   let result ← certifyOutput parts out work false false fun readback => do
@@ -140,8 +140,8 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
   if deps.isEmpty then
     if let some decoded ← IO.ofExcept (standalone? name entry.nodes requests) then
       let program ← IO.ofExcept (checked decoded requests existing)
-      let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source)
-      publish [{ programs, source, input, work }] entry.nodes out work program [name]
+      let programs ← IO.ofExcept (ESTreeEmit.corePrograms program entry.nodes source (some name))
+      publish [{ programs, source, input, work }] (.single name entry.nodes) out work program [name]
       return program
   IO.ofExcept (validateModulePaths [name])
   let files ← discover entry deps root work standIns (requests.map (·.source))
@@ -154,10 +154,11 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
     let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
       else do
         IO.FS.writeFile input file.source
-        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source)
+        IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source (some file.name))
     parts := parts.push
       ({ programs, source := file.source, input, work, verbatim, standIn := part.standIn } : OutputPart)
-  publish parts.toList graph.nodes out work graph.program (graph.parts.map (·.file.name))
+  let paths := graph.parts.toArray.flatMap fun part => part.file.nodes.map fun _ => part.file.name
+  publish parts.toList { nodes := graph.nodes, paths } out work graph.program (graph.parts.map (·.file.name))
     (graph.parts.filterMap fun part => if part.standIn then some part.original else none)
   return graph.program
 

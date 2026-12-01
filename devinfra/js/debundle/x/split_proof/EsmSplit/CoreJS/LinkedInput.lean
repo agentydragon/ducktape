@@ -24,10 +24,17 @@ open CoreJS.LinkedBehavior
 /-- Reparsing can change offsets, literal spellings, and local binder indices. A module
 binding marked `T` can become an import marked `V`. The linker checks its actual cell.
 A tag observes segment spellings, so a tagged template keeps its raw text. Ill-formed cooked text may lose
-UTF-16 code units in Lean's JSON decoder, so with `keepMalformedTemplateRaw` opaque readback keeps its spelling too. -/
-private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := false) : ESTree.ModuleItem :=
+UTF-16 code units in Lean's JSON decoder, so with `keepMalformedTemplateRaw` opaque readback keeps its spelling too.
+With `importer`, the unit's module path, each relative `import()` specifier is the module path it requests: a
+moved unit keeps its requests although its specifiers change. -/
+private def unitSyntax (item : ESTree.ModuleItem) (keepMalformedTemplateRaw := false)
+    (importer : Option String := none) : ESTree.ModuleItem :=
   Id.run <| ESTree.Map.moduleItem {
     span := fun _ => none
+    importSpecifier := fun l =>
+      match importer.bind (ModuleInput.literalImportTarget · (.importCall (.literal l) none)) with
+      | some target => { key := some ("s:" ++ target), value := some (.string target) }
+      | none => l
     identifier := fun id =>
       { id with binder := none, binding := if id.binding == some .imported then some .module else id.binding }
     literal := fun l => { l with raw := none }
@@ -233,12 +240,13 @@ private def Parsed.body {nodeCount : Nat} (p : Parsed nodeCount) (base : Nat) : 
 with a part-zero script and can script individual callable bodies. -/
 private inductive BodyFormat where
   | linked
-  /-- `pinned` is the module's path when the operations checker keeps every unit
-  containing `import()` or `import.meta` in this module. Such a unit is an opaque
-  unit, or, when that refuses its method context, lowers concretely with each literal
-  request and `import.meta.url` read resolved against `pinned` (`FromESTree`'s
-  `location`). -/
-  | operations (pinned : Option String)
+  /-- `path` is the module's path. A unit whose only location uses are literal relative `import()` requests
+  (`ModuleLocation.relocatable`) lowers concretely with each request resolved against `path`
+  (`FromESTree`'s `location`), so it can move. `pinned`: the module is an original one that keeps its path,
+  so other units using `import()` or `import.meta` may stay in it. Such a unit is an opaque unit, or, when that
+  refuses its method context, lowers concretely with its `import.meta.url` reads resolved against `path` too.
+  A relocatable unit that does not lower concretely is retained there the same way. -/
+  | operations (path : String) (pinned : Bool)
   | deferredClass (ordinal : Nat)
   | structural (pivots : Std.HashSet Nat) (location : LinkedDeployment.Access) (fixed : ESTree.Files)
   | recorded (scripts : Std.HashSet (Nat × Nat))
@@ -286,7 +294,7 @@ private def opaqueConstInitializer : ESTree.Stmt → Bool
     | _ => false
   | _ => false
 
-private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
+private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (imports : List Name)
     (origin : Nat) (providerSite : Option (String × Nat)) (j : ESTree.Stmt) (exported : Bool) :
     Except StructuralRefusal (Stmt × List Name × List TemplateSite) := do
   let retain (loaderNames : Option (List Name)) := do
@@ -317,15 +325,22 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
   | .recorded scripts =>
     if scripts.contains (origin, 0) then
       return ← retain none
-  | .operations pinned =>
-    if let some path := pinned then
-      if ModuleLocation.dependent (.stmt j) then
-        -- The world runs top-level reads of the module's location in a retained unit.
-        match retain (some []) with
-        | .ok retained => return retained
-        | .error refusal =>
-          if ModuleLocation.unresolved path (.stmt j) then throw refusal
-          located := some path
+  | .operations path pinned =>
+    if ModuleLocation.relocatable path (.stmt j) then
+      -- Concretely, so that a move carries the resolved requests.
+      located := some path
+      if pinned then
+        if let .ok concrete := (BodyFormat.operations path false).lower profile imports origin providerSite j
+            exported then
+          return concrete
+        located := none
+    if pinned && located.isNone && ModuleLocation.dependent (.stmt j) then
+      -- The world runs top-level reads of the module's location in a retained unit.
+      match retain (some []) with
+      | .ok retained => return retained
+      | .error refusal =>
+        if ModuleLocation.unresolved path (.stmt j) then throw refusal
+        located := some path
     if !exported && j matches .expression .. then
       let (ast, sites) := numberSites origin format.scripts j
       if located.isSome then
@@ -404,9 +419,9 @@ private def BodyFormat.lowerDefault (format : BodyFormat) (profile : HostProfile
     throw (.unclassified "unsupported opaque default export")
   let location :=
     match format with
-    | .operations pinned => pinned
+    | .operations path _ => some path
     | _ => none
-  if let .operations _ := format then
+  if let .operations .. := format then
     let (node, kind) :=
       match d with
       | .function_ f => (ESTree.Node.ofDeclaration (.function_ f), "closure unit")
@@ -513,7 +528,7 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
     -- Neither statement changes the modeled state. Operations keep each as an
     -- inert unit so that the source module's placement covers it.
     | .statement .empty | .statement .debugger =>
-      if let .operations _ := format then
+      if let .operations .. := format then
         sourceItems := sourceItems.set! i (.executable (.block []) j.item)
       else
         sourceItems := sourceItems.set! i .omitted
@@ -564,6 +579,15 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
       sourceItems := sourceItems
       templates := templates.toList }
 
+/-- The authenticated original units by ordinal, with the path of the original module each came from. -/
+structure OriginalUnits where
+  nodes : Array ESTree.TopLevel
+  paths : Array String
+
+/-- Every unit of one original module at `path`. -/
+def OriginalUnits.single (path : String) (nodes : Array ESTree.TopLevel) : OriginalUnits :=
+  { nodes, paths := nodes.map fun _ => path }
+
 /-- Lower linked output syntax using its original executable ordinals. Imports
 and exports come from the syntax, and the body must account for every ordinal.
 When the operation checker supplies its original nodes, independently check the
@@ -571,9 +595,9 @@ reparsed scope-annotated syntax of opaque statements and moved closures against
 the original unit at each ordinal. Only operations output may reference template
 sites, which keep their original bindings; the checker installs the registry. -/
 def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel) (ids : List Nat)
-    (profile : HostProfile := .empty) (sourceNodes : Option (Array ESTree.TopLevel) := none)
-    (pinned : Option String := none) : Except String Module := do
-  let format := if sourceNodes.isSome then BodyFormat.operations pinned else .linked
+    (profile : HostProfile := .empty) (sourceNodes : Option OriginalUnits := none)
+    (pinned := false) : Except String Module := do
+  let format := if sourceNodes.isSome then BodyFormat.operations name pinned else .linked
   let parsed ←
     (parse format profile name nodes 0 (some ids.toArray)).mapError StructuralRefusal.reason
   let units := parsed.units
@@ -591,10 +615,12 @@ def parseLinkedModuleWithOrdinals (name : String) (nodes : Array ESTree.TopLevel
           | .exportDefault (.expression _) => some "default export expression"
           | _ => none
       if let some kind := checkedKind then
-        let some expected := original[id]? | throw s!"source unit {id} is missing"
+        let (some expected, some origin) := (original.nodes[id]?, original.paths[id]?) |
+          throw s!"source unit {id} is missing"
         unless
-          unitSyntax actual (keepMalformedTemplateRaw := true) ==
-            unitSyntax (unwrapExportedDeclaration expected.item) (keepMalformedTemplateRaw := true) do
+          unitSyntax actual (keepMalformedTemplateRaw := true) (importer := name) ==
+            unitSyntax (unwrapExportedDeclaration expected.item) (keepMalformedTemplateRaw := true)
+              (importer := origin) do
           throw s!"{name}: emitted syntax differs from original {kind} {id}"
     return (id, stmt)
   return {
@@ -857,7 +883,7 @@ private def decode (format : BodyFormat) (source : ESTree.Program) (providers fi
         StructuralRefusal.unclassified
   let (before, after) ←
     match format with
-    | .linked | .operations _ | .deferredClass _ | .recorded _ =>
+    | .linked | .operations .. | .deferredClass _ | .recorded _ =>
       pure (before, after)
     | .structural _ location _ =>
       pure
@@ -953,7 +979,7 @@ whole world requests. Other declarations use the linked lowering. Units that use
 `import()` or `import.meta` lower as in a graph member; the caller keeps them at `entry`. -/
 def decodeOperationsSourceNodes (nodes : Array ESTree.TopLevel) (entry : String) :
     Except String DecodedSource :=
-  decodeSourceNodes (.operations (some entry)) .openWorldReferences nodes entry "bundle.mjs"
+  decodeSourceNodes (.operations entry true) .openWorldReferences nodes entry "bundle.mjs"
 
 /-- Decode an unchanged member of an operations input graph. Its source slots
 follow the preceding files in the graph-wide identity space. The graph checker
@@ -961,7 +987,7 @@ pins units that use `import()` or `import.meta` (see `BodyFormat.operations`).
 The module's template sites are returned for `installTemplates`. -/
 def decodeOperationsModule (name : String) (nodes : Array ESTree.TopLevel) (base : Nat) :
     Except String (Module × List TemplateSite) := do
-  let parsed ← (parse (.operations (some name)) .openWorldReferences name nodes base).mapError StructuralRefusal.reason
+  let parsed ← (parse (.operations name true) .openWorldReferences name nodes base).mapError StructuralRefusal.reason
   return (parsed.numbered name base, parsed.templates)
 
 /-- Lower an import-free original in one pass, retaining each actual standalone

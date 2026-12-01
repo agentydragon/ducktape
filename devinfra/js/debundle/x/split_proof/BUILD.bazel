@@ -362,7 +362,10 @@ splitter_binary(
 lean_library(
     name = "corejs_module_input",
     srcs = ["EsmSplit/CoreJS/ModuleInput.lean"],
-    deps = [":corejs_estree_name"],
+    deps = [
+        ":corejs_estree_name",
+        ":module_path",
+    ],
 )
 
 lean_library(
@@ -1182,7 +1185,9 @@ lean_library(
     name = "estree_emit",
     srcs = ["EsmSplit/ESTreeEmit.lean"],
     deps = [
+        ":corejs_module_input",
         ":corejs_syntax",
+        ":estree_map",
         ":lower_module",
         ":module_path",
         ":plan",

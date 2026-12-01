@@ -457,18 +457,24 @@ depend on how the world models the module.
 
 ### Dynamic imports and `import.meta`
 
-A top-level unit of an original module that contains `import()` or
-`import.meta` anywhere, including inside a function or class body, is pinned.
-This holds for a graph member and for an import-free input. A pinned unit
-stays in its original module, and a move that selects it is refused. It lowers
-as an opaque unit with checked captures. When that refuses its method context
-(`super`, `new.target`, private names), it lowers concretely instead:
+`import("<relative path>")` without options lowers to a request for the
+module path the specifier resolves to from the unit's module. It allocates a
+pending Promise and hands the world the path; no load or reaction job runs.
 
-- `import("<relative path>")` without options is a request for the module
-  path the specifier resolves to from the pinned module. It allocates a pending
-  Promise and hands the world the path; no load or reaction job runs.
-- `import.meta.url` is the pinned module's URL, an uninspectable host value.
-- Any other `import()` or `import.meta` keeps the unit refused.
+A top-level unit whose only such syntax is these requests, anywhere inside it,
+lowers concretely and can move, also to another directory. The emitter
+rewrites each specifier so it resolves to the same module path from the new
+module, including inside a function or class printed from its source. The
+reparsed output must lower to the same requests, and its syntax must match
+the original's with each specifier read as the path it requests.
+
+Any other unit that contains `import()` or `import.meta` is pinned: it stays
+in its original module, and a move that selects it is refused. This holds for
+a graph member and for an import-free input. It lowers as an opaque unit with
+checked captures. When that refuses its method context (`super`, `new.target`,
+private names), it lowers concretely, with `import.meta.url` as the pinned
+module's URL, an uninspectable host value. Computed `import(expr)` and other
+`import.meta` reads keep such a unit refused.
 
 Other units move around a pinned unit under the usual schedule checks, which
 treat it as an effect. A target path must not already exist beside the input,
@@ -480,6 +486,7 @@ The proof does not model module loading. Lean checks these facts:
 
 - Every pinned unit is in the module with its original path, and the reparsed
   output has the same syntax and captures.
+- Every moved `import()` requests the same module path as before.
 - Every original module's public names resolve to the same live cells, as for
   any move.
 - Each move preserves normal completion of the static graph, including the
@@ -500,6 +507,8 @@ These are premises:
   state. It reaches the graph through original paths and public names.
 - The host's module loading, fetch timing and failures behave the same in both
   deployments.
+- A moved function's source text (`Function.prototype.toString`) shows its
+  rewritten specifiers.
 
 The [dynamic import fixture](fixtures/dynamic_import/) moves a counter with its
 writer, a table and a trailing constant out of an entry. The entry keeps an
@@ -507,15 +516,18 @@ arrow that loads a lazy module, an async function that awaits `import()`, a
 loader with a computed specifier and an `import.meta.url` reader. The lazy
 module imports the entry's exports by name. The consumer checks the same
 identities, the live counter before and after an update, the module's own
-filename and a failing request, in both trees. Moving any pinned unit, or into
-a path that the lazy module occupies, is refused.
+filename and a failing request, in both trees. A further move takes the arrow
+and the async function into `loaders/load.mjs`, which requests `../lazy.mjs`.
+Moving the computed loader or the `import.meta.url` reader, or into a path that
+the lazy module occupies, is refused.
 
-The [dynamic import request fixture](fixtures/dynamic_import_request/) pins a
+The [dynamic import request fixture](fixtures/dynamic_import_request/) has a
 subclass whose method calls `super` and builds an arrow that requests a
 sibling, beside a `new URL("/static/x.js", import.meta.url)` reader. Two moves
 peel the parent class and a constant out of the import-free module. A graph
 entry's subclass requests the sibling directly from a method; a constant moves
-out of the entry. Both trees give the same names, request results and URL.
+out of the entry, and the subclass moves into `widgets/widget.mjs`. Both trees
+give the same names, request results and URL.
 
 ### Tagged templates
 

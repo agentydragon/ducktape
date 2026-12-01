@@ -95,16 +95,13 @@ Handling ideas below are untested sketches, not decisions.
     wired into module evaluation. Async functions run their synchronous
     prefix and return a pending Promise (`AsyncPrefix`).
 
-  Today units that use them are pinned, in graph members and import-free
-  inputs ([README](README.md#dynamic-imports-and-importmeta)). A pinned unit
-  lowers opaquely, or concretely when it needs method context: literal
-  relative `import()` is a world request (`Prim.dynamicImport`) returning a
-  pending Promise, `import.meta.url` an uninspectable per-module host value.
-  Computed `import(expr)` and other `import.meta` members stay opaque. Steps:
+  Literal relative `import()` is a world request (`Prim.dynamicImport`)
+  returning a pending Promise. Units whose only location use is such a request
+  move, with rewritten specifiers. Units reading `import.meta` or calling computed
+  `import(expr)` are pinned
+  ([README](README.md#dynamic-imports-and-importmeta)). `import.meta.url` is an
+  uninspectable per-module host value. Steps:
 
-  3. [ ] **Move units containing literal `import()`.** Rewrite the specifier
-         for the new location; with resolved URLs in the model the rewrite is
-         part of the proof. `import.meta.url` readers stay pinned.
   4. [ ] **Promise reactions.** Wire the `Turn` job queue into module
          evaluation and model `then`/`catch`/`finally` reactions; Vite's
          preload helper chains them on every `import()`.
