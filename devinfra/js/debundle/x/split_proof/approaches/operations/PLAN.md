@@ -22,12 +22,11 @@ below gets a minimal public fixture (no private source) before the fix, per
 
 [Production app inventory](debug/production_app_inventory/README.md):
 84 chunks / ~47k units. At devel `ba1432d497`, 79/84 chunks accept a trivial
-move and the entry graph needs no stubs. With dynamic-import step 3 (#21184),
-a forward peel moves the entry's first 5,442 units (56%) in 12 blocks in one
-run (133 s, 1.2 GiB). With those two origin-relative `new URL(…,
-import.meta.url)` units movable (#21199), it moves the first 8,785 of 9,707
-executable units (90.5%) in 38 blocks in one run (311 s, 1.5 GiB); block 39
-is refused by an exchange with the vendor chunk's stand-in unit.
+move and the entry graph needs no stubs. The entry peels front to back
+completely: all 9,707 executable units into 45 workers in one accepted run
+(337 s, 1.2 GiB), or 48 unmerged blocks (381 s). This depends on #21207
+(open), and on #21210 (open) or merging the last four blocks. Trajectory
+(420 → 9,707 units) in the report.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -238,13 +237,23 @@ Handling ideas below are untested sketches, not decisions.
       function; moving both refuses, moving one is accepted. This stops the
       probed entry's peel at 90.5%
       ([measurements](debug/production_app_inventory/README.md#peel-with-origin-relative-importmetaurl-21199)).
-      JavaScript allocates template objects lazily at the site. Sketch: link
-      the provider first in every graph's evaluation order, or let template
-      allocations commute with any unit.
-- [ ] **Name the modules in exchange refusals.** `cannot exchange units A and
-B` reports only linked unit ids, including synthetic ones (template
-      objects take ids above the input). Report each exchanged unit's module
-      and position in both schedules, and the module evaluation order.
+      JavaScript allocates template objects lazily at the site. Fix: #21207
+      (provider always first, this repro as its fixture; open). With it the
+      peel reaches 98.7%.
+- [ ] **Moves prune the source module's imports of earlier workers.** When a
+      move takes away the last unit that reads an earlier worker, the planner
+      drops the source module's import of that worker. The worker then runs
+      when a later module imports it, after workers the source still imports
+      directly, and the move is refused (`cannot exchange units …`). On the
+      probed entry, moving block 46 reorders blocks 44 and 45; merging the
+      last four blocks avoids it and the whole entry peels. Fix: #21210 (open)
+      keeps an importer's earlier requests; with it all 48 blocks are
+      accepted unmerged.
+- [ ] **Name the modules in exchange refusals.** The refusal
+      `cannot exchange units A and B` reported only linked unit ids,
+      including synthetic ones (template
+      objects take ids above the input). Fix: #21208 (open) adds each unit's
+      module and schedule positions and the module evaluation order.
 - [ ] **Lower only what a move needs.** Every run lowers the whole static
       graph, so a refusal anywhere refuses every chunk that reaches it, and
       even a refusal costs ~31 s. Decide what the proof needs from modules
