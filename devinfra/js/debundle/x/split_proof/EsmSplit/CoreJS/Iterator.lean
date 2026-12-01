@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Value
+module
+
+public import EsmSplit.CoreJS.Value
+
+@[expose] public section
 
 /-! Synchronous iteration. A user iterator caches its next method on acquisition.
 Native array cursors have no observable object when their protocol has
@@ -112,3 +116,5 @@ def iteratorValues (fuel : Nat) (call : Call W) (source : Val) : M W (List Val) 
   collectIterator call fuel (← getIterator call source)
 
 end CoreJS
+
+end

@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Eval
-import EsmSplit.CoreJS.Fragment
+module
+
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Fragment
+
+@[expose] public section
 
 /-!
 # CoreJS: an expression that only allocates changes nothing that existed
@@ -814,3 +818,5 @@ theorem decl_allocOnly {e : Expr} (h : e.allocOnly = true) (fuel : Nat) (env : E
       exact keepsBut_bind_inert (initVar_keepsBut env x v hb1) fun _ => inert_pure _
 
 end CoreJS
+
+end

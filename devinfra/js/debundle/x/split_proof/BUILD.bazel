@@ -429,6 +429,7 @@ lean_library(
 lean_library(
     name = "corejs_frame",
     srcs = ["EsmSplit/CoreJS/Frame.lean"],
+    module_system = True,
     deps = [
         ":corejs_eval",
         ":corejs_fragment",
@@ -462,6 +463,7 @@ lean_library(
 lean_library(
     name = "corejs_scope",
     srcs = ["EsmSplit/CoreJS/Scope.lean"],
+    module_system = True,
     deps = [":corejs_frame"],
 )
 
@@ -2394,6 +2396,7 @@ lean_library(
 lean_library(
     name = "corejs_iterator",
     srcs = ["EsmSplit/CoreJS/Iterator.lean"],
+    module_system = True,
     deps = [":corejs_value"],
 )
 
@@ -2413,6 +2416,7 @@ lean_library(
 lean_library(
     name = "corejs_eval",
     srcs = ["EsmSplit/CoreJS/Eval.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/x/split_proof/model:__pkg__"],
     deps = [
         ":corejs_async_prefix",
@@ -4405,6 +4409,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_async_prefix",
     srcs = ["EsmSplit/CoreJS/AsyncPrefix.lean"],
+    module_system = True,
     visibility = ["//devinfra/js/debundle/x/split_proof/model:__pkg__"],
     deps = [":corejs_value"],
 )

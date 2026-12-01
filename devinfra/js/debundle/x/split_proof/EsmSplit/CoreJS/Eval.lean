@@ -1,7 +1,11 @@
-import EsmSplit.CoreJS.AsyncPrefix
-import EsmSplit.CoreJS.Iterator
-import EsmSplit.ModuleOrder
-import Std.Data.HashMap.Lemmas
+module
+
+public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.ModuleOrder
+public import Std.Data.HashMap.Lemmas
+
+@[expose] public section
 
 /-!
 # CoreJS: the interpreter
@@ -1398,7 +1402,7 @@ def Module.scope (frames : List (Nat × List (Name × Addr))) (m : Module) : Lis
   m.body.flatMap fun (id, _) => (frames.lookup id).getD []
 
 /-- Index the first frame for each ID, as in List.lookup (including on duplicate IDs). -/
-private def frameIndex (frames : List (Nat × List (Name × Addr))) :=
+def frameIndex (frames : List (Nat × List (Name × Addr))) :=
   frames.foldr (fun (id, frame) (m : Std.HashMap Nat (List (Name × Addr))) => m.insert id frame) {}
 
 private theorem frameIndex_lookup (frames : List (Nat × List (Name × Addr))) (id : Nat) :
@@ -1418,13 +1422,13 @@ private theorem frameIndex_lookup (frames : List (Nat × List (Name × Addr))) (
     · rw [beq_eq_false_iff_ne.mpr h, beq_eq_false_iff_ne.mpr (Ne.symm h)]
       exact ih
 
-private def Module.indexedScope (frames : List (Nat × List (Name × Addr))) (m : Module) :
+def Module.indexedScope (frames : List (Nat × List (Name × Addr))) (m : Module) :
     List (Name × Addr) :=
   let index := frameIndex frames
   m.body.flatMap fun (id, _) => (index[id]?).getD []
 
 @[csimp]
-private theorem Module.scope_eq_indexedScope : @Module.scope = @Module.indexedScope := by
+theorem Module.scope_eq_indexedScope : @Module.scope = @Module.indexedScope := by
   funext frames m
   simp only [Module.scope, Module.indexedScope, frameIndex_lookup]
 
@@ -1539,7 +1543,7 @@ def initFunctions : List LinkedUnit → M W Unit
     initFunction u
     initFunctions rest
 
-private def strictlyAscending : List Nat → Bool
+def strictlyAscending : List Nat → Bool
   | a :: b :: rest => a < b && strictlyAscending (b :: rest)
   | _ => true
 
@@ -1567,7 +1571,7 @@ private theorem strictlyAscending_of_pairwise :
 
 /-- `List.Nodup` in O(n log n): sort, then compare neighbours. Statement
 identities span a whole graph, where the quadratic default dominates linking. -/
-private def nodupDecidable (l : List Nat) : Decidable l.Nodup :=
+def nodupDecidable (l : List Nat) : Decidable l.Nodup :=
   decidable_of_iff (strictlyAscending (l.mergeSort fun a b => decide (a ≤ b)) = true) <| by
     have perm := List.mergeSort_perm l fun a b => decide (a ≤ b)
     constructor
@@ -1616,3 +1620,5 @@ def runProgram (W : World) (fuel : Nat) (P : Program) : Res W Unit :=
     (initialState W P.regions)
 
 end CoreJS
+
+end
