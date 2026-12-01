@@ -1,9 +1,9 @@
-import EsmSplit.CoreJS.LinkedCertificate.Proof
-import EsmSplit.CoreJS.LinkedCertificate.QuoteCoreJS
+import EsmSplit.Approaches.LinkedCertificate.Proof
+import EsmSplit.Approaches.LinkedCertificate.QuoteCoreJS
 import EsmSplit.CoreJS.LinkedPivotCertificate
 import Lean.Elab.Tactic.Cbv
 
-namespace CoreJS.LinkedBehaviorExamples
+namespace CoreJS.LinkedCertificate.Examples
 
 private def provider : Module where
   name := "factory"
@@ -98,7 +98,7 @@ private def premises : HostPremises :=
   {}
 
 theorem orderedClosure :
-    LinkedBehavior.EquivalentFor premises source ordered ∧
+    LinkedCertificate.EquivalentFor premises source ordered ∧
       LinkedBehavior.SameExports source ordered := by
   verify_ordered_linked_programs 16sourceLink orderedLink premises
 
@@ -188,7 +188,7 @@ private def checkClosure (body : Json) (p : Program)
   let source := closureAST body
   let files := Json.mkObj [("main.mjs", source)]
   let plan : EsmSplit.Plan := ⟨"main.mjs", [⟨"main.mjs", [0], [], []⟩]⟩
-  (LinkedBehavior.certifyASTs .empty {} source (Json.mkObj []) files plan p p semantics).isOk
+  (LinkedCertificate.certifyASTs .empty {} source (Json.mkObj []) files plan p p semantics).isOk
 
 #guard checkClosure (stringLiteral "first") closureProgram closureExecution
 
@@ -336,4 +336,4 @@ private def changedMethodPrototype : Program :=
   | .ok _ state => state.out == #["original", "updated"]
   | _ => false
 
-end CoreJS.LinkedBehaviorExamples
+end CoreJS.LinkedCertificate.Examples

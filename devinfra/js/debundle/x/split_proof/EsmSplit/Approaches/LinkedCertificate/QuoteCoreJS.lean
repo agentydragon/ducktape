@@ -1,7 +1,9 @@
 import EsmSplit.CoreJS.LinkedBehavior
 import Lean.Elab.Deriving.ToExpr
 
-namespace CoreJS.LinkedBehavior
+namespace CoreJS.LinkedCertificate
+
+open CoreJS.LinkedBehavior
 
 -- Reify every constructor and field, including the deferred code in heap closures.
 -- IEEE bit patterns distinguish both zeroes and preserve NaN payloads.
@@ -69,4 +71,4 @@ deriving instance Lean.ToExpr for CoreJS.Obj
 
 deriving instance Lean.ToExpr for CoreJS.Binding
 
-end CoreJS.LinkedBehavior
+end CoreJS.LinkedCertificate
