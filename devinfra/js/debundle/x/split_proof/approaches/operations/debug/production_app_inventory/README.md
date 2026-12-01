@@ -163,7 +163,8 @@ Current, at `eb16667a34`, first 15 runs per mode:
 - Both modes spend most runs dropping retained declarations one at a time
   (`unsupported unit N: expected a supported declaration or top-level
 expression statement`).
-- In blocks mode, block 1 and block 2 each end with `cyclic static module
+- In both block modes (plain and dependency-closed), blocks 1 and 2 each
+  end with `cyclic static module
 request` after their retained units drop out. Likely cause, not verified:
   the moved block reads a retained unit left in the entry, so the worker must
   import the entry while the entry imports the worker.
