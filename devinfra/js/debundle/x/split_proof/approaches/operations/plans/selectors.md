@@ -80,6 +80,41 @@ June port of the same spec to the next snapshot started from 8,994 name pins
 (8,993 minified-looking); today's 279 is the result of months of
 `debundle_stabilize` work.
 
+### The passing spec: what selects units
+
+The owner's target corpus is the "passing" subset of that spec: 1,686
+modules on the entry chunk (971 whole, 715 partial). Constructs its retained
+entities use:
+
+| Construct                                                                                                                        | Count               | Chooses units? |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------- | -------------- |
+| `source_matches[]` templates / kept bindings                                                                                     | 5,528 / 7,643       | yes            |
+| └ with ≥ 1 hole                                                                                                                  | 4,047 (73 %)        |                |
+| └ with a ≥ 4-char string literal                                                                                                 | 3,241 (59 %)        |                |
+| └ `STR_LITERAL_MATCHING_RE`                                                                                                      | 520                 |                |
+| └ multi-statement context window                                                                                                 | 218                 |                |
+| └ several bindings or use-site claims                                                                                            | 603                 |                |
+| name pins                                                                                                                        | 235                 | yes (debt)     |
+| relational: `intrinsic_alias` / `makes_decorate_call` / `cross_ref` / `reads_member`                                             | 113 / 66 / 8 / 4    | yes            |
+| anonymous statements: bare `match` / window                                                                                      | 13 / 1              | yes            |
+| module paths (move targets)                                                                                                      | 1,686               | no: naming     |
+| `import_order` priority                                                                                                          | 1,686               | no: placement  |
+| readable binding names (renamed)                                                                                                 | 8,016 of 8,069      | no: renames    |
+| annotations (premises), modules with any                                                                                         | 559                 | no: semantics  |
+| └ `initializer_binding_effects` / `initializer_purity` / `effect` / `initializer_external_effects`                               | 502 / 466 / 51 / 43 |                |
+| config: `unassigned_mode: inline_in_entry`, `chunk_analysis_options`, `chunk_export_purity`, `program_premises`, `host_behavior` | —                   | no             |
+
+Holes (templates using each): `ANYTHING` 3,184, `STMT_LIST` 1,925,
+`DECLARATORS*` 1,209, `STR_LITERAL_MATCHING_RE` 520, `ARGS` 195, `EXPR` 120,
+`SEQ_EXPRS` 37, `CASE_REST` 37, `ARRAY_ELEMENTS` 8, `STMT` 4. Template median
+218 chars, p90 835.
+
+Unit choice is templates whose signal is literals and property names
+(the `has` kind below), plus 191 relational selectors (`reads` / `read_by`
+cover `cross_ref` and `reads_member`; `intrinsic_alias` and
+`makes_decorate_call` are `reads` of a specific helper shape). Everything
+else is naming, placement or Rust-engine premises.
+
 ### Essential vs. whole-placement artefact
 
 | Essential (carry over)                                          | Artefact of whole placement (drop)                                                                                |
@@ -235,7 +270,97 @@ unless something else claims the same unit.
    also needs a disjointness check across the log (the CLI already refuses
    a unit that is no longer in its move's source).
 
-## 3. Proposal
+## 3. Passing spec as the CLI's front end (experiment)
+
+Pipeline tried: spec YAML → `debundle_resolve_placement` (passing config +
+ownership subset) → throwaway planner → concrete log → operations CLI
+(devel `ed593b30c2`). Planner, bridge and logs stay in scratch.
+
+### Spec state
+
+- Rust pipeline: not passing. The last full replay of the passing spec was
+  rejected at Apply, units 7668–7670 (private regression journal,
+  2026-11-18).
+- Selectors on A: all resolve. Placement: 8,082 of 9,709 entry units owned
+  by 1,686 modules; 1,627 stay in the entry (`inline_in_entry`).
+- On B: after pruning the failing selectors (§ 2), 7,303 units in 1,647
+  modules; vs. ground truth 7,288 same owner, 0 other owner, 765 unowned.
+
+### Unit identity
+
+Clean: same 9,709 ordinals; all 8,069 member bindings land on a CLI unit
+that declares them.
+
+### What the placement asks for
+
+The modules are not source-order blocks:
+
+- 985 of 1,686 modules are contiguous in source; one spans 13 runs.
+- 1,557 non-inert residue units stay in the entry between module code
+  (520 entry runs). `inline_in_entry` runs them after every module; the
+  first sits at unit 129, and only 17 modules lie wholly before it.
+- 1,953 non-inert units would run ahead of an earlier non-inert unit; 861
+  modules hold one.
+- `import_order` (a DFS pre-order of a legacy accepted output) agrees with
+  first-unit source order on 62 % of module pairs.
+
+The Rust engine admits these exchanges on authored premises (the
+annotations above). Lean must prove each one.
+
+### CLI runs
+
+Planners: `spec` (one move per module, `import_order`), `source` (one move
+per module, first-unit order; refused unit dropped with or without its
+dependents), `facade` (all owned units to `main.mjs`, then out by module),
+`runs` (source-order runs of one owner, residue as blocks, so the first plan
+crosses nothing; split modules need a merge the CLI lacks). Repair loop:
+adopt the refusal's `importOrder`, drop the refused unit, rerun.
+
+144 refusals over 199 runs (A, plus `spec` on B), 3.0 CPU-hours: median
+24 s, max 371 s, at most one refusal per run (55 runs were `importOrder`
+fixes). No log was accepted. The loops were stopped
+with 1,138–3,665 moves still pending.
+
+| Class                                                            | Refusals |
+| ---------------------------------------------------------------- | -------: |
+| (a) planner move order                                           |        2 |
+| (b) spec-demanded exchange the checker refuses                   |      127 |
+| └ residue crossed under `inline_in_entry`                        |       87 |
+| └ module straddles the crossed unit                              |       14 |
+| └ cascade: crosses a unit an earlier drop left in the entry      |       16 |
+| └ `import_order` puts a later module first                       |       10 |
+| (c) missing operation kind                                       |        0 |
+| (d) model gap: exchange check vs. entry export cells, back edges |       15 |
+| (e) selector / resolution                                        |        0 |
+
+- (c) never surfaces as a refusal but is not realized: 8,016 renames, and
+  merging split modules under `runs`.
+- (e) is zero on A; on B the selector failures are removed before the CLI
+  (§ 2).
+- 1 refused unit carries a Rust premise; the classifier only sees
+  annotations on the refused unit's own binding.
+
+### Verdict
+
+Not viable today as "spec placement → moves". The spec's unit choice and
+identity transfer cleanly; its grouping and `inline_in_entry` order do not.
+Realizing them needs one of:
+
+1. Lean exchange proofs at the scale of ~2,000 crossings (today one
+   refusal per 24–370 s run);
+2. the Rust premises as checked-against-model inputs (a premise operation,
+   with the soundness caveat that the result is then conditional);
+3. a planner that keeps source order (forward blocks: the entry peel already
+   moves 90.5 %) and a **merge** operation that groups non-contiguous parts
+   into a spec module only where the exchange is proved.
+
+Option 3 matches the CLI's design. Selector consequence: take the spec's
+unit-choosing part (templates → `has`, relational → `reads` / `read_by`)
+and its module names as targets; drop `import_order`, `inline_in_entry`
+and premises. A bridge to the Rust format is not needed; a translator of
+its templates' literal and property anchors into `has` is.
+
+## 4. Proposal
 
 ### Vocabulary (minimal)
 
@@ -343,13 +468,10 @@ New untrusted front end `approaches/operations/selectors/` (Node):
 - The measured vocabulary above (content conjunctions, reads / read_by,
   shape hash, ranges) reaches 99 % correct-when-unique with a few hundred
   lines of JS over data the CLI front end already computes.
-- The existing spec is still worth reusing, through the bridge that already
-  exists rather than a selector kind: `resolve-placement` JSON → concrete
-  log (one move per owner, in `import_order`, `sourceSha256` from the
-  placement). Its survivors were right on B (above). This is PLAN's
-  "Whole placements" item, ~150 lines, independent of the selector
-  language. A per-selector `{ "rust": "<template>" }` kind via
-  `debundle spec match-selector` only on demand.
+- Reusing the spec's placement as moves fails on ordering (§ 3). Reuse its
+  unit choice instead: translate each template's kept literals and
+  property names into `has`, and relational selectors into `reads` /
+  `read_by`; resolve with this resolver.
 
 ### Error UX
 
@@ -383,7 +505,7 @@ builds, and one hash per source is cheaper and leaves nothing to drift.
 | 3   | `reads` / `read_by`, ranges, `include` / `exclude`; error UX (nearest, differentiators)          | ~400 lines  |
 | 4   | `pin` (concrete → selector log); round-trip test on fixtures; README section                     | ~300 lines  |
 | 5   | `importOrder: "checked"` in the CLI (Lean `Main` + verdict field)                                | ~80 lines   |
-| 6   | `from-placement`: `resolve-placement` JSON → concrete log                                        | ~150 lines  |
+| 6   | spec translator: templates → `has`, relational → `reads` / `read_by`; module paths → targets     | ~250 lines  |
 | —   | downstream: pin the 12-block peel on A, compile on B, run the CLI (private repo)                 | measurement |
 
 PRs 1, 2, 5 and 6 are independent; 3 and 4 stack on 2. Out of scope: Rust
