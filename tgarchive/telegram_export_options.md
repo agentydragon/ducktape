@@ -8,6 +8,19 @@ API credentials live in the SOPS-encrypted <../secrets/shared/telegram-api.yaml>
 The repository's `tg.sh` and `tg_backup.py` read it directly; the other tools may
 ask you to provide the API ID and hash. Keep the Telegram session file private too.
 
+## This repo's exporter: `tg_backup_bin`
+
+Takeout-API exporter for selected chats (`@username`, numeric ID, `t.me/...` link or
+exact dialog title). Writes `<output>/<slug>/{entity.json,messages.json,media/}`.
+
+```bash
+bb run --run_under="cd $PWD &&" //tgarchive:tg_backup_bin -- "Some Group" @someuser
+```
+
+`--run_under="cd $PWD &&"` keeps the default `--session` (`session.session`) and
+`--output` (`backup/`) relative to your current directory instead of the runfiles tree.
+Needs `sops` access to the secret (repo direnv). First run asks for phone, code and 2FA.
+
 ## Recommended: tg-archive
 
 Exports specific Telegram groups to static websites (like mailing list archives).
