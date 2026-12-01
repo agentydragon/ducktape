@@ -17,11 +17,12 @@ The operator listed the directions without ranking them. The DAG also tracks the
   credentials, background compaction, dynamic tools and optional Langfuse export
 - [Central sampler workflow gaps](../sampler/plans/codex_parity.md) — concrete reliability
   regressions and remaining delegation usability/exposure, followed by Codex feature candidates
+- [Service and storage boundary review](service_and_storage_boundaries.md) — which records need
+  a common authority, which capabilities can run alone, and where a process boundary earns its cost
 - [Architecture overview](architecture_overview.md) — four whole directions for where Agentplane's
   objects and data live, the operator's workflows through each, what Agentplane borrows from
   Kubernetes and what each direction keeps or replaces, what is right under every direction, and the
-  experiments that would narrow the choice. The [use cases after the Identity move](architecture_overview.md#use-cases-after-the-identity-move-to-postgresql)
-  include standalone MCP Actions and standalone egress for OpenClaw.
+  experiments that would narrow the choice; no direction chosen
 - [Decoupling from Kubernetes](kubernetes_decoupling.md) — what ties Agentplane to Kubernetes, which
   tests need it, and four composable options (API-server-only test tier, seams behind service APIs,
   environments without Kubernetes, moving the record store); no direction chosen

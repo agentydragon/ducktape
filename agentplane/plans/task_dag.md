@@ -3913,7 +3913,7 @@ inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECO
 
 ### `EGRESS_LIVE_REVOCATION` — abort traffic when authorization lapses
 
-**Selected, ready.** Enforce the [proxy revocation requirement](architecture_overview.md#proxy-revocation-requirement)
+**Selected, ready.** Enforce the [proxy revocation requirement](service_and_storage_boundaries.md#proxy-revocation-requirement)
 with the current Identity and policy sources. On Identity deletion, loss of a granting rule or binding,
 or expiry, each replica must refuse affected new requests and abort affected open connections and
 streams within a short bound. Choose and document the bound, including how a replica enforces it
@@ -3925,7 +3925,7 @@ replica with a current view.
 
 ### `GRANT_OBJECTS_DB_DESIGN` — plan the PolicyBinding and PolicySet cutovers
 
-**In progress (Sol worker, 2026-11-30).** The operator selected PolicyService's PostgreSQL database as the
+**In review ([policy migration PR](https://github.com/agentydragon/ducktape/pull/21170)).** The operator selected PolicyService's PostgreSQL database as the
 authoritative store for both `PolicyBinding` and `PolicySet`. Crossplane uses ordinary policy CRUD
 to reconcile the managed resources rendered by cdk8s. The Kubernetes object and its reconciliation
 status belong to Crossplane. Agentplane stores the policy record.
@@ -4037,7 +4037,7 @@ UID). Not decided; the claim code stays and its `identity_claims` settings stay 
 database, and behind the same service, so that invariants spanning them can be checked in one
 transaction instead of straddling authorities. Seams seen so far:
 
-- [Delete one Session by ID](architecture_overview.md#delete-one-session-by-id). Trace the writes
+- [Delete one Session by ID](service_and_storage_boundaries.md#delete-one-session-by-id). Trace the writes
   across Dispatcher (including its mailbox), Notifications subscriptions, History and the harness
   or sampler. Compare how many owners must coordinate and what a partial deletion leaves behind.
 - Teardown order across Identity, Sandbox and Session, and the delete rule's reference check, which
