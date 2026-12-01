@@ -63,13 +63,13 @@ def cellReady {w : World} (ready : State w) (pre : List LinkedUnit) (c : Addr) :
       pre.any fun u => u.id + 1 == c.region && declaresCell c u) &&
     pre.all fun u => u.id + 1 != c.region || declaresCell c u
 
-private def Init {w : World} (s : State w) (c : Addr) : Prop :=
+def CellInit {w : World} (s : State w) (c : Addr) : Prop :=
   ∃ b v, s.cellAt c = some b ∧ b.value = some v
 
 private theorem cellReady_spec {w : World} {ready : State w} {pre : List LinkedUnit} {c : Addr}
     (h : cellReady ready pre c = true) :
     (∃ b, ready.cellAt c = some b) ∧
-      (Init ready c ∨ pre.any (fun u => u.id + 1 == c.region && declaresCell c u) = true) ∧
+      (CellInit ready c ∨ pre.any (fun u => u.id + 1 == c.region && declaresCell c u) = true) ∧
       ∀ u ∈ pre, u.id + 1 = c.region → declaresCell c u = true := by
   simp only [cellReady, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, bne_iff_ne,
     ne_eq] at h
@@ -109,7 +109,7 @@ def checkInit? {w : World} (ready : State w) (pre : List PreparedUnit) (pivot : 
 
 
 /-- A unit isolated from the binding's region keeps the binding as it is. -/
-private theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
+theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
     (safe : IsolatedUnit q u) {s t : State w} {f : Flow} (access : Access [] (Outside q) s)
     (run : runUnit n u.env u.id u.stmt s = .ok f t) {c : Addr} (hc : c.region = q) :
     t.cellAt c = s.cellAt c := by
@@ -134,8 +134,8 @@ private theorem prefix_init {w : World} {q n : Nat} (hq : q ≠ 0) {c : Addr} (h
     ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ pre) → ∀ (s t : State w),
       Access [] (Outside q) s → (∃ b, s.cellAt c = some b) →
         runUnits n us s = .ok () t →
-          (Init s c ∨ us.any (fun u => u.id + 1 == q && declaresCell c u) = true) →
-            Init t c := by
+          (CellInit s c ∨ us.any (fun u => u.id + 1 == q && declaresCell c u) = true) →
+            CellInit t c := by
   intro us
   induction us with
   | nil =>
