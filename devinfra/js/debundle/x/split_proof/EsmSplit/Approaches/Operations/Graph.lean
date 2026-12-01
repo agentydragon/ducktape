@@ -65,7 +65,8 @@ private def checkGraph (program : Program) : Except String Unit := do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
       unless order.idxOf req.source < order.idxOf m.name do
-        throw s!"cyclic static module request: {m.name} imports {req.source}"
+        -- Name the imported bindings: they locate the reference that closes the cycle.
+        throw s!"cyclic static module request: {m.name} imports {req.source} for {(req.names.map Prod.snd).take 20}"
 
 /-- Original syntax, its offset in the authenticated node array, and the current
 owners of its executable rows. Each worker has exactly one source file. -/
