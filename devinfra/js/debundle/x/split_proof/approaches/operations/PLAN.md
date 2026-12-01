@@ -28,8 +28,7 @@ First refusal now: `super.x` in opaque units (65 chunks via the vendor chunk).
 A refusal costs 20–45 s; an accepted graph move 1–3 min at 2–3.4 GiB.
 With #21114–#21121 and #21122, the entry's first 420 units peel front to back
 in 5 blocks in one run; the next boundary is blocked by a lazy forward
-reference (see "Import cycles whose cross edges are hoisted functions or lazy
-reads").
+reference (see "Worker → original-module edges for non-public bindings").
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -202,30 +201,26 @@ Handling ideas below are untested sketches, not decisions.
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
-- [ ] **Import cycles whose cross edges are hoisted functions or lazy
-      reads.** The graph route refuses every import cycle (`checkGraph`), so
-      a peeled block may read only earlier blocks and the original
-      providers. In the probed entry every forward reference, i.e. every
-      edge a front-to-back peel turns into a worker → entry import, is one
-      of two kinds
+- [ ] **Worker → original-module edges for non-public bindings.** The
+      graph route admits import cycles; the linked schedule check refuses a
+      read a cycle would run before its initialization
+      ([fixtures](fixtures/import_cycles/)). A peeled block that reads a
+      binding still in the entry needs a new glue export there, and every
+      original module must keep its exact public names, so the move is
+      refused (`entry exports … extra`). In the probed entry every forward
+      reference is such an edge
       ([measurements](debug/production_app_inventory/README.md#why-blocks-cycle)):
-  - 1,109 references to function declarations. ESM initializes these at
-    instantiation, before any module in the cycle evaluates.
-  - 244 references to other bindings, all inside function bodies, none at
-    module top level. A live binding resolves when the function runs; with
-    unit evaluation order preserved it reads the same cell in the same state
-    as the original, TDZ included.
-
-  Real ESM links exactly these cycles. Model feature: link and evaluate
-  cyclic static graphs in ECMA-262 order (DFS instantiation, then
-  evaluation), admit a cycle only when each cross edge is a function
-  declaration or a read inside a function body, and prove the linked
-  schedule and cells match the original. Today the peel script pulls the
-  forward-referenced functions into the earlier block, and the 244 lazy
-  references leave 4,434 of 9,708 source boundaries cycle-free; one spans
-  4,313 units and stops the peel at ~4% of the entry. Without the feature,
-  the alternative is to move that span as one block (dynamic-import step 3
-  first: it holds 14 units pinned for `import()`).
+      1,109 to function declarations, 244 to other bindings read inside
+      function bodies. The peel script pulls the forward-referenced
+      functions into the earlier block; the lazy references leave 4,434 of
+      9,708 source boundaries usable, and one gap of 4,313 units stops the
+      peel at ~4% of the entry. Options, undecided:
+  - Fresh-name glue exports on an original module, opt-in, when nothing in
+    the graph observes its namespace (`import *`, literal `import()`), under
+    a premise that nothing outside the graph enumerates or star-exports it.
+  - Move the gap as one block into a worker, then split that worker: cycles
+    among workers change no original interface (dynamic-import step 3
+    first: the gap holds 14 units pinned for `import()`).
 
 - [ ] **Lower only what a move needs.** Every run lowers the whole static
       graph, so a refusal anywhere refuses every chunk that reaches it, and

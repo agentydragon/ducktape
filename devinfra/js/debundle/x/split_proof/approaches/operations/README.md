@@ -396,8 +396,12 @@ first move still supplies the entry's logical output name.
 Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
 captures of executable units. Publication copies untouched modules verbatim and
-reparses the full tree. This route currently requires an acyclic local graph
-with supported bodies and ordinary static imports.
+reparses the full tree. This route requires a local graph with supported bodies
+and ordinary static imports. Import cycles in the input or the output are
+admitted and evaluated in ECMA-262 order. A move whose cycle would run a read
+before its binding's initialization is refused by the schedule check
+([fixtures](fixtures/import_cycles/)). A worker that reads a binding left in an
+original module still needs that module to export it already.
 
 ### Dynamic imports and `import.meta`
 

@@ -80,19 +80,18 @@ def LocationUses.checkTarget (uses : LocationUses) (existing : List String) (tar
   if uses.targets.contains target then
     throw s!"the operation target `{target}` is requested by import()"
 
-/-- On an acyclic graph the loader's evaluation schedule places every dependency
-strictly before its importer. Require all modules to participate in that schedule. -/
+/-- Require all modules to participate in the loader's evaluation schedule.
+Import cycles are admitted: the linked model evaluates them in ECMA-262 order
+("Programs" in `CoreJS/Eval.lean`), and each move compares the actual linked
+schedules, so a read that a cycle would run before its binding's
+initialization is refused there. -/
 private def checkGraph (program : Program) : Except String Unit := do
   let names := program.modules.map (·.name)
-  let order := program.evalOrder
-  unless names.Nodup && decide (order.Perm names) do
+  unless names.Nodup && decide (program.evalOrder.Perm names) do
     throw "static graph has missing or unreachable modules"
   for m in program.modules do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
-      unless order.idxOf req.source < order.idxOf m.name do
-        -- Name the imported bindings: they locate the reference that closes the cycle.
-        throw s!"cyclic static module request: {m.name} imports {req.source} for {(req.names.map Prod.snd).take 20}"
 
 /-- Original syntax, its offset in the authenticated node array, and the current
 owners of its executable rows. Each worker has exactly one source file. -/
