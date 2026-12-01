@@ -174,7 +174,40 @@ private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : 
     | rfl
     | contradiction
 
-private def sameUnit? (u v : LinkedUnit) : Option (PLift (SameUnit u v)) := do
+private def bindingMap (vars : List (Name × Addr)) : Std.HashMap Name Addr :=
+  vars.foldr (fun b m => m.insert b.1 b.2) {}
+
+private theorem bindingMap_lookup (vars : List (Name × Addr)) (x : Name) :
+    (bindingMap vars)[x]? = vars.lookup x := by
+  induction vars with
+  | nil => simp [bindingMap]
+  | cons b rest ih =>
+    simp only [bindingMap, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert, ih]
+    by_cases h : x = b.1
+    · subst h; simp [List.lookup]
+    · have : (x == b.fst) = false := beq_false_of_ne h
+      simp [List.lookup, this, Ne.symm h]
+
+/-- `List.lookup` on a scope's bindings through a hash map. A linked schedule
+gives every unit of a module the same scope with tens of thousands of bindings. -/
+private structure ScopeIndex where
+  vars : List (Name × Addr)
+  map : Std.HashMap Name Addr
+  exact : ∀ x, map[x]? = vars.lookup x
+
+/-- Reuse the previous unit's index for the same bindings, which consecutive
+units of one module share as one object, so the comparison is by pointer. -/
+private def ScopeIndex.of (vars : List (Name × Addr)) :
+    Option ScopeIndex → {i : ScopeIndex // i.vars = vars}
+  | some i =>
+    match withPtrEqDecEq i.vars vars (fun _ => inferInstance) with
+    | isTrue h => ⟨{ i with vars, exact := h ▸ i.exact }, rfl⟩
+    | isFalse _ => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+  | none => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
+
+private def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.env.vars)
+    (hv : iv.vars = v.env.vars) : Option (PLift (SameUnit u v)) := do
   let tag ←
     if h : u.id = v.id then
       some (PLift.up h)
@@ -193,19 +226,26 @@ private def sameUnit? (u v : LinkedUnit) : Option (PLift (SameUnit u v)) := do
       some (PLift.up (beq_iff_eq.1 h))
     else
       none
-  if names : u.stmt.free.all (fun x => u.env.vars.lookup x == v.env.vars.lookup x) then
-    return ⟨tag.down, st.down,
-        ⟨receiver.down, home.down, fun x hx => beq_iff_eq.1 (List.all_eq_true.mp names x hx)⟩⟩
+  if names : u.stmt.free.all (fun x => iu.map[x]? == iv.map[x]?) then
+    return ⟨tag.down, st.down, ⟨receiver.down, home.down, fun x hx => by
+      rw [← hu, ← hv, ← iu.exact, ← iv.exact]
+      exact beq_iff_eq.1 (List.all_eq_true.mp names x hx)⟩⟩
   else
     none
 
-def sameUnits? : (u v : List LinkedUnit) → Option (PLift (SameUnits u v))
+private def sameUnitsFrom (cu cv : Option ScopeIndex) :
+    (u v : List LinkedUnit) → Option (PLift (SameUnits u v))
   | [], [] => some ⟨.nil⟩
   | x :: xs, y :: ys => do
-    let head ← sameUnit? x y
-    let tail ← sameUnits? xs ys
+    let ⟨iu, hu⟩ := ScopeIndex.of x.env.vars cu
+    let ⟨iv, hv⟩ := ScopeIndex.of y.env.vars cv
+    let head ← sameUnit? x y iu iv hu hv
+    let tail ← sameUnitsFrom (some iu) (some iv) xs ys
     return ⟨.cons head.down tail.down⟩
   | _, _ => none
+
+def sameUnits? (u v : List LinkedUnit) : Option (PLift (SameUnits u v)) :=
+  sameUnitsFrom none none u v
 
 /-- The frame checks for moving a unit ahead of a block in the current
 schedule. The prefix must also preserve the frame from the initial linked state. -/
