@@ -83,6 +83,27 @@ connections. The duration is open. A design using watches must also meet the bou
 replica loses its watch while an authorized connection is idle.
 [Revocation task](task_dag.md#egress_live_revocation--abort-traffic-when-authorization-lapses)
 
+### Workload credentials and environment provisioning
+
+The immediate use case is a Kubernetes Pod with a cert-manager-issued certificate. One proposed
+design puts the credential's SPIFFE URI and its binding to an Identity in PostgreSQL. The
+Kubernetes provisioner arranges issuance and mounts the resulting Secret into the Pod.
+
+During mutual TLS the proxy can check the certificate locally using the workload CA bundle.
+Today it also looks up the credential registration in Kubernetes on each request and resolves
+the live Identity. A still-valid certificate can outlive either record. A future design could
+keep a local view of registrations if it can enforce the revocation bound when updates stop.
+[Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
+
+Two independent possibilities are worth keeping open for later.
+
+- Run an Agentplane environment in Docker or ask a local client program to run it. The
+  environment backend would handle delivering the credential to its workload.
+- Run Agentplane without cert-manager. One option is to accept certificates from an
+  operator-configured workload issuer, with issuance and renewal handled by that operator.
+
+The Kubernetes design can proceed while both possibilities remain open.
+
 ### Cases to explore
 
 - Run a hosted harness in a Sandbox with network access set by its host. Can a Session use
