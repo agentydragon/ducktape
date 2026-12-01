@@ -718,4 +718,32 @@ theorem decl_initializes {kind : DeclKind} {x : Name} {e : Expr} {c : Addr} {b :
       rw [hl] at h2
       exact ⟨_, v, setCell_self (keep.cells c b hc) h2, rfl⟩
 
+/-- A `var` write to an initialized mutable binding does not throw. -/
+theorem writeVar_noThrow {env : Env} {x : Name} {a : Addr} {s : State W} {v : Val}
+    (hl : env.vars.lookup x = some a) (hc : ∃ old, s.cellAt a = some { value := some old, mutable := true }) :
+    (writeVar env x v s).NoThrow := by
+  obtain ⟨old, hc⟩ := hc
+  unfold writeVar
+  simp only [hl, M.bind_apply, getState, hc]
+  trivial
+
+/-- A `var` declaration of a ready initializer does not throw once its reads
+are initialized and its own binding is initialized and mutable. -/
+theorem varDecl_noThrow {x : Name} {e : Expr} {a : Addr} (hr : e.ready = true)
+    (ha : e.allocOnly = true) (n : Nat) (env : Env) (s : State W)
+    (hi : Initialized s env e.readsNow) (hl : env.vars.lookup x = some a)
+    (hc : ∃ old, s.cellAt a = some { value := some old, mutable := true }) :
+    (execStmt n env (.decl .var x e) s).NoThrow := by
+  cases n with
+  | zero => unfold execStmt; trivial
+  | succ n =>
+    unfold execStmt
+    refine noThrow_bind ((ready_noThrow n).1 env e s hr ha hi) fun v s1 h1 => ?_
+    have keep : Extends s s1 := by
+      have k := (allocOnly_keeps n).1 env e s s ha (Extends.refl s)
+      rw [h1] at k
+      exact k
+    obtain ⟨old, hc⟩ := hc
+    exact noThrow_bind (writeVar_noThrow hl ⟨old, keep.cells _ _ hc⟩) fun _ _ _ => noThrow_pure _ _
+
 end CoreJS

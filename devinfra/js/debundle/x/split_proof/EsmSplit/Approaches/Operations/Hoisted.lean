@@ -68,12 +68,14 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and may throw there. The pivot proof relates normal completions only
 and would otherwise accept suppressing output before an uncaught exception.
-`quietAhead_noThrow` proves that a `quietAhead` unit cannot throw, and the
-linked pivot check proves it for a declaration that reads other units'
-bindings (`checkedInit_noThrow`), so both pass. **Trusted:** other
-allocation-only declarations (classes with static fields, `var`
-declarations and opaque `var` closures) pass on this syntactic check alone when each read is the
-unit's own `var` binding, which is initialized at link. -/
+`quietAhead_noThrow` proves that a `quietAhead` unit cannot throw. A
+declaration of a ready initializer passes too: the linked pivot check proves
+it cannot throw where it moves (`checkedInit_noThrow` for reads of other
+units' bindings, `checkedVar_noThrow` for a `var`) or refuses the move.
+**Trusted:** other allocation-only declarations (classes with static fields,
+opaque `var` closures, `var` declarations of other initializers) pass on this
+syntactic check alone when each read is the unit's own `var` binding, which
+is initialized at link. -/
 private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat × String) := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}
@@ -89,7 +91,11 @@ private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat 
   let mut done := 0
   for u in candidate do
     let i := position.getD u.id 0
-    if done < i && !u.stmt.quietAhead then
+    let checked :=
+      match u.stmt with
+      | .decl _ _ e => e.ready && e.allocOnly
+      | st => st.quietAhead
+    if done < i && !checked then
       match u.stmt.allocs with
       | some (_, reads) =>
         -- A read of another unit's binding is left to the linked pivot

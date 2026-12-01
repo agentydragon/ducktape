@@ -166,12 +166,13 @@ Handling ideas below are untested sketches, not decisions.
       unary operators in such initializers, opaque statements that only
       make lexical closures, and classes with literal members and no static
       field (the parser refuses a static `prototype` member as the early
-      SyntaxError it is). Classes with static fields and `var` declarations
-      (including opaque `var` closures) still rely on the syntactic
-      `throwingAdvance?` gate in `Hoisted.lean`. Static field keys must be
-      tracked from `evalMembers` to `evalStaticInitializers`; a `var` write
-      needs its own binding initialized at that point (it is at link; the
-      pivot's region frame keeps it).
+      SyntaxError it is), and `var` declarations of such initializers whose
+      reads are their own (`checkedVar_noThrow`: the binding is initialized
+      at link, and the units before it are isolated from its region). Classes
+      with static fields, opaque `var` closures and `var` declarations of
+      other initializers still rely on the syntactic `throwingAdvance?` gate
+      in `Hoisted.lean`. Static field keys must be tracked from
+      `evalMembers` to `evalStaticInitializers`.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The
