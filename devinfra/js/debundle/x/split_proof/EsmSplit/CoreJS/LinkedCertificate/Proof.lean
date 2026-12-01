@@ -6,7 +6,7 @@ import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.LinkedLocalMove
 import EsmSplit.CoreJS.LiteralRecord
 import EsmSplit.CoreJS.SyntaxMatch
-import Lean.Elab.Tactic.Cbv
+import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 
 namespace CoreJS.LinkedBehavior
