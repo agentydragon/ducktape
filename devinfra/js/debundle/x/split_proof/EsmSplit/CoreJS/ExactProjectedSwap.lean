@@ -136,20 +136,28 @@ private def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option
     let more ← exchanges (remaining.erase id) (start + 1) ids
     return ((List.range width).reverse.map (start + ·)) ++ more
 
+/-- Why a schedule was refused, and the units it names. -/
+structure ExchangeRefusal where
+  reason : String
+  units : List Nat := []
+
+instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
+
 private abbrev EqualRuns (ready : State World.probe) (a b : List LinkedUnit) :=
   ∀ w n, runUnits n a (linkState w ready) = runUnits n b (linkState w ready)
 
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
 private def replay (ready : State World.probe) (units : List LinkedUnit) :
-    List Nat → Except String (Σ out : List LinkedUnit, PLift (EqualRuns ready units out))
+    List Nat → Except ExchangeRefusal (Σ out : List LinkedUnit, PLift (EqualRuns ready units out))
   | [] => return ⟨units, ⟨fun _ _ => rfl⟩⟩
   | index :: rest => do
     match restEq : units.drop index with
     | a :: b :: tail =>
       let pre := units.take index
       let some ⟨step⟩ := check {} ready (pre ++ [a, b]) (pre ++ [b, a]) (index + 2) |
-        throw s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
+        throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
+                units := [a.id, b.id] }
       let next := pre ++ b :: a :: tail
       let ⟨out, ⟨more⟩⟩ ← replay ready next rest
       return ⟨out, ⟨by
@@ -163,16 +171,17 @@ private def replay (ready : State World.probe) (units : List LinkedUnit) :
         rw [split, moved]
         rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
         simp only [M.bind_apply, step w n]⟩⟩
-    | _ => throw "exchange index outside linked schedule"
+    | _ => throw ("exchange index outside linked schedule" : ExchangeRefusal)
 
 /-- Check the complete requested schedule and its final lexical captures.
 Projected expressions are discarded after each proof. -/
 def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
-    Except String (PLift (EqualRuns ready before after)) := do
+    Except ExchangeRefusal (PLift (EqualRuns ready before after)) := do
   let some script := exchanges (before.map (·.id)) 0 (after.map (·.id)) |
-    throw "move does not enumerate the original executable units"
+    throw ("move does not enumerate the original executable units" : ExchangeRefusal)
   let ⟨out, ⟨runs⟩⟩ ← replay ready before script
-  let some ⟨same⟩ := sameUnits? out after | throw "move changes executable source order or captures"
+  let some ⟨same⟩ := sameUnits? out after |
+    throw ("move changes executable source order or captures" : ExchangeRefusal)
   return ⟨fun w n => (runs w n).trans (congrFun (runUnits_same n same) _)⟩
 
 end CoreJS.ExactProjectedSwap
