@@ -30,9 +30,12 @@ the operator run and configure? Which components can they leave out entirely?
   [Egress decision history](../egress/README.md#decision-history)
 
 Both cases need Identities and policy bindings. Identities now live in PostgreSQL. Kubernetes
-still holds policy sets, bindings and workload credential registrations. One binary with
-optional listeners could satisfy both cases if enabling one capability requires only its own
-configuration and the dependencies it uses.
+still holds policy sets, bindings and workload credential registrations. Moving sets and bindings
+into PolicyService's database is selected. The store for credential registrations is still open.
+[Policy cutovers](task_dag.md#grant_objects_db_design--plan-the-policybinding-and-policyset-cutovers)
+
+One binary with optional listeners could satisfy both cases if enabling one capability requires
+only its own configuration and the dependencies it uses.
 
 ### Proxy revocation requirement
 
@@ -45,6 +48,7 @@ Immediate enforcement is preferable. A short, bounded delay is acceptable from t
 revocation (or the grant's expiry) until every replica refuses new requests and closes affected
 connections. The duration is open. A design using watches must also meet the bound when a
 replica loses its watch while an authorized connection is idle.
+[Revocation task](task_dag.md#egress_live_revocation--abort-traffic-when-authorization-lapses)
 
 ### Cases to explore
 
