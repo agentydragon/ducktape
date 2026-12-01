@@ -40,7 +40,7 @@ Staging configures nine logical databases on one CloudNativePG cluster. The name
 database names. Sharing the cluster alone does not give two databases a common transaction.
 [Database catalog](../../cluster/cdk8s/agentplane/service_database.py) · [Cluster and role configuration](../../cluster/cdk8s/agentplane/database.py)
 
-- [ ] **Policy Controller / PolicyService — `policy`.** Identities and claims live here. Policy sets and bindings are selected for the same database so creating a grant can check the live Identity atomically and deleting an Identity can remove its owned grants. Should the policy API and Kubernetes reconciliation workers run together?
+- [ ] **Policy Controller / PolicyService — `policy`.** The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. Should the policy API and Kubernetes reconciliation workers run together?
 - [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials?
 - [ ] **MCP edge — `mcp_edge`.** External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Should logging, the admin/rules API and traffic handling share a process? [Proxy placement](#where-should-the-proxy-run)

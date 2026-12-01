@@ -3925,7 +3925,7 @@ replica with a current view.
 
 ### `GRANT_OBJECTS_DB_DESIGN` — plan the PolicyBinding and PolicySet cutovers
 
-**In review ([policy migration PR](https://github.com/agentydragon/ducktape/pull/21170)).** The operator selected PolicyService's PostgreSQL database as the
+**Merged to `devel` on 2026-12-01. Staging cutover unverified.** The operator selected PolicyService's PostgreSQL database as the
 authoritative store for both `PolicyBinding` and `PolicySet`. Crossplane uses ordinary policy CRUD
 to reconcile the managed resources rendered by cdk8s. The Kubernetes object and its reconciliation
 status belong to Crossplane. Agentplane stores the policy record.
@@ -3950,12 +3950,13 @@ this node's scope; they could follow the same pattern later.
   Order the provider, GitOps resources and readers so the desired grants are in place when needed.
   This decision applies to these two kinds. Identity records keep their UIDs.
 
-**Exit:** a rollout order for each kind, its GitOps resources, writers and readers.
-Each implementation can proceed as soon as its own cutover is specified.
+The merged runbook gives the rollout order. Verify the 59 GitOps sets, 6 bindings and effective
+grants on staging before retiring the two old live CRDs.
+[Migration and rollout](https://github.com/agentydragon/ducktape/pull/21170)
 
 ### `POLICYBINDING_DB` — PolicyBinding moves into the database, with a provider kind
 
-**Selected.** Implementation needs the binding cutover plan from `GRANT_OBJECTS_DB_DESIGN`.
+**Implemented on `devel`.** Staging verification follows the rollout in `GRANT_OBJECTS_DB_DESIGN`.
 PolicyService stores and serves `PolicyBinding` (and its watch) from its database; the
 Identity-ownership label and the sweeper from slice 4.3 become a foreign
 key; `crossplane-provider-agentplane` gains a `PolicyBinding` kind; the Policy Controller derives
@@ -3966,7 +3967,7 @@ transaction. PostgreSQL is the sole authoritative store for policy bindings.
 
 ### `POLICYSET_DB` — PolicySet moves into the database, with a provider kind
 
-**Selected.** Implementation needs the set cutover plan from `GRANT_OBJECTS_DB_DESIGN`.
+**Implemented on `devel`.** Staging verification follows the rollout in `GRANT_OBJECTS_DB_DESIGN`.
 Same pattern for `PolicySet`, including the
 `boundIdentity` references in its environment rules. **Exit:** policy sets are database records with a
 provider kind; the readers behind PolicyService (the Action Service, egress proxy, Environments and the
