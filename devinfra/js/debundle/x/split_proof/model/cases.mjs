@@ -408,6 +408,84 @@ export const cases = [
     end: "normal",
   },
   {
+    name: "static private elements run in source order after static private methods and accessors are installed",
+    source: `
+      let log = "";
+      function note(x) { log += x + ";"; return x; }
+      class Base { static base() { return "B"; } }
+      class A extends Base {
+        static a = note("a " + A.#m() + " " + A.#acc);
+        static #p = note("p " + (#q in A) + " " + (#m in A));
+        static { note("block " + A.#p + " " + (#q in A) + " " + (this.a !== undefined)); }
+        static #q = note("q " + (this === A) + " " + super.base());
+        static b = note("b " + A.#q);
+        static #m() { return "M" + super.base() + (this === A); }
+        static get #acc() { return "G" + (this === A); }
+        static set #acc(v) { note("set " + v + " " + (this === A)); }
+        static { A.#acc = "x"; note("last " + A.#acc); }
+      }
+      console.log(log);
+      console.log(A.a, A.b, "a" in A, "" in A);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a throwing static private initializer leaves earlier elements installed and later ones absent",
+    source: `
+      let log = "";
+      let Escaped;
+      try {
+        class T {
+          static #before = (log += "before;", 1);
+          static #m() { return "m"; }
+          static get #g() { return "g"; }
+          static { Escaped = T; log += "block;"; }
+          static #boom = (() => { throw "boom"; })();
+          static after = (log += "after;", 2);
+          static #later = 3;
+          static has(o) { return (#before in o) + " " + (#m in o) + " " + (#g in o) + " " + (#boom in o) + " " + (#later in o); }
+        }
+      } catch (e) { log += "caught " + e; }
+      console.log(log, Escaped.has(Escaped), Escaped.after);
+    `,
+    end: "normal",
+  },
+  {
+    name: "a subclass does not carry its parent's static private brand",
+    source: `
+      class P {
+        static #s = 1;
+        static #m() { return 2; }
+        static has(o) { return (#s in o) + " " + (#m in o); }
+        static read(o) { return o.#s; }
+        static call(o) { return o.#m(); }
+      }
+      class Q extends P {}
+      console.log(P.has(P), P.has(Q), Q.has(Q), Q.read(P), Q.call(P));
+      try { P.read(Q); } catch { console.log("no static field on the subclass"); }
+      try { P.call(Q); } catch { console.log("no static method on the subclass"); }
+    `,
+    end: "normal",
+  },
+  {
+    name: "each evaluation of a class body has its own static private brands",
+    source: `
+      function make(tag) {
+        return class {
+          static #id = tag;
+          static #m() { return tag; }
+          static id(o) { return o.#id + o.#m(); }
+          static has(o) { return #id in o; }
+        };
+      }
+      const X = make("x");
+      const Y = make("y");
+      console.log(X.id(X), Y.id(Y), X.has(X), X.has(Y), Y.has(X));
+      try { X.id(Y); } catch { console.log("foreign static brand"); }
+    `,
+    end: "normal",
+  },
+  {
     name: "optional call of a lexical task skips arguments only for a nullish task",
     source: `
       let reads = 0;
