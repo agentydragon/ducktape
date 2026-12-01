@@ -16,9 +16,6 @@ func init() {
 		&PolicySet{}, &PolicySetList{},
 		&PolicyBinding{}, &PolicyBindingList{},
 		&Identity{}, &IdentityList{},
-		&KubernetesRoleSet{}, &KubernetesRoleSetList{},
-		&ServiceAccountGrant{}, &ServiceAccountGrantList{},
-		&ManagedServiceAccount{}, &ManagedServiceAccountList{},
 	)
 }
 

@@ -74,7 +74,7 @@ def test_only_the_policy_controller_writes_workload_credential_status(staging_ma
 
 
 def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: list[dict[str, Any]]) -> None:
-    kinds = {"PolicySet", "PolicyBinding"}
+    kinds = {"PolicySet", "PolicyBinding", "KubernetesRoleSet", "ServiceAccountGrant"}
     managed_group = "agentplane.m.allegedly.works"
     policies = [obj for obj in staging_manifests if obj["kind"] in kinds]
     assert {obj["kind"] for obj in policies} == kinds
@@ -90,7 +90,8 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
             (grant.resource, grant.verb)
             for grant in permissions
             if grant.api_group in {GROUP, managed_group}
-            and grant.resource in {"policysets", "policybindings", "policybindings/status"}
+            and grant.resource.split("/")[0]
+            in {"policysets", "policybindings", "kubernetesrolesets", "serviceaccountgrants", "managedserviceaccounts"}
         }
 
 

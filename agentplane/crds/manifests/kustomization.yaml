@@ -3,9 +3,6 @@ kind: Kustomization
 resources:
   - crd-egresscredentials.yaml
   - crd-identities.yaml
-  - crd-kubernetesrolesets.yaml
-  - crd-serviceaccountgrants.yaml
-  - crd-managedserviceaccounts.yaml
   - crd-sandboxtemplates.yaml
   - crd-sandboxes.yaml
   - crd-workloadcredentials.yaml

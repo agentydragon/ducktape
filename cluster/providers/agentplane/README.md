@@ -1,6 +1,6 @@
 # Agentplane Crossplane provider
 
-Manages Agentplane `Identity`, `PolicySet`, and `PolicyBinding` records through PolicyService. The managed kinds are in
+Manages Agentplane Identity, policy and Kubernetes account intent records through PolicyService. The managed kinds are in
 the `agentplane.m.allegedly.works` group. Build, codegen and image follow
 [the BuildBuddy provider](../buildbuddy/README.md); the types are adapted from the
 [Crossplane provider template](https://github.com/crossplane/provider-template), licensed under
@@ -45,6 +45,15 @@ The directory follows the sibling convention (`cluster/providers/buildbuddy`: th
   provider's SVID in both lists to manage policy sets and bindings.
 - `status.atProvider.uid` shows the PolicyService record UID. A name collision with a different owner surfaces as a reconcile
   error. A deleted declaration releases its finalizer without touching a foreign record.
+
+## Kubernetes account intent
+
+ManagedServiceAccount, ServiceAccountGrant and KubernetesRoleSet use the same name, UID,
+authorization and create recovery rules as policy sets and bindings. Synced records can
+still be waiting for Kubernetes: account and grant Ready reflects PolicyService's
+`KubernetesReady` for the current generation. Deletion remains pending until PolicyService
+observes target cleanup. Keep Git declarations free of expiry timestamps for standing accounts
+and grants.
 
 ## Layout and adding a kind
 

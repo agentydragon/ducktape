@@ -85,11 +85,14 @@ func bindings(service PolicyService) operations[*v1alpha1.PolicyBinding, *resour
 	}
 }
 
-func Setup(mgr ctrl.Manager, service PolicyService) error {
+func Setup(mgr ctrl.Manager, service policypb.PolicyServiceClient) error {
 	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-policy-binding").For(&v1alpha1.PolicyBinding{}).
 		Complete(newReconciler(mgr, bindings(service))); err != nil {
 		return err
 	}
-	return ctrl.NewControllerManagedBy(mgr).Named("agentplane-policy-set").For(&v1alpha1.PolicySet{}).
-		Complete(newReconciler(mgr, sets(service)))
+	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-policy-set").For(&v1alpha1.PolicySet{}).
+		Complete(newReconciler(mgr, sets(service))); err != nil {
+		return err
+	}
+	return setupKubernetesIntents(mgr, service)
 }

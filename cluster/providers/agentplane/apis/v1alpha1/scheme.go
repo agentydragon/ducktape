@@ -14,5 +14,6 @@ var (
 )
 
 func init() {
+	SchemeBuilder.Register(&ManagedServiceAccount{}, &ManagedServiceAccountList{}, &ServiceAccountGrant{}, &ServiceAccountGrantList{}, &KubernetesRoleSet{}, &KubernetesRoleSetList{})
 	SchemeBuilder.Register(&Identity{}, &IdentityList{}, &PolicyBinding{}, &PolicyBindingList{}, &PolicySet{}, &PolicySetList{})
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/crossplane/crossplane-runtime/v2/pkg/meta"
@@ -30,8 +31,11 @@ type recordKey struct {
 }
 
 type record[S proto.Message] struct {
-	identity *policypb.PolicyResourceIdentity
-	spec     S
+	identity        *policypb.PolicyResourceIdentity
+	spec            S
+	removing        bool
+	targetBacked    bool
+	targetCondition *resourcepb.Condition
 }
 
 type operations[M declaration, S proto.Message] struct {
@@ -94,6 +98,10 @@ func (o operations[M, S]) Observe(ctx context.Context, cr M) (managed.ExternalOb
 		return managed.ExternalObservation{}, fmt.Errorf("%s %q (UID %s) was created by another caller", o.kind.Kind, name, uid)
 	}
 	cr.PolicyObservation().UID = uid
+	if got.removing {
+		cr.SetConditions(xpv2.Unavailable().WithMessage("Agentplane removal requested; target cleanup pending"))
+		return managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: true}, nil
+	}
 	if deleting {
 		return managed.ExternalObservation{ResourceExists: true}, nil
 	}
@@ -103,7 +111,14 @@ func (o operations[M, S]) Observe(ctx context.Context, cr M) (managed.ExternalOb
 	}
 	upToDate := proto.Equal(got.spec, desired)
 	if upToDate {
-		cr.SetConditions(xpv2.Available())
+		switch {
+		case !got.targetBacked || got.targetCondition.GetStatus() == "True":
+			cr.SetConditions(xpv2.Available())
+		case got.targetCondition != nil:
+			cr.SetConditions(xpv2.Unavailable().WithMessage(got.targetCondition.GetReason() + ": " + got.targetCondition.GetMessage()))
+		default:
+			cr.SetConditions(xpv2.Unavailable().WithMessage("Waiting for Agentplane target reconciliation"))
+		}
 	}
 	return managed.ExternalObservation{ResourceExists: true, ResourceUpToDate: upToDate}, nil
 }

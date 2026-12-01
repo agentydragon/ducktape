@@ -19,6 +19,9 @@ type PolicyKind string
 const (
 	Binding PolicyKind = "PolicyBinding"
 	Set     PolicyKind = "PolicySet"
+	Account PolicyKind = "ManagedServiceAccount"
+	Grant   PolicyKind = "ServiceAccountGrant"
+	RoleSet PolicyKind = "KubernetesRoleSet"
 )
 
 var (

@@ -47,6 +47,19 @@ service PolicyService {
   rpc CreatePolicyBinding(CreatePolicyBindingRequest) returns (CreatePolicyBindingResponse);
   rpc UpdatePolicyBinding(UpdatePolicyBindingRequest) returns (UpdatePolicyBindingResponse);
   rpc DeletePolicyBinding(DeletePolicyBindingRequest) returns (DeletePolicyBindingResponse);
+  // These methods manage Kubernetes intent independently of target realization.
+  rpc GetManagedServiceAccount(GetManagedServiceAccountRequest) returns (GetManagedServiceAccountResponse);
+  rpc CreateManagedServiceAccount(CreateManagedServiceAccountRequest) returns (CreateManagedServiceAccountResponse);
+  rpc UpdateManagedServiceAccount(UpdateManagedServiceAccountRequest) returns (UpdateManagedServiceAccountResponse);
+  rpc DeleteManagedServiceAccount(DeleteManagedServiceAccountRequest) returns (DeleteManagedServiceAccountResponse);
+  rpc GetServiceAccountGrant(GetServiceAccountGrantRequest) returns (GetServiceAccountGrantResponse);
+  rpc CreateServiceAccountGrant(CreateServiceAccountGrantRequest) returns (CreateServiceAccountGrantResponse);
+  rpc UpdateServiceAccountGrant(UpdateServiceAccountGrantRequest) returns (UpdateServiceAccountGrantResponse);
+  rpc DeleteServiceAccountGrant(DeleteServiceAccountGrantRequest) returns (DeleteServiceAccountGrantResponse);
+  rpc GetKubernetesRoleSet(GetKubernetesRoleSetRequest) returns (GetKubernetesRoleSetResponse);
+  rpc CreateKubernetesRoleSet(CreateKubernetesRoleSetRequest) returns (CreateKubernetesRoleSetResponse);
+  rpc UpdateKubernetesRoleSet(UpdateKubernetesRoleSetRequest) returns (UpdateKubernetesRoleSetResponse);
+  rpc DeleteKubernetesRoleSet(DeleteKubernetesRoleSetRequest) returns (DeleteKubernetesRoleSetResponse);
   // Reports the health of one reader's interpretation of a binding. The authenticated
   // service determines the condition type it may write.
   rpc ReportPolicyBindingCondition(ReportPolicyBindingConditionRequest) returns (ReportPolicyBindingConditionResponse);
@@ -359,3 +372,96 @@ message WatchPolicySetsResponse {
     PolicyResourceIdentity removed = 4;
   }
 }
+
+message ManagedServiceAccount {
+  PolicyResourceIdentity identity = 1;
+  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 2;
+  // Deletion or expiry was committed. Get returns NotFound only after cleanup is confirmed.
+  google.protobuf.Timestamp removal_requested_at = 3;
+  repeated agentplane.policy.resource.v1.Condition conditions = 4;
+  agentplane.policy.resource.v1.CreatedServiceAccount service_account = 5;
+  int64 generation = 6;
+}
+message GetManagedServiceAccountRequest {
+  string name = 1;
+  string create_idempotency_key = 2;
+}
+message GetManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
+message CreateManagedServiceAccountRequest {
+  string name = 1;
+  string idempotency_key = 2;
+  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 3;
+}
+message CreateManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
+message UpdateManagedServiceAccountRequest {
+  string name = 1;
+  string record_uid = 2;
+  agentplane.policy.resource.v1.ManagedServiceAccountSpec spec = 3;
+}
+message UpdateManagedServiceAccountResponse { ManagedServiceAccount record = 1; }
+message DeleteManagedServiceAccountRequest {
+  string name = 1;
+  string record_uid = 2;
+}
+message DeleteManagedServiceAccountResponse {}
+
+message ServiceAccountGrant {
+  PolicyResourceIdentity identity = 1;
+  agentplane.policy.resource.v1.ServiceAccountGrantSpec spec = 2;
+  // Deletion or expiry was committed. Get returns NotFound only after cleanup is confirmed.
+  google.protobuf.Timestamp removal_requested_at = 3;
+  repeated agentplane.policy.resource.v1.Condition conditions = 4;
+  repeated agentplane.policy.resource.v1.MissingRole missing_roles = 5;
+  int64 generation = 6;
+}
+message GetServiceAccountGrantRequest {
+  string name = 1;
+  string create_idempotency_key = 2;
+}
+message GetServiceAccountGrantResponse { ServiceAccountGrant record = 1; }
+message CreateServiceAccountGrantRequest {
+  string name = 1;
+  string idempotency_key = 2;
+  agentplane.policy.resource.v1.ServiceAccountGrantSpec spec = 3;
+}
+message CreateServiceAccountGrantResponse { ServiceAccountGrant record = 1; }
+message UpdateServiceAccountGrantRequest {
+  string name = 1;
+  string record_uid = 2;
+  agentplane.policy.resource.v1.ServiceAccountGrantSpec spec = 3;
+}
+message UpdateServiceAccountGrantResponse { ServiceAccountGrant record = 1; }
+message DeleteServiceAccountGrantRequest {
+  string name = 1;
+  string record_uid = 2;
+}
+message DeleteServiceAccountGrantResponse {}
+
+message KubernetesRoleSet {
+  PolicyResourceIdentity identity = 1;
+  agentplane.policy.resource.v1.KubernetesRoleSetSpec spec = 2;
+  // Deletion or expiry was committed. Get returns NotFound only after cleanup is confirmed.
+  google.protobuf.Timestamp removal_requested_at = 3;
+}
+message GetKubernetesRoleSetRequest {
+  string name = 1;
+  string create_idempotency_key = 2;
+}
+message GetKubernetesRoleSetResponse { KubernetesRoleSet record = 1; }
+message CreateKubernetesRoleSetRequest {
+  string name = 1;
+  string idempotency_key = 2;
+  agentplane.policy.resource.v1.KubernetesRoleSetSpec spec = 3;
+}
+message CreateKubernetesRoleSetResponse { KubernetesRoleSet record = 1; }
+message UpdateKubernetesRoleSetRequest {
+  string name = 1;
+  string record_uid = 2;
+  agentplane.policy.resource.v1.KubernetesRoleSetSpec spec = 3;
+}
+message UpdateKubernetesRoleSetResponse { KubernetesRoleSet record = 1; }
+message DeleteKubernetesRoleSetRequest {
+  string name = 1;
+  string record_uid = 2;
+}
+message DeleteKubernetesRoleSetResponse {}

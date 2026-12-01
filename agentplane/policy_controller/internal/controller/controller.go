@@ -24,7 +24,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyapply "github.com/agentydragon/ducktape/agentplane/policy/client/apply"
 	policyapplyv1 "github.com/agentydragon/ducktape/agentplane/policy/client/applyconfigurations/api/v1alpha1"
@@ -48,11 +47,7 @@ const (
 
 	setsIndex          = "spec.policySets"
 	subjectIndex       = "spec.subject"
-	roleSetsIndex      = "spec.roleSets"
-	accountIndex       = "spec.serviceAccount"
 	nativeBindingIndex = "metadata.annotations[" + BindingAnnotation + "]"
-	nativeGrantIndex   = "metadata.annotations[" + GrantAnnotation + "]"
-	managedAccountIdx  = "metadata.annotations[" + ManagedAccountAnnotation + "]"
 	// Bindings and grants by each role in status.missingRoles; that role's creation retries them.
 	missingRoleIndex = "status.missingRoles"
 )
@@ -65,7 +60,7 @@ type owner struct{ nameAnn, uidAnn, index, prefix string }
 
 var (
 	bindingOwner = owner{nameAnn: BindingAnnotation, uidAnn: BindingUIDAnn, index: nativeBindingIndex, prefix: "pb"}
-	grantOwner   = owner{nameAnn: GrantAnnotation, uidAnn: GrantUIDAnn, index: nativeGrantIndex, prefix: "sag"}
+	grantOwner   = owner{nameAnn: GrantAnnotation, uidAnn: GrantUIDAnn, prefix: "sag"}
 )
 
 // Reconciler converges one PolicyBinding or ServiceAccountGrant at a time: its native
@@ -223,11 +218,30 @@ func (r *Reconciler) subject(ctx context.Context, namespace, name string, allowe
 		return nil, expansion{reason: "SubjectNotWatched", message: fmt.Sprintf("subject namespace %s is not one this controller binds", namespace)}, nil
 	}
 	var account corev1.ServiceAccount
-	if err := r.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &account); err != nil {
+	if err := r.APIReader.Get(ctx, types.NamespacedName{Namespace: namespace, Name: name}, &account); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, expansion{reason: "SubjectMissing", message: fmt.Sprintf("ServiceAccount %s/%s not found", namespace, name)}, nil
 		}
 		return nil, expansion{}, err
+	}
+	if !account.DeletionTimestamp.IsZero() {
+		return nil, expansion{reason: "SubjectMissing", message: "ServiceAccount is being deleted"}, nil
+	}
+	if namespace == r.AccountsNamespace && account.Annotations[IntentSourceAnn] == intentSource {
+		record, err := r.Policies.Policy(ctx, identitystore.Account, name)
+		if err != nil && !errors.Is(err, identitystore.ErrPolicyNotFound) {
+			return nil, expansion{}, err
+		}
+		var requested policyapi.ManagedServiceAccount
+		if err == nil {
+			if err := record.Decode(&requested); err != nil {
+				return nil, expansion{}, err
+			}
+		}
+		if err != nil || !r.ownsAccount(&account, &requested) || requested.DeletionTimestamp != nil ||
+			!policyapi.Live(requested.Spec.ExpiresAt, time.Now()) {
+			return nil, expansion{reason: "SubjectMissing", message: "managed ServiceAccount is not active"}, nil
+		}
 	}
 	return &account, expansion{}, nil
 }
@@ -333,6 +347,9 @@ func (r *Reconciler) render(o owner, obj metav1.Object, account *corev1.ServiceA
 			SubjectUIDAnn: string(account.UID),
 		},
 	}
+	if o == grantOwner {
+		meta.Annotations[IntentSourceAnn] = intentSource
+	}
 	roleRef := rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: n.Role.Kind, Name: n.Role.Name}
 	subjects := []rbacv1.Subject{{Kind: "ServiceAccount", Namespace: account.Namespace, Name: account.Name}}
 	if n.Namespace == "" {
@@ -351,6 +368,7 @@ func (r *Reconciler) converge(ctx context.Context, o owner, ownerName string, de
 	if err != nil {
 		return err
 	}
+	removed := false
 	for key, obj := range actual {
 		if wanted, ok := want[key]; ok {
 			if sameIdentity(o, obj, wanted) {
@@ -360,7 +378,7 @@ func (r *Reconciler) converge(ctx context.Context, o owner, ownerName string, de
 					}
 					return fmt.Errorf("deleted %T %s to replace its immutable roleRef; retry to create the replacement", obj, client.ObjectKeyFromObject(obj))
 				}
-				if matches(obj, wanted) {
+				if matches(obj, wanted) && obj.GetDeletionTimestamp().IsZero() {
 					delete(want, key)
 				}
 				continue
@@ -371,32 +389,47 @@ func (r *Reconciler) converge(ctx context.Context, o owner, ownerName string, de
 		if err := r.deleteNative(ctx, obj); err != nil {
 			return err
 		}
+		removed = true
 	}
 	for _, obj := range want {
 		if err := r.applyNative(ctx, obj); err != nil {
 			return err
 		}
 	}
+	if o == grantOwner && removed {
+		return errCleanupPending
+	}
 	return nil
 }
 
 func (r *Reconciler) natives(ctx context.Context, o owner, ownerName string) (map[client.ObjectKey]client.Object, error) {
 	labels := client.MatchingLabels{ManagedByLabel: FieldManager, PolicyNamespaceLbl: r.PolicyNamespace}
-	index := client.MatchingFields{o.index: ownerName}
 	var roleBindings rbacv1.RoleBindingList
 	var clusterBindings rbacv1.ClusterRoleBindingList
-	if err := r.List(ctx, &roleBindings, labels, index); err != nil {
+	reader := client.Reader(r.Client)
+	options := []client.ListOption{labels, client.MatchingFields{o.index: ownerName}}
+	if o == grantOwner {
+		reader, options = r.APIReader, []client.ListOption{labels}
+	}
+	if err := reader.List(ctx, &roleBindings, options...); err != nil {
 		return nil, err
 	}
-	if err := r.List(ctx, &clusterBindings, labels, index); err != nil {
+	if err := reader.List(ctx, &clusterBindings, options...); err != nil {
 		return nil, err
 	}
 	out := map[client.ObjectKey]client.Object{}
+	add := func(obj client.Object) {
+		if o == grantOwner && (obj.GetAnnotations()[IntentSourceAnn] != intentSource ||
+			obj.GetAnnotations()[o.nameAnn] != ownerName) {
+			return
+		}
+		out[client.ObjectKeyFromObject(obj)] = obj
+	}
 	for i := range roleBindings.Items {
-		out[client.ObjectKeyFromObject(&roleBindings.Items[i])] = &roleBindings.Items[i]
+		add(&roleBindings.Items[i])
 	}
 	for i := range clusterBindings.Items {
-		out[client.ObjectKeyFromObject(&clusterBindings.Items[i])] = &clusterBindings.Items[i]
+		add(&clusterBindings.Items[i])
 	}
 	return out, nil
 }
@@ -450,6 +483,9 @@ func (r *Reconciler) applyNative(ctx context.Context, wanted client.Object) erro
 			return fmt.Errorf("claiming native binding name %s: %w", client.ObjectKeyFromObject(wanted), err)
 		}
 	} else {
+		if !existing.GetDeletionTimestamp().IsZero() {
+			return errCleanupPending
+		}
 		if !matchesIdentity(existing, wanted) {
 			return fmt.Errorf("refusing to adopt foreign %T %s", existing, client.ObjectKeyFromObject(wanted))
 		}
@@ -568,9 +604,6 @@ func (r *Reconciler) IndexFields(ctx context.Context, indexer client.FieldIndexe
 	}{
 		{&rbacv1.RoleBinding{}, nativeBindingIndex, byAnnotation(BindingAnnotation)},
 		{&rbacv1.ClusterRoleBinding{}, nativeBindingIndex, byAnnotation(BindingAnnotation)},
-		{&rbacv1.RoleBinding{}, nativeGrantIndex, byAnnotation(GrantAnnotation)},
-		{&rbacv1.ClusterRoleBinding{}, nativeGrantIndex, byAnnotation(GrantAnnotation)},
-		{&corev1.ServiceAccount{}, managedAccountIdx, byAnnotation(ManagedAccountAnnotation)},
 		{&policyapi.PolicyBinding{}, setsIndex, func(obj client.Object) []string {
 			return obj.(*policyapi.PolicyBinding).Spec.PolicySets
 		}},
@@ -583,16 +616,6 @@ func (r *Reconciler) IndexFields(ctx context.Context, indexer client.FieldIndexe
 		}},
 		{&policyapi.PolicyBinding{}, missingRoleIndex, func(obj client.Object) []string {
 			return missingRoles(obj.(*policyapi.PolicyBinding).Status.MissingRoles)
-		}},
-		{&policyapi.ServiceAccountGrant{}, roleSetsIndex, func(obj client.Object) []string {
-			return obj.(*policyapi.ServiceAccountGrant).Spec.RoleSets
-		}},
-		{&policyapi.ServiceAccountGrant{}, accountIndex, func(obj client.Object) []string {
-			account := obj.(*policyapi.ServiceAccountGrant).Spec.ServiceAccount
-			return []string{account.Namespace + "/" + account.Name}
-		}},
-		{&policyapi.ServiceAccountGrant{}, missingRoleIndex, func(obj client.Object) []string {
-			return missingRoles(obj.(*policyapi.ServiceAccountGrant).Status.MissingRoles)
 		}},
 	} {
 		if _, legacy := index.obj.(*policyapi.PolicyBinding); legacy && (!kubePolicyFixtures || r.Policies != nil) {
@@ -652,8 +675,7 @@ func clusterRoleKey(obj client.Object) string {
 	return missingRoleKey(policyapi.MissingRole{Kind: "ClusterRole", Name: obj.GetName()})
 }
 
-// SetupWithManager wires three controllers: PolicyBindings, ServiceAccountGrants and
-// ManagedServiceAccounts, each with whatever it reads or owns mapped back to it.
+// SetupWithManager wires PolicyBinding reconciliation and the PostgreSQL Kubernetes intent worker.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := r.IndexFields(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
@@ -674,26 +696,8 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Complete(r); err != nil {
 		return err
 	}
-	if err := ctrl.NewControllerManagedBy(mgr).
-		For(&policyapi.ServiceAccountGrant{}).
-		Watches(&policyapi.KubernetesRoleSet{}, enqueueByIndex[policyapi.ServiceAccountGrantList](r, roleSetsIndex, client.Object.GetName)).
-		Watches(&corev1.ServiceAccount{}, enqueueByIndex[policyapi.ServiceAccountGrantList](r, accountIndex, accountKey)).
-		Watches(&rbacv1.RoleBinding{}, r.toOwner(grantOwner)).
-		Watches(&rbacv1.ClusterRoleBinding{}, r.toOwner(grantOwner)).
-		WatchesMetadata(&rbacv1.Role{}, enqueueByIndex[policyapi.ServiceAccountGrantList](r, missingRoleIndex, roleKey)).
-		WatchesMetadata(&rbacv1.ClusterRole{}, enqueueByIndex[policyapi.ServiceAccountGrantList](r, missingRoleIndex, clusterRoleKey)).
-		Complete(reconcile.Func(r.ReconcileGrant)); err != nil {
-		return err
+	if r.Policies != nil {
+		return mgr.Add(kubernetesIntentWorker{r})
 	}
-	// A conflicting expiry on an owned binding or grant shows on its account too.
-	toOwningAccount := handler.EnqueueRequestForOwner(mgr.GetScheme(), mgr.GetRESTMapper(), &policyapi.ManagedServiceAccount{})
-	setup := ctrl.NewControllerManagedBy(mgr).
-		For(&policyapi.ManagedServiceAccount{}).
-		Watches(&corev1.ServiceAccount{}, handler.EnqueueRequestsFromMapFunc(r.toManagedAccount)).
-		Owns(&egressapi.EgressCredential{}).
-		Watches(&policyapi.ServiceAccountGrant{}, toOwningAccount)
-	if kubePolicyFixtures && r.Policies == nil {
-		setup = setup.Owns(&policyapi.PolicySet{}).Watches(&policyapi.PolicyBinding{}, toOwningAccount)
-	}
-	return setup.Complete(reconcile.Func(r.ReconcileManagedServiceAccount))
+	return nil
 }

@@ -37,6 +37,19 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
             },
         }
         for kind, plural, valid, invalid in (
+            ("ManagedServiceAccount", "managedserviceaccounts", {}, {"expiresAt": "invalid"}),
+            (
+                "KubernetesRoleSet",
+                "kubernetesrolesets",
+                {"rules": [{"type": "cluster_role_binding", "clusterRole": "read"}]},
+                {"rules": [{"type": "role_binding", "clusterRole": "read"}]},
+            ),
+            (
+                "ServiceAccountGrant",
+                "serviceaccountgrants",
+                {"roleSets": ["read"], "serviceAccount": {"namespace": "test", "name": "reader"}},
+                {"roleSets": [], "serviceAccount": {"namespace": "test", "name": "reader"}},
+            ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
         ):
