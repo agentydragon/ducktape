@@ -184,4 +184,5 @@ For validation of a separately authored tree, see the
 - [Structural checker experiments and Node comparisons](experiments/README.md)
 - [Historical scale measurements](experiments/TIMINGS.md)
 - [Lessons from the experiment](docs/lessons_learned.md)
+- [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Excalidraw placement and browser experiments](integration/excalidraw/README.md)
