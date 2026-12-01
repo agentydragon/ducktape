@@ -38,12 +38,6 @@ for (const [kind, statement] of [
 
 for (const [name, source, units, reason] of [
   [
-    "moving a retained `switch`",
-    'const a = 2; switch (a) { case 2: console.log("two"); } export { a };',
-    [1],
-    /unsupported unit 1/,
-  ],
-  [
     "a labeled block's reader moved ahead of it",
     "let n = 0; up: { n++; break up; } const k = [n]; export { k };",
     [2],

@@ -164,11 +164,19 @@ around retained statements under the same schedule checks. The
 
 A top-level `switch`, labeled statement or `throw` lowers concretely when it
 can, and otherwise runs as one opaque unit, such as a `switch` with a lexical
-case declaration. Empty and `debugger` statements are inert units. Each stays
-in place, selecting it is refused, and other units move around it under the
-same schedule checks. A unit containing a direct `eval` refuses the module: no
-lowering sees the cells it reaches. The
+case declaration. Empty and `debugger` statements are inert units. Other units
+move around each under the same schedule checks. A unit containing a direct
+`eval` refuses the module: no lowering sees the cells it reaches. The
 [retained statement test](retained_statement_test.mjs) covers each kind.
+
+Any top-level `if`, block, `try`, loop, `switch`, labeled statement or `throw`
+can also move, as one unit of the checked schedule. It moves only where its
+order is kept, e.g. with the neighbours around it, and never ahead of an
+earlier effect (`cannot exchange units`): a world request or a statement that
+may throw cannot run ahead. Each `var` it declares moves with it and is
+exported to the units that read it. Modules are strict, so a function declared
+in a nested block stays block-scoped. The
+[control-flow move test](control_flow_move_test.mjs) covers each kind.
 
 A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
 as one opaque unit, like a retained `if`, block or `try`. Each module-scoped

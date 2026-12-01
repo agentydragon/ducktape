@@ -87,11 +87,24 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | .decl _ _ _ | .bind _ _ _ => true
   | .funDecl fn => hoistedDeclarationKind fn.kind
   | .opaque _ [(_, .const)] [] _ .world => true
-  | .opaque _ decls@(_ :: _) [] _ .world => decls.all (·.2 == .var)
+  -- An opaque `if`, block, `try` or loop is one world request with every name it
+  -- can mean; each `var` it declares is a module cell that moves with it.
+  | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
+  -- Concretely lowered control flow (`switch`, a labeled statement, `throw`) is
+  -- one schedule unit like an expression statement. Modules are strict, so a
+  -- function declared in a nested block stays block-scoped (no Annex B hoisting).
+  | .ite .. | .block _ | .loop .. | .breakScope _ | .labelScope .. | .labelContinue .. |
+    .tryCatch .. | .tryFinally .. | .forOf .. | .throw _ => true
   | stmt => primitiveConst stmt
 
 private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
   nodes[id]?.any fun node => LowerJson.typ node == "ExpressionStatement"
+
+/-- A unit that is not a declaration, inline export or default export. -/
+private def plainStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
+  nodes[id]?.any fun node =>
+    !["VariableDeclaration", "FunctionDeclaration", "ClassDeclaration", "ExportNamedDeclaration",
+      "ExportDefaultDeclaration"].contains (LowerJson.typ node)
 
 def summarizeUnit (exports : List (Name × Name)) (node : Lean.Json) (stmt : CoreJS.Stmt) :
     EsmSplit.Stmt :=
@@ -177,10 +190,10 @@ private def checkPlanSchedule {baseline : Program} (indexed : IndexedBaseline ba
   -- The operation fixes the target's import order. Evaluate that graph to
   -- obtain the module order, then check the placement against the original rows.
   let spec := { spec with sequential := true, order := plan.evalOrder.filter (· != spec.entry) }
-  -- The inline-declaration proof retains every nondeclaration in the entry.
-  let movedExpression := plan.mods.any fun m =>
-    m.name != plan.entry && m.stmts.any (expressionStatement indexed.source.nodes)
-  if orderChanged || hasHoists || movedExpression || !indexed.source.localExports.isEmpty then
+  -- The inline-declaration proof keeps every plain statement in the entry.
+  let movedStatement := plan.mods.any fun m =>
+    m.name != plan.entry && m.stmts.any (plainStatement indexed.source.nodes)
+  if orderChanged || hasHoists || movedStatement || !indexed.source.localExports.isEmpty then
     EsmSplit.validateModulePaths (plan.mods.map (·.name))
     -- The actual linked schedule below discharges ordering, including effects
     -- and eager reads. The planner still checks placement, scope and coverage.
@@ -255,7 +268,7 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt
     unless movable do
-      throw s!"unsupported unit {unit}: expected a supported declaration or top-level expression statement"
+      throw s!"unsupported unit {unit}: expected a supported declaration or top-level statement"
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
     Except String Unit := do
