@@ -27,7 +27,7 @@ and EgressCredential storage do not move.
   and `subject-uid` under `policy.agentplane.allegedly.works/`, with no Kubernetes owner
   reference. Legacy managed ServiceAccounts use a cross-namespace UID label; credentials
   have a controller ownerReference. A legacy account-use PolicySet can have a legacy UID
-  reference in PostgreSQL. Baseline live findings: 327 RoleBindings and 9
+  reference in PostgreSQL. Baseline live findings: 327 RoleBindings and 8
   ClusterRoleBindings across the six standing grants, without owner references or
   finalizers. Take a fresh snapshot immediately before proceeding.
 - No import of legacy records, UIDs or ad hoc intent. Retain all Git-owned static accounts
