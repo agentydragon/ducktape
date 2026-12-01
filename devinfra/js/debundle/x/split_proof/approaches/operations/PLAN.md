@@ -234,7 +234,7 @@ Handling ideas below are untested sketches, not decisions.
       relative to that module's other imports, and the move is refused
       (`cannot exchange units … may throw ahead`, against an imported
       module's unit). Repro: `entry.mjs` imports `tag` from `vendor.js` and
-      declares `function early() { return tag\`a${1}b\`; }` and a second such
+      declares ``function early() { return tag`a${1}b`; }`` and a second such
       function; moving both refuses, moving one is accepted. This stops the
       probed entry's peel at 90.5%
       ([measurements](debug/production_app_inventory/README.md#peel-with-origin-relative-importmetaurl-21199)).
