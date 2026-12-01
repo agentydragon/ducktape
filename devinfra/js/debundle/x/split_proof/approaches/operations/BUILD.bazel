@@ -391,6 +391,18 @@ js_test(
 )
 
 js_test(
+    name = "template_provider_first_test",
+    data = [
+        "fixtures/template_provider_first/entry.mjs",
+        "fixtures/template_provider_first/operations.json",
+        "fixtures/template_provider_first/vendor.js",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "template_provider_first_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "object_super_test",
     data = [
         "fixtures/object_super/consumer.mjs",
