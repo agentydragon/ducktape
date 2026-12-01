@@ -73,7 +73,7 @@ private def observe (p : Program) (basis : Addr) : List Json :=
     | result => toJson (status result)
 
 private def check (input : Json) : Except String Json := do
-  let ast ← input.getObjVal? "source"
+  let ast ← input.getObjVal? "source" >>= ESTree.Decode.program
   let text ← input.getObjValAs? String "sourceText"
   let spec ← parseSpec (← input.getObjVal? "spec")
   let decoded ← AuthenticatedSource.decodeIndexedSource ast text spec.entry

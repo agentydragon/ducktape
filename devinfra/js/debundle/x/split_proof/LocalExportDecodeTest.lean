@@ -15,19 +15,19 @@ private def onlyModule (p : Program) : IO Module := do
     throw (IO.userError "source entry changed")
   return m
 
-private def decode (j : Json) : IO (Program × List EsmSplit.LocalExportUnit) :=
+private def decode (j : ESTree.Program) : IO (Program × List EsmSplit.LocalExportUnit) :=
   IO.ofExcept (LinkedInput.decodeSingletonSourceWithLocalExports j "entry.mjs")
 
-private def decodeIndexed (j : Json) : IO AuthenticatedSource.IndexedSource :=
+private def decodeIndexed (j : ESTree.Program) : IO AuthenticatedSource.IndexedSource :=
   IO.ofExcept do
-    let sourceText ← j.getObjValAs? String "sourceText"
+    let some sourceText := j.sourceText | throw "program has no sourceText"
     AuthenticatedSource.decodeIndexedSource j sourceText "entry.mjs"
 
 private def require (ok : Bool) (why : String) : IO Unit :=
   unless ok do
     throw (IO.userError why)
 
-private def checkGraph (j : Json) (specText sourceText : String) : IO Unit := do
+private def checkGraph (j : ESTree.Program) (specText sourceText : String) : IO Unit := do
   let decoded ← IO.ofExcept (AuthenticatedSource.decodeIndexedSource j sourceText "entry.mjs")
   let p := decoded.program
   let rows := decoded.localExports
@@ -85,7 +85,7 @@ private def checkGraph (j : Json) (specText sourceText : String) : IO Unit := do
   | _ =>
     throw (IO.userError "a non-const original statement was not refused")
 
-private def checkOmitted (j : Json) (sourceText : String) : IO Unit := do
+private def checkOmitted (j : ESTree.Program) (sourceText : String) : IO Unit := do
   let classification ←
     IO.ofExcept (AuthenticatedSource.decodeSourceClassification j sourceText "entry.mjs")
   require (classification.sourceItems.map LinkedInput.SourceItem.ordinal == List.range 34)
@@ -98,8 +98,8 @@ private def checkOmitted (j : Json) (sourceText : String) : IO Unit := do
   | _ =>
     throw (IO.userError "the checked constructor did not refuse the classified debugger")
 
-private def checkSparse (j : Json) (specText : String) : IO Unit := do
-  let sourceText ← IO.ofExcept (j.getObjValAs? String "sourceText")
+private def checkSparse (j : ESTree.Program) (specText : String) : IO Unit := do
+  let some sourceText := j.sourceText | throw (IO.userError "program has no sourceText")
   let classification ←
     IO.ofExcept (AuthenticatedSource.decodeSourceClassification j sourceText "entry.mjs")
   let decoded ← IO.ofExcept (AuthenticatedSource.checkIndexedSource classification)
@@ -154,7 +154,7 @@ private def checkSparse (j : Json) (specText : String) : IO Unit := do
     built.authored
   let _constructorSound := IndexedCheckedSplit.construct_sound built
 
-private def checkAliases (j : Json) : IO Unit := do
+private def checkAliases (j : ESTree.Program) : IO Unit := do
   let decoded ← decodeIndexed j
   let m ← onlyModule decoded.program
   let [aliases, empty] :=
@@ -196,21 +196,21 @@ private def checkAliases (j : Json) : IO Unit := do
   | _ =>
     throw (IO.userError "dropping an empty row passed original ordinal coverage")
 
-private def checkInline (j : Json) : IO Unit := do
+private def checkInline (j : ESTree.Program) : IO Unit := do
   let (p, rows) ← decode j
   let m ← onlyModule p
   require rows.isEmpty "inline export became standalone metadata"
   require (m.body.map Prod.fst == [0] && m.exports == [("declared", "declared")])
       "inline export changed"
 
-private def checkDefault (j : Json) : IO Unit := do
+private def checkDefault (j : ESTree.Program) : IO Unit := do
   let (p, rows) ← decode j
   let m ← onlyModule p
   require rows.isEmpty "default export became standalone metadata"
   require (m.body.map Prod.fst == [0] && m.exports == [("default", "default")])
       "default export changed"
 
-private def checkMixed (j : Json) : IO Unit := do
+private def checkMixed (j : ESTree.Program) : IO Unit := do
   let (p, rows) ← decode j
   let m ← onlyModule p
   let [row] := rows | throw (IO.userError "expected only the standalone export row")
@@ -219,7 +219,7 @@ private def checkMixed (j : Json) : IO Unit := do
   require (m.exports == [("declared", "declared"), ("alias", "declared")])
       "mixed inline and local export table changed"
 
-private def checkRefused (j : Json) (expected : String) : IO Unit := do
+private def checkRefused (j : ESTree.Program) (expected : String) : IO Unit := do
   match LinkedInput.decodeSingletonSourceWithLocalExports j "entry.mjs" with
   | .ok _ =>
     throw (IO.userError s!"expected refusal: {expected}")
@@ -231,16 +231,17 @@ def main : IO UInt32 := do
   let cases ← IO.ofExcept (Json.parse line >>= Json.getArr?)
   unless cases.size == 12 do
     throw (IO.userError "expected parsed sources, the authored specs and source text")
+  let program (i : Nat) : IO ESTree.Program := IO.ofExcept (ESTree.Decode.program cases[i]!)
   let specText ← IO.ofExcept cases[9]!.getStr?
   let sourceText ← IO.ofExcept cases[10]!.getStr?
   let sparseSpecText ← IO.ofExcept cases[11]!.getStr?
-  checkGraph cases[0]! specText sourceText
-  checkSparse cases[1]! sparseSpecText
-  checkAliases cases[2]!
-  checkInline cases[3]!
-  checkDefault cases[4]!
-  checkRefused cases[5]! "unsupported re-export from another module"
-  checkRefused cases[6]! "checked construction requires an import-free original"
-  checkMixed cases[7]!
-  checkOmitted cases[8]! (sourceText ++ "\ndebugger;")
+  checkGraph (← program 0) specText sourceText
+  checkSparse (← program 1) sparseSpecText
+  checkAliases (← program 2)
+  checkInline (← program 3)
+  checkDefault (← program 4)
+  checkRefused (← program 5) "unsupported re-export from another module"
+  checkRefused (← program 6) "checked construction requires an import-free original"
+  checkMixed (← program 7)
+  checkOmitted (← program 8) (sourceText ++ "\ndebugger;")
   return 0

@@ -1,3 +1,4 @@
+import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.LinkedAsyncMethod
 import EsmSplit.CoreJS.PrimitiveAwait
 import Lean.Data.Json
@@ -34,7 +35,7 @@ private def observed (env : Env) (immediate : Turn World.probe) : Except String 
     ("awaited", toJson awaited)]
 
 private def probe (request : Json) : Except String Json := do
-  let source ← request.getObjVal? "source"
+  let source ← request.getObjVal? "source" >>= ESTree.Decode.program
   let input ← LinkedAsyncMethod.decode source "fixture.mjs"
   match LinkedAsyncMethod.runImmediate World.probe 128 input with
   | .unknown why turn =>

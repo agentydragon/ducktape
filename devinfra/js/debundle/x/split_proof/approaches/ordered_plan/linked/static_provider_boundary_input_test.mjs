@@ -36,7 +36,7 @@ const absent = inspect("output/entry.mjs", {
   "provider.mjs": { type: "ProviderInterface", exports: ["value", "alternate", "set"] },
 });
 assert.equal(absent.status, "refused", JSON.stringify(absent));
-assert.equal(absent.reason, "provider.mjs: expected an ESTree Program");
+assert.equal(absent.reason, "provider.mjs: expected a Program, found ProviderInterface");
 
 function inspectSourceFree(entry, iface = { exports: ["value", "alternate", "set"], code: 73 }) {
   const input = { source, interface: iface, files: { "entry.mjs": parse(entry), "part.mjs": part } };

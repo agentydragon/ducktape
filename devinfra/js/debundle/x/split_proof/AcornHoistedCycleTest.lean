@@ -71,7 +71,7 @@ This layout deliberately puts the call in the scanner before the entry's
 Position initializer. It is a counterexample to allowing eager fall-through. -/
 private def checkEager (input : Json) (candidate : Program) : Except String Json := do
   let source ←
-    AuthenticatedSource.decodeIndexedSource (← input.getObjVal? "eagerSource")
+    AuthenticatedSource.decodeIndexedSource (← input.getObjVal? "eagerSource" >>= ESTree.Decode.program)
         (← input.getObjValAs? String "eagerText") candidate.entry
   let some (6, stmt) :=
     source.source.body.getLast? | throw "missing original eager call at ordinal 6"
@@ -80,7 +80,7 @@ private def checkEager (input : Json) (candidate : Program) : Except String Json
       modules :=
         candidate.modules.map fun m =>
           if m.name == "scanner.mjs" then { m with body := m.body ++ [(6, stmt)] } else m }
-  let eager ← ConstructedOutput.decodeConstructedOutput (← input.getObjVal? "eagerFiles") layout
+  let eager ← ConstructedOutput.decodeConstructedOutput (← input.getObjVal? "eagerFiles" >>= ESTree.Decode.files) layout
   let reason ←
     match IndexedHoistedSwap.checkBehavior source.program eager with
     | .error reason =>
@@ -99,7 +99,7 @@ private def checkEager (input : Json) (candidate : Program) : Except String Json
 private def check (input : Json) : Except String Json := do
   let spec ← parseSpec (← input.getObjVal? "spec")
   let decoded ←
-    AuthenticatedSource.decodeIndexedSource (← input.getObjVal? "source")
+    AuthenticatedSource.decodeIndexedSource (← input.getObjVal? "source" >>= ESTree.Decode.program)
         (← input.getObjValAs? String "sourceText") spec.entry
   let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let seq ← IndexedSourceSchedule.checkSequence decoded bundle
@@ -129,12 +129,12 @@ private def check (input : Json) : Except String Json := do
             (1, "scanner.mjs")]))
       "unexpected ownership in the authored plan"
   expect (decide (candidate.regions = decoded.program.regions)) "allocation regions differ"
-  let _ ← ConstructedOutput.checkConstructedOutput (← input.getObjVal? "files") candidate
+  let _ ← ConstructedOutput.checkConstructedOutput (← input.getObjVal? "files" >>= ESTree.Decode.files) candidate
   let pair ← checkProbePair decoded.program candidate
   let _ ← IndexedHoistedSwap.checkBehavior decoded.program candidate
   let sourceCells ← audit pair.before "entry.mjs"
   let candidateCells ← audit pair.after "scanner.mjs"
-  let wrong ← ConstructedOutput.decodeConstructedOutput (← input.getObjVal? "wrongFiles") candidate
+  let wrong ← ConstructedOutput.decodeConstructedOutput (← input.getObjVal? "wrongFiles" >>= ESTree.Decode.files) candidate
   let wrongPair ← checkProbePair decoded.program wrong
   let wrongCapture ← nameAt wrongPair.after.linked "scanner.mjs" "isNewLine"
   let scan ← nameAt wrongPair.after.linked "scanner.mjs" "nextLineBreak"

@@ -24,9 +24,9 @@ private def checkResult (program : Program) : Except String Unit := do
 
 private def check (input : Json) : Except String Json := do
   let spec ← input.getObjValAs? String "spec" >>= EsmSplit.parseAuthoredSpec
-  let ast ← input.getObjVal? "ast"
+  let ast ← input.getObjVal? "ast" >>= ESTree.Decode.program
   let decoded ←
-    AuthenticatedSource.decodeIndexedSource ast (← ast.getObjValAs? String "sourceText") spec.entry
+    AuthenticatedSource.decodeIndexedSource ast (← ast.sourceText.elim (throw "program has no sourceText") pure) spec.entry
   let B := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let schedule ← IndexedSourceSchedule.check decoded B spec
   let P := schedule.plan
