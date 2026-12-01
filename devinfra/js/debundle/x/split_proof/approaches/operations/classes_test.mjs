@@ -70,3 +70,12 @@ test("refuse moving a subclass ahead of the parent that stays behind", () => {
     /cannot exchange units 0 and 1/
   );
 });
+
+test("refuse a class with a static member named prototype", () => {
+  // An early SyntaxError: the parser refuses it before CoreJS sees the class.
+  rejectMove(
+    "class Box { static prototype() { return 1; } } export { Box };",
+    [0],
+    /Classes may not have a static property named prototype/
+  );
+});
