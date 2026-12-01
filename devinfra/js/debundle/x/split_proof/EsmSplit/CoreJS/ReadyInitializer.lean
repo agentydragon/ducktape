@@ -1,8 +1,9 @@
 import EsmSplit.CoreJS.ClassOrigin
 import EsmSplit.CoreJS.Frame
 
-/-! An initializer built from primitives, binding reads, arrays and object
-literals with string keys does not throw once every binding it reads is
+/-! An initializer built from primitives, binding reads, functions, regular
+expressions, local operators, arrays and object literals with string keys
+does not throw once every binding it reads is
 initialized. A moved declaration of this shape therefore cannot throw ahead of
 the units it crosses. Classes are excluded: defining a static `prototype`
 throws in the model. -/
@@ -46,10 +47,103 @@ theorem noThrow_alloc (o : Obj) (s : State W) : ((alloc o : M W Addr) s).NoThrow
   unfold alloc
   split <;> trivial
 
+/-- A computation that does not throw from any state. -/
+def NeverThrows {α : Type} (m : M W α) : Prop :=
+  ∀ s, (m s).NoThrow
+
+theorem NeverThrows.bind {α β : Type} {m : M W α} {f : α → M W β} (hm : NeverThrows m)
+    (hf : ∀ a, NeverThrows (f a)) : NeverThrows (m >>= f) :=
+  fun s => noThrow_bind (hm s) fun a s' _ => hf a s'
+
+theorem neverThrows_pure {α : Type} (a : α) : NeverThrows (pure a : M W α) := fun _ => trivial
+
+theorem neverThrows_alloc (o : Obj) : NeverThrows (alloc o : M W Addr) := noThrow_alloc o
+
+theorem neverThrows_modifyObj (a : Addr) (f : Obj → Obj) : NeverThrows (modifyObj a f : M W Unit) :=
+  fun _ => trivial
+
+theorem neverThrows_newCells : ∀ bs : List (Name × Binding), NeverThrows (newCells bs : M W _)
+  | [] => neverThrows_pure _
+  | (_, b) :: rest => by
+    unfold newCells
+    refine NeverThrows.bind (fun s => ?_) fun _ =>
+      (neverThrows_newCells rest).bind fun _ => neverThrows_pure _
+    unfold newCell
+    split <;> trivial
+
+theorem neverThrows_selfScope (env : Env) (self : Bool) (name : Name) :
+    NeverThrows (selfScope env self name : M W Env) := by
+  unfold selfScope
+  cases self
+  · exact neverThrows_pure _
+  · exact (neverThrows_newCells _).bind fun _ => neverThrows_pure _
+
+theorem neverThrows_initVar (env : Env) (x : Name) (v : Val) :
+    NeverThrows (initVar env x v : M W Unit) := by
+  intro s
+  unfold initVar
+  cases env.vars.lookup x <;> trivial
+
+theorem neverThrows_initSelf (env : Env) (self : Bool) (name : Name) (v : Val) :
+    NeverThrows (initSelf env self name v : M W Unit) := by
+  unfold initSelf
+  cases self
+  · exact neverThrows_pure _
+  · exact neverThrows_initVar _ _ _
+
+theorem neverThrows_addPrototype (a : Addr) (kind : FuncKind) :
+    NeverThrows (addPrototype a kind : M W Unit) := by
+  unfold addPrototype
+  exact (neverThrows_alloc _).bind fun _ => neverThrows_modifyObj _ _
+
+theorem neverThrows_makeFunc (env : Env) (f : Func) (displayName : String) :
+    NeverThrows (makeFunc env f displayName : M W Val) := by
+  unfold makeFunc
+  refine (neverThrows_selfScope _ _ _).bind fun _ => (neverThrows_alloc _).bind fun _ => ?_
+  refine NeverThrows.bind ?_ fun _ => (neverThrows_initSelf _ _ _ _).bind fun _ => neverThrows_pure _
+  split
+  · exact neverThrows_addPrototype _ _
+  · exact neverThrows_pure _
+
+private theorem toBoolean_noError (v : Val) (k : ErrorKind) (msg : String) :
+    toBoolean v ≠ .error (.error k msg) := by
+  cases v <;> simp [toBoolean, inspectsHost, pure, Except.pure]
+
+/-- A local unary operator on the value its operand gives raises no language error. -/
+private theorem localUnary_noError {op : UnOp} {operand : Expr} (h : localUnaryOperand op operand = true)
+    {n : Nat} {env : Env} {s s' : State W} {v : Val} (run : evalExpr n env operand s = .ok v s')
+    (st : State W) (k : ErrorKind) (msg : String) : unop st op v ≠ .error (.error k msg) := by
+  rcases localUnaryOperand_ops h with rfl | rfl | rfl
+  · simp [unop, pure, Except.pure]
+  · simp only [unop, Functor.map, Except.map]
+    cases hb : toBoolean v with
+    | error e =>
+      rcases e with ⟨k', msg'⟩ | why
+      · exact (toBoolean_noError v k' msg' hb).elim
+      · simp
+    | ok b => simp
+  · simp only [localUnaryOperand, beq_iff_eq, Bool.or_eq_true, Bool.and_eq_true] at h
+    obtain ⟨x, rfl⟩ : ∃ x, operand = .num x := by
+      rcases h with (h | ⟨-, h⟩) | ⟨h, -⟩
+      · cases h
+      · cases operand <;> simp_all
+      · cases h
+    cases n with
+    | zero => simp [evalExpr, outOfFuel] at run
+    | succ n =>
+      simp only [evalExpr] at run
+      cases run
+      simp [unop, toNumber, Functor.map, Except.map, pure, Except.pure]
+
 mutual
-/-- The initializer fragment: primitives, binding reads, arrays and string-keyed object literals. -/
+/-- The initializer fragment: primitives, binding reads, functions, regular
+expressions, literal arithmetic, local unary operators, arrays and
+string-keyed object literals. -/
 def Expr.ready : Expr → Bool
-  | .undef | .null | .bool _ | .num _ | .str _ | .var _ => true
+  | .undef | .null | .bool _ | .num _ | .str _ | .var _ | .host _ | .this | .func _
+  | .regexp _ => true
+  | e@(.binary ..) => e.literalArithmetic
+  | .unary op operand => localUnaryOperand op operand && operand.ready
   | .arr elems => readyAll elems
   | .obj props => readyProps props
   | _ => false
@@ -235,7 +329,22 @@ theorem ready_noThrow (n : Nat) :
       fun env a ps s hr he hi ho => ?_⟩
     · cases e <;> simp only [Expr.ready, Bool.false_eq_true] at hr
       all_goals unfold evalExpr
-      case undef | null | bool | num | str => trivial
+      case undef | null | bool | num | str | host | this => trivial
+      case func f => exact neverThrows_makeFunc env f _ s
+      case regexp data =>
+        exact noThrow_bind (noThrow_alloc _ s) fun _ _ _ => noThrow_pure _ _
+      case binary op a b =>
+        change (evalExpr (n + 1) env (.binary op a b) s).NoThrow
+        rcases evalExpr_literalArithmetic (W := W) (n + 1) env _ hr with hf | ⟨x, hx⟩
+        · rw [hf]; trivial
+        · rw [hx]; trivial
+      case unary op operand =>
+        simp only [Bool.and_eq_true] at hr
+        simp only [Expr.allocOnly, Bool.and_eq_true] at he
+        change (evalExpr (n + 1) env (.unary op operand) s).NoThrow
+        rw [evalExpr_localUnary hr.1]
+        refine noThrow_bind (ihE env operand s hr.2 he.2 (by simpa [Expr.readsNow] using hi))
+          fun v s1 h1 => noThrow_lift (localUnary_noError hr.1 h1 _) s1
       case var x => exact readVar_noThrow (hi.sub fun _ h => by simpa [Expr.readsNow] using h)
       case arr elems =>
         refine noThrow_bind (ihA env elems s hr he (by simpa [Expr.readsNow] using hi))
