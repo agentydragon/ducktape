@@ -68,10 +68,6 @@ class PolicyControllerRbac(Construct):
                 RolePolicyRule(
                     resources=[custom_resource(GROUP, "kubernetesrolesets")], verbs=["get", "list", "watch"]
                 ),
-                # PolicyService serves identities, a launch's create of one and the operator's delete.
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, "identities")], verbs=["get", "list", "watch", "delete", "create"]
-                ),
                 # Deleting is how a grant or a managed account expires.
                 RolePolicyRule(
                     resources=[

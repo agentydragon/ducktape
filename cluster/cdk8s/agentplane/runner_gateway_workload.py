@@ -246,8 +246,10 @@ class RunnerGateway(Construct):
         sessions_settings = Settings(
             sandbox_namespace=namespace,
             policy_namespace=namespace,
-            # Off until the Identity store cutover: with identity_store kubernetes the claim RPCs answer UNIMPLEMENTED.
-            identity_claims=IdentityClaims.DISABLED,
+            # The gateway Sessions SVID maps to the `session` claim kind in claim_owners (policy_controller.py).
+            identity_claims=IdentityClaims.ENABLED,
+            identity_claim_sync_interval_seconds=60,
+            identity_claim_timeout_seconds=5,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),

@@ -23,8 +23,7 @@ cdk8s_import(
     visibility = ["//cluster/cdk8s:__subpackages__"],
 )
 
-# The typed construct for the flip (slice 4.9), which emits the declared Identities as this kind and
-# replaces the `//agentplane/crds:identity` import.
+# The declared Identities' kind (cluster/cdk8s/providers/agentplane/identity.py).
 cdk8s_import(
     name = "identity",
     crd = "//cluster/providers/agentplane/apis/v1alpha1:identity_crd",

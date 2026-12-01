@@ -133,9 +133,8 @@ class McpEdge(Construct):
             host="0.0.0.0",
             http_port=self.http.pod_port,
             operator_oidc=props.operator_oidc,
-            # Off until the cutover to the database Identity store (slice 4.9): PolicyService answers the claim RPCs
-            # UNIMPLEMENTED until then. The SVID above maps to the `connection` claim kind in claim_owners.
-            identity_claims=IdentityClaims(mode=IdentityClaimsMode.OFF, call_timeout_seconds=5, sync_period_seconds=60),
+            # The SVID above maps to the `connection` claim kind in claim_owners (policy_controller.py).
+            identity_claims=IdentityClaims(mode=IdentityClaimsMode.ON, call_timeout_seconds=5, sync_period_seconds=60),
         )
         settings = SettingsFile(
             self,

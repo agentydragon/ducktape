@@ -31,8 +31,8 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        "//agentplane/crds:identity",
         "//agentplane/crds:policybinding",
+        "//cluster/cdk8s/providers/crossplane:identity",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],
