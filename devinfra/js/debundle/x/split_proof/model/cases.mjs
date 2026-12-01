@@ -324,6 +324,63 @@ export const cases = [
     end: "normal",
   },
   {
+    name: "private accessors, static private elements and brand checks",
+    source: `
+      let log = "";
+      class Gauge {
+        static #made = 0;
+        static #first = Gauge.#bump();
+        #celsius = 0;
+        get #fahrenheit() { return this.#celsius * 9 / 5 + 32; }
+        set #fahrenheit(value) { this.#celsius = (value - 32) * 5 / 9; }
+        get #label() { return "gauge"; }
+        set #only(value) { log += " " + value; }
+        static #bump() { return ++Gauge.#made; }
+        static get #count() { return Gauge.#made; }
+        constructor(f) { Gauge.#bump(); this.#fahrenheit = f; }
+        read() { return this.#label + " " + this.#celsius + " " + this.#fahrenheit; }
+        bump() { this.#fahrenheit += 18; this.#only = this.#celsius; return this.#celsius; }
+        relabel() { this.#label = "other"; }
+        peek() { return this.#only; }
+        #cache = null;
+        cached() { return (this.#cache ??= this.#celsius) + " " + (this.#label ||= "other"); }
+        static count() { return Gauge.#count + " " + Gauge.#first; }
+        static owns(o) { return #fahrenheit in o; }
+        static ownsStatic(o) { return #made in o; }
+        static celsius(o) { return o.#celsius; }
+        static { log += (#made in Gauge) + " " + (#celsius in Gauge) + " " + Gauge.#count; }
+      }
+      const gauge = new Gauge(212);
+      console.log(gauge.read(), gauge.bump(), Gauge.count(), log);
+      console.log(Gauge.owns(gauge), Gauge.owns({}), Gauge.ownsStatic(Gauge), Gauge.ownsStatic(gauge));
+      try { gauge.relabel(); } catch { console.log("no setter"); }
+      try { gauge.peek(); } catch { console.log("no getter"); }
+      try { Gauge.owns(1); } catch { console.log("primitive"); }
+      try { Gauge.celsius({}); } catch { console.log("foreign"); }
+      class Sub extends Gauge {}
+      console.log(Sub.count(), Gauge.ownsStatic(Sub), gauge.cached());
+    `,
+    end: "normal",
+  },
+  {
+    name: "each evaluation of a class body has its own private brands",
+    source: `
+      function make() {
+        return class {
+          #brand = 1;
+          #m() { return this.#brand; }
+          static owns(o) { return #brand in o; }
+          static call(o) { return o.#m(); }
+        };
+      }
+      const A = make();
+      const B = make();
+      console.log(A.owns(new A()), A.owns(new B()), B.owns(new B()), A.call(new A()));
+      try { A.call(new B()); } catch { console.log("other brand"); }
+    `,
+    end: "normal",
+  },
+  {
     name: "optional call of a lexical task skips arguments only for a nullish task",
     source: `
       let reads = 0;

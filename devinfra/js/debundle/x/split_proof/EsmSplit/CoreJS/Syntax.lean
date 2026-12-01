@@ -123,6 +123,10 @@ inductive PrivateOp where
   | set
   | addField
   | addMethod
+  /-- Install a getter and a setter, `undefined` where the class declares none. -/
+  | addAccessor
+  /-- `#x in o`: whether `o` has the element. -/
+  | has
   deriving DecidableEq, Repr
 
 /-- Primitive operations and opaque ambient references used by the interpreter. -/
@@ -465,7 +469,8 @@ def funDecls (ss : List Stmt) : List Func :=
 /-- Private element installation itself completes the field definition. The hidden
 name table is the destination, so there is no ordinary own property to create. -/
 def Expr.installsPrivate : Expr → Bool
-  | .prim (.privateSlot .addField) _ | .prim (.privateSlot .addMethod) _ => true
+  | .prim (.privateSlot .addField) _ | .prim (.privateSlot .addMethod) _
+  | .prim (.privateSlot .addAccessor) _ => true
   | _ => false
 
 /-- The initializers of the fields of a class body, in order. -/

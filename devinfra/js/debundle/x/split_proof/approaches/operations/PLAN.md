@@ -44,6 +44,12 @@ Handling ideas below are untested sketches, not decisions.
       statement wrappers, a class pinned for its `import()` (see dynamic-import
       step 2), and 3 worker scripts (see classic scripts). #21055 admitted
       `super` on the concrete path only.
+- [ ] **`super` in a private method or accessor refuses its module**
+      (`unsupported super in private method or accessor`). The lowering
+      creates the function in a computed key or static block, without the
+      home object (the prototype, or the class for a static element) that
+      `makeClassMethod` gives a public method. Not yet counted in the probed
+      app.
 - [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
@@ -143,7 +149,8 @@ Handling ideas below are untested sketches, not decisions.
       Observer masking (`checkMaskedMove?`) does not yet apply to read
       regions. Classes whose definition reads a binding (a subclass of a
       local class or of `Error`, `[Symbol.iterator]` keys) are not yet
-      exercised on this path. Sketch: frame only the read cells, not whole
+      exercised on this path. A class with private names allocates their
+      tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
 - [ ] **Trusted base: the TDZ gate.** The pivot proof relates normal

@@ -1505,25 +1505,39 @@ def checkForInWrite (base target key : Val) : M W Val := do
 
 /-- Each private name owns a fresh, unreachable null-prototype table. Keys encode
 heap receiver identity; the associated descriptor distinguishes writable fields
-from methods. JavaScript reflection only sees the receiver's public properties. -/
-def privateSlot (op : PrivateOp) (table receiver value : Val) : M W Val := do
+from methods and accessors. An accessor holds `undefined` for a missing half.
+JavaScript reflection only sees the receiver's public properties. -/
+def privateSlot (call : Call W) (op : PrivateOp) (table receiver value setter : Val) : M W Val := do
   let table ← requireObj "private name table" table
-  let receiver ← requireObj "private member receiver" receiver
-  let key := PropertyKey.symbol receiver
+  let key := PropertyKey.symbol (← requireObj "private member receiver" receiver)
   let present ← lookupProp table key
   match op, present with
   | .get, some (.data v ..) =>
     pure v
+  | .get, some (.accessor .undef ..) =>
+    throwErr .type "private accessor was defined without a getter"
+  | .get, some (.accessor getter ..) =>
+    call getter receiver []
   | .set, some (.data _ true ..) =>
     defineOwn table key { value := some value }
     pure value
   | .set, some (.data _ false ..) =>
     throwErr .type "cannot assign to a private method"
+  | .set, some (.accessor _ .undef ..) =>
+    throwErr .type "private accessor was defined without a setter"
+  | .set, some (.accessor _ set ..) => do
+    let _ ← call set receiver [value]
+    pure value
   | .addField, none | .addMethod, none =>
     defineOwn table key { value := some value, writable := some (op == .addField) }
     pure value
-  | .addField, some _ | .addMethod, some _ =>
+  | .addAccessor, none =>
+    defineOwn table key { get := some value, set := some setter }
+    pure .undef
+  | .addField, some _ | .addMethod, some _ | .addAccessor, some _ =>
     throwErr .type "duplicate private element"
+  | .has, present =>
+    pure (.bool present.isSome)
   | _, _ =>
     throwErr .type "receiver does not have this private element"
 
@@ -1582,7 +1596,7 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
   | .instanceOf =>
     instanceOf call (arg 0) (arg 1)
   | .privateSlot op =>
-    privateSlot op (arg 0) (arg 1) (arg 2)
+    privateSlot call op (arg 0) (arg 1) (arg 2) (arg 3)
   | .callWithReceiver =>
     call (arg 0) (arg 1) (args.drop 2)
   | .checkArrayFrom =>
