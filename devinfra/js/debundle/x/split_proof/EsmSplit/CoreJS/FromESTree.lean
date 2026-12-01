@@ -463,6 +463,14 @@ private def privateTable (name : String) :=
 private def privateMethodValue (name : String) :=
   ":private-method:" ++ name
 
+/-- The one function of an instance private method or accessor half per class
+evaluation. Brand installation runs as the first instance field, whose home
+object is the prototype, so the function made there resolves `super` like a
+public method. The first construction makes it; later ones reuse it. Until
+then no code can reach it. -/
+private def privateMethodOnce (binding : Name) (f : Func) : Expr :=
+  .assignLogical (.var binding) .nullish (.func f)
+
 /-- A static private element is installed on the class by a static block in its
 place: ECMA-262 adds static private methods and accessors before any static
 field or block runs, and defines static fields in source order. The block, like
@@ -1805,8 +1813,6 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
             members.push (if static then privateStaticBlock install else .field false (.str "") install)
         else
           let kind ← field member "kind"
-          unless (namesOfType "Super" value).isEmpty do
-            throw "unsupported super in private method or accessor"
           if kind == "get" || kind == "set" then
             let f ← linkedFunction profile imports .method (kind ++ " " ++ label) false value
             let (getter, setter) :=
@@ -1824,12 +1830,10 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
             continue
           let binding := privateMethodValue spelling
           declarations := declarations ++ [.decl .let_ binding .undef]
-          -- Class members see the inner class-name binding. Create the one shared
-          -- function there; every instance receives the same immutable method value.
-          let make := Expr.seq (.assign (.var binding) (.func f)) (.str "")
           brands :=
             brands.push
-              (.field false make (.prim (.privateSlot .addMethod) [table, .this, .var binding]))
+              (.field false (.str "")
+                (.prim (.privateSlot .addMethod) [table, .this, privateMethodOnce binding f]))
         continue
       let (key, keyExpr) ←
         if ← member.getObjValAs? Bool "computed" then
@@ -1888,14 +1892,16 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
             (privateStaticBlock (.prim (.privateSlot .addAccessor) [table, .this, half getter, half setter]))
       else
         -- Like a private method: one getter and one setter per class evaluation.
-        let get := privateMethodValue ("get " ++ spelling)
-        let set := privateMethodValue ("set " ++ spelling)
-        declarations := declarations ++ [.decl .let_ get .undef, .decl .let_ set .undef]
-        let make :=
-          Expr.seq (.assign (.var get) (half getter)) (.seq (.assign (.var set) (half setter)) (.str ""))
+        let once (affix : String) : Option Func → Expr
+          | some f => privateMethodOnce (privateMethodValue (affix ++ spelling)) f
+          | none => .undef
+        declarations :=
+          declarations ++ [.decl .let_ (privateMethodValue ("get " ++ spelling)) .undef,
+            .decl .let_ (privateMethodValue ("set " ++ spelling)) .undef]
         brands :=
           brands.push
-            (.field false make (.prim (.privateSlot .addAccessor) [table, .this, .var get, .var set]))
+            (.field false (.str "")
+              (.prim (.privateSlot .addAccessor) [table, .this, once "get " getter, once "set " setter]))
     let ordered := brands.toList ++ staticBrands.toList ++ members.toList
     let cls ←
       if parent == .null then

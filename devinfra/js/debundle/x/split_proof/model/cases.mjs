@@ -381,6 +381,33 @@ export const cases = [
     end: "normal",
   },
   {
+    name: "super in private methods and accessors uses the prototype or the class as home object",
+    source: `
+      class Base {
+        greet() { return "base"; }
+        static make() { return "made"; }
+        get v() { return this.stored ?? 0; }
+        set v(x) { this.stored = x * 2; }
+      }
+      class Child extends Base {
+        #greet() { return super.greet() + "!"; }
+        get #tag() { return super.greet().length; }
+        set #tag(x) { super.v = x; }
+        static #make() { return super.make() + "?"; }
+        static get #kind() { return super.make().length; }
+        static #count = Child.#make();
+        run() { this.#tag = 3; return this.#greet() + " " + this.#tag + " " + this.v + " " + this.stored; }
+        static run() { return Child.#make() + " " + Child.#kind + " " + Child.#count; }
+        static same(a, b) { return a.#greet === b.#greet; }
+      }
+      const first = new Child();
+      console.log(first.run(), Child.run(), Child.same(first, new Child()));
+      Base.prototype.greet = function () { return "patched"; };
+      console.log(first.run());
+    `,
+    end: "normal",
+  },
+  {
     name: "optional call of a lexical task skips arguments only for a nullish task",
     source: `
       let reads = 0;

@@ -269,8 +269,11 @@ and static private fields, methods and accessors, a getter without a setter,
 calls `super`, and a factory evaluating one class body twice. Its consumer
 checks brands, counts and the `TypeError` for a foreign receiver or a missing
 setter. A class with private names allocates its tables in a call, so it never
-runs ahead of an earlier effect. `super` inside a private method or accessor
-still refuses its module.
+runs ahead of an earlier effect. A private method or accessor resolves `super`
+from the prototype, or from the class for a static one, like a public method.
+The [private super fixture](fixtures/private_super/) moves a subclass whose
+private methods and accessors read, call and assign through `super`, after its
+parent; its consumer then patches the parent.
 The [class fixture](fixtures/classes/) peels the entry front to back. It
 moves an error class, then the statement that patches its prototype, then a
 class with a static factory and a getter. A subclass that calls `super`

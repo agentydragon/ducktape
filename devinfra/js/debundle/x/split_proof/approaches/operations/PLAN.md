@@ -45,12 +45,6 @@ Handling ideas below are untested sketches, not decisions.
       statement wrappers, a class pinned for its `import()` (see dynamic-import
       step 2), and 3 worker scripts (see classic scripts). #21055 admitted
       `super` on the concrete path only.
-- [ ] **`super` in a private method or accessor refuses its module**
-      (`unsupported super in private method or accessor`). The lowering
-      creates the function in a computed key or static block, without the
-      home object (the prototype, or the class for a static element) that
-      `makeClassMethod` gives a public method. Not yet counted in the probed
-      app.
 - [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
