@@ -56,21 +56,6 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if err := s.identities.protected(identity); err != nil {
 		return nil, err
 	}
-	var referencing []string
-	if kubePolicyFixtures && s.policies == nil {
-		var bindings policyapi.PolicyBindingList
-		if err := s.objects.List(ctx, &bindings, client.InNamespace(s.namespace)); err != nil {
-			slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
-			return nil, status.Error(codes.Unavailable, "PolicyBinding inventory is unavailable")
-		}
-		for _, binding := range bindings.Items {
-			bound := binding.Spec.Subject.Identity
-			if bound != nil && bound.Name == identity.Name && !binding.OwnedByIdentity(types.UID(identity.UID)) {
-				referencing = append(referencing, binding.Name)
-			}
-		}
-		slices.Sort(referencing)
-	}
 	// Match the resolver: name-only subjects follow the live Identity.
 	var credentials []string
 	for _, namespace := range s.workloadNamespaces {
@@ -87,26 +72,14 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 		}
 	}
 	slices.Sort(credentials)
-	if len(referencing) > 0 || len(credentials) > 0 {
+	if len(credentials) > 0 {
 		failure := &errdetails.PreconditionFailure{}
-		var named []string
-		if len(referencing) > 0 {
-			named = append(named, "PolicyBindings it does not own: "+strings.Join(referencing, ", "))
-		}
-		for _, name := range referencing {
-			failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
-				Type: "PolicyBinding", Subject: name, Description: "names this Identity and is not owned by it",
-			})
-		}
-		if len(credentials) > 0 {
-			named = append(named, "WorkloadCredentials: "+strings.Join(credentials, ", "))
-		}
 		for _, name := range credentials {
 			failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
 				Type: workloadapi.Kind, Subject: name, Description: "acts as this Identity",
 			})
 		}
-		refusal, err := status.New(codes.FailedPrecondition, "Identity is named by "+strings.Join(named, "; and by ")).WithDetails(failure)
+		refusal, err := status.New(codes.FailedPrecondition, "Identity is named by WorkloadCredentials: "+strings.Join(credentials, ", ")).WithDetails(failure)
 		if err != nil {
 			return nil, status.Error(codes.Internal, "Identity refusal could not be encoded")
 		}
@@ -122,13 +95,6 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	}
 	if request.GetValidateOnly() {
 		return &policypb.DeleteIdentityResponse{}, nil
-	}
-	// The Identity is gone for good; a failure here leaves bindings that no live Identity owns, which are inert
-	// and which the sweeper removes.
-	if kubePolicyFixtures && s.policies == nil {
-		if err := s.deleteIdentityBindings(ctx, types.UID(identity.UID)); err != nil {
-			slog.ErrorContext(ctx, "PolicyService could not delete the PolicyBindings of a deleted Identity; the sweeper retries", "error", err)
-		}
 	}
 	return &policypb.DeleteIdentityResponse{Revision: revision}, nil
 }

@@ -29,9 +29,6 @@ import (
 )
 
 func (r *Reconciler) readBinding(ctx context.Context, name client.ObjectKey, binding *policyapi.PolicyBinding) error {
-	if kubePolicyFixtures && r.Policies == nil {
-		return r.Get(ctx, name, binding)
-	}
 	record, err := r.Policies.Policy(ctx, identitystore.Binding, name.Name)
 	if err != nil {
 		return err
@@ -40,9 +37,6 @@ func (r *Reconciler) readBinding(ctx context.Context, name client.ObjectKey, bin
 }
 
 func (r *Reconciler) readSet(ctx context.Context, name client.ObjectKey, set *policyapi.PolicySet) error {
-	if kubePolicyFixtures && r.Policies == nil {
-		return r.Get(ctx, name, set)
-	}
 	record, err := r.Policies.Policy(ctx, identitystore.Set, name.Name)
 	if err != nil {
 		return err
@@ -51,11 +45,6 @@ func (r *Reconciler) readSet(ctx context.Context, name client.ObjectKey, set *po
 }
 
 func (r *Reconciler) listBindings(ctx context.Context) ([]policyapi.PolicyBinding, error) {
-	if kubePolicyFixtures && r.Policies == nil {
-		var list policyapi.PolicyBindingList
-		err := r.List(ctx, &list, client.InNamespace(r.PolicyNamespace))
-		return list.Items, err
-	}
 	records, err := r.Policies.Policies(ctx, identitystore.Binding)
 	if err != nil {
 		return nil, err
@@ -74,9 +63,6 @@ func policyNotFound(err error) bool {
 }
 
 func (r *Reconciler) expireBinding(ctx context.Context, binding *policyapi.PolicyBinding) (time.Duration, bool, error) {
-	if kubePolicyFixtures && r.Policies == nil {
-		return r.expire(ctx, binding, binding.Spec.ExpiresAt)
-	}
 	if binding.Spec.ExpiresAt == nil {
 		return 0, false, nil
 	}

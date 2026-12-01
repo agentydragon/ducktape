@@ -36,6 +36,7 @@ go_library(
 
 go_test(
     name = "reader_test",
+    size = "medium",
     srcs = [
         "fixture_test.go",
         "identities_test.go",
@@ -44,6 +45,7 @@ go_test(
         "rules_test.go",
     ],
     embed = [":reader"],
+    tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",

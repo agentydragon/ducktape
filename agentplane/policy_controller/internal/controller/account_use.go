@@ -17,7 +17,6 @@ import (
 	egressapplyv1 "github.com/agentydragon/ducktape/agentplane/egress/client/applyconfigurations/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyapplyv1 "github.com/agentydragon/ducktape/agentplane/policy/client/applyconfigurations/api/v1alpha1"
 )
 
 const (
@@ -65,16 +64,7 @@ func (r *Reconciler) ensureAccountUse(ctx context.Context, account *policyapi.Ma
 	}
 	// No method or path list, as for a static account: what the account may do is the API server's
 	// answer, and narrowing verbs here would be a weaker copy of RBAC.
-	if !kubePolicyFixtures || r.Policies != nil {
-		return r.ensureDatabaseAccountSet(ctx, account, name)
-	}
-	set := policyapplyv1.PolicySet(name, r.PolicyNamespace).
-		WithSpec(policyapplyv1.PolicySetSpec().WithRules(policyapplyv1.Rule().
-			WithType(resources.EgressRuleType).
-			WithHosts(localAPIServerHost).
-			WithClusterInternal(true).
-			WithCredentialRef(policyapplyv1.CredentialRef().WithName(name))))
-	return r.applyOwned(ctx, account, set, PolicySetConflict)
+	return r.ensureDatabaseAccountSet(ctx, account, name)
 }
 
 // accountDescription is what a static account's description says: what the account is.

@@ -13,7 +13,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 // databaseIdentities keeps the Identity record in the Policy Controller's database: the PolicyService of
@@ -107,18 +106,6 @@ func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, 
 		return nil, nil
 	}
 	return &revision, nil
-}
-
-func (d *databaseIdentities) liveUIDs(ctx context.Context) (sets.Set[string], error) {
-	snapshot, err := d.store.Snapshot(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	live := sets.New[string]()
-	for _, record := range snapshot.Live {
-		live.Insert(record.UID.String())
-	}
-	return live, nil
 }
 
 // identityView is one WatchIdentities stream's reads of the database. Only follow's goroutine uses it.

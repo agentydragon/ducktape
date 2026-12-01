@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 )
 
 const (
@@ -48,33 +49,23 @@ func newReconciler(t *testing.T, expiresAt *metav1.Time, clusterRoles ...string)
 	}
 	objects := []client.Object{
 		&corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Namespace: subjectNamespace, Name: "test-account", UID: "uid-account"}},
-		&policyapi.PolicySet{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-diagnostics"},
-			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{
-				{Type: "kubernetes_role_binding", Role: &policyapi.RoleRef{Kind: "ClusterRole", Name: namespaceReader}, Namespaces: []string{"test-team-a", "test-team-b"}},
-				{Type: "kubernetes_cluster_role_binding", ClusterRole: nodeReader},
-			}},
-		},
-		&policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-grant", UID: "uid-grant"},
-			Spec: policyapi.PolicyBindingSpec{
-				Subject:    policyapi.Subject{Namespace: subjectNamespace, Name: "test-account"},
-				PolicySets: []string{"test-diagnostics"},
-				ExpiresAt:  expiresAt,
-			},
-		},
 	}
+	store := openControllerStore(t)
+	insertPolicy(t, store, testPolicySet("test-diagnostics", []string{"test-team-a", "test-team-b"}, true))
+	binding := testPolicyBinding("test-grant", "test-account", "test-diagnostics")
+	binding.Spec.ExpiresAt = expiresAt
+	insertPolicy(t, store, binding)
+
 	for _, name := range clusterRoles {
 		objects = append(objects, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: name}})
 	}
 	c := fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(objects...).
-		WithStatusSubresource(&policyapi.PolicyBinding{}).
 		WithIndex(&rbacv1.RoleBinding{}, nativeBindingIndex, bindingIndex).
 		WithIndex(&rbacv1.ClusterRoleBinding{}, nativeBindingIndex, bindingIndex).
 		Build()
-	return &Reconciler{Client: c, APIReader: c, PolicyNamespace: policyNamespace, SubjectNamespaces: []string{subjectNamespace}}, c
+	return &Reconciler{Client: c, APIReader: c, Policies: store, PolicyNamespace: policyNamespace, SubjectNamespaces: []string{subjectNamespace}}, c
 }
 
 func bindingIndex(obj client.Object) []string {
@@ -113,12 +104,10 @@ func nativeScopes(t *testing.T, c client.Client) map[scope]bool {
 	return out
 }
 
-func condition(t *testing.T, c client.Client) metav1.Condition {
+func condition(t *testing.T, r *Reconciler) metav1.Condition {
 	t.Helper()
 	var binding policyapi.PolicyBinding
-	if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 	found := meta.FindStatusCondition(binding.Status.Conditions, KubernetesReady)
 	if found == nil {
 		t.Fatal("no KubernetesReady condition")
@@ -132,12 +121,10 @@ func TestBindingGrantsItsSetsUntilDeleted(t *testing.T) {
 	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
 		t.Fatalf("natives = %v", got)
 	}
-	if got := condition(t, c); got.Status != metav1.ConditionTrue || got.Reason != "Applied" {
+	if got := condition(t, r); got.Status != metav1.ConditionTrue || got.Reason != "Applied" {
 		t.Fatalf("condition = %+v", got)
 	}
-	if err := c.Delete(context.Background(), &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-grant"}}); err != nil {
-		t.Fatal(err)
-	}
+	deleteStoredPolicy(t, r.Policies, identitystore.Binding, grantRequest.Name)
 	reconcileOnce(t, r)
 	if got := nativeScopes(t, c); len(got) != 0 {
 		t.Fatalf("natives after delete = %v", got)
@@ -277,14 +264,10 @@ func TestRevokedNativeBindingIsDeleted(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
 	reconcileOnce(t, r)
 	var set policyapi.PolicySet
-	if err := c.Get(context.Background(), client.ObjectKey{Namespace: policyNamespace, Name: "test-diagnostics"}, &set); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, "test-diagnostics", &set)
 	set.Spec.Rules[0].Namespaces = []string{"test-team-a"}
 	set.Spec.Rules = set.Spec.Rules[:1]
-	if err := c.Update(context.Background(), &set); err != nil {
-		t.Fatal(err)
-	}
+	updateStoredPolicy(t, r.Policies, &set)
 	reconcileOnce(t, r)
 	want := map[scope]bool{{"test-team-a", namespaceReader}: true}
 	if got := nativeScopes(t, c); !maps.Equal(got, want) {
@@ -308,13 +291,13 @@ func TestNativeApplyFailureIsReportedAndRetried(t *testing.T) {
 	if _, err := r.Reconcile(context.Background(), grantRequest); !errors.Is(err, failure) {
 		t.Fatalf("Reconcile error = %v, want the original apply error", err)
 	}
-	if got := condition(t, c); got.Status != metav1.ConditionFalse || got.Reason != "ApplyFailed" {
+	if got := condition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "ApplyFailed" {
 		t.Fatalf("failure condition = %+v", got)
 	}
 
 	r.Client = c
 	reconcileOnce(t, r)
-	if got := condition(t, c); got.Status != metav1.ConditionTrue || got.Reason != "Applied" {
+	if got := condition(t, r); got.Status != metav1.ConditionTrue || got.Reason != "Applied" {
 		t.Fatalf("retry condition = %+v", got)
 	}
 }
@@ -326,15 +309,11 @@ func TestExpiredBindingIsDeletedAndItsGrantsWithIt(t *testing.T) {
 		t.Fatalf("RequeueAfter = %v", result.RequeueAfter)
 	}
 	var binding policyapi.PolicyBinding
-	if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 	binding.Spec.ExpiresAt = &metav1.Time{Time: time.Now().Add(-time.Second)}
-	if err := c.Update(context.Background(), &binding); err != nil {
-		t.Fatal(err)
-	}
+	updateStoredPolicy(t, r.Policies, &binding)
 	reconcileOnce(t, r)
-	if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); !apierrors.IsNotFound(err) {
+	if _, err := r.Policies.Policy(t.Context(), identitystore.Binding, grantRequest.Name); !policyNotFound(err) {
 		t.Fatalf("Get after expiry: err = %v", err)
 	}
 	// The deletion event runs the NotFound reconcile, which removes what the binding granted.
@@ -347,13 +326,11 @@ func TestExpiredBindingIsDeletedAndItsGrantsWithIt(t *testing.T) {
 func TestMissingRoleIsReportedAndLeftUnbound(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader)
 	reconcileOnce(t, r)
-	if got := condition(t, c); got.Status != metav1.ConditionFalse {
+	if got := condition(t, r); got.Status != metav1.ConditionFalse {
 		t.Fatalf("condition = %+v", got)
 	}
 	var binding policyapi.PolicyBinding
-	if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 	if want := []policyapi.MissingRole{{Kind: "ClusterRole", Name: nodeReader}}; !slices.Equal(binding.Status.MissingRoles, want) {
 		t.Fatalf("missingRoles = %+v, want %+v", binding.Status.MissingRoles, want)
 	}
@@ -366,10 +343,8 @@ func TestMissingRoleIsReportedAndLeftUnbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
-	if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); err != nil {
-		t.Fatal(err)
-	}
-	if got := condition(t, c); got.Status != metav1.ConditionTrue || len(binding.Status.MissingRoles) != 0 {
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
+	if got := condition(t, r); got.Status != metav1.ConditionTrue || len(binding.Status.MissingRoles) != 0 {
 		t.Fatalf("after the role appeared: condition = %+v, missingRoles = %+v", got, binding.Status.MissingRoles)
 	}
 	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
@@ -380,15 +355,11 @@ func TestMissingRoleIsReportedAndLeftUnbound(t *testing.T) {
 func TestMissingSetIsReportedAndTheRestStillGrant(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
 	var binding policyapi.PolicyBinding
-	if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 	binding.Spec.PolicySets = append([]string{"test-absent"}, binding.Spec.PolicySets...)
-	if err := c.Update(context.Background(), &binding); err != nil {
-		t.Fatal(err)
-	}
+	updateStoredPolicy(t, r.Policies, &binding)
 	reconcileOnce(t, r)
-	if got := condition(t, c); got.Reason != "PolicySetUnavailable" {
+	if got := condition(t, r); got.Reason != "PolicySetUnavailable" {
 		t.Fatalf("condition = %+v", got)
 	}
 	if got := nativeScopes(t, c); !maps.Equal(got, granted) {
@@ -400,15 +371,11 @@ func TestIdentitySubjectGetsNoNativeBindings(t *testing.T) {
 	r, c := newReconciler(t, nil, namespaceReader, nodeReader)
 	reconcileOnce(t, r)
 	var binding policyapi.PolicyBinding
-	if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 	binding.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent"}}
-	if err := c.Update(context.Background(), &binding); err != nil {
-		t.Fatal(err)
-	}
+	updateStoredPolicy(t, r.Policies, &binding)
 	reconcileOnce(t, r)
-	if got := condition(t, c); got.Status != metav1.ConditionFalse || got.Reason != "SubjectNotServiceAccount" {
+	if got := condition(t, r); got.Status != metav1.ConditionFalse || got.Reason != "SubjectNotServiceAccount" {
 		t.Fatalf("condition = %+v", got)
 	}
 	if got := nativeScopes(t, c); len(got) != 0 {
@@ -429,31 +396,22 @@ func TestIdentityBindingWithoutKubernetesRulesIsReady(t *testing.T) {
 				t.Fatalf("initial natives = %v", got)
 			}
 			var set policyapi.PolicySet
-			if err := c.Get(context.Background(), client.ObjectKey{Namespace: policyNamespace, Name: "test-diagnostics"}, &set); err != nil {
-				t.Fatal(err)
-			}
+			readStoredPolicy(t, r.Policies, "test-diagnostics", &set)
 			set.Spec.Rules = []policyapi.Rule{
 				{Type: "egress", Hosts: []string{"example.com"}},
 				{Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{Type: "exact_actions", Actions: map[string]policyapi.ActionNames{"test": {"read"}}}},
 				{Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{AllSandboxes: true}},
 			}
-			if err := c.Update(context.Background(), &set); err != nil {
-				t.Fatal(err)
-			}
+			updateStoredPolicy(t, r.Policies, &set)
 			var binding policyapi.PolicyBinding
-			if err := c.Get(context.Background(), grantRequest.NamespacedName, &binding); err != nil {
-				t.Fatal(err)
-			}
-			binding.Generation = 2
+			readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
 			binding.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent"}}
 			if missing {
 				binding.Spec.PolicySets = append(binding.Spec.PolicySets, "missing")
 			}
-			if err := c.Update(context.Background(), &binding); err != nil {
-				t.Fatal(err)
-			}
+			updateStoredPolicy(t, r.Policies, &binding)
 			reconcileOnce(t, r)
-			got := condition(t, c)
+			got := condition(t, r)
 			wantStatus, wantReason := metav1.ConditionTrue, "Applied"
 			if missing {
 				wantStatus, wantReason = metav1.ConditionFalse, policyapi.PolicySetUnavailable

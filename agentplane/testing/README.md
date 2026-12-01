@@ -55,29 +55,14 @@ here or in the owning service's `testing/`.
 - [`postgres`](postgres/): real PostgreSQL container migrated by the service's Goose code; `RunIntegrationTests`
   (`…WithCloneTemplate` for pristine clones), `Open`, `Count`, lock-wait helpers (`BackendPID`, `WaitForBlocker`),
   `EnsureElectricRole`.
-- [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService over
-  a test API server and the only way a test gets an Identity view. `New(t, objects, ns, uri)`; `View()` hands out a
-  tracked, current `identitycache.Cache`; `Client()` seeds. **Rule:** once a view runs, tests never write Identity
-  CRs; `CreateIdentityAndWait`, `DeleteIdentityAndWait`, `ReplaceIdentityAndWait` (a same-name successor) and
-  `DeleteOutOfBandAndWait` (what PolicyService refuses: Flux-managed, named by an unowned PolicyBinding, acted as by
-  a WorkloadCredential) return once every view has observed the write, so no `Eventually`. A direct Identity write
-  through `Client()` fails the test; `policy_controller/internal/rpc` tests, which use no views, are exempt.
-  `ForTest(t, config, ns, uri)` is `NewFromConfig` once per test: the Fixture cached for `t` and these arguments, so
-  helpers need no Fixture parameter (a subtest gets its own); packages define no per-test cache of their own.
-  `Serve`/`ServeObjects` still give a bare peer. A replacement is a delete and a create at the API server, so an
-  open stream can see the name missing between them: across one, assert either denial code (`Unauthenticated` for
-  missing, `PermissionDenied` for a UID mismatch) or wait on the view first.
-  **Backend:** a test package's `TestMain` chooses it. `policyservice.RunTests(run)` (around the package's own
-  PostgreSQL/API-server setup; targets need `requires_docker`, size `medium`) makes every Fixture serve Identities from
-  its own PostgreSQL clone (`identity_store: database`); without it they live in Kubernetes.
-  `NewWithDatabasePolicies` also serves PolicySets and PolicyBindings from that clone.
-  `SeedDatabasePolicySet` supplies starting test policies. In database mode Identities
-  exist only through PolicyService, so any Identity write through `Client()` fails the test, and a workload gets its
-  Identity from `workloadauthtesting.NewIdentityWorkload(t, api, fixture, ns, name)`. Helpers per mode:
-  `CreateIdentityAndWait`/`DeleteIdentityAndWait` call `CreateIdentity`/`DeleteIdentity` in both;
-  `DeleteOutOfBandAndWait` deletes the Identity CR at the API server (Kubernetes) or the record in the store (database;
-  still refuses a declared Identity or one a claim holds), skipping PolicyService's binding and WorkloadCredential refusals and its deletion
-  of owned bindings; `ReplaceIdentityAndWait` is that deletion plus a create of a same-name successor with a new UID.
+- [`policy_controller/testing/policyservice`](../policy_controller/testing/policyservice/): production PolicyService
+  over PostgreSQL. Wrap the package's `TestMain` in `policyservice.RunTests` and tag its Bazel test
+  `requires_docker`. Each fixture clones that database for its Identities, PolicySets and PolicyBindings.
+  Use `SeedDatabasePolicySet` and `SeedDatabasePolicyBinding` to create policies through the manager RPCs.
+  The Kubernetes client supplied to `New` serves live Kubernetes objects only, such as Sandboxes and
+  WorkloadCredentials. `ForTest` shares one fixture for the same test, config, namespace, and caller URI.
+  Identity write helpers wait for all tracked views. Replacing an Identity deletes its current incarnation
+  and creates another with a different UID, so a stream may see the name absent between the two writes.
 - [`wakeups`](wakeups/): LISTEN on PostgreSQL notification channels; `Observe` reports which channels a step woke.
 - [`grpcserver`](grpcserver/): listeners/connections for test gRPC servers; `ServeRegistered`, `ConnectInMemory`.
 - [`grpcmethods`](grpcmethods/): call every RPC of a `grpc.ServiceDesc` by name to check `auth.Methods` caller

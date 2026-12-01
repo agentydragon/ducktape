@@ -102,7 +102,7 @@ func newFixture(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identities := policyservice.NewWithDatabasePolicies(t, objects, namespace, peertls.ActionsURI)
+	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
 		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "egress", Hosts: []string{"test.invalid"},

@@ -32,21 +32,19 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
+	policy := policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI)
 	owner := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "svid-"+uuid.NewString()).Workload
 	other := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "svid-"+uuid.NewString()).Workload
 	set := "test-identity-set-" + uuid.NewString()
-	if err := owner.Objects.Create(t.Context(), &policyapi.PolicySet{
+	policy.SeedPolicies(t, &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
 			Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"test-group": {"test-action"}},
 		}}}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	for _, workload := range []workloadauthtesting.Workload{owner, other} {
 		binding := &policyapi.PolicyBinding{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-identity-binding-" + uuid.NewString()},
@@ -54,9 +52,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySets: []string{set},
 			},
 		}
-		if err := workload.Objects.Create(t.Context(), binding); err != nil {
-			t.Fatal(err)
-		}
+		policy.SeedPolicies(t, binding)
 	}
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
@@ -173,7 +169,8 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "identity-"+uuid.NewString())
 	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "identity-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
-	for _, object := range []client.Object{
+	policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).SeedPolicies(
+		t,
 		&policyapi.PolicySet{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
 			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
@@ -186,11 +183,7 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 				Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: bound.Identity.Name}}, PolicySets: []string{set},
 			},
 		},
-	} {
-		if err := bound.Objects.Create(t.Context(), object); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 	groups := newCatalog(t, `{"test-mcp": `+mcpGroup(echoUpstream(t, new(atomic.Bool)))+`}`)
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
@@ -467,14 +460,11 @@ func newWorkloadCaller(t *testing.T) workloadauthtesting.IdentityWorkload {
 	t.Helper()
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "caller-"+uuid.NewString())
 	set := "caller-set-" + uuid.NewString()
-	for _, object := range []client.Object{
+	policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).SeedPolicies(
+		t,
 		&policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set}, Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{Type: string(store.PolicyExactActions), Actions: map[string]policyapi.ActionNames{"fixture-unused": {"none"}}}}}}},
 		&policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "caller-binding-" + uuid.NewString()}, Spec: policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: workload.Identity.Name}}, PolicySets: []string{set}}},
-	} {
-		if err := workload.Objects.Create(t.Context(), object); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 	return workload
 }
 

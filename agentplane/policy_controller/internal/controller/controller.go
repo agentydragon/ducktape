@@ -26,7 +26,6 @@ import (
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyapply "github.com/agentydragon/ducktape/agentplane/policy/client/apply"
 	policyapplyv1 "github.com/agentydragon/ducktape/agentplane/policy/client/applyconfigurations/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 )
@@ -46,8 +45,6 @@ const (
 	ManagedAccountAnnotation = "policy.agentplane.allegedly.works/managed-service-account"
 	ManagedAccountUIDLabel   = "policy.agentplane.allegedly.works/managed-service-account-uid"
 
-	setsIndex          = "spec.policySets"
-	subjectIndex       = "spec.subject"
 	roleSetsIndex      = "spec.roleSets"
 	accountIndex       = "spec.serviceAccount"
 	nativeBindingIndex = "metadata.annotations[" + BindingAnnotation + "]"
@@ -509,19 +506,9 @@ func matchesIdentity(actual, wanted client.Object) bool {
 	return true
 }
 
-// applyStatus server-side applies the status this controller owns, KubernetesReady and
-// missingRoles, in one configuration; other readers' conditions stay.
+// applyStatus reports KubernetesReady and missingRoles, preserving other readers’ conditions.
 func (r *Reconciler) applyStatus(ctx context.Context, binding *policyapi.PolicyBinding, e expansion) error {
-	if !kubePolicyFixtures || r.Policies != nil {
-		return r.databaseBindingStatus(ctx, binding, e)
-	}
-	configuration, changed := policyapply.ConditionApply(binding, e.condition())
-	if !changed && slices.Equal(binding.Status.MissingRoles, e.missingRoles) {
-		return nil
-	}
-	configuration.Status.WithMissingRoles(e.missingRoleConfigurations()...)
-	return r.Status().Apply(ctx, configuration,
-		client.FieldOwner(FieldManager), client.ForceOwnership)
+	return r.databaseBindingStatus(ctx, binding, e)
 }
 
 func (e expansion) condition() metav1.Condition {
@@ -571,19 +558,6 @@ func (r *Reconciler) IndexFields(ctx context.Context, indexer client.FieldIndexe
 		{&rbacv1.RoleBinding{}, nativeGrantIndex, byAnnotation(GrantAnnotation)},
 		{&rbacv1.ClusterRoleBinding{}, nativeGrantIndex, byAnnotation(GrantAnnotation)},
 		{&corev1.ServiceAccount{}, managedAccountIdx, byAnnotation(ManagedAccountAnnotation)},
-		{&policyapi.PolicyBinding{}, setsIndex, func(obj client.Object) []string {
-			return obj.(*policyapi.PolicyBinding).Spec.PolicySets
-		}},
-		{&policyapi.PolicyBinding{}, subjectIndex, func(obj client.Object) []string {
-			subject := obj.(*policyapi.PolicyBinding).Spec.Subject
-			if subject.Identity != nil {
-				return nil
-			}
-			return []string{subject.Namespace + "/" + subject.Name}
-		}},
-		{&policyapi.PolicyBinding{}, missingRoleIndex, func(obj client.Object) []string {
-			return missingRoles(obj.(*policyapi.PolicyBinding).Status.MissingRoles)
-		}},
 		{&policyapi.ServiceAccountGrant{}, roleSetsIndex, func(obj client.Object) []string {
 			return obj.(*policyapi.ServiceAccountGrant).Spec.RoleSets
 		}},
@@ -595,9 +569,6 @@ func (r *Reconciler) IndexFields(ctx context.Context, indexer client.FieldIndexe
 			return missingRoles(obj.(*policyapi.ServiceAccountGrant).Status.MissingRoles)
 		}},
 	} {
-		if _, legacy := index.obj.(*policyapi.PolicyBinding); legacy && (!kubePolicyFixtures || r.Policies != nil) {
-			continue
-		}
 		if err := indexer.IndexField(ctx, index.obj, index.field, index.value); err != nil {
 			return err
 		}
@@ -658,20 +629,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := r.IndexFields(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
-	if !kubePolicyFixtures || r.Policies != nil {
-		if err := r.setupDatabaseBindings(mgr); err != nil {
-			return err
-		}
-	} else if err := ctrl.NewControllerManagedBy(mgr).
-		For(&policyapi.PolicyBinding{}).
-		Watches(&policyapi.PolicySet{}, enqueueByIndex[policyapi.PolicyBindingList](r, setsIndex, client.Object.GetName)).
-		Watches(&corev1.ServiceAccount{}, enqueueByIndex[policyapi.PolicyBindingList](r, subjectIndex, accountKey)).
-		Watches(&rbacv1.RoleBinding{}, r.toOwner(bindingOwner)).
-		Watches(&rbacv1.ClusterRoleBinding{}, r.toOwner(bindingOwner)).
-		// Metadata only: whether a role exists is all a binding depends on.
-		WatchesMetadata(&rbacv1.Role{}, enqueueByIndex[policyapi.PolicyBindingList](r, missingRoleIndex, roleKey)).
-		WatchesMetadata(&rbacv1.ClusterRole{}, enqueueByIndex[policyapi.PolicyBindingList](r, missingRoleIndex, clusterRoleKey)).
-		Complete(r); err != nil {
+	if err := r.setupDatabaseBindings(mgr); err != nil {
 		return err
 	}
 	if err := ctrl.NewControllerManagedBy(mgr).
@@ -692,8 +650,5 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(&corev1.ServiceAccount{}, handler.EnqueueRequestsFromMapFunc(r.toManagedAccount)).
 		Owns(&egressapi.EgressCredential{}).
 		Watches(&policyapi.ServiceAccountGrant{}, toOwningAccount)
-	if kubePolicyFixtures && r.Policies == nil {
-		setup = setup.Owns(&policyapi.PolicySet{}).Watches(&policyapi.PolicyBinding{}, toOwningAccount)
-	}
 	return setup.Complete(reconcile.Func(r.ReconcileManagedServiceAccount))
 }

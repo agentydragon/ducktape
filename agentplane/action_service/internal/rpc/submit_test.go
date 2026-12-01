@@ -16,11 +16,9 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -55,19 +53,12 @@ func exactActions(group string, names ...string) policyapi.Rule {
 // and returns once the policy index resolves the binding.
 func (s *served) bind(t *testing.T, rules ...policyapi.Rule) {
 	t.Helper()
-	if err := policyObjects.Create(t.Context(), &policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "test-set"}, Spec: policyapi.PolicySetSpec{Rules: rules},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", policyapi.PolicySetSpec{Rules: rules})
 	subject := reader.Identity{Name: s.caller.Identity.Name, UID: types.UID(s.caller.Identity.UID)}
 	s.removeCallerBinding(t)
-	if err := policyObjects.Create(t.Context(), &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: testPolicyBinder},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySets: []string{"test-set"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
+	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, policyapi.PolicyBindingSpec{
+		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySets: []string{"test-set"},
+	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 		bindings := s.index.ResolveBindings(subject)
 		return len(bindings) == 1 && len(bindings[0].PolicySets) == 1, nil
@@ -126,14 +117,8 @@ func TestASubmissionAPolicyAllowsArrivesAllowedWithTheObjectsItWasDecidedOn(t *t
 			got.GetState(), decision, got.GetExecution())
 	}
 	evidence := decision.GetPolicy().GetEvidence()
-	binding := &policyapi.PolicyBinding{}
-	if err := policyObjects.Get(t.Context(), client.ObjectKey{Namespace: s.policy, Name: testPolicyBinder}, binding); err != nil {
-		t.Fatal(err)
-	}
-	set := &policyapi.PolicySet{}
-	if err := policyObjects.Get(t.Context(), client.ObjectKey{Namespace: s.policy, Name: "test-set"}, set); err != nil {
-		t.Fatal(err)
-	}
+	binding := s.namespace.identities.DatabasePolicyBinding(t, testPolicyBinder)
+	set := s.namespace.identities.DatabasePolicySet(t, "test-set")
 	want := &action_servicepb.PolicyEvidence{
 		// The binding as the index held it: ActionsReady may have changed it since.
 		Bindings:   []*action_servicepb.BindingEvidence{{Namespace: s.policy, Name: testPolicyBinder, ResourceVersion: evidence.GetBindings()[0].GetResourceVersion()}},

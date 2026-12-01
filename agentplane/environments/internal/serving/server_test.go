@@ -119,9 +119,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
 		}}},
 	}
-	if err := objects.Create(t.Context(), policySet); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.SeedPolicies(t, policySet)
 	policyBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicyBindingSpec{
@@ -129,9 +127,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			PolicySets: []string{policySet.Name},
 		},
 	}
-	if err := objects.Create(t.Context(), policyBinding); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.SeedPolicies(t, policyBinding)
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
 		Spec: sandboxapi.SandboxSpec{

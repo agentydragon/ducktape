@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -121,5 +122,95 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	}
 	if err := kube.Get(ctx, client.ObjectKeyFromObject(priorNative), &native); !policyNotFound(err) {
 		t.Fatalf("expired native grant survived: %v", err)
+	}
+}
+
+// openControllerStore gives each test an isolated catalog and its production change feed.
+func openControllerStore(t *testing.T) *identitystore.Store {
+	t.Helper()
+	store, err := identitystore.Open(t.Context(), controllerDatabase.Clone(t), 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := store.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+func storedPolicyKind(object client.Object) identitystore.PolicyKind {
+	switch object.(type) {
+	case *policyapi.PolicySet:
+		return identitystore.Set
+	case *policyapi.PolicyBinding:
+		return identitystore.Binding
+	default:
+		panic("not a policy record")
+	}
+}
+
+// insertPolicy seeds the controller's input records, including owner references
+// and conditions that production controllers may have already written.
+func insertPolicy(t *testing.T, store *identitystore.Store, object client.Object) {
+	t.Helper()
+	uid := uuid.New()
+	object.SetUID(types.UID(uid.String()))
+	if object.GetGeneration() == 0 {
+		object.SetGeneration(1)
+	}
+	doc, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := identitystore.PolicyRecord{Kind: storedPolicyKind(object), Name: object.GetName(), UID: uid, Object: doc}
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&record) }); err != nil {
+		t.Fatal(err)
+	}
+	object.SetResourceVersion(strconv.FormatInt(record.Revision, 10))
+}
+
+func updateStoredPolicy(t *testing.T, store *identitystore.Store, object client.Object) {
+	t.Helper()
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(storedPolicyKind(object), object.GetName())
+		if err != nil {
+			return err
+		}
+		object.SetGeneration(object.GetGeneration() + 1)
+		record.Object, err = json.Marshal(object)
+		if err != nil {
+			return err
+		}
+		return tx.Update(&record)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readStoredPolicy(t *testing.T, store *identitystore.Store, name string, object client.Object) {
+	t.Helper()
+	record, err := store.Policy(t.Context(), storedPolicyKind(object), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := record.Decode(object); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func deleteStoredPolicy(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string) {
+	t.Helper()
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(kind, name)
+		if errors.Is(err, identitystore.ErrPolicyNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return tx.Delete(record)
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
