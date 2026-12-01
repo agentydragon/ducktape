@@ -22,14 +22,58 @@ disabled and no proxy configuration? A hosted harness using host-provided networ
 offline when its model permits, is a further case to explore.
 [MCP edge](../mcp_edge/README.md) · [Egress proxy](../egress/README.md)
 
-## Which state belongs together?
+## Service and database review checklist
 
-| State                                      | Current owner or selected direction                                                                                                                          | Reason or open question                                                                                                                                           |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identities, policy sets and bindings       | Identity records live in PostgreSQL. The selected move puts both policy kinds in the same PolicyService database.                                            | Grant creation can check the live Identity and write the binding in one transaction. Deleting an Identity can remove its owned grants in that transaction.        |
-| Action records and proxy logs              | Actions owns requests, decisions and outcomes in PostgreSQL. Egress writes best-effort admission decisions to its own database.                              | The two standalone use cases need different records. Neither requires Session History. Does either store need its own deployment?                                 |
-| Sandbox and Kubernetes resources           | The Sandbox is a Kubernetes CR today. Kubernetes runs its Pod or VM and applies native grants such as RoleBindings.                                          | Provisioning compute and granting an Identity access to a cluster are independent capabilities. Which Sandbox metadata, if any, belongs in Agentplane's database? |
-| Session records, sampler state and History | Dispatcher owns the Session, commands and mailbox. Notifications owns subscriptions. The harness or sampler owns continuation state. History retains events. | Which records share a lifetime and need coordinated deletion? Which can an installation omit?                                                                     |
+For each entry, record two decisions as the review progresses.
+
+1. **Data.** Which records does it own, where should they live, and what must commit or be deleted together? Identify any copies that can be rebuilt.
+2. **Process.** Which responsibilities belong in the same binary? Which need their own running service, permissions or failure boundary? What can the operator omit?
+
+The entries describe the current layout and include a question to start each discussion. Check an
+entry when both decisions and their reasons are recorded. An open box can contain a settled
+storage decision and an open deployment question, as with policy.
+[Service map](../docs/system_overview.md#system-overview)
+
+### Services with a PostgreSQL database
+
+Staging configures nine logical databases on one CloudNativePG cluster. The names below are
+database names. Sharing the cluster alone does not give two databases a common transaction.
+[Database catalog](../../cluster/cdk8s/agentplane/service_database.py) · [Cluster and role configuration](../../cluster/cdk8s/agentplane/database.py)
+
+- [ ] **Policy Controller / PolicyService — `policy`.** Identities and claims live here. Policy sets and bindings are selected for the same database so creating a grant can check the live Identity atomically and deleting an Identity can remove its owned grants. Should the policy API and Kubernetes reconciliation workers run together?
+- [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials?
+- [ ] **MCP edge — `mcp_edge`.** External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
+- [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Should logging, the admin/rules API and traffic handling share a process? [Proxy placement](#where-should-the-proxy-run)
+- [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
+- [ ] **Notifications — `notifications`.** Subscriptions, source receipts, progress and delivery work. Where should subscription lifetime meet the Dispatcher-owned mailbox? Should source ingestion run independently of message delivery?
+- [ ] **History Service — `sandbox_service`.** Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
+- [ ] **Central sampler — `central_sampler`.** Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
+- [ ] **Integration app — `app`.** Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
+
+### Environment execution, networking and provisioning
+
+- [ ] **Environments and Sandbox Controller.** One binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Review desired Sandbox state, templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
+- [ ] **Environment Runtime and native harnesses.** The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
+- [ ] **Execution service and VM backends.** Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
+- [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
+- [ ] **Kubernetes credentials and grants.** Review `WorkloadCredential`, `EgressCredential`, `ManagedServiceAccount`, `ServiceAccountGrant` and `KubernetesRoleSet`. Who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
+- [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
+- [ ] **LLM ingress.** Inference forwarding and ModelConfig share a listener. Model settings and upstream key material come from deployment configuration and Secrets. Should model configuration travel with this gateway, the sampler or the harnesses that consume it?
+
+### UI, replication and optional components
+
+- [ ] **Frontend.** The static web frontend ships separately from the integration API. Which browser state is disposable, and should the frontend be served by the app binary or deployed separately?
+- [ ] **Agent CLI.** The CLI calls backend services directly. Which local configuration does it need, and which operations must work with the integration app absent?
+- [ ] **Electric.** The replication service reads History's PostgreSQL projections and keeps a local shape cache for browser sync. Should browser delivery be independently deployable, and which state can be regenerated after a restart?
+- [ ] **Git index (parked).** This standalone service keeps a bare clone and a PostgreSQL/pgvector index per repository. If revived, what would justify coupling its rebuildable search data or worker to the control plane? [Git index](../x/indexing/README.md)
+- [ ] **Authored conversations (proposed).** If built, who owns a thread another Session can take over, and does it need a separate service or store? [Session deletion](#delete-one-session-by-id)
+
+For each entry, also account for external systems it needs. Git and Flux supply desired
+configuration, cert-manager and trust-manager supply certificates and trust bundles, and LiteLLM
+or model providers serve inference. Database backups, volumes and telemetry have their own
+retention and operating costs. Record which deployments need each dependency when deciding placement.
+
+## Boundaries discussed so far
 
 For the policy cutover, the catalog starts empty. Crossplane recreates the cdk8s-defined sets and
 bindings through ordinary policy CRUD. Kubernetes holds the managed resources and reconciliation
