@@ -1124,6 +1124,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_ready_completion",
+    srcs = ["EsmSplit/CoreJS/ReadyCompletion.lean"],
+    deps = [":corejs_quiet_ahead"],
+)
+
+lean_library(
     name = "corejs_linked_pivot_reads",
     srcs = ["EsmSplit/CoreJS/LinkedPivotReads.lean"],
     deps = [
@@ -2609,6 +2615,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.QuietAhead",
         "EsmSplit.CoreJS.Reachability",
         "EsmSplit.CoreJS.ReachabilityExamples",
+        "EsmSplit.CoreJS.ReadyCompletion",
         "EsmSplit.CoreJS.ReadyInitializer",
         "EsmSplit.CoreJS.RecordOrigin",
         "EsmSplit.CoreJS.Request.Allocation",
@@ -2933,6 +2940,7 @@ lean_proof_test(
         ":corejs_quiet_ahead",
         ":corejs_reachability",
         ":corejs_reachability_examples",
+        ":corejs_ready_completion",
         ":corejs_record_origin",
         ":corejs_request_allocation",
         ":corejs_request_dispatch",
