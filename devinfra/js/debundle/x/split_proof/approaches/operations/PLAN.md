@@ -21,15 +21,13 @@ below gets a minimal public fixture (no private source) before the fix, per
 [bug reproductions](../../../../docs/bug_reproductions.md).
 
 [Production app inventory](debug/production_app_inventory/README.md),
-2026-11-30, 84 chunks / ~47k units, at `eb16667a34` vs `cdf8302bfa`:
-9/84 chunks accept a trivial move (was 8). The entry accepts after 2 stubbed
-units (was ~400). With those 2 stubbed, 66/71 refused chunks accept (was 47).
-First refusal now: `super.x` in opaque units (65 chunks via the vendor chunk).
-A refusal costs 20–45 s; an accepted graph move 1–3 min at 2–3.4 GiB.
-With #21114–#21121 and #21122, the entry's first 420 units peel front to back
-in 5 blocks in one run; the next boundary is blocked by a lazy forward
-reference (see "Import cycles whose cross edges are hoisted functions or lazy
-reads").
+84 chunks / ~47k units, latest at devel `ba1432d497`: 79/84 chunks accept a
+trivial move (was 9 at `1810c1f664`, 8 at `cdf8302bfa`); the entry graph needs
+no stubs. Still refused: `super.x` in IIFE wrappers (3 chunks), direct `eval`
+(1), an unlocated whole-plan refusal (1). Accepted graph moves take 36–81 s at
+1.2–2.4 GiB. The entry's first 420 units peel front to back in 5 blocks in one
+run; the next boundary needs "Import cycles whose cross edges are hoisted
+functions or lazy reads", and moving the long span needs dynamic-import step 3.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.

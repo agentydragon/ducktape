@@ -25,11 +25,11 @@ and the no-throw stack #21135–#21161, #21122 concrete expression statements,
 #21128 statements before `super()`, #21152/#21158 private names and `super` in
 private members, the profiling speedups #21124–#21141.
 
-|                                             |     `cdf8302bfa` |  `1810c1f664` | `ba1432d497` |
-| ------------------------------------------- | ---------------: | ------------: | -----------: |
-| chunks accepting a trivial move, real input |             8/84 |          9/84 |        79/84 |
-| entry graph accepts a trivial move          | after ~400 stubs | after 2 stubs |      pending |
-| entry peel, units moved                     |                0 |             0 |      pending |
+|                                                     |     `cdf8302bfa` |                      `1810c1f664` |                  `ba1432d497` |
+| --------------------------------------------------- | ---------------: | --------------------------------: | ----------------------------: |
+| chunks accepting a trivial move, real input         |             8/84 |                              9/84 |                         79/84 |
+| entry graph accepts a trivial move                  | after ~400 stubs |                     after 2 stubs | with no stubs (53 s, 2.4 GiB) |
+| entry peel, units moved in one run (forward blocks) |                0 | 420 (at #21134 top, `e1f34954ec`) | 420 (5 blocks, 91 s, 2.4 GiB) |
 
 Refused on real input at `ba1432d497`, each on its own units:
 
@@ -49,6 +49,23 @@ Accepted trivial moves, wall time and peak RSS:
 | lazy + entry + vendor | 113–182 s (median 125), 3.0–3.4 GiB | 51–81 s (median 68), 2.0–2.1 GiB |
 | lazy + vendor         | 62–99 s (median 73), 1.8–2.3 GiB    | 36–68 s (median 40), 1.2–2.0 GiB |
 | import-free           | 0.7–3.9 s                           | 0.5–8.7 s                        |
+
+Counterfactual trials add nothing at `ba1432d497`: the entry graph needs no
+stubs, so the 3 refused ES-module chunks refuse as on real input.
+
+### Top blockers at `ba1432d497`
+
+|   # | Blocker                                                                                                                                                                          | Extent                                                                                                          | PLAN item                                                                                              |
+| --: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+|   1 | entry peel: no cycle-free boundary across a lazy forward reference                                                                                                               | 1 reference spans 4,313 units; 244 lazy non-function forward reads in all; the peel stops after 420 units (~4%) | import cycles whose cross edges are hoisted functions or lazy reads                                    |
+|   2 | units that use `import()` stay in their module; effectful units after them cannot run ahead of them (`may throw ahead`, `the linked state already exposes the region of unit N`) | 14 such units inside the span (lazy component loaders, async functions, 1 class); 41 in the entry               | dynamic-import step 3; initializers outside the proven fragment cannot run ahead; isolated read region |
+|   3 | `super.x` in an IIFE wrapper (`opaque unit requires source-module or method context`)                                                                                            | 3 chunks: 1 lazy chunk, 2 classic-script workers                                                                | `super.x` in units that lower opaquely; classic scripts                                                |
+|   4 | direct `eval`                                                                                                                                                                    | 1 chunk                                                                                                         | direct `eval`                                                                                          |
+|   5 | `plan failed the placement, linkage or scope checks`, no unit named                                                                                                              | 1 import-free chunk                                                                                             | uninformative whole-plan refusals                                                                      |
+
+Also refused while peeling: one top-level `if` statement inside the span
+(`unsupported unit N`). With the reader of the long forward reference kept in
+the entry, the next effectful units refuse to run ahead of it, one per run.
 
 Sections below describe the `cdf8302bfa` and `1810c1f664` runs.
 
