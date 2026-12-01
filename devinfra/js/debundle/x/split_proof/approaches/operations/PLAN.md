@@ -25,10 +25,11 @@ below gets a minimal public fixture (no private source) before the fix, per
 9/84 chunks accept a trivial move (was 8). The entry accepts after 2 stubbed
 units (was ~400). With those 2 stubbed, 66/71 refused chunks accept (was 47).
 First refusal now: `super.x` in opaque units (65 chunks via the vendor chunk).
-Peeling now first hits retained declarations that cannot move, then import
-cycles. A refusal costs 20–45 s; an accepted graph move 1–3 min at 2–3.4 GiB.
-Not yet measured: #21114, #21117, #21118, #21121 (more declaration shapes
-move; allocation-only reads cross effects).
+A refusal costs 20–45 s; an accepted graph move 1–3 min at 2–3.4 GiB.
+With #21114–#21121 and #21122, the entry's first 420 units peel front to back
+in 5 blocks in one run; the next boundary is blocked by a lazy forward
+reference (see "Import cycles whose cross edges are hoisted functions or lazy
+reads").
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -200,11 +201,31 @@ Handling ideas below are untested sketches, not decisions.
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
-- [ ] **Import cycles while peeling.** In the counterfactual entry peel,
-      every block after the first is refused as a cyclic static module
-      request back into the entry. On a dependency-closed selection, block 2
-      still needed an import from the entry although no static reference
-      into it was found: investigate before assuming it is real.
+- [ ] **Import cycles whose cross edges are hoisted functions or lazy
+      reads.** The graph route refuses every import cycle (`checkGraph`), so
+      a peeled block may read only earlier blocks and the original
+      providers. In the probed entry every forward reference, i.e. every
+      edge a front-to-back peel turns into a worker → entry import, is one
+      of two kinds
+      ([measurements](debug/production_app_inventory/README.md#why-blocks-cycle)):
+  - 1,109 references to function declarations. ESM initializes these at
+    instantiation, before any module in the cycle evaluates.
+  - 244 references to other bindings, all inside function bodies, none at
+    module top level. A live binding resolves when the function runs; with
+    unit evaluation order preserved it reads the same cell in the same state
+    as the original, TDZ included.
+
+  Real ESM links exactly these cycles. Model feature: link and evaluate
+  cyclic static graphs in ECMA-262 order (DFS instantiation, then
+  evaluation), admit a cycle only when each cross edge is a function
+  declaration or a read inside a function body, and prove the linked
+  schedule and cells match the original. Today the peel script pulls the
+  forward-referenced functions into the earlier block, and the 244 lazy
+  references leave 4,434 of 9,708 source boundaries cycle-free; one spans
+  4,313 units and stops the peel at ~4% of the entry. Without the feature,
+  the alternative is to move that span as one block (dynamic-import step 3
+  first: it holds 14 units pinned for `import()`).
+
 - [ ] **Lower only what a move needs.** Every run lowers the whole static
       graph, so a refusal anywhere refuses every chunk that reaches it, and
       even a refusal costs ~31 s. Decide what the proof needs from modules
@@ -214,10 +235,6 @@ Handling ideas below are untested sketches, not decisions.
       naming no unit; same path as the simple-const cycle item.
 - [ ] **Direct `eval`.** One bundled library in a lazy chunk; refused by
       design. Decide whether its module stays whole.
-- [ ] **First real peel of the entry chunk.** Once a trivial move on the
-      entry graph is accepted, peel the entry front to back as was done on the
-      leaf, stubbing each refusal, and let the result set the next feature
-      batch.
 - [ ] **Name the cycle on the simple-const path.** Sources made only of
       simple consts with inline exports take a separate check, which still
       reports a generic placement failure for a move that creates an import
