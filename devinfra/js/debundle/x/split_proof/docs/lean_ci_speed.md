@@ -84,8 +84,7 @@ BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolatio
 - **Resume.** `firecracker.loadSnapshot` starts the VM with a UFFD memory backend; `uffd.Handler` resolves
   each guest fault by copying from a `copy_on_write.COWStore` whose chunks are mmapped from the executor's
   local filecache (`Mmap.fetch` → `snaputil.GetArtifact`; remote only with remote snapshots, which RBE
-  actions lack). A missing local chunk fails the load and the task boots cold, so "resumed" means local
-  chunks. Fault service runs in the executor process: it stalls vCPUs (wall) but is not VM CPU time, so it
+  actions lack). Without remote snapshots a chunk evicted from the filecache cannot be fetched again (`Mmap.fetch` errors). Fault service runs in the executor process: it stalls vCPUs (wall) but is not VM CPU time, so it
   does not explain ×4 CPU. Snapshot age is irrelevant while chunks stay in the filecache. Confidence: high
   on mechanism, medium on attribution.
 - **CPU.** `vcpuCount` = max(1, milliCPU/1000) + `executor.firecracker_overprovision_cpus` (default 3):
@@ -107,7 +106,8 @@ BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolatio
     is not used by Firecracker; `preserve-workspace` copies the whole workspace back per task.
   - `enable-vfs`, `vfs-prefetch-mode`: lazy inputs over the VM's VFS server.
   - `persistent-volumes`: OCI isolation only, behind `executor.oci.enable_persistent_volumes`.
-- **Warm read-only inputs.** Inputs are hardlinked from the host filecache into the action dir, then
+- **Warm read-only inputs.** Inputs are hardlinked from the host filecache into the action dir
+  (`server/cache/dirtools`), then
   `createWorkspaceImage` runs `mke2fs -d` over the whole tree (`ext4.DirectoryToImage`) into a new image
   per task: 2.6 GB / 15k files for every Lean action. Firecracker has no persistent volume or
   input-reuse path; `enable-vfs` replaces the image with lazy reads. Measured, 3 copies each on
