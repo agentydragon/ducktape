@@ -163,13 +163,15 @@ Handling ideas below are untested sketches, not decisions.
       (`quietAhead_noThrow` in
       [`QuietAhead.lean`](../../EsmSplit/CoreJS/QuietAhead.lean)).
       So are functions, regular expressions, literal arithmetic and local
-      unary operators in such initializers, and opaque statements that only
-      make lexical closures. Classes and `var` declarations (including opaque
-      `var` closures) still rely on the syntactic `throwingAdvance?` gate in
-      `Hoisted.lean`. A `var` write needs its own binding initialized at that
-      point (it is at link; the pivot's region frame keeps it). Classes need
-      a definition lemma; a static `prototype` member is a JavaScript early
-      error, to be refused at decode.
+      unary operators in such initializers, opaque statements that only
+      make lexical closures, and classes with literal members and no static
+      field (the parser refuses a static `prototype` member as the early
+      SyntaxError it is). Classes with static fields and `var` declarations
+      (including opaque `var` closures) still rely on the syntactic
+      `throwingAdvance?` gate in `Hoisted.lean`. Static field keys must be
+      tracked from `evalMembers` to `evalStaticInitializers`; a `var` write
+      needs its own binding initialized at that point (it is at link; the
+      pivot's region frame keeps it).
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The

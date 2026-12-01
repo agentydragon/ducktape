@@ -71,8 +71,8 @@ and would otherwise accept suppressing output before an uncaught exception.
 `quietAhead_noThrow` proves that a `quietAhead` unit cannot throw, and the
 linked pivot check proves it for a declaration that reads other units'
 bindings (`checkedInit_noThrow`), so both pass. **Trusted:** other
-allocation-only declarations (classes, `var` declarations and opaque
-`var` closures) pass on this syntactic check alone when each read is the
+allocation-only declarations (classes with static fields, `var`
+declarations and opaque `var` closures) pass on this syntactic check alone when each read is the
 unit's own `var` binding, which is initialized at link. -/
 private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat × String) := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
