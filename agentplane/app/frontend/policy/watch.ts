@@ -41,6 +41,8 @@ function selectorQuery(selector: BindingSelector): URLSearchParams {
       return new URLSearchParams({ identity: selector.value });
     case "everyIdentity":
       return new URLSearchParams({ everyIdentity: "true" });
+    case "everyBinding":
+      return new URLSearchParams({ everyBinding: "true" });
   }
 }
 

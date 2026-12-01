@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import KubernetesRoleSet, KubernetesRoleSetSpec
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import PolicyBinding as ManagedPolicyBinding
@@ -14,6 +15,7 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet a
 from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
 from cdk8s import ApiObject, ApiObjectMetadata, App, Chart, Duration, JsonPatch
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
+from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
@@ -1059,8 +1061,9 @@ def _render_policy_declarations(chart: Chart) -> None:
         construct_id = resource.node.id
         if scope is None or not scope.node.try_remove_child(construct_id):
             raise ValueError(f"cannot replace {resource.kind}/{resource.name} in staging chart")
+        # Node.scope is typed as IConstruct, but the original ApiObject also required a Construct parent.
         declaration = ApiObject(
-            scope,
+            cast(Construct, scope),
             construct_id,
             api_version=managed.api_version,
             kind=managed.kind,

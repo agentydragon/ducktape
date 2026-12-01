@@ -117,7 +117,8 @@ it("waits for both snapshots, fences removals, and clears stale data on reconnec
 it.each<[BindingSelector, string]>([
   [{ case: "identity", value: "fake-agent" }, "/upstream/policy/v1/policy-bindings:watch?identity=fake-agent"],
   [{ case: "everyIdentity", value: true }, "/upstream/policy/v1/policy-bindings:watch?everyIdentity=true"],
-])("watches the bindings an identity selector names", async (selector, url) => {
+  [{ case: "everyBinding", value: true }, "/upstream/policy/v1/policy-bindings:watch?everyBinding=true"],
+])("watches the bindings the selector matches", async (selector, url) => {
   await mount(<Selected selector={selector} fence="" />);
   expect([...watches.keys()].sort()).toEqual([url, "/upstream/policy/v1/policy-sets:watch"]);
 });

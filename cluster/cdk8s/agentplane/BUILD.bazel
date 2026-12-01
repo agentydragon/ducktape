@@ -784,6 +784,7 @@ py_library(
         "//model_catalog:catalog",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
     ],
 )
 
