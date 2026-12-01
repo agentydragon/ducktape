@@ -37,9 +37,10 @@ must abort the open connections and streams authorized by that Identity or permi
 example, open a Kubernetes watch through the proxy and revoke its binding while the watch is
 idle. The proxy must close the watch even if the client never sends another request.
 
-This requirement applies with any store or binary layout. A database lookup at admission can
-protect new requests. What revocation delay can we allow for open connections, including on a
-replica that has lost contact with the authority?
+Immediate enforcement is preferable. A short, bounded delay is acceptable from the committed
+revocation (or the grant's expiry) until every replica refuses new requests and closes affected
+connections. The duration is open. A design using watches must also meet the bound when a
+replica loses its watch while an authorized connection is idle.
 
 ### Cases to explore
 
@@ -56,10 +57,9 @@ replica that has lost contact with the authority?
 ### Open boundary decisions
 
 An open Session could block deletion of its Identity, or its harness could keep running after
-deletion and lose the ability to act as that Identity. Ideally, once deletion succeeds, every
-proxy replica would refuse a new request from that Identity. Reading the PostgreSQL primary at
-admission can give that guarantee at the cost of a database lookup per request. Today's Identity
-watch has a propagation delay.
+deletion and lose the ability to act as that Identity. Reading the PostgreSQL primary at
+admission could make a committed deletion visible to the next request. How would the cost of
+that lookup compare with enforcing the revocation bound through today's Identity watch?
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
 Which changes to Identities, workload credentials, policies and bindings need one transaction?
