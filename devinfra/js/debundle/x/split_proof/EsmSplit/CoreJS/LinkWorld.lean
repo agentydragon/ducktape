@@ -219,11 +219,8 @@ structure CheckedProbePair (source candidate : Program) where
 
 def checkProbePair (source candidate : Program) :
     Except String (CheckedProbePair source candidate) := do
-  -- The two links are independent, so the candidate links in its own task. A
-  -- spawned task's value is the function's value; the original's error still wins.
-  let after := Task.spawn fun _ => checkLink candidate
   let before ← (checkLink source).mapError ("original linker: " ++ ·)
-  let after ← after.get.mapError ("candidate linker: " ++ ·)
+  let after ← (checkLink candidate).mapError ("candidate linker: " ++ ·)
   return ⟨before, after⟩
 
 theorem CheckedProbePair.sameExports {source candidate : Program}
