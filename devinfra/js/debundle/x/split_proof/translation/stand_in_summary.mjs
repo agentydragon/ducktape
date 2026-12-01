@@ -4,7 +4,7 @@
 import { acorn, eslintScope } from "./parser.mjs";
 import { parseModule } from "./scope_metadata.mjs";
 
-const strip = ({ start, end, ...rest }) => rest;
+const strip = (node) => Object.fromEntries(Object.entries(node).filter(([key]) => key !== "start" && key !== "end"));
 
 function specifier(node) {
   const out = { type: node.type, local: strip(node.local) };
