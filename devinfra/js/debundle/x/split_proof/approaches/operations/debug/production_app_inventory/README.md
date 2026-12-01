@@ -160,18 +160,58 @@ Before, at `cdf8302bfa`:
   - Block 2 asked to import from the entry. The static closure shows no
     reference into the entry; not investigated.
 
-Current, at `eb16667a34`, first 15 runs per mode:
+At `eb16667a34`, first 15 runs per mode:
 
 - Both modes spend most runs dropping retained declarations one at a time
   (`unsupported unit N: expected a supported declaration or top-level
 expression statement`).
 - In both block modes (plain and dependency-closed), blocks 1 and 2 each end
   with `cyclic static module request` after their retained units drop out.
-  Likely cause, not verified:
-  the moved block reads a retained unit left in the entry, so the worker must
-  import the entry while the entry imports the worker.
-- Moving retained declarations is now the peel's first blocker. Cycles are the
-  second.
+
+### Why blocks cycle
+
+Measured at devel `66b9d12ade` plus #21122 (local merge). Retained
+declarations now move (#21114, #21117, #21118, #21120). One entry unit is
+stubbed (a subclass pinned for `import()`, pending #21119). #21146 names the
+bindings in the refusal.
+
+The cycles are real dependencies, not a planner over-approximation:
+
+- Block 2 imports the entry for one binding: a function declaration hoisted
+  from block 3, read inside a block-2 function. With that block dropped, block
+  3 reads block 2's bindings, and the refusals cascade.
+- The dependency-closed selection was closed as a whole, not per block; its
+  block 2 reads the same later function. Not a planner artifact.
+
+Forward references in the entry (eslint-scope, module-level bindings):
+
+| Target                       |  Refs | Eager | Span (units)               |
+| ---------------------------- | ----: | ----: | -------------------------- |
+| hoisted function declaration | 1,109 |     — | —                          |
+| other binding                |   244 |     0 | median 2, p90 7, max 4,313 |
+
+All forward reads of non-function bindings are lazy (inside function bodies),
+so ESM live bindings would satisfy them at run time; the graph route refuses
+any import cycle (acyclic graph required).
+
+A source-order boundary before unit `p` is cycle-free iff no unit before `p`
+reads a non-function binding at or after `p`. 4,434 of 9,708 boundaries
+qualify. One gap spans 4,314 units: an early factory-call initializer lazily
+reads a namespace object defined 4,313 units later.
+
+### Peel results
+
+| Strategy                                                                                                                                                   | Result                                                                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| source-order blocks of 50                                                                                                                                  | block 1 moves; block 2 cycles; cascade                                                                                                                                                                            |
+| topological blocks (readers after what they read, ties in source order)                                                                                    | no cycles; 8 blocks / 400 units in one accepted run (170 s, 2.4 GiB), then `cannot exchange units N and M`: the reorder put a `new Map()` declaration ahead of earlier effectful units (correct refusal)          |
+| forward blocks (source order; forward-referenced function declarations pulled into the earlier block; boundary only where no forward reference is pending) | first 420 units in 5 blocks (45 functions pulled) accepted in one run, 122 s, 2.4 GiB, no `importOrder` round trips (predicted)                                                                                   |
+| forward blocks across the 4,314-unit gap as one block                                                                                                      | refused: units pinned for `import()` in the gap (14: lazy component loaders, async functions, 1 class) stay in the entry, and later effectful units cannot cross them (`cannot exchange units … may throw ahead`) |
+
+The entry peels front to back up to the first unit whose lazy forward reference
+spans the gap (~4% of the entry). Beyond it, either move units containing
+literal `import()` (dynamic-import step 3) so the gap moves as one block, or
+admit import cycles whose back edges are only read lazily.
 
 ## Timing and memory
 
