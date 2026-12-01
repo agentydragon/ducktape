@@ -71,3 +71,18 @@ for (const [name, source, units, reason] of [
     assert.equal(existsSync(out), false);
   });
 }
+
+test("refuse a graph module with a direct `eval` in a retained declaration", () => {
+  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "eval-graph-"));
+  const entry = path.join(tmp, "entry.js");
+  const ops = path.join(tmp, "operations.json");
+  const out = path.join(tmp, "split");
+  writeFileSync(entry, 'import { result } from "./provider.js"; console.log(result);');
+  writeFileSync(path.join(tmp, "provider.js"), 'const peer = 7; const b = [eval("peer")]; export const result = b[0];');
+  writeFileSync(ops, JSON.stringify([{ source: "provider.js", target: "seed.mjs", units: [0] }]));
+  const run = spawnSync(process.env.OPERATIONS, [entry, ops, out], { encoding: "utf8" });
+  assert.ifError(run.error);
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(JSON.parse(run.stdout).reason, /provider\.js: statement 1: a direct `eval`/);
+  assert.equal(existsSync(out), false);
+});
