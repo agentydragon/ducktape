@@ -24,9 +24,9 @@ below gets a minimal public fixture (no private source) before the fix, per
 84 chunks / ~47k units. At devel `ba1432d497`, 79/84 chunks accept a trivial
 move and the entry graph needs no stubs. The entry peels front to back
 completely: all 9,707 executable units into 45 workers in one accepted run
-(337 s, 1.2 GiB). This depends on #21207 (open) and on merging the last four
-blocks, which works around "Moves prune the source module's imports of
-earlier workers". Trajectory (420 → 9,707 units) in the report.
+(337 s, 1.2 GiB), or 48 unmerged blocks (381 s). This depends on #21207
+(open), and on #21210 (open) or merging the last four blocks. Trajectory
+(420 → 9,707 units) in the report.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -246,9 +246,9 @@ Handling ideas below are untested sketches, not decisions.
       when a later module imports it, after workers the source still imports
       directly, and the move is refused (`cannot exchange units …`). On the
       probed entry, moving block 46 reorders blocks 44 and 45; merging the
-      last four blocks avoids it and the whole entry peels. Fix in progress:
-      keep the source module's existing imports of earlier workers, as
-      `retainEntryRequests` does for the entry.
+      last four blocks avoids it and the whole entry peels. Fix: #21210 (open)
+      keeps an importer's earlier requests; with it all 48 blocks are
+      accepted unmerged.
 - [ ] **Name the modules in exchange refusals.** The refusal
       `cannot exchange units A and B` reported only linked unit ids,
       including synthetic ones (template
