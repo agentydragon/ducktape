@@ -14,9 +14,8 @@ land in their owning docs and DAG nodes, and this file is deleted.
 
 ## Use cases after the Identity move to PostgreSQL
 
-Two deployments should work independently. Both need Identities and policy bindings. Identities
-now live in PostgreSQL. Kubernetes still holds policy sets, bindings and workload credential
-registrations, so moving Identities alone leaves the API server on both paths.
+Use these two cases to review a proposed service or storage boundary. For each one, what must
+the operator run and configure? Which components can they leave out entirely?
 
 - **Actions over MCP only, without an egress proxy.** An external MCP client submits an Action
   through its authenticated Connection. The Action Service evaluates the bound Identity's
@@ -30,12 +29,17 @@ registrations, so moving Identities alone leaves the API server on both paths.
   already writes best-effort admission decisions to PostgreSQL independently of Session History.
   [Egress decision history](../egress/README.md#decision-history)
 
+Both cases need Identities and policy bindings. Identities now live in PostgreSQL. Kubernetes
+still holds policy sets, bindings and workload credential registrations. One binary with
+optional listeners could satisfy both cases if enabling one capability requires only its own
+configuration and the dependencies it uses.
+
 ### Proxy revocation requirement
 
 When an Identity disappears or an egress permission is revoked or expires, every proxy replica
 must abort the open connections and streams authorized by that Identity or permission. For
-example, open a Kubernetes watch through the proxy and revoke its binding while the watch is
-idle. The proxy must close the watch even if the client never sends another request.
+example, if a binding expires while a Kubernetes watch is idle, the proxy must close the watch
+even if the client never sends another request.
 
 Immediate enforcement is preferable. A short, bounded delay is acceptable from the committed
 revocation (or the grant's expiry) until every replica refuses new requests and closes affected
@@ -49,8 +53,8 @@ replica loses its watch while an authorized connection is idle.
   without configuring credential substitution?
 - Use Kubernetes to run a Sandbox, or to give an Identity temporary access to a cluster. These
   can be separate choices. For a grant, Agentplane can record what access was requested and a
-  controller can report when the ServiceAccount and RoleBinding actually exist. Could the two
-  external-client cases above be integration-tested with PostgreSQL and no API server?
+  controller can report when the ServiceAccount and RoleBinding actually exist. If an operator
+  wants neither feature, what else would still require a Kubernetes API server?
 - If a Session uses an [authored thread](../x/authored_conversation/README.md), what must it
   retain to continue? Which raw harness events can go to an optional History service?
 
@@ -63,9 +67,8 @@ that lookup compare with enforcing the revocation bound through today's Identity
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
 Which changes to Identities, workload credentials, policies and bindings need one transaction?
-Then consider what to ship together. One binary with an optional proxy listener could serve
-both deployments. Running that same binary as a separate proxy process would let it read
-authorization state without holding credentials to change grants.
+Which privileges need a process boundary? Running the proxy in its own process would let it
+read authorization state without holding credentials to change grants.
 
 ## Why the questions are one cluster
 
