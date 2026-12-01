@@ -87,9 +87,9 @@ var errForeignServiceAccount = errors.New("ServiceAccount was not created for th
 
 // conflictingOwned names the bindings and grants the account owns that set their own expiresAt.
 func (r *Reconciler) conflictingOwned(ctx context.Context, account *policyapi.ManagedServiceAccount) ([]string, error) {
-	var bindings policyapi.PolicyBindingList
 	var grants policyapi.ServiceAccountGrantList
-	if err := r.List(ctx, &bindings, client.InNamespace(r.PolicyNamespace)); err != nil {
+	bindings, err := r.listBindings(ctx)
+	if err != nil {
 		return nil, err
 	}
 	if err := r.List(ctx, &grants, client.InNamespace(r.PolicyNamespace)); err != nil {
@@ -99,8 +99,8 @@ func (r *Reconciler) conflictingOwned(ctx context.Context, account *policyapi.Ma
 	owned := func(obj metav1.Object) bool {
 		return slices.ContainsFunc(obj.GetOwnerReferences(), func(ref metav1.OwnerReference) bool { return ref.UID == account.UID })
 	}
-	for i := range bindings.Items {
-		if b := &bindings.Items[i]; owned(b) && conflictingExpiry(b, b.Spec.ExpiresAt) {
+	for i := range bindings {
+		if b := &bindings[i]; owned(b) && conflictingExpiry(b, b.Spec.ExpiresAt) {
 			out = append(out, "PolicyBinding "+b.Name)
 		}
 	}

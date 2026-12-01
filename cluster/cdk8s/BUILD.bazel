@@ -8,8 +8,8 @@
 # gazelle:resolve py flux_kustomize //cluster/cdk8s/providers/flux:kustomization
 # gazelle:resolve py source_watcher_crds //cluster/cdk8s/providers/source_watcher:artifactgenerator
 # gazelle:resolve py agentplane_egresscredential_crds //agentplane/crds:egresscredential
-# gazelle:resolve py agentplane_policybinding_crds //agentplane/crds:policybinding
-# gazelle:resolve py agentplane_policyset_crds //agentplane/crds:policyset
+# gazelle:resolve py agentplane_m_policybinding_crds //cluster/cdk8s/providers/crossplane:policy_binding
+# gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 # gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
 # gazelle:resolve py agentplane_kubernetesroleset_crds //agentplane/crds:kubernetesroleset
 # gazelle:resolve py agentplane_serviceaccountgrant_crds //agentplane/crds:serviceaccountgrant
@@ -2338,12 +2338,12 @@ py_library(
     deps = [
         ":namespace_access",
         "//agentplane/crds:kubernetesroleset",
-        "//agentplane/crds:policyset",
         "//cluster/cdk8s/agentplane:kubernetes_grants",
         "//cluster/cdk8s/plaid_mcp:pgweb",
         "//cluster/cdk8s/plaid_mcp:spend",
         "//cluster/cdk8s/providers/agentplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/agentplane:policy_set",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
     ],

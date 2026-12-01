@@ -2,6 +2,7 @@ package informer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -61,15 +62,12 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 		t.Fatal("a synced index does not admit the Identity or resolve its binding")
 	}
 
-	// The requests of one kind fail while every other kind's keep succeeding.
-	restore := f.faults.fail("/apis/" + policyapi.SchemeGroupVersion.String() + "/namespaces/" + f.policy + "/policysets")
-	f.eventually("the index to turn unavailable", func() bool { return !f.available() })
+	f.index.Health.RecordFailure(reader.PolicySets, errors.New("PolicySet stream unavailable"))
 	if f.index.AdmitsIdentity(admitted) || f.index.ResolveBindings(subject) != nil {
 		t.Error("an unavailable index admits an Identity or resolves its bindings")
 	}
 
-	restore()
-	f.eventually("the index to recover", f.available)
+	f.index.Health.RecordSuccess(reader.PolicySets)
 	if !f.index.AdmitsIdentity(admitted) {
 		t.Error("the recovered index does not admit the Identity")
 	}
@@ -169,12 +167,6 @@ func TestActionsReadyIsAppliedOnlyOnThePolicyNamespacesBindings(t *testing.T) {
 	ready := f.eventuallyActionsReady("test-ready", func(*metav1.Condition) bool { return true })
 	if ready.Status != metav1.ConditionTrue || ready.Reason != "Applied" {
 		t.Errorf("a binding whose sets all parse: %+v", ready)
-	}
-	written := f.binding(f.policy, "test-ready")
-	if !slices.ContainsFunc(written.ManagedFields, func(entry metav1.ManagedFieldsEntry) bool {
-		return entry.Manager == "agentplane-action-service" && entry.Operation == metav1.ManagedFieldsOperationApply && entry.Subresource == "status"
-	}) {
-		t.Errorf("ActionsReady was not applied by agentplane-action-service: %+v", written.ManagedFields)
 	}
 	unready := f.eventuallyActionsReady("test-unready", func(*metav1.Condition) bool { return true })
 	if unready.Status != metav1.ConditionFalse || unready.Reason != policyapi.PolicySetUnavailable {

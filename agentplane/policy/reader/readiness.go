@@ -6,23 +6,22 @@ import (
 	"log/slog"
 	"strings"
 
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyapply "github.com/agentydragon/ducktape/agentplane/policy/client/apply"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // messageLimit is the CRD's maxLength for a condition message.
 const messageLimit = 32768
 
-// Condition is the condition a reader keeps on each PolicyBinding: the one write a reader makes to
-// the API server.
+// Condition is the condition a reader keeps on each PolicyBinding through PolicyService.
 type Condition struct {
 	// Type is the condition type, such as EgressReady.
 	Type string
-	// FieldManager owns the condition, so server-side apply leaves other readers' conditions on the
-	// binding alone.
-	FieldManager string
 	// Rules names the reader's rules in a ready condition's message, such as "egress rules".
 	Rules string
 	// Reason is a ready condition's reason, such as Enforced.
@@ -48,7 +47,7 @@ func judge[R any](c Condition, resolution Resolution[R]) metav1.Condition {
 	message := strings.Join(unavailable, "; ")
 	return metav1.Condition{
 		Type: c.Type, Status: metav1.ConditionFalse, Reason: policyapi.PolicySetUnavailable,
-		Message: message[:min(len(message), messageLimit)],
+		Message: strings.ToValidUTF8(message[:min(len(message), messageLimit)], ""),
 	}
 }
 
@@ -71,23 +70,35 @@ func (r *rules[R]) reportReadiness(ctx context.Context) {
 	}
 }
 
-// apply writes the binding's condition only when what the index decides differs from what the
-// binding carries. A binding that is gone, or deleted before the write lands, needs none.
+// apply reports a changed condition fenced to the binding incarnation and generation it observed.
 func (r *rules[R]) apply(ctx context.Context, name string) error {
-	binding, err := r.bindings.Get(name)
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
+	if err := r.watches.waitCurrent(ctx); err != nil {
 		return err
 	}
-	configuration := policyapply.PrepareConditionApply(binding, judge(r.condition, r.index.Resolve(binding.Spec.PolicySets)))
-	if configuration == nil {
+	r.index.mu.RLock()
+	binding, found := r.index.bindings[name]
+	resolved := r.index.resolve(binding.Spec.PolicySets)
+	r.index.mu.RUnlock()
+	if !found {
 		return nil
 	}
-	_, err = r.bindingsClient.ApplyStatus(ctx, configuration, metav1.ApplyOptions{FieldManager: r.condition.FieldManager, Force: true})
-	if apierrors.IsNotFound(err) {
+	condition := judge(r.condition, resolved)
+	known := meta.FindStatusCondition(binding.Status.Conditions, condition.Type)
+	if known != nil && known.ObservedGeneration == binding.Generation && known.Status == condition.Status &&
+		known.Reason == condition.Reason && known.Message == condition.Message {
 		return nil
 	}
-	return err
+	_, err := r.watches.policy.ReportPolicyBindingCondition(ctx, &policypb.ReportPolicyBindingConditionRequest{
+		Name: binding.Name, Uid: string(binding.UID), Generation: binding.Generation,
+		Condition: &resourcepb.Condition{
+			Type: condition.Type, Status: string(condition.Status), Reason: condition.Reason, Message: condition.Message,
+		},
+	})
+	// An update or removal has its own watch event. A condition for the old binding can be forgotten.
+	switch status.Code(err) {
+	case codes.NotFound, codes.Aborted:
+		return nil
+	default:
+		return err
+	}
 }

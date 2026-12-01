@@ -13,12 +13,13 @@ from agentplane_egresscredential_crds.works.allegedly.agentplane import (
     EgressCredentialSpecTargets,
     EgressCredentialSpecTargetsMethod,
 )
-from agentplane_policyset_crds.works.allegedly.agentplane import (
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
-    PolicySetSpecRules,
-    PolicySetSpecRulesCredentialRef,
-    PolicySetSpecRulesMethods,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRules,
+    PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesMethods,
 )
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
@@ -183,7 +184,7 @@ def add_runner_egress_network_policy(scope: Construct, *, policy: str, endpoint:
     )
 
 
-def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecRules:
+def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecForProviderRules:
     """The API server, acting as `account` by impersonation: an account's one-rule use set.
 
     No method or path list: what an agent may read or write is the API server's answer for the
@@ -192,7 +193,7 @@ def kubernetes_account_rule(account: KubernetesAccountRef) -> PolicySetSpecRules
     return Rule.egress(
         hosts=[KUBERNETES_HOST],
         cluster_internal=True,
-        credential_ref=PolicySetSpecRulesCredentialRef(name=account.credential_name),
+        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=account.credential_name),
     )
 
 
@@ -277,54 +278,56 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         "egresspolicy-inference-experiments",
         metadata=ApiObjectMetadata(name=INFERENCE_EXPERIMENTS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[ollama.AUTH_PROXY.fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/api/tags", "/api/ps", "/api/version", "/v1/models"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name="ollama"),
-                ),
-                Rule.egress(
-                    hosts=[ollama.AUTH_PROXY.fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.POST],
-                    paths=[
-                        "/api/show",
-                        "/api/chat",
-                        "/api/generate",
-                        "/api/embed",
-                        "/api/embeddings",
-                        "/v1/chat/completions",
-                        "/v1/completions",
-                        "/v1/responses",
-                        "/v1/embeddings",
-                    ],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name="ollama"),
-                ),
-                Rule.egress(
-                    hosts=[litellm_host],
-                    cluster_internal=litellm_cluster_internal,
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/v1/models", "/models", "/model/info"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name="litellm-cheap-experiments"),
-                ),
-                Rule.egress(
-                    hosts=[litellm_host],
-                    cluster_internal=litellm_cluster_internal,
-                    methods=[PolicySetSpecRulesMethods.POST],
-                    paths=[
-                        "/v1/chat/completions",
-                        "/v1/completions",
-                        "/v1/responses",
-                        "/v1/messages",
-                        "/v1/messages/count_tokens",
-                        "/v1/embeddings",
-                        "/v1/audio/transcriptions",
-                    ],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name="litellm-cheap-experiments"),
-                ),
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[ollama.AUTH_PROXY.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/api/tags", "/api/ps", "/api/version", "/v1/models"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                    ),
+                    Rule.egress(
+                        hosts=[ollama.AUTH_PROXY.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/api/show",
+                            "/api/chat",
+                            "/api/generate",
+                            "/api/embed",
+                            "/api/embeddings",
+                            "/v1/chat/completions",
+                            "/v1/completions",
+                            "/v1/responses",
+                            "/v1/embeddings",
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="ollama"),
+                    ),
+                    Rule.egress(
+                        hosts=[litellm_host],
+                        cluster_internal=litellm_cluster_internal,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/v1/models", "/models", "/model/info"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                    ),
+                    Rule.egress(
+                        hosts=[litellm_host],
+                        cluster_internal=litellm_cluster_internal,
+                        methods=[PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/v1/chat/completions",
+                            "/v1/completions",
+                            "/v1/responses",
+                            "/v1/messages",
+                            "/v1/messages/count_tokens",
+                            "/v1/embeddings",
+                            "/v1/audio/transcriptions",
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="litellm-cheap-experiments"),
+                    ),
+                ]
+            )
         ),
     )
     # Available for explicit grants only: no defaults, presets or standing bindings opt in.
@@ -332,7 +335,7 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         scope,
         "public-internet-policy",
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
-        spec=PolicySetSpec(rules=[Rule.egress(hosts=["*"])]),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*"])])),
     )
     basic_action_rules = [
         # These caller-authorized Action adapters use the same Dispatcher/Discovery APIs at the
@@ -357,73 +360,75 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         scope,
         "egresspolicy-basic",
         metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(rules=basic_action_rules),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=basic_action_rules)),
     )
     PolicySet(
         scope,
         "egresspolicy-packages",
         metadata=ApiObjectMetadata(name=PACKAGES_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                # The package and toolchain mirrors a box needs to install anything: without them
-                # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in a
-                # sandbox whose whole purpose is running commands.
-                #
-                # No credentialRef: these are public, unauthenticated reads, so there is nothing to
-                # substitute and a compromised box gains no identity here. That is also why the
-                # methods are narrowed, unlike the Kubernetes and Forgejo rules -- with no
-                # credential behind it, GET and HEAD genuinely bound what this admits rather than
-                # bounding the request while the authority stays whole. HEAD is here because an OCI
-                # pull checks a manifest with it before fetching.
-                #
-                # Deliberately absent: `codeload.github.com` and the `objects`/`release-assets`
-                # githubusercontent hosts, which are where an `http_archive` of a GitHub tag
-                # actually downloads from. They belong with the GitHub policy below, whose rule
-                # substitutes a PAT on the same hosts; claude-ai's boxes, which are not bound to
-                # it, get them without a credential from `github-downloads`
-                # (actions_staging_policies.py).
-                Rule.egress(
-                    hosts=[
-                        # keep-sorted start
-                        "bcr.bazel.build",
-                        "cache.nixos.org",
-                        "channels.nixos.org",
-                        "code.forgejo.org",
-                        "data.forgejo.org",
-                        "dl.google.com",
-                        "files.pythonhosted.org",
-                        "ftp.gnu.org",
-                        # Base images Bazel's rules_oci pulls (mirror.gcr.io fronts Docker Hub).
-                        "gcr.io",
-                        "ghcr.io",
-                        "go.dev",
-                        "index.crates.io",
-                        "mirror.gcr.io",
-                        "nixos.org",
-                        "nodejs.org",
-                        # ghcr.io redirects blob reads here, so a pull fails without it. A
-                        # githubusercontent host in this policy rather than the GitHub one because
-                        # it carries container layers, not repository content, and needs no token.
-                        "pkg-containers.githubusercontent.com",
-                        "proxy.golang.org",
-                        "pypi.org",
-                        "registry.npmjs.org",
-                        "releases.bazel.build",
-                        "snapshot.debian.org",
-                        "static.crates.io",
-                        "static.rust-lang.org",
-                        # keep-sorted end
-                    ],
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.HEAD],
-                ),
-                # proxy.golang.org answers a module zip with a signed redirect into its own bucket, so
-                # a Go module fetch fails without it. Only that bucket: the host serves every GCS bucket.
-                Rule.egress(
-                    hosts=["storage.googleapis.com"],
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.HEAD],
-                    paths=["/proxy-golang-org-prod/**"],
-                ),
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # The package and toolchain mirrors a box needs to install anything: without them
+                    # `pip install`, `npm install`, a cargo fetch, a Go module fetch and every Bazel download fail in a
+                    # sandbox whose whole purpose is running commands.
+                    #
+                    # No credentialRef: these are public, unauthenticated reads, so there is nothing to
+                    # substitute and a compromised box gains no identity here. That is also why the
+                    # methods are narrowed, unlike the Kubernetes and Forgejo rules -- with no
+                    # credential behind it, GET and HEAD genuinely bound what this admits rather than
+                    # bounding the request while the authority stays whole. HEAD is here because an OCI
+                    # pull checks a manifest with it before fetching.
+                    #
+                    # Deliberately absent: `codeload.github.com` and the `objects`/`release-assets`
+                    # githubusercontent hosts, which are where an `http_archive` of a GitHub tag
+                    # actually downloads from. They belong with the GitHub policy below, whose rule
+                    # substitutes a PAT on the same hosts; claude-ai's boxes, which are not bound to
+                    # it, get them without a credential from `github-downloads`
+                    # (actions_staging_policies.py).
+                    Rule.egress(
+                        hosts=[
+                            # keep-sorted start
+                            "bcr.bazel.build",
+                            "cache.nixos.org",
+                            "channels.nixos.org",
+                            "code.forgejo.org",
+                            "data.forgejo.org",
+                            "dl.google.com",
+                            "files.pythonhosted.org",
+                            "ftp.gnu.org",
+                            # Base images Bazel's rules_oci pulls (mirror.gcr.io fronts Docker Hub).
+                            "gcr.io",
+                            "ghcr.io",
+                            "go.dev",
+                            "index.crates.io",
+                            "mirror.gcr.io",
+                            "nixos.org",
+                            "nodejs.org",
+                            # ghcr.io redirects blob reads here, so a pull fails without it. A
+                            # githubusercontent host in this policy rather than the GitHub one because
+                            # it carries container layers, not repository content, and needs no token.
+                            "pkg-containers.githubusercontent.com",
+                            "proxy.golang.org",
+                            "pypi.org",
+                            "registry.npmjs.org",
+                            "releases.bazel.build",
+                            "snapshot.debian.org",
+                            "static.crates.io",
+                            "static.rust-lang.org",
+                            # keep-sorted end
+                        ],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                    ),
+                    # proxy.golang.org answers a module zip with a signed redirect into its own bucket, so
+                    # a Go module fetch fails without it. Only that bucket: the host serves every GCS bucket.
+                    Rule.egress(
+                        hosts=["storage.googleapis.com"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                        paths=["/proxy-golang-org-prod/**"],
+                    ),
+                ]
+            )
         ),
     )
     PolicySet(
@@ -431,32 +436,34 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         "egresspolicy-github-agentydragon-agent",
         metadata=ApiObjectMetadata(name=GITHUB_AGENTYDRAGON_AGENT_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                # The bot across GitHub's REST API and git protocol, including the verbs that let it
-                # finish a change it already opened: PATCH on a pull request's body, PUT on
-                # `update-branch` and `merge`, DELETE on a review comment or a head branch. GET and POST
-                # alone leave a sandbox that can file a PR and cannot correct one; the first time it
-                # mattered it worked around the refusal by commenting beside a stale description instead
-                # of editing it, which costs the reviewer more than the edit (#10625).
-                #
-                # DELETE deserves a look, because it is the verb that destroys. It is here deliberately:
-                # an unpathed rule that substitutes a write-capable PAT does not bound what the bot may
-                # do, only how it asks, so a verb list narrower than the Secret behind it is a second,
-                # weaker copy of that boundary rather than the boundary. A real limit here would be
-                # paths, which this rule has never carried; if one is wanted, add paths, do not trim
-                # verbs.
-                Rule.egress(
-                    hosts=["api.github.com", "github.com", "codeload.github.com", "*.githubusercontent.com"],
-                    methods=[
-                        PolicySetSpecRulesMethods.GET,
-                        PolicySetSpecRulesMethods.POST,
-                        PolicySetSpecRulesMethods.PUT,
-                        PolicySetSpecRulesMethods.PATCH,
-                        PolicySetSpecRulesMethods.DELETE,
-                    ],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name="github-pat"),
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # The bot across GitHub's REST API and git protocol, including the verbs that let it
+                    # finish a change it already opened: PATCH on a pull request's body, PUT on
+                    # `update-branch` and `merge`, DELETE on a review comment or a head branch. GET and POST
+                    # alone leave a sandbox that can file a PR and cannot correct one; the first time it
+                    # mattered it worked around the refusal by commenting beside a stale description instead
+                    # of editing it, which costs the reviewer more than the edit (#10625).
+                    #
+                    # DELETE deserves a look, because it is the verb that destroys. It is here deliberately:
+                    # an unpathed rule that substitutes a write-capable PAT does not bound what the bot may
+                    # do, only how it asks, so a verb list narrower than the Secret behind it is a second,
+                    # weaker copy of that boundary rather than the boundary. A real limit here would be
+                    # paths, which this rule has never carried; if one is wanted, add paths, do not trim
+                    # verbs.
+                    Rule.egress(
+                        hosts=["api.github.com", "github.com", "codeload.github.com", "*.githubusercontent.com"],
+                        methods=[
+                            PolicySetSpecForProviderRulesMethods.GET,
+                            PolicySetSpecForProviderRulesMethods.POST,
+                            PolicySetSpecForProviderRulesMethods.PUT,
+                            PolicySetSpecForProviderRulesMethods.PATCH,
+                            PolicySetSpecForProviderRulesMethods.DELETE,
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="github-pat"),
+                    )
+                ]
+            )
         ),
     )
     PolicySet(
@@ -464,17 +471,19 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         "egresspolicy-github-actions-logs",
         metadata=ApiObjectMetadata(name=GITHUB_ACTIONS_LOGS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
-                # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
-                # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
-                # this, following that redirect fails and a sandbox reviewing its own PR's CI
-                # cannot read why a check failed. The URL's SAS token is in the query string, not
-                # a header, so there is nothing for the PAT substitution to attach and no
-                # credentialRef here -- this is the same shape as `packages` below. GET-only:
-                # retrieving a log or artifact archive, never uploading one.
-                Rule.egress(hosts=["*.blob.core.windows.net"], methods=[PolicySetSpecRulesMethods.GET])
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # A workflow run's job logs (`GET .../actions/jobs/{id}/logs`) and artifacts
+                    # (`GET .../actions/artifacts/{id}/zip`) answer from api.github.com with a 302 to
+                    # a presigned Azure Blob Storage URL rather than the log bytes themselves; without
+                    # this, following that redirect fails and a sandbox reviewing its own PR's CI
+                    # cannot read why a check failed. The URL's SAS token is in the query string, not
+                    # a header, so there is nothing for the PAT substitution to attach and no
+                    # credentialRef here -- this is the same shape as `packages` below. GET-only:
+                    # retrieving a log or artifact archive, never uploading one.
+                    Rule.egress(hosts=["*.blob.core.windows.net"], methods=[PolicySetSpecForProviderRulesMethods.GET])
+                ]
+            )
         ),
     )
     PolicySet(
@@ -482,14 +491,18 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         "egresspolicy-public-coder-pr-visuals",
         metadata=ApiObjectMetadata(name=PUBLIC_CODER_VISUALS_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                # PR visual review publishes public before/after screenshots under this path.
-                # No credential is sent: GET-only for the report and its image assets, not
-                # general access to the S3 host or arbitrary object storage operations.
-                Rule.egress(
-                    hosts=["s3.allegedly.works"], methods=[PolicySetSpecRulesMethods.GET], paths=["/pr-visuals/**"]
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # PR visual review publishes public before/after screenshots under this path.
+                    # No credential is sent: GET-only for the report and its image assets, not
+                    # general access to the S3 host or arbitrary object storage operations.
+                    Rule.egress(
+                        hosts=["s3.allegedly.works"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/pr-visuals/**"],
+                    )
+                ]
+            )
         ),
     )
     PolicySet(
@@ -497,15 +510,17 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         "egresspolicy-buildbuddy",
         metadata=ApiObjectMetadata(name=BUILDBUDDY_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                # app.buildbuddy.io serves the HTTP API (including invocation details and logs);
-                # remote.buildbuddy.io serves Build Event Service, Remote Execution and remote cache.
-                # The API key itself limits BuildBuddy authority to the account's configured access.
-                Rule.egress(
-                    hosts=["app.buildbuddy.io", "remote.buildbuddy.io"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=BUILDBUDDY_POLICY),
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # app.buildbuddy.io serves the HTTP API (including invocation details and logs);
+                    # remote.buildbuddy.io serves Build Event Service, Remote Execution and remote cache.
+                    # The API key itself limits BuildBuddy authority to the account's configured access.
+                    Rule.egress(
+                        hosts=["app.buildbuddy.io", "remote.buildbuddy.io"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=BUILDBUDDY_POLICY),
+                    )
+                ]
+            )
         ),
     )
     PolicySet(
@@ -513,21 +528,28 @@ def _egress_policies(scope: Construct, *, namespace: str, litellm_host: str, lit
         "egresspolicy-github-clone",
         metadata=ApiObjectMetadata(name=GITHUB_CLONE_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                # `git clone`/`fetch` over the smart-HTTP protocol: ref discovery (GET) then the
-                # pack negotiation and transfer (POST), for a repository addressed with or without
-                # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
-                # `github-downloads` never see it. No credentialRef: this is the anonymous surface
-                # any unauthenticated client has for a public repository, so a sandbox holding it
-                # gains no identity, only the ability to attempt the same request GitHub already
-                # answers for a public repo (or 401s/404s for a private one it has no other access
-                # to).
-                Rule.egress(
-                    hosts=["github.com"],
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.POST],
-                    paths=["/*/*.git/info/refs", "/*/*.git/git-upload-pack", "/*/*/info/refs", "/*/*/git-upload-pack"],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    # `git clone`/`fetch` over the smart-HTTP protocol: ref discovery (GET) then the
+                    # pack negotiation and transfer (POST), for a repository addressed with or without
+                    # the `.git` suffix. Only github.com serves this protocol -- the CDN hosts in
+                    # `github-downloads` never see it. No credentialRef: this is the anonymous surface
+                    # any unauthenticated client has for a public repository, so a sandbox holding it
+                    # gains no identity, only the ability to attempt the same request GitHub already
+                    # answers for a public repo (or 401s/404s for a private one it has no other access
+                    # to).
+                    Rule.egress(
+                        hosts=["github.com"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/*/*.git/info/refs",
+                            "/*/*.git/git-upload-pack",
+                            "/*/*/info/refs",
+                            "/*/*/git-upload-pack",
+                        ],
+                    )
+                ]
+            )
         ),
     )
 
@@ -632,29 +654,13 @@ class Egress(Construct):
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
-        # What the proxy reads to decide a request: policy sets, bindings, the Identities
-        # they name, credentials. No Pods and no Secrets (an
-        # EgressCredential names one, but the values live in a separate namespace
-        # this Role doesn't grant). Its one write is its own EgressReady condition.
+        # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
         role_rules = [
-            RolePolicyRule(
-                resources=[
-                    custom_resource(GROUP, resource)
-                    for resource in ["egresscredentials", "policysets", "policybindings"]
-                ],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "egresscredentials")], verbs=["get", "list", "watch"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
+            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
         ]
-        # A workload SVID names its WorkloadCredential, read live on every request with the
-        # ServiceAccount it names. The proxy does not read runner Pods.
-        role_rules.extend(
-            [
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-            ]
-        )
         role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
             self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role

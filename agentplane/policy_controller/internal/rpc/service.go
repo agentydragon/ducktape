@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
@@ -36,11 +37,13 @@ type Service struct {
 	objects            client.WithWatch
 	informers          informers
 	// identities holds the Identity record: Kubernetes or the Policy Controller's database.
-	identities       identityBackend
-	sandboxes        *sandboxreader.Reader
-	readerServiceIDs []string
-	readerServices   sets.Set[string]
-	writerServices   []string
+	identities            identityBackend
+	policies              *identitystore.Store
+	sandboxes             *sandboxreader.Reader
+	readerServiceIDs      []string
+	readerServices        sets.Set[string]
+	writerServices        []string
+	policyManagerServices []string
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
@@ -77,15 +80,16 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 	return nil
 }
 
-// New serves PolicyService for the policy namespace. records is the Policy Controller's database when the Identity
-// record lives there (`identity_store: database`); nil keeps it in Kubernetes (`identity_store: kubernetes`).
+// New serves PolicyService for the policy namespace from the Policy Controller database.
+// The test-only library uses policyStore to select its real PostgreSQL fixture.
 func New(
 	namespace string,
 	workloadNamespaces []string,
 	objects client.WithWatch,
-	readerServices, writerServices []string,
+	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
+	policyStore ...*identitystore.Store,
 ) (*Service, error) {
 	if namespace == "" || objects == nil {
 		return nil, errors.New("policy namespace and Kubernetes watch client are required")
@@ -95,6 +99,9 @@ func New(
 	}
 	if err := auth.ValidateServiceCallers(writerServices); err != nil {
 		return nil, errors.New("invalid PolicyService writer service allowlist")
+	}
+	if err := auth.ValidateServiceCallers(policyManagerServices); err != nil {
+		return nil, errors.New("invalid PolicyService policy manager allowlist")
 	}
 	if err := ValidateClaimOwners(claimOwners); err != nil {
 		return nil, err
@@ -113,15 +120,29 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	shared, err := newInformers(objects, namespace)
-	if err != nil {
-		return nil, err
+	var policies *identitystore.Store
+	var shared informers
+	if !kubePolicyFixtures {
+		policies = records
+	} else if len(policyStore) != 0 {
+		policies = policyStore[0]
+	}
+	if !kubePolicyFixtures && (policies == nil || records != policies) {
+		return nil, errors.New("database policy and Identity storage are required")
+	}
+	if kubePolicyFixtures && policies == nil {
+		shared, err = newInformers(objects, namespace)
+		if err != nil {
+			return nil, err
+		}
+	} else if records != policies {
+		return nil, errors.New("database policies require database Identities in the same store")
 	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
-		informers: shared, identities: identities, sandboxes: sandboxes,
+		informers: shared, identities: identities, sandboxes: sandboxes, policies: policies,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
-		claimOwners: maps.Clone(claimOwners),
+		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil
 }
 
@@ -129,7 +150,9 @@ func New(
 // sync. Every replica serves watches, so it needs no leader election.
 func (s *Service) Start(ctx context.Context) error {
 	var running sync.WaitGroup
-	running.Go(func() { s.informers.run(ctx) })
+	if kubePolicyFixtures && s.policies == nil {
+		running.Go(func() { s.informers.run(ctx) })
+	}
 	running.Go(func() { s.identities.run(ctx) })
 	running.Wait()
 	return nil
@@ -137,7 +160,7 @@ func (s *Service) Start(ctx context.Context) error {
 
 // Ready reports whether the initial snapshots for all watch-backed policy resources are current.
 func (s *Service) Ready() bool {
-	return s.identities.ready() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()
+	return s.identities.ready() && (!kubePolicyFixtures || s.policies != nil || (s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()))
 }
 
 // Readyz is the controller-runtime health check for the policy watch snapshot.
@@ -169,6 +192,8 @@ func (*Service) NeedLeaderElection() bool { return false }
 
 var (
 	readerServiceMethods = []string{
+		policypb.PolicyService_GetPolicySet_FullMethodName,
+		policypb.PolicyService_GetPolicyBinding_FullMethodName,
 		policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 		policypb.PolicyService_WatchPolicySets_FullMethodName,
 		policypb.PolicyService_ListPolicySetNames_FullMethodName,
@@ -188,6 +213,22 @@ var (
 		policypb.PolicyService_SyncIdentityClaims_FullMethodName,
 	}
 )
+
+var policyMutationMethods = []string{
+	policypb.PolicyService_CreatePolicySet_FullMethodName,
+	policypb.PolicyService_UpdatePolicySet_FullMethodName,
+	policypb.PolicyService_DeletePolicySet_FullMethodName,
+	policypb.PolicyService_CreatePolicyBinding_FullMethodName,
+	policypb.PolicyService_UpdatePolicyBinding_FullMethodName,
+	policypb.PolicyService_DeletePolicyBinding_FullMethodName,
+}
+
+var conditionTypes = map[string][]string{
+	peertls.ActionsURI:           {"ActionsReady"},
+	peertls.EgressProxyURI:       {"EgressReady"},
+	peertls.SandboxControllerURI: {"EnvironmentReady"},
+	peertls.SessionsURI:          {"EnvironmentReady", "SessionMailboxAccessReady"},
+}
 
 func (s *Service) Methods() (auth.Methods, error) {
 	reader, err := auth.Services(s.readerServiceIDs)
@@ -212,6 +253,32 @@ func (s *Service) Methods() (auth.Methods, error) {
 	for _, method := range claimServiceMethods {
 		methods[method] = claimants
 	}
+	var launchers, reporters []string
+	if slices.Contains(s.writerServices, peertls.ActionsURI) {
+		launchers = append(launchers, peertls.ActionsURI)
+	}
+	for _, id := range s.readerServiceIDs {
+		if len(conditionTypes[id]) != 0 {
+			reporters = append(reporters, id)
+		}
+	}
+	manager, err := auth.Services(s.policyManagerServices)
+	if err != nil {
+		return nil, err
+	}
+	launcher, err := auth.Services(launchers)
+	if err != nil {
+		return nil, err
+	}
+	reporter, err := auth.Services(reporters)
+	if err != nil {
+		return nil, err
+	}
+	for _, method := range policyMutationMethods {
+		methods[method] = manager
+	}
+	methods[policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName] = launcher
+	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil
 }
 

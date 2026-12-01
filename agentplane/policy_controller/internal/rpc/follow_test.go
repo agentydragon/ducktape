@@ -127,7 +127,7 @@ func followIdentities(t *testing.T, source identitySource, names ...string) (*fo
 		_ = follow(ctx, f.wake, source.read, func(frame *policypb.WatchIdentitiesResponse) error {
 			f.frames <- frame
 			return nil
-		}, source.frames())
+		}, source.frames(), false)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	var chunks [][]*policypb.Identity

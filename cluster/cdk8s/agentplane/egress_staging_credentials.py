@@ -18,12 +18,13 @@ from agentplane_egresscredential_crds.works.allegedly.agentplane import (
     EgressCredentialSpecTargets,
     EgressCredentialSpecTargetsMethod,
 )
-from agentplane_policyset_crds.works.allegedly.agentplane import (
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
-    PolicySetSpecRules,
-    PolicySetSpecRulesCredentialRef,
-    PolicySetSpecRulesMethods,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRules,
+    PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
@@ -105,13 +106,13 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
             _rule(
                 archive,
                 "api.github.com",
-                method=PolicySetSpecRulesMethods.GET,
+                method=PolicySetSpecForProviderRulesMethods.GET,
                 paths=["/repos/agentydragon/gaffer-private/tarball/*"],
             ),
             # GitHub redirects private archives to a signed URL on codeload.
             Rule.egress(
                 hosts=["codeload.github.com"],
-                methods=[PolicySetSpecRulesMethods.GET],
+                methods=[PolicySetSpecForProviderRulesMethods.GET],
                 paths=["/agentydragon/gaffer-private/legacy.tar.gz/*"],
             ),
         ],
@@ -186,16 +187,16 @@ def _copy_secret(
 def _rule(
     credential: str,
     *hosts: str,
-    method: PolicySetSpecRulesMethods | None = None,
+    method: PolicySetSpecForProviderRulesMethods | None = None,
     paths: Sequence[str] | None = None,
     cluster_internal: bool | None = None,
-) -> PolicySetSpecRules:
+) -> PolicySetSpecForProviderRules:
     return Rule.egress(
         hosts=list(hosts),
         cluster_internal=cluster_internal,
         methods=None if method is None else [method],
         paths=None if paths is None else list(paths),
-        credential_ref=PolicySetSpecRulesCredentialRef(name=credential),
+        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=credential),
     )
 
 
@@ -226,7 +227,7 @@ def _present(
     description: str,
     source: EgressCredentialSpecSource,
     target: EgressCredentialSpecTargets,
-    rules: Sequence[PolicySetSpecRules],
+    rules: Sequence[PolicySetSpecForProviderRules],
 ) -> None:
     """The EgressCredential `credential`, read from `source`, and the egress PolicySet `policy`
     that scopes where the proxy presents it."""
@@ -237,11 +238,11 @@ def _present(
         scope,
         f"egresspolicy-{policy}",
         metadata=ApiObjectMetadata(name=policy, namespace=namespace),
-        spec=PolicySetSpec(rules=rules),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
     )
 
 
-def _forgejo_rules(credential: str) -> list[PolicySetSpecRules]:
+def _forgejo_rules(credential: str) -> list[PolicySetSpecForProviderRules]:
     # No method or path list. The credential is a whole Forgejo account, so a verb or path list
     # here would narrow the request without narrowing the authority behind it -- the same reason
     # the Kubernetes rule carries none. What it does admit is the whole Forgejo surface: git
@@ -356,21 +357,21 @@ def _google_readonly(scope: Construct, *, namespace: str) -> None:
                 "tasks.googleapis.com",
                 "youtube.googleapis.com",
                 # keep-sorted end
-                method=PolicySetSpecRulesMethods.GET,
+                method=PolicySetSpecForProviderRulesMethods.GET,
             ),
             # www.googleapis.com serves many Google APIs, so paths pick the ones meant here.
             # YouTube is reachable on both hosts; client libraries differ on which they use.
             _rule(
                 credential,
                 "www.googleapis.com",
-                method=PolicySetSpecRulesMethods.GET,
+                method=PolicySetSpecForProviderRulesMethods.GET,
                 paths=["/calendar/v3/**", "/drive/v3/**", "/youtube/v3/**"],
             ),
             # Drive Activity's only read is a POST query.
             _rule(
                 credential,
                 "driveactivity.googleapis.com",
-                method=PolicySetSpecRulesMethods.POST,
+                method=PolicySetSpecForProviderRulesMethods.POST,
                 paths=["/v2/activity:query"],
             ),
         ],
@@ -409,7 +410,7 @@ def _grocy_sf_readonly(scope: Construct, *, reader: ServiceAccount, namespace: s
     )
 
 
-def grocy_sf_read_egress_rules() -> list[PolicySetSpecRules]:
+def grocy_sf_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
     """Where the proxy presents `grocy-sf-readonly`; part of the `grocy-sf-reads` PolicySet."""
     return [
         # Talks to Grocy's own REST API (grocy-sf.allegedly.works/api/...) rather than
@@ -422,7 +423,7 @@ def grocy_sf_read_egress_rules() -> list[PolicySetSpecRules]:
         _rule(
             GROCY_SF_READONLY_CREDENTIAL,
             "grocy-sf.allegedly.works",
-            method=PolicySetSpecRulesMethods.GET,
+            method=PolicySetSpecForProviderRulesMethods.GET,
             paths=[
                 # keep-sorted start
                 "/api/files/**",
@@ -470,7 +471,7 @@ def _home_assistant_readonly(
     )
 
 
-def home_assistant_read_egress_rules() -> list[PolicySetSpecRules]:
+def home_assistant_read_egress_rules() -> list[PolicySetSpecForProviderRules]:
     """Where the proxy presents `home-assistant-readonly`; part of the `home-assistant-reads` PolicySet."""
     return [
         # A path rule sees no query string, so `/api/history/period/*` admits every entity's
@@ -480,7 +481,7 @@ def home_assistant_read_egress_rules() -> list[PolicySetSpecRules]:
             HOME_ASSISTANT_READONLY_CREDENTIAL,
             HOME_ASSISTANT_HOST,
             cluster_internal=True,
-            method=PolicySetSpecRulesMethods.GET,
+            method=PolicySetSpecForProviderRulesMethods.GET,
             paths=["/api/states", "/api/states/*", "/api/history/period/*"],
         )
     ]
@@ -517,14 +518,19 @@ def _activitywatch_read(
         target=_BEARER,
         rules=[
             # The API half of what the read route admits; its web UI stays unreachable.
-            _rule(credential, host, method=PolicySetSpecRulesMethods.GET, paths=["/api/0/**"]),
+            _rule(credential, host, method=PolicySetSpecForProviderRulesMethods.GET, paths=["/api/0/**"]),
             # Both spellings of the query endpoint, as the route answers both (its anchored block in
             # cluster/k8s/activitywatch/bearer-proxy.conf.template): a spelling this fence refuses
             # dies with `403 denied; reason=no-rule` before the route could redirect it. Two paths
             # rather than one glob: `*` does not cross a `/` and `/api/0/query/**` does not match the
             # bare `/api/0/query`, so no single pattern covers both without also admitting
             # `/api/0/queryanything`.
-            _rule(credential, host, method=PolicySetSpecRulesMethods.POST, paths=["/api/0/query", "/api/0/query/"]),
+            _rule(
+                credential,
+                host,
+                method=PolicySetSpecForProviderRulesMethods.POST,
+                paths=["/api/0/query", "/api/0/query/"],
+            ),
         ],
     )
 
@@ -573,34 +579,41 @@ def _aiquota_read(scope: Construct, *, reader: ServiceAccount, namespace: str, c
         f"egresspolicy-{AIQUOTA_READ_POLICY}",
         metadata=ApiObjectMetadata(name=AIQUOTA_READ_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                _rule(credential, "aiquota.allegedly.works", method=PolicySetSpecRulesMethods.GET, paths=["/v1/**"]),
-                # A second route over the cluster Service, beside the public one, because the public
-                # Gateway leg intermittently loses connections to this API's pod in the other region -- a
-                # flat-5.0 s `503 ... connection timeout`. Bursty, not a steady rate: 3 in its first 40
-                # reads today, none in the 180 after. Budget a couple of retries; trust no fixed rate.
-                # Two spelling traps, both re-verified 2026-10-09: the rule matches the host string
-                # exactly, so the short `aiquota-api.cli-proxy-api` is refused `no-rule`; and the bare
-                # FQDN dials port 80, which this backend's Cilium grant (8080 only) does not admit, so it
-                # blackholes into a client timeout rather than refusing. Spell it
-                # `aiquota-api.cli-proxy-api.svc.cluster.local:8080`.
-                _rule(
-                    credential,
-                    AIQUOTA_SERVICE.fqdn,
-                    cluster_internal=True,
-                    method=PolicySetSpecRulesMethods.GET,
-                    paths=["/v1/quotas", "/v1/providers/*/raw"],
-                ),
-                # The database's readonly profile and per-table grants (clickhouse/installation.py) bound
-                # what this password reads: the typed history, never raw provider responses.
-                _rule(
-                    history,
-                    clickhouse.HTTP.fqdn,
-                    cluster_internal=True,
-                    method=PolicySetSpecRulesMethods.GET,
-                    paths=["/"],
-                ),
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    _rule(
+                        credential,
+                        "aiquota.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=["/v1/**"],
+                    ),
+                    # A second route over the cluster Service, beside the public one, because the public
+                    # Gateway leg intermittently loses connections to this API's pod in the other region -- a
+                    # flat-5.0 s `503 ... connection timeout`. Bursty, not a steady rate: 3 in its first 40
+                    # reads today, none in the 180 after. Budget a couple of retries; trust no fixed rate.
+                    # Two spelling traps, both re-verified 2026-10-09: the rule matches the host string
+                    # exactly, so the short `aiquota-api.cli-proxy-api` is refused `no-rule`; and the bare
+                    # FQDN dials port 80, which this backend's Cilium grant (8080 only) does not admit, so it
+                    # blackholes into a client timeout rather than refusing. Spell it
+                    # `aiquota-api.cli-proxy-api.svc.cluster.local:8080`.
+                    _rule(
+                        credential,
+                        AIQUOTA_SERVICE.fqdn,
+                        cluster_internal=True,
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=["/v1/quotas", "/v1/providers/*/raw"],
+                    ),
+                    # The database's readonly profile and per-table grants (clickhouse/installation.py) bound
+                    # what this password reads: the typed history, never raw provider responses.
+                    _rule(
+                        history,
+                        clickhouse.HTTP.fqdn,
+                        cluster_internal=True,
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=["/"],
+                    ),
+                ]
+            )
         ),
     )
 
@@ -626,39 +639,41 @@ def _quest_scheduler_read(scope: Construct, *, namespace: str) -> None:
         "egresspolicy-quest-scheduler-read",
         metadata=ApiObjectMetadata(name=QUEST_SCHEDULER_READ_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                _rule(
-                    QUEST_SCHEDULER_READ_POLICY,
-                    "platform-sessions.allegedly.works",
-                    method=PolicySetSpecRulesMethods.GET,
-                    paths=[
-                        "/proxy/quest-scheduler/guest/getReasons/*",
-                        "/proxy/quest-scheduler/guest/getPscDetails/*",
-                        "/proxy/quest-scheduler/api/getInsuranceProfile",
-                        "/proxy/quest-scheduler/guest/getTokenBasicInfoAPI/*",
-                        "/proxy/quest-scheduler/guest/getEncounterInfo/appointment",
-                        "/proxy/quest-scheduler/guest/getEncounterInfo/demographics",
-                        "/proxy/quest-scheduler/guest/getEncounterInfo/insurance",
-                        "/proxy/quest-scheduler/guest/getEncounterInfo/secondaryInsurance",
-                        "/proxy/quest-scheduler/guest/getPayorList/*",
-                        "/proxy/quest-scheduler/guest/getAppointment/*",
-                    ],
-                ),
-                # Quest uses POST for these lookups; their inputs and outputs can contain sensitive health data.
-                _rule(
-                    QUEST_SCHEDULER_READ_POLICY,
-                    "platform-sessions.allegedly.works",
-                    method=PolicySetSpecRulesMethods.POST,
-                    paths=[
-                        "/proxy/quest-scheduler/guest/getPscsWithAvailability",
-                        "/proxy/quest-scheduler/api/getOpenEorders",
-                        "/proxy/quest-scheduler/api/getUserDemographics",
-                        "/proxy/quest-scheduler/guest/examoneEligibility",
-                        "/proxy/quest-scheduler/guest/verifyInsurance/V2",
-                        "/proxy/quest-scheduler/guest/getPricing",
-                    ],
-                ),
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    _rule(
+                        QUEST_SCHEDULER_READ_POLICY,
+                        "platform-sessions.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=[
+                            "/proxy/quest-scheduler/guest/getReasons/*",
+                            "/proxy/quest-scheduler/guest/getPscDetails/*",
+                            "/proxy/quest-scheduler/api/getInsuranceProfile",
+                            "/proxy/quest-scheduler/guest/getTokenBasicInfoAPI/*",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/appointment",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/demographics",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/insurance",
+                            "/proxy/quest-scheduler/guest/getEncounterInfo/secondaryInsurance",
+                            "/proxy/quest-scheduler/guest/getPayorList/*",
+                            "/proxy/quest-scheduler/guest/getAppointment/*",
+                        ],
+                    ),
+                    # Quest uses POST for these lookups; their inputs and outputs can contain sensitive health data.
+                    _rule(
+                        QUEST_SCHEDULER_READ_POLICY,
+                        "platform-sessions.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.POST,
+                        paths=[
+                            "/proxy/quest-scheduler/guest/getPscsWithAvailability",
+                            "/proxy/quest-scheduler/api/getOpenEorders",
+                            "/proxy/quest-scheduler/api/getUserDemographics",
+                            "/proxy/quest-scheduler/guest/examoneEligibility",
+                            "/proxy/quest-scheduler/guest/verifyInsurance/V2",
+                            "/proxy/quest-scheduler/guest/getPricing",
+                        ],
+                    ),
+                ]
+            )
         ),
     )
 
@@ -678,21 +693,23 @@ def _thrive_read(scope: Construct, *, namespace: str) -> None:
         "egresspolicy-thrive-read",
         metadata=ApiObjectMetadata(name=THRIVE_READ_POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                _rule(
-                    THRIVE_READ_POLICY,
-                    "platform-sessions.allegedly.works",
-                    method=PolicySetSpecRulesMethods.GET,
-                    paths=[
-                        "/proxy/thrive/products",
-                        "/proxy/thrive/account/orders",
-                        "/proxy/thrive/account",
-                        "/proxy/thrive/carts",
-                        "/proxy/thrive/autoship/items",
-                        "/proxy/thrive/autoship/schedule/first",
-                    ],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    _rule(
+                        THRIVE_READ_POLICY,
+                        "platform-sessions.allegedly.works",
+                        method=PolicySetSpecForProviderRulesMethods.GET,
+                        paths=[
+                            "/proxy/thrive/products",
+                            "/proxy/thrive/account/orders",
+                            "/proxy/thrive/account",
+                            "/proxy/thrive/carts",
+                            "/proxy/thrive/autoship/items",
+                            "/proxy/thrive/autoship/schedule/first",
+                        ],
+                    )
+                ]
+            )
         ),
     )
 
@@ -727,8 +744,13 @@ def _haku_mailbox(scope: Construct, *, reader: ServiceAccount, namespace: str, c
             # /jmap/. The same host serves Stalwart's management API, which stays unreachable.
             # JMAP's reads and writes share one POST endpoint, so no rule here can narrow it
             # to reads; the account itself is what bounds it.
-            _rule(credential, host, method=PolicySetSpecRulesMethods.GET, paths=["/.well-known/jmap", "/jmap/**"]),
-            _rule(credential, host, method=PolicySetSpecRulesMethods.POST, paths=["/jmap/**"]),
+            _rule(
+                credential,
+                host,
+                method=PolicySetSpecForProviderRulesMethods.GET,
+                paths=["/.well-known/jmap", "/jmap/**"],
+            ),
+            _rule(credential, host, method=PolicySetSpecForProviderRulesMethods.POST, paths=["/jmap/**"]),
         ],
     )
 

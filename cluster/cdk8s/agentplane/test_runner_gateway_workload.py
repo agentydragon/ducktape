@@ -119,7 +119,8 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     assert (sandbox_controller.NAME, "8080") not in ingress
     role = find_resource(docs, "Role", runner_gateway.NAME)
     resources = {resource for rule in role["rules"] for resource in rule["resources"]}
-    assert resources >= {"serviceaccounts", "sandboxes", "workloadcredentials", "policysets", "policybindings"}
+    assert resources >= {"serviceaccounts", "sandboxes", "workloadcredentials"}
+    assert resources.isdisjoint({"policysets", "policybindings", "policybindings/status"})
     assert "leases" not in resources
     assert not {"pods", "virtualmachines", "virtualmachineinstances"} & resources
     assert not any(

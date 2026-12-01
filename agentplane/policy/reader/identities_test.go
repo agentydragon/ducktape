@@ -191,9 +191,9 @@ func TestAViewTurningStaleByGraceExpiryMakesTheRulesUnavailableWithoutAFrame(t *
 	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
 }
 
-func TestWatchRulesRefusesANilIdentityView(t *testing.T) {
-	err := WatchRules(NewWatches(apiConfig, watchhealth.New()), NewIndex(testRuleType, parseHosts), "test-unused", testCondition, nil)
+func TestWatchPolicyRefusesANilIdentityView(t *testing.T) {
+	_, err := WatchPolicy(NewWatches(watchhealth.New()), &faults{}, "test-unused", nil)
 	if err == nil {
-		t.Fatal("WatchRules accepted a nil Identity view")
+		t.Fatal("WatchPolicy accepted a nil Identity view")
 	}
 }

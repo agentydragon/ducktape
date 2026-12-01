@@ -34,8 +34,7 @@ load("//devinfra/python:defs.bzl", "py_library")
 # gazelle:resolve py agentplane.notification_service.api.notifications.notifications_pb2 //agentplane/notification_service/api/notifications:notifications_pb2
 # gazelle:resolve py agentplane.notification_service.api.notifications.notifications_pb2_grpc //agentplane/notification_service/api/notifications:notifications_pb2_grpc
 # gazelle:resolve py agentplane_egresscredential_crds //agentplane/crds:egresscredential
-# gazelle:resolve py agentplane_policybinding_crds //agentplane/crds:policybinding
-# gazelle:resolve py agentplane_policyset_crds //agentplane/crds:policyset
+# gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -60,11 +59,6 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
         "//cluster/validation:__pkg__",
     ],
-)
-
-py_library(
-    name = "policy_sets",
-    srcs = ["policy_sets.py"],
 )
 
 py_library(

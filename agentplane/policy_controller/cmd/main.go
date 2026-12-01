@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
@@ -85,6 +86,11 @@ func run(c config) error {
 		return err
 	}
 	defer store.Close()
+	expiry := bindingExpiryCollector{store: store}
+	if err := ctrlmetrics.Registry.Register(expiry); err != nil {
+		return err
+	}
+	defer ctrlmetrics.Registry.Unregister(expiry)
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return err
@@ -109,12 +115,9 @@ func run(c config) error {
 		}
 		return out
 	}
-	// The cache holds only what the controller reads: its own namespace's policy objects and
-	// EgressCredentials, the subject and accounts namespaces' ServiceAccounts, and the native bindings
-	// carrying its label.
+	// The cache holds the Kubernetes account and credential inputs and the native bindings
+	// carrying this controller's label. PolicyService reads its policy records from PostgreSQL.
 	byObject := map[client.Object]cache.ByObject{
-		&policyapi.PolicySet{}:             {Namespaces: only(c.PolicyNamespace)},
-		&policyapi.PolicyBinding{}:         {Namespaces: only(c.PolicyNamespace)},
 		&policyapi.KubernetesRoleSet{}:     {Namespaces: only(c.PolicyNamespace)},
 		&policyapi.ServiceAccountGrant{}:   {Namespaces: only(c.PolicyNamespace)},
 		&policyapi.ManagedServiceAccount{}: {Namespaces: only(c.PolicyNamespace)},
@@ -152,28 +155,17 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	// The database serves the Identity record only in `identity_store: database`; then its change listener must be up.
-	var records *identitystore.Store
-	if c.IdentityStore == identityStoreDatabase {
-		if err := store.Listen(ctx); err != nil {
-			return err
-		}
-		records = store
+	if err := store.Listen(ctx); err != nil {
+		return err
 	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.ClaimOwners, records)
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
 	if err != nil {
 		return err
 	}
-	// Its Watch informers; the gRPC listener's streams wait for their first sync.
 	if err := mgr.Add(api); err != nil {
 		return err
 	}
-	// Repairs what DeleteIdentity's cascade missed; the replica holding the database lease runs it. Every mode has
-	// the database: Open above runs before anything else, whatever identity_store says.
 	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
-	if err := mgr.Add(policyrpc.BindingSweeper{Service: api, Singleton: store.Singleton("binding-sweeper", sweepInterval)}); err != nil {
-		return err
-	}
 	methods, err := api.Methods()
 	if err != nil {
 		return err
@@ -199,11 +191,13 @@ func run(c config) error {
 		return err
 	}
 	reconciler := &policycontroller.Reconciler{
-		Client:            mgr.GetClient(),
-		APIReader:         mgr.GetAPIReader(),
-		PolicyNamespace:   c.PolicyNamespace,
-		SubjectNamespaces: c.SubjectNamespaces,
-		AccountsNamespace: c.AccountsNamespace,
+		Client:              mgr.GetClient(),
+		APIReader:           mgr.GetAPIReader(),
+		PolicyNamespace:     c.PolicyNamespace,
+		SubjectNamespaces:   c.SubjectNamespaces,
+		AccountsNamespace:   c.AccountsNamespace,
+		Policies:            store,
+		PolicySweepInterval: sweepInterval,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return err

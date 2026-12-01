@@ -1,9 +1,8 @@
-"""Install the Crossplane provider that reconciles Agentplane Identity records through PolicyService.
+"""Install the Crossplane provider for Agentplane Identities, PolicySets and PolicyBindings.
 
 The provider authenticates to the Policy Controller with its own service SVID from the workload CA
-(`workload_tls`), mounted through a DeploymentRuntimeConfig; the Policy Controller lists it as a reader and a writer
-(`reader_services` and `writer_services`, see `agentplane/policy_controller.py`) for the ordinary GetIdentity, CreateIdentity and
-DeleteIdentity.
+(`workload_tls`), mounted through a DeploymentRuntimeConfig. The Policy Controller permits its
+Identity RPCs and reserves policy declaration mutations for this service principal.
 """
 
 from pathlib import PurePosixPath

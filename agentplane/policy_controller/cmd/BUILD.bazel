@@ -4,6 +4,7 @@ go_library(
     name = "cmd_lib",
     srcs = [
         "config.go",
+        "expiry_metrics.go",
         "main.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/cmd",
@@ -26,6 +27,7 @@ go_library(
         "//agentplane/postgres/migrate",
         "//agentplane/sandboxes/api",
         "@com_github_go_logr_logr//:logr",
+        "@com_github_prometheus_client_golang//prometheus",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_api//rbac/v1:rbac",
         "@io_k8s_apimachinery//pkg/labels",
@@ -37,6 +39,7 @@ go_library(
         "@io_k8s_sigs_controller_runtime//pkg/client",
         "@io_k8s_sigs_controller_runtime//pkg/healthz",
         "@io_k8s_sigs_controller_runtime//pkg/manager",
+        "@io_k8s_sigs_controller_runtime//pkg/metrics",
         "@io_k8s_sigs_controller_runtime//pkg/metrics/server",
         "@org_golang_google_grpc//:grpc",
     ],

@@ -6,6 +6,7 @@ go_library(
         "claims.go",
         "identities.go",
         "migrations.go",
+        "policies.go",
         "singleton.go",
         "store.go",
     ],
@@ -13,6 +14,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore",
     visibility = [
         "//agentplane/policy_controller/cmd:__pkg__",
+        "//agentplane/policy_controller/internal/controller:__pkg__",
         "//agentplane/policy_controller/internal/rpc:__pkg__",
         "//agentplane/policy_controller/testing/policyservice:__pkg__",
     ],

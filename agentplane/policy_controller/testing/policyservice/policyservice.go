@@ -3,6 +3,7 @@ package policyservice
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -82,7 +83,7 @@ func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fi
 // write. The Identity backend follows RunTests, as for Fixture.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	peer := serve(t, objects, namespace, openRecords(t), nil, clientURI)
+	peer, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI, nil)
 	return peer
 }
 
@@ -130,13 +131,21 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	peer := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI)
+	peer, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, nil)
 	return peer
 }
 
-func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string) identitycache.Peer {
+func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, policies *identitystore.Store) (identitycache.Peer, identitycache.Peer) {
 	t.Helper()
-	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, claimOwners, records)
+	readers := []string{clientURI}
+	var managers []string
+	if policies != nil {
+		managers = []string{peertls.CrossplaneProviderAgentplaneURI}
+		if !slices.Contains(readers, managers[0]) {
+			readers = append(readers, managers[0])
+		}
+	}
+	service, err := policyrpc.New(namespace, nil, objects, readers, []string{clientURI}, managers, claimOwners, records, policies)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,14 +170,21 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 	server := grpc.NewServer(append(methods.ServerOptions(0), grpc.Creds(credentials))...)
 	policypb.RegisterPolicyServiceServer(server, service)
 	target := grpcserver.Serve(t, server)
-	svid := ca.Issue(t, clientURI)
-	return identitycache.Peer{
-		Target: target,
-		TLS: peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI,
-			CertFile: svid.CertFile, KeyFile: svid.KeyFile, ClientURI: clientURI,
-		},
+	peer := func(uri string) identitycache.Peer {
+		svid := ca.Issue(t, uri)
+		return identitycache.Peer{
+			Target: target,
+			TLS: peertls.ClientTLS{
+				CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI,
+				CertFile: svid.CertFile, KeyFile: svid.KeyFile, ClientURI: uri,
+			},
+		}
 	}
+	var manager identitycache.Peer
+	if policies != nil {
+		manager = peer(peertls.CrossplaneProviderAgentplaneURI)
+	}
+	return peer(clientURI), manager
 }
 
 // PassPolicyResources wraps fault-injecting funcs so reads of the resources PolicyService serves (Identities,

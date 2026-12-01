@@ -373,14 +373,8 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             RolePolicyRule(
                 resources=[custom_resource("", "configmaps")], verbs=["get", "list", "watch", "create", "patch"]
             ),
-            # Resolve the caller's ServiceAccount for SVID revocation and keep the independent
-            # EnvironmentService policy watches current on every replica.
+            # Resolve the caller's ServiceAccount for SVID revocation.
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get", "list", "watch"]),
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
             # Controller-runtime leader election reads, creates, and updates its coordination Lease.
             RolePolicyRule(
                 resources=[custom_resource("coordination.k8s.io", "leases")], verbs=["get", "create", "update"]

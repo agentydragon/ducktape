@@ -330,11 +330,6 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
             RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
             # A dispatcher caller's SVID names its WorkloadCredential, read live on every request.
             RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
         ],
     )
     RoleBinding(

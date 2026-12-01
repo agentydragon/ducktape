@@ -584,7 +584,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     controller = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
     assert controller["identity_store"] == "database"
     policy = _resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
-    assert policy["spec"]["rules"] == [
+    assert policy["spec"]["forProvider"]["rules"] == [
         {
             "type": "action_auto_approve",
             "policy": {"type": "exact_actions", "actions": {"environments": ["list", "get"], "sessions": ["create"]}},

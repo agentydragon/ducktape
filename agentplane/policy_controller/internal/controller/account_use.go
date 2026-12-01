@@ -65,6 +65,9 @@ func (r *Reconciler) ensureAccountUse(ctx context.Context, account *policyapi.Ma
 	}
 	// No method or path list, as for a static account: what the account may do is the API server's
 	// answer, and narrowing verbs here would be a weaker copy of RBAC.
+	if !kubePolicyFixtures || r.Policies != nil {
+		return r.ensureDatabaseAccountSet(ctx, account, name)
+	}
 	set := policyapplyv1.PolicySet(name, r.PolicyNamespace).
 		WithSpec(policyapplyv1.PolicySetSpec().WithRules(policyapplyv1.Rule().
 			WithType(resources.EgressRuleType).

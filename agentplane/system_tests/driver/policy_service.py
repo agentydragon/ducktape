@@ -1,8 +1,4 @@
-"""PolicyService as the App calls it, over a port-forward with the App's fixture service certificate.
-
-Scenarios create, read and delete Identities through the shared `PolicyClient` instead of writing `Identity` custom
-resources, so they hold for either `identity_store`.
-"""
+"""PolicyService over a port-forward authenticated with a fixture service certificate."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -24,8 +20,21 @@ REQUEST_TIMEOUT_SECONDS = 30.0
 
 @asynccontextmanager
 async def policy_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
-    """A PolicyService client authenticated as the App, a reader and writer; open for the context's life."""
-    credentials = await service_svid_credentials(cluster, "app-workload-tls")
+    """PolicyService as the App, for Identity operations and ordinary policy reads."""
+    async with _policy_client(cluster, "app-workload-tls") as client:
+        yield client
+
+
+@asynccontextmanager
+async def policy_manager_client(cluster: Cluster) -> AsyncIterator[PolicyClient]:
+    """PolicyService authenticated as the system fixture's policy manager."""
+    async with _policy_client(cluster, "policy-manager-test-workload-tls") as client:
+        yield client
+
+
+@asynccontextmanager
+async def _policy_client(cluster: Cluster, secret_name: str) -> AsyncIterator[PolicyClient]:
+    credentials = await service_svid_credentials(cluster, secret_name)
     async with (
         forward(cluster, f"service/{POLICY_CONTROLLER}", remote_port=POLICY_CONTROLLER_PORT) as target,
         dial(

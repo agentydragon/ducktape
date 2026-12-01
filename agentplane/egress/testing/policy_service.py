@@ -1,10 +1,10 @@
-"""The Policy Controller the egress proxy reads Identities from, serving them from its own database.
+"""The PostgreSQL Policy Controller the egress proxy reads Identities, rules and grants from.
 
 The proxy reads Identities only through PolicyService, so its tests run the real controller (the Component tier,
 docs/test_tiers.md) with `identity_store: database`. A test creates Identities through
-`PolicyController.create_identity`, never as `Identity` custom resources. The controller reads the test's API server
-with the admin kubeconfig, so a test that cuts a replica's API access leaves the Identity view intact: the Identities
-never lived there.
+`PolicyController.create_identity` and supplies policy through the manager. The controller authenticates to
+Kubernetes with the admin kubeconfig, so cutting one proxy replica's Kubernetes access leaves its PolicyService
+views current.
 """
 
 from __future__ import annotations

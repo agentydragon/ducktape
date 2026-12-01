@@ -39,6 +39,7 @@ from agentplane.system_tests.deployment.virtualization import (
 )
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import create_scenario_identity
+from agentplane.system_tests.driver.policy_service import policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.k3s import baseline, pki_infrastructure
 from agentplane.system_tests.k3s.baseline import K3s, run
@@ -185,6 +186,16 @@ def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
         if doc["kind"] == "PodTemplate"
         for container in (doc["template"]["spec"].get("initContainers", []) + doc["template"]["spec"]["containers"])
     }
+
+
+async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
+    async with policy_manager_client(cluster) as client:
+        for obj in objects:
+            if obj["kind"] == "PolicySet":
+                await client.create_policy_set(obj["metadata"]["name"], obj["spec"]["forProvider"])
+        for obj in objects:
+            if obj["kind"] == "PolicyBinding":
+                await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])
 
 
 def _ready_fixture_postgres_pod(
@@ -604,7 +615,9 @@ def running_stack(
                 setup.add_event("CRDs applied")
                 # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
                 namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
-                rest = [d for d in fixture.objects if d["kind"] != "Namespace"]
+                policy_kinds = {"PolicySet", "PolicyBinding"}
+                policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
+                rest = [d for d in fixture.objects if d["kind"] not in {"Namespace", *policy_kinds}]
                 with tracer.start_as_current_span("system_test.manifests.apply"):
                     k3s.kubectl("apply", "-f", "-", input_text=yaml.safe_dump_all(namespaces))
                     if workspace_storage is not None:
@@ -639,6 +652,7 @@ def running_stack(
                     print(k3s.report(fixture.namespace))
                     raise RuntimeError(f"Deployments not Available: {failed}")
                 setup.add_event("Deployments Available")
+                asyncio.run(_seed_policies(cluster, policies))
                 if deferred_import is not None:
                     deferred_import.result()
                     setup.add_event("images imported")

@@ -2,9 +2,8 @@
 
 How `PolicySet`s, `PolicyBinding`s and the ServiceAccounts workloads run as compose into one egress
 decision: the arity between them, what that makes reusable, and what follows from a rule language
-with no way to express exclusion. The proxy that enforces the result is <../egress/SPEC.md>; the
-kinds are <../crds/manifests/crd-policysets.yaml> and <../crds/manifests/crd-policybindings.yaml>
-([policy sets](adr_policy_sets.md)).
+with no way to express exclusion. The proxy that enforces the result is <../egress/SPEC.md>.
+PolicyService owns the [policy sets and bindings](../policy/v1/policy_service.proto).
 
 ## The shape
 

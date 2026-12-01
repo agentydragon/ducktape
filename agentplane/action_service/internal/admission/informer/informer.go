@@ -1,4 +1,4 @@
-// Package informer keeps the Action Service's policy Index equal to the API server: the `action_auto_approve` rules of
+// Package informer keeps the Action Service's policy Index current through PolicyService: the `action_auto_approve` rules of
 // the policy namespace's PolicySets, the PolicyBindings that grant them, and its Identities. Its one write is the
 // ActionsReady condition on each PolicyBinding of the policy namespace.
 package informer
@@ -9,19 +9,19 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/rest"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
 
 // ActionsReady is the condition this service keeps on each PolicyBinding of the policy namespace.
 var ActionsReady = reader.Condition{
-	Type: "ActionsReady", FieldManager: "agentplane-action-service", Rules: "Action rules", Reason: "Applied",
+	Type: "ActionsReady", Rules: "Action rules", Reason: "Applied",
 }
 
 // Index is what the Action Service reads of the API server to admit a caller and decide its requests. Its writer is
@@ -41,7 +41,7 @@ func NewIndex(patternBudget time.Duration) *Index {
 
 // AdmitsIdentity reports whether an Identity incarnation may call the service: a live PolicyBinding of the policy
 // namespace names it now, which the Index answers only while that Identity of that UID exists. Nothing is admitted
-// while the Index is unavailable, so a replica that cannot reach the API server refuses every caller rather than serve
+// while the Index is unavailable, so a replica that cannot reach PolicyService refuses every caller rather than serve
 // a picture it cannot vouch for. Every refusal is logged.
 func (i *Index) AdmitsIdentity(identity auth.Identity) bool {
 	if !i.Health.Available() {
@@ -85,16 +85,18 @@ func (i *Index) ResolveBindings(caller reader.Subject) []policies.Binding {
 	return bindings
 }
 
-// Informer fills an Index from the API server and keeps ActionsReady on the policy namespace's bindings.
+// Informer fills an Index from PolicyService and keeps ActionsReady on the policy namespace's bindings.
 type Informer struct{ watches *reader.Watches }
 
 // New returns an Informer of the Index that is idle until Run. policyNamespace holds the PolicySets and PolicyBindings;
 // identities is where the Index follows their subjects' Identities.
-func New(base *rest.Config, index *Index, policyNamespace string, identities *identitycache.Cache) (*Informer, error) {
-	watches := reader.NewWatches(base, index.Health)
-	if err := reader.WatchRules(watches, index.Rules, policyNamespace, ActionsReady, identities); err != nil {
+func New(policy policypb.PolicyServiceClient, index *Index, policyNamespace string, identities *identitycache.Cache) (*Informer, error) {
+	watches := reader.NewWatches(index.Health)
+	policyWatches, err := reader.WatchPolicy(watches, policy, policyNamespace, identities)
+	if err != nil {
 		return nil, err
 	}
+	reader.WatchRules(policyWatches, index.Rules, ActionsReady)
 	return &Informer{watches: watches}, nil
 }
 

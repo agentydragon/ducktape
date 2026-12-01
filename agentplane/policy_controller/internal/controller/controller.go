@@ -28,6 +28,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyapply "github.com/agentydragon/ducktape/agentplane/policy/client/apply"
 	policyapplyv1 "github.com/agentydragon/ducktape/agentplane/policy/client/applyconfigurations/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 )
 
 const (
@@ -81,7 +82,9 @@ type Reconciler struct {
 	SubjectNamespaces []string
 	// Where ManagedServiceAccounts' ServiceAccounts are created. Grants may name accounts here as
 	// well as in SubjectNamespaces.
-	AccountsNamespace string
+	AccountsNamespace   string
+	Policies            *identitystore.Store
+	PolicySweepInterval time.Duration
 }
 
 // native is one binding to keep; a ClusterRoleBinding when Namespace is empty.
@@ -94,8 +97,8 @@ type native struct {
 
 func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (result ctrl.Result, err error) {
 	var binding policyapi.PolicyBinding
-	if err := r.Get(ctx, req.NamespacedName, &binding); err != nil {
-		if apierrors.IsNotFound(err) {
+	if err := r.readBinding(ctx, req.NamespacedName, &binding); err != nil {
+		if policyNotFound(err) {
 			return ctrl.Result{}, r.converge(ctx, bindingOwner, req.Name, nil)
 		}
 		return ctrl.Result{}, err
@@ -108,7 +111,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (resu
 		var requeue time.Duration
 		var expired bool
 		// Assigns the named err, which the deferred requeue reads.
-		if requeue, expired, err = r.expire(ctx, &binding, binding.Spec.ExpiresAt); err != nil {
+		if requeue, expired, err = r.expireBinding(ctx, &binding); err != nil {
 			return ctrl.Result{}, err
 		} else if expired {
 			// Not live: revoke in this pass rather than the NotFound reconcile the deletion triggers.
@@ -193,8 +196,8 @@ func (r *Reconciler) expand(ctx context.Context, binding *policyapi.PolicyBindin
 	missing := unavailableSets{reason: policyapi.PolicySetUnavailable, kind: "PolicySets"}
 	for _, setName := range spec.PolicySets {
 		var set policyapi.PolicySet
-		if err := r.Get(ctx, types.NamespacedName{Namespace: r.PolicyNamespace, Name: setName}, &set); err != nil {
-			if !apierrors.IsNotFound(err) {
+		if err := r.readSet(ctx, types.NamespacedName{Namespace: r.PolicyNamespace, Name: setName}, &set); err != nil {
+			if !policyNotFound(err) {
 				return expansion{}, err
 			}
 			// The binding's other sets still grant.
@@ -509,6 +512,9 @@ func matchesIdentity(actual, wanted client.Object) bool {
 // applyStatus server-side applies the status this controller owns, KubernetesReady and
 // missingRoles, in one configuration; other readers' conditions stay.
 func (r *Reconciler) applyStatus(ctx context.Context, binding *policyapi.PolicyBinding, e expansion) error {
+	if !kubePolicyFixtures || r.Policies != nil {
+		return r.databaseBindingStatus(ctx, binding, e)
+	}
 	configuration, changed := policyapply.ConditionApply(binding, e.condition())
 	if !changed && slices.Equal(binding.Status.MissingRoles, e.missingRoles) {
 		return nil
@@ -589,6 +595,9 @@ func (r *Reconciler) IndexFields(ctx context.Context, indexer client.FieldIndexe
 			return missingRoles(obj.(*policyapi.ServiceAccountGrant).Status.MissingRoles)
 		}},
 	} {
+		if _, legacy := index.obj.(*policyapi.PolicyBinding); legacy && (!kubePolicyFixtures || r.Policies != nil) {
+			continue
+		}
 		if err := indexer.IndexField(ctx, index.obj, index.field, index.value); err != nil {
 			return err
 		}
@@ -649,7 +658,11 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := r.IndexFields(context.Background(), mgr.GetFieldIndexer()); err != nil {
 		return err
 	}
-	if err := ctrl.NewControllerManagedBy(mgr).
+	if !kubePolicyFixtures || r.Policies != nil {
+		if err := r.setupDatabaseBindings(mgr); err != nil {
+			return err
+		}
+	} else if err := ctrl.NewControllerManagedBy(mgr).
 		For(&policyapi.PolicyBinding{}).
 		Watches(&policyapi.PolicySet{}, enqueueByIndex[policyapi.PolicyBindingList](r, setsIndex, client.Object.GetName)).
 		Watches(&corev1.ServiceAccount{}, enqueueByIndex[policyapi.PolicyBindingList](r, subjectIndex, accountKey)).
@@ -674,14 +687,13 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 	// A conflicting expiry on an owned binding or grant shows on its account too.
 	toOwningAccount := handler.EnqueueRequestForOwner(mgr.GetScheme(), mgr.GetRESTMapper(), &policyapi.ManagedServiceAccount{})
-	return ctrl.NewControllerManagedBy(mgr).
+	setup := ctrl.NewControllerManagedBy(mgr).
 		For(&policyapi.ManagedServiceAccount{}).
 		Watches(&corev1.ServiceAccount{}, handler.EnqueueRequestsFromMapFunc(r.toManagedAccount)).
-		// Restores a hand-edited or deleted use object, and retries a successor account once its
-		// predecessor's are collected.
 		Owns(&egressapi.EgressCredential{}).
-		Owns(&policyapi.PolicySet{}).
-		Watches(&policyapi.PolicyBinding{}, toOwningAccount).
-		Watches(&policyapi.ServiceAccountGrant{}, toOwningAccount).
-		Complete(reconcile.Func(r.ReconcileManagedServiceAccount))
+		Watches(&policyapi.ServiceAccountGrant{}, toOwningAccount)
+	if kubePolicyFixtures && r.Policies == nil {
+		setup = setup.Owns(&policyapi.PolicySet{}).Watches(&policyapi.PolicyBinding{}, toOwningAccount)
+	}
+	return setup.Complete(reconcile.Func(r.ReconcileManagedServiceAccount))
 }

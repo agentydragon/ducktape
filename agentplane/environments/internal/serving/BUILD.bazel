@@ -27,6 +27,7 @@ go_library(
         "//agentplane/observability",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/reader",
+        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/sandboxes/api",
         "//agentplane/sandboxes/runtimeconfig",
         "//agentplane/watchhealth",

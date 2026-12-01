@@ -8,11 +8,8 @@ import (
 	"slices"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	"k8s.io/client-go/rest"
 )
 
 const (
@@ -20,12 +17,6 @@ const (
 	// sendMessage is the one operation a rule can allow so far.
 	sendMessage = "send_message"
 )
-
-// Ready is the condition this service keeps on each PolicyBinding.
-var Ready = reader.Condition{
-	Type: "SessionInboxAccessReady", FieldManager: "agentplane-notifications", Rules: "session inbox access rules",
-	Reason: "Enforced",
-}
 
 // Rule is a `session_inbox_access` rule that allows `send_message` to its targets.
 type Rule struct{ Targets policyapi.SandboxTargets }
@@ -60,33 +51,8 @@ func (r Rule) covers(sandbox *sandboxapi.Sandbox) bool {
 	return slices.ContainsFunc(r.Targets.InboxTags, func(tag string) bool { return slices.Contains(sandbox.Spec.InboxTags, tag) })
 }
 
-// Policy is this service's view of the send rules of its namespace.
-type Policy struct {
-	Rules  *reader.Index[Rule]
-	Health *watchhealth.Health
-}
-
-// NewPolicy returns an empty Policy that is unavailable until Watch fills it, and while a watched kind fails to list
-// or watch.
-func NewPolicy() *Policy {
-	return &Policy{Rules: NewRules(), Health: watchhealth.New()}
-}
-
-// Watch returns the watches that keep the policy equal to the namespace's PolicySets and PolicyBindings, and Ready
-// on each binding, from Run on. identities says which incarnation of each bound Identity is live.
-func (p *Policy) Watch(base *rest.Config, namespace string, identities *identitycache.Cache) (*reader.Watches, error) {
-	watches := reader.NewWatches(base, p.Health)
-	return watches, reader.WatchRules(watches, p.Rules, namespace, Ready, identities)
-}
-
-// PermitsSend reports whether a binding of the sender, a ServiceAccount or an Identity incarnation, grants a rule
-// that allows sending to the Sandbox as the caller read it. It says nothing of availability, which the caller
-// checks first.
-func (p *Policy) PermitsSend(sender reader.Subject, sandbox *sandboxapi.Sandbox) bool {
-	return Permits(p.Rules, sender, sandbox)
-}
-
-// Permits is PermitsSend over rules a caller watches itself.
+// Permits reports whether a binding of the sender grants a rule allowing a send to the Sandbox.
+// The caller checks the index's availability before consulting it.
 func Permits(rules *reader.Index[Rule], sender reader.Subject, sandbox *sandboxapi.Sandbox) bool {
 	for _, grant := range rules.Grants(sender) {
 		for _, set := range grant.Sets {

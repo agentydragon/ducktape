@@ -7,6 +7,7 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/identity"
+	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policy"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/policyservice"
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -50,7 +51,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := identity.Setup(mgr, policypb.NewPolicyServiceClient(connection)); err != nil {
+	service := policypb.NewPolicyServiceClient(connection)
+	if err := identity.Setup(mgr, service); err != nil {
+		return err
+	}
+	if err := policy.Setup(mgr, service); err != nil {
 		return err
 	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {

@@ -94,9 +94,22 @@ controller_deepcopy(
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
 )
 
+# The Crossplane provider compiles these with its pinned Kubernetes dependencies.
+filegroup(
+    name = "provider_api_sources",
+    srcs = [
+        "types.go",
+        ":deepcopy",
+    ],
+    visibility = ["//cluster/providers/agentplane/apis/v1alpha1:__pkg__"],
+)
+
 controller_crds(
     name = "generated_crds",
     gopath = ":deepcopy_gopath",
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
-    visibility = ["//agentplane/crds:__pkg__"],
+    visibility = [
+        "//agentplane/crds:__pkg__",
+        "//agentplane/testing/kubeapiserver:__pkg__",
+    ],
 )

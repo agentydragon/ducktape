@@ -23,8 +23,10 @@ var (
 	SchemeBuilder = &scheme.Builder{GroupVersion: SchemeGroupVersion}
 )
 
-// Identity type metadata.
+// Managed kind metadata.
 var (
-	IdentityKind             = reflect.TypeOf(Identity{}).Name()
-	IdentityGroupVersionKind = SchemeGroupVersion.WithKind(IdentityKind)
+	IdentityKind                  = reflect.TypeOf(Identity{}).Name()
+	IdentityGroupVersionKind      = SchemeGroupVersion.WithKind(IdentityKind)
+	PolicyBindingGroupVersionKind = SchemeGroupVersion.WithKind("PolicyBinding")
+	PolicySetGroupVersionKind     = SchemeGroupVersion.WithKind("PolicySet")
 )

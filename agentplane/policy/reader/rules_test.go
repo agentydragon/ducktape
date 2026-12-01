@@ -28,16 +28,13 @@ func TestRelistRemovesNamesThatVanishedWhileTheWatchWasDown(t *testing.T) {
 		return got.Rules() == 2 && slices.Equal(got.Missing, []string{"test-arrives"})
 	})
 
-	// The watch is cut and cannot be resumed, so only a relist can show what changed meanwhile.
-	release := f.faults.hold(PolicySets)
-	f.faults.sever(PolicySets)
-	listed := f.faults.listCount(PolicySets)
+	// A disconnected stream must reconcile objects missing from the replacement snapshot.
+	release := f.faults.holdSets()
+	f.faults.severSets()
 	f.Delete(vanishes)
 	f.Create(f.policySet("test-arrives", testRule()))
-	f.faults.expire(PolicySets)
 	release()
 
-	f.eventually("a relist", func() bool { return f.faults.listCount(PolicySets) > listed })
 	f.eventually("the relist to be applied", func() bool {
 		got := f.index.Resolve(names)
 		return got.Rules() == 2 && slices.Equal(got.Missing, []string{"test-vanishes"})
@@ -49,10 +46,9 @@ func TestAKindWhoseRequestsFailIsUnavailableUntilItsWatchResumes(t *testing.T) {
 	f.start()
 	f.eventually("the first sync", f.health.Available)
 
-	// Its requests fail while the rest of the API server stays healthy, and its open watch is cut, so
-	// client-go's next request for it fails.
-	restore := f.faults.fail(PolicySets)
-	f.faults.sever(PolicySets)
+	// Other PolicyService streams stay active while PolicySets is unavailable.
+	restore := f.faults.failSets()
+	f.faults.severSets()
 	var status watchhealth.Status
 	f.eventually("the view to turn unavailable", func() bool {
 		status = f.health.Status()
@@ -92,11 +88,6 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 	if other := meta.FindStatusCondition(written.Status.Conditions, "KubernetesReady"); other == nil || other.Message != "test-message" {
 		t.Errorf("another reader's condition did not survive: %+v", written.Status.Conditions)
 	}
-	if !slices.ContainsFunc(written.ManagedFields, func(entry metav1.ManagedFieldsEntry) bool {
-		return entry.Manager == testCondition.FieldManager && entry.Operation == metav1.ManagedFieldsOperationApply && entry.Subresource == "status"
-	}) {
-		t.Errorf("the condition was not applied by %s: %+v", testCondition.FieldManager, written.ManagedFields)
-	}
 
 	late := f.policySet("test-late", testRule())
 	f.Create(late)
@@ -134,11 +125,13 @@ func TestTheConditionIsNotWrittenBeforeEveryKindHasListed(t *testing.T) {
 	defer events.Stop()
 
 	// With the sets unread, a binding naming one would be judged to name a set that does not exist.
-	release := f.faults.hold(PolicySets)
+	release := f.faults.holdSets()
 	f.start()
 	f.eventually("the binding to be read", func() bool {
-		_, err := f.reader.bindings.Get("test-grant")
-		return err == nil
+		f.index.mu.RLock()
+		defer f.index.mu.RUnlock()
+		_, exists := f.index.bindings["test-grant"]
+		return exists
 	})
 	release()
 	f.eventuallyCondition("test-grant", func(*metav1.Condition) bool { return true })
@@ -163,17 +156,26 @@ func TestTheConditionIsNotRewrittenWhenUnchanged(t *testing.T) {
 	f.start()
 	f.eventuallyCondition("test-first", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionTrue })
 	f.eventually("the reader to see its own write", func() bool {
-		binding, err := f.reader.bindings.Get("test-first")
-		return err == nil && meta.FindStatusCondition(binding.Status.Conditions, testCondition.Type) != nil
+		f.index.mu.RLock()
+		defer f.index.mu.RUnlock()
+		binding := f.index.bindings["test-first"]
+		return meta.FindStatusCondition(binding.Status.Conditions, testCondition.Type) != nil
 	})
-	written := f.faults.patchCount("test-first")
+	written := f.faults.reportCount("test-first")
 
 	// The queue is in order, so the second binding is judged after the first is judged again.
-	f.reader.enqueueBindings()
+	set := &policyapi.PolicySet{}
+	f.Get(f.namespace, "test-set", set)
+	set.Spec.Rules[0].Hosts[0] = "changed-reader-test.invalid"
+	f.Update(set)
+	f.eventually("the set change to apply", func() bool {
+		got := f.index.Resolve([]string{"test-set"})
+		return got.Rules() == 1 && slices.Equal(got.Sets[0].Rules[0].Rule, []string{"changed-reader-test.invalid"})
+	})
 	f.Create(f.policyBinding("test-second", "test-set"))
 	f.eventuallyCondition("test-second", func(c *metav1.Condition) bool { return c.Status == metav1.ConditionTrue })
 
-	if got := f.faults.patchCount("test-first"); got != written {
+	if got := f.faults.reportCount("test-first"); got != written {
 		t.Errorf("a binding already carrying its condition was written %d more times", got-written)
 	}
 }

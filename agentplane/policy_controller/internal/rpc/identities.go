@@ -13,11 +13,11 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -56,20 +56,21 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if err := s.identities.protected(identity); err != nil {
 		return nil, err
 	}
-	var bindings policyapi.PolicyBindingList
-	if err := s.objects.List(ctx, &bindings, client.InNamespace(s.namespace)); err != nil {
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "PolicyBinding inventory is unavailable")
-	}
 	var referencing []string
-	for _, binding := range bindings.Items {
-		bound := binding.Spec.Subject.Identity
-		if bound == nil || bound.Name != identity.Name || binding.OwnedByIdentity(types.UID(identity.UID)) {
-			continue
+	if kubePolicyFixtures && s.policies == nil {
+		var bindings policyapi.PolicyBindingList
+		if err := s.objects.List(ctx, &bindings, client.InNamespace(s.namespace)); err != nil {
+			slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
+			return nil, status.Error(codes.Unavailable, "PolicyBinding inventory is unavailable")
 		}
-		referencing = append(referencing, binding.Name)
+		for _, binding := range bindings.Items {
+			bound := binding.Spec.Subject.Identity
+			if bound != nil && bound.Name == identity.Name && !binding.OwnedByIdentity(types.UID(identity.UID)) {
+				referencing = append(referencing, binding.Name)
+			}
+		}
+		slices.Sort(referencing)
 	}
-	slices.Sort(referencing)
 	// Match the resolver: name-only subjects follow the live Identity.
 	var credentials []string
 	for _, namespace := range s.workloadNamespaces {
@@ -113,6 +114,10 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	}
 	revision, err := s.identities.remove(ctx, identity, request.GetValidateOnly())
 	if err != nil {
+		var references *identitystore.PolicyReferencesError
+		if errors.As(err, &references) {
+			return nil, bindingReferencesError(references.Names)
+		}
 		return nil, err
 	}
 	if request.GetValidateOnly() {
@@ -120,10 +125,26 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	}
 	// The Identity is gone for good; a failure here leaves bindings that no live Identity owns, which are inert
 	// and which the sweeper removes.
-	if err := s.deleteIdentityBindings(ctx, types.UID(identity.UID)); err != nil {
-		slog.ErrorContext(ctx, "PolicyService could not delete the PolicyBindings of a deleted Identity; the sweeper retries", "error", err)
+	if kubePolicyFixtures && s.policies == nil {
+		if err := s.deleteIdentityBindings(ctx, types.UID(identity.UID)); err != nil {
+			slog.ErrorContext(ctx, "PolicyService could not delete the PolicyBindings of a deleted Identity; the sweeper retries", "error", err)
+		}
 	}
 	return &policypb.DeleteIdentityResponse{Revision: revision}, nil
+}
+
+func bindingReferencesError(names []string) error {
+	failure := &errdetails.PreconditionFailure{}
+	for _, name := range names {
+		failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
+			Type: "PolicyBinding", Subject: name, Description: "names this Identity and is not owned by it",
+		})
+	}
+	refusal, err := status.New(codes.FailedPrecondition, "Identity is named by PolicyBindings it does not own: "+strings.Join(names, ", ")).WithDetails(failure)
+	if err != nil {
+		return status.Error(codes.Internal, "Identity refusal could not be encoded")
+	}
+	return refusal.Err()
 }
 
 func (s *Service) CreateIdentity(ctx context.Context, request *policypb.CreateIdentityRequest) (*policypb.CreateIdentityResponse, error) {
@@ -203,7 +224,7 @@ func (s *Service) GrantIdentityPolicyBinding(ctx context.Context, request *polic
 	if record != nil {
 		binding.GenerateName, binding.Name = "", keyedBindingName(identity, request.GetIdempotencyKey())
 	}
-	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt()); err != nil {
+	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt(), identity); err != nil {
 		if record == nil || !errors.Is(err, errBindingNameTaken) {
 			return nil, err
 		}
@@ -235,13 +256,12 @@ func keyedBindingName(identity identityRecord, key string) string {
 // retriedIdentityBinding is the binding of name that an earlier grant carrying record created on the Identity
 // incarnation owner, while it is not being deleted.
 func (s *Service) retriedIdentityBinding(ctx context.Context, name string, owner types.UID, record map[string]string) (*policyapi.PolicyBinding, error) {
-	binding := &policyapi.PolicyBinding{}
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: name}, binding); err != nil {
-		if apierrors.IsNotFound(err) {
+	binding, err := s.getBinding(ctx, name)
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
 			return nil, status.Error(codes.Aborted, "PolicyBinding changed; try again")
 		}
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "PolicyBinding is unavailable")
+		return nil, err
 	}
 	if !binding.OwnedByIdentity(owner) || !recorded(binding.Annotations, record) {
 		return nil, status.Error(codes.AlreadyExists, "this idempotency_key granted the Identity another request")

@@ -15,7 +15,7 @@ from agentplane_egresscredential_crds.works.allegedly.agentplane import (
     EgressCredentialSpecTargetsMethod,
 )
 from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import KubernetesRoleSet
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, ServiceAccount
 from constructs import Construct
@@ -113,5 +113,5 @@ class KubernetesAccount(Construct):
             self,
             "use",
             metadata=ApiObjectMetadata(name=account.credential_name, namespace=policy_namespace),
-            spec=PolicySetSpec(rules=[egress.kubernetes_account_rule(account)]),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[egress.kubernetes_account_rule(account)])),
         )

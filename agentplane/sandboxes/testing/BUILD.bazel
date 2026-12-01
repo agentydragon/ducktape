@@ -34,7 +34,6 @@ py_library(
     srcs = ["sandbox_namespace.py"],
     deps = [
         "//agentplane:crd_group",
-        "//agentplane:policy_sets",
         "//agentplane:sandbox_resource",
         "//agentplane:subjects",
         "//agentplane/testing:kubernetes",

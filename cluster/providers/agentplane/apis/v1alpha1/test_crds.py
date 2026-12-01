@@ -1,4 +1,4 @@
-"""Exercise the generated Identity CRD against Kubernetes admission."""
+"""Exercise the generated managed resource CRDs against Kubernetes admission."""
 
 from typing import Any
 
@@ -14,7 +14,11 @@ from agentplane.testing.kubernetes_apiserver import kubernetes_apiserver
 GROUP = "agentplane.m.allegedly.works"
 
 
-async def test_generated_crd_requires_a_description_and_does_not_collide_with_the_record_kind() -> None:
+def _resource(kind: str, name: str, spec: dict[str, Any]) -> dict[str, Any]:
+    return {"apiVersion": f"{GROUP}/v1alpha1", "kind": kind, "metadata": {"name": name}, "spec": {"forProvider": spec}}
+
+
+async def test_generated_crds_validate_the_agentplane_specs() -> None:
     directory = Runfiles.CreateOrRaise().root() / "ducktape/cluster/providers/agentplane/apis/v1alpha1/crds"
     crd_paths = sorted(directory.glob("*.yaml"))
     assert crd_paths
@@ -24,20 +28,162 @@ async def test_generated_crd_requires_a_description_and_does_not_collide_with_th
         await k8s.CoreV1Api(server.api).create_namespace(k8s.V1Namespace(metadata=k8s.V1ObjectMeta(name="test")))
         api = k8s.CustomObjectsApi(server.api)
 
-        def identity(name: str, description: str) -> dict[str, Any]:
-            return {
-                "apiVersion": f"{GROUP}/v1alpha1",
-                "kind": "Identity",
-                "metadata": {"name": name},
-                "spec": {"forProvider": {"description": description}},
-            }
+        action_rule = {
+            "type": "action_auto_approve",
+            "policy": {
+                "type": "argument_schema",
+                "actions": {"testGroup": ["testAction"]},
+                "schema": {"properties": {"testArgument": {"type": "string"}}, "required": ["testArgument"]},
+            },
+        }
+        for kind, plural, valid, invalid in (
+            ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
+            ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
+        ):
+            admitted = await api.create_namespaced_custom_object(
+                GROUP, "v1alpha1", "test", plural, _resource(kind, "valid", valid)
+            )
+            assert admitted["spec"]["forProvider"] == valid
+            with pytest.raises(ApiException) as rejected:
+                await api.create_namespaced_custom_object(
+                    GROUP, "v1alpha1", "test", plural, _resource(kind, "invalid", invalid)
+                )
+            assert rejected.value.status == 422
 
-        await api.create_namespaced_custom_object(
-            GROUP, "v1alpha1", "test", "identities", identity("valid", "An agent")
+        await _check_policy_set_rules(api)
+        await _check_policy_bindings(api)
+
+
+async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
+    async def create(name: str, rule: dict[str, Any]) -> Any:
+        return await api.create_namespaced_custom_object(
+            GROUP, "v1alpha1", "test", "policysets", _resource("PolicySet", name, {"rules": [rule]})
         )
+
+    def action(kind: str, **fields: Any) -> dict[str, Any]:
+        return {"type": "action_auto_approve", "policy": {"type": kind, "actions": {"g": ["a"]}, **fields}}
+
+    def inbox(targets: dict[str, Any], **fields: Any) -> dict[str, Any]:
+        return {"type": "session_inbox_access", "operations": ["send_message"], "targets": targets, **fields}
+
+    def environment(environments: list[dict[str, Any]], **fields: Any) -> dict[str, Any]:
+        return {"type": "environment", "operations": ["resume"], "environments": environments, **fields}
+
+    pinned = {"name": "dev-1", "uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}
+
+    rules: tuple[dict[str, Any], ...] = (
+        {"type": "kubernetes_role_binding", "role": {"kind": "Role", "name": "reader"}, "namespaces": ["team-a"]},
+        {"type": "kubernetes_cluster_role_binding", "clusterRole": "reader"},
+        {"type": "egress", "hosts": ["api.example.com"], "credentialRef": {"name": "token"}, "clusterInternal": False},
+        action("exact_actions"),
+        action("argument_schema", schema={"type": "object", "x-extension": {"keep": True}}),
+        action("argument_schema", schema={}),
+        action("github_repository", owner="owner", repository="repo"),
+        action("github_public_repository"),
+        action("home_assistant_entity_control", entities={"light.office": ["turn_on"]}),
+        inbox({"sandboxes": [{"name": "coordinator"}, pinned]}),
+        inbox({"allSandboxes": True}),
+        inbox({"inboxTags": ["test-group"], "sandboxes": [{"name": "coordinator"}]}),
+        environment([{"sandbox": {"name": "worker"}}]),
+        environment(
+            [
+                {
+                    "sandbox": {"name": "worker", "uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"},
+                    "boundIdentity": {"name": "worker"},
+                }
+            ]
+        ),
+        environment([{"boundIdentity": {"name": "worker"}}]),
+        environment([{"boundIdentity": {"self": True}}]),
+        environment([{"boundIdentity": {"self": True}}], operations=["bind_session"]),
+        environment([{"sandbox": pinned, "boundIdentity": {"name": "worker"}}], operations=["resume", "bind_session"]),
+        environment([{"sandbox": {"name": "worker"}}, {"boundIdentity": {"self": True}}]),
+    )
+    for index, rule in enumerate(rules):
+        created = await create(f"policy-{index}", rule)
+        policy = rule.get("policy", {})
+        if "schema" in policy:
+            assert created["spec"]["forProvider"]["rules"][0]["policy"]["schema"] == policy["schema"]
+
+    invalid_rules = (
+        {"type": "action_auto_approve"},
+        {"type": "kubernetes_role_binding", "role": {"kind": "Role", "name": "reader"}},
+        {
+            "type": "kubernetes_role_binding",
+            "role": {"kind": "Role", "name": "reader"},
+            "namespaces": ["team-a"],
+            "clusterInternal": False,
+        },
+        {"type": "kubernetes_cluster_role_binding", "clusterRole": "reader", "namespaces": ["team-a"]},
+        {"type": "egress", "hosts": ["*example.com"]},
+        {"type": "egress", "hosts": ["*"], "credentialRef": {"name": "token"}},
+        {"type": "egress", "hosts": ["*"], "clusterInternal": True},
+        action("exact_actions", schema={}),
+        action("argument_schema"),
+        action("github_repository", owner="owner"),
+        action("home_assistant_entity_control"),
+        inbox({}),
+        inbox({"allSandboxes": False}),
+        inbox({"inboxTags": []}),
+        inbox({"inboxTags": [""]}),
+        inbox({"sandboxes": [{"name": "dev-1", "uid": "dev-1"}]}),
+        inbox({"allSandboxes": True}, hosts=["api.example.com"]),
+        {"type": "session_inbox_access", "operations": ["read_transcript"], "targets": {"allSandboxes": True}},
+        {"type": "session_inbox_access", "targets": {"allSandboxes": True}},
+        {"type": "egress", "hosts": ["api.example.com"], "operations": ["send_message"]},
+        {**action("exact_actions"), "targets": {"allSandboxes": True}},
+        {"type": "environment", "operations": ["resume"]},
+        {"type": "environment", "environments": [{"sandbox": {"name": "worker"}}]},
+        environment([{"sandbox": {"name": "worker"}}], operations=["send_message"]),
+        environment([{"sandbox": {"name": "worker"}}], operations=["bind_session"]),
+        environment([{"sandbox": {"name": "worker"}}], operations=["resume", "bind_session"]),
+        environment([{"boundIdentity": {"self": True}}], operations=["read"]),
+        environment([{}]),
+        environment([{"sandbox": {}}]),
+        environment([{"boundIdentity": {}}]),
+        environment([{"boundIdentity": {"name": "worker", "self": True}}]),
+        environment([{"sandbox": {"name": "worker"}}], targets={"allSandboxes": True}),
+    )
+    for rule in invalid_rules:
         with pytest.raises(ApiException) as rejected:
-            await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "identities", identity("empty", ""))
-        assert rejected.value.status == 422
+            await create("invalid-rule", rule)
+        assert rejected.value.status == 422, rejected.value.body
+
+
+async def _check_policy_bindings(api: k8s.CustomObjectsApi) -> None:
+
+    async def create(name: str, spec: dict[str, Any]) -> Any:
+        return await api.create_namespaced_custom_object(
+            GROUP, "v1alpha1", "test", "policybindings", _resource("PolicyBinding", name, spec)
+        )
+
+    async def rejects_create(spec: dict[str, Any]) -> None:
+        with pytest.raises(ApiException) as rejected:
+            await create("invalid-binding", spec)
+        assert rejected.value.status == 422, rejected.value.body
+
+    service_account: dict[str, Any] = {"namespace": "test", "name": "test-workload"}
+    identity: dict[str, Any] = {"identity": {"name": "test-agent"}}
+    for name, subject in (("test-service-account", service_account), ("test-identity", identity)):
+        created = await create(name, {"subject": subject, "policySets": ["basic"]})
+        assert created["spec"]["forProvider"]["subject"] == subject
+
+    for subject in (
+        {**service_account, **identity},
+        {"namespace": "test", **identity},
+        {},
+        {"namespace": "test"},
+        {"name": "test-workload"},
+        {**service_account, "name": ""},
+        {**service_account, "namespace": ""},
+        {"identity": {"name": ""}},
+    ):
+        await rejects_create({"subject": subject, "policySets": ["basic"]})
+
+    for spec in ({"policySets": ["basic"]}, {"subject": service_account}):
+        await rejects_create(spec)
+    for policy_sets in ([], [""]):
+        await rejects_create({"subject": service_account, "policySets": policy_sets})
 
 
 if __name__ == "__main__":

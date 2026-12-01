@@ -15,7 +15,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec, PolicySetSpecRulesMethods
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
+    PolicySet,
+    PolicySetSpec,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRulesMethods,
+)
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import (
     ConfigMap,
@@ -77,6 +82,7 @@ from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
@@ -805,27 +811,27 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
     PolicySet(
         chart,
         f"policy-set-{runtime_grant.POLICY_SET}",
-        metadata=ApiObjectMetadata(
-            name=runtime_grant.POLICY_SET,
-            namespace=NAMESPACE,
-            annotations={runtime_grant.PORT_ANNOTATION: str(APP_SERVICE.port.number)},
-        ),
+        metadata=ApiObjectMetadata(name=runtime_grant.POLICY_SET, namespace=NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[APP_SERVICE.fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/test-runtime-grant"],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[APP_SERVICE.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/test-runtime-grant"],
+                    )
+                ]
+            )
         ),
     )
     PolicySet(
         chart,
         f"policy-set-{send_grant.POLICY_SET}",
         metadata=ApiObjectMetadata(name=send_grant.POLICY_SET, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])]),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])])
+        ),
     )
     return AppFixture(
         construct=service,
@@ -1024,12 +1030,20 @@ def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.Com
 
 
 def add_policy_controller(chart: Chart, env: Environment) -> None:
+    workload_tls.certificate(
+        chart,
+        "policy-manager-test-client",
+        env,
+        name="policy-manager-test-workload",
+        secret_name="policy-manager-test-workload-tls",
+        uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    )
     tool_config_grant = sandbox_pod.tool_config_grant(NAMESPACE)
     PolicySet(
         chart,
         f"policy-set-{sandbox_pod.TOOL_CONFIG_GRANT}",
         metadata=ApiObjectMetadata(name=sandbox_pod.TOOL_CONFIG_GRANT, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=access.rules_for_grants([tool_config_grant])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=access.rules_for_grants([tool_config_grant]))),
     )
     controller = policy_controller.PolicyController(
         chart,
@@ -1039,6 +1053,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         workload_namespaces={NAMESPACE},
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         identity_store=IdentityStore.DATABASE,
+        policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=None,
         placement=None,
         registry_secret_name=None,

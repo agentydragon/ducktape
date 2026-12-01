@@ -88,9 +88,10 @@ func (f *fixture) startThrough(base *rest.Config) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	service := policyservice.New(f.t, objects, f.rules, peertls.EgressProxyURI)
 	f.informer, err = New(base, Config{
 		Index: f.index, RulesNamespace: f.rules, CredentialsNamespace: f.credentials,
-		Identities: policyservice.New(f.t, objects, f.rules, peertls.EgressProxyURI).View(),
+		Identities: service.View(), PolicyService: service.Policy(),
 	})
 	if err != nil {
 		f.t.Fatal(err)

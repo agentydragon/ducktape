@@ -328,15 +328,6 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 	return identity, notifier, err
 }
 
-// startIdentities follows Identities through PolicyService; stop ends that view.
-func startIdentities(ctx context.Context, c config) (*identitycache.Cache, func(), error) {
-	cache, stop, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
-	if err != nil {
-		return nil, nil, fmt.Errorf("start the PolicyService Identity view: %w", err)
-	}
-	return cache, stop, nil
-}
-
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
 func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
@@ -425,9 +416,9 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 // the MCP groups, the refreshes and Web Push delivery drain from then on, beside the listener's shutdown, and serve
 // returns once they have and the policy watches have stopped.
 func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
-	identities, stopIdentities, err := startIdentities(ctx, c)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
-		return err
+		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
 	defer stopIdentities()
 	policy := informer.NewIndex(c.argumentPatternBudget())
@@ -489,12 +480,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			}
 			defer environmentConnection.Close()
 		}
-		policyConnection, err := c.PolicyService.Dial()
-		if err != nil {
-			return fmt.Errorf("dial PolicyService: %w", err)
-		}
-		defer policyConnection.Close()
-		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policypb.NewPolicyServiceClient(policyConnection),
+		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policyClient,
 			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)),
 			c.argumentPatternBudget())
 		if err != nil {
@@ -581,7 +567,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 
-	policyInformer, err := informer.New(d.Kube, policy, c.PolicyNamespace, identities)
+	policyInformer, err := informer.New(policyClient, policy, c.PolicyNamespace, identities)
 	if err != nil {
 		return err
 	}

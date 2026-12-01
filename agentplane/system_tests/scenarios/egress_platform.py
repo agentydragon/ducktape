@@ -15,6 +15,7 @@ from agentplane.environments.v1 import environment_service_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND
 from agentplane.system_tests.driver import egress_decisions
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.tracing import tracer
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
@@ -53,32 +54,6 @@ async def decision_for(
                         f"no decision about {host} after {after}; the history contains {[d.host for d in decisions]}"
                     )
     raise AssertionError("unreachable: reraise=True either returns a decision or raises")
-
-
-async def kubectl_create_binding(
-    cluster: Cluster, sandbox: environment_service_pb2.EnvironmentDescriptor, policy_set: str
-) -> str:
-    """Bind `policy_set` to the Sandbox Identity, owned by the Sandbox; return the binding name."""
-    body = {
-        "apiVersion": f"{GROUP}/{VERSION}",
-        "kind": "PolicyBinding",
-        "metadata": {
-            "generateName": f"{sandbox.target.name}-",
-            "ownerReferences": [
-                {
-                    "apiVersion": SANDBOX_API_VERSION,
-                    "kind": SANDBOX_KIND,
-                    "name": sandbox.target.name,
-                    "uid": str(sandbox.target.uid),
-                }
-            ],
-        },
-        "spec": {"subject": {"identity": {"name": sandbox.identity_name}}, "policySets": [policy_set]},
-    }
-    with tracer.start_as_current_span(
-        "system_test.egress.policy_binding.apply", record_exception=False, set_status_on_exception=False
-    ):
-        return await cluster.kubectl("create", "-f", "-", "-o", "jsonpath={.metadata.name}", body=body)
 
 
 @asynccontextmanager
@@ -151,29 +126,21 @@ async def create_kubernetes_probe(
                 },
             },
         )
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": f"{GROUP}/{VERSION}",
-                "kind": "PolicySet",
-                "metadata": {"name": policy_set, "ownerReferences": owner_references},
-                "spec": {
-                    "rules": [
-                        {
-                            "type": "egress",
-                            "hosts": [KUBERNETES_HOST],
-                            "clusterInternal": True,
-                            "credentialRef": {"name": policy_set},
-                        }
-                    ]
-                },
-            },
-        )
-        binding = await kubectl_create_binding(cluster, view, policy_set)
-        await cluster.kubectl("wait", "--for=condition=EgressReady", f"policybinding/{binding}", "--timeout=90s")
-        yield name, cluster.namespace, value, account, policy_set
+        async with PolicyObjects(cluster=cluster) as policies:
+            await policies.create_set(
+                policy_set,
+                [
+                    {
+                        "type": "egress",
+                        "hosts": [KUBERNETES_HOST],
+                        "clusterInternal": True,
+                        "credentialRef": {"name": policy_set},
+                    }
+                ],
+            )
+            binding = await policies.create_binding(f"{policy_set}-use", sandbox=view, policy_sets=[policy_set])
+            await policies.wait_ready(binding, "EgressReady")
+            yield name, cluster.namespace, value, account, policy_set
     finally:
         await cluster.kubectl(
             "delete", "serviceaccount", account, "-n", account_namespace, "--ignore-not-found", "--wait=true"

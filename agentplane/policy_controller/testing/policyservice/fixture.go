@@ -2,6 +2,7 @@ package policyservice
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -9,11 +10,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/encoding/protojson"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -35,6 +38,7 @@ type Fixture struct {
 	namespace string
 	peer      identitycache.Peer
 	policy    policypb.PolicyServiceClient
+	manager   policypb.PolicyServiceClient
 	// objects reaches the API server for PolicyService and out-of-band writes; it assigns UIDs to created Identities.
 	objects client.WithWatch
 	// records is the Identity record in database mode, nil in Kubernetes mode.
@@ -57,6 +61,18 @@ var errDirectIdentityWrite = errors.New("direct Identity write after an Identity
 // first View; in database mode create them only through CreateIdentityAndWait.
 func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
 	t.Helper()
+	return newFixtureWithPolicyStore(t, objects, namespace, clientURI, false)
+}
+
+// NewWithDatabasePolicies serves PolicySets, PolicyBindings and Identities from PostgreSQL.
+// The package must call RunTests from TestMain.
+func NewWithDatabasePolicies(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
+	t.Helper()
+	return newFixtureWithPolicyStore(t, objects, namespace, clientURI, true)
+}
+
+func newFixtureWithPolicyStore(t *testing.T, objects client.WithWatch, namespace, clientURI string, useDatabasePolicies bool) *Fixture {
+	t.Helper()
 	records := openRecords(t)
 	assigning := interceptor.NewClient(objects, interceptor.Funcs{
 		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
@@ -66,7 +82,14 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 			return source.Create(ctx, object, options...)
 		},
 	})
-	peer := serve(t, assigning, namespace, records, nil, clientURI)
+	var policies *identitystore.Store
+	if useDatabasePolicies {
+		if records == nil {
+			t.Fatal("NewWithDatabasePolicies requires RunTests in TestMain")
+		}
+		policies = records
+	}
+	peer, managerPeer := serve(t, assigning, namespace, records, nil, clientURI, policies)
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -75,6 +98,14 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 	f := &Fixture{
 		t: t, namespace: namespace, peer: peer, policy: policypb.NewPolicyServiceClient(connection), objects: assigning, records: records,
 		fail: func(message string) { t.Error(message) },
+	}
+	if policies != nil {
+		manager, err := managerPeer.Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = manager.Close() })
+		f.manager = policypb.NewPolicyServiceClient(manager)
 	}
 	f.guarded = interceptor.NewClient(assigning, interceptor.Funcs{
 		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
@@ -118,6 +149,9 @@ func (f *Fixture) Namespace() string { return f.namespace }
 // Fixture tracks, so its write helpers do not wait for it.
 func (f *Fixture) Peer() identitycache.Peer { return f.peer }
 
+// Policy is the fixture's authenticated PolicyService client.
+func (f *Fixture) Policy() policypb.PolicyServiceClient { return f.policy }
+
 // Client is the API client tests seed with: Identity creates get a UID, as the API server assigns one, and once a view
 // runs (always, in database mode) an Identity create, update, patch or delete through it fails the test.
 func (f *Fixture) Client() client.WithWatch { return f.guarded }
@@ -146,6 +180,79 @@ func (f *Fixture) View() *identitycache.Cache {
 	f.views = append(f.views, view)
 	f.started.Store(true)
 	return view
+}
+
+// SeedDatabasePolicySet writes a starting PolicySet as the fixture's policy manager.
+func (f *Fixture) SeedDatabasePolicySet(t *testing.T, name string, spec policyapi.PolicySetSpec) {
+	t.Helper()
+	if f.manager == nil {
+		t.Fatal("fixture has no policy manager")
+	}
+	document, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire := &resourcepb.PolicySetSpec{}
+	if err := protojson.Unmarshal(document, wire); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.CreatePolicySet(t.Context(), &policypb.CreatePolicySetRequest{Name: name, Spec: wire}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// DatabasePolicySets reads the fixture's policy records with their stored metadata.
+func (f *Fixture) DatabasePolicySets(t *testing.T) []policyapi.PolicySet {
+	t.Helper()
+	records := f.policyRecords(t, identitystore.Set)
+	result := make([]policyapi.PolicySet, len(records))
+	for i, record := range records {
+		if err := record.Decode(&result[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return result
+}
+
+// DatabasePolicyBindings reads the fixture's binding records with their stored metadata.
+func (f *Fixture) DatabasePolicyBindings(t *testing.T) []policyapi.PolicyBinding {
+	t.Helper()
+	records := f.policyRecords(t, identitystore.Binding)
+	result := make([]policyapi.PolicyBinding, len(records))
+	for i, record := range records {
+		if err := record.Decode(&result[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return result
+}
+
+func (f *Fixture) policyRecords(t *testing.T, kind identitystore.PolicyKind) []identitystore.PolicyRecord {
+	t.Helper()
+	if f.records == nil {
+		t.Fatal("fixture has no policy database")
+	}
+	records, err := f.records.Policies(t.Context(), kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+// DeleteDatabasePolicyBinding simulates an operator deleting a grant out of band.
+func (f *Fixture) DeleteDatabasePolicyBinding(t *testing.T, name string) {
+	t.Helper()
+	if f.manager == nil {
+		t.Fatal("fixture has no policy manager")
+	}
+	observed, err := f.manager.GetPolicyBinding(t.Context(), &policypb.GetPolicyBindingRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := observed.GetBinding().GetIdentity().GetUid()
+	if _, err := f.manager.DeletePolicyBinding(t.Context(), &policypb.DeletePolicyBindingRequest{Name: name, RecordUid: uid}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // CreateIdentityAndWait creates an Identity through PolicyService and returns once every view has it.

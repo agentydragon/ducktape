@@ -9,7 +9,6 @@
 # Each *_crds module below is generated at build time by cdk8s_import, not a pip
 # package -- gazelle can't resolve it from the requirements manifest.
 
-load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -23,14 +22,6 @@ filegroup(
         "//cluster/cdk8s:__pkg__",
         "//cluster/validation:__pkg__",
     ],
-)
-
-copy_to_directory(
-    name = "crds_tree",
-    srcs = [":crds"],
-    out = "crds_tree",
-    root_paths = [package_name() + "/manifests"],
-    visibility = ["//agentplane/testing/kubeapiserver:__pkg__"],
 )
 
 filegroup(
@@ -96,16 +87,6 @@ py_test(
     ],
 )
 
-py_test(
-    name = "test_policyset_admission",
-    srcs = ["test_policyset_admission.py"],
-    deps = [
-        "//:conftest",
-        "//agentplane/testing:crd_admission",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 # All the CRDs share the agentplane.allegedly.works group; cdk8s import only ingests
 # one CRD per invocation, so each kind gets its own target and module_name (distinct
 # names so importing several together, as the actions/egress constructs will, doesn't
@@ -127,22 +108,6 @@ cdk8s_import(
     name = "egresscredential",
     crd = "manifests/crd-egresscredentials.yaml",
     module_name = "agentplane_egresscredential_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "policyset",
-    crd = "manifests/crd-policysets.yaml",
-    module_name = "agentplane_policyset_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "policybinding",
-    crd = "manifests/crd-policybindings.yaml",
-    module_name = "agentplane_policybinding_crds",
     module_path = "works/allegedly/agentplane",
     visibility = ["//visibility:public"],
 )

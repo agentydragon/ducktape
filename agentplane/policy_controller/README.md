@@ -4,8 +4,9 @@ Deletes `PolicyBinding`s, `ServiceAccountGrant`s and `ManagedServiceAccount`s pa
 `expiresAt`; keeps the native RoleBindings and ClusterRoleBindings that bindings' Kubernetes rules
 and grants' `KubernetesRoleSet`s expand to; and keeps the ServiceAccount each
 `ManagedServiceAccount` stands for, with the `EgressCredential` and use `PolicySet` that let a
-binding act as it. Contract: [`SPEC.md`](SPEC.md). The CRDs are in
-[`agentplane/crds`](../crds/BUILD.bazel).
+binding act as it. PolicyService owns PolicySet and PolicyBinding records in the same
+PostgreSQL database as Identities. The [service contract](SPEC.md) describes their API, and
+the [staging deployment guide](../../cluster/k8s/agentplane-staging/README.md) describes the rollout.
 
 A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) controller:
 
@@ -29,11 +30,9 @@ A [controller-runtime](https://github.com/kubernetes-sigs/controller-runtime) co
 
 Staging runs it from
 [`cluster/cdk8s/agentplane/policy_controller.py`](../../cluster/cdk8s/agentplane/policy_controller.py),
-which also renders staging's Flux-owned PolicySets from the grant catalog in
-[`agent_access_profiles.py`](../../cluster/cdk8s/agent_access_profiles.py) and alerts when a
-`PolicyBinding` outlives its `expiresAt`. The required YAML file is authored through
-[`settings.py`](settings.py); unknown keys are rejected and individual environment variables do
-not override it. Locally, write `config.yaml`:
+with its YAML settings authored through [`settings.py`](settings.py). The staging chart
+includes Crossplane resources for the GitOps policy catalog. Locally, write `config.yaml`
+with the service identities admitted to your PolicyService.
 
 ```yaml
 policy_namespace: agentplane-staging
@@ -44,9 +43,10 @@ grpc_tls:
   cert_file: /run/agentplane/workload-tls/tls.crt
   key_file: /run/agentplane/workload-tls/tls.key
   client_ca_file: /run/agentplane/workload-trust/ca.pem
-reader_services: [spiffe://agentplane/app]
+reader_services: [spiffe://agentplane/app, spiffe://agentplane/crossplane-provider-agentplane]
 writer_services: [spiffe://agentplane/app]
-identity_store: kubernetes
+policy_manager_services: [spiffe://agentplane/crossplane-provider-agentplane]
+identity_store: database
 database_max_connections: 8
 binding_sweep_interval_seconds: 60
 ```
@@ -58,24 +58,18 @@ AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL="postgresql://user:password@host/polic
 ```
 
 The controller owns a PostgreSQL database (`Database.POLICY`; URL from the runtime Secret input above).
-Startup runs its embedded Goose migrations ([`internal/identitystore`](internal/identitystore)) before the
-manager starts; `--migrate-only` applies them and exits. `identity_store` is required: `kubernetes`
-serves every Identity from the Kubernetes API (the database tables are unused); `database` serves
-Identities from the `identity` table: UUID UIDs, a record-set `revision` counter bumped in every changing
-transaction, deleted Identities kept as tombstones, watches woken by `NOTIFY` and a 5 s recheck
-([plan](../plans/identity_ownership.md#phase-4-slices), slice 4.4). No committed manifest sets `database` yet.
+Startup runs embedded Goose migrations before the manager starts. The `--migrate-only`
+invocation applies the same migrations and exits. The policy schema starts with an empty catalog.
+Existing Identity rows, their keys and claims use the same database and tables. Both kinds can be
+read through PolicyService before any policies are created.
 
-It uses the in-cluster config or `KUBECONFIG`. Its ServiceAccount needs to list and watch
-PolicySets, PolicyBindings, KubernetesRoleSets, ServiceAccountGrants, ManagedServiceAccounts and
-ServiceAccounts, delete PolicyBindings, grants and managed accounts, apply their status, read the
-referenced Roles and ClusterRoles, list and watch RoleBindings and ClusterRoleBindings
-cluster-wide, and create, patch and delete them where sets grant, with `bind` on each referenced
-role. In the accounts namespace alone it also creates and deletes ServiceAccounts, and in the
-policy namespace it lists, watches, creates and patches EgressCredentials and PolicySets, narrowed
-by an admission policy to managed accounts' use. It
-serves metrics on `:8080` and `/healthz`/`/readyz` on `:8081`, and replicas elect a leader by a
-Lease in the policy namespace. The orphaned-binding sweep is not leader-elected: every replica runs it every
-`binding_sweep_interval_seconds`, and the one holding the `singleton_lease` row (`postgres/lease`) does the work.
+The Policy Controller watches KubernetesRoleSets, ServiceAccountGrants, ManagedServiceAccounts,
+EgressCredentials, ServiceAccounts and the RoleBindings it derives. It reads the referenced Roles
+and ClusterRoles and needs `bind` on each referenced role. It creates and deletes managed
+ServiceAccounts in the separate accounts namespace. The reconciliation leader handles native policy
+changes, expiry, and cleanup of database policies owned by a deleted Sandbox or ManagedServiceAccount.
+Watch RPCs run on every replica and read PostgreSQL snapshots when its listener reports a change.
+Metrics are served on `:8080`. Health and readiness are served on `:8081`.
 
 ## Design notes
 
@@ -100,8 +94,9 @@ Lease in the policy namespace. The orphaned-binding sweep is not leader-elected:
 The same binary serves `PolicyService` over verified TLS on `:8083`. The App verifies the
 Policy Controller server SVID. Its read watches run on every replica independently of reconciliation
 leader election. `reader_services` admits exact service SPIFFE IDs to read methods;
-`writer_services` admits exact service SPIFFE IDs to write methods. Both require
-`grpc_tls.client_ca_file`, and a service must be explicitly listed for each role it needs.
+`writer_services` admits callers to grant and Identity writes. `policy_manager_services`
+admits callers to create, update and delete PolicySets and PolicyBindings by name and record UID.
+Each list requires `grpc_tls.client_ca_file`.
 `claim_owners` (service ID to `sandbox|session|connection`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches), which answer `UNIMPLEMENTED` while Kubernetes holds the record.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.

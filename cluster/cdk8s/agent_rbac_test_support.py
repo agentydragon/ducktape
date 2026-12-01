@@ -77,7 +77,7 @@ class Rbac:
             elif kind == "ServiceAccountGrant":
                 self.grants.append(resource["spec"])
             elif kind == "PolicySet":
-                _add_unique(self.policy_sets, metadata["name"], resource["spec"]["rules"])
+                _add_unique(self.policy_sets, metadata["name"], resource["spec"]["forProvider"]["rules"])
             elif kind == "KubernetesRoleSet":
                 _add_unique(self.role_sets, metadata["name"], resource["spec"]["rules"])
             elif kind == "EgressCredential":

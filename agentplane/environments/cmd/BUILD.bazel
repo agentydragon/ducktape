@@ -21,7 +21,6 @@ go_library(
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/identityclaims",
-        "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/sandboxes/api",
         "@com_github_go_logr_logr//:logr",
         "@io_k8s_apimachinery//pkg/api/errors",

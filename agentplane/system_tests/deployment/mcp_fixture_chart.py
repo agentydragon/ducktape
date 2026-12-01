@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import bcrypt
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, Chart
 from cdk8s_plus_34 import ConfigMap, Deployment, EnvValue, Volume
 from constructs import Construct
@@ -102,7 +102,9 @@ def add_mcp_fixtures(
         "mcp-edge-test-caller-session-delegation",
         metadata=ApiObjectMetadata(name=MCP_EDGE_TEST_POLICY, namespace=NAMESPACE),
         spec=PolicySetSpec(
-            rules=[AutoApproveIf.exact_actions(actions={"environments": ["list", "get"], "sessions": ["create"]})]
+            for_provider=PolicySetSpecForProvider(
+                rules=[AutoApproveIf.exact_actions(actions={"environments": ["list", "get"], "sessions": ["create"]})]
+            )
         ),
     )
     _add_mcp_fixtures(

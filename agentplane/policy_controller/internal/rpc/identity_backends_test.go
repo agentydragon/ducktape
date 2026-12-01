@@ -97,7 +97,7 @@ func newBackendFixture(t *testing.T, kube client.WithWatch, database bool, url s
 		}
 		f.store, records = store, store
 	}
-	service, err := New(policyNS, nil, kube, []string{appURI, providerURI}, []string{appURI, providerURI}, claimOwnerServices, records)
+	service, err := New(policyNS, nil, kube, []string{appURI, providerURI}, []string{appURI, providerURI}, nil, claimOwnerServices, records)
 	if err != nil {
 		t.Fatal(err)
 	}

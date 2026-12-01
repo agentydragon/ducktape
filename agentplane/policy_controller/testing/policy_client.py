@@ -1,10 +1,12 @@
-"""The Identity operations tests call on PolicyService as the App does, over a channel the caller opened."""
+"""PolicyService operations over a channel supplied by a test launcher."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import grpc
+from google.protobuf.json_format import ParseDict
 
 from agentplane.grpc.calls import ServiceError, call_unary
 from agentplane.policy.v1 import policy_service_pb2, policy_service_pb2_grpc
@@ -13,13 +15,111 @@ from agentplane.policy.v1 import policy_service_pb2, policy_service_pb2_grpc
 
 
 class PolicyClient:
-    """PolicyService's Identity operations over `channel`, which the caller owns; each call times out after `timeout_s`."""
+    """Use the caller-owned PolicyService channel with deadlines for unary RPCs."""
 
     def __init__(self, channel: grpc.aio.Channel, *, timeout_s: float) -> None:
         self._service: policy_service_pb2_grpc.PolicyServiceAsyncStub = policy_service_pb2_grpc.PolicyServiceStub(
             channel
         )
         self._timeout_s = timeout_s
+
+    async def create_policy_set(
+        self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
+    ) -> policy_service_pb2.PolicySet:
+        request = policy_service_pb2.CreatePolicySetRequest(name=name, idempotency_key=idempotency_key)
+        ParseDict(dict(spec), request.spec)
+        response = await call_unary(self._service.CreatePolicySet, request, timeout_s=self._timeout_s)
+        return response.policy_set
+
+    async def create_policy_binding(
+        self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
+    ) -> policy_service_pb2.PolicyBinding:
+        request = policy_service_pb2.CreatePolicyBindingRequest(name=name, idempotency_key=idempotency_key)
+        ParseDict(dict(spec), request.spec)
+        response = await call_unary(self._service.CreatePolicyBinding, request, timeout_s=self._timeout_s)
+        return response.binding
+
+    async def get_policy_set(
+        self, name: str, *, create_idempotency_key: str = ""
+    ) -> policy_service_pb2.PolicySet | None:
+        try:
+            response = await call_unary(
+                self._service.GetPolicySet,
+                policy_service_pb2.GetPolicySetRequest(name=name, create_idempotency_key=create_idempotency_key),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code == grpc.StatusCode.NOT_FOUND:
+                return None
+            raise
+        return response.policy_set
+
+    async def get_policy_binding(
+        self, name: str, *, create_idempotency_key: str = ""
+    ) -> policy_service_pb2.PolicyBinding | None:
+        try:
+            response = await call_unary(
+                self._service.GetPolicyBinding,
+                policy_service_pb2.GetPolicyBindingRequest(name=name, create_idempotency_key=create_idempotency_key),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code == grpc.StatusCode.NOT_FOUND:
+                return None
+            raise
+        return response.binding
+
+    async def update_policy_binding(
+        self, name: str, record_uid: str, spec: Mapping[str, Any]
+    ) -> policy_service_pb2.PolicyBinding:
+        request = policy_service_pb2.UpdatePolicyBindingRequest(name=name, record_uid=record_uid)
+        ParseDict(dict(spec), request.spec)
+        response = await call_unary(self._service.UpdatePolicyBinding, request, timeout_s=self._timeout_s)
+        return response.binding
+
+    async def delete_policy_set(self, name: str, *, record_uid: str | None = None) -> None:
+        if record_uid is None:
+            if (found := await self.get_policy_set(name)) is None:
+                return
+            record_uid = found.identity.uid
+        try:
+            await call_unary(
+                self._service.DeletePolicySet,
+                policy_service_pb2.DeletePolicySetRequest(name=name, record_uid=record_uid),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+
+    async def delete_policy_binding(self, name: str, *, record_uid: str | None = None) -> None:
+        if record_uid is None:
+            if (found := await self.get_policy_binding(name)) is None:
+                return
+            record_uid = found.identity.uid
+        try:
+            await call_unary(
+                self._service.DeletePolicyBinding,
+                policy_service_pb2.DeletePolicyBindingRequest(name=name, record_uid=record_uid),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+
+    async def bindings_for_identity(self, name: str) -> list[policy_service_pb2.PolicyBinding]:
+        frames = self._service.WatchPolicyBindings(
+            policy_service_pb2.WatchPolicyBindingsRequest(identity=name), timeout=self._timeout_s
+        )
+        result: list[policy_service_pb2.PolicyBinding] = []
+        try:
+            async for frame in frames:
+                if frame.HasField("snapshot_complete"):
+                    return result
+                result.extend(frame.snapshot.bindings)
+        finally:
+            frames.cancel()
+        raise RuntimeError(f"PolicyBinding watch for {name!r} ended before its snapshot completed")
 
     async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
         """The Identity as the store assigned it: its UID is a UUID in database mode, the API server's in Kubernetes mode."""

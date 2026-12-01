@@ -12,7 +12,6 @@ from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
 
 
 class IdentityStore(StrEnum):
-    KUBERNETES = "kubernetes"
     DATABASE = "database"
 
 
@@ -58,6 +57,11 @@ class Settings(BaseModel):
         default_factory=frozenset,
         description="Exact service SPIFFE IDs allowed to create and revoke operator policy resources; requires grpc_tls.client_ca_file.",
     )
+    policy_manager_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description="Exact service SPIFFE IDs allowed to create, update and delete policy sets and bindings.",
+    )
     claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] = Field(
         exclude_if=lambda value: not value,
         default_factory=dict,
@@ -76,12 +80,7 @@ class Settings(BaseModel):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
-    identity_store: IdentityStore = Field(
-        description=(
-            "Where the Identity record lives: the Kubernetes API (`kubernetes`) or the Policy Controller's own "
-            "database (`database`)."
-        )
-    )
+    identity_store: IdentityStore = Field(description="Selects the Policy Controller's existing Identity database.")
     database_max_connections: int = Field(
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
@@ -89,18 +88,21 @@ class Settings(BaseModel):
         ge=1,
         le=3600,
         description=(
-            "How often the replica holding the database sweep lease deletes PolicyBindings that name no live "
-            "Identity. The lease outlives a missed sweep by three intervals."
+            "How often the reconciliation leader checks whether database policies' Kubernetes owners still exist."
         ),
     )
 
-    @field_serializer("subject_namespaces", "reader_services", "writer_services", "workload_namespaces")
+    @field_serializer(
+        "subject_namespaces", "reader_services", "writer_services", "policy_manager_services", "workload_namespaces"
+    )
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
 
     @model_validator(mode="after")
     def service_client_trust(self) -> Self:
-        if (self.reader_services or self.writer_services or self.claim_owners) and self.grpc_tls.client_ca_file is None:
+        if (
+            self.reader_services or self.writer_services or self.policy_manager_services or self.claim_owners
+        ) and self.grpc_tls.client_ca_file is None:
             raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
         return self
 

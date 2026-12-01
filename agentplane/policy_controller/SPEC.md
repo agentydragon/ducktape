@@ -2,16 +2,16 @@
 
 Grants ServiceAccounts access by named, reusable sets, so a person chooses "basic cluster
 diagnostics" rather than hundreds of per-namespace RoleBindings. It owns `PolicyBinding` expiry for
-every rule type, and is the reader of the Kubernetes rule types of `PolicySet`
-(`agentplane/crds/manifests/crd-policysets.yaml`), of `ServiceAccountGrant` and
+every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` records,
+`ServiceAccountGrant` and
 `KubernetesRoleSet`, and of `ManagedServiceAccount`.
 
 ## Settings
 
 `AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE` must name one readable YAML document matching
 [`settings.py`](settings.py). Unknown keys are rejected. Namespace scopes, listener addresses,
-component service reader/writer allowlists come only from that file; generic environment
-overrides are not supported. This service has no service-specific runtime Secret settings.
+component service allowlists come from that file. The PostgreSQL URL is supplied through
+`AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
 Kubernetes client configuration and telemetry still use their infrastructure environment.
 
 ## Expiry
@@ -66,13 +66,11 @@ an empty list denies writes. `reader_services` independently lists the exact ser
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
 verify clients with `grpc_tls.client_ca_file`. Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
-identity; it does not prove a Kubernetes account, UID, or Pod. Grant requires the exact live Sandbox
-UID, its controller-owned ServiceAccount, and existing unique PolicySet names. It stores the Sandbox
-UID in a non-controller owner reference. Revoke requires the caller's Sandbox UID and observed
-PolicyBinding UID, deletes only a binding carrying that non-controller owner reference to this
-Sandbox incarnation (an Identity-owned or ownerless binding is refused), refuses Flux and
-Sandbox-controller ownership, and deletes with both Kubernetes UID and resourceVersion
-preconditions.
+identity. Grant requires the exact live Sandbox UID, its live acting Identity and existing unique
+PolicySet names. It stores the Sandbox UID as the grant's owner reference and verifies the Identity
+UID in the transaction that creates the binding. Revoke requires the Sandbox UID and the binding's
+observed UID. The binding must belong to that Sandbox incarnation and name its acting Identity.
+The delete checks the record UID and revision.
 
 `PolicyService.CreateIdentity`, behind the same writer allowlist, creates an Identity of the
 requested name and description in the policy namespace, with no owner: its creator deletes it.
@@ -80,17 +78,11 @@ requested name and description in the policy namespace, with no owner: its creat
 creates the environment naming it, as three operations (operator, 2026-11-11).
 
 `PolicyService.GrantIdentityPolicyBinding`, behind the same allowlist, binds known PolicySets to one
-exact Identity incarnation (name and UID, `NOT_FOUND` for another or a deleting one). The binding's
-subject is the Identity and it carries the label `agentplane.allegedly.works/identity-uid: <Identity UID>`
-(no ownerReference), so `DeleteIdentity` does not count it and deletes it after removing the Identity;
-a later Identity of the same name inherits none of its grants. A sweeper on the replica holding its PostgreSQL lease deletes
-labeled bindings whose UID names no live Identity, which repairs a crash between the delete and the
-cascade and a grant that raced the delete. `PolicyBinding.owner_references` on the wire still carries an
-Identity reference, synthesized from the label. The shared policy reader checks the Identity owner UID
-as well as the caller UID, so this remains true until the sweeper runs and when another owner retains
-the binding. Bindings created before the label carry an Identity ownerReference instead and are treated
-alike; Kubernetes garbage collection removes them. A declarative binding without an Identity owner
-continues to follow its subject name.
+exact Identity incarnation. The service checks the live Identity by name and UID in the transaction
+that creates the binding, which also records the Identity's foreign key. Deleting an Identity deletes
+its owned grants in one transaction. Other bindings referencing the Identity block its deletion.
+PolicyService supplies the Identity owner in watch responses so service readers can verify the
+incarnation while composing effective grants.
 
 Both creates take an optional `idempotency_key` of 1 to 200 characters of UTF-8 (AIP-155). Without
 one, behavior is as above. With one, an identical retry answers with the original result: the same
@@ -99,15 +91,17 @@ Identity incarnation, or the same binding. The key reused for a different reques
 CreateIdentity key is scoped by the Identity name; an Identity of that name the key did not create
 is `ALREADY_EXISTS` too. A grant key is scoped by the Identity incarnation: its binding is named
 after the Identity with a suffix derived from the Identity UID and the key, so a retry meets the
-first call's binding and never creates a second. While Identities and PolicyBindings are custom
-resources, the created object records the key and a SHA-256 digest of the rest of the request in
-the `agentplane.allegedly.works/{idempotency-key,request-digest}` annotations, which PolicyService
-owns; a retry that meets an existing object compares them. In the database store the
-key is a unique key and the digest a column.
+first call's live binding and reuses that grant.
 
-**Identity record store.** `identity_store: kubernetes` keeps the record in `Identity` custom resources.
-`identity_store: database` keeps it in the Policy Controller's PostgreSQL database (no committed manifest
-selects it yet); the Identity RPCs behave the same unless this section says otherwise. A database Identity's
+Generic `CreatePolicySet` and `CreatePolicyBinding` support optional create keys scoped to the
+authenticated service, kind, and name. A matching retry returns the same active record incarnation.
+The key survives deletion. A retry for a deleted original or a changed request returns
+`ALREADY_EXISTS`. Readers can supply the key to a Get request to recover the UID of their still-live
+create after a lost response. Update and Delete take the named record's UID. A stale UID cannot act on
+a same-named successor. Policy mutations require the separate `policy_manager_services` role.
+
+**Identity record store.** `identity_store: database` selects the Policy Controller's existing
+PostgreSQL Identity database for policy writes and transactional deletion. A database Identity's
 UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
 transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
 revision of its last change as `Identity.revision`, `CreateIdentityResponse`

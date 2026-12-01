@@ -96,8 +96,60 @@ This environment's Git-managed Action policy sets and standing `PolicyBinding`s 
 module (regenerate with `bb run //cluster/cdk8s:generate_manifests`). Each set is
 rendered as a `PolicySet` whose rules the egress proxy and the Action Service each read by
 type (`egress`, `action_auto_approve`), bound by `PolicyBinding`s. The generator parses every set with the Action Service's own models, so a
-spec the service would refuse fails generation (and CI's `//cluster/cdk8s:test_generate_manifests`)
-instead of granting nothing on the cluster.
+spec the service would refuse fails generation and `//cluster/cdk8s:test_generate_manifests`.
+
+### PostgreSQL rollout
+
+The staging chart declares `PolicySet` and `PolicyBinding` resources in
+`agentplane.m.allegedly.works/v1alpha1`. Crossplane reconciles those declarations through
+PolicyService into the existing Policy Controller PostgreSQL database. PolicyService starts with
+a fresh policy catalog. Plan to reissue any needed grants created outside Git.
+
+Review the Pod platform, catalog, PostgreSQL PolicyService and native RBAC, and Crossplane checks.
+
+```bash
+bbr test \
+  //agentplane/system_tests/suites:test_pod_platform \
+  //cluster/cdk8s/agentplane:test_policy_controller_rbac \
+  //agentplane/policy_controller/internal/rpc:identity_backends_test \
+  //agentplane/policy_controller/internal/controller:database_integration_test \
+  //cluster/providers/agentplane/internal/policy:policy_test
+```
+
+Schedule a coordinated rollout of the Policy Controller, Actions, egress, Environments and
+Session Dispatcher images and the matching Flux source revision. Confirm the Crossplane provider
+is healthy and its managed policy CRDs are established before applying the staging catalog.
+Take a recoverable backup of the Policy Controller database. The image automation can advance
+policy consumers and their server independently, so keep the reviewed image pins together
+through the cutover. Policy requests can fail during the rollout and catalog reconciliation.
+
+Verify the Policy Controller is ready and every managed policy declaration is `Synced` and
+`Ready`. Check the live catalog against the generated names and specs. From a disposable
+Sandbox, verify Action policy, egress rules and Session access. Exercise native Kubernetes
+access and verify a short-lived grant stops authorizing requests after expiry.
+
+Policy Controller replicas report `agentplane_policy_binding_expiry_overdue_seconds` from
+PostgreSQL. Check that it is scraped and returns zero once expiration has caught up.
+`AgentplanePolicyBindingExpiryOverdue` fires after a binding is five minutes past its deadline.
+`AgentplanePolicyBindingExpiryUnobserved` fires when no replica has reported within five minutes,
+including when PostgreSQL cannot be queried. Check derived native grants when either alert fires.
+
+To roll back, first apply `crossplane.io/paused: "true"` to the managed policy declarations in
+Git and confirm Crossplane has paused reconciliation. Keep the declarations and their provider CRDs
+in Flux inventory, and record and verify their Kubernetes UIDs across the rollback. Pruning a
+declaration starts its finalizer and can delete its PostgreSQL policy record.
+
+Restore the previous component image pins, settings and Kubernetes policy declarations alongside
+the paused managed declarations. Check the restored Git catalog and verify grants using the same
+disposable Sandbox checks. Keep the PostgreSQL database and backup. On a later forward rollout,
+restore the database-backed PolicyService before unpausing the managed declarations.
+
+The GitOps cutover removes the legacy `agentplane.allegedly.works` policy CRDs from the install list.
+The `agentplane-crds` Kustomization uses `prune: false`, so the reviewed rollout must also delete
+the two retired CRDs explicitly after verifying the PostgreSQL catalog and grant parity. Kubernetes
+deletes any remaining legacy objects with their CRDs. Check external declarations and clients before
+deleting the CRDs. To roll back after deletion, restore the previous CRD install list before restoring
+the previous Kubernetes policy declarations.
 
 ## Browser notifications
 

@@ -6,7 +6,6 @@ the Action groups (`mcp_servers.py`)."""
 
 from __future__ import annotations
 
-import json
 from http import HTTPStatus
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -23,7 +22,6 @@ from agentplane.app.testing.client import Client
 from agentplane.crd_group import GROUP
 from agentplane.mcp_edge.api.connection import connection_service_pb2
 from agentplane.net.peertls.config import MCP_EDGE_URI
-from agentplane.policy_sets import POLICY_BINDINGS_PLURAL, POLICY_SETS_PLURAL
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import mcp_servers
@@ -45,6 +43,7 @@ from agentplane.system_tests.driver.operator_login import (
     follow_dex_authorization,
 )
 from agentplane.system_tests.driver.policy_objects import POLICY_READY_SECONDS, PolicyBindingPresentError, PolicyObjects
+from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -471,13 +470,13 @@ async def launcher_drives_only_the_sandbox_it_launched(
         # The Action Service holds the grant once it acknowledges the binding.
         await policy_objects.wait_actions_ready(f"{name}.launcher")
 
-        launcher_binding = json.loads(
-            await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, f"{name}.launcher", "-o", "json")
-        )
-        assert launcher_binding["spec"]["subject"] == {"identity": {"name": launcher_view.identity_name}}
-        assert launcher_binding["spec"]["policySets"] == [f"{name}.launcher"]
-        launcher_set = json.loads(await cluster.kubectl("get", POLICY_SETS_PLURAL, f"{name}.launcher", "-o", "json"))
-        assert launcher_set["spec"]["rules"] == [
+        launcher_binding = await policy_objects.get_binding(f"{name}.launcher")
+        assert json_format.MessageToDict(launcher_binding.spec.subject) == {
+            "identity": {"name": launcher_view.identity_name}
+        }
+        assert list(launcher_binding.spec.policy_sets) == [f"{name}.launcher"]
+        launcher_set = await policy_objects.get_policy_set(f"{name}.launcher")
+        assert json_format.MessageToDict(launcher_set.spec)["rules"] == [
             {
                 "type": ACTION_RULE_TYPE,
                 "policy": {
@@ -494,13 +493,13 @@ async def launcher_drives_only_the_sandbox_it_launched(
 
         # PolicyService names the launch's grant after its idempotency key; find it by its owner label.
         launched_identity = await get_identity(cluster, name)
+        async with policy_client(cluster) as policy:
+            bindings = await policy.bindings_for_identity(name)
         identity_binding = one(
-            binding
-            for binding in json.loads(await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, "-o", "json"))["items"]
-            if binding["metadata"].get("labels", {}).get(f"{GROUP}/identity-uid") == launched_identity.uid
+            binding for binding in bindings if binding.labels.get(f"{GROUP}/identity-uid") == launched_identity.uid
         )
-        assert identity_binding["spec"]["subject"] == {"identity": {"name": name}}
-        assert identity_binding["spec"]["policySets"] == sorted(LAUNCH_DEFAULT_POLICY_SETS)
+        assert json_format.MessageToDict(identity_binding.spec.subject) == {"identity": {"name": name}}
+        assert list(identity_binding.spec.policy_sets) == sorted(LAUNCH_DEFAULT_POLICY_SETS)
 
         session_id = str(uuid4())
         session = {"sandbox": target, "session_id": session_id}

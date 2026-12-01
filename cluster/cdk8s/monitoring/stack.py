@@ -295,7 +295,6 @@ def _values() -> dict[str, object]:
                         ("kustomize.toolkit.fluxcd.io", "kustomizations"),
                         ("helm.toolkit.fluxcd.io", "helmreleases"),
                         ("source.toolkit.fluxcd.io", "gitrepositories"),
-                        ("agentplane.allegedly.works", "policybindings"),
                         ("volsync.backube", "replicationsources"),
                         ("pool.kubevirt.io", "virtualmachinepools"),
                     )
@@ -341,26 +340,6 @@ def _values() -> dict[str, object]:
                                     },
                                 },
                             ),
-                            # A PolicyBinding still present past it is an expiry the Policy
-                            # Controller has not carried out (agentplane/policy_controller/SPEC.md).
-                            {
-                                "groupVersionKind": {
-                                    "group": "agentplane.allegedly.works",
-                                    "version": "v1alpha1",
-                                    "kind": "PolicyBinding",
-                                },
-                                "labelsFromPath": {
-                                    "namespace": ["metadata", "namespace"],
-                                    "name": ["metadata", "name"],
-                                },
-                                "metrics": [
-                                    {
-                                        "name": "agentplane_policybinding_expires_at",
-                                        "help": "A PolicyBinding's spec.expiresAt, in Unix seconds.",
-                                        "each": {"type": "Gauge", "gauge": {"path": ["spec", "expiresAt"]}},
-                                    }
-                                ],
-                            },
                             # VolSync keeps reporting a paused source out of sync; the
                             # VolSyncVolumeOutOfSync alert (volsync.py) joins on these labels to
                             # skip it.

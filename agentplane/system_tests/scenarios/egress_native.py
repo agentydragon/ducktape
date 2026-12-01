@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,7 +32,6 @@ from agentplane.system_tests.scenarios.egress_platform import (
     UNLISTED_HOST,
     create_kubernetes_probe,
     decision_for,
-    kubectl_create_binding,
 )
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
@@ -175,7 +175,11 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
         "-",
         body={"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": account, "namespace": accounts}},
     )
-    try:
+    async with AsyncExitStack() as cleanup:
+        cleanup.push_async_callback(
+            cluster.kubectl, "delete", "serviceaccount", account, "-n", accounts, "--ignore-not-found"
+        )
+        policies = await cleanup.enter_async_context(PolicyObjects(cluster=cluster))
         owners = _owned_by(first, second)
         await cluster.kubectl(
             "create",
@@ -192,28 +196,19 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
                 },
             },
         )
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": f"{GROUP}/{VERSION}",
-                "kind": "PolicySet",
-                "metadata": {"name": credential, "ownerReferences": owners},
-                "spec": {
-                    "rules": [
-                        {
-                            "type": "egress",
-                            "hosts": [KUBERNETES_HOST],
-                            "clusterInternal": True,
-                            "credentialRef": {"name": credential},
-                        }
-                    ]
-                },
-            },
+        await policies.create_set(
+            credential,
+            [
+                {
+                    "type": "egress",
+                    "hosts": [KUBERNETES_HOST],
+                    "clusterInternal": True,
+                    "credentialRef": {"name": credential},
+                }
+            ],
         )
-        revoked = await kubectl_create_binding(cluster, first, credential)
-        await kubectl_create_binding(cluster, second, credential)
+        revoked = await policies.create_binding(f"{credential}-first", sandbox=first, policy_sets=[credential])
+        await policies.create_binding(f"{credential}-second", sandbox=second, policy_sets=[credential])
 
         with tracer.start_as_current_span(
             "system_test.egress.account.observe", record_exception=False, set_status_on_exception=False
@@ -233,7 +228,7 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
                 f"the decision does not name the impersonated account: {acted!r}"
             )
 
-        await cluster.kubectl("delete", "policybinding", revoked, "--wait=true")
+        await policies.revoke_binding(revoked)
         with tracer.start_as_current_span(
             "system_test.egress.account.revoke", record_exception=False, set_status_on_exception=False
         ):
@@ -253,8 +248,6 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
         assert refused.outcome == Decision.OUTCOME_DENY, f"{refused!r}"
         assert refused.reason == Decision.REASON_NO_RULE, f"{refused!r}"
         assert await _whoami(cluster, second, credential) == username
-    finally:
-        await cluster.kubectl("delete", "serviceaccount", account, "-n", accounts, "--ignore-not-found")
 
 
 async def a_command_box_presents_its_own_svid(

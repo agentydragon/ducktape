@@ -95,7 +95,9 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 		conn := dialServiceAs(t, service.address, ca, workload.URI)
 		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 		defer cancel()
-		response, err := action_servicepb.NewActionServiceClient(conn).ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
+		actions := action_servicepb.NewActionServiceClient(conn)
+		waitAdmitted(t, actions)
+		response, err := actions.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{})
 		if err != nil || len(response.GetActionRequests()) != 0 {
 			t.Fatalf("Identity caller %s claimed a same-named ServiceAccount request: %v, %v", workload.Identity.Name, response, err)
 		}
@@ -227,16 +229,18 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	}
 
 	caller := connect(bound)
-	var submitted *action_servicepb.SubmitActionRequestResponse
-	// The index may not yet hold the binding the caller is admitted by.
+	waitAdmitted(t, caller)
 	if err := wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
-		var err error
-		submitted, err = caller.SubmitActionRequest(ctx, &action_servicepb.SubmitActionRequestRequest{
-			IdempotencyKey: "test-identity-submit", Action: &action_servicepb.ActionIdentity{Group: "test-mcp", Name: "test_echo"},
-			Arguments: &structpb.Struct{}, Title: "test identity request",
-		})
-		return status.Code(err) != codes.Unauthenticated, err
+		policy, err := caller.GetActionPolicy(ctx, &action_servicepb.GetActionPolicyRequest{})
+		return len(policy.GetActionPolicy().GetAutoApproveIf()) == 1, err
 	}); err != nil {
+		t.Fatalf("the bound Identity's rule never arrived: %v", err)
+	}
+	submitted, err := caller.SubmitActionRequest(ctx, &action_servicepb.SubmitActionRequestRequest{
+		IdempotencyKey: "test-identity-submit", Action: &action_servicepb.ActionIdentity{Group: "test-mcp", Name: "test_echo"},
+		Arguments: &structpb.Struct{}, Title: "test identity request",
+	})
+	if err != nil {
 		t.Fatalf("the bound Identity's submission: %v", err)
 	}
 	receipt := submitted.GetActionRequest()

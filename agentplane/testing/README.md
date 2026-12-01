@@ -69,7 +69,9 @@ here or in the owning service's `testing/`.
   missing, `PermissionDenied` for a UID mismatch) or wait on the view first.
   **Backend:** a test package's `TestMain` chooses it. `policyservice.RunTests(run)` (around the package's own
   PostgreSQL/API-server setup; targets need `requires_docker`, size `medium`) makes every Fixture serve Identities from
-  its own PostgreSQL clone (`identity_store: database`); without it they live in Kubernetes. In database mode Identities
+  its own PostgreSQL clone (`identity_store: database`); without it they live in Kubernetes.
+  `NewWithDatabasePolicies` also serves PolicySets and PolicyBindings from that clone.
+  `SeedDatabasePolicySet` supplies starting test policies. In database mode Identities
   exist only through PolicyService, so any Identity write through `Client()` fails the test, and a workload gets its
   Identity from `workloadauthtesting.NewIdentityWorkload(t, api, fixture, ns, name)`. Helpers per mode:
   `CreateIdentityAndWait`/`DeleteIdentityAndWait` call `CreateIdentity`/`DeleteIdentity` in both;

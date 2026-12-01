@@ -109,7 +109,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, claimOwners, nil)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, nil, claimOwners, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +223,49 @@ func TestPolicyServicePeerTLSUsesSeparateReadAndWriteAllowlists(t *testing.T) {
 	untrustedClient := dial(t, untrustedTLS)
 	if _, err := untrustedClient.ListPolicySetNames(context.Background(), &policypb.ListPolicySetNamesRequest{}); err == nil {
 		t.Fatal("service certificate from an untrusted CA was admitted")
+	}
+}
+
+func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
+	// All identities in this test are allowed the existing reads and writes. That must not
+	// widen the new method scopes.
+	ids := []string{
+		peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI,
+		peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI,
+	}
+	service, _, _ := newTestService(t, ids, ids)
+	service.policyManagerServices = []string{peertls.CrossplaneProviderAgentplaneURI, peertls.AppURI}
+	methods, err := service.Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca := transporttesting.NewCA(t)
+	for _, id := range ids {
+		files := ca.Issue(t, id)
+		pair, err := tls.LoadX509KeyPair(files.CertFile, files.KeyFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		leaf, err := x509.ParseCertificate(pair.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
+			State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
+		}})
+		for _, method := range policyMutationMethods {
+			_, err := methods.AdmitContext(ctx, method, time.Second)
+			if (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI || id == peertls.AppURI) {
+				t.Errorf("%s admission of %s: %v", method, id, err)
+			}
+		}
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName, time.Second); (err == nil) != (id == peertls.ActionsURI) {
+			t.Errorf("launcher grant admission of %s: %v", id, err)
+		}
+		canReport := id != peertls.AppURI && id != peertls.CrossplaneProviderAgentplaneURI
+		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName, time.Second); (err == nil) != canReport {
+			t.Errorf("condition report admission of %s: %v", id, err)
+		}
 	}
 }
 

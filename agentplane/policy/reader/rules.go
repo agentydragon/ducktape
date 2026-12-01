@@ -1,69 +1,65 @@
 package reader
 
 import (
+	"context"
 	"errors"
-	"log/slog"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
-	policyclient "github.com/agentydragon/ducktape/agentplane/policy/client/clientset/versioned"
-	policytyped "github.com/agentydragon/ducktape/agentplane/policy/client/clientset/versioned/typed/api/v1alpha1"
-	policyinformers "github.com/agentydragon/ducktape/agentplane/policy/client/informers/api/v1alpha1"
-	policylisters "github.com/agentydragon/ducktape/agentplane/policy/client/listers/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/client-go/tools/cache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"k8s.io/client-go/util/workqueue"
 )
 
-// rules keeps an Index equal to one namespace's PolicySets, PolicyBindings and Identities, and the
-// reader's condition on each binding.
+// PolicyWatches follows a single pair of PolicyService streams for the rule indexes of one service.
+type PolicyWatches struct {
+	watches    *Watches
+	policy     policypb.PolicyServiceClient
+	identities []func([]auth.Identity)
+	sets       []changes[*policyapi.PolicySet]
+	bindings   []changes[*policyapi.PolicyBinding]
+}
+
+type changes[T any] struct {
+	put    func(T)
+	remove func(string)
+}
+
+// WatchPolicy starts following the policy namespace when w runs. Each registered rule index
+// receives the same set and binding events.
+func WatchPolicy(w *Watches, policy policypb.PolicyServiceClient, namespace string, identities *identitycache.Cache) (*PolicyWatches, error) {
+	if policy == nil || namespace == "" || identities == nil {
+		return nil, errors.New("reader: PolicyService client, namespace and Identity view are required")
+	}
+	r := &PolicyWatches{watches: w, policy: policy}
+	addPolicyFeed(w, PolicySets, namespace, r.watchSets, &r.sets)
+	addPolicyFeed(w, PolicyBindings, namespace, r.watchBindings, &r.bindings)
+	followView(w, identities, &r.identities)
+	return r, nil
+}
+
+// WatchRules keeps index equal to the PolicyService view and reports this reader's condition on
+// policy bindings once all watches have synced.
+func WatchRules[R any](w *PolicyWatches, index *Index[R], condition Condition) {
+	r := &rules[R]{
+		index:     index,
+		condition: condition,
+		watches:   w,
+		queue:     workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
+	}
+	w.sets = append(w.sets, changes[*policyapi.PolicySet]{put: r.putSet, remove: r.deleteSet})
+	w.bindings = append(w.bindings, changes[*policyapi.PolicyBinding]{put: r.putBinding, remove: index.DeleteBinding})
+	w.identities = append(w.identities, index.replaceIdentities)
+	w.watches.afterSync = append(w.watches.afterSync, r.reportReadiness)
+	w.watches.shutdown = append(w.watches.shutdown, r.queue.ShutDown)
+}
+
 type rules[R any] struct {
 	index     *Index[R]
 	condition Condition
-
-	bindings       policylisters.PolicyBindingNamespaceLister
-	bindingsClient policytyped.PolicyBindingInterface
+	watches   *PolicyWatches
 	// queue holds the names of bindings whose condition may be out of date.
 	queue workqueue.TypedRateLimitingInterface[string]
-}
-
-// WatchRules keeps index equal to the PolicySets and PolicyBindings in namespace, the policy
-// namespace, and to the Identities the view lists there, and keeps the condition on each binding
-// once all have listed: before then a set not yet seen would read as missing. The Health of w covers
-// PolicySets, PolicyBindings and Identities.
-func WatchRules[R any](w *Watches, index *Index[R], namespace string, condition Condition, identities *identitycache.Cache) error {
-	_, err := watchRules(w, index, namespace, condition, identities)
-	return err
-}
-
-func watchRules[R any](w *Watches, index *Index[R], namespace string, condition Condition, identities *identitycache.Cache) (*rules[R], error) {
-	policies, err := policyclient.NewForConfig(w.Config())
-	if err != nil {
-		return nil, err
-	}
-	r := &rules[R]{
-		index:          index,
-		condition:      condition,
-		bindingsClient: policies.AgentplaneV1alpha1().PolicyBindings(namespace),
-		queue:          workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
-	}
-	bindings := policyinformers.NewTypedFilteredPolicyBindingInformer(policies, namespace, 0, nil, nil)
-	// The generated typed lister queries the namespace index with metav1.ObjectMeta.
-	if err := bindings.AddIndexers(cache.Indexers{cache.NamespaceIndex: cache.MetaNamespaceIndexFunc}); err != nil {
-		return nil, err
-	}
-	// The condition uses the generated cache lister, never an extra API read.
-	r.bindings = policylisters.NewPolicyBindingLister(bindings.GetIndexer()).PolicyBindings(namespace)
-	if err := errors.Join(
-		Watch(w, PolicyBindings, bindings, r.putBinding, index.DeleteBinding),
-		Watch(w, PolicySets, policyinformers.NewTypedFilteredPolicySetInformer(policies, namespace, 0, nil, nil), r.putSet, r.deleteSet),
-		watchIdentities(w, index, identities),
-	); err != nil {
-		return nil, err
-	}
-	w.afterSync = append(w.afterSync, r.reportReadiness)
-	w.shutdown = append(w.shutdown, r.queue.ShutDown)
-	return r, nil
 }
 
 func (r *rules[R]) putBinding(binding *policyapi.PolicyBinding) {
@@ -83,11 +79,28 @@ func (r *rules[R]) deleteSet(name string) {
 }
 
 func (r *rules[R]) enqueueBindings() {
-	bindings, err := r.bindings.List(labels.Everything())
-	if err != nil {
-		slog.Error("listing bindings to re-judge failed", "error", err)
+	r.index.mu.RLock()
+	defer r.index.mu.RUnlock()
+	for name := range r.index.bindings {
+		r.queue.Add(name)
 	}
-	for _, binding := range bindings {
-		r.queue.Add(binding.Name)
+}
+
+// waitCurrent waits for both policy streams to have caught up. Readiness reports made while
+// replaying a snapshot could otherwise claim that a set the reader has yet to see is missing.
+func (w *PolicyWatches) waitCurrent(ctx context.Context) error {
+	for {
+		changed := w.watches.health.Changed()
+		state := w.watches.health.Status()
+		_, setsFailing := state.Failing[PolicySets]
+		_, bindingsFailing := state.Failing[PolicyBindings]
+		if state.Synced && !setsFailing && !bindingsFailing {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
