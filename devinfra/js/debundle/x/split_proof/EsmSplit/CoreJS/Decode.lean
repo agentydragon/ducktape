@@ -404,11 +404,15 @@ def token (tag : String) (args : List Json) : D Unit := do
               let kind ←
                 if kind == .str "async" then
                   pure OpaqueHoistKind.asyncFn
+                else if kind == .str "generator" then
+                  pure (.generator false)
+                else if kind == .str "asyncGenerator" then
+                  pure (.generator true)
                 else
                   pure (.ordinary (← bool kind))
               pure (← str x, ← nat length, kind)
             | _ =>
-              fail "an opaque hoist is [name, length, constructibility or async]"
+              fail "an opaque hoist is [name, length, constructibility, async, generator or asyncGenerator]"
       let free ← (← liftM (m := Except String) free.getArr?).toList.mapM str
       -- `null`: the world runs it; else the functions it makes, `[name, length, constructor]` for each declaration
       let run ←

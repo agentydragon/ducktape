@@ -122,6 +122,21 @@ def makeOpaque (code part : Nat) (cells : List (Option Addr)) (name : String) (l
   (if constructor then addPrototype a else pure ())
   pure (.obj a)
 
+/-- An opaque generator declaration's function object. Like a concrete
+generator (`makeFunc`), it is not a constructor and has its own `prototype`,
+from which the world's generator objects inherit. -/
+def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : String) (length : Nat)
+    (async : Bool) : M W Val := do
+  let a ←
+    alloc
+        { proto := some (if async then asyncGeneratorFunctionProto else generatorFunctionProto),
+          code := some (.opaque code part cells false),
+          props :=
+            [("length", .data (.num (Float.ofNat length)) false false true),
+              ("name", .data (.str name) false false true)] }
+  addPrototype a (if async then .asyncGenerator else .generator)
+  pure (.obj a)
+
 /-- Ordinary call expressions keep callee and argument evaluation in order. -/
 abbrev directExprCall {m : Type → Type} [Monad m] (call : Val → Val → List Val → m Val)
     (callee : m Val) (args : m (List Val)) : m Val := do
@@ -1502,6 +1517,8 @@ def initOpaque (code : Nat) (cells : List (Option Addr)) (env : Env) :
         makeOpaque code part cells x length constructor
       | .asyncFn =>
         makeOpaque code part cells x length false asyncFunctionProto
+      | .generator async =>
+        makeOpaqueGenerator code part cells x length async
     initVar env x v
     initOpaque code cells env rest (part + 1)
 

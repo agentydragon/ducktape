@@ -194,7 +194,9 @@ private def opaqueUnits (input : Json) : Except String Json := do
                   #[toJson n, toJson arity,
                     match kind with
                     | .ordinary ctor => toJson ctor
-                    | .asyncFn => toJson "async"]),
+                    | .asyncFn => toJson "async"
+                    | .generator false => toJson "generator"
+                    | .generator true => toJson "asyncGenerator"]),
             toJson free, toJson body])
   return .arr units
 
