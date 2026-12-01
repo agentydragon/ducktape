@@ -1,3 +1,7 @@
+module
+
+
+@[expose] public section
 /-!
 # CoreJS: numbers
 
@@ -208,3 +212,5 @@ def ofString (s : String) : Float :=
   | ds => if ds == "Infinity".toList then inf else ofDecimal false ds
 
 end CoreJS.Num
+
+end
