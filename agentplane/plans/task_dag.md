@@ -3945,7 +3945,7 @@ this node's scope; they could follow the same pattern later.
   database record by the same controller.
 - **GitOps.** Render the sets and bindings that cdk8s defines as managed resources in
   `agentplane.m.allegedly.works`. Crossplane creates and reconciles them using the standard API.
-- **Cutover (decided).** Start the two policy tables empty. Only the sets and bindings defined
+- **Cutover (decided).** Start with an empty policy catalog. Only the sets and bindings defined
   by cdk8s are wanted in the new store. Kubernetes-only records and their UIDs can be discarded.
   Order the provider, GitOps resources and readers so the desired grants are in place when needed.
   This decision applies to these two kinds. Identity records keep their UIDs.
