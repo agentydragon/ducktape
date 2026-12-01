@@ -331,11 +331,16 @@ Select a top-level expression statement by its original ordinal in `units`.
 The worker evaluates the whole expression, including its receiver, property
 lookups, arguments and nested functions. The checker compares the linked
 order and captured cells and checks the reparsed statement against its
-original syntax. Expressions outside concrete CoreJS lowering use the same
+original syntax. An expression statement lowers concretely under the
+declarations' context check, so class methods inside it may use `super`.
+Expressions outside concrete CoreJS lowering use the same
 opaque unit and checked captures in both programs. The
 [expression fixture](fixtures/expression_statements/) moves an ambient call,
 a setter invocation and a destructuring assignment; its host records the
-getter and setter order in Node.
+getter and setter order in Node. The
+[wrapped-classes fixture](fixtures/wrapped_classes/) is a function wrapper
+called with a receiver that defines a subclass using `super(...)` and
+`super.m()`.
 
 The [registration fixture](fixtures/factory_registration/) moves
 `table.build = function (...) { ... }` and `table.register(key, function (...) { ... })`.

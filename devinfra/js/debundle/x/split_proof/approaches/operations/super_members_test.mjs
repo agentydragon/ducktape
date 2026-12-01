@@ -70,3 +70,53 @@ test("refuse moving a super read ahead of the parent patch it observes", () => {
     /cannot exchange units 1 and 2/
   );
 });
+
+function moveFixture(name, operations) {
+  const dir = path.join(import.meta.dirname, "fixtures", name);
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, `${name}-`));
+  const log = path.join(root, "operations.json");
+  writeFileSync(log, JSON.stringify(operations));
+  const out = path.join(root, "out");
+  const verdict = move(path.join(dir, "entry.mjs"), log, out, 0);
+  copyFileSync(path.join(dir, "consumer.mjs"), path.join(out, "consumer.mjs"));
+  return {
+    modules: verdict.modules.toSorted(),
+    original: observeModule(path.join(dir, "consumer.mjs")),
+    observed: observeModule(path.join(out, "consumer.mjs")),
+  };
+}
+
+test("move a neighbour of an expression statement whose classes use super", () => {
+  const { modules, original, observed } = moveFixture("wrapped_classes", [
+    { source: "entry.mjs", target: "label.mjs", units: [2] },
+  ]);
+  assert.deepEqual(modules, ["entry.mjs", "label.mjs"]);
+  assert.deepEqual(original, { output: "wrapped derived(base 6) true\n", exports: {} });
+  assert.deepEqual(observed, original);
+});
+
+test("move an expression statement whose classes use super with the binding it writes", () => {
+  const { modules, original, observed } = moveFixture("wrapped_classes", [
+    { source: "entry.mjs", target: "library.mjs", units: [0, 1] },
+  ]);
+  assert.deepEqual(modules, ["entry.mjs", "library.mjs"]);
+  assert.deepEqual(observed, original);
+});
+
+test("move a subclass whose constructor destructures a defaulted object with rest", () => {
+  const { modules, original, observed } = moveFixture("rest_constructor", [
+    { source: "entry.mjs", target: "base.mjs", units: [0] },
+    { source: "entry.mjs", target: "widget.mjs", units: [1], importOrder: ["base.mjs"] },
+  ]);
+  assert.deepEqual(modules, ["base.mjs", "entry.mjs", "widget.mjs"]);
+  assert.deepEqual(original, {
+    output:
+      'default a default b {"c":"default c"}\n' +
+      'default a 2 {"c":3}\n' +
+      "read a\nread c\n" +
+      'default a undefined {"c":3}\n' +
+      "TypeError\n",
+    exports: {},
+  });
+  assert.deepEqual(observed, original);
+});
