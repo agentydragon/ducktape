@@ -433,7 +433,42 @@ abbrev ScheduleResult (intrinsics : List StableIntrinsic) (source candidate : Pr
     StructuralProof ×
       PLift
         (ScheduleEquivalent level (StableIntrinsic.Worlds intrinsics) source candidate ∧
-          SameExports source candidate)
+          SameExports source candidate ∧
+          ThrowEquivalent (StableIntrinsic.Worlds intrinsics) source candidate)
+
+/-- Equal runs at every bound end with the same uncaught exceptions. -/
+theorem throwEquivalent_of_runs {worlds : World → Prop} {source candidate : Program}
+    (runs : ∀ w, worlds w → ∀ n, runProgram w n source = runProgram w n candidate) :
+    ThrowEquivalent worlds source candidate :=
+  (preserves_of_runs runs).2
+
+/-- Linked schedules that agree above a bound end with the same uncaught
+exceptions: raise the bound of a run that throws, which keeps its result. -/
+private theorem throwEquivalent_of_agree {intrinsics : List StableIntrinsic}
+    {source candidate : Program} (before : CheckedLink source World.probe)
+    (after : CheckedLink candidate World.probe) (initial : before.ready = after.ready)
+    (agree : RunsAgree intrinsics before.ready (unitsOf before.linked) (unitsOf after.linked)) :
+    ThrowEquivalent (StableIntrinsic.Worlds intrinsics) source candidate := by
+  obtain ⟨_, bound, thrown⟩ := agree
+  have units (P : Program) (link : CheckedLink P World.probe) (w : World) (m : Nat) :
+      runProgram w m P = runUnits m (unitsOf link.linked) (linkState w link.ready) :=
+    run_after_link m (link.forWorld w)
+  intro w hw v out world
+  constructor
+  · rintro ⟨n, t, run, hout, hworld⟩
+    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
+    rw [units source before] at raised
+    obtain ⟨t', run', hout', hworld'⟩ := (thrown w hw (max n bound) (Nat.le_max_right _ _) v out
+      world).mp ⟨t, raised, hout, hworld⟩
+    refine ⟨max n bound, t', ?_, hout', hworld'⟩
+    rw [units candidate after, ← congrArg (linkState w) initial]
+    exact run'
+  · rintro ⟨n, t, run, hout, hworld⟩
+    have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
+    rw [units candidate after, ← congrArg (linkState w) initial] at raised
+    obtain ⟨t', run', hout', hworld'⟩ := (thrown w hw (max n bound) (Nat.le_max_right _ _) v out
+      world).mpr ⟨t, raised, hout, hworld⟩
+    exact ⟨max n bound, t', by rw [units source before]; exact run', hout', hworld'⟩
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/
@@ -471,7 +506,8 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         runUnits n sourceUnits (linkState w before.ready) =
           runUnits n candidateUnits (linkState w after.ready)
       rw [← congrArg (linkState w) initial, runUnits_same n same]
-    return ⟨.allOutcomes, .preservedOrder, ⟨equivalent, sameExports⟩⟩
+    return ⟨.allOutcomes, .preservedOrder,
+      ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
   if exactProjectedSwap then
     if let some ⟨runs⟩ := ExactProjectedSwap.check recordPivots before.ready sourceUnits candidateUnits then
       have equivalent :
@@ -482,7 +518,8 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
           runUnits n candidateUnits (linkState w after.ready)
         rw [← congrArg (linkState w) initial]
         exact runs w n
-      return ⟨.allOutcomes, .singlePivot, ⟨equivalent, sameExports⟩⟩
+      return ⟨.allOutcomes, .singlePivot,
+        ⟨equivalent, sameExports, throwEquivalent_of_runs equivalent⟩⟩
   let runs ←
     match checkRuns intrinsics before.ready sourceUnits candidateUnits with
     | .ok ok =>
@@ -524,7 +561,8 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
     | 0 => .preservedOrder
     | 1 => .singlePivot
     | _ => .multiplePivots
-  return ⟨.normalCompletion, method, ⟨equivalent, sameExports⟩⟩
+  return ⟨.normalCompletion, method,
+    ⟨equivalent, sameExports, throwEquivalent_of_agree before after initial runs.2.down⟩⟩
 
 def checkStructuralSchedule (intrinsics : List StableIntrinsic) (source candidate : Program)
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false) :

@@ -143,18 +143,15 @@ Handling ideas below are untested sketches, not decisions.
       tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
-- [ ] **State the no-throw proofs in the transition guarantee.** Every unit
-      run ahead of units it followed is proven not to throw there
-      (`quietAhead_noThrow`, `pureDecl_noThrow`, `checkedVar_noThrow`,
-      `checkedInit_noThrow`), and the checker refuses the move otherwise.
-      `Transition.preserves` still states `NormalEquivalent` only, and a
-      positional no-throw fact does not compose through
-      `normalEquivalent_trans`. Owner decision pending on the guarantee shape.
+- [ ] **Relate the heap reachable from a thrown object.** `Preserves`
+      compares the thrown value by identity only. Compare a canonical view of
+      the heap reachable from it and from handed objects, then drop the
+      README limit under "Uncaught exceptions".
 - [ ] **Initializers outside the proven fragment cannot run ahead.** Classes
       whose static field initializers read a binding, classes with a field
       named `prototype`, `var` declarations of such initializers, and
       declarations that read their own binding are refused when they would
-      cross a unit (`may throw ahead of crossed units`). Sketch for static
+      cross a unit (`may not complete ahead of crossed units`). Sketch for static
       reads: carry `Initialized` into the class's scope frame.
 - [ ] **Top-level control flow never runs ahead of a unit it follows.** An
       `if`, block, `try` or loop lowers as one world request, which may

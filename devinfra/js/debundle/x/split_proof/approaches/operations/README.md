@@ -83,7 +83,7 @@ Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
 optional chains, can be opaque initializers. If every initializer is a literal
 or a binding read and the source consists entirely of those declarations, Lean
-can accept a change in execution order that preserves normal completion.
+can accept a change in execution order that preserves every modeled outcome.
 See [Uncaught exceptions](#uncaught-exceptions).
 
 When the source contains a computed or opaque initializer, a closure, or
@@ -117,7 +117,8 @@ binding there, including through an opaque statement's captures. Either could
 observe the binding before initialization, where the source throws a
 `ReferenceError`. The proof
 ([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean))
-relates normal completions only; see [Uncaught exceptions](#uncaught-exceptions).
+relates normal completions and uncaught exceptions; see
+[Uncaught exceptions](#uncaught-exceptions).
 The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
 writes a global registry first in the entry, and moves a table, an arrow and a
 class past it one at a time. Its consumer observes the same registry, values
@@ -239,7 +240,7 @@ The consumer checks results, `AsyncFunction`/`GeneratorFunction` prototypes,
 
 Lean does not interpret an opaque body. If module evaluation calls a
 deferred body, both modeled runs stop with the same unknown result, which
-the normal-completion guarantee does not cover; the Node tests check that
+the guarantee does not cover; the Node tests check that
 call.
 
 A `const` object literal whose properties are synchronous methods with literal
@@ -483,7 +484,9 @@ The proof does not model module loading. Lean checks these facts:
 - Every original module's public names resolve to the same live cells, as for
   any move.
 - Each move preserves normal completion of the static graph, including the
-  final state, and the graph has no top-level `await`.
+  final state, and every uncaught exception (see
+  [Uncaught exceptions](#uncaught-exceptions)). The graph has no top-level
+  `await`.
 
 These are premises:
 
@@ -546,8 +549,8 @@ schedule, including the modules that execute before the provider.
 ## Sequential placement
 
 At each step Lean derives the cumulative placement from the current graph,
-checks it against the original program, and proves normal-completion
-equivalence between the current and next programs. Only the final graph is
+checks it against the original program, and proves that the current and
+next programs agree on normal completion and uncaught exceptions. Only the final graph is
 emitted.
 
 The [computed-initializer fixture](fixtures/computed_initializer/) moves
@@ -651,13 +654,24 @@ an implicit assumption of the operation implementation.
 
 ## Uncaught exceptions
 
-The default guarantee is normal-completion equivalence. In each modeled host,
-if either program finishes normally, the other finishes with the same final
-state, including output and host effects. This covers a module that catches an
-exception and recovers. If an exception escapes module evaluation, a move can
-change which exception reaches the importer and the state at the point of failure.
+Every accepted move preserves both kinds of outcome (`Preserves` in
+[`ThrowEquivalent.lean`](../../EsmSplit/CoreJS/ThrowEquivalent.lean)), and the
+guarantee composes across chained moves:
 
-For example, the CLI accepts moving unit 1 (`second`) into `worker.mjs`:
+- **Normal completion.** In each modeled host, if either program finishes
+  normally, the other finishes with the same final state, including output and
+  host effects.
+- **Uncaught exceptions.** If either program lets an exception escape module
+  evaluation, the other lets the same thrown value escape, with the same output
+  and host effects at that point.
+
+**Limit:** the thrown value is compared by identity only. When it is an object,
+the proof does not yet relate the contents reachable from it.
+
+A unit runs ahead of units it followed only when Lean proves it completes
+normally there ([`ReadyCompletion.lean`](../../EsmSplit/CoreJS/ReadyCompletion.lean)).
+Otherwise an exception it throws would replace one from a crossed unit. So the
+checker refuses this move of unit 1 (`second`) into `worker.mjs`:
 
 ```js
 const first = first;
@@ -665,25 +679,20 @@ const second = second;
 export const result = second;
 ```
 
-The original throws a `ReferenceError` while initializing `first`. The split
-entry imports `second`, so the worker runs first and throws a `ReferenceError`
-naming `second`. Both executions satisfy the default guarantee because neither
-finishes normally.
+The original throws a `ReferenceError` naming `first`. Running `second` first
+would throw one naming `second`.
 
-The checked arithmetic exchange proves the same modeled outcomes, including
-exceptions in the retained prefix and suffix. An allocation-only declaration
-moved ahead of a retained statement relates normal completions only. Lean
-proves it cannot throw there, so the retained statement's effects still
-happen; if that
-statement throws, the moved declaration has already run, but no code that ran
-can reach its binding.
+Initializers outside the completion fragment keep their order when they would
+cross a unit, for example `!binding`, an object literal with duplicate keys, or
+a class whose static field reads a binding.
 
 ## Import order
 
 `importOrder` lists the target's direct dependencies, once each, in static
 import order. An omitted list defaults to empty. The checker derives the
 binding names, checks the list against the constructed imports, and checks
-that the resulting execution schedule preserves normal completion.
+that the resulting execution schedule preserves normal completion and
+uncaught exceptions.
 
 ## Certificates for expensive transitions
 
