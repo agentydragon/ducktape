@@ -94,7 +94,9 @@ The same distinction would apply if Agentplane provisioned an account and group 
 a directory service: Agentplane would store the request and call the directory's API to fulfill
 it. This does not require choosing a common schema for different systems. Crossplane managed resources
 will create the Git-authored accounts, role sets and grants through the same Agentplane API as
-other callers.
+other callers. Start with fresh PostgreSQL records: the cutover can discard legacy CRs and
+their UIDs. Grants that existed only as ad hoc CRs disappear; remove any derived access that
+no surviving grant authorizes.
 
 Cut over all three kinds together: stop legacy writes before switching readers and writers to
 PostgreSQL, including during a rolling deployment. Once switched, Agentplane has no Kubernetes
