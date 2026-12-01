@@ -701,7 +701,9 @@ private def readSplit (format : BodyFormat) (profile : HostProfile) (files : EST
 /-- Only the tag evaluator can name these bindings. The synthetic provider allocates each
 pair once per linked realm, before any consumer can call the tag, including a hoisted
 function invoked from an import cycle. Initializers contain only primitive literals and
-intrinsic array allocation. Sites with identical strings still receive distinct bindings. -/
+intrinsic array allocation. Sites with identical strings still receive distinct bindings.
+The entry imports the provider first, so it runs before every other module whichever
+modules read its bindings: a move never reorders its units. -/
 def installTemplates (p : Program) (sites : List TemplateSite) : Except String Program := do
   if sites.isEmpty then
     return p
@@ -743,6 +745,10 @@ def installTemplates (p : Program) (sites : List TemplateSite) : Except String P
         { m with
           imports :=
             { source := provider, names := needs.map fun name => (name, name) } :: m.imports }
+  let modules := modules.map fun m =>
+    if m.name == p.entry && !m.imports.any (·.source == provider) then
+      { m with imports := { source := provider, names := [] } :: m.imports }
+    else m
   return { p with modules := registry :: modules }
 
 private def explain : Abort → String

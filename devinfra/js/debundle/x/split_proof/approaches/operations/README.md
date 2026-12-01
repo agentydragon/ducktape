@@ -556,7 +556,10 @@ Each tagged template site reads its own template object (ECMA-262
 invalid escape, with a frozen `raw` array. The site's binding is named by its
 original unit and lexical position, so a move keeps it. For the proof, Lean
 links both layouts with a model-only provider that allocates one object per
-site before any consumer runs; the emitted files keep the tag syntax. An
+site before any module runs: the entry imports it first. The emitted files keep
+the tag syntax. Creating the objects early is unobservable wherever the
+provider runs: each one is fresh and frozen, and nothing reaches it before its
+site is evaluated. An
 import-free input with a tagged template takes the graph route, which installs
 that provider. Cooked or raw text with an isolated UTF-16 surrogate and an
 optional-chain tag are refused. The
