@@ -48,9 +48,13 @@ the sampler's database. Implementing “delete this Session” today would mean 
 across those stores, even if the operator saw a single button.
 
 Use deletion to compare proposed boundaries. Which records share the Session's lifetime and can
-be deleted in one transaction? Which should survive, such as an authored thread? If an owner is
-offline halfway through deletion, what can the operator rely on, and who finishes the cleanup?
+be deleted in one transaction? If an owner is offline halfway through deletion, what can the
+operator rely on, and who finishes the cleanup?
 [Session and inbox lifetime](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
+
+If Agentplane gains authored threads, one use case to keep open is deleting a Session and
+having another Session pick up the same conversation. The thread's lifetime is an open
+question for that design. Planning how to delete today's Session records can proceed now.
 
 ### Proxy revocation requirement
 
