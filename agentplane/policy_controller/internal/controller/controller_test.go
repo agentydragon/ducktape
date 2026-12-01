@@ -343,7 +343,7 @@ func TestMissingRoleIsReportedAndLeftUnbound(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileOnce(t, r)
-	readStoredPolicy(t, r.Policies, grantRequest.Name, &binding)
+	binding = *readPolicyBinding(t, r, grantRequest.Name)
 	if got := condition(t, r); got.Status != metav1.ConditionTrue || len(binding.Status.MissingRoles) != 0 {
 		t.Fatalf("after the role appeared: condition = %+v, missingRoles = %+v", got, binding.Status.MissingRoles)
 	}

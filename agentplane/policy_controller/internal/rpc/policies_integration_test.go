@@ -192,6 +192,7 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 	}
 
 	for range 8 {
+		ctx := testContext(t)
 		created, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "same-name", Description: "one incarnation"})
 		if err != nil {
 			t.Fatal(err)
