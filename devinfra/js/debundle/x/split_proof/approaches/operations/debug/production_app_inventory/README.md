@@ -6,14 +6,16 @@ measurements; open work lives in [PLAN.md](../../PLAN.md#reach-production-scale-
 The harness and per-chunk detail (real names, snippets) live in the private repo
 beside the app snapshot; this report names no app chunks or identifiers.
 
-| Run     | Ducktape              | Includes                                                                   |
-| ------- | --------------------- | -------------------------------------------------------------------------- |
-| current | `eb16667a34` (#21112) | #21105 retained declarations, #21108 `new.target`, #21112 tagged templates |
-| before  | `cdf8302bfa` (devel)  | —                                                                          |
+| Run     | Ducktape                                      | Includes                                                                   |
+| ------- | --------------------------------------------- | -------------------------------------------------------------------------- |
+| current | `eb16667a34` (#21112 tip; devel `1810c1f664`) | #21105 retained declarations, #21108 `new.target`, #21112 tagged templates |
+| before  | `cdf8302bfa` (devel)                          | —                                                                          |
 
-Landed after `eb16667a34`, not measured here: #21117 (destructuring
-declarations move), #21118 (class expressions and effectful class definitions
-move). Both target retained-declaration shapes below.
+Landed after `1810c1f664`, not measured here: #21114 (any single-name
+declaration whose initializer lowers moves), #21117 (destructuring declarations
+move), #21118 (class expressions and effectful class definitions move), #21121
+(allocation-only declarations that read bindings cross effects). All target
+retained-declaration shapes or peel refusals below.
 
 Input: 84 chunks, 46,977 top-level units (`topLevelStatements` ordinals).
 
@@ -163,8 +165,9 @@ Current, at `eb16667a34`, first 15 runs per mode:
 - Both modes spend most runs dropping retained declarations one at a time
   (`unsupported unit N: expected a supported declaration or top-level
 expression statement`).
-- In blocks mode, block 1 and block 2 each end with `cyclic static module
-request` after their retained units drop out. Likely cause, not verified:
+- In both block modes (plain and dependency-closed), blocks 1 and 2 each end
+  with `cyclic static module request` after their retained units drop out.
+  Likely cause, not verified:
   the moved block reads a retained unit left in the entry, so the worker must
   import the entry while the entry imports the worker.
 - Moving retained declarations is now the peel's first blocker. Cycles are the
