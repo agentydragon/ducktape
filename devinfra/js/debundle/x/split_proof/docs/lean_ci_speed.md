@@ -27,22 +27,55 @@ once 603 s. Compare chains across runs only with that noise in mind.
 `LinkedBehaviorExamples` compiles in 15 s on a workstation (139 % CPU), 40–135 s on RBE. In PR CI, fresh
 Lean actions run at CPU/wall ≈ 0.3. Per action:
 
-- **Fresh VM.** 13 probe actions all reported `uptime` 0 min and a cold page cache, including
-  back-to-back runs with identical platform properties and `--jobs=1`; `recycle-runner` never reused a
-  warm VM and `preserve-workspace` had nothing to preserve.
+- **Fresh workspace, recycled VM.** CI runners do recycle: 258/261 fresh actions of a split_proof run
+  resumed a VM snapshot (one platform hash; snapshot age p50 6.5 h, p90 16 days). Recycling cannot keep
+  inputs warm: each task gets a new ext4 workspace image built on the host from its input tree and
+  hot-swapped into the VM ([Runner recycling](#runner-recycling)).
 - **Toolchain materialization.** Every `LeanCompile`/`LeanProofCheck` input tree carries rules_lean's
   `compile_files`: 2.6 GB, 15,269 files (`bin/**`, `lib/lean/**` minus `*.a`), copied into a fresh ext4
   workspace. Critical-path `setup` per action 1–41 s.
 - **Cold `.olean` reads.** Lean opens 0.9–1.24 GB of toolchain `.olean`/`.olean.server`/`.olean.private`
-  per compile (`import Lean.Elab.Tactic.Cbv` alone: 1146 MB; `Init` alone: 366 MB). Cold read in the VM
-  13–75 s at 25–175 MB/s, sys-heavy; warm 2–12 s.
+  per compile (`import Lean.Elab.Tactic.Cbv` alone: 1146 MB; `Init` alone: 366 MB). Cold read in a
+  cold-booted probe VM 13–75 s at 25–175 MB/s, sys-heavy; warm 2–12 s.
 - **Host variance.** Single-thread Python loop: Xeon 2.7 GHz 3.6 s, EPYC 1.6 s, workstation 1.75 s.
 
 Probe method (re-runnable): a throwaway rule with the Lean toolchain and a module's `LeanInfo` deps,
 `execution_requirements = {"no-remote-cache": "1"}`, whose script logs `uptime`, `nproc`, `free -m`, CPU
 model, `time` of `cat`-ing every toolchain `.olean*` twice (cold, warm), then `time lean --setup … <src>`
-twice. Run with `bbr build`; read the log with `bbapi artifact cat <invocation> <name>.log`. Vary
-`exec_properties` per probe target to compare platforms.
+twice. Run with `bbr build`; read the log with `bbapi artifact cat <invocation> <name>.log`. Any extra
+`exec_properties` key gives the probe its own platform hash, hence a cold boot on a host without a
+snapshot for it; keep the CI platform to measure recycled VMs.
+
+## Runner recycling
+
+BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolation-type=firecracker`,
+`recycle-runner=true`:
+
+- **Key.** `snaploader.SnapshotKeySet`: instance name, platform hash, VM configuration hash (host kernel,
+  Firecracker version, CPU/RAM/disk, `init-dockerd`; differs between `sjc-prod-*` and `gke-prod-*` hosts),
+  git ref (empty for RBE actions). Without `allow-remote-snapshots` the snapshot is local to its host.
+- **Save.** After a clean run the VM is paused into a local snapshot; RBE actions save only if none exists
+  for the key (`shouldSaveLocalSnapshot`), so a host keeps its first snapshot (hence the 16-day-old ones).
+- **Placement.** `task_router`: the affinity router keys by platform plus the action's first output path,
+  so only re-runs of the same action prefer the same host; the recyclable-runner router needs
+  `allow-remote-snapshots`. One CI run spread 261 actions over 210 hosts.
+- **Workspace.** `createWorkspaceImage` builds a new ext4 image from the action's inputs per task.
+  `preserve-workspace=true` copies the whole workspace back to the host after each task and does not ride
+  along in snapshots, so it adds work without warming inputs.
+- **Evidence.** `GetExecution` with `inlineExecuteResponse: true` returns `firecracker.VMMetadata`
+  (`lastExecutedTask` set: resumed from a snapshot; `savedLocalSnapshot`: cold boot saved one) and
+  `ExecutionAuxiliaryMetadata` (`executorHostname`, `vmMetrics`, `runnerMetadata`); `bbapi execution`
+  omits them:
+
+  ```bash
+  curl -s https://app.buildbuddy.io/rpc/BuildBuddyService/GetExecution \
+    -H "Content-Type: application/json" -H "x-buildbuddy-api-key: $BUILDBUDDY_API_KEY" \
+    -d '{"executionLookup":{"invocationId":"'"$INV"'"},"inlineExecuteResponse":true}'
+  ```
+
+- **Unexplained.** `IndexedInlinePlan` on a resumed VM: 8.5 s CPU / 14 s wall in a quiet run
+  (`a7a171ee`), 35.7 s CPU / 322 s wall in CI (`2ad4f6ce`, snapshot from 2026-11-14). Same inputs class,
+  4× CPU: open question for BuildBuddy (lazy snapshot paging, host contention).
 
 ## Ruled out
 
