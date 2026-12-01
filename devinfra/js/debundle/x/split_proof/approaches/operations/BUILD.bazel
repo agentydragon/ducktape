@@ -84,6 +84,8 @@ js_test(
     data = [
         "fixtures/import_cycles/early_read/entry.mjs",
         "fixtures/import_cycles/early_read/operations.json",
+        "fixtures/import_cycles/facade/entry.mjs",
+        "fixtures/import_cycles/facade/operations.json",
         "fixtures/import_cycles/hoisted/entry.mjs",
         "fixtures/import_cycles/hoisted/odd.mjs",
         "fixtures/import_cycles/hoisted/operations.json",

@@ -214,13 +214,15 @@ Handling ideas below are untested sketches, not decisions.
       function bodies. The peel script pulls the forward-referenced
       functions into the earlier block; the lazy references leave 4,434 of
       9,708 source boundaries usable, and one gap of 4,313 units stops the
-      peel at ~4% of the entry. Options, undecided:
-  - Fresh-name glue exports on an original module, opt-in, when nothing in
-    the graph observes its namespace (`import *`, literal `import()`), under
-    a premise that nothing outside the graph enumerates or star-exports it.
-  - Move the gap as one block into a worker, then split that worker: cycles
-    among workers change no original interface (dynamic-import step 3
-    first: the gap holds 14 units pinned for `import()`).
+      peel at ~4% of the entry. Next steps:
+  - Try the [facade pattern](README.md#existing-esm-graphs) on the entry:
+    move its body into `main.mjs`, then peel from there. Back edges into the
+    14 units pinned for `import()` still need entry exports until
+    dynamic-import step 3 lets those units move.
+  - Only if that leaves a gap: fresh-name glue exports on an original
+    module, opt-in, when nothing in the graph observes its namespace
+    (`import *`, literal `import()`), under a premise that nothing outside
+    the graph enumerates or star-exports it. On hold.
 
 - [ ] **Lower only what a move needs.** Every run lowers the whole static
       graph, so a refusal anywhere refuses every chunk that reaches it, and

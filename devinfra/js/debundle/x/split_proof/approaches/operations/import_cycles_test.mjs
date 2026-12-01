@@ -28,6 +28,9 @@ for (const [name, modules, output] of [
   ["hoisted", ["entry.mjs", "odd-impl.mjs", "odd.mjs", "parity.mjs"], "odd true\nentry 4 true\n"],
   // The worker's arrow reads the entry's `const` only when called, after it is initialized.
   ["lazy_const", ["describe.mjs", "entry.mjs"], "items: 3\n"],
+  // The facade pattern: move the entry body into `main.mjs`, whose exports are
+  // free, then peel from it. The cycle joins two workers.
+  ["facade", ["describe.mjs", "entry.mjs", "main.mjs"], "items: 3\n"],
 ]) {
   test(`accept the ${name} import cycle with the original Node behaviour`, () => {
     const { input, out, result } = split(name);
@@ -43,6 +46,22 @@ test("refuse a cycle that would read a const before its initialization", () => {
   const { out, result } = split("early_read");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(JSON.parse(result.stdout).reason, /operation 1: .*(throw ahead|source order)/);
+  assert.equal(existsSync(out), false);
+});
+
+test("refuse a lazy read of a binding the entry does not export", () => {
+  // Without the facade, the entry would have to export its private `label`.
+  const { out, result } = split("facade", "private-lazy", (input) =>
+    writeFileSync(
+      path.join(input, "operations.json"),
+      JSON.stringify([{ source: "entry.mjs", target: "describe.mjs", units: [0], importOrder: ["entry.mjs"] }])
+    )
+  );
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(
+    JSON.parse(result.stdout).reason,
+    /operation 1: .*import cycle between describe\.mjs and entry\.mjs; entry exports do not resolve/
+  );
   assert.equal(existsSync(out), false);
 });
 

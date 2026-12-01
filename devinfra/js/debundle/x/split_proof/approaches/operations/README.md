@@ -397,11 +397,21 @@ Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
 captures of executable units. Publication copies untouched modules verbatim and
 reparses the full tree. This route requires a local graph with supported bodies
-and ordinary static imports. Import cycles in the input or the output are
-admitted and evaluated in ECMA-262 order. A move whose cycle would run a read
-before its binding's initialization is refused by the schedule check
-([fixtures](fixtures/import_cycles/)). A worker that reads a binding left in an
-original module still needs that module to export it already.
+and ordinary static imports.
+
+Import cycles in the input or the output are admitted. The model links and
+evaluates them in ECMA-262 order ("Programs" in
+[`Eval.lean`](../../EsmSplit/CoreJS/Eval.lean)); the host is assumed to do the
+same, which the [cycle fixtures](fixtures/import_cycles/) check against Node.
+A move whose cycle would run a read before its binding's initialization is
+refused by the schedule check. A worker may read a binding left in an original
+module only if that module already exports it.
+
+**Facade pattern.** To peel blocks whose functions read later bindings, first
+move the whole body of the original module into a new module (say
+`main.mjs`), leaving only its imports and export lists. Then peel from
+`main.mjs`: a worker's back edge reads `main.mjs`, whose exports are free.
+Units pinned for `import()` or `import.meta` stay in the original module.
 
 ### Dynamic imports and `import.meta`
 
