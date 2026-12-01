@@ -163,16 +163,19 @@ structure Readback where
   writtenImports : Std.TreeMap String (List String)
 
 /-- Reparse the output tree and check its syntax and scope annotations. -/
-private def compareDirectory (parts : List OutputPart) (dir work : System.FilePath) : IO Readback := do
+private def compareDirectory (parts : List (OutputPart × Option System.FilePath)) (dir work : System.FilePath) :
+    IO Readback := do
   let manifest := work / "deployment-programs.json"
   let descriptors :=
-    parts.map fun part =>
-      -- The frontend reads only the names of a verbatim part's modules.
+    parts.map fun (part, programsFile) =>
+      -- The frontend reads only the names of a verbatim part's modules, and a
+      -- changed part's programs from the manifest it printed.
       let programs :=
-        if part.verbatim then Json.mkObj (part.programs.keys.map (·, Json.null))
-        else ESTree.Encode.files part.programs
-      Json.mkObj [("programs", programs), ("source", toJson part.source), ("verbatim", toJson part.verbatim),
-        ("standIn", toJson part.standIn)]
+        match programsFile with
+        | some file => [("programsFile", toJson file.toString)]
+        | none => [("programs", Json.mkObj (part.programs.keys.map (·, Json.null)))]
+      Json.mkObj (programs ++ [("source", toJson part.source), ("verbatim", toJson part.verbatim),
+        ("standIn", toJson part.standIn)])
   IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
   javascript #["--check-output"] #[manifest, dir, checked]
@@ -180,7 +183,7 @@ private def compareDirectory (parts : List OutputPart) (dir work : System.FilePa
   let files ← IO.ofExcept (observed.getObjVal? "files" >>= Json.getObj?)
   -- The frontend returns only the reread facts a verbatim input's tree lacks.
   let verbatim : ESTree.Files :=
-    parts.foldl (init := {}) fun acc part =>
+    parts.foldl (init := {}) fun acc (part, _) =>
       if part.verbatim then part.programs.foldl (init := acc) fun acc name p => acc.insert name p else acc
   IO.ofExcept <| files.foldlM (init := { files := {}, writtenImports := {} }) fun acc name ast => do
     let read : Except String ESTree.Program := do
@@ -206,10 +209,16 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
       ancestor := if ancestor.isEmpty then segment else ancestor ++ "/" ++ segment
       if routes.contains ancestor then
         throw (IO.userError s!"output module {name} crosses output file {ancestor}")
+  -- Each changed part's planned ESTree is encoded once, for both printing and comparison.
+  let manifests ← parts.zipIdx.mapM fun (part, i) => do
+    if part.verbatim then return (part, none)
+    let file := part.work / s!"output-programs-{i}.json"
+    IO.FS.writeFile file (ESTree.Encode.files part.programs).compress
+    return (part, some file)
   let verify dir := do
     let observed ←
       timePhase timings "output_comparison" fun _ =>
-          compareDirectory parts dir work
+          compareDirectory manifests dir work
     check observed
   let some outputName := out.fileName | throw (IO.userError "expected an output directory name")
   let parent := out.parent.getD "."
@@ -226,15 +235,15 @@ def certifyOutput {α : Type} (parts : List OutputPart) (out work : System.FileP
   let promoted ← IO.mkRef false
   try
     timePhase timings "output_staging" fun _ => do
-        for part in parts do
-          if part.verbatim then
+        for (part, manifest) in manifests do
+          match manifest with
+          | none =>
             let [name] := part.programs.keys |
               throw (IO.userError "expected one module for a verbatim source")
             let file := stage / name
             IO.FS.createDirAll (file.parent.getD stage)
             IO.FS.writeFile file part.source
-          else
-            let manifest ← writeProgramManifest part.programs part.work
+          | some manifest =>
             javascript #["--print"] #[manifest, stage, part.input]
     let result ← verify stage
     if result.isOk then
