@@ -71,7 +71,7 @@ test("move a unit of a graph entry around its subclass that requests import() an
   const original = observe(fixture, "entry.mjs");
   assert.equal(
     original,
-    "vendor derived base /static/x.js 3\nentry widget derived base 4\n" +
+    "vendor derived base /static/x.js 3\nentry widget derived base 7\n" +
       JSON.stringify({
         name: "widget derived base",
         parentName: "base",

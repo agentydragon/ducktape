@@ -153,7 +153,7 @@ test("refuse moving an observable write before a bare call", () => {
 for (const [statement, reason] of [
   ["if (enabled) record(7);", /unsupported unit 0/],
   ['record(eval("answer"));', /direct `eval`/],
-  ["record(import.meta.url);", /source-module/],
+  ["record(import.meta.url);", /unit 0 uses import\(\) or import\.meta and must stay/],
 ]) {
   test(`refuse moving ${statement}`, () => {
     const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "refused-expression-"));

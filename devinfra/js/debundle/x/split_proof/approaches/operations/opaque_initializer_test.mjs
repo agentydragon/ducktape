@@ -72,7 +72,7 @@ test("allow a deferred write co-located with its binding and reject a cross-modu
 test("refuse opaque initializers requiring the original module context", () => {
   assert.match(
     checkAst("const value = factory(import.meta.url); export const result = value;", [0], 1).reason,
-    /source-module or method context/
+    /unit 0 uses import\(\) or import\.meta and must stay/
   );
   assert.match(
     checkAst('const value = factory(eval("x")); export const result = value;', [0], 1).reason,

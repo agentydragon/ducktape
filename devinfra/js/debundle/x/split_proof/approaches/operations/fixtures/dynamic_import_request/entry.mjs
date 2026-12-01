@@ -8,5 +8,5 @@ export class Widget extends Derived {
     return import("./sibling.mjs");
   }
 }
-export const size = limit + 1;
-console.log("entry", new Widget().name(), size);
+export const size = 4;
+console.log("entry", new Widget().name(), size + limit);

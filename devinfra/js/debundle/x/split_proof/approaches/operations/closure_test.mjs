@@ -117,7 +117,11 @@ test("accept a cyclic move whose entry already exports the function's capture", 
 });
 
 test("refuse a closure that can observe its original module URL", () => {
-  rejectMove("const url = () => import.meta.url; export const result = url;", [0], /requires source-module/);
+  rejectMove(
+    "const url = () => import.meta.url; export const result = url;",
+    [0],
+    /unit 0 uses import\(\) or import\.meta and must stay/
+  );
 });
 
 test("keep arrow initialization ordered for an earlier reader even when the source also contains a hoist", () => {

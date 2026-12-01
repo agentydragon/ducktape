@@ -1,9 +1,9 @@
-export class Base {
+class Base {
   name() {
     return "base";
   }
 }
-export class Derived extends Base {
+class Derived extends Base {
   name() {
     return `derived ${super.name()}`;
   }
@@ -12,6 +12,7 @@ export class Derived extends Base {
     return [super.name(), request()];
   }
 }
-export const asset = new URL("/static/x.js", import.meta.url).pathname;
-export const limit = 3;
+const asset = new URL("/static/x.js", import.meta.url).pathname;
+const limit = 3;
 console.log("vendor", new Derived().name(), asset, limit);
+export { asset, Base, Derived, limit };
