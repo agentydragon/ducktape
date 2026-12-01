@@ -1,0 +1,116 @@
+# Lean CI speed
+
+Measured 2026-11-30/12-01 on BuildBuddy managed RBE (Firecracker, `EstimatedComputeUnits=3`) via
+`bazel-ci` and `bbr`. Numbers are single runs unless stated; RBE per-action noise is large (below).
+
+## Where the time goes
+
+`bazel-ci / Test & Build` on split_proof PRs: p50 ≈ 9.4 min per head (#21105–#21121, 8 merged heads:
+165–630 s). Always the last required gate; Pre-commit ≈ 1 min, Build artifacts 1.5–3 min.
+
+Inside one job (#21112, 630 s): GitHub → `bb remote` start ≈ 40 s; bazel-diff + queries ≈ 60 s; inner
+`bazel test` 502 s (critical path 484 s: queue 0.3 %, setup 10 %, process 89 %); post ≈ 20 s.
+
+The inner critical path is a chain of Lean actions, one per module:
+
+| Change class                               | Dominant chain (RBE seconds per action)                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `LinkedInput` (#21112, before #21167)      | `LinkedCertificate.Proof` 111 → `Probe` 75 → `LinkedBehaviorExamples` 137 → `corejs_axioms_test_check` 160                                       |
+| `LinkedInput` / `LinkedBehavior` (current) | `LinkedInput` → `Indexed*` (~10 modules, 30–130 s each) → `Operations.{Move,Graph,Main}` → `operations_core` link → integration test; 633–1023 s |
+| `JSString` (root)                          | 28-module import chain `JSString` → … → `OrderedPlan.Main`; 1047 s                                                                               |
+
+Same module, same inputs, different runs: `IndexedInlinePlan` 56 s vs 323 s; `VisibleElementsModelTest`
+once 603 s. Compare chains across runs only with that noise in mind.
+
+## Root cause: per-action Firecracker overhead
+
+`LinkedBehaviorExamples` compiles in 15 s on a workstation (139 % CPU), 40–135 s on RBE. In PR CI, fresh
+Lean actions run at CPU/wall ≈ 0.3. Per action:
+
+- **Fresh VM.** 13 probe actions all reported `uptime` 0 min and a cold page cache, including
+  back-to-back runs with identical platform properties and `--jobs=1`; `recycle-runner` never reused a
+  warm VM and `preserve-workspace` had nothing to preserve.
+- **Toolchain materialization.** Every `LeanCompile`/`LeanProofCheck` input tree carries rules_lean's
+  `compile_files`: 2.6 GB, 15,269 files (`bin/**`, `lib/lean/**` minus `*.a`), copied into a fresh ext4
+  workspace. Critical-path `setup` per action 1–41 s.
+- **Cold `.olean` reads.** Lean opens 0.9–1.24 GB of toolchain `.olean`/`.olean.server`/`.olean.private`
+  per compile (`import Lean.Elab.Tactic.Cbv` alone: 1146 MB; `Init` alone: 366 MB). Cold read in the VM
+  13–75 s at 25–175 MB/s, sys-heavy; warm 2–12 s.
+- **Host variance.** Single-thread Python loop: Xeon 2.7 GHz 3.6 s, EPYC 1.6 s, workstation 1.75 s.
+
+Probe method (re-runnable): a throwaway rule with the Lean toolchain and a module's `LeanInfo` deps,
+`execution_requirements = {"no-remote-cache": "1"}`, whose script logs `uptime`, `nproc`, `free -m`, CPU
+model, `time` of `cat`-ing every toolchain `.olean*` twice (cold, warm), then `time lean --setup … <src>`
+twice. Run with `bbr build`; read the log with `bbapi artifact cat <invocation> <name>.log`. Vary
+`exec_properties` per probe target to compare platforms.
+
+## Ruled out
+
+- **Triggering.** bazel-diff selects only split_proof targets (46–715 per PR); no `//...` fallback; one
+  `pull_request` run per head; obsolete runs retired by `cancel-obsolete-pr-ci`; GitHub queue 1–5 s, RBE
+  queue < 1 % of the critical path.
+- **Caching.** #21112: 11,221 action-cache hits, 267 executed. A nonce `def` rebuilds exactly the
+  downstream chain; an identical rerun hits. Lean outputs reproduce.
+- **Granularity.** rules_lean already runs one action per module and per audit.
+- **Resources.** 3 CU = 6 vCPU, 7.2 GB; Lean peaks 0.5–1.1 GB. `EstimatedComputeUnits=8` and
+  `init-dockerd=false`: 40–135 s, no gain (8 variants). `workload-isolation-type=podman`: "no registered
+  executors … podman" in the managed pool.
+
+## Done
+
+| Change                                                                                                                                         | Effect (measured)                                                                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #21144: axiom audit walks only the checked modules' constants                                                                                  | Local `corejs_axioms_test_check` 7.5 → 1.4 s, same 7447 declarations. RBE, 102 audits: CPU 3093 → 2463 s; wall within noise                                                  |
+| #21164: `Proof.lean` drops `Lean.Elab.Tactic.Cbv`                                                                                              | `Proof` closure 1338 → 1029 MB, `Probe` 1361 → 1058 MB; RBE CPU 29 → 17 s and 30 → 22 s; critical path unchanged (207 vs 214 s)                                              |
+| #21167: linked-certificate approach moved to [`approaches/linked_certificate`](../approaches/linked_certificate/README.md), own `manual` audit | `corejs_axioms_test_check` finishes at 229–307 s instead of 605–757 s on a `LinkedInput` change; job critical path unchanged (the `Indexed*` → `Operations` spine dominates) |
+| #21175: the four `linked_certificate_*` libraries tagged `manual` too                                                                          | Removes 3–4 RBE compiles per CoreJS-core change; no critical-path change                                                                                                     |
+
+## Options not taken (yet)
+
+Expected wins assume the per-action numbers above; none is measured unless stated.
+
+- **Lean on the CI runner** (#21147, closed: the owner prefers RBE). `build:ci --strategy={LeanCompile,
+LeanProofCheck,LeanCc,LeanLink}=local`; tests stay on RBE, results still upload. Measured, concurrent
+  arms: `Proof.lean` change 267 → 53 s critical path; `JSString.lean` change (396 Lean actions) 1047 →
+  396 s, bound by the import chain, not runner CPU. No repin.
+- **Lean in the main RBE image** (`devinfra/buildbuddy/images/rbe/Dockerfile`, toolchain at a fixed path,
+  rules_lean toolchain for the RBE platform only). Removes materialization; rootfs reads come from a
+  host-cached image. Expect 15–60 s per Lean action. Image +2.7 GB. Repin: worst; the digest is in every
+  RBE action key and the Firecracker snapshot key, so every Lean bump invalidates the whole repo.
+- **Separate Lean RBE image** via `exec_properties` `container-image` on Lean actions (exec group or a
+  `rbe_lean_linux_x64` platform). Same win; repin confined to Lean actions, which change on a Lean bump
+  anyway. Costs: image target in `container-images.yml` + `image_pins.json`, toolchain wiring, a first
+  fetch per executor host. Validate with one probe action, then the A/B below. Deferred by the owner.
+- **Persistent volume.** Not offered on managed executors. Only the self-hosted `kvm-vm` pool could mount
+  one; it is sized for k3s system tests, so this means capacity and placement work.
+- **D1: trim `compile_files`** in `patches/martianoff_rules_lean_proof_gates.patch`: drop `*.ilean`
+  (88 MB, 2.5k files), `Lake*` (114 MB), `LeanExport`, non-`lean` `bin/` (76 MB): −5k files (33 %),
+  −280 MB (11 %). Setup-only win, a few seconds per action. No repin. Keep `.ir`/`.ir.sig`: the
+  interpreter (`#guard`) needs them (`unknown declaration … _redArg` without).
+- **D2: Lean `module` files** with `public import`. Importers skip `.olean.private` (1.37 GB
+  toolchain-wide) and most `.server`, likely more than halving cold reads. Migrates ~400 files under
+  concurrent edits; no repin.
+
+## Re-measuring
+
+**A/B nonce.** Append a fresh `namespace CiSpeedNonce def nonceX : Nat := N end CiSpeedNonce` to the
+module under test, start `bbr test //devinfra/js/debundle/x/split_proof/... --config=nolint --keep_going`,
+wait for the runner log's `git apply` line (the patch is captured), revert, switch to the other arm,
+repeat with a different nonce. Run arms concurrently on the same base commit (`git checkout --force` in
+the runner log shows it). Unique nonces force identical cold work in both arms.
+
+**Queries** (`bbapi`, see the `buildbuddy` skill):
+
+```bash
+# CI invocations of a window; the inner test is `test` with "... and N more".
+bbapi invocation list --repo https://github.com/agentydragon/ducktape \
+  --updated-after "$SINCE" --updated-before "$UNTIL" --count 200 --all --json
+bbapi tool-log cat "$INV" "critical path"   # chain with per-action setup/process split
+bbapi tool-log cat "$INV" "process stats"
+bbapi execution "$INV" --json > executions.json   # per action: worker clocks, cpuNanos, peakMemoryBytes
+```
+
+Per-action wall, setup and CPU from `executions.json`: `executionStart`→`executionCompleted` (wall),
+`workerStart`→`executionStart` (setup), `usageStats.cpuNanos`; keep `invocationLinkType == 1` (fresh).
+Import closure of one compile: `strace -f -e trace=openat lean --setup <module>.setup.json …` in a local
+output base, then sum sizes of the opened `.olean*` files.
