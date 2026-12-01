@@ -136,6 +136,40 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "estree_syntax",
+    srcs = ["EsmSplit/ESTree/Syntax.lean"],
+)
+
+lean_library(
+    name = "estree_decode",
+    srcs = ["EsmSplit/ESTree/Decode.lean"],
+    deps = [":estree_syntax"],
+)
+
+lean_library(
+    name = "estree_encode",
+    srcs = ["EsmSplit/ESTree/Encode.lean"],
+    deps = [":estree_syntax"],
+)
+
+lean_library(
+    name = "estree_node",
+    srcs = ["EsmSplit/ESTree/Node.lean"],
+    deps = [":estree_syntax"],
+)
+
+test_runner(
+    name = "estree_round_trip_test_runner",
+    src = "ESTreeRoundTripTest.lean",
+    visibility = ["//devinfra/js/debundle/x/split_proof/translation:__pkg__"],
+    deps = [
+        ":estree_decode",
+        ":estree_encode",
+        ":estree_node",
+    ],
+)
+
+lean_library(
     name = "estree_source",
     srcs = ["EsmSplit/ESTreeSource.lean"],
 )
