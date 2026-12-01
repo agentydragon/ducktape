@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +35,18 @@ func (unavailableReader) List(context.Context, client.ObjectList, ...client.List
 	return errTargetUnavailable
 }
 
+type blockedReader struct {
+	client.Reader
+	started chan struct{}
+	once    sync.Once
+}
+
+func (b *blockedReader) Get(ctx context.Context, _ client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
+	b.once.Do(func() { close(b.started) })
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	ctx := t.Context()
 	kube := kubeapiserver.StartForTest(t)
@@ -53,6 +66,9 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	if err := store.Listen(ctx); err != nil {
+		t.Fatal(err)
+	}
 	const policyNS = "policy"
 	const accountsNS = "accounts"
 	r := &Reconciler{
@@ -100,8 +116,7 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	now := time.Now()
 	sweep := func() error {
 		// Use a new worker on each pass, including retries, with no in-memory cleanup state.
-		_, err := (kubernetesIntentWorker{r}).sweep(ctx, now)
-		return err
+		return (kubernetesIntentWorker{r}).reconcileTargets(ctx)
 	}
 	mustSweep := func() {
 		t.Helper()
@@ -196,17 +211,47 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	set.ObjectMeta = recordMeta(set.Name)
 	insert(identitystore.RoleSet, set)
 	mustSweep()
+	blocked := &blockedReader{Reader: api, started: make(chan struct{})}
+	r.APIReader = blocked
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- (kubernetesIntentWorker{r}).Start(workerCtx) }()
+	workerStopped := false
+	defer func() {
+		stopWorker()
+		if !workerStopped {
+			<-done
+		}
+	}()
+	select {
+	case <-blocked.started:
+	case <-time.After(time.Second):
+		t.Fatal("target worker did not enter a request")
+	}
 	past := metav1.NewTime(now.Add(-time.Minute))
 	edit(identitystore.Grant, grant, func() { grant.Spec.ExpiresAt = &past })
 	edit(identitystore.Account, account, func() { account.Spec.ExpiresAt = &past })
+	// Both deadlines must be persisted before the first target request returns.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		read(identitystore.Grant, grant)
+		read(identitystore.Account, account)
+		if grant.DeletionTimestamp != nil && account.DeletionTimestamp != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("target request blocked expiry in PostgreSQL")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stopWorker()
+	err = <-done
+	workerStopped = true
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	r.APIReader = unavailableReader{api}
-	mustSweep() // expiration is committed independently of Kubernetes
-	if read(identitystore.Grant, grant); grant.DeletionTimestamp == nil {
-		t.Fatal("grant expiry was not persisted")
-	}
-	if read(identitystore.Account, account); account.DeletionTimestamp == nil {
-		t.Fatal("account expiry was not persisted")
-	}
 	if err := sweep(); !errors.Is(err, errTargetUnavailable) {
 		t.Fatalf("want failed cleanup, got %v", err)
 	}

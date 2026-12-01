@@ -19,8 +19,8 @@ Kubernetes client configuration and telemetry still use their infrastructure env
 PolicyBinding readers filter expired bindings at their deadline. The Policy Controller removes
 expired bindings and reconciles their native effects.
 
-For ManagedServiceAccount and ServiceAccountGrant the leader records expiry in PostgreSQL before
-contacting Kubernetes. A successful Delete RPC also records intent to remove the exact UID.
+For ManagedServiceAccount and ServiceAccountGrant the leader records expiry in PostgreSQL in a
+separate loop that does not wait for Kubernetes requests. A successful Delete RPC also records intent to remove the exact UID.
 Pending removal reserves the name, excludes the record from new realization, and remains visible
 on Get as `removal_requested_at`. The same rules apply to explicit KubernetesRoleSet deletion.
 Updates cannot resurrect expired or pending records. Get returns NotFound after the worker has

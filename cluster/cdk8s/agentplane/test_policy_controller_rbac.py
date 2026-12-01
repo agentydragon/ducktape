@@ -47,18 +47,16 @@ def test_managed_account_use_writes_are_scoped_to_the_policy_namespace(
     settings: Settings, controller_permissions: set[Permission]
 ) -> None:
     policy_namespace = settings.policy_namespace
-    # Server-side apply creates or patches.
-    assert _allowed(controller_permissions, GROUP, "egresscredentials", "create", "patch") == {policy_namespace}
-    assert not _allowed(controller_permissions, GROUP, "egresscredentials", "delete", "deletecollection")
+    assert _allowed(controller_permissions, GROUP, "egresscredentials", "create", "patch", "delete") == {
+        policy_namespace
+    }
+    assert not _allowed(controller_permissions, GROUP, "egresscredentials", "deletecollection")
 
 
-@pytest.mark.parametrize("status", ["serviceaccountgrants/status", "managedserviceaccounts/status"])
-def test_controller_may_apply_the_status_it_reports(
-    settings: Settings, controller_permissions: set[Permission], status: str
-) -> None:
-    policy_namespace = settings.policy_namespace
-    # Server-side apply of a status subresource is a patch.
-    assert policy_namespace in _allowed(controller_permissions, GROUP, status, "patch")
+@pytest.mark.parametrize("resource", ["serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets"])
+def test_controller_has_no_legacy_intent_access(controller_permissions: set[Permission], resource: str) -> None:
+    assert not _allowed(controller_permissions, GROUP, resource, "get", "list", "watch", "create", "patch", "delete")
+    assert not _allowed(controller_permissions, GROUP, f"{resource}/status", "patch", "update")
 
 
 def test_only_the_policy_controller_writes_workload_credential_status(staging_manifests: list[dict[str, Any]]) -> None:

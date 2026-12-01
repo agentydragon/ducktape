@@ -111,9 +111,14 @@ and EgressCredential storage do not move.
    owner or finalizer will trigger more deletion. Verify Kubernetes access for the six
    accounts again after old bindings are absent, including representative allowed and
    denied requests. Check that removal of ad hoc access actually took effect.
-5. Check desired state no longer installs the three native kinds, no other consumers
-   need them, and all instances in all namespaces are absent. Delete the three native
-   CRDs only under the reviewed deletion approval. Confirm uncached API discovery
+5. With parity and owner checks recorded, delete each remaining inventoried legacy
+   ManagedServiceAccount, ServiceAccountGrant and KubernetesRoleSet instance, including
+   ad hoc intent. Recheck each UID, dependent and finalizer; use UID and resourceVersion
+   preconditions. A new object or changed inventory stops this step for review. Wait for
+   finalization and verify lists are empty in every namespace.
+6. Check desired state no longer installs the three native kinds and no other consumers
+   need them. Delete the three native CRDs only under the reviewed deletion approval.
+   Confirm uncached API discovery
    omits their native resources and still serves the Crossplane counterparts and
    WorkloadCredential/EgressCredential. Verify Flux remains Ready and that a subsequent
    reconciliation does not recreate the native definitions or objects.

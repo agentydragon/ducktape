@@ -29,16 +29,37 @@ type kubernetesIntentWorker struct{ r *Reconciler }
 func (k kubernetesIntentWorker) NeedLeaderElection() bool { return true }
 
 func (k kubernetesIntentWorker) Start(ctx context.Context) error {
-	wake, release, err := k.r.Policies.SubscribePolicies()
+	targetWake, releaseTarget, err := k.r.Policies.SubscribePolicies()
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer releaseTarget()
+	expiryWake, releaseExpiry, err := k.r.Policies.SubscribePolicies()
+	if err != nil {
+		return err
+	}
+	defer releaseExpiry()
+
+	// Expiry is a database-only operation. Its timer must run even while the
+	// target worker is blocked on a request or walking many unrelated records.
+	expiryDone := make(chan struct{})
+	go func() {
+		defer close(expiryDone)
+		runIntentLoop(ctx, expiryWake, "marking Kubernetes intent expiries", k.expire)
+	}()
+	runIntentLoop(ctx, targetWake, "reconciling Kubernetes account intent", func(ctx context.Context, _ time.Time) (time.Duration, error) {
+		return k.r.PolicySweepInterval, k.reconcileTargets(ctx)
+	})
+	<-expiryDone
+	return nil
+}
+
+func runIntentLoop(ctx context.Context, wake <-chan struct{}, description string, pass func(context.Context, time.Time) (time.Duration, error)) {
 	for ctx.Err() == nil {
 		start := time.Now()
-		delay, err := k.sweep(ctx, start)
+		delay, err := pass(ctx, start)
 		if err != nil && ctx.Err() == nil {
-			ctrl.LoggerFrom(ctx).Error(err, "reconciling Kubernetes account intent")
+			ctrl.LoggerFrom(ctx).Error(err, description)
 		}
 		timer := time.NewTimer(max(0, delay-time.Since(start)))
 		select {
@@ -48,11 +69,12 @@ func (k kubernetesIntentWorker) Start(ctx context.Context) error {
 		}
 		timer.Stop()
 	}
-	return nil
 }
 
-func (k kubernetesIntentWorker) sweep(ctx context.Context, now time.Time) (time.Duration, error) {
+func (k kubernetesIntentWorker) expire(ctx context.Context, now time.Time) (time.Duration, error) {
 	delay := k.r.PolicySweepInterval
+	ctx, cancel := context.WithTimeout(ctx, delay)
+	defer cancel()
 	accounts, err := k.r.Policies.Policies(ctx, identitystore.Account)
 	if err != nil {
 		return delay, err
@@ -61,12 +83,7 @@ func (k kubernetesIntentWorker) sweep(ctx context.Context, now time.Time) (time.
 	if err != nil {
 		return delay, err
 	}
-	sets, err := k.r.Policies.Policies(ctx, identitystore.RoleSet)
-	if err != nil {
-		return delay, err
-	}
-	// Commit expiries before touching the target. An API outage must not prevent the intent
-	// from becoming inactive, even when the first target operation in this sweep fails.
+
 	var expired []pendingExpiry
 	for _, record := range append(slices.Clone(accounts), grants...) {
 		var object metav1.Object
@@ -111,10 +128,24 @@ func (k kubernetesIntentWorker) sweep(ctx context.Context, now time.Time) (time.
 			}
 			return nil
 		})
-		// Reload rather than using any of the pre-expiry snapshots.
 		return delay, err
 	}
+	return delay, nil
+}
 
+func (k kubernetesIntentWorker) reconcileTargets(ctx context.Context) error {
+	accounts, err := k.r.Policies.Policies(ctx, identitystore.Account)
+	if err != nil {
+		return err
+	}
+	grants, err := k.r.Policies.Policies(ctx, identitystore.Grant)
+	if err != nil {
+		return err
+	}
+	sets, err := k.r.Policies.Policies(ctx, identitystore.RoleSet)
+	if err != nil {
+		return err
+	}
 	// Each target operation is bounded; continue to process other intents after failures.
 	var failures []error
 	run := func(f func(context.Context) error) error {
@@ -141,14 +172,14 @@ func (k kubernetesIntentWorker) sweep(ctx context.Context, now time.Time) (time.
 		for _, record := range sets {
 			var set policyapi.KubernetesRoleSet
 			if err := record.Decode(&set); err != nil {
-				return delay, err
+				return err
 			}
 			if set.DeletionTimestamp != nil {
 				failures = append(failures, k.confirmRemoval(ctx, record))
 			}
 		}
 	}
-	return delay, errors.Join(failures...)
+	return errors.Join(failures...)
 }
 
 type pendingExpiry struct {

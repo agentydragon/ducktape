@@ -13081,7 +13081,7 @@ spec:
     - expression: request.operation == 'DELETE' || (has(object.spec.source.kubernetesServiceAccount) && object.spec.source.kubernetesServiceAccount.namespace == 'agentplane-staging-k8s-accounts' && object.spec.source.kubernetesServiceAccount.name == variables.account)
       message: A managed account's EgressCredential acts as that account's ServiceAccount.
   variables:
-    - expression: 'request.operation == ''DELETE'' ? oldObject : object'
+    - expression: "request.operation == 'DELETE' ? oldObject : object"
       name: credential
     - expression: variables.credential.metadata.?annotations.orValue({})
       name: ann

@@ -349,8 +349,11 @@ def test_agent_permission_denials(rendering: Rendering) -> None:
     denied |= {
         Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts", "impersonate"),
         Permission(_ACCOUNTS_NAMESPACE, "", "serviceaccounts/token", "create"),
-        Permission(_NAMESPACE, "agentplane.allegedly.works", "serviceaccountgrants", "create"),
-        Permission(_NAMESPACE, "agentplane.allegedly.works", "serviceaccountgrants", "patch"),
+    }
+    denied |= {
+        Permission(_NAMESPACE, "agentplane.m.allegedly.works", resource, verb)
+        for resource in ("serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets")
+        for verb in ("create", "patch", "update", "delete")
     }
     coinbase = Permission(_NAMESPACE, "", "secrets", "get", "coinbase-api-credentials")
     denied |= {
