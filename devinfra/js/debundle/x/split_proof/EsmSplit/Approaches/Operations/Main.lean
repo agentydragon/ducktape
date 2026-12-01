@@ -103,13 +103,18 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
     layer := #[]
     pending := []
     if let some read := summarizing then
-      let summaries ← try read.finishSummaries catch error => cancel; throw error
-      for name in summarized do
-        let some summary := summaries.get? name |
-          throw (IO.userError s!"missing summarized module {name}")
-        let (next, dependencies) ← IO.ofExcept (result.pushStandIn name summary)
-        result := next
-        pending := dependencies ++ pending
+      -- The summary run has ended, so only the parse run may still need stopping.
+      try
+        let summaries ← read.finishSummaries
+        for name in summarized do
+          let some summary := summaries.get? name |
+            throw (IO.userError s!"missing summarized module {name}")
+          let (next, dependencies) ← IO.ofExcept (result.pushStandIn name summary)
+          result := next
+          pending := dependencies ++ pending
+      catch error =>
+        if let some read := reading then read.run.cancel
+        throw error
     if let some read := reading then
       let files ← read.finish
       for name in names do
