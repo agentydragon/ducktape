@@ -144,7 +144,12 @@ questions. Deletion of today's scattered Session records can be designed indepen
 
 ### Where does an egress credential get its value?
 
-Agentplane should own the credential definition in PostgreSQL. The definition names a source
+**Planned after the account and grant cutover.** Move the native `EgressCredential` definitions
+to PostgreSQL once staging verifies that the intended access still works through the proxy
+after the legacy account and grant CRDs are removed. The managed-account controller provisions
+a credential for proxy use, so verify that path before changing where definitions live.
+
+Agentplane will own the credential definition in PostgreSQL. The definition names a source
 for the value; policy determines which workloads can use it for which requests. In a
 Kubernetes installation the source might name a Secret and key that the proxy can read.
 The Secret can remain in Kubernetes even though its Agentplane definition lives elsewhere.
