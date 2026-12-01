@@ -67,7 +67,7 @@ private theorem isolatedFrame {w : World} {q : Nat} (hq : q ≠ 0) (n : Nat) {u 
   rw [capture_faithful n u.env u.stmt u.stmt.free (fun _ h => h)] at frame
   exact ⟨_, frame⟩
 
-private theorem isolated_access {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
+theorem isolated_access {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
     (safe : IsolatedUnit q u) {s t : State w} {f : Flow} (access : Access [] (Outside q) s)
     (run : runUnit n u.env u.id u.stmt s = .ok f t) : Access [] (Outside q) t := by
   obtain ⟨_, frame⟩ := isolatedFrame (w := w) hq n safe

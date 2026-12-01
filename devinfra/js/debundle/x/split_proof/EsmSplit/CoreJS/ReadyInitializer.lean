@@ -312,4 +312,64 @@ theorem ready_noThrow (n : Nat) :
         | proto _ => simp [readyProps] at hr
         | spread _ => simp [readyProps] at hr
 
+/-- A lexical declaration of a ready initializer does not throw once its reads are initialized. -/
+theorem decl_noThrow {kind : DeclKind} {x : Name} {e : Expr} (hk : kind ≠ .var)
+    (hr : e.ready = true) (ha : e.allocOnly = true) (n : Nat) (env : Env) (s : State W)
+    (hi : Initialized s env e.readsNow) : (execStmt n env (.decl kind x e) s).NoThrow := by
+  cases n with
+  | zero => unfold execStmt; trivial
+  | succ n =>
+    cases kind
+    case var => exact (hk rfl).elim
+    all_goals
+      unfold execStmt
+      refine noThrow_bind ((ready_noThrow n).1 env e s hr ha hi) fun v s1 _ => ?_
+      refine noThrow_bind ?_ fun _ _ _ => noThrow_pure _ _
+      unfold initVar
+      cases List.lookup x env.vars <;> trivial
+
+theorem runUnit_noThrow {n id : Nat} {env : Env} {st : Stmt} {s : State W}
+    (h : (execStmt n env st { s with region := id + 1 } : Res W Flow).NoThrow) :
+    (runUnit n env id st s).NoThrow := by
+  simp only [runUnit, inRegion_result]
+  cases hm : (execStmt n env st { s with region := id + 1 } : Res W Flow) <;>
+    simp only [hm, Res.NoThrow] at h ⊢
+
+theorem setCell_self {s t : State W} {c : Addr} {b : Binding} {v : Val}
+    (hc : s.cellAt c = some b) (h : setCell c v s = .ok () t) :
+    t.cellAt c = some { b with value := some v } := by
+  cases h
+  unfold State.cellAt at hc ⊢
+  simp only [Array.getElem?_modify, ↓reduceIte]
+  cases hh : s.cells[c.region]? with
+  | none => simp [hh] at hc
+  | some bs =>
+    have hi : bs[c.index]? = some b := by simpa [hh] using hc
+    simp [Array.getElem?_modify, hi]
+
+/-- A completed lexical declaration with an allocation-only initializer leaves
+its existing binding initialized. -/
+theorem decl_initializes {kind : DeclKind} {x : Name} {e : Expr} {c : Addr} {b : Binding}
+    (hk : kind ≠ .var) (ha : e.allocOnly = true) {n : Nat} {env : Env} {s t : State W}
+    {f : Flow} (hl : env.vars.lookup x = some c) (hc : s.cellAt c = some b)
+    (run : execStmt n env (.decl kind x e) s = .ok f t) :
+    ∃ b' v, t.cellAt c = some b' ∧ b'.value = some v := by
+  cases n with
+  | zero => simp [execStmt, outOfFuel] at run
+  | succ n =>
+    cases kind
+    case var => exact (hk rfl).elim
+    all_goals
+      unfold execStmt at run
+      obtain ⟨v, s1, h1, rest⟩ := bind_ok run
+      have keep : Extends s s1 := by
+        have k := (allocOnly_keeps n).1 env e s s ha (Extends.refl s)
+        rw [h1] at k
+        exact k
+      obtain ⟨_, s2, h2, rest⟩ := bind_ok rest
+      cases rest
+      unfold initVar at h2
+      rw [hl] at h2
+      exact ⟨_, v, setCell_self (keep.cells c b hc) h2, rfl⟩
+
 end CoreJS

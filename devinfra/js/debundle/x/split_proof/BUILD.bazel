@@ -1083,6 +1083,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_linked_pivot_init",
+    srcs = ["EsmSplit/CoreJS/LinkedPivotInit.lean"],
+    deps = [
+        ":corejs_linked_pivot_reads",
+        ":corejs_ready_initializer",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_certificate",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCertificate.lean"],
     deps = [
@@ -2478,6 +2487,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedPivot",
         "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.LinkedPivotCheck",
+        "EsmSplit.CoreJS.LinkedPivotInit",
         "EsmSplit.CoreJS.LinkedPivotReads",
         "EsmSplit.CoreJS.LiteralRecord",
         "EsmSplit.CoreJS.MetadataCell",
