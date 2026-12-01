@@ -53,8 +53,10 @@ operator rely on, and who finishes the cleanup?
 [Session and inbox lifetime](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 
 If Agentplane gains authored threads, one use case to keep open is deleting a Session and
-having another Session pick up the same conversation. The thread's lifetime is an open
-question for that design. Planning how to delete today's Session records can proceed now.
+having another Session pick up the same conversation. An authored thread would likely be much
+smaller than a full Session transcript because it could omit routine tool calls and their
+output. A message could still include a finding the next Session needs. The thread's lifetime
+is an open question for that design. Planning how to delete today's Session records can proceed now.
 
 ### Proxy revocation requirement
 
