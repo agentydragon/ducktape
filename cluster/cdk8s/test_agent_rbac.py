@@ -79,7 +79,7 @@ def _rendering(docs: list[dict[str, Any]]) -> Rendering:
         resources=docs,
         rbac=Rbac(docs),
         launches={name: list(dict.fromkeys(spec["policy_sets"])) for name, spec in presets.items()},
-        bindings={doc["metadata"]["name"]: doc["spec"] for doc in bindings},
+        bindings={doc["metadata"]["name"]: doc["spec"]["forProvider"] for doc in bindings},
     )
 
 

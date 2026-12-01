@@ -1,11 +1,4 @@
-"""What the Policy Controller may write as a ManagedServiceAccount's use: its EgressCredential and
-one-rule PolicySet, in exactly the shape `kubernetes_accounts.KubernetesAccount` renders for a static
-account, acting as the owning account and nothing else.
-
-RBAC cannot name objects the controller creates, so it may create and patch any EgressCredential and
-PolicySet in its policy namespace; this policy narrows those writes. An object it did not create as a
-managed account's, such as a static account's credential of the same name, stays out of its reach.
-"""
+"""Limit Policy Controller credential writes to the ManagedServiceAccount controlling them."""
 
 from __future__ import annotations
 
@@ -14,15 +7,13 @@ from constructs import Construct
 
 from agentplane.crd_group import GROUP
 from agentplane.subjects import ServiceAccountRef
-from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.agentplane.kubernetes_account_ref import CREDENTIAL_PREFIX
 
 
 def add_managed_account_admission(
     scope: Construct, *, namespace: str, controller: ServiceAccountRef, accounts_namespace: str
 ) -> None:
-    """Admit `controller`'s writes of EgressCredentials and PolicySets only as the use of the
-    ManagedServiceAccount controlling them, never taking over one another account or nobody controls."""
+    """Admit credential writes only for the owning ManagedServiceAccount."""
     name = f"{namespace}-managed-account-use"
     # The objects reach CEL as plain maps: a missing key is an error, so optional fields are read
     # with `?`.
@@ -38,7 +29,7 @@ def add_managed_account_admission(
                         api_groups=[GROUP],
                         api_versions=["*"],
                         operations=["CREATE", "UPDATE"],
-                        resources=["egresscredentials", "policysets"],
+                        resources=["egresscredentials"],
                     )
                 ]
             ),
@@ -63,7 +54,6 @@ def add_managed_account_admission(
                 ),
                 # Guarded: read only once `owned` holds.
                 k8s.Variable(name="owner", expression="variables.owners[0]"),
-                k8s.Variable(name="credential", expression="request.resource.resource == 'egresscredentials'"),
             ],
             validations=[
                 k8s.Validation(
@@ -85,27 +75,12 @@ def add_managed_account_admission(
                 # unknown fields.
                 k8s.Validation(
                     expression=(
-                        "!variables.owned || !variables.credential || ("
+                        "!variables.owned || ("
                         "has(object.spec.source.kubernetesServiceAccount)"
                         f" && object.spec.source.kubernetesServiceAccount.namespace == '{accounts_namespace}'"
                         " && object.spec.source.kubernetesServiceAccount.name == variables.owner.name)"
                     ),
                     message="A managed account's EgressCredential acts as that account's ServiceAccount.",
-                ),
-                k8s.Validation(
-                    expression=(
-                        "!variables.owned || variables.credential || ("
-                        "size(object.spec.rules) == 1"
-                        " && object.spec.rules[0].all(k, k in ['type', 'hosts', 'clusterInternal', 'credentialRef'])"
-                        " && object.spec.rules[0].type == 'egress'"
-                        f" && object.spec.rules[0].hosts == ['{egress.KUBERNETES_HOST}']"
-                        " && object.spec.rules[0].clusterInternal == true"
-                        " && object.spec.rules[0].credentialRef.name == object.metadata.name)"
-                    ),
-                    message=(
-                        "A managed account's PolicySet is one egress rule to the local API server presenting"
-                        " the account's own credential."
-                    ),
                 ),
             ],
         ),

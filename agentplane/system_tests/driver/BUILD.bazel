@@ -626,7 +626,6 @@ py_library(
         ":cluster",
         ":policy_service",
         "//agentplane:crd_group",
-        "//agentplane:policy_sets",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "@pypi//protobuf",
@@ -652,11 +651,11 @@ py_library(
     deps = [
         ":cleanup",
         ":cluster",
+        ":policy_service",
         ":tracing",
-        "//agentplane:crd_group",
-        "//agentplane:policy_sets",
         "//agentplane/action_service/policies:resources",
         "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/policy/v1:policy_service_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//tenacity",
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
@@ -689,9 +688,12 @@ py_test(
         ":cluster",
         ":policy_objects",
         "//:conftest",
+        "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/system_tests:conftest",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

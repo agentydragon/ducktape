@@ -1,7 +1,4 @@
-"""The Policy Controller workload: it deletes expired PolicyBindings and keeps the native
-RoleBindings and ClusterRoleBindings their Kubernetes rules expand to. Its RBAC is rendered by
-policy_controller_rbac.py and binding_delegation.py.
-"""
+"""The Policy Controller workload and its PolicyService endpoint."""
 
 from __future__ import annotations
 
@@ -12,7 +9,6 @@ from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
-from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -27,6 +23,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     ServerTLSListener,
+    ServiceSPIFFEID,
 )
 from agentplane.policy_controller.settings import ClaimOwnerKind, IdentityStore, Settings
 from cluster.cdk8s import cilium, node_scheduling
@@ -37,7 +34,6 @@ from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
@@ -46,9 +42,6 @@ _LABELS = {"app.kubernetes.io/name": NAME}
 _IMAGE = "git.allegedly.works/ducktape-ci/agentplane-policy-controller"
 _HEALTH_PORT = 8081
 _TLS_PORT = 8083
-# How long a PolicyBinding may outlive its expiresAt before it alerts: the controller deletes it
-# within seconds, so this is the controller being down or its deletes failing.
-_OVERDUE_SECONDS = 300
 # Per replica, and the service holds no other database connections.
 _DATABASE_CONNECTIONS = 8
 _BINDING_SWEEP_INTERVAL_SECONDS = 60
@@ -88,6 +81,7 @@ class PolicyController(Construct):
         workload_namespaces: Set[str],
         database_url: EnvValue,
         identity_store: IdentityStore,
+        policy_manager_services: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
@@ -119,6 +113,7 @@ class PolicyController(Construct):
             reader_services=frozenset(
                 {
                     *provider,
+                    *policy_manager_services,
                     ACTIONS_URI,
                     APP_URI,
                     EGRESS_PROXY_URI,
@@ -130,10 +125,10 @@ class PolicyController(Construct):
                     SANDBOX_CONTROLLER_URI,
                 }
             ),
-            # The Action Service's orchestration_v1 launcher creates, binds and rolls back launch
-            # Identities through PolicyService. The Crossplane Identity provider reads, creates and deletes Identity
-            # records with the same RPCs; no RPC is special to it.
+            # Actions and the app use the ordinary grant and Identity RPCs. PolicyService
+            # authorizes policy declarations separately for the Crossplane provider's SVID.
             writer_services=frozenset({ACTIONS_URI, APP_URI, *provider}),
+            policy_manager_services=policy_manager_services,
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             # The methods answer UNIMPLEMENTED until identity_store is database.
             claim_owners={
@@ -183,7 +178,7 @@ class PolicyController(Construct):
         self.account = workload.account
 
     def add_platform_resources(self) -> None:
-        """Add fleet network policy, scraping and expiry alert."""
+        """Add fleet network policy and metrics scraping."""
         namespace = self.env.namespace
         endpoint = metrics(namespace)
         NetworkPolicy(
@@ -207,32 +202,4 @@ class PolicyController(Construct):
             "service-monitor",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             spec=endpoint.service_monitor_spec(),
-        )
-        # kube-state-metrics reports every PolicyBinding's expiresAt (monitoring/stack.py), so this
-        # fires even while the controller is down.
-        PrometheusRule(
-            self,
-            "prometheus-rule",
-            metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
-            spec=PrometheusRuleSpec(
-                groups=[
-                    group(
-                        NAME,
-                        [
-                            Rule.alert(
-                                "AgentplanePolicyBindingExpiryOverdue",
-                                f'time() - kube_customresource_agentplane_policybinding_expires_at{{namespace="{namespace}"}}'
-                                f" > {_OVERDUE_SECONDS}",
-                                labels={"severity": "warning"},
-                                summary="PolicyBinding {{ $labels.name }} still grants after its expiresAt",
-                                description=(
-                                    "The Policy Controller deletes a PolicyBinding at its expiresAt; this one has "
-                                    "outlived it, so its grants are still live. Check the agentplane-policy-controller "
-                                    "Deployment and its logs."
-                                ),
-                            )
-                        ],
-                    )
-                ]
-            ),
         )

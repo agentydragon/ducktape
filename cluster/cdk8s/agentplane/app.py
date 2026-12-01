@@ -150,20 +150,7 @@ class App(Construct):
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],
                     verbs=["get"],
                 ),
-                RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, resource)
-                        for resource in (
-                            "egresscredentials",
-                            # The create form lists the sets; the live views watch both.
-                            "policysets",
-                            "policybindings",
-                        )
-                    ],
-                    verbs=["get", "list", "watch"],
-                ),
-                # Keep until every app Pod runs the PolicyService client and its old-image rollback window has ended.
-                RolePolicyRule(resources=[custom_resource(GROUP, "policybindings")], verbs=["create", "delete"]),
+                RolePolicyRule(resources=[custom_resource(GROUP, "egresscredentials")], verbs=["get", "list", "watch"]),
             ],
         )
         RoleBinding(

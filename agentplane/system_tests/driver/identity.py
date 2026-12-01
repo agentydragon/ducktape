@@ -12,10 +12,9 @@ from typing import TypedDict
 
 from agentplane.crd_group import GROUP
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.policy_sets import POLICY_BINDINGS_PLURAL
 from agentplane.proto import identity_pb2
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.policy_service import policy_client
+from agentplane.system_tests.driver.policy_service import policy_client, policy_manager_client
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -85,17 +84,17 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
                     f"Sandbox/{sandbox['metadata']['namespace']}/{sandbox['metadata']['name']} references Identity"
                 )
 
-        # DeleteIdentity refuses while a PolicyBinding the Identity does not own names it. A scenario's own
-        # `PolicyObjects` bindings are such, and their scope can outlive the Sandbox that ends this Identity.
-        bindings = json.loads(await cluster.kubectl("get", POLICY_BINDINGS_PLURAL, namespace, "-o", "json"))["items"]
-        for binding in bindings:
-            owners = binding["metadata"].get("ownerReferences", [])
-            if binding["spec"]["subject"].get("identity", {}).get("name") == identity["name"] and not any(
-                owner["uid"] == identity["uid"] for owner in owners
-            ):
-                await cluster.kubectl(
-                    "delete", POLICY_BINDINGS_PLURAL, binding["metadata"]["name"], namespace, "--ignore-not-found"
-                )
+        # Delete test-created bindings that still reference the Identity before deleting it.
+        bindings = await client.bindings_for_identity(identity["name"])
+        foreign = [
+            binding
+            for binding in bindings
+            if not any(owner.uid == identity["uid"] for owner in binding.owner_references)
+        ]
+        if foreign:
+            async with policy_manager_client(cluster) as manager:
+                for binding in foreign:
+                    await manager.delete_policy_binding(binding.identity.name, record_uid=binding.identity.uid)
 
         await client.delete_identity(current)
 

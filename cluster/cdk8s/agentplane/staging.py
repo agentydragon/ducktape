@@ -9,8 +9,10 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import KubernetesRoleSet, KubernetesRoleSetSpec
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import PolicyBinding as ManagedPolicyBinding
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet as ManagedPolicySet
 from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
-from cdk8s import ApiObjectMetadata, App, Chart, Duration
+from cdk8s import ApiObject, ApiObjectMetadata, App, Chart, Duration, JsonPatch
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
@@ -25,10 +27,18 @@ from agentplane.action_service.mcp_settings import McpClientMetadataSettings, Mc
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
+from agentplane.crd_group import GROUP, VERSION
 from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
-from agentplane.net.peertls.config import ACTIONS_URI, CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, LLM_INGRESS_URI, TLS
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    CENTRAL_SAMPLER_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    GATEWAY_SESSIONS_URI,
+    LLM_INGRESS_URI,
+    TLS,
+)
 from agentplane.policy_controller.settings import IdentityStore
 from agentplane.sampler.settings import (
     ActionsConfig,
@@ -125,6 +135,7 @@ from cluster.cdk8s.agentplane.sandbox_pod import (
     tool_config_grant,
 )
 from cluster.cdk8s.agentplane.service_database import Database
+from cluster.cdk8s.api_objects import api_objects_in
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -899,6 +910,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         workload_namespaces=workload_namespaces,
         database_url=Database.POLICY.url(chart, namespace=env.namespace),
         identity_store=IdentityStore.DATABASE,
+        policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
@@ -1031,7 +1043,32 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     add_staging_egress_credentials(
         chart, namespace=env.namespace, credentials_namespace=env.egress.credentials_namespace
     )
+    _render_policy_declarations(chart)
     return chart
+
+
+def _render_policy_declarations(chart: Chart) -> None:
+    managed_kinds = {gvk.kind: gvk for gvk in (ManagedPolicySet.GVK, ManagedPolicyBinding.GVK)}
+    for resource in api_objects_in(chart):
+        if resource.api_version != f"{GROUP}/{VERSION}" or resource.kind not in managed_kinds:
+            continue
+        managed = managed_kinds[resource.kind]
+        manifest = resource.to_json()
+        # cdk8s fixes the apiVersion to the construct's GVK during synthesis.
+        scope = resource.node.scope
+        construct_id = resource.node.id
+        if scope is None or not scope.node.try_remove_child(construct_id):
+            raise ValueError(f"cannot replace {resource.kind}/{resource.name} in staging chart")
+        declaration = ApiObject(
+            scope,
+            construct_id,
+            api_version=managed.api_version,
+            kind=managed.kind,
+            metadata=ApiObjectMetadata(**manifest["metadata"]),
+        )
+        # The managed CRD embeds the same Go type under forProvider. Transplant the rendered
+        # typed spec intact, including caller-authored Action argument schemas.
+        declaration.add_json_patch(JsonPatch.add("/spec", {"forProvider": manifest["spec"]}))
 
 
 def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]) -> None:

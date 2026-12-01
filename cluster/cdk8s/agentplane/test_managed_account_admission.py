@@ -39,7 +39,7 @@ OWNER: Body = {
     "uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1",
     "controller": True,
 }
-_PLURALS = {"EgressCredential": "egresscredentials", "PolicySet": "policysets"}
+_PLURAL = "egresscredentials"
 
 
 def _owned(body: Body, owners: list[Body]) -> Body:
@@ -62,14 +62,14 @@ async def _admitted(server: KubernetesApiServer, user: str, body: Body) -> bool:
     async with server.impersonating(user) as impersonating:
         return await dry_run_admitted(
             k8s_client.CustomObjectsApi(impersonating).create_namespaced_custom_object(
-                GROUP, VERSION, NAMESPACE, _PLURALS[body["kind"]], body, dry_run="All"
+                GROUP, VERSION, NAMESPACE, _PLURAL, body, dry_run="All"
             )
         )
 
 
 async def _replaced(server: KubernetesApiServer, user: str, body: Body) -> bool:
     """Whether `user` may replace the stored object at `body`'s name with `body`."""
-    plural = _PLURALS[body["kind"]]
+    plural = _PLURAL
     current = cast(
         Body,
         await k8s_client.CustomObjectsApi(server.api).get_namespaced_custom_object(
@@ -101,9 +101,7 @@ async def test_controller_writes_only_its_accounts_use(scratch_chart: Chart) -> 
     )
     documents = scratch_chart.to_json()
     static_credential = one(d for d in documents if d["kind"] == "EgressCredential")
-    static_set = one(d for d in documents if d["kind"] == "PolicySet")
     credential = _owned(static_credential, [OWNER])
-    use_set = _owned(static_set, [OWNER])
 
     async with kubernetes_apiserver() as server:
         await server.install_admission_policy(
@@ -114,23 +112,18 @@ async def test_controller_writes_only_its_accounts_use(scratch_chart: Chart) -> 
         await wait_until_refused(lambda: _admitted(server, CONTROLLER_USER, static_credential))
 
         assert await _admitted(server, CONTROLLER_USER, credential)
-        assert await _admitted(server, CONTROLLER_USER, use_set)
 
         def without_controller(owners: list[Body]) -> list[Body]:
             return [{k: v for k, v in owner.items() if k != "controller"} for owner in owners]
 
         other_owner = {**OWNER, "name": "test-other-managed-account"}
-        refused: dict[str, Body] = {}
-        for kind, body in (("credential", credential), ("use set", use_set)):
-            refused |= {
-                f"an unowned {kind}": _owned(body, []),
-                f"a {kind} owned without control": _owned(body, without_controller([OWNER])),
-                f"a {kind} owned by another kind": _owned(body, [{**OWNER, "kind": "ServiceAccountGrant"}]),
-                f"a {kind} with a second owner": _owned(body, [OWNER, {**other_owner, "controller": False}]),
-                f"a {kind} named for another account": _owned(body, [other_owner]),
-                f"a {kind} at another name": _renamed(body, "test-other-name"),
-            }
-        refused |= {
+        refused = {
+            "an unowned credential": _owned(credential, []),
+            "a credential owned without control": _owned(credential, without_controller([OWNER])),
+            "a credential owned by another kind": _owned(credential, [{**OWNER, "kind": "ServiceAccountGrant"}]),
+            "a credential with a second owner": _owned(credential, [OWNER, {**other_owner, "controller": False}]),
+            "a credential named for another account": _owned(credential, [other_owner]),
+            "a credential at another name": _renamed(credential, "test-other-name"),
             "a credential with a secret source": _changed(
                 credential, lambda b: b["spec"].update(source={"secretRef": {"name": "test-secret", "key": "token"}})
             ),
@@ -139,19 +132,6 @@ async def test_controller_writes_only_its_accounts_use(scratch_chart: Chart) -> 
             ),
             "a credential acting in another namespace": _changed(
                 credential, lambda b: b["spec"]["source"]["kubernetesServiceAccount"].update(namespace=NAMESPACE)
-            ),
-            "a use set with a second rule": _changed(
-                use_set, lambda b: b["spec"]["rules"].append({"type": "egress", "hosts": ["test.example"]})
-            ),
-            "a use set to another host": _changed(
-                use_set, lambda b: b["spec"]["rules"][0].update(hosts=["test.example"])
-            ),
-            "a use set with a method list": _changed(use_set, lambda b: b["spec"]["rules"][0].update(methods=["GET"])),
-            "a use set presenting another credential": _changed(
-                use_set, lambda b: b["spec"]["rules"][0].update(credentialRef={"name": "test-other-credential"})
-            ),
-            "a use set without clusterInternal": _changed(
-                use_set, lambda b: b["spec"]["rules"][0].update(clusterInternal=False)
             ),
         }
         for case, body in refused.items():
@@ -162,19 +142,17 @@ async def test_controller_writes_only_its_accounts_use(scratch_chart: Chart) -> 
         # A static account's use at the same name stays the applier's: the controller may not take
         # it over, even into the right shape.
         objects = k8s_client.CustomObjectsApi(server.api)
-        for body in (static_credential, static_set):
-            await objects.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, _PLURALS[body["kind"]], body)
+        await objects.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, _PLURAL, static_credential)
         assert not await _replaced(server, CONTROLLER_USER, credential)
-        assert not await _replaced(server, CONTROLLER_USER, use_set)
 
         # Its account's own it may restore, but not hand to the next account of the same name.
         successor = {**OWNER, "uid": "5d2e7c4a-1b3f-4e6a-8c9d-0f1e2d3c4b5a"}
-        for body in (credential, use_set):
-            plural = _PLURALS[body["kind"]]
-            await objects.delete_namespaced_custom_object(GROUP, VERSION, NAMESPACE, plural, body["metadata"]["name"])
-            await objects.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, plural, body)
-            assert await _replaced(server, CONTROLLER_USER, body), body["kind"]
-            assert not await _replaced(server, CONTROLLER_USER, _owned(body, [successor])), body["kind"]
+        await objects.delete_namespaced_custom_object(
+            GROUP, VERSION, NAMESPACE, _PLURAL, credential["metadata"]["name"]
+        )
+        await objects.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, _PLURAL, credential)
+        assert await _replaced(server, CONTROLLER_USER, credential)
+        assert not await _replaced(server, CONTROLLER_USER, _owned(credential, [successor]))
 
 
 if __name__ == "__main__":

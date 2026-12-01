@@ -53,18 +53,11 @@ class PolicyControllerRbac(Construct):
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             rules=[
-                # A ManagedServiceAccount's EgressCredential and use PolicySet, which it owns.
                 RolePolicyRule(
-                    resources=[custom_resource(GROUP, "policysets"), custom_resource(GROUP, "egresscredentials")],
+                    resources=[custom_resource(GROUP, "egresscredentials")],
                     verbs=["create", "update", "patch", "get", "list", "watch"],
                 ),
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get"]),
-                # Deleting is how a binding expires.
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, "policybindings")],
-                    verbs=["create", "get", "list", "watch", "delete"],
-                ),
-                RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
                 RolePolicyRule(
                     resources=[custom_resource(GROUP, "kubernetesrolesets")], verbs=["get", "list", "watch"]
                 ),
@@ -102,7 +95,7 @@ class PolicyControllerRbac(Construct):
         RoleBinding(
             self, "role-binding", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), role=role
         ).add_subjects(account)
-        # Narrows the EgressCredential and PolicySet writes above to managed accounts' use.
+        # Narrows credential writes to managed accounts' use.
         add_managed_account_admission(
             self,
             namespace=namespace,

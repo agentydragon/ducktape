@@ -50,7 +50,7 @@ def test_credential_copy_uses_a_scoped_source_reader(
     assert provider["remoteNamespace"] == source_namespace
     assert provider["auth"]["serviceAccount"] == {"name": "external-creds-reader"}
 
-    rbac = Rbac(credentials)
+    rbac = Rbac(resource for resource in credentials if resource["kind"] != "PolicySet")
     read = Permission(source_namespace, "", "secrets", "get", secret)
     readers: set[tuple[str, str | None, str]] = set()
     for binding in rbac.bindings:

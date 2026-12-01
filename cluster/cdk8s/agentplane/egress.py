@@ -632,29 +632,13 @@ class Egress(Construct):
         self._add_network_policy(self.runners)
 
     def _add_rbac(self, service_account: ServiceAccount) -> None:
-        # What the proxy reads to decide a request: policy sets, bindings, the Identities
-        # they name, credentials. No Pods and no Secrets (an
-        # EgressCredential names one, but the values live in a separate namespace
-        # this Role doesn't grant). Its one write is its own EgressReady condition.
+        # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
         role_rules = [
-            RolePolicyRule(
-                resources=[
-                    custom_resource(GROUP, resource)
-                    for resource in ["egresscredentials", "policysets", "policybindings"]
-                ],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "egresscredentials")], verbs=["get", "list", "watch"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
+            RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
+            RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
         ]
-        # A workload SVID names its WorkloadCredential, read live on every request with the
-        # ServiceAccount it names. The proxy does not read runner Pods.
-        role_rules.extend(
-            [
-                RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
-                RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-                RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),
-            ]
-        )
         role = Role(self, "role", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), rules=role_rules)
         RoleBinding(
             self, "rolebinding", metadata=ApiObjectMetadata(name=NAME, namespace=self.env.namespace), role=role

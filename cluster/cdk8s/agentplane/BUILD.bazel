@@ -276,8 +276,6 @@ py_library(
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/cert_manager:cluster_ca",
         "//cluster/cdk8s/providers/cilium:network_policy",
-        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
-        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -882,6 +880,7 @@ py_library(
         ":staging_config",
         ":workload_certificate_admission",
         ":workload_tls",
+        "//agentplane:crd_group",
         "//agentplane:subjects",
         "//agentplane/action_service:catalog",
         "//agentplane/action_service:mcp_settings",
@@ -893,8 +892,10 @@ py_library(
         "//agentplane/identity/operator:settings",
         "//agentplane/net/peertls:config",
         "//agentplane/notification_service:settings",
+        "//agentplane/policy_controller:settings",
         "//agentplane/sampler:settings",
         "//cluster/cdk8s:agent_access_profiles",
+        "//cluster/cdk8s:api_objects",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:crossplane_provider_agentplane",
         "//cluster/cdk8s:external_creds",
@@ -921,6 +922,8 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:identity",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
+        "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/flux:kustomization",
@@ -977,26 +980,6 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//referencing",
-    ],
-)
-
-# cdk8s synth needs jsii's Node runtime.
-py_test(
-    name = "test_launcher_grant_admission",
-    # Starts an API server.
-    size = "medium",
-    srcs = ["test_launcher_grant_admission.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":actions",
-        "//:conftest",
-        "//agentplane:crd_group",
-        "//agentplane/testing:kubernetes_apiserver",
-        "//cluster/cdk8s:conftest",
-        "@pypi//cdk8s",
-        "@pypi//kubernetes_asyncio",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -1310,7 +1293,6 @@ py_library(
     name = "managed_account_admission",
     srcs = ["managed_account_admission.py"],
     deps = [
-        ":egress",
         ":kubernetes_account_ref",
         "//agentplane:crd_group",
         "//agentplane:subjects",
@@ -1388,6 +1370,7 @@ py_test(
         ":policy_controller",
         "//:conftest",
         "//agentplane:crd_group",
+        "//agentplane/net/peertls:config",
         "//agentplane/policy_controller:settings",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",
