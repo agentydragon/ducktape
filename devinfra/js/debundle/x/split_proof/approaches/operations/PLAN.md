@@ -157,11 +157,15 @@ Handling ideas below are untested sketches, not decisions.
       object literals, and each read binding is initialized before it runs.
       The proof is checked per move but not yet part of the transition's
       stated guarantee, which stays `NormalEquivalent`; exporting it needs a
-      guarantee that composes across transitions. Inert units, functions,
-      classes and opaque closure declarations still rely on the syntactic
+      guarantee that composes across transitions. Inert units and lexical
+      declarations of ready initializers that read nothing are proven too
+      (`quietAhead_noThrow` in
+      [`QuietAhead.lean`](../../EsmSplit/CoreJS/QuietAhead.lean)).
+      Functions, classes, regular expressions, operators, `var` declarations
+      and opaque closure declarations still rely on the syntactic
       `throwingAdvance?` gate in `Hoisted.lean`. Their no-throw proofs need
-      `makeFunc`, class definition (a static `prototype` member throws in the
-      model) and opaque closure lemmas.
+      `makeFunc`, opaque closure and class lemmas; a static `prototype`
+      member is a JavaScript early error, to be refused at decode.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The

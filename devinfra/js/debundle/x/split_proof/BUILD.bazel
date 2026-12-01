@@ -1108,6 +1108,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_quiet_ahead",
+    srcs = ["EsmSplit/CoreJS/QuietAhead.lean"],
+    deps = [":corejs_ready_initializer"],
+)
+
+lean_library(
     name = "corejs_linked_pivot_reads",
     srcs = ["EsmSplit/CoreJS/LinkedPivotReads.lean"],
     deps = [
@@ -1659,6 +1665,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
+        ":corejs_quiet_ahead",
         ":corejs_state_match",
         ":hoisted_function_link",
     ],
@@ -2532,6 +2539,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.OpaqueClosureFrame",
         "EsmSplit.CoreJS.OpaqueFrame",
         "EsmSplit.CoreJS.ProbeReplay",
+        "EsmSplit.CoreJS.QuietAhead",
         "EsmSplit.CoreJS.Reachability",
         "EsmSplit.CoreJS.ReachabilityExamples",
         "EsmSplit.CoreJS.ReadyInitializer",

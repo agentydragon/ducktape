@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.HoistedFunctionLink
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCertificate
 import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.QuietAhead
 import EsmSplit.CoreJS.StateMatch
 
 /-! Compare linked schedules modulo inert declaration rows and an optional
@@ -65,13 +66,14 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
     throw "entry exports do not resolve to the same live cells"
 
 /-- The first executable unit that runs ahead of a unit it followed in the
-source, unless it is inert or an allocation-only declaration whose reads are
-all initialized. Such a unit cannot throw, so a crossed effect that the source
-runs before a failure still runs. The pivot proof relates normal completions
-only and would otherwise accept suppressing output before an uncaught
-exception. A read of another unit's binding passes here; the linked pivot
-check proves it initialized. A read of the unit's own binding counts as
-initialized only for a `var`, which is initialized at link. -/
+source and may throw there. The pivot proof relates normal completions only
+and would otherwise accept suppressing output before an uncaught exception.
+`quietAhead_noThrow` proves that a `quietAhead` unit cannot throw, and the
+linked pivot check proves it for a declaration that reads other units'
+bindings (`checkedInit_noThrow`), so both pass. **Trusted:** other
+allocation-only declarations (functions, classes, `var`, other initializers)
+pass on this syntactic check alone when each read is the unit's own `var`
+binding, which is initialized at link. -/
 private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat × String) := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}
@@ -87,7 +89,7 @@ private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat 
   let mut done := 0
   for u in candidate do
     let i := position.getD u.id 0
-    if done < i && !u.stmt.inert then
+    if done < i && !u.stmt.quietAhead then
       match u.stmt.allocs with
       | some (_, reads) =>
         -- A read of another unit's binding is left to the linked pivot
