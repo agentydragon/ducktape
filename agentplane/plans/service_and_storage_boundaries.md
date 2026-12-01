@@ -56,7 +56,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Environment Runtime and native harnesses.** The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
-- [ ] **Kubernetes credentials and grants.** The proposed home for account requests, grants and role sets is [PostgreSQL](#who-owns-requests-for-kubernetes-accounts-and-access). Review `WorkloadCredential` and `EgressCredential` separately: who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
+- [ ] **Kubernetes credentials and grants.** The agreed home for account requests, grants and role sets is [PostgreSQL](#who-owns-requests-for-kubernetes-accounts-and-access). Review `WorkloadCredential` and `EgressCredential` separately: who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** Inference forwarding and ModelConfig share a listener. Model settings and upstream key material come from deployment configuration and Secrets. Should model configuration travel with this gateway, the sampler or the harnesses that consume it?
 
@@ -83,7 +83,7 @@ against PostgreSQL without starting a Kubernetes API server.
 
 ### Who owns requests for Kubernetes accounts and access?
 
-The proposed direction is to store the intent expressed by `ManagedServiceAccount`,
+The agreed direction is to store the intent expressed by `ManagedServiceAccount`,
 `ServiceAccountGrant` and `KubernetesRoleSet` in Agentplane's PostgreSQL database. Today all
 three are Kubernetes custom resources. They describe an account Agentplane should manage, the
 roles to grant it and where those roles apply. For example, granting an agent log access in one
@@ -92,8 +92,16 @@ Kubernetes owns those native objects and enforces the resulting access.
 
 The same distinction would apply if Agentplane provisioned an account and group membership in
 a directory service: Agentplane would store the request and call the directory's API to fulfill
-it. This does not require choosing a common schema for different systems. A Crossplane resource
-could submit Git-authored requests through the same Agentplane API as other callers.
+it. This does not require choosing a common schema for different systems. Crossplane managed resources
+will create the Git-authored accounts, role sets and grants through the same Agentplane API as
+other callers.
+
+Cut over all three kinds together: stop legacy writes before switching readers and writers to
+PostgreSQL, including during a rolling deployment. Once switched, Agentplane has no Kubernetes
+fallback for those records. The rollout is complete when the Crossplane declarations have
+reconciled, the target accounts still have the intended access, and live discovery no longer
+serves the three legacy CRDs. Removing the old definitions from Git alone cannot establish
+that last condition because the CRD Kustomization disables pruning.
 
 Recording or revoking a grant and changing a target cluster take separate commits. If the
 cluster is unreachable at expiry, Agentplane can record that the grant expired while the
