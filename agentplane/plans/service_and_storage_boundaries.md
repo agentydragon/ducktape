@@ -162,6 +162,16 @@ service identity. A separate proxy process could read grants and write decision 
 the control plane can change grants. Both could ship in the same binary. Either layout must
 support Actions over MCP with the proxy disabled.
 
+Moving the native `EgressCredential` definition into PostgreSQL gives us a reason to consider
+the policy database: a grant naming a credential could be checked against its definition in the
+same transaction. That argument concerns how grants are written. Forwarding a request only
+needs the effective grant and a way to resolve its credential. If the proxy runs separately,
+its identity can be allowed to resolve credentials without being able to change their
+definitions or grant access to a new destination. If both run in one process, code handling
+workload traffic shares the process privileges of the policy writer. Decide whether that
+privilege boundary warrants a separate deployment; neither layout makes PostgreSQL and the
+upstream secret source part of one transaction.
+
 ### Proxy revocation requirement
 
 Every replica must refuse new requests and close affected connections within a short bound after
