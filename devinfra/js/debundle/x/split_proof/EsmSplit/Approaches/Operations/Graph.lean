@@ -87,7 +87,7 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
   let mut summaries : Array EsmSplit.Stmt := #[]
   for (node, i) in part.file.nodes.zipIdx do
     let summary ← match rows[i]? with
-      | some stmt => summarizeUnit [] i node stmt
+      | some stmt => pure (summarizeUnit [] node stmt)
       | none => do
         unless Lower.typ node == "ImportDeclaration" ||
             (Lower.typ node == "ExportNamedDeclaration" && Lower.isNull (Lower.fld node "declaration")) do

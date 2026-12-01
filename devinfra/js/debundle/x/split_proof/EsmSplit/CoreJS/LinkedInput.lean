@@ -347,12 +347,26 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         if let .ok stmt := FromESTree.linkedUnit imports ast profile then
           return (stmt, [], [])
       return retained
+    if !exported && ["SwitchStatement", "LabeledStatement", "ThrowStatement"].contains (Lower.typ j) then
+      -- Concrete lowering gives the planner a precise footprint. A statement it
+      -- cannot express runs as a world request with every name it can mean.
+      checkOperationsDeclarationContext j (Lower.typ j)
+      let (ast, sites) := numberSites origin format.scripts j
+      let concrete :=
+        if sites.templates.isEmpty then FromESTree.linkedUnit imports ast profile
+        else .error "template sites"
+      match concrete with
+      | .ok stmt => return (stmt, [], [])
+      | .error concreteWhy =>
+        return ← (retain none).mapError
+          (StructuralRefusal.mapReason fun why => s!"{concreteWhy}; as an opaque unit: {why}")
     if (!exported && ["IfStatement", "BlockStatement", "TryStatement", "ForStatement", "ForInStatement",
           "ForOfStatement", "WhileStatement", "DoWhileStatement"].contains (Lower.typ j)) ||
         opaqueConstInitializer j then
       return ← retain none
-    if let some kind := checkedDeclarationSyntax j then
-      checkOperationsDeclarationContext j kind
+    -- Concrete lowering resolves names statically, so it never sees the cells a
+    -- direct `eval` reaches.
+    checkOperationsDeclarationContext j ((checkedDeclarationSyntax j).getD (Lower.typ j))
   | .linked | .deferredClass _ =>
     pure ()
   let (ast, sites) := numberSites origin format.scripts j
@@ -484,9 +498,13 @@ private def parse (format : BodyFormat) (profile : HostProfile) (path : String) 
     match ← (typ j).mapError StructuralRefusal.unclassified with
     | "ImportDeclaration" =>
       sourceItems := sourceItems.set! i .omitted
-    -- Neither statement changes the modeled state, so neither gets a unit.
+    -- Neither statement changes the modeled state. Operations keep each as an
+    -- inert unit so that the source module's placement covers it.
     | "EmptyStatement" | "DebuggerStatement" =>
-      sourceItems := sourceItems.set! i .omitted
+      if let .operations _ := format then
+        sourceItems := sourceItems.set! i (.executable (.block []) j)
+      else
+        sourceItems := sourceItems.set! i .omitted
     | "ExportNamedDeclaration" =>
       (ModuleInput.noAttributes j).mapError StructuralRefusal.unclassified
       unless (← (j.getObjVal? "source").mapError StructuralRefusal.unclassified) == .null do
