@@ -357,6 +357,38 @@ refusal, but the block's effectful initializers then cannot run ahead of the
 kept arrow `const` (`cannot exchange units … may throw ahead`). The peel stays
 at 90.5%. PLAN.md: "Template-object provider ordering".
 
+### Whole entry peeled (2026-12-01)
+
+Built from devel `3b8627f7e2` merged with #21207 (the template-object provider
+always runs first) and #21208 (exchange refusals name modules and schedule
+positions). Same forward blocks: functions pulled forward, no span limit,
+nothing kept in the entry, real input, no stubs.
+
+| Log                          | Result                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| whole entry, 48 blocks       | operations 1–46 pass; the first 46 blocks (9,585 units) are accepted in one run (375 s, 1.15 GiB, measured by the #21207 author on the same plan). Operation 47 refused: `cannot exchange units 9485 and 9486; unit 9506 may throw ahead`. The module order after the move is `… block 43, block 45, block 44, block 46, entry` |
+| blocks 44–47 merged into one | **accepted: all 9,707 executable units in 45 workers, 337 s, 1.17 GiB**. The entry keeps its imports and export list                                                                                                                                                                                                            |
+
+Why operation 47 is refused: blocks 44 and 45 import neither each other.
+Once block 46 moves out, no unit or export left in the entry reads block 44,
+so the planner drops the entry's import of it. The entry still imports block
+45 directly, so block 45 now evaluates before block 44, which ESM would do
+too. Merging the tail blocks avoids it. The planner fix (keep the source
+module's imports of earlier workers) is in progress.
+
+### Trajectory, 2026-11-30 to 2026-12-01
+
+Entry executable units peeled front to back in one accepted run (of 9,707):
+
+| Units | Share | Enabled by                                                                             |
+| ----: | ----: | -------------------------------------------------------------------------------------- |
+|   420 |    4% | forward blocks over devel with #21114–#21122 (#21151)                                  |
+| 4,800 |   49% | dynamic-import step 3, units with literal `import()` move (#21184)                     |
+| 5,442 |   56% | same, the whole stretch before units kept with `import.meta.url` readers (#21194)      |
+| 8,785 | 90.5% | origin-relative `import.meta.url` units move (#21199; #21201)                          |
+| 9,585 | 98.7% | template-object provider always first (#21207, open)                                   |
+| 9,707 |  100% | #21207 plus merging the last four blocks (peel script), pending the import-pruning fix |
+
 ## Timing and memory
 
 Wall time and peak RSS per CLI run.
