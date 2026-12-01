@@ -500,6 +500,7 @@ lean_library(
 lean_library(
     name = "corejs_split",
     srcs = ["EsmSplit/CoreJS/Split.lean"],
+    module_system = True,
     deps = [
         ":corejs_fuel",
         ":corejs_scope",
@@ -519,6 +520,7 @@ lean_library(
 lean_library(
     name = "corejs_move",
     srcs = ["EsmSplit/CoreJS/Move.lean"],
+    module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_split",
@@ -538,6 +540,7 @@ lean_library(
 lean_library(
     name = "corejs_linked_cells",
     srcs = ["EsmSplit/CoreJS/LinkedCells.lean"],
+    module_system = True,
     deps = [":corejs_move"],
 )
 
@@ -3813,6 +3816,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_export_cells",
     srcs = ["EsmSplit/CoreJS/IndexedExportCells.lean"],
+    module_system = True,
     deps = [":corejs_linked_cells"],
 )
 
@@ -3859,6 +3863,7 @@ lean_proof_test(
 lean_library(
     name = "corejs_indexed_plan_cells",
     srcs = ["EsmSplit/CoreJS/IndexedPlanCells.lean"],
+    module_system = True,
     deps = [":corejs_indexed_export_cells"],
 )
 

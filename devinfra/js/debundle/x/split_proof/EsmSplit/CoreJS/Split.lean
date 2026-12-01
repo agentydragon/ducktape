@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.Fuel
-import EsmSplit.CoreJS.Scope
-import EsmSplit.Plan
+module
+
+public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.Scope
+public import EsmSplit.Plan
+
+@[expose] public section
 
 /-!
 # CoreJS: a split that keeps the order of the statements ends as the bundle does
@@ -1120,3 +1124,5 @@ theorem valid_order_kept_preserves {W : World} {ss : List Stmt} {B : EsmSplit.Bu
     (split_scopes_agree hvalid hfootprints horder)
 
 end CoreJS
+
+end
