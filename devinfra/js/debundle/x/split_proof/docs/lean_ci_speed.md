@@ -62,16 +62,11 @@ BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolatio
 - **Workspace.** `createWorkspaceImage` builds a new ext4 image from the action's inputs per task.
   `preserve-workspace=true` copies the whole workspace back to the host after each task and does not ride
   along in snapshots, so it adds work without warming inputs.
-- **Evidence.** `GetExecution` with `inlineExecuteResponse: true` returns `firecracker.VMMetadata`
+- **Evidence.** `GetExecution` with `inline_execute_response` returns `firecracker.VMMetadata`
   (`lastExecutedTask` set: resumed from a snapshot; `savedLocalSnapshot`: cold boot saved one) and
-  `ExecutionAuxiliaryMetadata` (`executorHostname`, `vmMetrics`, `runnerMetadata`); `bbapi execution`
-  omits them:
-
-  ```bash
-  curl -s https://app.buildbuddy.io/rpc/BuildBuddyService/GetExecution \
-    -H "Content-Type: application/json" -H "x-buildbuddy-api-key: $BUILDBUDDY_API_KEY" \
-    -d '{"executionLookup":{"invocationId":"'"$INV"'"},"inlineExecuteResponse":true}'
-  ```
+  `ExecutionAuxiliaryMetadata` (`executorHostname`, `vmMetrics`, `runnerMetadata`). `bbapi execution
+"$INV"` summarizes them per execution (`warm snap=6.6h host=…`, `cold saved-local host=…`, worker
+  phases); `--runner` prints them in full (needs #21202).
 
 - **Slow resumed actions.** `IndexedInlinePlan` on a resumed VM: 8.5 s CPU / 14 s wall in a quiet run
   (`a7a171ee`), 35.7 s CPU / 322 s wall in CI (`2ad4f6ce`, `sjc-prod-*` host, snapshot from 2026-11-14).
@@ -117,8 +112,9 @@ BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolatio
 
 Best lever for Lean actions: the toolchain on the rootfs of a Lean-only image (option B below); it
 removes the per-task 2.6 GB `mke2fs` and serves `Init`/`Std`/`Lean` `.olean` pages from snapshot-backed,
-host-cached chunks. No platform property tried or found in source avoids the per-task image. For
-BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcommitted.
+host-cached chunks. No platform property tried or found in source avoids the per-task image. Open
+question for BuildBuddy, not yet sent: whether `sjc-prod-*` executors run nested and how hosts are
+overcommitted.
 
 ## Ruled out
 
@@ -132,20 +128,21 @@ BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcomm
   `init-dockerd=false`: 40–135 s, no gain (8 variants). `workload-isolation-type=podman`: "no registered
   executors … podman" in the managed pool.
 
-## Done
+## Done / in progress
 
-| Change                                                                                                                                         | Effect (measured)                                                                                                                                                            |
-| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #21144: axiom audit walks only the checked modules' constants                                                                                  | Local `corejs_axioms_test_check` 7.5 → 1.4 s, same 7447 declarations. RBE, 102 audits: CPU 3093 → 2463 s; wall within noise                                                  |
-| #21164: `Proof.lean` drops `Lean.Elab.Tactic.Cbv`                                                                                              | `Proof` closure 1338 → 1029 MB, `Probe` 1361 → 1058 MB; RBE CPU 29 → 17 s and 30 → 22 s; critical path unchanged (207 vs 214 s)                                              |
-| #21167: linked-certificate approach moved to [`approaches/linked_certificate`](../approaches/linked_certificate/README.md), own `manual` audit | `corejs_axioms_test_check` finishes at 229–307 s instead of 605–757 s on a `LinkedInput` change; job critical path unchanged (the `Indexed*` → `Operations` spine dominates) |
-| #21175: the four `linked_certificate_*` libraries tagged `manual` too                                                                          | Removes 3–4 RBE compiles per CoreJS-core change; no critical-path change                                                                                                     |
+| Change                                                                                                                                                    | Effect (measured)                                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #21144: axiom audit walks only the checked modules' constants                                                                                             | Local `corejs_axioms_test_check` 7.5 → 1.4 s, same 7447 declarations. RBE, 102 audits: CPU 3093 → 2463 s; wall within noise                                                                                                     |
+| #21164: `Proof.lean` drops `Lean.Elab.Tactic.Cbv`                                                                                                         | `Proof` closure 1338 → 1029 MB, `Probe` 1361 → 1058 MB; RBE CPU 29 → 17 s and 30 → 22 s; critical path unchanged (207 vs 214 s)                                                                                                 |
+| #21167: linked-certificate approach moved to [`approaches/linked_certificate`](../approaches/linked_certificate/README.md), own `manual` audit            | `corejs_axioms_test_check` finishes at 229–307 s instead of 605–757 s on a `LinkedInput` change; job critical path unchanged (the `Indexed*` → `Operations` spine dominates)                                                    |
+| Lean `module` system, by layer: pilot #21190 (`JSString`, `CoreJS.Syntax`), #21192 (`Number`, `Value`, `Fragment`, `ModuleOrder`); further layers stacked | A module-system compile's toolchain input ≈ 1.05 GB instead of ≈ 2.6 GB; Lean opened 149 MB and 0 `.olean.private` files instead of 462 MB and 712. Per-task `mke2fs` image ≈ −60 %, cold reads shrink accordingly. In progress |
+| #21175: the four `linked_certificate_*` libraries tagged `manual` too                                                                                     | Removes 3–4 RBE compiles per CoreJS-core change; no critical-path change                                                                                                                                                        |
 
 ## Options not taken (yet)
 
 Expected wins assume the per-action numbers above; none is measured unless stated.
 
-- **Lean on the CI runner** (#21147, closed: the owner prefers RBE). `build:ci --strategy={LeanCompile,
+- **Lean on the CI runner** (#21147): declined by the owner. `build:ci --strategy={LeanCompile,
 LeanProofCheck,LeanCc,LeanLink}=local`; tests stay on RBE, results still upload. Measured, concurrent
   arms: `Proof.lean` change 267 → 53 s critical path; `JSString.lean` change (396 Lean actions) 1047 →
   396 s, bound by the import chain, not runner CPU. No repin.
@@ -156,16 +153,15 @@ LeanProofCheck,LeanCc,LeanLink}=local`; tests stay on RBE, results still upload.
 - **Separate Lean RBE image** via `exec_properties` `container-image` on Lean actions (exec group or a
   `rbe_lean_linux_x64` platform). Same win; repin confined to Lean actions, which change on a Lean bump
   anyway. Costs: image target in `container-images.yml` + `image_pins.json`, toolchain wiring, a first
-  fetch per executor host. Validate with one probe action, then the A/B below. Deferred by the owner.
+  fetch per executor host. Validate with one probe action, then the A/B below. On hold: the module
+  system shrinks the per-task image anyway; re-measure after several module layers, then decide.
 - **Persistent volume.** Not offered on managed executors. Only the self-hosted `kvm-vm` pool could mount
   one; it is sized for k3s system tests, so this means capacity and placement work.
 - **D1: trim `compile_files`** in `patches/martianoff_rules_lean_proof_gates.patch`: drop `*.ilean`
   (88 MB, 2.5k files), `Lake*` (114 MB), `LeanExport`, non-`lean` `bin/` (76 MB): −5k files (33 %),
   −280 MB (11 %). Setup-only win, a few seconds per action. No repin. Keep `.ir`/`.ir.sig`: the
   interpreter (`#guard`) needs them (`unknown declaration … _redArg` without).
-- **D2: Lean `module` files** with `public import`. Importers skip `.olean.private` (1.37 GB
-  toolchain-wide) and most `.server`, likely more than halving cold reads. Migrates ~400 files under
-  concurrent edits; no repin.
+- **D2: Lean `module` files**: now in progress, see [Done / in progress](#done--in-progress).
 
 ## Re-measuring
 
@@ -183,6 +179,8 @@ bbapi invocation list --repo https://github.com/agentydragon/ducktape \
   --updated-after "$SINCE" --updated-before "$UNTIL" --count 200 --all --json
 bbapi tool-log cat "$INV" "critical path"   # chain with per-action setup/process split
 bbapi tool-log cat "$INV" "process stats"
+bbapi execution "$INV"            # per action: warm/cold runner, snapshot age, host, worker phases
+bbapi execution "$INV" --runner   # full VMMetadata and ExecutionAuxiliaryMetadata (#21202)
 bbapi execution "$INV" --json > executions.json   # per action: worker clocks, cpuNanos, peakMemoryBytes
 ```
 
