@@ -24,11 +24,11 @@ function split(input, out, entry = "consumer.mjs", flags = []) {
 
 test("an unchanged dependency the model cannot lower takes part as an opaque stand-in", () => {
   const input = copyInput("stand-in", "stand_in");
-  const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs");
+  const refused = split(input, path.join(tmp, "stand-in-lowered"), "entry.mjs", ["--lower-all"]);
   assert.equal(refused.status, 1);
   assert.match(JSON.parse(refused.stdout).reason, /dependency\.mjs: statement 0: unsupported literal/);
   const out = path.join(tmp, "stand-in-emitted");
-  const result = split(input, out, "entry.mjs", ["--stand-ins"]);
+  const result = split(input, out, "entry.mjs");
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(readFileSync(path.join(out, "dependency.mjs")), readFileSync(path.join(input, "dependency.mjs")));
   const execute = (tree) => execFileSync(process.execPath, [path.join(tree, "entry.mjs")], { encoding: "utf8" });

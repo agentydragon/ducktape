@@ -98,8 +98,8 @@ export function summarize(source) {
       // hoists exactly one function per name.
       if (variable.defs.length !== 1) throw new Error(`redeclared function ${variable.name} in a stand-in`);
       const fn = variable.defs[0].node;
-      if (fn.generator) throw new Error(`generator function ${variable.name} in a stand-in`);
-      funs.push({ name: variable.name, length: arity(fn), kind: fn.async ? "async" : "ordinary" });
+      const kind = fn.generator ? (fn.async ? "asyncGenerator" : "generator") : fn.async ? "async" : "ordinary";
+      funs.push({ name: variable.name, length: arity(fn), kind });
       continue;
     }
     const def = variable.defs[0];

@@ -27,6 +27,8 @@ private def declKind : String → Except String DeclKind
 private def hoistKind : String → Except String OpaqueHoistKind
   | "ordinary" => pure (.ordinary true)
   | "async" => pure .asyncFn
+  | "generator" => pure (.generator false)
+  | "asyncGenerator" => pure (.generator true)
   | other => throw s!"unsupported stand-in function kind {other}"
 
 private def pairs (j : Json) (key : String) : Except String (List (String × String)) := do

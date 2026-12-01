@@ -49,5 +49,8 @@ assert.equal(summary.sourceText, source);
 
 assert.deepEqual(summarize(`import { x } from "./x.js"; x = 1;`).writtenImports, ["x"]);
 assert.throws(() => summarize("export default 1;"), /anonymous default export/);
-assert.throws(() => summarize("function* g() {}"), /generator function g/);
+assert.deepEqual(summarize("function* g(a) {} async function* h() {}").funs, [
+  { name: "g", length: 1, kind: "generator" },
+  { name: "h", length: 0, kind: "asyncGenerator" },
+]);
 assert.throws(() => summarize(`export * from "./x.js";`), /re-export/);
