@@ -2,32 +2,31 @@ import EsmSplit.CoreJS.Declaration.Artifacts
 
 namespace CoreJS.DeclarationArtifactsExamples
 
-open ESTree
 
-private def binding (name : String) : Expr :=
+private def binding (name : String) : ESTree.Expr :=
   .identifier { name, binding := some .module }
 
-private def stringLiteral (value : String) : Literal :=
+private def stringLiteral (value : String) : ESTree.Literal :=
   { value := some (.string value) }
 
-private def program (body : Array ModuleItem) : Program :=
+private def program (body : Array ESTree.ModuleItem) : ESTree.Program :=
   { body := body.map ({ span := none, item := · }), sourceType := .module }
 
-private def declaration (kind : VariableKind) (name : String) (init : Option Expr) : VariableDeclaration :=
+private def declaration (kind : ESTree.VariableKind) (name : String) (init : Option ESTree.Expr) : ESTree.VariableDeclaration :=
   { kind, declarations := #[{ span := none, id := .identifier { name, binding := some .module }, init }] }
 
-private def exportDecl (decl : Option Declaration) (specs : Array ExportSpecifier) : ModuleItem :=
+private def exportDecl (decl : Option ESTree.Declaration) (specs : Array ESTree.ExportSpecifier) : ESTree.ModuleItem :=
   .exportNamed { declaration := decl, specifiers := specs, source := none, attributes := #[] }
 
 private def exampleCheck (request : String) : Bool :=
-  let sourceX := ModuleItem.statement (.declaration (.variable (declaration .var "x" none)))
+  let sourceX := ESTree.ModuleItem.statement (.declaration (.variable (declaration .var "x" none)))
   let exportY := exportDecl (some (.variable (declaration .const "y" (some (binding "x"))))) #[]
   let source := program #[sourceX, exportY]
-  let req := ModuleItem.import_
+  let req := ESTree.ModuleItem.import_
     { specifiers := #[.named (.string (stringLiteral "shared name")) { name := "x" }],
       source := stringLiteral request, attributes := #[] }
   let exp := exportDecl none #[{ local_ := .identifier { name := "x" }, exported := .string (stringLiteral "shared name") }]
-  let files : Files :=
+  let files : ESTree.Files :=
     Std.TreeMap.ofList [("main/entry.mjs", program #[req, exportY]), ("lib/side.mjs", program #[sourceX, exp])]
   let B : EsmSplit.Bundle :=
     [{ src := "var x;", defs := ["x"] },
