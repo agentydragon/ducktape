@@ -190,9 +190,11 @@ Forward references in the entry (eslint-scope, module-level bindings):
 | hoisted function declaration | 1,109 |     — | —                          |
 | other binding                |   244 |     0 | median 2, p90 7, max 4,313 |
 
-All forward reads of non-function bindings are lazy (inside function bodies),
-so ESM live bindings would satisfy them at run time; the graph route refuses
-any import cycle (acyclic graph required).
+So the cycles involve only hoisted function declarations (initialized at
+instantiation) and reads inside function bodies (live bindings, resolved at
+call time). Real ESM handles exactly those cycles; the graph route refuses any
+import cycle (acyclic graph required). PLAN.md: "Import cycles whose cross
+edges are hoisted functions or lazy reads".
 
 A source-order boundary before unit `p` is cycle-free iff no unit before `p`
 reads a non-function binding at or after `p`. 4,434 of 9,708 boundaries
@@ -201,12 +203,12 @@ reads a namespace object defined 4,313 units later.
 
 ### Peel results
 
-| Strategy                                                                                                                                                   | Result                                                                                                                                                                                                            |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| source-order blocks of 50                                                                                                                                  | block 1 moves; block 2 cycles; cascade                                                                                                                                                                            |
-| topological blocks (readers after what they read, ties in source order)                                                                                    | no cycles; 8 blocks / 400 units in one accepted run (170 s, 2.4 GiB), then `cannot exchange units N and M`: the reorder put a `new Map()` declaration ahead of earlier effectful units (correct refusal)          |
-| forward blocks (source order; forward-referenced function declarations pulled into the earlier block; boundary only where no forward reference is pending) | first 420 units in 5 blocks (45 functions pulled) accepted in one run, 122 s, 2.4 GiB, no `importOrder` round trips (predicted)                                                                                   |
-| forward blocks across the 4,314-unit gap as one block                                                                                                      | refused: units pinned for `import()` in the gap (14: lazy component loaders, async functions, 1 class) stay in the entry, and later effectful units cannot cross them (`cannot exchange units … may throw ahead`) |
+| Strategy                                                                                                                                                   | Result                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| source-order blocks of 50                                                                                                                                  | block 1 moves; block 2 cycles; cascade                                                                                                                                                                                                           |
+| topological blocks (readers after what they read, ties in source order)                                                                                    | no cycles; 8 blocks / 400 units in one accepted run (170 s, 2.4 GiB), then `cannot exchange units N and M`: the reorder put a `new Map()` declaration ahead of earlier effectful units (correct refusal)                                         |
+| forward blocks (source order; forward-referenced function declarations pulled into the earlier block; boundary only where no forward reference is pending) | first 420 units in 5 blocks (45 functions pulled) accepted in one run, 122 s, 2.4 GiB, no `importOrder` round trips (predicted). At stack #21134 top `e1f34954ec` (#21119, #21122, #21128): same 420 units on the unstubbed entry, 93 s, 2.4 GiB |
+| forward blocks across the 4,314-unit gap as one block (also at `e1f34954ec`)                                                                               | refused: units pinned for `import()` in the gap (14: lazy component loaders, async functions, 1 class) stay in the entry, and later effectful units cannot cross them (`cannot exchange units … may throw ahead`)                                |
 
 The entry peels front to back up to the first unit whose lazy forward reference
 spans the gap (~4% of the entry). Beyond it, either move units containing
