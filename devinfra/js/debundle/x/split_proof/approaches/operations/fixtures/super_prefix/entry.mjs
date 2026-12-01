@@ -32,6 +32,7 @@ class Branching extends Base {
 }
 class EarlyThis extends Base {
   constructor(touch) {
+    // eslint-disable-next-line no-this-before-super -- Exercise the ReferenceError.
     if (touch) this.early = true;
     super("late");
   }
