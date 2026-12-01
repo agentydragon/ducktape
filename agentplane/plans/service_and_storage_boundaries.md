@@ -37,6 +37,22 @@ status. Existing Identity records retain their UIDs. Core policy operations shou
 against PostgreSQL without starting a Kubernetes API server.
 [Policy migration](https://github.com/agentydragon/ducktape/pull/21170) · [Task DAG](task_dag.md#grant_objects_db_design--plan-the-policybinding-and-policyset-cutovers)
 
+### Which Identity dependencies justify sharing a database?
+
+Identity consumers already depend on PolicyService. A proxy checking whether an Identity is
+live can look it up or watch for changes. Reading the same PostgreSQL database directly could
+avoid an RPC or maintaining a local view, at the cost of coupling the reader to the database
+schema and availability. The revocation bound sets how fresh the answer must be.
+
+Session creation shows a stronger reason to share storage. With Identity claims enabled,
+Dispatcher registers a claim before committing a Session and must account for a failed commit.
+If an open Session should block Identity deletion, storing its open state and Identity
+reference in the Identity database could enforce that rule in one transaction. If a Session
+may outlive its Identity and lose access, that rule falls away. Neither choice requires its
+transcript to share the database. Running components in one process is a further decision about
+deployment cost and privileges.
+[Dispatcher Identity claims](../session_dispatcher/dispatcher/SPEC.md#identity-claims)
+
 ### Delete one Session by ID
 
 Today this operation would reach across several owners, including a native harness's storage in
@@ -65,9 +81,6 @@ an Identity is deleted, a granting permission disappears or a binding expires. A
 watch must close even if the client never sends another request. The duration and mechanism are
 open. A proxy using a local view must meet the bound even when updates stop.
 [Revocation task](task_dag.md#egress_live_revocation--abort-traffic-when-authorization-lapses)
-
-Session behavior is a separate choice. An open Session could block deletion of its Identity, or
-its harness could keep running after deletion and lose access to Agentplane services.
 
 ## Where does workload registration end and provisioning begin?
 
