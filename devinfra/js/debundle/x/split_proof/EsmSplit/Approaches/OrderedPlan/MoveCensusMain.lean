@@ -14,7 +14,7 @@ open Lean (Json)
 /-- Count the individual syntactic candidates for `MayMove`. `other` means that
 neither inert nor allocation-only applies, not that execution has a known effect.
 Opaque is an overlapping count; refused units stay in the denominator. -/
-def astCensus (source : Lean.Json) (profile : CoreJS.HostProfile) :
+def astCensus (source : ESTree.Program) (profile : CoreJS.HostProfile) :
     Except String Lean.Json := do
   let units ← CoreJS.LinkedInputCensus.censusUnits source profile
   let mut inert : Nat := 0

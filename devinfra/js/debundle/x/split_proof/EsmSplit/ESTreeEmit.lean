@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.Syntax
-import EsmSplit.LowerJson
+import EsmSplit.Lower
 import EsmSplit.ModulePath
 import EsmSplit.Plan
 import Lean.Data.Json
@@ -9,111 +9,107 @@ import attributes; the plan supplies ownership, glue requests and exported bindi
 
 namespace EsmSplit.ESTreeEmit
 
-open Lean (Json toJson)
+open ESTree
 
-private def node (kind : String) (fields : List (String × Json)) : Json :=
-  Json.mkObj (("type", .str kind) :: fields)
+private def identifier (name : String) : Identifier :=
+  { name }
 
-private def identifier (name : String) :=
-  node "Identifier" [("name", .str name)]
+private def literal (value : String) : Literal :=
+  { value := some (.string value) }
 
-private def literal (value : String) :=
-  node "Literal" [("value", .str value)]
-
-private def moduleName (name : String) :=
+private def moduleName (name : String) : ModuleExportName :=
   let initial := fun (c : Char) => c.isAlpha || c == '_' || c == '$'
   if name.toList.head?.any initial && name.toList.all (fun c => initial c || c.isDigit) then
-    identifier name
-  else literal name
+    .identifier (identifier name)
+  else .string (literal name)
 
-private def setField (j : Json) (key : String) (v : Json) : Except String Json := do
-  return .obj ((← j.getObj?).insert key v)
+private def unit (item : ModuleItem) : TopLevel :=
+  { span := none, item }
 
 /-- Retained and duplicated requests resolve relative to the file that now imports them. -/
-private def request (decl : Json) (fromFile file : String) : Except String Json := do
-  let original ← (← decl.getObjVal? "source").getObjValAs? String "value"
+private def request (source : Literal) (fromFile file : String) : Except String Literal := do
+  let some (.string original) := source.value | throw "a module request has no string value"
   let target ← rebaseRelativeRequest fromFile file original
-  if target == original then
-    return decl
-  setField decl "source" (literal target)
+  return if target == original then source else literal target
+
+private def importDecl (source : String) (names : List (String × String)) : ModuleItem :=
+  .import_ {
+    specifiers := names.toArray.map fun (publicName, localName) => .named (moduleName publicName) (identifier localName),
+    source := literal source, attributes := #[] }
+
+private def exportList (pairs : List (String × String)) : List ModuleItem :=
+  if pairs.isEmpty then []
+  else
+    [.exportNamed {
+      declaration := none, source := none, attributes := #[],
+      specifiers := pairs.toArray.map fun (published, localName) =>
+        { local_ := .identifier (identifier localName), exported := moduleName published } }]
 
 private def glueImports (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module) :=
   m.imports.map fun (src, names) =>
     let exports := exportsByModule.getD src []
-    let specs :=
-      names.map fun localName =>
-        let publicName := exportNameFor exports localName
-        node "ImportSpecifier"
-          [("local", identifier localName), ("imported", moduleName publicName)]
-    node "ImportDeclaration"
-      [("source", literal (relativeUrlSpecifier m.name src)), ("specifiers", toJson specs),
-        ("attributes", .arr #[])]
+    importDecl (relativeUrlSpecifier m.name src)
+      (names.map fun localName => (exportNameFor exports localName, localName))
 
-private def glueExports (m : Module) : List Json :=
-  if m.exports.isEmpty then []
-  else
-    let specs :=
-      m.exports.map fun (published, localName) =>
-        node "ExportSpecifier" [("local", identifier localName), ("exported", moduleName published)]
-    [node "ExportNamedDeclaration"
-        [("declaration", .null), ("source", .null), ("specifiers", toJson specs),
-          ("attributes", .arr #[])]]
+/-- A unit that requests another module: an import or a re-export. -/
+private def requestOf? : ModuleItem → Option Literal
+  | .import_ d => some d.source
+  | .exportNamed { source := some s, .. } => some s
+  | _ => none
 
-private def isRequest (s : Json) : Bool :=
-  LowerJson.typ s == "ImportDeclaration" ||
-    (LowerJson.typ s == "ExportNamedDeclaration" && !LowerJson.isNull (LowerJson.fld s "source"))
+private def rebase (fromFile file : String) (item : ModuleItem) : Except String ModuleItem :=
+  match item with
+  | .import_ d => return .import_ { d with source := ← request d.source fromFile file }
+  | .exportNamed e@{ source := some s, .. } => return .exportNamed { e with source := some (← request s fromFile file) }
+  | _ => pure item
 
-private def moduleProgram (asts : Array Json) (imports : List (Nat × Json)) (B : Bundle) (P : Plan)
-    (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module)
-    (hashbang : List (String × Json)) (fromFile : String) : Except String Json := do
+private def moduleProgram (asts : Array TopLevel) (imports : List (Nat × Option Span × ImportDeclaration)) (B : Bundle)
+    (P : Plan) (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module)
+    (hashbang : Option String) (fromFile : String) : Except String Program := do
   let held := Std.HashSet.ofList m.stmts
   let elsewhere := imports.filter fun (i, _) => !held.contains i
   let mut duplicated := #[]
   unless elsewhere.isEmpty do
     let uses := Std.HashSet.ofList (m.stmts.flatMap fun i => (B.stmt i).eager ++ (B.stmt i).lazy)
-    for (_, decl) in elsewhere do
+    for (_, span, decl) in elsewhere do
       let used :=
-        (LowerJson.items (LowerJson.fld decl "specifiers")).filter fun sp =>
-          uses.contains (LowerJson.specName (LowerJson.fld sp "local"))
+        decl.specifiers.filter fun
+          | .default l | .namespace l | .named _ l => uses.contains l.name
       unless used.isEmpty do
-        duplicated :=
-          duplicated.push (← request (← setField decl "specifiers" (.arr used)) fromFile m.name)
+        duplicated := duplicated.push { span, item := ← rebase fromFile m.name (.import_ { decl with specifiers := used }) }
   let statements ←
     m.stmts.mapM fun i => do
         let some statement := asts[i]? | throw s!"statement {i} is missing from the input AST"
         return statement
   -- Keep original directive strings in the prologue even when the plan adds imports.
   let (directives, rest) :=
-    statements.partition fun s =>
-      LowerJson.typ s == "ExpressionStatement" && (s.getObjValAs? String "directive").isOk
-  let (requests, body) := rest.partition isRequest
-  let requests ← requests.mapM (request · fromFile m.name)
+    statements.partition fun s => s.item matches .statement (.expression _ (some _))
+  let (requests, body) := rest.partition fun s => (requestOf? s.item).isSome
+  let requests ← requests.mapM fun s => return { s with item := ← rebase fromFile m.name s.item }
   let output :=
-    directives ++ requests ++ duplicated.toList ++ glueImports exportsByModule m ++ body ++
-      glueExports m
-  return node "Program"
-      ([("sourceType", .str "module"), ("body", toJson output)] ++
-        (if m.name == P.entry then hashbang else []))
+    directives ++ requests ++ duplicated.toList ++ (glueImports exportsByModule m).map unit ++ body ++
+      (exportList m.exports).map unit
+  return { body := output.toArray, sourceType := .module, hashbang := if m.name == P.entry then hashbang else none }
 
-def programs (asts : Array Json) (B : Bundle) (P : Plan) (source : String)
-    (fromFile : String := "bundle.mjs") : Except String Json := do
+/-- The `#!` line of a module source. -/
+private def hashbangOf (source : String) : Option String :=
+  if source.startsWith "#!" then
+    some (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString
+  else none
+
+def programs (asts : Array TopLevel) (B : Bundle) (P : Plan) (source : String)
+    (fromFile : String := "bundle.mjs") : Except String Files := do
   let imports :=
     asts.toList.zipIdx.filterMap fun (s, i) =>
-      if LowerJson.typ s == "ImportDeclaration" then some (i, s) else none
-  let hashbang :=
-    if source.startsWith "#!" then
-      [("hashbang",
-          Json.str
-            (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString)]
-    else []
+      match s.item with
+      | .import_ d => some (i, s.span, d)
+      | _ => none
   validateModulePaths (P.mods.map (·.name))
   let arr := B.toArray
   let exportsByModule : Std.HashMap ModName (List (Name × Name)) :=
     P.mods.foldr (fun m exports => exports.insert m.name (m.namedExportsFrom arr)) ∅
-  return Json.mkObj
-      (←
-        P.mods.mapM fun m => do
-            return (m.name, ← moduleProgram asts imports B P exportsByModule m hashbang fromFile))
+  P.mods.foldlM (init := {}) fun files m => do
+    return files.insert m.name (← moduleProgram asts imports B P exportsByModule m (hashbangOf source) fromFile)
 
 /-- Binding names that can be emitted in generated import and export specifiers. -/
 private def printableBinding (name : String) : Bool :=
@@ -128,73 +124,58 @@ private def printableBinding (name : String) : Bool :=
             "static", "eval", "arguments"].contains
         name
 
-private def coreIdentifier (name : String) : Except String Json := do
+private def coreIdentifier (name : String) : Except String Identifier := do
   unless printableBinding name do
     throw s!"unsupported CoreJS binding name `{name}`"
   return identifier name
 
 /-- Each constructed row keeps its authenticated source ordinal. Take the
 executable syntax from that row and publish exports from the constructed graph. -/
-private def sourceStatement (nodes : Array Json) (id : Nat) : Except String Json := do
+private def sourceStatement (nodes : Array TopLevel) (id : Nat) : Except String TopLevel := do
   let some ast := nodes[id]? | throw s!"source unit {id} is missing"
-  if LowerJson.isDefaultExpression ast then return ast
-  match ← ast.getObjValAs? String "type" with
-  | "ExportNamedDeclaration" | "ExportDefaultDeclaration" =>
-    let decl ← ast.getObjVal? "declaration"
-    unless ["VariableDeclaration", "FunctionDeclaration", "ClassDeclaration"].contains
-        (LowerJson.typ decl) do
-      throw s!"source unit {id} has no declaration to emit"
-    return decl
+  match ast.item with
+  | .exportDefault (.expression _) => return ast
+  -- The declaration node has no span of its own; a function or class keeps its print range.
+  | .exportNamed { declaration := some d, .. } => return unit (.statement (.declaration d))
+  | .exportDefault (.function_ f) => return unit (.statement (.declaration (.function_ f)))
+  | .exportDefault (.class_ c) => return unit (.statement (.declaration (.class_ c)))
+  | .exportNamed _ => throw s!"source unit {id} has no declaration to emit"
   | _ => return ast
 
-private def coreModule (m : CoreJS.Module) (nodes : Array Json) (hashbang : List (String × Json)) :
-    Except String Json := do
+private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (hashbang : Option String) :
+    Except String Program := do
   let imports ←
     m.imports.mapM fun req => do
         let specs ←
           req.names.mapM fun (published, localName) => do
-              return node "ImportSpecifier"
-                  [("local", ← coreIdentifier localName), ("imported", moduleName published)]
-        return node "ImportDeclaration"
-            [("source", literal (relativeUrlSpecifier m.name req.source)),
-              ("specifiers", toJson specs), ("attributes", .arr #[])]
+              return ImportSpecifier.named (moduleName published) (← coreIdentifier localName)
+        return ModuleItem.import_
+          { specifiers := specs.toArray, source := literal (relativeUrlSpecifier m.name req.source), attributes := #[] }
   let body ← m.body.mapM fun (id, _) => sourceStatement nodes id
-  let exportList (pairs : List (String × String)) : Except String (List Json) := do
+  let exportList (pairs : List (String × String)) : Except String (List ModuleItem) := do
     if pairs.isEmpty then return []
     let specs ← pairs.mapM fun (published, localName) => do
-      return node "ExportSpecifier"
-        [("local", ← coreIdentifier localName), ("exported", moduleName published)]
-    return [node "ExportNamedDeclaration"
-      [("declaration", .null), ("source", .null), ("specifiers", toJson specs),
-        ("attributes", .arr #[])]]
+      return ({ local_ := .identifier (← coreIdentifier localName), exported := moduleName published } : ExportSpecifier)
+    return [.exportNamed { declaration := none, source := none, specifiers := specs.toArray, attributes := #[] }]
   -- The expression publishes its own default binding. Keep the constructed
   -- export-table order when named exports appear on either side of it.
-  let (before, after) ← if body.any LowerJson.isDefaultExpression then do
+  let (before, after) ← if body.any (Lower.isDefaultExpression ·.item) then do
     let (before, rest) := m.exports.span (· != ("default", "default"))
     let _ :: after := rest | throw s!"{m.name}: default expression has no default export"
     pure (before, after)
   else pure ([], m.exports)
-  return node "Program"
-      ([("sourceType", .str "module"),
-        ("body", toJson (imports ++ (← exportList before) ++ body ++ (← exportList after)))] ++
-        hashbang)
+  return {
+    body := ((imports ++ (← exportList before)).map unit ++ body ++ (← exportList after).map unit).toArray,
+    sourceType := .module, hashbang }
 
 /-- Adapt the constructor's actual CoreJS modules to the existing ESTree
 printer. No plan is reconstructed here. -/
-def corePrograms (program : CoreJS.Program) (nodes : Array Json) (source : String) : Except String Json := do
+def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : String) : Except String Files := do
   let names := program.modules.map (·.name)
   validateModulePaths names
   unless names.Nodup && names.contains program.entry do
     throw "invalid CoreJS output module paths"
-  let hashbang :=
-    if source.startsWith "#!" then
-      [("hashbang",
-          Json.str
-            (source.takeWhile fun c => !['\n', '\r', '\u2028', '\u2029'].contains c).toString)]
-    else []
-  return Json.mkObj
-      (←
-        program.modules.mapM fun m => do
-            return (m.name, ← coreModule m nodes (if m.name == program.entry then hashbang else [])))
+  program.modules.foldlM (init := {}) fun files m => do
+    return files.insert m.name (← coreModule m nodes (if m.name == program.entry then hashbangOf source else none))
 
 end EsmSplit.ESTreeEmit

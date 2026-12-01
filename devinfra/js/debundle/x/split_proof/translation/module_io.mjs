@@ -5,7 +5,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { dumpParsed } from "./annotated_estree.mjs";
 import { acorn, dump, eslintScope, loadSnapshot } from "./parser.mjs";
-import { literalKey, needsPrintRange, parseModule } from "./scope_metadata.mjs";
+import { literalKey, needsPrintRange, parseModule, topLevelStatements } from "./scope_metadata.mjs";
 
 const linkedAnnotations = { includeOpaqueCaptures: true };
 
@@ -145,7 +145,6 @@ function checkOutput(manifestPath, dir, checkedPath) {
     );
   }
 
-  const grouped = [];
   const files = Object.create(null);
   for (const { programs, source, verbatim } of parts) {
     for (const [name, ast] of Object.entries(programs)) {
@@ -171,11 +170,12 @@ function checkOutput(manifestPath, dir, checkedPath) {
         const decl = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
         return decl?.type === "VariableDeclaration" && decl.declarations.length > 1;
       });
-      if (!hasGroup) throw new Error(`output module ${name} differs from its generated ESTree`);
-      grouped.push({ name, planned, observed });
+      const units = (program) => ({ ...program, body: topLevelStatements(program).map(({ node }) => node) });
+      if (!hasGroup || !isDeepStrictEqual(units(planned), units(observed)))
+        throw new Error(`output module ${name} differs from its generated ESTree`);
     }
   }
-  writeJson(checkedPath, { files, grouped });
+  writeJson(checkedPath, { files });
 }
 
 try {

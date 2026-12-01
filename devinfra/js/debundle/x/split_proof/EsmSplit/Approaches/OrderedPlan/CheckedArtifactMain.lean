@@ -27,7 +27,7 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
         timePhase timings "source_lowering" fun _ =>
             IO.ofExcept (CoreJS.LinkedInput.decodeSingletonSource input.program spec.entry)
       let sparse := (← IO.getEnv "SPLIT_PROOF_TEST_SPARSE") == some "1"
-      let (programs, check) : Json × (Json → IO (Except CertificationRefusal Unit)) ←
+      let (programs, check) : ESTree.Files × (Readback → IO (Except CertificationRefusal Unit)) ←
         if sparse then
           do
             let placement ←
@@ -42,9 +42,9 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
               timePhase timings "output_ast" fun _ =>
                   IO.ofExcept (SparseArtifact.prepare input.program input.source placement)
             pure
-                (prepared.programs, fun files =>
+                (prepared.programs, fun readback =>
                   timePhase timings "checked_correspondence" fun _ =>
-                    match SparseArtifact.verify input.program files built prepared.plan with
+                    match SparseArtifact.verify input.program readback.files built prepared.plan with
                     | .ok _ => pure (.ok ())
                     | .error reason => pure (.error { reason }))
         else
@@ -56,9 +56,9 @@ private def run (manifestPath out : System.FilePath) (requested : Guarantee) (ch
               timePhase timings "output_ast" fun _ =>
                   IO.ofExcept (ESTreeEmit.programs nodes built.bundle built.plan input.source)
             pure
-                (programs, fun files =>
+                (programs, fun readback =>
                   timePhase timings "checked_correspondence" fun _ =>
-                    match CheckedArtifact.verify input.program files built with
+                    match CheckedArtifact.verify input.program readback.files built with
                     | .ok _ => pure (.ok ())
                     | .error reason => pure (.error { reason }))
       let part : OutputPart := { programs, source := input.source, input := input.input, work }
