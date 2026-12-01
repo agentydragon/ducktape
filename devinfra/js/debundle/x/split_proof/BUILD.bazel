@@ -1123,6 +1123,7 @@ lean_library(
     deps = [
         ":corejs_linked_behavior",
         ":corejs_opaque_frame",
+        ":corejs_reachability",
     ],
 )
 

@@ -69,10 +69,10 @@ private theorem pivotAgree {intrinsics : List StableIntrinsic} {ready : State Wo
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
   refine ⟨fun w hw n final => checkedPivot_move n final (localStep w hw n) (checks.forWorld w),
-    bound, fun w hw n hn v out world => ?_⟩
+    bound, fun w hw n hn v out world view => ?_⟩
   exact checkedReads_throw n (Local.of_false (localStep w hw n))
     ⟨checks.forWorld w, fun _ h => by simp at h⟩
-    region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw n hn t ht) v out world
+    region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw n hn t ht) v out world view
 
 /-- A checked reading pivot that completes agrees on every outcome. -/
 private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
@@ -84,10 +84,10 @@ private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State Wo
       (pre ++ [pivot] ++ crossed ++ suffix) := by
   obtain ⟨bound, completes⟩ := completionChecked_sound done
   refine ⟨fun w _ n final => checkedReads_move n final (reads w n) (checks.forWorld w),
-    bound, fun w hw n hn v out world => ?_⟩
+    bound, fun w hw n hn v out world view => ?_⟩
   exact checkedReads_throw n (reads w n) (checks.forWorld w) region0
     (CheckedInit.initialized (checks.forWorld w) (init.forWorld w) n)
-    (fun t ht => completes w hw n hn t ht) v out world
+    (fun t ht => completes w hw n hn t ht) v out world view
 
 /-- An inert pivot leaves every reset state as it is. -/
 private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
@@ -95,7 +95,7 @@ private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State Wo
     (region0 : ready.region = 0) :
     RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
       (pre ++ [pivot] ++ crossed ++ suffix) := by
-  refine ⟨fun w hw n final => ?_, 1, fun w hw n hn v out world => ?_⟩
+  refine ⟨fun w hw n final => ?_, 1, fun w hw n hn v out world view => ?_⟩
   · apply Iff.symm
     apply
       runUnits_pivot n _ _ _ pivot (fun _ => True) _ _ (fun _ _ => trivial)
@@ -153,12 +153,12 @@ private def checkMaskedMove? (intrinsics : List StableIntrinsic) (ready : State 
           simpa only [List.append_nil] using (inner []).1 w hw n t
         intro suffix
         obtain ⟨bound, thrown⟩ := (inner []).2
-        refine ⟨ok suffix, bound, fun w hw n hn v out world => ?_⟩
+        refine ⟨ok suffix, bound, fun w hw n hn v out world view => ?_⟩
         apply throwsAt_append_congr (fun t => by simpa only [List.append_nil] using ok [] w hw n t)
-        intro v out world
+        intro v out world view
         rw [← restore w, throwsAt_put_isolated hq scope (Access.linkState access) H C,
           throwsAt_put_isolated hq reordered (Access.linkState access) H C]
-        simpa only [List.append_nil] using thrown w hw n hn v out world⟩
+        simpa only [List.append_nil] using thrown w hw n hn v out world view⟩
 
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
@@ -265,7 +265,7 @@ private theorem rotateAgree {intrinsics : List StableIntrinsic} {ready : State W
     (quiet : ∀ u ∈ [b] ++ group, u.stmt.quietAhead = true) :
     RunsAgree intrinsics ready (pre ++ [b] ++ group ++ suffix) (pre ++ group ++ [b] ++ suffix) := by
   refine ⟨fun w hw n final => rotateLocal n _ final pre group suffix b (hb w hw n)
-    (locals w hw n), 0, fun w hw n _ v out world => ?_⟩
+    (locals w hw n), 0, fun w hw n _ v out world view => ?_⟩
   have noThrow : ∀ u ∈ ([b] ++ group) ++ (group ++ [b]), ∀ s : State w, (unitStep n u s).NoThrow := by
     intro u hu s
     have hq : u.stmt.quietAhead = true := by
@@ -283,6 +283,7 @@ private theorem rotateAgree {intrinsics : List StableIntrinsic} {ready : State W
     simpa using rotateLocal n s t [] group [] b (hb w hw n) (locals w hw n)
   simpa only [List.append_assoc] using
     throwsAt_quiet_segment (pre := pre) (suffix := suffix) noThrow ok (linkState w ready) v out world
+      view
 
 /-- For crossed code X, a local group G and its later initializer b, prove
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
@@ -453,22 +454,24 @@ private theorem throwEquivalent_of_agree {intrinsics : List StableIntrinsic}
   have units (P : Program) (link : CheckedLink P World.probe) (w : World) (m : Nat) :
       runProgram w m P = runUnits m (unitsOf link.linked) (linkState w link.ready) :=
     run_after_link m (link.forWorld w)
-  intro w hw v out world
+  intro w hw v out world view
   constructor
-  · rintro ⟨n, t, run, hout, hworld⟩
+  · rintro ⟨n, t, run, hout, hworld, hview⟩
     have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
     rw [units source before] at raised
-    obtain ⟨t', run', hout', hworld'⟩ := (thrown w hw (max n bound) (Nat.le_max_right _ _) v out
-      world).mp ⟨t, raised, hout, hworld⟩
-    refine ⟨max n bound, t', ?_, hout', hworld'⟩
+    obtain ⟨t', run', hout', hworld', hview'⟩ :=
+      (thrown w hw (max n bound) (Nat.le_max_right _ _) v out world view).mp
+        ⟨t, raised, hout, hworld, hview⟩
+    refine ⟨max n bound, t', ?_, hout', hworld', hview'⟩
     rw [units candidate after, ← congrArg (linkState w) initial]
     exact run'
-  · rintro ⟨n, t, run, hout, hworld⟩
+  · rintro ⟨n, t, run, hout, hworld, hview⟩
     have raised := fuel_mono run (by simp) (Nat.le_max_left n bound)
     rw [units candidate after, ← congrArg (linkState w) initial] at raised
-    obtain ⟨t', run', hout', hworld'⟩ := (thrown w hw (max n bound) (Nat.le_max_right _ _) v out
-      world).mpr ⟨t, raised, hout, hworld⟩
-    exact ⟨max n bound, t', by rw [units source before]; exact run', hout', hworld'⟩
+    obtain ⟨t', run', hout', hworld', hview'⟩ :=
+      (thrown w hw (max n bound) (Nat.le_max_right _ _) v out world view).mpr
+        ⟨t, raised, hout, hworld, hview⟩
+    exact ⟨max n bound, t', by rw [units source before]; exact run', hout', hworld', hview'⟩
 
 /-- Check the complete linked schedules. Callers checking additional public
 interfaces can use the same linker witnesses. -/

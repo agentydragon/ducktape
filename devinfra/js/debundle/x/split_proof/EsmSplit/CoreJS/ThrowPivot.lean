@@ -60,6 +60,52 @@ theorem CommuteOn.mono {α β : Type} {P Q : State W → Prop} {A : M W α} {B :
     (h : CommuteOn P A B) (imp : ∀ s, Q s → P s) : CommuteOn Q A B :=
   fun s hs => h s (imp s hs)
 
+/-- An isolated unit that throws keeps the envelope outside `q`, and throws a value inside it. -/
+theorem isolated_throw {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit} (safe : IsolatedUnit q u)
+    {s t : State W} {v : Val} (access : Access [] (Outside q) s)
+    (run : unitStep n u s = .throw v t) : Access [] (Outside q) t ∧ SafeVal (Outside q) v := by
+  obtain ⟨_, frame⟩ := isolatedFrame (w := W) hq n safe
+  have hp := frame.accessible _ (Access.withRegion access (u.id + 1)) safe.1
+  unfold unitStep runUnit at run
+  rw [inRegion_result] at run
+  cases h : execStmt n u.env u.stmt { s with region := u.id + 1 } with
+  | throw v' t' =>
+    rw [h] at run hp
+    cases run
+    exact ⟨hp.2, hp.1⟩
+  | ok _ _ => rw [h] at run; cases run
+  | unknown _ _ => rw [h] at run; cases run
+  | fuel => rw [h] at run; cases run
+
+/-- Units isolated from `q` that throw keep the envelope outside `q`, and throw a
+value inside it. -/
+theorem runUnits_throw_isolated {q n : Nat} (hq : q ≠ 0) :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit q u) → ∀ (s t : State W) (v : Val),
+      Access [] (Outside q) s → runUnits n us s = .throw v t →
+        Access [] (Outside q) t ∧ SafeVal (Outside q) v
+  | [], _, _, _, _, _, run => by cases run
+  | u :: us, iso, s, t, v, access, run => by
+    rw [runUnits_cons_apply] at run
+    cases h : unitStep n u s with
+    | ok f t1 =>
+      rw [h] at run
+      exact runUnits_throw_isolated hq us (fun x hx => iso x (List.mem_cons_of_mem _ hx)) t1 t v
+        (isolated_access hq (iso u List.mem_cons_self) access h) run
+    | throw v' t' =>
+      rw [h] at run
+      cases run
+      exact isolated_throw hq (iso u List.mem_cons_self) access h
+    | unknown _ _ => rw [h] at run; cases run
+    | fuel => rw [h] at run; cases run
+
+/-- Replacing region `q` after isolated units throw leaves the view unchanged. -/
+theorem view_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
+    (iso : ∀ u ∈ us, IsolatedUnit q u) {s t : State W} {v : Val} (access : Access [] (Outside q) s)
+    (run : runUnits n us s = .throw v t) (H : Array Obj) (C : Array Binding) :
+    View (t.put q H C) v = View t v := by
+  obtain ⟨access', safe⟩ := runUnits_throw_isolated hq us iso s t v access run
+  exact view_put access' safe (unprotected_away q _).region H C
+
 /-- A checked reading pivot that completes ends with the same uncaught
 exceptions in both orders. With no reads this is the plain pivot. -/
 theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUnit}
@@ -69,9 +115,9 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
     (hinit : ∀ t, runUnits n pre ready = .ok () t → ∀ a ∈ reads, CellInit t a)
     (completes : ∀ t : State W, PivotReady ready pivot reads t →
       ∃ f u, execStmt n pivot.env pivot.stmt { t with region := pivot.id + 1 } = .ok f u)
-    (v : Val) (out : Array String) (world : Host W) :
-    ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready v out world ↔
-      ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready v out world := by
+    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) ready v out world view ↔
+      ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) ready v out world view := by
   have hr : pivot.id + 1 ≠ 0 := by omega
   let P : State W → Prop := fun s => ReadsAccess pivot reads s ∧ PivotReady ready pivot reads s
   have hprefix : ∀ t, runUnits n pre ready = .ok () t → P t := by
@@ -107,8 +153,12 @@ theorem checkedReads_throw {ready : State W} {pre crossed suffix : List LinkedUn
   have replace : ∀ u ∈ crossed, ∀ t, P t → ∀ H C,
       unitStep n u (t.put (pivot.id + 1) H C) = (unitStep n u t).put (pivot.id + 1) H C :=
     fun u hu t ht H C => FramesAt.runUnit_replace (checks.frame n hu t ht.1) H C
+  have hidden : ∀ t, P t → ∀ v t', runUnits n crossed t = .throw v t' → ∀ H C,
+      View (t'.put (pivot.id + 1) H C) v = View t' v :=
+    fun t ht _ _ run H C => view_put_isolated hr
+      (fun u hu => checks.pivot.scope u (List.mem_append_right _ hu)) ht.1.1 run H C
   exact runUnits_pivot_throw n (pivot.id + 1) pre crossed suffix pivot P ready hprefix hkeep hcomm
-    completes' replace v out world
+    completes' replace hidden v out world view
 
 /-- The binding at `a` is initialized and mutable in `s`. -/
 def writableAt {w : World} (s : State w) (a : Addr) : Bool :=
@@ -285,11 +335,12 @@ theorem CheckedInit.initialized {w : World} {ready : State w} {pre crossed : Lis
 /-- Agreeing on normal ends and on throws of a block extends to any suffix. -/
 theorem throwsAt_append_congr {n : Nat} {a a' suffix : List LinkedUnit} {s : State W}
     (ok : ∀ t, runUnits n a s = .ok () t ↔ runUnits n a' s = .ok () t)
-    (thrown : ∀ v out world, ThrowsAt n a s v out world ↔ ThrowsAt n a' s v out world)
-    (v : Val) (out : Array String) (world : Host W) :
-    ThrowsAt n (a ++ suffix) s v out world ↔ ThrowsAt n (a' ++ suffix) s v out world := by
+    (thrown : ∀ v out world view,
+      ThrowsAt n a s v out world view ↔ ThrowsAt n a' s v out world view)
+    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n (a ++ suffix) s v out world view ↔ ThrowsAt n (a' ++ suffix) s v out world view := by
   rw [throwsAt_append, throwsAt_append]
-  exact or_congr (thrown v out world) (exists_congr fun t => and_congr_left fun _ => ok t)
+  exact or_congr (thrown v out world view) (exists_congr fun t => and_congr_left fun _ => ok t)
 
 /-- A unit that leaves every reset state as it is can be dropped from a run. -/
 theorem runUnits_idle {n : Nat} {pivot : LinkedUnit}
@@ -332,20 +383,21 @@ theorem runUnits_put_isolated {q n : Nat} (hq : q ≠ 0) :
 
 theorem throwsAt_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
     (iso : ∀ u ∈ us, IsolatedUnit q u) {s : State W} (access : Access [] (Outside q) s) (H C)
-    (v : Val) (out : Array String) (world : Host W) :
-    ThrowsAt n us (s.put q H C) v out world ↔ ThrowsAt n us s v out world := by
+    (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n us (s.put q H C) v out world view ↔ ThrowsAt n us s v out world view := by
   simp only [ThrowsAt, runUnits_put_isolated hq us iso s access H C]
   constructor
-  · rintro ⟨t, run, hout, hworld⟩
+  · rintro ⟨t, run, hout, hworld, hview⟩
     cases h : runUnits n us s with
     | throw v' t' =>
       rw [h] at run
       simp only [Res.put, Res.throw.injEq] at run
       obtain ⟨rfl, rfl⟩ := run
-      exact ⟨t', rfl, hout, hworld⟩
+      exact ⟨t', rfl, hout, hworld, (view_put_isolated hq iso access h H C).symm.trans hview⟩
     | ok _ _ | unknown _ _ | fuel => rw [h] at run; simp [Res.put] at run
-  · rintro ⟨t, run, hout, hworld⟩
-    exact ⟨t.put q H C, by rw [run]; rfl, hout, hworld⟩
+  · rintro ⟨t, run, hout, hworld, hview⟩
+    exact ⟨t.put q H C, by rw [run]; rfl, hout, hworld,
+      (view_put_isolated hq iso access run H C).trans hview⟩
 
 /-- Two linked unit lists end normally in the same states at every bound, and
 above some bound with the same uncaught exceptions. -/
@@ -353,12 +405,14 @@ def RunsAgree (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (a b : List LinkedUnit) : Prop :=
   (∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n (final : State w),
     runUnits n a (linkState w ready) = .ok () final ↔ runUnits n b (linkState w ready) = .ok () final) ∧
-  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, bound ≤ n → ∀ v out (world : Host w),
-    ThrowsAt n a (linkState w ready) v out world ↔ ThrowsAt n b (linkState w ready) v out world
+  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, bound ≤ n →
+    ∀ v out (world : Host w) view,
+    ThrowsAt n a (linkState w ready) v out world view ↔
+      ThrowsAt n b (linkState w ready) v out world view
 
 theorem RunsAgree.refl (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (a : List LinkedUnit) : RunsAgree intrinsics ready a a :=
-  ⟨fun _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ => Iff.rfl⟩
+  ⟨fun _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ _ => Iff.rfl⟩
 
 theorem RunsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {a b c : List LinkedUnit} (ab : RunsAgree intrinsics ready a b)
@@ -366,15 +420,15 @@ theorem RunsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World
   obtain ⟨okAB, boundAB, throwAB⟩ := ab
   obtain ⟨okBC, boundBC, throwBC⟩ := bc
   refine ⟨fun w hw n final => (okAB w hw n final).trans (okBC w hw n final), max boundAB boundBC,
-    fun w hw n hn v out world => ?_⟩
-  exact (throwAB w hw n (by omega) v out world).trans
-    (throwBC w hw n (by omega) v out world)
+    fun w hw n hn v out world view => ?_⟩
+  exact (throwAB w hw n (by omega) v out world view).trans
+    (throwBC w hw n (by omega) v out world view)
 
 theorem RunsAgree.symm {intrinsics : List StableIntrinsic} {ready : State World.probe}
     {a b : List LinkedUnit} (ab : RunsAgree intrinsics ready a b) : RunsAgree intrinsics ready b a := by
   obtain ⟨ok, bound, thrown⟩ := ab
   exact ⟨fun w hw n final => (ok w hw n final).symm,
-    bound, fun w hw n hn v out world => (thrown w hw n hn v out world).symm⟩
+    bound, fun w hw n hn v out world view => (thrown w hw n hn v out world view).symm⟩
 
 /-- Equal runs at every bound agree on every outcome. -/
 theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State World.probe}
@@ -382,7 +436,7 @@ theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State Wor
     (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
       runUnits n a (linkState w ready) = runUnits n b (linkState w ready)) :
     RunsAgree intrinsics ready a b :=
-  ⟨fun w hw n final => by rw [runs w hw n], 0, fun w hw n _ v out world => by
+  ⟨fun w hw n final => by rw [runs w hw n], 0, fun w hw n _ v out world view => by
     simp only [ThrowsAt, runs w hw n]⟩
 
 /-- A run of units that never throw ends without an exception. -/
@@ -403,13 +457,15 @@ the same states, keeps the uncaught exceptions of any surrounding run. -/
 theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit}
     (quiet : ∀ u ∈ a ++ b, ∀ s : State W, (unitStep n u s).NoThrow)
     (ok : ∀ (s t : State W), runUnits n a s = .ok () t ↔ runUnits n b s = .ok () t)
-    (s : State W) (v : Val) (out : Array String) (world : Host W) :
-    ThrowsAt n (pre ++ a ++ suffix) s v out world ↔ ThrowsAt n (pre ++ b ++ suffix) s v out world := by
+    (s : State W) (v : Val) (out : Array String) (world : Host W)
+    (view : HeapNode → Option (Obj ⊕ Binding)) :
+    ThrowsAt n (pre ++ a ++ suffix) s v out world view ↔
+      ThrowsAt n (pre ++ b ++ suffix) s v out world view := by
   have quietA := runUnits_noThrow a (fun u hu => quiet u (List.mem_append_left _ hu))
   have quietB := runUnits_noThrow b (fun u hu => quiet u (List.mem_append_right _ hu))
-  have dropA : ∀ t, ¬ ThrowsAt n a t v out world := fun t ⟨u, run, _⟩ => by
+  have dropA : ∀ t, ¬ ThrowsAt n a t v out world view := fun t ⟨u, run, _⟩ => by
     have := quietA t; rw [run] at this; exact this
-  have dropB : ∀ t, ¬ ThrowsAt n b t v out world := fun t ⟨u, run, _⟩ => by
+  have dropB : ∀ t, ¬ ThrowsAt n b t v out world view := fun t ⟨u, run, _⟩ => by
     have := quietB t; rw [run] at this; exact this
   rw [List.append_assoc, List.append_assoc, throwsAt_append, throwsAt_append]
   refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun _ => ?_)

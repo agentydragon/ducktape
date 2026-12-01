@@ -114,7 +114,7 @@ def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source
         return ⟨exports, preserves_of_runs fun w _ n => runs w (anyWorld w) n⟩
       | .normalCompletion, normal =>
         return ⟨exports, fun w _ final => normal w (anyWorld w) final,
-          fun w _ v out world => throws w (anyWorld w) v out world⟩
+          fun w _ v out world view => throws w (anyWorld w) v out world view⟩
     | .error pivot => throw s!"{exact}; {pivot.reason}"
 
 def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false) :
