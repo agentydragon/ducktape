@@ -275,6 +275,7 @@ something of that kind, not necessarily that code or syntax.
       move, never an unsound one. Require exactly one match per selector and
       report which selectors stop matching on a new snapshot; every operation
       is rechecked against the new input.
+      Design and measurements: [plans/selectors.md](plans/selectors.md).
 - [ ] **Unit identity across parsers.** If a front end resolves selectors
       with a different parser, address units by source span and have the CLI
       check that each span is exactly one of its units.
