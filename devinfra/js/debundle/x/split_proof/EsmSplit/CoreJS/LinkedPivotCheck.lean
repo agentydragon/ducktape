@@ -64,7 +64,7 @@ abbrev PivotLocalFor (intrinsics : List StableIntrinsic) (u : LinkedUnit) :=
 
 /-- A closed string expression reads no lexical or host state. Host reads need
 the selected descriptor's own proof. Both feed the same declaration step. -/
-private def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
+def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
     Option
       (PLift
         (∀ w,

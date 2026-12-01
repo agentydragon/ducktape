@@ -144,33 +144,19 @@ Handling ideas below are untested sketches, not decisions.
       tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
-- [ ] **Trusted base: the no-throw gate for pivots that read nothing
-      foreign.** The pivot proof relates normal completions only, so it does
-      not show that a moved declaration cannot throw ahead of crossed
-      effects. For a declaration that reads other units' bindings, Lean
-      proves it (`checkedInit_noThrow` in
-      [`LinkedPivotInit.lean`](../../EsmSplit/CoreJS/LinkedPivotInit.lean)):
-      its initializer is primitives, binding reads, arrays and string-keyed
-      object literals, and each read binding is initialized before it runs.
-      The proof is checked per move but not yet part of the transition's
-      stated guarantee, which stays `NormalEquivalent`; exporting it needs a
-      guarantee that composes across transitions. Inert units and lexical
-      declarations of ready initializers that read nothing are proven too
-      (`quietAhead_noThrow` in
-      [`QuietAhead.lean`](../../EsmSplit/CoreJS/QuietAhead.lean)).
-      So are functions, regular expressions, literal arithmetic and local
-      unary operators in such initializers, opaque statements that only
-      make lexical closures, and classes with literal members and no static
-      field (the parser refuses a static `prototype` member as the early
-      SyntaxError it is), and `var` declarations of such initializers whose
-      reads are their own (`checkedVar_noThrow`: the binding is initialized
-      at link, and the units before it are isolated from its region). Object
-      literal methods and static fields whose initializers read no binding
-      are covered too (`evalMembers_keys`, `staticInitializers_noThrow`).
-      So are opaque `var` closures (`initClosures_noThrow` over bindings
-      writable at link). Static field initializers that read a binding and
-      fields named `prototype` still rely on the syntactic
-      `throwingAdvance?` gate in `Hoisted.lean`.
+- [ ] **State the no-throw proofs in the transition guarantee.** Every unit
+      run ahead of units it followed is proven not to throw there
+      (`quietAhead_noThrow`, `pureDecl_noThrow`, `checkedVar_noThrow`,
+      `checkedInit_noThrow`), and the checker refuses the move otherwise.
+      `Transition.preserves` still states `NormalEquivalent` only, and a
+      positional no-throw fact does not compose through
+      `normalEquivalent_trans`. Owner decision pending on the guarantee shape.
+- [ ] **Initializers outside the proven fragment cannot run ahead.** Classes
+      whose static field initializers read a binding, classes with a field
+      named `prototype`, `var` declarations of such initializers, and
+      declarations that read their own binding are refused when they would
+      cross a unit (`may throw ahead of crossed units`). Sketch for static
+      reads: carry `Initialized` into the class's scope frame.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The

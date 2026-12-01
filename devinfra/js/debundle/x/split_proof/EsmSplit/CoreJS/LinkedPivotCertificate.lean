@@ -149,17 +149,13 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
     | none =>
       throw
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
-  -- A ready declaration that is not `quietAhead`, or an opaque statement with
-  -- `var` closures, reads or writes its own bindings; `checkedVar_noThrow`
-  -- proves a checked one cannot throw here, given the unmasked frame.
-  let needsVar :=
-    match pivot.unit.stmt with
-    | .decl _ _ e => e.ready && !pivot.unit.stmt.quietAhead
-    | .opaque _ decls _ _ (.closures _) => decls.any (·.2 == .var)
-    | _ => false
+  -- The pivot runs ahead of crossed units, so it must not throw there:
+  -- `quietAhead_noThrow` and `pureDecl_noThrow` hold from any state, and
+  -- `checkedVar_noThrow` from the state after `pre`, given the unmasked frame.
+  let needsVar := !(pivot.unit.stmt.quietAhead || pureDecl intrinsics pivot.unit.stmt)
   if needsVar && !varPivot ready pivot.unit then
     throw (.unclassified
-      s!"unit {pivot.unit.id} may read or write its own binding before its initialization")
+      s!"unit {pivot.unit.id} may throw ahead of crossed units: its initializer is not proven not to throw, or it may use its own binding before its initialization")
   match checkPivot ready pre crossed pivot.unit with
   | .ok ⟨checks⟩ =>
     return ⟨by
@@ -241,6 +237,9 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
                   .ok () final)) :=
   do
   let ⟨hb⟩ ← checkedLocal? intrinsics b.unit
+  -- Each checked move below sees a prefix without the units rotated around it,
+  -- so only units that cannot throw from any state may take this path.
+  guard (b.unit.stmt.quietAhead && group.all (·.unit.stmt.quietAhead))
   if checked :
       group.all (fun a => b.unit.id != a.unit.id && (checkedLocal? intrinsics a.unit).isSome) then
     let ⟨moveB⟩ ← (checkMove intrinsics ready pre crossed (group ++ suffix) b).toOption

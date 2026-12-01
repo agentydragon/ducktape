@@ -124,3 +124,12 @@ test("refuse to initialize a binding a hoisted function reads before it runs", (
     /the linked state already exposes the region of unit 2/
   );
 });
+
+test("refuse to run ahead a class whose static field reads a binding", () => {
+  // Lean has no proof that the read cannot throw, so the class stays in order.
+  rejectMove(
+    '!(function () { globalThis.seen = "prologue"; })(); class Box { static self = Box; } export { Box };',
+    [1],
+    /unit 1 may throw ahead of crossed units/
+  );
+});
