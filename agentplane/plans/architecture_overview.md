@@ -31,7 +31,9 @@ the operator run and configure? Which components can they leave out entirely?
 
 Both cases need Identities and policy bindings. Identities now live in PostgreSQL. Kubernetes
 still holds policy sets, bindings and workload credential registrations. Moving sets and bindings
-into PolicyService's database is selected. The store for credential registrations is still open.
+into PolicyService's database is selected. At cutover, Crossplane recreates the sets and bindings
+defined in cdk8s through ordinary policy CRUD. The new policy tables start empty. The existing
+Identity records keep their UIDs. The store for credential registrations is still open.
 [Policy cutovers](task_dag.md#grant_objects_db_design--plan-the-policybinding-and-policyset-cutovers)
 
 One binary with optional listeners could satisfy both cases if enabling one capability requires

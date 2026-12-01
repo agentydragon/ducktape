@@ -3925,11 +3925,10 @@ replica with a current view.
 
 ### `GRANT_OBJECTS_DB_DESIGN` — plan the PolicyBinding and PolicySet cutovers
 
-**Ready for cutover planning.** The operator selected PolicyService's PostgreSQL database as the
-authoritative store for both `PolicyBinding` and `PolicySet`. As with Identity, optional Kubernetes
-declarations in `agentplane.m.allegedly.works` reconcile through `crossplane-provider-agentplane`,
-with one package per kind. Plan each cutover, including direct readers, API and GitOps writers,
-and existing dynamic grants.
+**In progress (Sol worker, 2026-11-30).** The operator selected PolicyService's PostgreSQL database as the
+authoritative store for both `PolicyBinding` and `PolicySet`. Crossplane uses ordinary policy CRUD
+to reconcile the managed resources rendered by cdk8s. The Kubernetes object and its reconciliation
+status belong to Crossplane. Agentplane stores the policy record.
 
 Agentplane CRDs that name an Identity today (read from the CRD schemas on staging, 2026-11-30):
 `PolicyBinding` (`spec.subject.identity`), `PolicySet` (`spec.rules[].environments[].boundIdentity`),
@@ -3938,23 +3937,20 @@ stays in Kubernetes for now (operator, 2026-11-30). `EgressCredential`, `Kuberne
 `ManagedServiceAccount`, `SandboxTemplate` and `ServiceAccountGrant` name no Identity and are not in
 this node's scope; they could follow the same pattern later.
 
-Questions for the operator, with a recommendation:
-
-- **Order.** Recommend `PolicyBinding` first (it is the grant itself, it carries the expiry job, and it
-  replaces the Identity-ownership label and cascade with a reference) and `PolicySet` second (bindings
-  name PolicySets by name, so a moved binding can keep naming a Kubernetes PolicySet in between).
+- **Order.** Verify that each binding resolves its referenced sets before switching consumers.
   Track workload credential registrations as a possible later move. Inventory standing credentials
   such as OpenClaw's as well as Sandbox-issued ones when deciding their ownership.
 - **What stays in Kubernetes.** The Policy Controller expires `PolicyBinding`s and keeps the
   `RoleBinding`s they grant (README). Recommend RoleBindings stay Kubernetes objects, derived from the
   database record by the same controller.
-- **Declaration.** Recommend the same managed-resource shape as `Identity` (name is the external name,
-  record UID in status, Crossplane's `Delete` honored). The cdk8s charts declare bindings and sets
-  today; the cutover for each kind needs an inventory of the declared objects first (not counted here).
-- **Cutover.** Inventory grants created through the app or `orchestration_v1` as well as declared
-  records. Plan how to preserve live subjects, rule contents, expiry and ownership through the switch.
+- **GitOps.** Render the sets and bindings that cdk8s defines as managed resources in
+  `agentplane.m.allegedly.works`. Crossplane creates and reconciles them using the standard API.
+- **Cutover (decided).** Start the two policy tables empty. Only the sets and bindings defined
+  by cdk8s are wanted in the new store. Kubernetes-only records and their UIDs can be discarded.
+  Order the provider, GitOps resources and readers so the desired grants are in place when needed.
+  This decision applies to these two kinds. Identity records keep their UIDs.
 
-**Exit:** an order, declaration shape and data-preserving reader/writer cutover for each kind.
+**Exit:** a rollout order for each kind, its GitOps resources, writers and readers.
 Each implementation can proceed as soon as its own cutover is specified.
 
 ### `POLICYBINDING_DB` — PolicyBinding moves into the database, with a provider kind
@@ -3965,9 +3961,8 @@ Identity-ownership label and the sweeper from slice 4.3 become a foreign
 key; `crossplane-provider-agentplane` gains a `PolicyBinding` kind; the Policy Controller derives
 RoleBindings and expires bindings from the database record. Creating an Identity-bound grant checks
 the live Identity UID and writes the binding in one transaction. **Exit:** bindings created through the app,
-`orchestration_v1` and declarations are database records; deleting an Identity with bindings is one
-transaction; the Kubernetes `PolicyBinding` backend is removed or reduced to the provider's declaration
-kind.
+`orchestration_v1` and Crossplane are database records; deleting an Identity with bindings is one
+transaction. PostgreSQL is the sole authoritative store for policy bindings.
 
 ### `POLICYSET_DB` — PolicySet moves into the database, with a provider kind
 
