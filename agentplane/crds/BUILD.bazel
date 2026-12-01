@@ -113,14 +113,6 @@ cdk8s_import(
 )
 
 cdk8s_import(
-    name = "identity",
-    crd = "manifests/crd-identities.yaml",
-    module_name = "agentplane_identity_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
     name = "kubernetesroleset",
     crd = "manifests/crd-kubernetesrolesets.yaml",
     module_name = "agentplane_kubernetesroleset_crds",
@@ -145,11 +137,10 @@ cdk8s_import(
 )
 
 py_test(
-    name = "test_identity_admission",
-    srcs = ["test_identity_admission.py"],
+    name = "test_kubernetes_account_admission",
+    srcs = ["test_kubernetes_account_admission.py"],
     deps = [
         "//:conftest",
-        "//agentplane:crd_group",
         "//agentplane/testing:crd_admission",
         "@pypi//pytest_bazel",
     ],

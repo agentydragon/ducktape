@@ -1,21 +1,11 @@
-"""Exercise the identity and Kubernetes account schemas through Kubernetes admission and CEL."""
-
-from typing import Any
+"""Exercise the Kubernetes account schemas through Kubernetes admission and CEL."""
 
 import pytest_bazel
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.testing.crd_admission import CrdAdmission, crd_namespace
 
-NAMESPACE = "identity-admission"
+NAMESPACE = "account-admission"
 SERVICE_ACCOUNT = {"namespace": "test-accounts", "name": "test-shared-account"}
-
-
-async def _identity(identities: CrdAdmission) -> dict[str, Any]:
-    identity = await identities.create("test-agent", {"description": "Test agent"})
-    for spec in ({}, {"description": ""}):
-        await identities.rejects_create(spec)
-    return identity
 
 
 async def _role_sets(role_sets: CrdAdmission) -> None:
@@ -73,14 +63,8 @@ async def _grants(grants: CrdAdmission) -> None:
         await grants.rejects_create(spec)
 
 
-async def _managed_service_accounts(accounts: CrdAdmission, identity: dict[str, Any]) -> None:
-    owner = {
-        "apiVersion": f"{GROUP}/{VERSION}",
-        "kind": "Identity",
-        "name": identity["metadata"]["name"],
-        "uid": identity["metadata"]["uid"],
-    }
-    account = await accounts.create("test-agent-extra", {"expiresAt": "2026-11-05T12:34:00Z"}, ownerReferences=[owner])
+async def _managed_service_accounts(accounts: CrdAdmission) -> None:
+    account = await accounts.create("test-agent-extra", {"expiresAt": "2026-11-05T12:34:00Z"})
     created = {"namespace": "test-accounts", "name": "test-agent-extra", "uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"}
     collision = {
         "type": "Ready",
@@ -97,12 +81,11 @@ async def _managed_service_accounts(accounts: CrdAdmission, identity: dict[str, 
     await accounts.create("test-standing-extra", {})
 
 
-async def test_identity_and_kubernetes_account_admission() -> None:
+async def test_kubernetes_account_admission() -> None:
     async with crd_namespace(NAMESPACE) as namespace:
-        identity = await _identity(namespace.kind("identities", "Identity"))
         await _role_sets(namespace.kind("kubernetesrolesets", "KubernetesRoleSet"))
         await _grants(namespace.kind("serviceaccountgrants", "ServiceAccountGrant"))
-        await _managed_service_accounts(namespace.kind("managedserviceaccounts", "ManagedServiceAccount"), identity)
+        await _managed_service_accounts(namespace.kind("managedserviceaccounts", "ManagedServiceAccount"))
 
 
 if __name__ == "__main__":

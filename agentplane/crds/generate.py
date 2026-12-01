@@ -24,7 +24,6 @@ WORKLOAD_IDENTITY_GENERATED_CRDS = "ducktape/agentplane/identity/credentials/api
 # Each CRD file in `CRDS_DIR` -> runfiles directory holding the controller-gen output it is rendered from.
 GENERATED_CRDS = {
     "crd-egresscredentials.yaml": EGRESS_GENERATED_CRDS,
-    "crd-identities.yaml": POLICY_GENERATED_CRDS,
     "crd-kubernetesrolesets.yaml": POLICY_GENERATED_CRDS,
     "crd-serviceaccountgrants.yaml": POLICY_GENERATED_CRDS,
     "crd-managedserviceaccounts.yaml": POLICY_GENERATED_CRDS,
