@@ -12,12 +12,17 @@ from agentplane_egresscredential_crds.works.allegedly.agentplane import (
     EgressCredentialSpecTargets,
     EgressCredentialSpecTargetsMethod,
 )
-from agentplane_policybinding_crds.works.allegedly.agentplane import PolicyBinding, PolicyBindingSpec
-from agentplane_policyset_crds.works.allegedly.agentplane import (
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBinding,
+    PolicyBindingSpec,
+    PolicyBindingSpecForProvider,
+)
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
-    PolicySetSpecRulesCredentialRef,
-    PolicySetSpecRulesMethods,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRulesCredentialRef,
+    PolicySetSpecForProviderRulesMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount, k8s
@@ -184,48 +189,50 @@ def add_gateway_resources(
         "policy",
         metadata=ApiObjectMetadata(name=POLICY, namespace=namespace),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=["github.com", "api.github.com", "codeload.github.com"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=GITHUB_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=[client.HTTP.fqdn],
-                    cluster_internal=True,
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=CLICKHOUSE_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=["aiquota.allegedly.works"],
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/v1/quotas", "/v1/providers/*/raw"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=AIQUOTA_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=["api.search.brave.com"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=BRAVE_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=["matrix.allegedly.works"],
-                    methods=[PolicySetSpecRulesMethods.POST],
-                    paths=["/_matrix/client/v3/login"],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name=MATRIX_CREDENTIAL),
-                ),
-                Rule.egress(
-                    hosts=[actions.service("agentplane-staging").fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.POST],
-                    paths=[
-                        "/mcp",
-                        "/openapi.json",
-                        "/v1/action-groups",
-                        "/v1/action-groups/**",
-                        "/v1/action-policy",
-                        "/v1/action-requests",
-                        "/v1/action-requests/**",
-                    ],
-                    credential_ref=PolicySetSpecRulesCredentialRef(name="agentplane-workload"),
-                ),
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=["github.com", "api.github.com", "codeload.github.com"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=GITHUB_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=[client.HTTP.fqdn],
+                        cluster_internal=True,
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=CLICKHOUSE_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=["aiquota.allegedly.works"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/v1/quotas", "/v1/providers/*/raw"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=AIQUOTA_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=["api.search.brave.com"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=BRAVE_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=["matrix.allegedly.works"],
+                        methods=[PolicySetSpecForProviderRulesMethods.POST],
+                        paths=["/_matrix/client/v3/login"],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=MATRIX_CREDENTIAL),
+                    ),
+                    Rule.egress(
+                        hosts=[actions.service("agentplane-staging").fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
+                        paths=[
+                            "/mcp",
+                            "/openapi.json",
+                            "/v1/action-groups",
+                            "/v1/action-groups/**",
+                            "/v1/action-policy",
+                            "/v1/action-requests",
+                            "/v1/action-requests/**",
+                        ],
+                        credential_ref=PolicySetSpecForProviderRulesCredentialRef(name="agentplane-workload"),
+                    ),
+                ]
+            )
         ),
     )
     PolicyBinding(
@@ -233,8 +240,10 @@ def add_gateway_resources(
         "binding",
         metadata=ApiObjectMetadata(name=POLICY, namespace=namespace),
         spec=PolicyBindingSpec(
-            subject=OPENCLAW.identity_subject(),
-            policy_sets=[POLICY, egress.INFERENCE_EXPERIMENTS_POLICY, egress.PUBLIC_INTERNET_POLICY],
+            for_provider=PolicyBindingSpecForProvider(
+                subject=OPENCLAW.identity_subject(),
+                policy_sets=[POLICY, egress.INFERENCE_EXPERIMENTS_POLICY, egress.PUBLIC_INTERNET_POLICY],
+            )
         ),
     )
     NetworkPolicy(

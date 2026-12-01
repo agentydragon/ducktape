@@ -140,7 +140,7 @@ def control_plane() -> Iterator[Path]:
     binary = runfiles_root / "ducktape/agentplane/testing/envtest/server_/server"
     api_server = Path(str(runfiles_root / "envtest_kubernetes_linux_amd64/kube-apiserver"))
     assets = api_server.parent
-    crds = runfiles_root / "ducktape/agentplane/crds/crds_tree"
+    crds = runfiles_root / "ducktape/agentplane/crds/manifests"
     log_path = undeclared_outputs_dir() / f"kubernetes-apiserver-{uuid4().hex}.log"
     with tempfile.TemporaryDirectory(prefix="agentplane-apiserver-") as work, log_path.open("wb") as log:
         kubeconfig = Path(work) / "kubeconfig"

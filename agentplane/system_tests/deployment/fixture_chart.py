@@ -15,7 +15,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec, PolicySetSpecRulesMethods
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
+    PolicySet,
+    PolicySetSpec,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRulesMethods,
+)
 from cdk8s import ApiObjectMetadata, App, Chart, Size
 from cdk8s_plus_34 import (
     ConfigMap,
@@ -808,21 +813,25 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
         f"policy-set-{runtime_grant.POLICY_SET}",
         metadata=ApiObjectMetadata(name=runtime_grant.POLICY_SET, namespace=NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[APP_SERVICE.fqdn],
-                    cluster_internal=True,
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/test-runtime-grant"],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[APP_SERVICE.fqdn],
+                        cluster_internal=True,
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/test-runtime-grant"],
+                    )
+                ]
+            )
         ),
     )
     PolicySet(
         chart,
         f"policy-set-{send_grant.POLICY_SET}",
         metadata=ApiObjectMetadata(name=send_grant.POLICY_SET, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])]),
+        spec=PolicySetSpec(
+            for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[send_grant.INBOX_TAG])])
+        ),
     )
     return AppFixture(
         construct=service,
@@ -1034,7 +1043,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         chart,
         f"policy-set-{sandbox_pod.TOOL_CONFIG_GRANT}",
         metadata=ApiObjectMetadata(name=sandbox_pod.TOOL_CONFIG_GRANT, namespace=NAMESPACE),
-        spec=PolicySetSpec(rules=access.rules_for_grants([tool_config_grant])),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=access.rules_for_grants([tool_config_grant]))),
     )
     controller = policy_controller.PolicyController(
         chart,

@@ -17,7 +17,6 @@ from python.runfiles import Runfiles
 from devinfra.bazel.workspace import get_build_workspace_directory
 
 CRDS_DIR = Path("agentplane/crds/manifests")
-FIXTURE_CRDS_DIR = Path("agentplane/crds/fixtures")
 SANDBOX_GENERATED_CRDS = "ducktape/agentplane/sandboxes/api/generated_crds"
 EGRESS_GENERATED_CRDS = "ducktape/agentplane/egress/api/v1alpha1/generated_crds"
 POLICY_GENERATED_CRDS = "ducktape/agentplane/policy/api/v1alpha1/generated_crds"
@@ -34,8 +33,6 @@ GENERATED_CRDS = {
     "crd-workloadcredentials.yaml": WORKLOAD_IDENTITY_GENERATED_CRDS,
 }
 CRD_FILES = tuple(GENERATED_CRDS)
-# These schemas supply typed specs for cdk8s and CRDs for envtest fixtures.
-FIXTURE_CRDS = {"crd-policysets.yaml": POLICY_GENERATED_CRDS, "crd-policybindings.yaml": POLICY_GENERATED_CRDS}
 
 
 def _render_crd(generated: str) -> str:
@@ -64,11 +61,10 @@ def _render_crd(generated: str) -> str:
 
 def render_crds(runfiles_root: Path) -> Iterator[tuple[Path, str]]:
     """(repo-relative path, content) of each CRD rendered from its controller-gen output."""
-    for output_dir, crds in ((CRDS_DIR, GENERATED_CRDS), (FIXTURE_CRDS_DIR, FIXTURE_CRDS)):
-        for name, directory in crds.items():
-            # controller-gen names its output `<group>_<plural>.yaml`; we use `crd-<plural>.yaml`.
-            source = runfiles_root / directory / f"agentplane.allegedly.works_{name.removeprefix('crd-')}"
-            yield output_dir / name, _render_crd(source.read_text())
+    for name, directory in GENERATED_CRDS.items():
+        # controller-gen names its output `<group>_<plural>.yaml`; the committed file is `crd-<plural>.yaml`.
+        source = runfiles_root / directory / f"agentplane.allegedly.works_{name.removeprefix('crd-')}"
+        yield CRDS_DIR / name, _render_crd(source.read_text())
 
 
 def main() -> None:

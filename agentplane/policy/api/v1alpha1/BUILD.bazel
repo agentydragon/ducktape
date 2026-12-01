@@ -108,5 +108,8 @@ controller_crds(
     name = "generated_crds",
     gopath = ":deepcopy_gopath",
     importpath = "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1",
-    visibility = ["//agentplane/crds:__pkg__"],
+    visibility = [
+        "//agentplane/crds:__pkg__",
+        "//agentplane/testing/kubeapiserver:__pkg__",
+    ],
 )

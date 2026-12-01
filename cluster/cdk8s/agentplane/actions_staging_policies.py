@@ -8,12 +8,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from agentplane_policybinding_crds.works.allegedly.agentplane import PolicyBinding, PolicyBindingSpec
-from agentplane_policyset_crds.works.allegedly.agentplane import (
+from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
+    PolicyBinding,
+    PolicyBindingSpec,
+    PolicyBindingSpecForProvider,
+)
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
     PolicySetSpec,
-    PolicySetSpecRules,
-    PolicySetSpecRulesMethods,
+    PolicySetSpecForProvider,
+    PolicySetSpecForProviderRules,
+    PolicySetSpecForProviderRulesMethods,
 )
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import Role, RoleBinding, RolePolicyRule, Secret, ServiceAccount
@@ -93,11 +98,13 @@ HAKU_AGENT = StandingCaller(ServiceAccountRef(namespace=_NAMESPACE, name="haku-a
 
 # Pure-egress rules for assignable Kubernetes role sets that also grant API access.
 ASSIGNABLE_EGRESS_RULES = {
-    access.COINBASE_POLICY: [Rule.egress(hosts=["api.coinbase.com"], methods=[PolicySetSpecRulesMethods.GET])],
+    access.COINBASE_POLICY: [
+        Rule.egress(hosts=["api.coinbase.com"], methods=[PolicySetSpecForProviderRulesMethods.GET])
+    ],
     access.OVH_BILLING_POLICY: [
         Rule.egress(
             hosts=["api.us.ovhcloud.com"],
-            methods=[PolicySetSpecRulesMethods.GET],
+            methods=[PolicySetSpecForProviderRulesMethods.GET],
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
@@ -173,7 +180,9 @@ def _identity_caller_policies(policies: Sequence[str], *, identity_catalog: bool
     return selected
 
 
-def _policy_set(scope: Construct, name: str, *, description: str, rules: Sequence[PolicySetSpecRules]) -> None:
+def _policy_set(
+    scope: Construct, name: str, *, description: str, rules: Sequence[PolicySetSpecForProviderRules]
+) -> None:
     # The Action Service parses a rule more strictly than the CRD schema (an unknown policy
     # kind or key, an invalid JSON Schema); a set it refuses grants nothing on the cluster, so
     # it fails here instead.
@@ -181,9 +190,9 @@ def _policy_set(scope: Construct, name: str, *, description: str, rules: Sequenc
         scope,
         name,
         metadata=ApiObjectMetadata(name=name, namespace=_NAMESPACE, annotations={"description": description}),
-        spec=PolicySetSpec(rules=rules),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=rules)),
     )
-    for rule in policy_set_object.to_json()["spec"]["rules"]:
+    for rule in policy_set_object.to_json()["spec"]["forProvider"]["rules"]:
         parse_action_rule(rule)
 
 
@@ -193,7 +202,7 @@ def _exact_actions_policy_set(
     *,
     description: str,
     actions: Mapping[str, Sequence[str]],
-    additional_rules: Sequence[PolicySetSpecRules] = (),
+    additional_rules: Sequence[PolicySetSpecForProviderRules] = (),
 ) -> None:
     """Create a named staging PolicySet for an exact Action allowlist."""
     _policy_set(
@@ -215,7 +224,11 @@ def _account_binding(scope: Construct, caller: StandingCaller, *, policies: Sequ
                 "description": f"What the {account.name} ServiceAccount, and sandboxes running as it, may reach and have auto-approved."
             },
         ),
-        spec=PolicyBindingSpec(subject=caller.identity_subject(), policy_sets=[*policies, account_use]),
+        spec=PolicyBindingSpec(
+            for_provider=PolicyBindingSpecForProvider(
+                subject=caller.identity_subject(), policy_sets=[*policies, account_use]
+            )
+        ),
     )
 
 
@@ -688,21 +701,23 @@ def add_staging_action_policies(
         "egresspolicy-github-downloads",
         metadata=ApiObjectMetadata(name=_GITHUB_DOWNLOADS_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[
-                        "github.com",
-                        # Where `github.com/.../archive/...` redirects.
-                        "codeload.github.com",
-                        # Where `github.com/.../releases/download/...` redirects.
-                        "objects.githubusercontent.com",
-                        "release-assets.githubusercontent.com",
-                        # Raw file content off a ref, e.g. `raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>`.
-                        "raw.githubusercontent.com",
-                    ],
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.HEAD],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[
+                            "github.com",
+                            # Where `github.com/.../archive/...` redirects.
+                            "codeload.github.com",
+                            # Where `github.com/.../releases/download/...` redirects.
+                            "objects.githubusercontent.com",
+                            "release-assets.githubusercontent.com",
+                            # Raw file content off a ref, e.g. `raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>`.
+                            "raw.githubusercontent.com",
+                        ],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                    )
+                ]
+            )
         ),
     )
 
@@ -714,14 +729,16 @@ def add_staging_action_policies(
         f"egresspolicy-{MIMIR_READS_POLICY}",
         metadata=ApiObjectMetadata(name=MIMIR_READS_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[mimir.GATEWAY.fqdn],
-                    methods=[PolicySetSpecRulesMethods.GET],
-                    paths=["/prometheus/api/v1/**"],
-                    cluster_internal=True,
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[mimir.GATEWAY.fqdn],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET],
+                        paths=["/prometheus/api/v1/**"],
+                        cluster_internal=True,
+                    )
+                ]
+            )
         ),
     )
 
@@ -773,7 +790,7 @@ def add_staging_action_policies(
         scope,
         "egresspolicy-ankiweb-sync",
         metadata=ApiObjectMetadata(name=ANKIWEB_SYNC_POLICY, namespace=_NAMESPACE),
-        spec=PolicySetSpec(rules=[Rule.egress(hosts=["*.ankiweb.net"])]),
+        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*.ankiweb.net"])])),
     )
     # haku-jupyter, Haku's notebook server, runs as this account too. It showed no public traffic through
     # haku-egress-proxy (2026-11-08/09), so these hosts are a starting point the operator widens: the package
@@ -784,22 +801,24 @@ def add_staging_action_policies(
         f"egresspolicy-{HAKU_NOTEBOOK_FETCH_POLICY}",
         metadata=ApiObjectMetadata(name=HAKU_NOTEBOOK_FETCH_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[
-                        # keep-sorted start
-                        "codeload.github.com",
-                        "files.pythonhosted.org",
-                        "github.com",
-                        "objects.githubusercontent.com",
-                        "pypi.org",
-                        "raw.githubusercontent.com",
-                        "registry.npmjs.org",
-                        # keep-sorted end
-                    ],
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.HEAD],
-                )
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[
+                            # keep-sorted start
+                            "codeload.github.com",
+                            "files.pythonhosted.org",
+                            "github.com",
+                            "objects.githubusercontent.com",
+                            "pypi.org",
+                            "raw.githubusercontent.com",
+                            "registry.npmjs.org",
+                            # keep-sorted end
+                        ],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                    )
+                ]
+            )
         ),
     )
     PolicyBinding(
@@ -813,8 +832,15 @@ def add_staging_action_policies(
             },
         ),
         spec=PolicyBindingSpec(
-            subject=haku_ui.binding_subject(),
-            policy_sets=[HOME_ASSISTANT_READS_SET, GROCY_SF_READS_SET, ANKIWEB_SYNC_POLICY, HAKU_NOTEBOOK_FETCH_POLICY],
+            for_provider=PolicyBindingSpecForProvider(
+                subject=haku_ui.binding_subject(),
+                policy_sets=[
+                    HOME_ASSISTANT_READS_SET,
+                    GROCY_SF_READS_SET,
+                    ANKIWEB_SYNC_POLICY,
+                    HAKU_NOTEBOOK_FETCH_POLICY,
+                ],
+            )
         ),
     )
 
@@ -827,33 +853,36 @@ def add_staging_action_policies(
         "egresspolicy-haku-ci-build-fetch",
         metadata=ApiObjectMetadata(name=HAKU_CI_BUILD_FETCH_POLICY, namespace=_NAMESPACE),
         spec=PolicySetSpec(
-            rules=[
-                Rule.egress(
-                    hosts=[
-                        # keep-sorted start
-                        # Bazel's registry and its own releases.
-                        "bcr.bazel.build",
-                        # Forgejo Actions job images (dind pulls).
-                        "code.forgejo.org",
-                        "codeload.github.com",
-                        "files.pythonhosted.org",
-                        "github.com",
-                        # rules_oci's gawk source.
-                        "mirrors.kernel.org",
-                        "nodejs.org",
-                        "pypi.org",
-                        "registry.npmjs.org",
-                        "release-assets.githubusercontent.com",
-                        "releases.bazel.build",
-                        # keep-sorted end
-                    ],
-                    methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.HEAD],
-                ),
-                # `uses:` actions, which forgejo-runner clones over smart HTTP (`git-upload-pack` is a POST).
-                Rule.egress(
-                    hosts=["data.forgejo.org"], methods=[PolicySetSpecRulesMethods.GET, PolicySetSpecRulesMethods.POST]
-                ),
-            ]
+            for_provider=PolicySetSpecForProvider(
+                rules=[
+                    Rule.egress(
+                        hosts=[
+                            # keep-sorted start
+                            # Bazel's registry and its own releases.
+                            "bcr.bazel.build",
+                            # Forgejo Actions job images (dind pulls).
+                            "code.forgejo.org",
+                            "codeload.github.com",
+                            "files.pythonhosted.org",
+                            "github.com",
+                            # rules_oci's gawk source.
+                            "mirrors.kernel.org",
+                            "nodejs.org",
+                            "pypi.org",
+                            "registry.npmjs.org",
+                            "release-assets.githubusercontent.com",
+                            "releases.bazel.build",
+                            # keep-sorted end
+                        ],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.HEAD],
+                    ),
+                    # `uses:` actions, which forgejo-runner clones over smart HTTP (`git-upload-pack` is a POST).
+                    Rule.egress(
+                        hosts=["data.forgejo.org"],
+                        methods=[PolicySetSpecForProviderRulesMethods.GET, PolicySetSpecForProviderRulesMethods.POST],
+                    ),
+                ]
+            )
         ),
     )
     PolicyBinding(
@@ -866,7 +895,11 @@ def add_staging_action_policies(
                 "description": "What haku-ci's builds (haku-ci namespace), acting as this Identity, may reach."
             },
         ),
-        spec=PolicyBindingSpec(subject=haku_ci.binding_subject(), policy_sets=[HAKU_CI_BUILD_FETCH_POLICY]),
+        spec=PolicyBindingSpec(
+            for_provider=PolicyBindingSpecForProvider(
+                subject=haku_ci.binding_subject(), policy_sets=[HAKU_CI_BUILD_FETCH_POLICY]
+            )
+        ),
     )
 
     # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.
@@ -967,5 +1000,9 @@ def add_staging_action_policies(
             namespace=_NAMESPACE,
             annotations={"description": "Auto-approves the reviewed common GitHub reads for the OpenClaw Identity."},
         ),
-        spec=PolicyBindingSpec(subject=OPENCLAW.identity_subject(), policy_sets=[COMMON_GITHUB_READ_SET]),
+        spec=PolicyBindingSpec(
+            for_provider=PolicyBindingSpecForProvider(
+                subject=OPENCLAW.identity_subject(), policy_sets=[COMMON_GITHUB_READ_SET]
+            )
+        ),
     )

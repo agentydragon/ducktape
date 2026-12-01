@@ -192,10 +192,10 @@ async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> Non
     async with policy_manager_client(cluster) as client:
         for obj in objects:
             if obj["kind"] == "PolicySet":
-                await client.create_policy_set(obj["metadata"]["name"], obj["spec"])
+                await client.create_policy_set(obj["metadata"]["name"], obj["spec"]["forProvider"])
         for obj in objects:
             if obj["kind"] == "PolicyBinding":
-                await client.create_policy_binding(obj["metadata"]["name"], obj["spec"])
+                await client.create_policy_binding(obj["metadata"]["name"], obj["spec"]["forProvider"])
 
 
 def _ready_fixture_postgres_pod(

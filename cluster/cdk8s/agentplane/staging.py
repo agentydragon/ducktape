@@ -7,15 +7,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
 
 from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import KubernetesRoleSet, KubernetesRoleSetSpec
-from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import PolicyBinding as ManagedPolicyBinding
-from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet as ManagedPolicySet
-from agentplane_policyset_crds.works.allegedly.agentplane import PolicySet, PolicySetSpec
-from cdk8s import ApiObject, ApiObjectMetadata, App, Chart, Duration, JsonPatch
+from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
+from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
-from constructs import Construct
 from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
@@ -29,7 +25,6 @@ from agentplane.action_service.mcp_settings import McpClientMetadataSettings, Mc
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.env.config import Executor, GuestResources, ResourceLimits, SystemdExecutorOwner
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
@@ -137,7 +132,6 @@ from cluster.cdk8s.agentplane.sandbox_pod import (
     tool_config_grant,
 )
 from cluster.cdk8s.agentplane.service_database import Database
-from cluster.cdk8s.api_objects import api_objects_in
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
@@ -874,7 +868,9 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 f"policy-set-{name}",
                 metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
                 spec=PolicySetSpec(
-                    rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
+                    for_provider=PolicySetSpecForProvider(
+                        rules=[*agent_access_profiles.rules_for_grants(grants), *ASSIGNABLE_EGRESS_RULES.get(name, ())]
+                    )
                 ),
             )
         if name in ASSIGNABLE_EGRESS_RULES:
@@ -883,7 +879,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
                 chart,
                 f"policy-set-{policy_name}",
                 metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
-                spec=PolicySetSpec(rules=ASSIGNABLE_EGRESS_RULES[name]),
+                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
             )
     role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
         chart,
@@ -900,7 +896,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             chart,
             f"policy-set-{staging_config.send_to(group)}",
             metadata=ApiObjectMetadata(name=staging_config.send_to(group), namespace=env.namespace),
-            spec=PolicySetSpec(rules=[Rule.send_message(inbox_tags=[group])]),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.send_message(inbox_tags=[group])])),
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing records.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
@@ -1045,33 +1041,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
     add_staging_egress_credentials(
         chart, namespace=env.namespace, credentials_namespace=env.egress.credentials_namespace
     )
-    _render_policy_declarations(chart)
     return chart
-
-
-def _render_policy_declarations(chart: Chart) -> None:
-    managed_kinds = {gvk.kind: gvk for gvk in (ManagedPolicySet.GVK, ManagedPolicyBinding.GVK)}
-    for resource in api_objects_in(chart):
-        if resource.api_version != f"{GROUP}/{VERSION}" or resource.kind not in managed_kinds:
-            continue
-        managed = managed_kinds[resource.kind]
-        manifest = resource.to_json()
-        # cdk8s fixes the apiVersion to the construct's GVK during synthesis.
-        scope = resource.node.scope
-        construct_id = resource.node.id
-        if scope is None or not scope.node.try_remove_child(construct_id):
-            raise ValueError(f"cannot replace {resource.kind}/{resource.name} in staging chart")
-        # Node.scope is typed as IConstruct, but the original ApiObject also required a Construct parent.
-        declaration = ApiObject(
-            cast(Construct, scope),
-            construct_id,
-            api_version=managed.api_version,
-            kind=managed.kind,
-            metadata=ApiObjectMetadata(**manifest["metadata"]),
-        )
-        # The managed CRD embeds the same Go type under forProvider. Transplant the rendered
-        # typed spec intact, including caller-authored Action argument schemas.
-        declaration.add_json_patch(JsonPatch.add("/spec", {"forProvider": manifest["spec"]}))
 
 
 def _add_launch_accounts(chart: Chart, env: Environment, *, role_sets: Mapping[str, KubernetesRoleSet]) -> None:

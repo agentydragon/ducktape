@@ -20,7 +20,7 @@ py_library(
     name = "policy_set",
     srcs = ["policy_set.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
-    deps = ["//agentplane/crds:policyset"],
+    deps = ["//cluster/cdk8s/providers/crossplane:policy_set"],
 )
 
 py_library(
@@ -31,8 +31,8 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        "//agentplane/crds:policybinding",
         "//cluster/cdk8s/providers/crossplane:identity",
+        "//cluster/cdk8s/providers/crossplane:policy_binding",
         "@pypi//cdk8s",
         "@pypi//constructs",
     ],

@@ -73,7 +73,7 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
     assert external["target"]["template"]["data"] == {"token": "{{ .token }}"}
     token = find_resource(credentials, "EgressCredential", gaffer_archive.NAME)["spec"]["source"]["secretRef"]
     assert token == {"name": external["target"]["name"], "key": "token"}
-    rules = find_resource(credentials, "PolicySet", gaffer_archive.NAME)["spec"]["rules"]
+    rules = find_resource(credentials, "PolicySet", gaffer_archive.NAME)["spec"]["forProvider"]["rules"]
     assert rules == [
         {
             "type": "egress",
@@ -92,7 +92,7 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
 
 
 def test_aiquota_read_limits_egress_and_the_history_credential(credentials: list[dict[str, Any]]) -> None:
-    rules = find_resource(credentials, "PolicySet", AIQUOTA_READ_POLICY)["spec"]["rules"]
+    rules = find_resource(credentials, "PolicySet", AIQUOTA_READ_POLICY)["spec"]["forProvider"]["rules"]
     history = clickhouse.AIQUOTA_HISTORY_CREDENTIALS
     [history_rule] = [rule for rule in rules if rule.get("credentialRef") == {"name": history}]
     assert history_rule["type"] == "egress"
@@ -117,7 +117,7 @@ def test_thrive_read_has_scoped_bearer_and_get_rules(credentials: list[dict[str,
     }
     assert credential["spec"]["targets"] == [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}]
     policy = find_resource(credentials, "PolicySet", "thrive-read")
-    rules = policy["spec"]["rules"]
+    rules = policy["spec"]["forProvider"]["rules"]
     assert [rule["methods"] for rule in rules] == [["GET"]]
     assert rules[0]["hosts"] == ["platform-sessions.allegedly.works"]
     assert set(rules[0]["paths"]) == {
@@ -137,7 +137,7 @@ def test_quest_bearer_has_its_own_secret_and_network_access(credentials: list[di
     }
     assert credential["spec"]["targets"] == [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}]
     policy = find_resource(credentials, "PolicySet", "quest-scheduler-read")
-    rules = policy["spec"]["rules"]
+    rules = policy["spec"]["forProvider"]["rules"]
     assert [rule["methods"] for rule in rules] == [["GET"], ["POST"]]
     assert all(rule["hosts"] == ["platform-sessions.allegedly.works"] for rule in rules)
     assert all(rule["paths"] for rule in rules)

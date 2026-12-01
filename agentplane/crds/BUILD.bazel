@@ -9,7 +9,6 @@
 # Each *_crds module below is generated at build time by cdk8s_import, not a pip
 # package -- gazelle can't resolve it from the requirements manifest.
 
-load("@aspect_bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("//devinfra/js:cdk8s_import.bzl", "cdk8s_import")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -22,21 +21,6 @@ filegroup(
         "//agentplane/testing/kubeapiserver:__pkg__",
         "//cluster/cdk8s:__pkg__",
         "//cluster/validation:__pkg__",
-    ],
-)
-
-copy_to_directory(
-    name = "crds_tree",
-    testonly = True,
-    srcs = [":crds"] + glob(["fixtures/crd-*.yaml"]),
-    out = "crds_tree",
-    root_paths = [
-        package_name() + "/fixtures",
-        package_name() + "/manifests",
-    ],
-    visibility = [
-        "//agentplane/testing:__pkg__",
-        "//agentplane/testing/kubeapiserver:__pkg__",
     ],
 )
 
@@ -83,7 +67,7 @@ py_test(
     data = [
         ":controller_gen_outputs",
         ":crds",
-    ] + glob(["fixtures/crd-*.yaml"]),
+    ],
     deps = [
         ":generate",
         "//:conftest",
@@ -96,16 +80,6 @@ py_test(
 py_test(
     name = "test_sandbox_admission",
     srcs = ["test_sandbox_admission.py"],
-    deps = [
-        "//:conftest",
-        "//agentplane/testing:crd_admission",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_policyset_admission",
-    srcs = ["test_policyset_admission.py"],
     deps = [
         "//:conftest",
         "//agentplane/testing:crd_admission",
@@ -134,22 +108,6 @@ cdk8s_import(
     name = "egresscredential",
     crd = "manifests/crd-egresscredentials.yaml",
     module_name = "agentplane_egresscredential_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "policyset",
-    crd = "fixtures/crd-policysets.yaml",
-    module_name = "agentplane_policyset_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
-    name = "policybinding",
-    crd = "fixtures/crd-policybindings.yaml",
-    module_name = "agentplane_policybinding_crds",
     module_path = "works/allegedly/agentplane",
     visibility = ["//visibility:public"],
 )

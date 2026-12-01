@@ -41,7 +41,10 @@ cdk8s_import(
     crd_remove_paths = ["spec.versions.0.schema.openAPIV3Schema.properties.spec.properties.managementPolicies.items.enum"],
     module_name = "agentplane_m_policyset_crds",
     module_path = "works/allegedly/m/agentplane",
-    visibility = ["//cluster/cdk8s:__subpackages__"],
+    visibility = [
+        "//agentplane/system_tests/deployment:__pkg__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
 )
 
 cdk8s_import(
