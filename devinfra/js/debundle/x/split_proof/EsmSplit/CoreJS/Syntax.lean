@@ -190,6 +190,8 @@ invocation as a whole, including promise creation, rejection and continuation sc
 inductive OpaqueHoistKind where
   | ordinary (constructor : Bool)
   | asyncFn
+  /-- A generator declaration, async or not: not a constructor, with its own `prototype` object. -/
+  | generator (async : Bool)
   deriving DecidableEq, Repr
 
 abbrev OpaqueHoist :=
