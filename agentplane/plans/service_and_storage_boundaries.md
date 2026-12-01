@@ -12,10 +12,10 @@ and which privileges or failures need isolation.
 
 ## Which capabilities can run on their own?
 
-| Use case                                                                                                                           | What the operator needs                                                                     | What they should be able to omit                                                         |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **Actions over MCP.** An external client submits an Action over an authenticated Connection.                                       | Identity, bound approval policy, Action execution and a record of the decision and outcome. | Egress proxy and its CA, hosted Sandbox or Session, central sampler and Session History. |
-| **Egress for OpenClaw.** An independently hosted workload uses Agentplane for network access and upstream credential substitution. | Workload authentication, Identity, bound egress rules and the proxy.                        | MCP, Actions, hosted Sandbox or Session, central sampler and Session History.            |
+| Use case                                                                                                                           | What the operator needs                                                                     | What they should be able to omit                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Actions over MCP.** An external client submits an Action over an authenticated Connection.                                       | Identity, bound approval policy, Action execution and a record of the decision and outcome. | Egress proxy and its CA, hosted Sandbox or Session, central sampler and Session History.  |
+| **Egress for OpenClaw.** An independently hosted workload uses Agentplane for network access and upstream credential substitution. | Workload authentication, Identity, bound egress rules and the proxy.                        | Kubernetes, MCP, Actions, hosted Sandbox or Session, central sampler and Session History. |
 
 These are design checks. For instance, would an Actions-only installation start with the proxy
 disabled and no proxy configuration? A hosted harness using host-provided networking, or running
@@ -43,7 +43,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Policy Controller / PolicyService — `policy`.** The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. The same process serves the policy API and, on the elected leader, reconciles Kubernetes access. [Worker placement remains open](#who-owns-requests-for-kubernetes-accounts-and-access).
 - [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials?
 - [ ] **MCP edge — `mcp_edge`.** External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
-- [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Should logging, the admin/rules API and traffic handling share a process? [Proxy placement](#where-should-the-proxy-run)
+- [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). Should logging, the admin/rules API and traffic handling share a process? [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
 - [ ] **Notifications — `notifications`.** Subscriptions, source receipts, progress and delivery work. Where should subscription lifetime meet the Dispatcher-owned mailbox? Should source ingestion run independently of message delivery?
 - [ ] **History Service — `sandbox_service`.** Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
@@ -141,6 +141,20 @@ deleted. That thread would likely be much smaller than a full transcript because
 routine tool calls and output. Its lifetime and whether raw History can be optional are open
 questions. Deletion of today's scattered Session records can be designed independently.
 [Authored conversations](../x/authored_conversation/README.md)
+
+### Where does an egress credential get its value?
+
+Agentplane should own the credential definition in PostgreSQL. The definition names a source
+for the value; policy determines which workloads can use it for which requests. In a
+Kubernetes installation the source might name a Secret and key that the proxy can read.
+The Secret can remain in Kubernetes even though its Agentplane definition lives elsewhere.
+
+Consider the OpenClaw use case above with no Kubernetes cluster at all. An operator should be
+able to put the proxy in front of the workload and have it present an upstream API key without
+configuring a Kubernetes client. One candidate source is an Agentplane-managed secret stored
+in PostgreSQL. A definition could reference that secret by ID, so listing definitions or
+granting use of the credential need not reveal the value. Whether to build that source, how
+operators would rotate its values, and who would hold its encryption keys remain open.
 
 ## Where should the proxy run?
 
