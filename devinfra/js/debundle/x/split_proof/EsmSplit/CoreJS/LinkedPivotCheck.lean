@@ -67,16 +67,18 @@ the selected descriptor's own proof. Both feed the same declaration step. -/
 def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
     Option
       (PLift
-        (∀ w,
+        ((∀ w,
           StableIntrinsic.Worlds intrinsics w →
             ∀ fuel env,
               (evalExpr fuel env e : M w Val) = outOfFuel ∨
-                ∃ v, evalExpr (W := w) fuel env e = pure v)) :=
+                ∃ v, evalExpr (W := w) fuel env e = pure v) ∧
+          ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ fuel env, bound ≤ fuel →
+            ∃ v, evalExpr (W := w) fuel env e = pure v)) :=
   do
   -- A checked own numeric read uses this two-level expression to preserve fuel.
   match h : e with
   | .seq .undef (.num x) =>
-    return ⟨by
+    return ⟨⟨by
         intro w _ fuel env
         rw [h]
         cases fuel with
@@ -84,14 +86,22 @@ def pureInitializer? (intrinsics : List StableIntrinsic) (e : Expr) :
         | succ n =>
           cases n with
           | zero => exact Or.inl rfl
-          | succ => exact Or.inr ⟨.num x, rfl⟩⟩
+          | succ => exact Or.inr ⟨.num x, rfl⟩,
+      2, by
+        intro w _ fuel env hf
+        rw [h]
+        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 2 := ⟨fuel - 2, by omega⟩
+        exact ⟨.num x, rfl⟩⟩⟩
   | _ =>
     pure ()
   if let some a := stringInitializer? (fun _ => none) e then
-    return ⟨fun w _ => a.closed w⟩
+    return ⟨⟨fun w _ => a.closed w, a.depth, fun w _ fuel env hf => ⟨.str a.text, funext fun s => by
+      have run := a.run env s (fun _ _ h => by contradiction) fuel
+      simp only [hf, ite_true] at run
+      exact run⟩⟩⟩
   intrinsics.attach.findSome? fun ⟨d, hd⟩ => do
       let ⟨evaluate⟩ ← d.evalValue? e
-      return ⟨fun w hw => evaluate w (hw d hd)⟩
+      return ⟨⟨fun w hw => evaluate.1 w (hw d hd), 4, fun w hw => evaluate.2 w (hw d hd)⟩⟩
 
 /-- Existing local evaluations need no host observations. An opted-in
 descriptor can also prove an actual Number read independent of host state. -/
@@ -117,7 +127,7 @@ def checkedLocal? (intrinsics : List StableIntrinsic) (pivot : LinkedUnit) :
         | succ
           n =>
           have expr : Local (id + 1) (fun _ => False) (evalExpr n env e : M w Val) := by
-            rcases evaluate w hw n env with exhausted | ⟨x, value⟩
+            rcases evaluate.1 w hw n env with exhausted | ⟨x, value⟩
             · rw [exhausted]; exact local_outOfFuel
             · rw [value]; exact local_pure _
           change
