@@ -9,8 +9,8 @@
       "sha256": "+KGIkTID8jlhph8cXrZLDu9lzyTgAU7AdLVZivT7xoo="
     },
     "bbapi": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-a7a2f59087dd/bbapi",
-      "sha256": "p6L1kIfd6ltjp9v/b58lslGhTrb4PimiJ7j+jeLH68I="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-0091f9f0f20b/bbapi",
+      "sha256": "AJH58PILb73XVkACbpMlJMVComEVfsgFvWJolpsoEcc="
     },
     "claude-statusline": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/claude-statusline-40ad2bd647a8/claude_statusline-0.1.0-py3-none-any.whl",
@@ -221,8 +221,8 @@
       "sha256": "HNpyTMjDP9ALu8zv7LgQhFqmpTTnBN/y3PgzGhM86l0="
     },
     "skill-ci_latency": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/skill-ci_latency-e85478266d55/ci_latency.skill",
-      "sha256": "6FR4Jm1VBmI49oCH1ZC0UKRoZhYc8aY8yl7jM5d9uZw="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/skill-ci_latency-e51626534c50/ci_latency.skill",
+      "sha256": "5RYmU0xQvRtPAziuS5V/h0IiQtPSQ6W4NegAp46tSsY="
     },
     "skill-seaweed_operator": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/skill-seaweed_operator-64e2b5617599/seaweed_operator.skill",
@@ -241,11 +241,11 @@
       "sha256": "y1dN8F+DoJwS0yExTwSbAjptaI01M4+TBhhT+MQ0wXk="
     },
     "plaid-spend-desktop": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-5e699558b306/plaid_spend_desktop-0.1.0-py3-none-any.whl",
-      "sha256": "xdUQ47d11ue2or1P4BjKY7zh75/nHF7BgAlVDT3Rd/Q="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-e537d7f7906f/plaid_spend_desktop-0.1.0-py3-none-any.whl",
+      "sha256": "5llKWmRF6p1f2ARBh/iCZFQQQ9kvBlXlceMz+mkhUVQ="
     },
     "plaid-spend-desktop-extension": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-5e699558b306/plaid-spend-desktop.zip",
+      "url": "https://github.com/agentydragon/ducktape/releases/download/plaid-spend-desktop-e537d7f7906f/plaid-spend-desktop.zip",
       "sha256": "iR7tohIoqZGHfVJ0jmIjP6I8JSkW4pnvQQ1f3P4q1vw="
     },
     "pr-visuals": {
@@ -285,8 +285,8 @@
       "sha256": "eQRzzV1s7Z/IrB12bAvPT0hZVDW7AVsRKNzVofE7dvE="
     },
     "skill-buildbuddy": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/skill-buildbuddy-29abf3378fdb/buildbuddy.skill",
-      "sha256": "KavzN4/b+vjWM49da/YuHxoss3J7yMj3bBGYY+Wz3EI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/skill-buildbuddy-bd3e42a5a837/buildbuddy.skill",
+      "sha256": "vT5Cpag3oseVseRIpc8bilinDCqDshwutu9gg/yCRLQ="
     },
     "debundle-run": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/debundle-5acb703f48ff/debundle-run",
