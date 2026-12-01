@@ -102,14 +102,20 @@ structure OutputPart where
   source : String
   input : System.FilePath
   work : System.FilePath
-  /-- An unchanged input module is staged and compared byte for byte. -/
+  /-- An unchanged input module is staged and compared byte for byte. Its
+`programs` entry is the annotated ESTree parsed from `source`, which stands for
+the reread file: the frontend parses equal bytes to equal trees. -/
   verbatim : Bool := false
 
 /-- Reparse the output tree and check its syntax and scope annotations. -/
 private def compareDirectory (parts : List OutputPart) (dir work : System.FilePath) : IO Json := do
   let manifest := work / "deployment-programs.json"
-  let descriptors :=
-    parts.map fun part => Json.mkObj [("programs", part.programs), ("source", toJson part.source),
+  let descriptors ← IO.ofExcept <| parts.mapM fun part => do
+    -- The frontend reads only the names of a verbatim part's modules.
+    let programs ← if part.verbatim then
+        pure (Json.mkObj ((← part.programs.getObj?).toList.map fun (name, _) => (name, Json.null)))
+      else pure part.programs
+    return Json.mkObj [("programs", programs), ("source", toJson part.source),
       ("verbatim", toJson part.verbatim)]
   IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
@@ -121,7 +127,12 @@ private def compareDirectory (parts : List OutputPart) (dir work : System.FilePa
     let actual ← IO.ofExcept (pair.getObjVal? "observed" >>= unitProgram)
     unless planned == actual do
       throw (IO.userError s!"output module {name} differs from its generated ESTree")
-  let files ← IO.ofExcept (observed.getObjVal? "files" >>= Json.getObj?)
+  let mut files ← IO.ofExcept (observed.getObjVal? "files" >>= Json.getObj?)
+  -- The frontend returns only the reread facts a verbatim input's tree lacks.
+  for part in parts.filter (·.verbatim) do
+    for (name, ast) in (← IO.ofExcept part.programs.getObj?).toList do
+      let some facts := files.get? name | throw (IO.userError s!"output module {name} was not reread")
+      files := files.insert name (ast.mergeObj facts)
   return Json.mkObj
       (←
         files.toList.mapM fun (name, ast) => do

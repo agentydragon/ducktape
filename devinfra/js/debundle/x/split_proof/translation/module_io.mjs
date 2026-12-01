@@ -12,19 +12,24 @@ const linkedAnnotations = { includeOpaqueCaptures: true };
 const linkedProgram = (source) => dump(source, linkedAnnotations);
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-function readOutputProgram(source) {
-  const parsed = parseModule(source, acorn.parse, eslintScope);
+function writtenImportNames(parsed) {
   const scope = parsed.scopes.acquire(parsed.ast, true);
   // References on the import variable include nested captures. This also
   // covers exact syntax retained for callables that CoreJS cannot lower.
-  const writtenImports = scope.variables
+  return scope.variables
     .filter(
       (variable) =>
         variable.defs.some((d) => d.type === "ImportBinding") && variable.references.some((ref) => ref.isWrite())
     )
     .map((variable) => variable.name);
-  return { program: dumpParsed(parsed, linkedAnnotations), writtenImports };
 }
+
+function readOutputProgram(source) {
+  const parsed = parseModule(source, acorn.parse, eslintScope);
+  return { program: dumpParsed(parsed, linkedAnnotations), writtenImports: writtenImportNames(parsed) };
+}
+
+const hashbangLine = (text) => (text.startsWith("#!") ? { hashbang: text.split(/[\r\n\u2028\u2029]/, 1)[0] } : {});
 
 function readProgram(file, parse, expectedHash) {
   try {
@@ -144,13 +149,18 @@ function checkOutput(manifestPath, dir, checkedPath) {
   const files = Object.create(null);
   for (const { programs, source, verbatim } of parts) {
     for (const [name, ast] of Object.entries(programs)) {
-      const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);
-      if (parsed.sourceText.startsWith("#!")) parsed.hashbang = parsed.sourceText.split(/[\r\n\u2028\u2029]/, 1)[0];
-      files[name] = { ...parsed, writtenImports };
       if (verbatim) {
-        if (parsed.sourceText !== source) throw new Error(`unchanged module ${name} differs from its input`);
+        // The checker holds the annotated ESTree of these input bytes, so only
+        // the facts it lacks are returned.
+        const text = readProgram(actual[name], (bytes) => bytes);
+        if (text !== source) throw new Error(`unchanged module ${name} differs from its input`);
+        const parsed = parseModule(text, acorn.parse, eslintScope);
+        files[name] = { ...hashbangLine(text), writtenImports: writtenImportNames(parsed) };
         continue;
       }
+      const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);
+      Object.assign(parsed, hashbangLine(parsed.sourceText));
+      files[name] = { ...parsed, writtenImports };
       const planned = comparableAst(ast, source, `manifest module ${name}`);
       const observed = comparableAst(parsed, parsed.sourceText, `output module ${name}`);
       if (isDeepStrictEqual(planned, observed)) continue;
