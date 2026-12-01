@@ -147,15 +147,17 @@ function checkOutput(manifestPath, dir, checkedPath) {
   }
 
   const files = Object.create(null);
-  for (const { programs, source, verbatim } of parts) {
+  for (const { programs, source, verbatim, standIn } of parts) {
     for (const [name, ast] of Object.entries(programs)) {
       if (verbatim) {
         // The checker holds the annotated ESTree of these input bytes, so only
         // the facts it lacks are returned.
         const text = readProgram(actual[name], (bytes) => bytes);
         if (text !== source) throw new Error(`unchanged module ${name} differs from its input`);
-        const parsed = parseModule(text, acorn.parse, eslintScope);
-        files[name] = { ...hashbangLine(text), writtenImports: writtenImportNames(parsed) };
+        // A stand-in's interface, including its import writes, came from the
+        // summary of these input bytes.
+        const writtenImports = standIn ? [] : writtenImportNames(parseModule(text, acorn.parse, eslintScope));
+        files[name] = { ...hashbangLine(text), writtenImports };
         continue;
       }
       const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);

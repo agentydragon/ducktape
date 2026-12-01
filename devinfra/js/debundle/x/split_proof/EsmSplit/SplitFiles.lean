@@ -109,6 +109,20 @@ def startReadModules (root work : System.FilePath) (requests : Array String) : I
   IO.FS.writeFile names (toJson requests).compress
   return { run := ← startJavascript #["--read-modules"] #[root, names, output], output }
 
+/-- Start summarizing `requests` under `root` for opaque stand-ins
+(`module_io.mjs --summarize-modules`). It uses its own work files, so it can
+run beside a `startReadModules` read. -/
+def startSummarizeModules (root work : System.FilePath) (requests : Array String) : IO ModuleRead := do
+  let names := work / "stand-in-requests.json"
+  let output := work / "stand-ins.json"
+  IO.FS.writeFile names (toJson requests).compress
+  return { run := ← startJavascript #["--summarize-modules"] #[root, names, output], output }
+
+/-- The summaries by module path. -/
+def ModuleRead.finishSummaries (read : ModuleRead) : IO (Std.TreeMap.Raw String Json) := do
+  read.run.finish
+  IO.ofExcept ((← readJson read.output).getObj?)
+
 def ModuleRead.finish (read : ModuleRead) : IO ESTree.Files := do
   read.run.finish
   IO.ofExcept (ESTree.Decode.files (← readJson read.output))
@@ -138,6 +152,9 @@ structure OutputPart where
 `programs` entry is the annotated ESTree parsed from `source`, which stands for
 the reread file: the frontend parses equal bytes to equal trees. -/
   verbatim : Bool := false
+  /-- A verbatim module the checker modeled as an opaque stand-in from a
+  summary of the same bytes; the frontend only compares its bytes. -/
+  standIn : Bool := false
 
 /-- The reread output modules, by path, with their declaration units as the body. -/
 structure Readback where
@@ -154,7 +171,8 @@ private def compareDirectory (parts : List OutputPart) (dir work : System.FilePa
       let programs :=
         if part.verbatim then Json.mkObj (part.programs.keys.map (·, Json.null))
         else ESTree.Encode.files part.programs
-      Json.mkObj [("programs", programs), ("source", toJson part.source), ("verbatim", toJson part.verbatim)]
+      Json.mkObj [("programs", programs), ("source", toJson part.source), ("verbatim", toJson part.verbatim),
+        ("standIn", toJson part.standIn)]
   IO.FS.writeFile manifest (Json.mkObj [("parts", toJson descriptors)]).compress
   let checked := work / "checked-output.json"
   javascript #["--check-output"] #[manifest, dir, checked]

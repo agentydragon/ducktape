@@ -1715,6 +1715,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_module_input",
         ":corejs_module_location",
+        ":corejs_stand_in",
         ":estree_units",
         ":operations_move",
     ],
