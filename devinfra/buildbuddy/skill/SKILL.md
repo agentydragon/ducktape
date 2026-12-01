@@ -134,8 +134,13 @@ bbapi tool-log download <invocation-id> command.profile.gz [-o PATH]
 # Download logs from all child invocations of a workflow/runner invocation
 bbapi tool-log download <runner-invocation-id> command.profile.gz --all -o profiles/
 
-# List remote executions for an invocation
+# List remote executions with a runner summary and worker phases, e.g.
+#   warm snap=6.6h host=sjc-prod-…   queue=0.1s setup=0.6s fetch=0.5s exec=59.4s upload=0.5s
+# warm = resumed a Firecracker VM snapshot (age shown) or a reused runner (task=N);
+# cold saved-local = booted a new VM and saved a snapshot on that host.
 bbapi execution <invocation-id>
+# Full Firecracker VMMetadata and ExecutionAuxiliaryMetadata per execution
+bbapi execution <invocation-id> --runner
 
 # Observe an accepted action without submitting or cancelling work
 bbapi --timeout 15m execution wait <exact-execution-id>
