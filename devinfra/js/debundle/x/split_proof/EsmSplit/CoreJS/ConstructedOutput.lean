@@ -31,7 +31,7 @@ def decodeConstructedOutput (files : Json) (constructed : Program)
   let lowered := constructed.modules.map fun m => Task.spawn fun _ => do
     let nodes ← ESTreeUnits.nodes (← files.getObjVal? m.name)
     LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
-      (pinLocation := pinned.contains m.name)
+      (pinned := if pinned.contains m.name then some m.name else none)
   let modules : List Module ← lowered.mapM Task.get
   return { entry := constructed.entry, modules }
 

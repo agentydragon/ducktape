@@ -36,7 +36,7 @@ for (const [name, source, units, reason] of [
     "source-relative initializer",
     "var value = [import.meta.url]; export { value };",
     [0],
-    /source-module or method context/,
+    /unit 0 uses import\(\) or import\.meta and must stay/,
   ],
   [
     "hidden lexical read",

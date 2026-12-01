@@ -740,6 +740,18 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
       let (result, state) := W.step name this args s.world.state
       fromWorld { s with world := { s.world with state } } result
 
+/-- What the world answers to a dynamic import request. HostLoadImportedModule reports
+load failures through the request's Promise, never synchronously. -/
+def importAccepted : HostResult → M W Val
+  | .ret _ => pure .undef
+  | _ => unknown "the host did not accept a dynamic import request"
+
+/-- Ask the world to start loading the module at `target`. The request changes only the
+world's private state; the load and its reactions run in later jobs, outside this model. -/
+def requestImport (target : String) : M W Val := fun s =>
+  let (result, state) := W.step "import()" .undef [.str target] s.world.state
+  importAccepted result { s with world := { s.world with state } }
+
 /-! ## Conversions and operators -/
 
 def needsPrimitive {α : Type} : Except Abort α :=
@@ -1624,6 +1636,11 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
     return .obj (← alloc (templateArrayObject values raw))
   | .sparseArray holes =>
     .obj <$> alloc (sparseArrayObject holes args)
+  | .dynamicImport target => do
+    -- EvaluateImportCall creates the Promise capability before HostLoadImportedModule.
+    let promise ← alloc { proto := some promiseProto, props := [], promise := some .pending }
+    let _ ← requestImport target
+    pure (.obj promise)
   | .forInKeys =>
     forInKeys (arg 0)
   | .checkForInWrite =>

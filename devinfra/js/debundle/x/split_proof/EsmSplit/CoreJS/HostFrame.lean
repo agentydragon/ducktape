@@ -84,6 +84,16 @@ theorem reachFrame_hostCall (r R cells A) (name : String) (this : Val) (args : L
       reachFrame_hostObservation r R cells A (fun state => some (W.step name this args state))
         (fun result s => fromWorld s result) (reachFrame_fromWorld r R cells A) "" _ (fun _ => rfl)
 
+theorem reachFrame_requestImport (r R cells A) (target : String) :
+    ReachFrame r R cells A (SafeVal A) (requestImport target : M W Val) :=
+  reachFrame_hostObservation r R cells A
+    (fun state => some (W.step "import()" .undef [.str target] state)) importAccepted
+    (fun result => by
+      cases result
+      · exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
+      all_goals exact reachFrame_unknown r R cells A _ _)
+    "" _ (fun _ => rfl)
+
 theorem reachFrame_observeGlobalTypeof (r R cells A) (name : String) :
     ReachFrame r R cells A (SafeVal A) (observeGlobalTypeof name : M W Val) := by
   apply

@@ -50,6 +50,30 @@ private def importMeta (j : Json) : Bool :=
 partial def dependent (j : Json) : Bool :=
   importMeta j || LowerJson.typ j == "ImportExpression" || (LowerJson.children j).any dependent
 
+/-- Prepare a unit that stays at `importer` for concrete lowering. Each
+`import("<relative path>")` without options becomes a request for the module path it
+resolves to, and each non-optional `import.meta.url` read becomes `importer`'s URL.
+Other location-dependent syntax stays and keeps its unit opaque. -/
+partial def concreteSites (importer : String) (j : Json) : Json :=
+  let literalTarget := do
+    unless LowerJson.fld j "options" == .null do none
+    let request ← (FromESTree.stringLiteral (LowerJson.fld j "source")).toOption
+    (ModuleInput.resolve importer request).toOption
+  let metaUrl :=
+    LowerJson.typ j == "MemberExpression" && importMeta (LowerJson.fld j "object") &&
+      (j.getObjValAs? Bool "computed").toOption == some false &&
+      (j.getObjValAs? Bool "optional").toOption != some true &&
+      (j.getObjVal? "property" >>= FromESTree.identifier).toOption == some "url"
+  if let (true, some target) := (LowerJson.typ j == "ImportExpression", literalTarget) then
+    Json.mkObj [("type", "CoreJSDynamicImport"), ("target", target)]
+  else if metaUrl then
+    Json.mkObj [("type", "CoreJSImportMetaUrl"), ("module", importer)]
+  else
+    match j with
+    | .obj fields => Json.mkObj (fields.toList.map fun (key, child) => (key, concreteSites importer child))
+    | .arr items => .arr (items.map (concreteSites importer))
+    | _ => j
+
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
 partial def uses (entry : String) (j : Json) (options : BrowserOptions := {}) :
     Except String (Array Use) := do

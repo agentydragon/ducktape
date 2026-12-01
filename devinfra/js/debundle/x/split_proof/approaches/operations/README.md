@@ -391,13 +391,22 @@ with supported bodies and ordinary static imports.
 
 A top-level unit of an original module that contains `import()` or
 `import.meta` anywhere, including inside a function or class body, is pinned.
-It lowers as an opaque unit with checked captures, stays in its original
-module, and a move that selects it is refused. Such a unit may be an async
-function, a class or any retained statement. Other units move around it under
-the usual schedule checks, which treat it as an effect. A target path must not
-already exist beside the input, and must not be the target of a relative
-string-literal `import()` in the graph. The output tree omits lazily loaded
-files; the deployment serves them unchanged beside it.
+This holds for a graph member and for an import-free input. A pinned unit
+stays in its original module, and a move that selects it is refused. It lowers
+as an opaque unit with checked captures. When that refuses its method context
+(`super`, `new.target`, private names), it lowers concretely instead:
+
+- `import("<relative path>")` without options is a request for the module
+  path the specifier resolves to from the pinned module. It allocates a pending
+  Promise and hands the world the path; no load or reaction job runs.
+- `import.meta.url` is the pinned module's URL, an uninspectable host value.
+- Any other `import()` or `import.meta` keeps the unit refused.
+
+Other units move around a pinned unit under the usual schedule checks, which
+treat it as an effect. A target path must not already exist beside the input,
+and must not be the target of a relative string-literal `import()` in the
+input. The output tree omits lazily loaded files; the deployment serves them
+unchanged beside it.
 
 The proof does not model module loading. Lean checks these facts:
 
@@ -432,6 +441,13 @@ module imports the entry's exports by name. The consumer checks the same
 identities, the live counter before and after an update, the module's own
 filename and a failing request, in both trees. Moving any pinned unit, or into
 a path that the lazy module occupies, is refused.
+
+The [dynamic import request fixture](fixtures/dynamic_import_request/) pins a
+subclass whose method calls `super` and builds an arrow that requests a
+sibling, beside a `new URL("/static/x.js", import.meta.url)` reader. Two moves
+peel the parent class and a constant out of the import-free module. A graph
+entry's subclass requests the sibling directly from a method; a constant moves
+out of the entry. Both trees give the same names, request results and URL.
 
 ### Tagged templates
 

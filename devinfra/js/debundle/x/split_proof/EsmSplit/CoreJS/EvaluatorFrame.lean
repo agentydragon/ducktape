@@ -150,7 +150,8 @@ theorem evaluatorFrames (W : World) {r : Nat} (hr : r ≠ 0) {R : Addr → Prop}
       · intro cells env e safe
         apply
           evalExpr_reachFrame_step away env safe objectRoot
-            (reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot)
+            (reachFrame_prim away (callFn n) (prev.call cells) object objectRoot arrayRoot
+              (Ne.symm hr))
             (fun e => prev.expr cells env e safe) (fun es => prev.args cells env es safe)
             (fun t => prev.target cells env t safe) (prev.call cells)
             (fun f es sf sa => prev.construct cells f f es sf sf sa)

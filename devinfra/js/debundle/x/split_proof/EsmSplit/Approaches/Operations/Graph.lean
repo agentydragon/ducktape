@@ -54,6 +54,32 @@ private partial def literalDynamicTargets (importer : String) (j : Lean.Json) :
     else pure []
   return own ++ (← (LowerJson.children j).toList.flatMapM (literalDynamicTargets importer))
 
+/-- Whether any original unit uses `import()` or `import.meta`, and the targets of
+relative string-literal `import()` requests. -/
+structure LocationUses where
+  dependent : Bool := false
+  targets : List String := []
+
+/-- `files` pairs each original module path with its units. -/
+def LocationUses.scan (files : List (String × Array Lean.Json)) : Except String LocationUses := do
+  let mut uses : LocationUses := {}
+  for (name, nodes) in files do
+    for node in nodes do
+      if ModuleLocation.dependent node then
+        uses := { dependent := true, targets := uses.targets ++ (← (literalDynamicTargets name node).mapError
+          fun why => s!"{name}: {why}") }
+  return uses
+
+/-- `existing` lists the requested targets that already exist next to the
+input. An input that uses `import()` or `import.meta` may request them at run
+time, so it refuses those targets and the targets of its literal requests. -/
+def LocationUses.checkTarget (uses : LocationUses) (existing : List String) (target : String) :
+    Except String Unit := do
+  if uses.dependent && existing.contains target then
+    throw s!"the operation target `{target}` already exists beside the input, and a dynamic request may load it"
+  if uses.targets.contains target then
+    throw s!"the operation target `{target}` is requested by import()"
+
 /-- On an acyclic graph the loader's evaluation schedule places every dependency
 strictly before its importer. Require all modules to participate in that schedule. -/
 private def checkGraph (program : Program) : Except String Unit := do
@@ -160,14 +186,8 @@ def checkedGraph (entry : String) (input : GraphInput)
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
-  let mut locationDependent := false
-  let mut dynamicTargets : List String := []
+  let uses ← LocationUses.scan (input.files.toList.map fun (file, _, _) => (file.name, file.nodes))
   for (file, original, sites) in input.files do
-    for node in file.nodes do
-      if ModuleLocation.dependent node then
-        locationDependent := true
-        dynamicTargets := dynamicTargets ++ (← (literalDynamicTargets file.name node).mapError
-          fun why => s!"{file.name}: {why}")
     templates := templates ++ sites.toArray
     parts := parts.push ({ file, base := nodes.size, original, modules := [original] } : GraphPart)
     nodes := nodes ++ file.nodes
@@ -184,10 +204,7 @@ def checkedGraph (entry : String) (input : GraphInput)
       unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
       unless ((together parts).find request.target).isNone do
         throw s!"the operation target `{request.target}` must be a new module"
-      if locationDependent && existing.contains request.target then
-        throw s!"the operation target `{request.target}` already exists beside the input, and a dynamic request may load it"
-      if dynamicTargets.contains request.target then
-        throw s!"the operation target `{request.target}` is requested by import()"
+      uses.checkTarget existing request.target
       let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
           pair.1.modules.any (·.name == request.source)) |
         throw s!"the operation source `{request.source}` does not name a current module"
