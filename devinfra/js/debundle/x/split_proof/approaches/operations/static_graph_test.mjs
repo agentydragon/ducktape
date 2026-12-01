@@ -81,8 +81,9 @@ for (const [name, change, refusal] of [
   ],
   [
     "introduced-cycle",
+    // `advance` reads the hoisted `tick` declared after it, which stays behind.
     ([first, second, third]) => [first, { ...second, units: [0], importOrder: ["lib/api.mjs"] }, third],
-    /operation 2: cyclic static module request/,
+    /operation 2: cyclic static module request: shared\/advance\.mjs imports lib\/api\.mjs for \[tick\]/,
   ],
   [
     "writer-left-behind",
