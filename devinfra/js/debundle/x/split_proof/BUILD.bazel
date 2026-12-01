@@ -375,6 +375,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_stand_in",
+    srcs = ["EsmSplit/CoreJS/StandIn.lean"],
+    deps = [
+        ":corejs_module_input",
+        ":estree_decode",
+    ],
+)
+
+lean_library(
     name = "corejs_module_location",
     srcs = ["EsmSplit/CoreJS/ModuleLocation.lean"],
     deps = [
@@ -1733,6 +1742,12 @@ splitter_binary(
 lean_binary(
     name = "operations_core",
     deps = [":operations_main"],
+)
+
+executable_test(
+    name = "stand_in_test",
+    src = "StandInTest.lean",
+    deps = [":corejs_stand_in"],
 )
 
 executable_test(
