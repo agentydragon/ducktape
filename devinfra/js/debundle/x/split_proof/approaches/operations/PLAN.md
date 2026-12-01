@@ -138,10 +138,6 @@ Handling ideas below are untested sketches, not decisions.
       tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
-- [ ] **Relate the heap reachable from a thrown object.** `Preserves`
-      compares the thrown value by identity only. Compare a canonical view of
-      the heap reachable from it and from handed objects, then drop the
-      README limit under "Uncaught exceptions".
 - [ ] **Initializers outside the proven fragment cannot run ahead.** Classes
       whose static field initializers read a binding, classes with a field
       named `prototype`, `var` declarations of such initializers, and

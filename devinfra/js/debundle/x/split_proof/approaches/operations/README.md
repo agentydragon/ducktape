@@ -692,10 +692,9 @@ guarantee composes across chained moves:
   host effects.
 - **Uncaught exceptions.** If either program lets an exception escape module
   evaluation, the other lets the same thrown value escape, with the same output
-  and host effects at that point.
-
-**Limit:** the thrown value is compared by identity only. When it is an object,
-the proof does not yet relate the contents reachable from it.
+  and host effects at that point. The heap the host can reach then is the same:
+  every object and binding reachable from the thrown value or from objects
+  already handed to the host (`View`).
 
 A unit runs ahead of units it followed only when Lean proves it completes
 normally there ([`ReadyCompletion.lean`](../../EsmSplit/CoreJS/ReadyCompletion.lean)).
