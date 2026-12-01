@@ -404,7 +404,8 @@ first move still supplies the entry's logical output name.
 Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
 captures of executable units. Publication copies untouched modules verbatim and
-reparses the full tree. This route requires a local graph with supported bodies
+reparses the modules it changed. Untouched dependencies enter the graph as
+[opaque stand-ins](#untouched-modules-as-opaque-stand-ins). This route requires a local graph with supported bodies
 and ordinary static imports.
 
 Import cycles in the input or the output are admitted. The model links and
@@ -421,6 +422,38 @@ functions read later or private bindings, first move the whole movable body of t
 `main.mjs`: a worker's back edge reads `main.mjs`, whose exports are free, so
 the original module gains no export ([fixture](fixtures/import_cycles/facade/)).
 Units pinned for `import()` or `import.meta` stay in the original module.
+
+### Untouched modules as opaque stand-ins
+
+A dependency that no operation names as its source is not lowered. The
+frontend (`module_io.mjs --summarize-modules`) reports its imports, export
+table, top-level bindings with their `var`/`let`/`const` kinds, hoisted
+function declarations, the imports it reads, and its `import()` and
+`import.meta` uses. Lean builds the module as one opaque unit
+([`StandIn.lean`](../../EsmSplit/CoreJS/StandIn.lean)): linking gives it cells
+for its bindings and opaque function objects for its declarations, and the
+world interprets the whole module body when the unit runs and every call of
+its functions. The move, frame and export checks run unchanged on the program
+that contains it, so the stand-in only needs to stand for the module, not to
+be checked line by line. Publication copies it byte for byte, and the output
+check compares those bytes with the input instead of reparsing it.
+`--lower-all` lowers every module instead, as before.
+
+**Premise (stand-ins).** The JavaScript evaluation of an untouched module,
+including later calls of its functions, is one of the behaviors a world can
+produce through its stand-in: it reads and writes only the stand-in's
+bindings, its imports, and objects reachable from them or handed to the world.
+This widens the delegation premise
+that every opaque unit already relies on (see the opaque unit notes above)
+from one statement to one module. It replaces trust in the lowering of those
+modules; the guarantee still covers every world. A move whose proof needs an
+untouched module's concrete values, for example to run an initializer that
+reads one of its bindings ahead of an effect, can be refused where the
+lowered module would have allowed it.
+
+Revisit: the premise could be replaced by frame checks quantified over any
+prefix heap that keeps the region discipline, so that the proof would not
+depend on how the world models the module.
 
 ### Dynamic imports and `import.meta`
 

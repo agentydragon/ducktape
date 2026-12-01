@@ -158,16 +158,17 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
 
 def main (args : List String) : IO UInt32 := do
   try
-    -- `--stand-ins` reads unchanged graph dependencies as opaque stand-ins (`CoreJS.StandIn`).
+    -- Graph dependencies that no operation names as a source are read as
+    -- opaque stand-ins (`CoreJS.StandIn`); `--lower-all` lowers them instead.
     let (standIns, args) := match args with
-      | "--stand-ins" :: rest => (true, rest)
-      | _ => (false, args)
+      | "--lower-all" :: rest => (false, rest)
+      | _ => (true, args)
     let (sourcePath, operationPath, output) ←
       match args with
       | [ast, op] => pure (ast, op, none)
       | [js, op, out] => pure (js, op, some out)
       | _ => throw (IO.userError
-          "usage: operations [--stand-ins] SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
+          "usage: operations [--lower-all] SOURCE.js OPERATION.json OUT or operations AST.json OPERATION.json")
     let requests ← IO.ofExcept (operations (← readJson operationPath))
     let program ← IO.FS.withTempDir fun work => do
       match output with
