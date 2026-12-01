@@ -134,6 +134,18 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
           throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
   return { part with modules }
 
+/-- Graph modules in reading order, each decoded at its offset in the
+graph-wide identity space. Decoding a module as soon as it is read lets an
+unsupported unit refuse before the rest of the graph is parsed. -/
+structure GraphInput where
+  files : Array (GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) := #[]
+  size : Nat := 0
+
+def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
+  let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size).mapError
+    fun why => s!"{file.name}: {why}"
+  return { files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
+
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
@@ -142,21 +154,19 @@ structure CheckedGraph where
 /-- `existing` lists the requested targets that already exist next to the
 input. A graph that uses `import()` or `import.meta` may request them at run
 time, so it refuses those targets and the targets of its literal requests. -/
-def checkedGraph (entry : String) (files : List GraphModule)
+def checkedGraph (entry : String) (input : GraphInput)
     (requests : List MoveOperation) (existing : List String := []) : Except String CheckedGraph := do
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
   let mut locationDependent := false
   let mut dynamicTargets : List String := []
-  for file in files do
+  for (file, original, sites) in input.files do
     for node in file.nodes do
       if ModuleLocation.dependent node then
         locationDependent := true
         dynamicTargets := dynamicTargets ++ (← (literalDynamicTargets file.name node).mapError
           fun why => s!"{file.name}: {why}")
-    let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes nodes.size).mapError
-      fun why => s!"{file.name}: {why}"
     templates := templates ++ sites.toArray
     parts := parts.push ({ file, base := nodes.size, original, modules := [original] } : GraphPart)
     nodes := nodes ++ file.nodes
