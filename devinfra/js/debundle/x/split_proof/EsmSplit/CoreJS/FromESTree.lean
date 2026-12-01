@@ -291,8 +291,13 @@ private def linkedParameterBinding (j : Json) : Except String (Name × Option Js
   let (target, fallback) ← splitBindingDefault j
   return (← linkedPatternIdentifier localBinding target, fallback)
 
-/-- A trailing rest binding with static exclusions and no parameter expressions. -/
-private def linkedObjectRestParameter (j : Json) : Except String (List (Name × Name) × Name) := do
+private def objectRestPattern (j : Json) : Bool :=
+  ((j.getObjValAs? (Array Json) "properties").toOption.bind (·.back?)).any fun p =>
+    (field p "type").toOption == some "RestElement"
+
+/-- A trailing rest binding with static exclusions. Selected properties may have defaults. -/
+private def linkedObjectRestParameter (j : Json) :
+    Except String (List (Name × Name × Option Json) × Name) := do
   let props ← j.getObjValAs? (Array Json) "properties"
   let some tail := props.back? | throw "expected an object rest parameter"
   unless (← field tail "type") == "RestElement" do
@@ -306,12 +311,14 @@ private def linkedObjectRestParameter (j : Json) : Except String (List (Name × 
       do
         let object := Json.obj ((← j.getObj?).insert "properties" (.arr selected))
         linkedObjectPattern object linkedParameterBinding
-  let fields ←
-    fields.mapM fun (key, name, fallback) => do
-        if fallback.isSome then
-          throw "unsupported default in object rest parameter"
-        return (key, name)
   return (fields, rest)
+
+/-- Parameter bindings with their default expressions, for checks that precede lowering. -/
+private def objectParameterBindings (j : Json) : Except String (List (Name × Option Json)) := do
+  if objectRestPattern j then
+    let (fields, rest) ← linkedObjectRestParameter j
+    return fields.map (·.2) ++ [(rest, none)]
+  return (← linkedObjectPattern j linkedParameterBinding).map (·.2)
 
 /-- Flat array parameters use the array binding evaluator, including for elisions. -/
 private def flatArrayParameterPattern (j : Json) : Except String BindingPattern := do
@@ -1499,32 +1506,20 @@ private partial def linkedFunctionParts (profile : HostProfile) (imports : List 
         let value ← fallback.mapM (linkedExpr profile imports true x)
         initializers := initializers.push (.decl .let_ x (withBindingDefault slot value))
     | "ObjectPattern" =>
-      let props ← target.getObjValAs? (Array Json) "properties"
-      if props.back?.any (fun p => (field p "type").toOption == some "RestElement") then
-        if hasDefaults then
-          return .complete (← deferPattern "unsupported defaults with object rest parameters")
-        let (fields, restName) ←
-          match linkedObjectRestParameter target with
-          | .ok result =>
-            pure result
-          | .error reason =>
-            return .complete (← deferPattern reason)
-        slots := slots.push slot
-        bound := (bound ++ (fields.map Prod.snd).toArray).push restName
-        let bindings := fields.map fun (key, name) => (Expr.str key, BindingPattern.name name)
-        -- Even a rest-only pattern checks coercibility before copying properties.
-        initializers := initializers.push (.bind .var (.object bindings) (.var slot))
-        initializers :=
-          initializers.push (.decl .var restName (.obj [.spread (.var slot) (fields.map Prod.fst)]))
-        continue
-      let fields ←
-        match linkedObjectPattern target linkedParameterBinding with
-        | .ok fields =>
-          pure fields
+      let parsed :=
+        if objectRestPattern target then
+          (linkedObjectRestParameter target).map fun (fields, restName) => (fields, some restName)
+        else
+          (linkedObjectPattern target linkedParameterBinding).map (·, none)
+      let (fields, restName) ←
+        match parsed with
+        | .ok result =>
+          pure result
         | .error reason =>
           return .complete (← deferPattern reason)
       slots := slots.push slot
-      bound := bound ++ (fields.map (·.2.1)).toArray
+      bound := bound ++ (fields.map (·.2.1)).toArray ++ restName.toList.toArray
+      let excluded := fields.map (·.1)
       if hasDefaults then
         let props ←
           fields.mapM fun (key, x, fallback) => do
@@ -1537,11 +1532,28 @@ private partial def linkedFunctionParts (profile : HostProfile) (imports : List 
                   .defaultValue bind <$> linkedExpr profile imports true x e
               pure (Expr.str key, pattern)
         let value ← fallback.mapM (linkedExpr profile imports true "")
-        initializers :=
-          initializers.push (.bind .let_ (.object props) (withBindingDefault slot value))
+        match restName with
+        | none =>
+          initializers :=
+            initializers.push (.bind .let_ (.object props) (withBindingDefault slot value))
+        | some restName =>
+          -- Property defaults run before the rest copy, which reads the defaulted argument.
+          let source := s!":parameter-value:{i}"
+          initializers := initializers.push (.decl .let_ source (withBindingDefault slot value))
+          initializers := initializers.push (.bind .let_ (.object props) (.var source))
+          initializers :=
+            initializers.push (.decl .let_ restName (.obj [.spread (.var source) excluded]))
       else
-        for (key, x, _) in fields do
-          initializers := initializers.push (.decl .var x (.get (.var slot) (.str key)))
+        match restName with
+        | none =>
+          for (key, x, _) in fields do
+            initializers := initializers.push (.decl .var x (.get (.var slot) (.str key)))
+        | some restName =>
+          let bindings := fields.map fun (key, x, _) => (Expr.str key, BindingPattern.name x)
+          -- Even a rest-only pattern checks coercibility before copying properties.
+          initializers := initializers.push (.bind .var (.object bindings) (.var slot))
+          initializers :=
+            initializers.push (.decl .var restName (.obj [.spread (.var slot) excluded]))
     | "RestElement" =>
       let target ← param.getObjVal? "argument"
       unless
@@ -1672,7 +1684,7 @@ private partial def linkedDerivedConstructor (profile : HostProfile) (imports : 
       discard <| prepareBeforeSuper e false
     match ← field target "type" with
     | "ObjectPattern" =>
-      for (_, _, propertyDefault) in ← linkedObjectPattern target linkedParameterBinding do
+      for (_, propertyDefault) in ← objectParameterBindings target do
         if let some e := propertyDefault then
           discard <| prepareBeforeSuper e false
     | "RestElement" =>

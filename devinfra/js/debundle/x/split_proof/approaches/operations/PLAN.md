@@ -41,9 +41,13 @@ Handling ideas below are untested sketches, not decisions.
 - [ ] **Tagged template text with an isolated UTF-16 surrogate.** Such
       cooked or raw text refuses the whole module
       (`tagged template contains an isolated UTF-16 surrogate`).
-- [ ] **`super.x` in units that lower opaquely.** 5 units: expression
-      statement wrappers and 3 worker scripts (see classic scripts). #21055 admitted
-      `super` on the concrete path only.
+- [ ] **`super.x` in units that lower opaquely.** The 3 worker scripts
+      (see classic scripts). #21055 admitted `super` on the concrete path
+      only.
+- [ ] **Derived constructors with a non-guard `if` before `super(...)`.**
+      Only `if (...) throw ...` may precede the call
+      (`unsupported IfStatement before super`); first refusal of a lazy
+      chunk once its defaulted object-rest constructor lowers.
 - [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,
@@ -175,7 +179,7 @@ Handling ideas below are untested sketches, not decisions.
     may be absent" reads. Also bundler helper names (`getDefaultExportFromCjs`,
     `_mergeNamespaces`, `pdf$2`) resolving as globals — first check for a
     scope-analysis bug.
-  - 2 array holes, 2 non-static object pattern properties, 1 unsupported
+  - 2 array holes, 1 unsupported
     literal, 1 non-direct `super` call shape.
 - [ ] **Scale.** Each move relinks and rechecks the whole graph, and
       publication reparses the full tree. Fine at 1,373 units (22 moves,

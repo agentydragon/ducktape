@@ -355,12 +355,12 @@ private def BodyFormat.lower (format : BodyFormat) (profile : HostProfile) (impo
         -- direct `eval` reaches.
         checkOperationsDeclarationContext j "expression statement"
         return ((← (FromESTree.linkedUnit imports ast profile).mapError StructuralRefusal.unclassified), [], [])
-      -- Retention checks source context and captures even when this unit lowers concretely.
-      let retained ← retain none
-      if sites.templates.isEmpty then
+      -- Lower concretely under the declaration context check; retain what doesn't lower.
+      if sites.templates.isEmpty &&
+          (checkOperationsDeclarationContext j "expression statement").toBool then
         if let .ok stmt := FromESTree.linkedUnit imports ast profile then
           return (stmt, [], [])
-      return retained
+      return ← retain none
     if !exported && ["SwitchStatement", "LabeledStatement", "ThrowStatement"].contains (LowerJson.typ j) then
       -- Concrete lowering gives the planner a precise footprint. A statement it
       -- cannot express runs as a world request with every name it can mean.
