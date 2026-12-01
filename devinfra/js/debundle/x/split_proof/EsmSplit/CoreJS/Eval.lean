@@ -1515,8 +1515,49 @@ def initFunctions : List LinkedUnit → M W Unit
     initFunction u
     initFunctions rest
 
+private def strictlyAscending : List Nat → Bool
+  | a :: b :: rest => a < b && strictlyAscending (b :: rest)
+  | _ => true
+
+private theorem pairwise_of_strictlyAscending :
+    ∀ {l : List Nat}, strictlyAscending l = true → l.Pairwise (· < ·)
+  | [], _ | [_], _ => by simp
+  | a :: b :: rest, h => by
+    simp only [strictlyAscending, Bool.and_eq_true, decide_eq_true_eq] at h
+    have tail := pairwise_of_strictlyAscending h.2
+    refine List.pairwise_cons.mpr ⟨fun c mem => ?_, tail⟩
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact h.1
+    · exact Nat.lt_trans h.1 (List.rel_of_pairwise_cons tail mem)
+
+private theorem strictlyAscending_of_pairwise :
+    ∀ {l : List Nat}, l.Pairwise (fun a b => decide (a ≤ b) = true) → l.Nodup →
+      strictlyAscending l = true
+  | [], _, _ | [_], _, _ => by simp [strictlyAscending]
+  | a :: b :: rest, sorted, nodup => by
+    have le : a ≤ b := by simpa using List.rel_of_pairwise_cons sorted List.mem_cons_self
+    have ne : a ≠ b := List.rel_of_pairwise_cons nodup List.mem_cons_self
+    simp only [strictlyAscending, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨Nat.lt_of_le_of_ne le ne,
+      strictlyAscending_of_pairwise sorted.of_cons (List.nodup_cons.mp nodup).2⟩
+
+/-- `List.Nodup` in O(n log n): sort, then compare neighbours. Statement
+identities span a whole graph, where the quadratic default dominates linking. -/
+private def nodupDecidable (l : List Nat) : Decidable l.Nodup :=
+  decidable_of_iff (strictlyAscending (l.mergeSort fun a b => decide (a ≤ b)) = true) <| by
+    have perm := List.mergeSort_perm l fun a b => decide (a ≤ b)
+    constructor
+    · intro h
+      exact perm.nodup_iff.mp ((pairwise_of_strictlyAscending h).imp Nat.ne_of_lt)
+    · intro h
+      exact strictlyAscending_of_pairwise
+        (List.pairwise_mergeSort (fun _ _ _ ab bc => by simp at ab bc ⊢; omega)
+          (fun a b => by simp; omega) l)
+        (perm.nodup_iff.mpr h)
+
 /-- Is every identity in use once? The bindings of a statement are looked up by it. -/
 def checkIdentities (tops : List (Nat × Stmt)) : M W Unit :=
+  haveI := nodupDecidable (tops.map (·.1))
   if (tops.map (·.1)).Nodup then pure () else unknown "model: two statements have one identity"
 
 /-- Install scopes after declarations have cells but before hoisted functions capture them. -/
