@@ -39,6 +39,18 @@ Identity records keep their UIDs. The store for credential registrations is stil
 One binary with optional listeners could satisfy both cases if enabling one capability requires
 only its own configuration and the dependencies it uses.
 
+### What does a separate deployment buy?
+
+Each small service carries recurring work. Today that includes separate migration setup,
+startup and configuration boilerplate, and a SPIFFE identity whose permissions must be
+provisioned and maintained. Sharing a migration mechanism would still leave each component
+responsible for its schema changes.
+
+For each proposed split, name the benefit that needs a process boundary. For example, the
+proxy could run with permission to read grants while only the policy service can change them.
+Independent scaling or failure isolation might justify other splits. Components that ship
+together can still have explicit interfaces and keep their tables private.
+
 ### Delete one Session by ID
 
 One Session's records span several owners. Dispatcher holds the Session row, commands and
@@ -92,8 +104,7 @@ that lookup compare with enforcing the revocation bound through today's Identity
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
 Which changes to Identities, workload credentials, policies and bindings need one transaction?
-Which privileges need a process boundary? Running the proxy in its own process would let it
-read authorization state without holding credentials to change grants.
+Which of those operations would need coordination across the proposed deployment boundaries?
 
 ## Why the questions are one cluster
 
