@@ -820,21 +820,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_linked_certificate_proof",
-    srcs = ["EsmSplit/CoreJS/LinkedCertificate/Proof.lean"],
-    deps = [
-        ":corejs_batch_state",
-        ":corejs_class_parents",
-        ":corejs_dense_array",
-        ":corejs_linked_behavior",
-        ":corejs_linked_input",
-        ":corejs_linked_local_move",
-        ":corejs_literal_record",
-        ":corejs_syntax_match",
-    ],
-)
-
-lean_library(
     name = "corejs_link_world",
     srcs = ["EsmSplit/CoreJS/LinkWorld.lean"],
     deps = [":corejs_linked_behavior"],
@@ -887,24 +872,6 @@ lean_proof_test(
         "CoreJS.CallableDefaultProvider.Certificate.publicCells",
     ],
     deps = [":corejs_callable_default_provider"],
-)
-
-lean_library(
-    name = "corejs_linked_certificate_quote_corejs",
-    srcs = ["EsmSplit/CoreJS/LinkedCertificate/QuoteCoreJS.lean"],
-    deps = [":corejs_linked_behavior"],
-)
-
-lean_library(
-    name = "corejs_linked_certificate_probe",
-    srcs = ["EsmSplit/CoreJS/LinkedCertificate/Probe.lean"],
-    deps = [
-        ":corejs_link_world",
-        ":corejs_linked_certificate_proof",
-        ":corejs_linked_certificate_quote_corejs",
-        ":corejs_probe_replay",
-        ":corejs_state_match",
-    ],
 )
 
 lean_library(
@@ -1819,6 +1786,54 @@ lean_proof_test(
     deps = [":checked_artifact"],
 )
 
+# Retired linked-certificate approach, kept as evidence: approaches/linked_certificate/README.md.
+lean_library(
+    name = "linked_certificate_proof",
+    testonly = True,
+    srcs = ["EsmSplit/Approaches/LinkedCertificate/Proof.lean"],
+    deps = [
+        ":corejs_batch_state",
+        ":corejs_class_parents",
+        ":corejs_dense_array",
+        ":corejs_linked_behavior",
+        ":corejs_linked_input",
+        ":corejs_linked_local_move",
+        ":corejs_literal_record",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_library(
+    name = "linked_certificate_quote_corejs",
+    testonly = True,
+    srcs = ["EsmSplit/Approaches/LinkedCertificate/QuoteCoreJS.lean"],
+    deps = [":corejs_linked_behavior"],
+)
+
+lean_library(
+    name = "linked_certificate_probe",
+    testonly = True,
+    srcs = ["EsmSplit/Approaches/LinkedCertificate/Probe.lean"],
+    deps = [
+        ":corejs_link_world",
+        ":corejs_probe_replay",
+        ":corejs_state_match",
+        ":linked_certificate_proof",
+        ":linked_certificate_quote_corejs",
+    ],
+)
+
+lean_library(
+    name = "linked_certificate_examples",
+    testonly = True,
+    srcs = ["EsmSplit/Approaches/LinkedCertificate/Examples.lean"],
+    visibility = ["//devinfra/js/debundle/x/split_proof/approaches/linked_certificate:__pkg__"],
+    deps = [
+        ":corejs_linked_pivot_certificate",
+        ":linked_certificate_probe",
+    ],
+)
+
 # Input-only consumers do not need to compile or link the certification workflows.
 lean_library(
     name = "lowersplit_input",
@@ -2429,17 +2444,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_linked_behavior_examples",
-    testonly = True,
-    srcs = ["EsmSplit/CoreJS/LinkedBehaviorExamples.lean"],
-    visibility = ["//visibility:private"],
-    deps = [
-        ":corejs_linked_certificate_probe",
-        ":corejs_linked_pivot_certificate",
-    ],
-)
-
-lean_library(
     name = "corejs_reachability_examples",
     testonly = True,
     srcs = ["EsmSplit/CoreJS/ReachabilityExamples.lean"],
@@ -2543,8 +2547,6 @@ lean_proof_test(
         "EsmSplit.CoreJS.InvocationFrame",
         "EsmSplit.CoreJS.JointStatic",
         "EsmSplit.CoreJS.LinkWorld",
-        "EsmSplit.CoreJS.LinkedBehaviorExamples",
-        "EsmSplit.CoreJS.LinkedCertificate.Probe",
         "EsmSplit.CoreJS.LinkedCells",
         "EsmSplit.CoreJS.LinkedPivot",
         "EsmSplit.CoreJS.LinkedPivotCertificate",
@@ -2593,14 +2595,8 @@ lean_proof_test(
         "CoreJS.lookup_literalProperties",
         "CoreJS.LinkedBehavior.ends_iff",
         "CoreJS.LinkedBehavior.different_probe_states_refute_equivalence",
-        "CoreJS.LinkedBehavior.checkASTs_sound",
-        "CoreJS.LinkedBehavior.EquivalentFor.normalEquivalent",
-        "CoreJS.LinkedBehavior.ASTEquivalent.normal",
         "CoreJS.LinkedBehavior.normalEquivalent_of_shared",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
-        "CoreJS.LinkedBehavior.probeObservationMismatchRefutesEquivalent",
-        "CoreJS.LinkedBehaviorExamples.literalRoundTrip",
-        "CoreJS.LinkedBehaviorExamples.movedClosure",
         "CoreJS.StaticProviderBoundary.liveCells",
         "CoreJS.StaticProviderBoundary.nestedDependencyExtension",
         "CoreJS.StaticProviderBoundary.providerPrefix",
@@ -2876,9 +2872,7 @@ lean_proof_test(
         ":corejs_invocation_frame",
         ":corejs_joint_static",
         ":corejs_link_world",
-        ":corejs_linked_behavior_examples",
         ":corejs_linked_cells",
-        ":corejs_linked_certificate_probe",
         ":corejs_linked_pivot",
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",

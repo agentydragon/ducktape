@@ -1,9 +1,11 @@
 import EsmSplit.CoreJS.LinkWorld
-import EsmSplit.CoreJS.LinkedCertificate.Proof
-import EsmSplit.CoreJS.LinkedCertificate.QuoteCoreJS
+import EsmSplit.Approaches.LinkedCertificate.Proof
+import EsmSplit.Approaches.LinkedCertificate.QuoteCoreJS
 import EsmSplit.CoreJS.ProbeReplay
 
-namespace CoreJS.LinkedBehavior
+namespace CoreJS.LinkedCertificate
+
+open CoreJS.LinkedBehavior
 
 /-- The constructor, application and literal nodes used to quote a probe observation. -/
 private inductive ProbeTerm where
@@ -327,4 +329,4 @@ def probeWitness (profile : HostProfile) (source candidate : Program) :
     Except Refusal (ProbeWitness source candidate) :=
   findProbe (observePremises profile source candidate) source candidate
 
-end CoreJS.LinkedBehavior
+end CoreJS.LinkedCertificate

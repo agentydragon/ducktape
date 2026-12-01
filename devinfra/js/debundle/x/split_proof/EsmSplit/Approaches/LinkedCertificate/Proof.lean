@@ -9,7 +9,9 @@ import EsmSplit.CoreJS.SyntaxMatch
 import Lean.Elab.Command
 import Lean.Util.CollectAxioms
 
-namespace CoreJS.LinkedBehavior
+namespace CoreJS.LinkedCertificate
+
+open CoreJS.LinkedBehavior
 
 attribute [cbv_eval] DenseArray.reduce
 
@@ -363,4 +365,4 @@ elab "#audit_linked_programs " thm:ident : command => do
     unless allowed.contains ax do
       throwError "linked program certificate depends on {ax}"
 
-end CoreJS.LinkedBehavior
+end CoreJS.LinkedCertificate
