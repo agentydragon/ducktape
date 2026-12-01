@@ -20,6 +20,19 @@ import EsmSplit.Approaches.OrderedPlan.Input
 
 open Lean (Json toJson)
 
+private def programField (input : Json) (key : String) : Except String ESTree.Program :=
+  input.getObjVal? key >>= ESTree.Decode.program
+
+private def filesField (input : Json) (key : String) : Except String ESTree.Files :=
+  input.getObjVal? key >>= ESTree.Decode.files
+
+private def textOf (p : ESTree.Program) : Except String String := do
+  let some text := p.sourceText | throw "program has no sourceText"
+  return text
+
+private def singleFile (name : String) (p : ESTree.Program) : ESTree.Files :=
+  Std.TreeMap.empty.insert name p
+
 private def assets (j : Json) : Except String (String → Option CoreJS.ModuleLocation.Resource) := do
   let entries : List (String × CoreJS.ModuleLocation.Resource) ←
     (← j.getObj?).toList.mapM fun (name, r) => do
@@ -30,7 +43,7 @@ private def assets (j : Json) : Except String (String → Option CoreJS.ModuleLo
 private def imports (input : Json) : Except String Json := do
   let b ←
     CoreJS.DynamicImports.check (← input.getObjValAs? String "target")
-        (← input.getObjValAs? (List String) "linked") (← input.getObjVal? "parsed")
+        (← input.getObjValAs? (List String) "linked") (← filesField input "parsed")
         (← assets (← input.getObjVal? "before")) (← assets (← input.getObjVal? "after"))
   return Json.arr
       #[toJson b.scripts,
@@ -47,7 +60,7 @@ private def location (input : Json) : Except String Json := do
         [⟨emittedName, ← input.getObjValAs? (List Nat) "retained", [], []⟩,
           ⟨"new/scroll.mjs", ← input.getObjValAs? (List Nat) "moved", [], []⟩] }
   let sites ←
-    CoreJS.ModuleLocation.check (← input.getObjVal? "source") originalName plan
+    CoreJS.ModuleLocation.check (← programField input "source") originalName plan
         (← assets (← input.getObjVal? "before")) (← assets (← input.getObjVal? "after"))
         { emptyMap := (← input.getObjValAs? Bool "emptyMap") }
   return .arr
@@ -67,9 +80,9 @@ private def placement (glueBinding : String) : EsmSplit.Plan where
       ⟨"lib/closures.mjs", [2, 3], [], [("extra", glueBinding)]⟩]
 
 private def check (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
-  let providers ← input.getObjVal? "providers"
-  let files ← input.getObjVal? "files"
+  let source ← programField input "source"
+  let providers ← filesField input "providers"
+  let files ← filesField input "files"
   let glueBinding ← input.getObjValAs? String "glueBinding"
   let (original, emitted) ←
     CoreJS.LinkedInput.decodePair source providers files (placement glueBinding)
@@ -79,8 +92,8 @@ private def check (input : Json) : Except String Json := do
 private def singletonPlacement (input : Json) : Except String Json := do
   let plan := placement (← input.getObjValAs? String "glueBinding")
   let decoded ←
-    CoreJS.LinkedInput.decodeSingleton (← input.getObjVal? "source")
-        (← input.getObjVal? "providers") (← input.getObjVal? "files") plan
+    CoreJS.LinkedInput.decodeSingleton (← programField input "source")
+        (← filesField input "providers") (← filesField input "files") plan
   let _ ← CoreJS.checkPlaces decoded.assignment decoded.before decoded.after
   let some owner := decoded.after.find "lib/closures.mjs" | throw "missing fixture owner"
   let unit :: rest := owner.body | throw "missing fixture unit"
@@ -95,10 +108,10 @@ private def singletonPlacement (input : Json) : Except String Json := do
   return toJson (decoded.assignment, reason)
 
 private def expressionReadback (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
-  let nodes ← ESTreeUnits.checkedNodes source (← source.getObjValAs? String "sourceText")
+  let source ← programField input "source"
+  let nodes ← ESTreeUnits.checkedNodes source (← textOf source)
   let decoded ← CoreJS.LinkedInput.decodeOperationsSourceNodes nodes "entry.mjs"
-  let files := Json.mkObj [("entry.mjs", ← input.getObjVal? "observed")]
+  let files := singleFile "entry.mjs" (← programField input "observed")
   let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files decoded.program .openWorldReferences
     (sourceNodes := some nodes)
   return toJson true
@@ -112,8 +125,8 @@ private def structural (input : Json) : Except String Json := do
           ⟨"lib/scroll.mjs", [3], [], [("scroll", binding)]⟩] }
   let pivot ← input.getObjValAs? Nat "pivot"
   let pair ←
-    (CoreJS.LinkedInput.decodeStructuralPair (← input.getObjVal? "source")
-            (← input.getObjVal? "providers") (← input.getObjVal? "files") plan [pivot]).mapError
+    (CoreJS.LinkedInput.decodeStructuralPair (← programField input "source")
+            (← filesField input "providers") (← filesField input "files") plan [pivot]).mapError
         CoreJS.LinkedBehavior.StructuralRefusal.reason
   let inspect (p : CoreJS.Program) :=
     (p.loaded.flatMap (·.body)).mapM fun (id, stmt) => do
@@ -130,34 +143,35 @@ private def structural (input : Json) : Except String Json := do
         throw "unexpected structural statement"
   return toJson [← inspect pair.1, ← inspect pair.2]
 
-private def structuralSparseHole (source : Json) : Except String Json := do
+private def structuralSparseHole (input : Json) : Except String Json := do
+  let source ← ESTree.Decode.program input
   let plan : EsmSplit.Plan :=
     { entry := "entry.mjs"
       mods := [⟨"entry.mjs", [0], [], []⟩] }
-  let files := Json.mkObj [("entry.mjs", source)]
+  let files := singleFile "entry.mjs" source
   return match
-      CoreJS.LinkedInput.decodeStructuralSingleton source (Json.mkObj []) files plan [] with
+      CoreJS.LinkedInput.decodeStructuralSingleton source {} files plan [] with
     | .error refusal =>
       Json.mkObj [("reason", toJson refusal.reason), ("reason_code", toJson refusal.reasonCode)]
     | .ok _ => Json.mkObj [("accepted", toJson true)]
 
-private def constructorContexts (source : Json) : Except String Json := do
-  let #[cls] ← ESTreeUnits.nodes source | throw "expected one class"
-  let #[method] ←
-    (← cls.getObjVal? "body").getObjValAs? (Array Json) "body" | throw "expected one constructor"
-  let body ← method.getObjVal? "value" >>= (·.getObjVal? "body")
+private def constructorContexts (input : Json) : Except String Json := do
+  let #[cls] ← ESTree.Decode.program input >>= ESTreeUnits.nodes | throw "expected one class"
+  let .statement (.declaration (.class_ c)) := cls.item | throw "expected one class"
+  let #[.method method] := c.body | throw "expected one constructor"
+  let .block body := method.value.body | throw "expected a constructor body block"
+  let node := ESTree.Node.ofModuleItem cls.item
   return toJson
-      [CoreJS.FromESTree.needsOpaqueContext cls,
-        CoreJS.FromESTree.needsOpaqueContext cls (wholeUnit := true),
-        CoreJS.FromESTree.needsOpaqueContext body (wholeUnit := true)]
+      [CoreJS.FromESTree.needsOpaqueContext node,
+        CoreJS.FromESTree.needsOpaqueContext node (wholeUnit := true),
+        CoreJS.FromESTree.needsOpaqueContext (.stmt (.block body)) (wholeUnit := true)]
 
 private def opaqueUnits (input : Json) : Except String Json := do
   let mut units := #[]
-  for (j, i) in (← ESTreeUnits.nodes input).zipIdx do
-    if Lower.typ j == "ImportDeclaration" then
-      continue
+  for (j, i) in (← ESTree.Decode.program input >>= ESTreeUnits.nodes).zipIdx do
+    let .statement stmt := j.item | continue
     let .opaque code decls funs free run ←
-      CoreJS.OpaqueInput.unit i j | throw "expected opaque unit"
+      CoreJS.OpaqueInput.unit i stmt | throw "expected opaque unit"
     let kind : CoreJS.DeclKind → String
       | .const => "const"
       | .var => "var"
@@ -187,7 +201,7 @@ private def opaqueUnits (input : Json) : Except String Json := do
 /-- Diagnose the ordered inline constructor, separately from the CLI's
 standalone-export and literal-reorder alternatives. -/
 private def inlineConstructor (input : Json) : Except String Json := do
-  let ast ← input.getObjVal? "source"
+  let ast ← programField input "source"
   let sourceText ← input.getObjValAs? String "sourceText"
   let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
   let classified ←
@@ -234,7 +248,7 @@ private def inlineConstructor (input : Json) : Except String Json := do
 
 /-- Inspect the original decoded module without projecting or renumbering its body. -/
 private def singletonSourceShape (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
+  let source ← programField input "source"
   let entry ← input.getObjValAs? String "entry"
   let original ← CoreJS.LinkedInput.decodeSingletonSource source entry
   return Json.mkObj
@@ -249,8 +263,8 @@ private def singletonSourceShape (input : Json) : Except String Json := do
 
 /-- Inspect authenticated source units before any constructor-specific admission checks. -/
 private def sourceClassification (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
-  let text ← source.getObjValAs? String "sourceText"
+  let source ← programField input "source"
+  let text ← textOf source
   let entry ← input.getObjValAs? String "entry"
   let classified ← CoreJS.AuthenticatedSource.decodeSourceClassification source text entry
   let m := classified.source
@@ -272,11 +286,11 @@ private def sourceClassification (input : Json) : Except String Json := do
 
 /-- Check the factory and loader syntax in isolation; this does not admit the full provider. -/
 private def wrapperFactoryShape (input : Json) : Except String Json := do
-  let ast ← input.getObjVal? "source"
+  let ast ← programField input "source"
   let ordinal ← input.getObjValAs? Nat "ordinal"
-  let nodes ← ESTreeUnits.checkedNodes ast (← ast.getObjValAs? String "sourceText")
+  let nodes ← ESTreeUnits.checkedNodes ast (← textOf ast)
   let some node := nodes[ordinal]? | throw "no such factory unit"
-  let lowered ← CoreJS.LinkedInput.lowerLinkedStatement .empty [] ordinal node false false
+  let lowered ← CoreJS.LinkedInput.lowerLinkedStatement .empty [] ordinal node.item false
   let expected := CoreJS.WrapperLoader.factory "n" "a" "b"
   let some _ :=
     CoreJS.SyntaxMatch.stmtEq lowered
@@ -286,16 +300,16 @@ private def wrapperFactoryShape (input : Json) : Except String Json := do
 /-- Lower the two original executable units independently of the unsupported
 prefix. Link and destination-cell checks belong to the eventual constructor. -/
 private def wrapperCrossingShape (input : Json) : Except String Json := do
-  let ast ← input.getObjVal? "source"
+  let ast ← programField input "source"
   let factoryAlias ← input.getObjValAs? String "factoryAlias"
-  let nodes ← ESTreeUnits.checkedNodes ast (← ast.getObjValAs? String "sourceText")
+  let nodes ← ESTreeUnits.checkedNodes ast (← textOf ast)
   let some caller := nodes[5]? | throw "no caller unit"
   let some arrow := nodes[1337]? | throw "no arrow unit"
   let .decl .var target (.call (.var callee) [.func callback]) ←
-    CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 5 caller false false |
+    CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 5 caller.item false |
     throw "expected one arrow argument to a bare wrapper call"
   let .decl .var moved (.func closure) ←
-    CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 1337 arrow false false |
+    CoreJS.LinkedInput.lowerLinkedStatement .empty [factoryAlias] 1337 arrow.item false |
     throw "expected an arrow initializer"
   unless callee == factoryAlias && callback.kind == .arrow && !callback.self &&
     closure.kind == .arrow && !closure.self do
@@ -305,7 +319,7 @@ private def wrapperCrossingShape (input : Json) : Except String Json := do
 /-- Check the actual indexed decoder, source-derived planner bundle and
 authored order-kept request for a top-level lexical inline export. -/
 private def indexedInlinePlan (input : Json) : Except String Json := do
-  let sourceAst ← input.getObjVal? "source"
+  let sourceAst ← programField input "source"
   let sourceText ← input.getObjValAs? String "sourceText"
   let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource sourceAst sourceText request.entry
@@ -326,7 +340,7 @@ private def indexedInlinePlan (input : Json) : Except String Json := do
 planner. The public entry still reads the original source binding. -/
 private def suppliedInlinePlan (input : Json) : Except String Json := do
   let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
-  let ast ← input.getObjVal? "source"
+  let ast ← programField input "source"
   let text ← input.getObjValAs? String "sourceText"
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
   let bundle := CoreJS.CheckedSplit.summarize decoded.program
@@ -345,7 +359,7 @@ observed primitive value, so only the structural realization check can reject
 it. -/
 private def realizedInlinePlan (input : Json) : Except String Json := do
   let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
-  let ast ← input.getObjVal? "source"
+  let ast ← programField input "source"
   let text ← input.getObjValAs? String "sourceText"
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
   let bundle := CoreJS.CheckedSplit.summarize decoded.program
@@ -376,8 +390,8 @@ private def realizedInlinePlan (input : Json) : Except String Json := do
 /-- Compare the planner's default publication to the real link before and
 after evaluation. The callable object can already exist at instantiation. -/
 private def defaultLayout (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
-  let text ← source.getObjValAs? String "sourceText"
+  let source ← programField input "source"
+  let text ← textOf source
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource source text "entry.mjs"
   let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle decoded.nodes
   let some (_, defaultOrdinal) :=
@@ -409,11 +423,11 @@ private def report (result : Except String Json) : Json :=
 The other probes are independent and can report after that decoder refuses. -/
 private def deploymentDiagnostic (input : Json) : Except String Json := do
   let entry ← input.getObjValAs? String "entry"
-  let source ← input.getObjVal? "source"
-  let files ← input.getObjVal? "files"
-  let fixed ← input.getObjVal? "fixed"
+  let source ← programField input "source"
+  let files ← filesField input "files"
+  let fixed ← filesField input "fixed"
   let spec ← EsmSplit.parseSpec (← input.getObjVal? "spec")
-  let nodes ← ESTreeUnits.checkedNodes source (← source.getObjValAs? String "sourceText")
+  let nodes ← ESTreeUnits.checkedNodes source (← textOf source)
   let plan := EsmSplit.mkPlan (EsmSplit.Approaches.OrderedPlan.sourceBundle nodes) spec
   let stages : Except String Json := do
     let decoded ←
@@ -448,8 +462,8 @@ private def dependencyFreeProbe (m : CoreJS.Module) : Json :=
 
 private def moduleDiagnostic (input : Json) : Except String Json := do
   let path ← input.getObjValAs? String "path"
-  let ast ← input.getObjVal? "ast"
-  let nodes ← ESTreeUnits.checkedNodes ast (← ast.getObjValAs? String "sourceText")
+  let ast ← programField input "ast"
+  let nodes ← ESTreeUnits.checkedNodes ast (← textOf ast)
   let units ← CoreJS.LinkedInputCensus.censusUnits ast
   let ecma ← CoreJS.LinkedInputCensus.censusUnits ast .ecmascript
   let records :=
@@ -468,7 +482,7 @@ private def moduleDiagnostic (input : Json) : Except String Json := do
           ("ecmaOuterCallableRefusal", toJson (callable e))]
   let ids := units.toList.map (·.ordinal)
   let hasImports :=
-    nodes.any fun j => (j.getObjValAs? String "type").toOption == some "ImportDeclaration"
+    nodes.any fun j => j.item matches .import_ _
   -- The source decoder preserves ordinals even for unhandled export headers.
   -- For relative imports use the path-aware decoder instead.
   let parsed ←
@@ -488,8 +502,8 @@ private def moduleDiagnostic (input : Json) : Except String Json := do
 /-- Exercise the class move theorem with authenticated linked lowering of the
 whole original. Local export lists are metadata and stay in the entry. -/
 private def heritagePlan (input : Json) : Except String Json := do
-  let ast ← input.getObjVal? "source"
-  let text ← ast.getObjValAs? String "sourceText"
+  let ast ← programField input "source"
+  let text ← textOf ast
   let request ← EsmSplit.parseSpec (← input.getObjVal? "spec")
   let decoded ← CoreJS.AuthenticatedSource.decodeIndexedSource ast text request.entry
   let ss := decoded.sourceItems.map fun
@@ -508,14 +522,14 @@ private def heritagePlan (input : Json) : Except String Json := do
     ("heritageMoves", toJson (CoreJS.heritageMovesOk ss B P.execOrder))]
 
 private def starMetadata (input : Json) : Except String Json := do
-  let graph ← CoreJS.StaticStarExports.resolve (← input.getObjVal? "files")
+  let graph ← CoreJS.StaticStarExports.resolve (← filesField input "files")
   let queries ← input.getObjValAs? (List (String × String)) "queries"
   return .arr (queries.toArray.map fun (path, name) => report (toJson <$> graph.origin path name))
 
 /-- Link and run a freshly parsed small graph, then inspect actual export cells.
 This is a readback test and does not publish files. -/
 private def starReadback (input : Json) : Except String Json := do
-  let graph ← CoreJS.StaticStarExports.resolve (← input.getObjVal? "files")
+  let graph ← CoreJS.StaticStarExports.resolve (← filesField input "files")
   let program ← graph.lower (← input.getObjValAs? String "entry")
   let linked ← CoreJS.LinkedBehavior.checkLink program
   let .ok () ready :=
@@ -541,7 +555,7 @@ private def starReadback (input : Json) : Except String Json := do
   return Json.mkObj result
 
 private def namespaceLinks (input : Json) : Except String Json := do
-  let graph ← CoreJS.StaticStarExports.resolve (← input.getObjVal? "files")
+  let graph ← CoreJS.StaticStarExports.resolve (← filesField input "files")
   let entry ← input.getObjValAs? String "entry"
   let localName ← input.getObjValAs? String "namespace"
   let links ← graph.linkNamespaceCells entry
@@ -558,6 +572,10 @@ private def namespaceLinks (input : Json) : Except String Json := do
       [("target", toJson view.target), ("members", toJson members),
         ("exports", toJson publicExports), ("locals", toJson locals),
         ("namespaceBinding", addr localCell)]
+
+private def labelUnit (input : Json) : Except String Json := do
+  let .statement s := (← ESTree.Decode.topLevel input).item | throw "expected a statement"
+  (CoreJS.FromESTree.linkedUnit [] s).map fun _ => Json.null
 
 private def fixtures (input : Json) : Except String Json := do
   let cases ← input.getArr?
@@ -593,7 +611,7 @@ private def fixtures (input : Json) : Except String Json := do
               | "moduleDiagnostic" =>
                 pure (moduleDiagnostic (← fixture.getObjVal? "input"))
               | "labelUnit" =>
-                pure ((CoreJS.FromESTree.linkedUnit [] (← fixture.getObjVal? "input")).map fun _ => Json.null)
+                pure (labelUnit (← fixture.getObjVal? "input"))
               | "singletonSourceShape" =>
                 pure (singletonSourceShape (← fixture.getObjVal? "input"))
               | "wrapperCrossingShape" =>

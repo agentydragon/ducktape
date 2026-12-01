@@ -45,7 +45,9 @@ def main (args : List String) : IO Unit := do
           -- This deliberately checks only direct executable lowering. The linked
           -- classifier can retain deferred function bodies and handles export rows.
           guard !(node.item matches .exportNamed _)
-          (refusal (CoreJS.FromESTree.linkedUnit [] node)).map fun reason => (ordinal, reason)
+          (refusal (match node.item with
+            | .statement s => CoreJS.FromESTree.linkedUnit [] s
+            | item => .error s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}")).map fun reason => (ordinal, reason)
       let classification :=
         CoreJS.AuthenticatedSource.decodeSourceClassification ast source spec.entry
       let indexed := classification >>= CoreJS.AuthenticatedSource.checkIndexedSource

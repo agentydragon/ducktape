@@ -1,3 +1,4 @@
+import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.LinkedPrimitiveAwait
 
 open CoreJS Lean
@@ -38,7 +39,7 @@ private def observed (env : Env) (immediate : Turn World.probe) : Except String 
         ("rejectionIdentity", toJson (reason == payload)), ("value", toJson value)]
 
 private def probe (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
+  let source ← input.getObjVal? "source" >>= ESTree.Decode.program
   let fuel := (input.getObjValAs? Nat "fuel").toOption.getD 100
   let statusOnly := (input.getObjValAs? Bool "statusOnly").toOption.getD false
   let input ← LinkedPrimitiveAwait.decode source "fixture.mjs"

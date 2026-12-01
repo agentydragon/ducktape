@@ -25,7 +25,8 @@ abbrev Input :=
 
 private def registerCuts (source : LinkedInput.DecodedSource) : List (Nat × DeferredAwait) :=
   source.nodes.toList.zipIdx.filterMap fun (node, id) => do
-    let parts ← (FromESTree.primitiveAwaitParts node).toOption
+    let .statement stmt := node.item | none
+    let parts ← (FromESTree.primitiveAwaitParts stmt).toOption
     let some (.funDecl f) := source.source.body.lookup id | none
     let some (unit, _, free, some _) := f.opaqueBody | none
     guard

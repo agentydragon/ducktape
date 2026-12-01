@@ -143,13 +143,19 @@ lean_library(
 lean_library(
     name = "estree_decode",
     srcs = ["EsmSplit/ESTree/Decode.lean"],
-    visibility = ["//devinfra/js/debundle/x/split_proof/mutants:__subpackages__"],
+    visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
     deps = [":estree_syntax"],
 )
 
 lean_library(
     name = "estree_encode",
     srcs = ["EsmSplit/ESTree/Encode.lean"],
+    deps = [":estree_syntax"],
+)
+
+lean_library(
+    name = "estree_map",
+    srcs = ["EsmSplit/ESTree/Map.lean"],
     deps = [":estree_syntax"],
 )
 
@@ -747,8 +753,10 @@ lean_library(
         ":corejs_module_location",
         ":corejs_opaque_input",
         ":corejs_structural_refusal",
+        ":estree_map",
         ":estree_units",
         ":local_export_unit",
+        ":lower_module",
         ":module_path",
         ":plan",
     ],
@@ -783,6 +791,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_opaque_input",
         ":corejs_stable_intrinsic_descriptor",
+        ":estree_decode",
         ":estree_units",
     ],
 )
@@ -1923,6 +1932,7 @@ test_runner(
     deps = [
         ":corejs_linked_input",
         ":corejs_linked_pivot_certificate",
+        ":estree_decode",
         ":shared_provider_boundary",
     ],
 )
@@ -2191,6 +2201,7 @@ test_runner(
         ":corejs_static_star_exports",
         ":corejs_syntax_match",
         ":corejs_wrapper_loader",
+        ":estree_decode",
         ":estree_emit",
         ":estree_units",
         ":lowersplit_input",
@@ -2292,9 +2303,11 @@ lean_library(
     name = "corejs_from_estree",
     srcs = ["EsmSplit/CoreJS/FromESTree.lean"],
     deps = [
+        ":corejs_estree_name",
         ":corejs_fragment",
         ":corejs_host_profile",
         ":corejs_number",
+        ":estree_node",
     ],
 )
 
@@ -2359,6 +2372,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_linked_input_census",
         ":corejs_run",
+        ":estree_decode",
     ],
 )
 
@@ -4353,6 +4367,7 @@ test_runner(
         ":corejs_authenticated_source",
         ":corejs_link_world",
         ":corejs_opaque_caller",
+        ":estree_decode",
     ],
 )
 

@@ -105,7 +105,7 @@ private def modelBody (asts : Array ESTree.TopLevel) : Except String ModelBody :
   for (ast, i) in asts.zipIdx do
     if ast.item matches .import_ _ then
       continue
-    match CoreJS.FromESTree.unit ast with
+    match CoreJS.FromESTree.unit ast.item with
     | .ok (some s, _) =>
       stmts := stmts.push s
     | .ok (none, _) =>

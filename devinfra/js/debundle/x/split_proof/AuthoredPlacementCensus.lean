@@ -13,7 +13,7 @@ private def failure {α : Type} : Except String α → Json
   | .ok _ => .null
   | .error reason => .str reason
 
-private def audit (original : Json) (source : String) (request : Spec) : Except String Json := do
+private def audit (original : ESTree.Program) (source : String) (request : Spec) : Except String Json := do
   let nodes ← ESTreeUnits.checkedNodes original source
   let bundle := sourceBundle nodes
   let plan := mkPlan bundle request
