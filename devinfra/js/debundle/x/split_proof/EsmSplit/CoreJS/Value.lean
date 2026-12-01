@@ -1,5 +1,9 @@
-import EsmSplit.CoreJS.Number
-import EsmSplit.CoreJS.Syntax
+module
+
+public import EsmSplit.CoreJS.Number
+public import EsmSplit.CoreJS.Syntax
+
+@[expose] public section
 
 /-!
 # CoreJS: values, the state, and the operations that run no program code
@@ -463,16 +467,16 @@ def arrayProtoNames : List String :=
     "flat", "flatMap", "map", "every", "some", "reduce", "reduceRight", "toReversed", "toSorted",
     "toSpliced", "with", "toLocaleString", "toString"]
 
-private def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
+def hostMembers (owner : String) (names : List String) : List (PropertyKey × Property) :=
   names.map fun k => (.str k, .data (.host s!"{owner}.{k}") true false true)
 
-private def hostAccessor (owner k : String) : PropertyKey × Property :=
+def hostAccessor (owner k : String) : PropertyKey × Property :=
   (.str k, .accessor (.host s!"get {owner}.{k}") (.host s!"set {owner}.{k}") false true)
 
-private def hostIterator (name : String) : PropertyKey × Property :=
+def hostIterator (name : String) : PropertyKey × Property :=
   (.wellKnownSymbol .iterator, .data (.host name) true false true)
 
-private def stringTag (name : String) : PropertyKey × Property :=
+def stringTag (name : String) : PropertyKey × Property :=
   (.wellKnownSymbol .toStringTag, .data (.str name) false false true)
 
 /-- Own properties of %AsyncFunction.prototype%. -/
@@ -481,7 +485,7 @@ def asyncFunctionPrototype : Obj :=
     props :=
       [("constructor", .data (.host "AsyncFunction") false false true), stringTag "AsyncFunction"] }
 
-private def hostTagAccessor : PropertyKey × Property :=
+def hostTagAccessor : PropertyKey × Property :=
   (.wellKnownSymbol .toStringTag,
     .accessor (.host "get Iterator.prototype[Symbol.toStringTag]")
       (.host "set Iterator.prototype[Symbol.toStringTag]") false true)
@@ -496,14 +500,14 @@ def iteratorPrototype : Obj :=
             "flatMap"] ++
         [hostIterator "Iterator.prototype[Symbol.iterator]", hostTagAccessor] }
 
-private def generatorBase (parent fn : Addr) (brand : String) : Obj :=
+def generatorBase (parent fn : Addr) (brand : String) : Obj :=
   { proto := some parent,
     props :=
       [(PropertyKey.str "constructor", Property.data (.obj fn) false false true)] ++
         hostMembers (brand ++ ".prototype") ["next", "return", "throw"] ++
         [stringTag brand] }
 
-private def generatorFunctionBase (parent : Addr) (name : String) : Obj :=
+def generatorFunctionBase (parent : Addr) (name : String) : Obj :=
   { proto := some functionProto,
     props :=
       [("prototype", .data (.obj parent) false false true),
@@ -576,7 +580,7 @@ def regexpPrototype : Obj :=
       hostMembers "RegExp.prototype" ["constructor", "exec"] ++ getters ++
         hostMembers "RegExp.prototype" ["compile", "toString", "test"] }
 
-private def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
+def regexpGetterObject (name : String) (getter : RegExpGetter) : Obj :=
   let label := "get " ++ name
   let f := Func.mk label .method false [] [.ret (.prim (.regExpGet getter) [.this])]
   { proto := some functionProto, code := some (.closure f ⟨[], .undef, none⟩ []),
@@ -647,12 +651,13 @@ def builtins : Array Obj :=
     #[arrayIteratorPrototype] ++
     (realmSlots.map realmSlotObject).toArray
 
-#guard builtins.size == arrayIteratorProto.index + 1 + realmSlots.length
+example : builtins.size = arrayIteratorProto.index + 1 + realmSlots.length := by decide
 
-#guard realmSlots.eraseDups.length == realmSlots.length
+example : realmSlots.eraseDups.length = realmSlots.length := by decide
 
-#guard
-  errorProto != errorConstructor && errorProto != globalObject && errorConstructor != globalObject
+example :
+    errorProto ≠ errorConstructor ∧ errorProto ≠ globalObject ∧ errorConstructor ≠ globalObject := by
+  decide
 
 /-! ## The host functions the world answers for -/
 
@@ -1443,7 +1448,7 @@ def ownPropertyKeys (props : List (PropertyKey × Property)) : List PropertyKey 
         if key.string?.any (fun name => (arrayIndex? name).isNone) then some key else none) ++
     props.filterMap fun (key, _) => if key.string?.isNone then some key else none
 
-private def ordinaryForIn (o : Obj) : Bool :=
+def ordinaryForIn (o : Obj) : Bool :=
   !o.array && o.code.isNone && o.regexp.isNone
 
 /-- Own string keys in order, with enumerability retained for inherited shadowing. -/
@@ -1468,7 +1473,7 @@ def forInLevels : Nat → Addr → M W (List (Addr × List (String × Bool)))
             pure []
         pure ((a, keys) :: tail)
 
-private def enumerableNames (levels : List (Addr × List (String × Bool))) : List String :=
+def enumerableNames (levels : List (Addr × List (String × Bool))) : List String :=
   Id.run do
     let mut visited := []
     let mut names := []
@@ -1823,3 +1828,5 @@ def copySpread (call : Call W) (target : Addr) (excluded : List Name) : Val → 
   | .error .. => unknown "object spread inspects an engine error"
 
 end CoreJS
+
+end
