@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Move
+module
+
+public import EsmSplit.CoreJS.Move
+
+@[expose] public section
 
 /-!
 # Distinct names resolve to distinct linked cells
@@ -178,17 +182,17 @@ theorem declareTops_bundleEnv_disjoint {ss : List Stmt} {s s' : State W}
 
 namespace LinkedCellsExamples
 
-private def multipleNames : Stmt :=
+def multipleNames : Stmt :=
   .opaque 0 [("x", .let_), ("y", .let_)] [] [] .world
 
-private def initial (W : World) : State W where
+def initial (W : World) : State W where
   heap := #[#[], #[]]
   cells := #[#[], #[{ value := some (.bool false), mutable := true }]]
   region := 9
   out := #[]
   world := { state := W.init, handed := #[] }
 
-private def allocated (W : World) : State W :=
+def allocated (W : World) : State W :=
   { initial W with
     cells :=
       #[#[],
@@ -202,7 +206,7 @@ theorem nonempty_allocation (W : World) :
       .ok [(0, [("x", ⟨1, 1⟩), ("y", ⟨1, 2⟩)])] (allocated W) :=
   rfl
 
-private def aliased : List (Nat × List (Name × Addr)) :=
+def aliased : List (Nat × List (Name × Addr)) :=
   [(0, [("x", ⟨1, 0⟩), ("y", ⟨1, 0⟩)])]
 
 /-- Name alignment alone admits a frame that aliases two distinct bindings. -/
@@ -220,3 +224,5 @@ theorem allocation_rejects_alias (W : World) :
 end LinkedCellsExamples
 
 end CoreJS
+
+end
