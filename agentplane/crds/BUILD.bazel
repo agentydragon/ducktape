@@ -49,7 +49,6 @@ filegroup(
     srcs = [
         "//agentplane/egress/api/v1alpha1:generated_crds",
         "//agentplane/identity/credentials/api/v1alpha1:generated_crds",
-        "//agentplane/policy/api/v1alpha1:generated_crds",
         "//agentplane/sandboxes/api:generated_crds",
     ],
 )
@@ -113,29 +112,11 @@ cdk8s_import(
 )
 
 cdk8s_import(
-    name = "identity",
-    crd = "manifests/crd-identities.yaml",
-    module_name = "agentplane_identity_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
-)
-
-cdk8s_import(
     name = "workloadcredential",
     crd = "manifests/crd-workloadcredentials.yaml",
     module_name = "agentplane_workloadcredential_crds",
     module_path = "works/allegedly/agentplane",
     visibility = ["//visibility:public"],
-)
-
-py_test(
-    name = "test_identity_admission",
-    srcs = ["test_identity_admission.py"],
-    deps = [
-        "//:conftest",
-        "//agentplane/testing:crd_admission",
-        "@pypi//pytest_bazel",
-    ],
 )
 
 py_test(
