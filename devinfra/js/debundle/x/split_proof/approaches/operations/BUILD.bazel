@@ -39,6 +39,17 @@ js_test(
 )
 
 js_test(
+    name = "base_independent_url_test",
+    data = [
+        "fixtures/base_independent_url/entry.mjs",
+        "fixtures/base_independent_url/operations.json",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "base_independent_url_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "dynamic_import_test",
     data = [
         "fixtures/dynamic_import/entry.mjs",

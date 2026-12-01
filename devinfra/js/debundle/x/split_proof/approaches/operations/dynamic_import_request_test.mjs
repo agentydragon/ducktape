@@ -100,7 +100,6 @@ test("move the subclass that requests import() and calls super into another dire
 });
 
 for (const [name, entry, move, refusal] of [
-  ["import.meta.url reader", "vendor.mjs", { units: [2] }, /unit 2 uses import\(\) or import\.meta and must stay/],
   ["move into the requested module", "vendor.mjs", { units: [3], target: "sibling.mjs" }, /`sibling.mjs`/],
 ]) {
   test(`refuse ${name} before publication`, () => {

@@ -44,9 +44,15 @@ private def importMeta : ESTree.Expr → Bool
   | .metaProperty { name := "import", .. } { name := "meta", .. } => true
   | _ => false
 
-/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. -/
+/-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. A
+`new URL("<origin-relative URL>", import.meta.url)` does not count: it is the same from every module of the
+deployment (`ModuleInput.baseIndependentUrl`). -/
 partial def dependent (n : ESTree.Node) : Bool :=
-  (match n with | .expr (.importCall ..) => true | .expr e => importMeta e | _ => false) || n.children.any dependent
+  match n with
+  | .expr (.importCall ..) => true
+  | .expr e =>
+    !ModuleInput.baseIndependentUrl e && (importMeta e || n.children.any dependent)
+  | _ => n.children.any dependent
 
 /-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
 resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
@@ -54,13 +60,17 @@ each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `lo
 partial def unresolved (importer : String) (n : ESTree.Node) : Bool :=
   match n with
   | .expr e =>
-    if (ModuleInput.literalImportTarget importer e).isSome || ModuleInput.isImportMetaUrl e then false
+    if (ModuleInput.literalImportTarget importer e).isSome || ModuleInput.isImportMetaUrl e ||
+        ModuleInput.baseIndependentUrl e then false
     else e matches .importCall .. || importMeta e || n.children.any (unresolved importer)
   | _ => n.children.any (unresolved importer)
 
-/-- Whether a parsed node contains `import.meta`, including in nested function bodies. -/
+/-- Whether a parsed node contains `import.meta` other than in a `ModuleInput.baseIndependentUrl`, including in
+nested function bodies. -/
 partial def readsImportMeta (n : ESTree.Node) : Bool :=
-  (match n with | .expr e => importMeta e | _ => false) || n.children.any readsImportMeta
+  match n with
+  | .expr e => !ModuleInput.baseIndependentUrl e && (importMeta e || n.children.any readsImportMeta)
+  | _ => n.children.any readsImportMeta
 
 /-- A unit at `importer` that uses `import()`, each with a relative string literal and no options, and never
 `import.meta`. It can move to another module path: its requests lower to the module paths they resolve to, and

@@ -24,9 +24,9 @@ below gets a minimal public fixture (no private source) before the fix, per
 84 chunks / ~47k units. At devel `ba1432d497`, 79/84 chunks accept a trivial
 move and the entry graph needs no stubs. With dynamic-import step 3 (#21184),
 a forward peel moves the entry's first 5,442 units (56%) in 12 blocks in one
-run (133 s, 1.2 GiB). It stops where effectful units would have to run ahead
-of units that stay with the two `import.meta.url` readers (see "Move
-base-independent `import.meta.url` readers" below).
+run (133 s, 1.2 GiB). It stopped where effectful units would have to run ahead
+of units that stayed with the two `import.meta.url` readers; both are
+origin-relative `new URL(…, import.meta.url)` and now move.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -100,18 +100,6 @@ Handling ideas below are untested sketches, not decisions.
   ([README](README.md#dynamic-imports-and-importmeta)). `import.meta.url` is an
   uninspectable per-module host value. Steps:
 
-  - [ ] **Move base-independent `import.meta.url` readers.** The probed
-        entry's only `import.meta` uses are `new URL("<absolute path>",
-import.meta.url)` (2 units), whose result does not depend on the
-        module's URL beyond its origin. They stay pinned, and so do the 151
-        units that read their bindings transitively: the entry does not
-        export those bindings, so a moved reader would need a new export
-        ("Worker → original-module edges for non-public bindings"). The forward
-        peel stops at the first effectful one of those, 56% into the entry
-        ([measurements](debug/production_app_inventory/README.md#peel-with-dynamic-import-step-3)).
-        Sketch: lower `new URL(<absolute path literal>, import.meta.url)` to
-        a host value that depends on the origin only, so such units move;
-        same-origin deployment is already a premise.
   4. [ ] **Promise reactions.** Wire the `Turn` job queue into module
          evaluation and model `then`/`catch`/`finally` reactions; Vite's
          preload helper chains them on every `import()`.

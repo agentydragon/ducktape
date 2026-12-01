@@ -58,6 +58,28 @@ def isImportMetaUrl : ESTree.Expr → Bool
       (ESTreeName.identifier url).toOption == some "url"
   | _ => false
 
+/-- A URL string whose resolution against a module's URL depends at most on that URL's origin: a path-absolute
+(`/x`) or scheme-relative (`//host/x`) reference, or one with a scheme followed by `//`. The URL parser strips
+only leading C0 controls and spaces, which neither form starts with, and removes tabs and newlines anywhere,
+which keeps a leading `/` and cannot make `scheme://` appear. Anything else, including `x`, `./x`, `\\x` and
+`http:x` (relative to an `http:` base), does not qualify. -/
+def originRelativeUrl (s : String) : Bool :=
+  match s.toList with
+  | '/' :: _ => true
+  | c :: rest =>
+    c.isAlpha &&
+      match rest.span fun c => c.isAlphanum || ['+', '-', '.'].contains c with
+      | (_, ':' :: '/' :: '/' :: _) => true
+      | _ => false
+  | [] => false
+
+/-- `new URL("<origin-relative URL>", import.meta.url)` with the global `URL`: its value depends on the module's
+URL only through the deployment origin (`originRelativeUrl`). -/
+def baseIndependentUrl : ESTree.Expr → Bool
+  | .new (.identifier { name := "URL", binding := some .global, .. }) #[.expr (.literal l), .expr base] =>
+    isImportMetaUrl base && ((ESTreeName.stringLiteral l).toOption.any originRelativeUrl)
+  | _ => false
+
 def noAttributes (attributes : Array ESTree.ImportAttribute) : Except String Unit := do
   unless attributes.isEmpty do
     throw "unsupported module attributes"
