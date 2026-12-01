@@ -2870,6 +2870,7 @@ lean_proof_test(
         ":corejs_opaque_closure_frame",
         ":corejs_opaque_frame",
         ":corejs_probe_replay",
+        ":corejs_quiet_ahead",
         ":corejs_reachability",
         ":corejs_reachability_examples",
         ":corejs_record_origin",
