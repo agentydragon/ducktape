@@ -212,6 +212,13 @@ runs:
         BB_REMOTE_STATUS=$?
         set -e
 
+        # The executor running the outer runner dropped its lease stream; with
+        # server-side retries off, BuildBuddy failed the task and the runner's
+        # Bazel invocations died. rerun-lost-ci-runner.yml matches this title.
+        if [[ "$BB_REMOTE_STATUS" -ne 0 ]] && grep -qF "desc = stream closed with task still claimed" "$LOG_PATH"; then
+          echo "::error title=BuildBuddy remote runner lost::BuildBuddy lost the executor running this job's remote runner; no Bazel verdict exists. See devinfra/buildbuddy/docs/remote.md#lost-remote-runners"
+        fi
+
         LINKAGE_STATUS=0
         python3 -m devinfra.buildbuddy.ci.emit_remote_linkage \
           --log "$LOG_PATH" \
