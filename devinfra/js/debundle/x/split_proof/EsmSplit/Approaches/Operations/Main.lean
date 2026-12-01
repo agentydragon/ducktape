@@ -61,8 +61,8 @@ private def publish (parts : List OutputPart) (nodes : Array Json) (out work : S
 /-- Read a layer of newly encountered dependencies at a time. Requests come
 from the parsed modules. A shared dependency or cycle never causes a reread. -/
 private def discover (entry : GraphModule) (deps : List String) (root work : System.FilePath) :
-    IO (List GraphModule) := do
-  let mut result := #[entry]
+    IO GraphInput := do
+  let mut result ← IO.ofExcept (({} : GraphInput).push entry)
   let mut seen := ({} : Std.HashSet String).insert entry.name
   let mut pending := deps
   while !pending.isEmpty do
@@ -78,8 +78,8 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
       let file ← IO.ofExcept (files.getObjVal? name >>= GraphModule.fromAST name)
       let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
       pending := dependencies ++ pending
-      result := result.push file
-  return result.toList
+      result ← IO.ofExcept (result.push file)
+  return result
 
 private def runSource (path out work : System.FilePath) (requests : List MoveOperation) :
     IO CoreJS.Program := do
@@ -132,7 +132,8 @@ def main (args : List String) : IO UInt32 := do
         | none =>
           let some first := requests.head? | throw (IO.userError "expected at least one move")
           let file ← IO.ofExcept (GraphModule.fromAST first.source ast)
-          return (← IO.ofExcept (checkedGraph first.source [file] requests)).program
+          let input ← IO.ofExcept (({} : GraphInput).push file)
+          return (← IO.ofExcept (checkedGraph first.source input requests)).program
       | some path =>
         let out ← IO.ofExcept (outputDirectory path)
         runSource sourcePath out work requests

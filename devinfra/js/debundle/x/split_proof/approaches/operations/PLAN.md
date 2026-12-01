@@ -171,11 +171,31 @@ Handling ideas below are untested sketches, not decisions.
     literal, 1 non-direct `super` call shape.
 - [ ] **Scale.** Each move relinks and rechecks the whole graph, and
       publication reparses the full tree. Fine at 1,373 units (22 moves,
-      2.7 s); one trial move on the ~30k-unit entry graph already takes
-      20–42 s and ~1.8 GB. A real log has thousands of moves over ~47k units, so per-move
+      2.7 s). A real log has thousands of moves over ~47k units, so per-move
       cost must not be O(graph). Measure a synthetic graph of that size; then
       decide between incremental checking and
       [transition certificates](README.md#certificates-for-expensive-transitions).
+      One trivial move on the ~30k-unit entry graph (6.6 MB entry, 9.7 MB
+      vendor), 2026-11-30, after #21124–#21127, #21136 and decoding each
+      module as it is read: accepted ~54 s wall, 50 s user, 2.35 GB (was 88–128 s, 69–78 s user,
+      3.3 GB); refused in the entry ~10 s, 0.9 GB (was 22–29 s, 1.75 GB).
+      Accepted-run stack samples:
+  - 26%: frontend children. Node parses the entry and vendor (~4 s, ~5 s),
+    prints the moved modules (~2 s), and reparses them (~4 s).
+  - 30%: `Json.parse` of ~180 MB of annotated ESTree. This is
+    allocation-bound: a byte-level parser returning the same values was no
+    faster. Options: leave out fields Lean never reads, or use a denser
+    transport.
+  - 18%: output decode, which relowers every module, the unchanged vendor
+    included, one task per module. An unchanged module is lowered twice, by
+    `decodeOperationsModule` on input and by `parseLinkedModuleWithOrdinals` on
+    output. One decoder for both, or a lemma that they agree on the same
+    nodes, would drop the second lowering.
+  - 10%: input decode. 11%: linking and checking both layouts.
+
+  The remaining cost is proportional to the graph, not the move; see "Lower
+  only what a move needs".
+
 - [ ] **Classic-script chunks.** Worker-style chunks are IIFE scripts (one
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
