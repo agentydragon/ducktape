@@ -196,7 +196,10 @@ One missing set makes the condition false even though rules from the other sets 
 grant access. Conversely, true does not check the referenced Secret or confirm every proxy
 replica has received the policy. [Condition calculation](../policy/reader/readiness.go)
 
-Proposed cleanup: show missing and invalid sets as diagnostics on the binding. Consider
+Proposed cleanup: omit a stored egress readiness flag from the PostgreSQL binding. A Crossplane
+declaration can report whether the provider reconciled it with the intended PolicyService
+record. That status belongs to the declaration. Show missing and invalid sets as diagnostics
+on the binding instead. Consider
 computing them when PolicyService resolves the references, using the same rule validation as
 the reader. If operators also need to know whether a policy change has reached the proxies,
 identify the revision each serving replica has applied. A single condition written by all
