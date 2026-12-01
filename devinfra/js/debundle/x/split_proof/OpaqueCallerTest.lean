@@ -1,3 +1,4 @@
+import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.AuthenticatedSource
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.OpaqueCaller
@@ -132,17 +133,17 @@ private def checkWorld (identity : OpaqueCaller.CodeIdentity) (ending : Ending) 
   | _, _ => throw "expected the scripted outcome after reaching World.talk"
 
 private def test (input : Json) : Except String Json := do
-  let pinned ← input.getObjVal? "pinned"
-  let text ← pinned.getObjValAs? String "sourceText"
+  let pinned ← input.getObjVal? "pinned" >>= ESTree.Decode.program
+  let some text := pinned.sourceText | throw "pinned program has no sourceText"
   let ordinal ← input.getObjValAs? Nat "ordinal"
-  let source ← input.getObjVal? "source"
-  let reread ← input.getObjVal? "reread"
+  let source ← input.getObjVal? "source" >>= ESTree.Decode.program
+  let reread ← input.getObjVal? "reread" >>= ESTree.Decode.program
   let .error refusal := CoreJS.AuthenticatedSource.decodeSourceClassification pinned text entry
     | throw "the whole pinned source now lowers; update the trial"
   unless refusal == "statement 0: unsupported global Object" do throw refusal
-  let providers ← input.getObjVal? "providers"
+  let providers ← input.getObjVal? "providers" >>= ESTree.Decode.files
   let identity ← OpaqueCaller.authenticate pinned source reread ordinal 2 1 providers
-  let .error mismatch := OpaqueCaller.authenticate pinned source (← input.getObjVal? "badBody") ordinal 2 1 providers
+  let .error mismatch := OpaqueCaller.authenticate pinned source (← input.getObjVal? "badBody" >>= ESTree.Decode.program) ordinal 2 1 providers
     | throw "accepted different deferred source under the same ordinal"
   let ends ← [Ending.returns, .throws, .refuses].mapM (checkWorld identity)
   return Json.mkObj [("fullSource", toJson refusal), ("trial", toJson (ends ++ ["fuel"])),

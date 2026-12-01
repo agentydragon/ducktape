@@ -9,57 +9,46 @@ and initializer. The parser and scope/literal annotations are shared frontend pr
 
 namespace CoreJS.DeclarationArtifacts
 
-open Lean (Json)
-
-private def typ (j : Json) :=
-  j.getObjValAs? String "type"
-
 /-- Imports precede declarations and the optional glue export follows them. The AST supplies
 all requests, aliases, binder names and initializers. Only the region labels come from the plan. -/
-private def readModule (file : Json) (md : EsmSplit.Module) : Except String Module := do
-  unless (← typ file) == "Program" && (← file.getObjValAs? String "sourceType") == "module" do
+private def readModule (file : ESTree.Program) (md : EsmSplit.Module) : Except String Module := do
+  unless file.sourceType == .module do
     throw "expected a module Program"
-  let nodes ← file.getObjValAs? (Array Json) "body"
   let mut imports := #[]
   let mut body := #[]
   let mut published := #[]
   let mut glue := #[]
-  for j in nodes do
+  for node in file.body do
     if !glue.isEmpty then
       throw "expected the glue export at the end of the module"
-    match ← typ j with
-    | "ImportDeclaration" =>
+    let mut declaration := none
+    match node.item with
+    | .import_ d =>
       unless body.isEmpty do
         throw "unexpected import after a declaration"
-      imports := imports.push (← ModuleInput.importDecl md.name j)
-    | "VariableDeclaration" | "ExportNamedDeclaration" =>
-      let exported := (← typ j) == "ExportNamedDeclaration"
-      let decl ←
-        if exported then
-          j.getObjVal? "declaration"
-        else
-          pure j
-      if exported then
-        ModuleInput.noAttributes j
-        unless (← j.getObjVal? "source") == .null do
-          throw "unsupported re-export from another module"
-      if decl == .null then
-        let specs ← j.getObjValAs? (Array Json) "specifiers"
-        if specs.isEmpty then
+      imports := imports.push (← ModuleInput.importDecl md.name d)
+    | .statement (.declaration (.variable d)) => declaration := some (d, false)
+    | .exportNamed e =>
+      ModuleInput.noAttributes e.attributes
+      if e.source.isSome then
+        throw "unsupported re-export from another module"
+      match e.declaration with
+      | none =>
+        if e.specifiers.isEmpty then
           throw "unexpected empty export"
-        glue ← specs.mapM FromESTree.exportSpec
-      else
-        if exported then
-          unless (← j.getObjValAs? (Array Json) "specifiers").isEmpty do
-            throw "expected an inline export"
-        let (name, stmt) ←
-          FromESTree.declaration (imports.toList.flatMap fun i => i.names.map Prod.snd) decl
-        let some id := md.stmts[body.size]? | throw "additional declaration"
-        body := body.push (id, stmt)
-        if exported then
-          published := published.push (name, name)
-    | t =>
-      throw s!"unsupported output statement {t}"
+        glue ← e.specifiers.mapM ESTreeName.exportSpecifier
+      | some (.variable d) =>
+        unless e.specifiers.isEmpty do
+          throw "expected an inline export"
+        declaration := some (d, true)
+      | some _ => throw "expected a variable declaration"
+    | item => throw s!"unsupported output statement {(ESTree.Node.ofModuleItem item).type}"
+    if let some (decl, exported) := declaration then
+      let (name, stmt) ← FromESTree.declaration (imports.toList.flatMap fun i => i.names.map Prod.snd) decl
+      let some id := md.stmts[body.size]? | throw "additional declaration"
+      body := body.push (id, stmt)
+      if exported then
+        published := published.push (name, name)
   unless body.size == md.stmts.length do
     throw "missing declaration"
   unless glue.toList == md.exports do
@@ -69,15 +58,16 @@ private def readModule (file : Json) (md : EsmSplit.Module) : Except String Modu
 
 /-- Each key names a module, and each value supplies its ESTree with annotations on declarations.
 Require the complete file set, including empty modules. -/
-def decode (files : Json) (P : EsmSplit.Plan) : Except String Program := do
-  let names := (← files.getObj?).toList.map Prod.fst
+def decode (files : ESTree.Files) (P : EsmSplit.Plan) : Except String Program := do
+  let names := files.keys
   unless names.all ModuleInput.supportedFilename do
     throw "unsupported module filename"
   unless names.Perm (P.mods.map (·.name)) do
     throw "output filenames differ from the plan"
   let modules ←
     P.mods.mapM fun m => do
-        (readModule (← files.getObjVal? m.name) m).mapError fun why => s!"{m.name}: {why}"
+        let some file := files.get? m.name | throw s!"{m.name}: missing output module"
+        (readModule file m).mapError fun why => s!"{m.name}: {why}"
   return { entry := P.entry, modules }
 
 private def checkEq {α : Type} [DecidableEq α] (a b : α) (why : String) :
@@ -109,13 +99,13 @@ private def checkModule (a b : Module) : Except String (PLift (a = b)) := do
 
 /-- The entry publishes exactly the source's public names under the same local bindings.
 The closed declaration slice has unique definitions and inline named exports. -/
-def SameSurface (source : Json) (actual : Program) : Prop :=
+def SameSurface (source : ESTree.Program) (actual : Program) : Prop :=
   ∃ groups entry,
     DeclarationInput.decode source = .ok groups ∧
       actual.find actual.entry = some entry ∧
       entry.exports.Perm (groups.flatMap DeclarationGroup.exports)
 
-private def checkSurface (source : Json) (actual : Program) :
+private def checkSurface (source : ESTree.Program) (actual : Program) :
     Except String (PLift (SameSurface source actual)) :=
   match h : DeclarationInput.decode source, e : actual.find actual.entry with
   | .error err, _ => .error err
@@ -125,7 +115,7 @@ private def checkSurface (source : Json) (actual : Program) :
       .ok ⟨⟨groups, entry, h, e, p⟩⟩
     else .error "entry public exports differ from the source"
 
-structure Corresponds (source files : Json) (ss : List Stmt) (B : EsmSplit.Bundle)
+structure Corresponds (source : ESTree.Program) (files : ESTree.Files) (ss : List Stmt) (B : EsmSplit.Bundle)
     (P : EsmSplit.Plan) : Prop where
   covered : DeclarationCertificate.covers source ss = true
   decoded : decode files P = .ok (splitProgram ss B P)
@@ -135,7 +125,7 @@ private theorem program_eq {a b : Program} (entry : a.entry = b.entry)
     (modules : a.modules = b.modules) : a = b := by
   cases a; cases b; congr
 
-private def verify (source files : Json) (ss : List Stmt) (B : EsmSplit.Bundle)
+private def verify (source : ESTree.Program) (files : ESTree.Files) (ss : List Stmt) (B : EsmSplit.Bundle)
     (P : EsmSplit.Plan) : Except String (PLift (Corresponds source files ss B P)) := do
   let ⟨covered⟩ ←
     checkEq (DeclarationCertificate.covers source ss) true "source declaration units differ"
@@ -150,7 +140,7 @@ private def verify (source files : Json) (ss : List Stmt) (B : EsmSplit.Bundle)
     let ⟨surface⟩ ← checkSurface source actual
     return ⟨⟨covered, h.trans (congrArg Except.ok same), same ▸ surface⟩⟩
 
-def check (source files : Json) (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) :
+def check (source : ESTree.Program) (files : ESTree.Files) (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) :
     Except String Unit :=
   (verify source files ss B P).map fun _ => ()
 
@@ -162,7 +152,7 @@ theorem check_sound {source files ss B P} (ok : check source files ss B P = .ok 
 
 /-- Evaluation of the independently decoded output modules, including module instantiation,
 allocations, and initialization, in the model's original declaration regions. -/
-def eval (W : World) (fuel : Nat) (files : Json) (P : EsmSplit.Plan) : Except String (Res W Unit) :=
+def eval (W : World) (fuel : Nat) (files : ESTree.Files) (P : EsmSplit.Plan) : Except String (Res W Unit) :=
   (decode files P).map (runProgram W fuel)
 
 theorem order_kept {W : World} {source files ss B S P}
@@ -184,7 +174,7 @@ theorem moves {W : World} {source files ss B S P} (accepted : check source files
   simp [Except.map]
 
 /-- The level determines what can be observed about initialization of the decoded output. -/
-private def holds (level : Guarantee) (source : Json) (actual : Program) : Prop :=
+private def holds (level : Guarantee) (source : ESTree.Program) (actual : Program) : Prop :=
   match level with
   | .allOutcomes => ∀ w n, DeclarationCertificate.eval w n source = .ok (runProgram w n actual)
   | .normalCompletion =>
@@ -193,16 +183,16 @@ private def holds (level : Guarantee) (source : Json) (actual : Program) : Prop 
 
 /-- Prepare the placement before emission. Only a successful check of the supplied module
 ASTs can produce the execution proof at the advertised level for those modules. -/
-structure Prepared (source : Json) (P : EsmSplit.Plan) where
+structure Prepared (source : ESTree.Program) (P : EsmSplit.Plan) where
   level : Guarantee
   certify :
-    (files : Json) →
+    (files : ESTree.Files) →
       Except String
         (PLift
           (∃ actual,
             decode files P = .ok actual ∧ SameSurface source actual ∧ holds level source actual))
 
-def prepare? (source : Json) (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
+def prepare? (source : ESTree.Program) (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
     (P : EsmSplit.Plan) : Option (Prepared source P) := do
   if fp : FootprintsOfSyntax ss B then
     if valid : EsmSplit.Valid B S P then

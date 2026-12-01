@@ -1,3 +1,4 @@
+import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.LinkedPivotCertificate
 import EsmSplit.CoreJS.SharedProviderBoundary
@@ -453,8 +454,8 @@ private def sourceFreeExercise {source candidate : Program}
       throw "source-free provider throw states differ"
 
 private def inspectSourceFree (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
-  let files ← input.getObjVal? "files"
+  let source ← input.getObjVal? "source" >>= ESTree.Decode.program
+  let files ← input.getObjVal? "files" >>= ESTree.Decode.files
   let iface ← input.getObjVal? "interface"
   let exports ← iface.getObjValAs? (List String) "exports"
   unless exports == ["value", "alternate", "set"] do
@@ -506,9 +507,9 @@ private def inspectSourceFree (input : Json) : Except String Json := do
 def inspect (input : Json) : Except String Json := do
   if (input.getObjVal? "interface").isOk then
     return ← inspectSourceFree input
-  let source ← input.getObjVal? "source"
-  let providers ← input.getObjVal? "providers"
-  let files ← input.getObjVal? "files"
+  let source ← input.getObjVal? "source" >>= ESTree.Decode.program
+  let providers ← input.getObjVal? "providers" >>= ESTree.Decode.files
+  let files ← input.getObjVal? "files" >>= ESTree.Decode.files
   let decoded ←
     (LinkedInput.decodeStructuralSingleton source providers files plan [1, 2]).mapError
         StructuralRefusal.reason

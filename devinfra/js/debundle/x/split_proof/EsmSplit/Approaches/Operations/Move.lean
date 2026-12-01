@@ -6,7 +6,7 @@ import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.PrimitiveRhs
-import EsmSplit.LowerJson
+import EsmSplit.Lower
 import EsmSplit.ModulePath
 
 /-!
@@ -97,21 +97,20 @@ private def movableDeclaration : CoreJS.Stmt → Bool
     .tryCatch .. | .tryFinally .. | .forOf .. | .throw _ => true
   | stmt => primitiveConst stmt
 
-private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
-  nodes[id]?.any fun node => LowerJson.typ node == "ExpressionStatement"
+private def expressionStatement (nodes : Array ESTree.TopLevel) (id : Nat) : Bool :=
+  nodes[id]?.any (·.item matches .statement (.expression ..))
 
 /-- A unit that is not a declaration, inline export or default export. -/
-private def plainStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
+private def plainStatement (nodes : Array ESTree.TopLevel) (id : Nat) : Bool :=
   nodes[id]?.any fun node =>
-    !["VariableDeclaration", "FunctionDeclaration", "ClassDeclaration", "ExportNamedDeclaration",
-      "ExportDefaultDeclaration"].contains (LowerJson.typ node)
+    !(node.item matches .statement (.declaration _) | .exportNamed _ | .exportDefault _)
 
-def summarizeUnit (exports : List (Name × Name)) (node : Lean.Json) (stmt : CoreJS.Stmt) :
+def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) :
     EsmSplit.Stmt :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
   -- only guides planning: the linked schedule check proves each placement.
   let summary := CheckedSplit.summarizeStmt exports stmt
-  let writes := LowerJson.analyzeTop node
+  let writes := Lower.analyzeTop node.item
   let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
   let hoisted := !stmt.unhoisted
   { summary with
@@ -127,7 +126,7 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
   unless !decoded.hasTemplates do
     throw "checked construction does not install template objects"
   -- Only literal and alias declarations use the commuting-move proof.
-  if decoded.localExports.isEmpty && !decoded.nodes.any LowerJson.isDefaultExpression &&
+  if decoded.localExports.isEmpty && !decoded.nodes.any (Lower.isDefaultExpression ·.item) &&
       decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
     return initial decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
@@ -245,7 +244,7 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
     if retained.execOrder == plan.execOrder then throw reason
     (checkIndexedPlan indexed spec retained).mapError (fun _ => reason)
 
-def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (sourceNodes : Option (Array Lean.Json)) :
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (sourceNodes : Option (Array ESTree.TopLevel)) :
     Except String Unit := do
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
@@ -260,9 +259,9 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any LowerJson.isDefaultExpression) then
+    if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)) then
       throw s!"default export expression at unit {unit} must stay in its original module"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any ModuleLocation.dependent) then
+    if sourceNodes.any (fun nodes => nodes[unit]?.any (ModuleLocation.dependent <| .ofModuleItem ·.item)) then
       throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
     let movable := match sourceNodes with
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit

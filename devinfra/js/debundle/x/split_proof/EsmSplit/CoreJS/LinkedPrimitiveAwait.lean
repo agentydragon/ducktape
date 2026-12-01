@@ -14,7 +14,6 @@ can inspect that state or explicitly drain; this gives the driver no facts
 about host checkpoints or placement safety.
 -/
 
-open Lean (Json)
 
 namespace CoreJS.LinkedPrimitiveAwait
 
@@ -26,7 +25,8 @@ abbrev Input :=
 
 private def registerCuts (source : LinkedInput.DecodedSource) : List (Nat × DeferredAwait) :=
   source.nodes.toList.zipIdx.filterMap fun (node, id) => do
-    let parts ← (FromESTree.primitiveAwaitParts node).toOption
+    let .statement stmt := node.item | none
+    let parts ← (FromESTree.primitiveAwaitParts stmt).toOption
     let some (.funDecl f) := source.source.body.lookup id | none
     let some (unit, _, free, some _) := f.opaqueBody | none
     guard
@@ -34,14 +34,14 @@ private def registerCuts (source : LinkedInput.DecodedSource) : List (Nat × Def
           parts.scope.closes.all free.contains)
     return (id, ⟨f, ⟨parts.scope, parts.before, parts.operand, parts.after⟩⟩)
 
-private def decodeSource (source : Json) (entry : String) :
+private def decodeSource (source : ESTree.Program) (entry : String) :
     Except String LinkedInput.DecodedSource := do
   let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTreeUnits.nodes source) entry
   unless decoded.source.imports.isEmpty && !decoded.hasTemplates do
     throw "await model requires an import-free original without templates"
   return decoded
 
-def decode (source : Json) (entry : String) : Except String Input := do
+def decode (source : ESTree.Program) (entry : String) : Except String Input := do
   let decoded ← decodeSource source entry
   return ⟨decoded.program, registerCuts decoded⟩
 
@@ -52,9 +52,9 @@ structure Placed where
   after : Input
   sameCuts : before.cuts = after.cuts
 
-def decodePlacedChecked (source files : Json) (plan : EsmSplit.Plan) : Except String Placed := do
+def decodePlacedChecked (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) : Except String Placed := do
   let original ← decodeSource source plan.entry
-  let (before, after) ← LinkedInput.decodePair source (Json.mkObj []) files plan
+  let (before, after) ← LinkedInput.decodePair source {} files plan
   let cuts := registerCuts original
   for (id, cut) in cuts do
     let some owner :=
@@ -72,7 +72,7 @@ def decodePlacedChecked (source files : Json) (plan : EsmSplit.Plan) : Except St
       throw s!"placed async declaration {id} captures imported binding {name}"
   return ⟨⟨before, cuts⟩, ⟨after, cuts⟩, rfl⟩
 
-def decodePlaced (source files : Json) (plan : EsmSplit.Plan) : Except String (Input × Input) :=
+def decodePlaced (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) : Except String (Input × Input) :=
   (decodePlacedChecked source files plan).map fun p => (p.before, p.after)
 
 abbrev Immediate :=

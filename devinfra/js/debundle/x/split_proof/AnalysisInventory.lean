@@ -6,7 +6,7 @@ open Lean
 
 /-- Analyze each syntax witness as a separate module, with the same defaults as `lower`. -/
 private def observe (program : Json) : Except String Json := do
-  let asts := (← ESTree.Decode.program program >>= ESTreeUnits.typedNodes).map (·.item)
+  let asts := (← ESTree.Decode.program program >>= ESTreeUnits.nodes).map (·.item)
   let units := Effects.footprintUnits asts
   let exported := asts.toList.flatMap Lower.exportedBindings
   let (fps, result) := Effects.footprints units (Effects.importsOf asts) {} exported.toArray

@@ -6,69 +6,54 @@ The executable comparison checks that compiling those groups gives the statement
 
 namespace CoreJS.DeclarationInput
 
-open Lean (Json)
+private def declKind : ESTree.VariableKind → Except String DeclKind
+  | .var => return .var
+  | .let_ => return .let_
+  | .const => return .const
+  | kind => throw s!"unsupported declaration {kind.toString}"
 
-private def field (j : Json) (key : String) :=
-  j.getObjValAs? String key
+private def optionalInit : Option ESTree.Expr → Except String (Option Expr)
+  | none => pure none
+  | some e => some <$> FromESTree.expr e
 
-private def declKind (j : Json) : Except String DeclKind := do
-  match ← field j "kind" with
-  | "var" =>
-    return .var
-  | "let" =>
-    return .let_
-  | "const" =>
-    return .const
-  | kind =>
-    throw s!"unsupported declaration {kind}"
+private def decodeInit : (kind : DeclKind) → Option ESTree.Expr → Except String kind.Initializer
+  | .var, e => optionalInit e
+  | .let_, e => optionalInit e
+  | .const, none => throw "const declaration needs an initializer"
+  | .const, some e => FromESTree.expr e
 
-private def optionalInit (j : Json) : Except String (Option Expr) :=
-  if j == .null then pure none else some <$> FromESTree.expr j
-
-private def decodeInit : (kind : DeclKind) → Json → Except String kind.Initializer
-  | .var, j => optionalInit j
-  | .let_, j => optionalInit j
-  | .const, .null => throw "const declaration needs an initializer"
-  | .const, j => FromESTree.expr j
-
-private def declarator (kind : DeclKind) (j : Json) : Except String (Declarator kind) := do
-  unless (← field j "type") == "VariableDeclarator" do
-    throw "expected a variable declarator"
-  let name ← j.getObjVal? "id" >>= FromESTree.moduleBinding
-  let init ← j.getObjVal? "init" >>= decodeInit kind
+private def declarator (kind : DeclKind) (d : ESTree.VariableDeclarator) : Except String (Declarator kind) := do
+  let .identifier id := d.id | throw "expected an identifier"
+  let name ← FromESTree.moduleBinding id
+  let init ← decodeInit kind d.init
   return { name, init }
 
-private def group (j : Json) : Except String DeclarationGroup := do
-  let exported := (← field j "type") == "ExportNamedDeclaration"
-  let declaration ←
-    if exported then
-      do
-        unless (← j.getObjVal? "source") == .null do
-          throw "re-export from another module"
-        unless (← j.getObjValAs? (Array Json) "specifiers").isEmpty do
-          throw "expected an inline declaration export"
-        j.getObjVal? "declaration"
-    else
-      pure j
-  let nodeType ← field declaration "type"
-  unless nodeType == "VariableDeclaration" do
-    throw s!"expected a variable declaration, got {nodeType}"
-  let kind ← declKind declaration
-  let ds ← declaration.getObjValAs? (Array Json) "declarations"
-  let first :: rest := ds.toList | throw "expected at least one declarator"
+private def group (item : ESTree.ModuleItem) : Except String DeclarationGroup := do
+  let (declaration, exported) ←
+    match item with
+    | .exportNamed e =>
+      if e.source.isSome then
+        throw "re-export from another module"
+      unless e.specifiers.isEmpty do
+        throw "expected an inline declaration export"
+      match e.declaration with
+      | some (.variable d) => pure (d, true)
+      | some d => throw s!"expected a variable declaration, got {(ESTree.Node.ofDeclaration d).type}"
+      | none => throw "expected a variable declaration, got null"
+    | .statement (.declaration (.variable d)) => pure (d, false)
+    | item => throw s!"expected a variable declaration, got {(ESTree.Node.ofModuleItem item).type}"
+  let kind ← declKind declaration.kind
+  let first :: rest := declaration.declarations.toList | throw "expected at least one declarator"
   let first ← declarator kind first
   let rest ← rest.mapM (declarator kind)
   return { kind, first, rest, exported }
 
 /-- Accept modules made of ordinary declaration statements, including inline named exports. -/
-def decode (program : Json) : Except String (List DeclarationGroup) := do
-  unless (← field program "type") == "Program" do
-    throw "expected an ESTree Program"
-  unless (← field program "sourceType") == "module" do
+def decode (program : ESTree.Program) : Except String (List DeclarationGroup) := do
+  unless program.sourceType == .module do
     throw "expected an ESTree module Program"
-  let body ← program.getObjValAs? (Array Json) "body"
-  body.toList.zipIdx.mapM fun (statement, i) =>
-      (group statement).mapError fun why => s!"statement {i}: {why}"
+  program.body.toList.zipIdx.mapM fun (statement, i) =>
+      (group statement.item).mapError fun why => s!"statement {i}: {why}"
 
 private inductive InitializerExpr where
   | undef

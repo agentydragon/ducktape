@@ -20,7 +20,7 @@ def main (args : List String) : IO UInt32 := do
           if let .ok program := j.getObjVal? "program" then
             let bundle ← ESTree.Decode.program program >>= TranslateInput.bundle
             return (bundle.units.map .statement, bundle.imports, bundle.exports.map (·.2))
-          let asts := (← ESTree.Decode.program j >>= ESTreeUnits.typedNodes).map (·.item)
+          let asts := (← ESTree.Decode.program j >>= ESTreeUnits.nodes).map (·.item)
           return (footprintUnits asts, importsOf asts,
               (asts.toList.flatMap exportedBindings).toArray))
   let (fps, r) := footprints units imports prem exported

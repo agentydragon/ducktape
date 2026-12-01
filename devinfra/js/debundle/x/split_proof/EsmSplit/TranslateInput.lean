@@ -40,7 +40,7 @@ private def importSpec : ImportSpecifier → Except String (String × String)
 /-- Translation certificates number executable body units. Import declarations and export lists supply
 linkage, while inline named exports also contribute a body unit for each declaration. -/
 def readModule (program : Program) : Except String Module := do
-  let nodes ← ESTreeUnits.typedNodes program
+  let nodes ← ESTreeUnits.nodes program
   let mut result : Module := {}
   for node in nodes do
     match node.item with

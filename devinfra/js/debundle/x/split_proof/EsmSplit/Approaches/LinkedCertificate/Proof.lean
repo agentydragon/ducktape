@@ -59,14 +59,14 @@ theorem of_host_evaluation {premises : HostPremises} {source candidate : Program
 /-- The two programs are exactly the lowering of these three AST inputs under this placement.
 Their public bindings and their complete normally terminating executions agree in every world. -/
 def ASTEquivalent (profile : HostProfile) (premises : HostPremises)
-    (source providers files : Lean.Json) (plan : EsmSplit.Plan) : Prop :=
+    (source : ESTree.Program) (providers files : ESTree.Files) (plan : EsmSplit.Plan) : Prop :=
   ∃ original candidate,
     LinkedInput.decodePair source providers files plan profile = .ok (original, candidate) ∧
       EquivalentFor premises original candidate ∧ SameExports original candidate
 
 /-- Decode the actual ASTs and transport the execution and export proofs to those programs. -/
 def certifyASTs (profile : HostProfile) (premises : HostPremises)
-    (source providers files : Lean.Json) (plan : EsmSplit.Plan) (original candidate : Program)
+    (source : ESTree.Program) (providers files : ESTree.Files) (plan : EsmSplit.Plan) (original candidate : Program)
     (semantics : EquivalentFor premises original candidate ∧ SameExports original candidate) :
     Except String (PLift (ASTEquivalent profile premises source providers files plan)) := do
   match decoded : LinkedInput.decodePair source providers files plan profile with

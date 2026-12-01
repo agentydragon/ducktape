@@ -7,29 +7,28 @@ import EsmSplit.ESTreeUnits
 
 namespace CoreJS.ConstructedOutput
 
-open Lean (Json)
-
 /-- The independent parser also records writes inside retained JavaScript that
-can be opaque to the CoreJS decoder. -/
-def checkNoWrittenImports (files : Json) : Except String Unit := do
-  for (path, ast) in (← files.getObj?).toList do
-    if let name :: _ ← ast.getObjValAs? (List String) "writtenImports" then
+can be opaque to the CoreJS decoder: the imported bindings each module assigns. -/
+def checkNoWrittenImports (written : Std.TreeMap String (List String)) : Except String Unit := do
+  for (path, names) in written do
+    if let name :: _ := names then
       throw s!"{path}: assignment to imported binding {name}"
 
 /-- Lower the independently parsed files using the constructor's file names
 and source ordinals. Bodies, binding names, imports and exports come from the
 reread files. The staged ESTree comparison still checks the full artifact.
 Only the `pinned` modules may lower units that use `import()` or `import.meta`. -/
-def decodeConstructedOutput (files : Json) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none)
+def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array ESTree.TopLevel) := none)
     (pinned : List String := []) : Except String Program := do
-  let names := (← files.getObj?).toList.map Prod.fst
+  let names := files.keys
   unless names.Perm (constructed.modules.map (·.name)) do
     throw "output filenames differ from the constructed modules"
   -- Modules lower independently, so each gets a task. `Task.get` of a spawned
   -- task is the function's value, and the first error in module order wins.
   let lowered := constructed.modules.map fun m => Task.spawn fun _ => do
-    let nodes ← ESTreeUnits.nodes (← files.getObjVal? m.name)
+    let some file := files.get? m.name | throw s!"missing output module {m.name}"
+    let nodes ← ESTreeUnits.nodes file
     LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
       (pinned := if pinned.contains m.name then some m.name else none)
   let modules : List Module ← lowered.mapM Task.get
@@ -37,8 +36,8 @@ def decodeConstructedOutput (files : Json) (constructed : Program)
 
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
 representation of the constructed program without evaluating either layout. -/
-def checkConstructedOutput (files : Json) (constructed : Program)
-    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array Json) := none)
+def checkConstructedOutput (files : ESTree.Files) (constructed : Program)
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option (Array ESTree.TopLevel) := none)
     (pinned : List String := []) :
     Except String
       (PLift (decodeConstructedOutput files constructed profile sourceNodes pinned = .ok constructed)) := do
@@ -56,7 +55,7 @@ boundary: the authored spec and supplied plan determine ownership, while the
 constructed program determines the realized CoreJS syntax and live-cell
 identity. In particular, equal values in two cells do not make a retargeted
 export acceptable. -/
-def checkRealizedOutput (files : Json) (source : Program) (B : EsmSplit.Bundle)
+def checkRealizedOutput (files : ESTree.Files) (source : Program) (B : EsmSplit.Bundle)
     (S : EsmSplit.Spec) (candidate : EsmSplit.Plan) (constructed : Program) :
     Except String
       (PLift
@@ -76,14 +75,14 @@ def checkRealizedOutput (files : Json) (source : Program) (B : EsmSplit.Bundle)
       rw [← same]
       exact placed, authored⟩⟩
 
-theorem checkConstructedOutput_sound {files : Json} {constructed : Program}
+theorem checkConstructedOutput_sound {files : ESTree.Files} {constructed : Program}
     (accepted : (checkConstructedOutput files constructed).isOk = true) :
     decodeConstructedOutput files constructed = .ok constructed := by
   cases h : checkConstructedOutput files constructed with
   | ok witness => exact witness.down
   | error reason => simp [h, Except.isOk, Except.toBool] at accepted
 
-theorem checkRealizedOutput_sound {files : Json} {source : Program} {B : EsmSplit.Bundle}
+theorem checkRealizedOutput_sound {files : ESTree.Files} {source : Program} {B : EsmSplit.Bundle}
     {S : EsmSplit.Spec} {candidate : EsmSplit.Plan} {constructed : Program}
     (accepted : (checkRealizedOutput files source B S candidate constructed).isOk = true) :
     decodeConstructedOutput files constructed = .ok constructed ∧

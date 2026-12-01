@@ -143,13 +143,19 @@ lean_library(
 lean_library(
     name = "estree_decode",
     srcs = ["EsmSplit/ESTree/Decode.lean"],
-    visibility = [":__subpackages__"],
+    visibility = ["//devinfra/js/debundle/x/split_proof:__subpackages__"],
     deps = [":estree_syntax"],
 )
 
 lean_library(
     name = "estree_encode",
     srcs = ["EsmSplit/ESTree/Encode.lean"],
+    deps = [":estree_syntax"],
+)
+
+lean_library(
+    name = "estree_map",
+    srcs = ["EsmSplit/ESTree/Map.lean"],
     deps = [":estree_syntax"],
 )
 
@@ -186,12 +192,6 @@ lean_library(
     name = "effects_domain",
     srcs = ["EsmSplit/Effects/Domain.lean"],
     deps = [":estree_syntax"],
-)
-
-lean_library(
-    name = "lower_json",
-    srcs = ["EsmSplit/LowerJson.lean"],
-    deps = [":lower_module"],
 )
 
 lean_library(
@@ -362,7 +362,16 @@ splitter_binary(
 lean_library(
     name = "corejs_module_input",
     srcs = ["EsmSplit/CoreJS/ModuleInput.lean"],
-    deps = [":corejs_from_estree"],
+    deps = [":corejs_estree_name"],
+)
+
+lean_library(
+    name = "corejs_estree_name",
+    srcs = ["EsmSplit/CoreJS/ESTreeName.lean"],
+    deps = [
+        ":corejs_syntax",
+        ":estree_syntax",
+    ],
 )
 
 lean_library(
@@ -371,7 +380,6 @@ lean_library(
     deps = [
         ":corejs_module_input",
         ":estree_units",
-        ":lower_json",
         ":lower_module",
         ":module_path",
         ":plan",
@@ -450,7 +458,6 @@ lean_library(
     deps = [
         ":corejs_from_estree",
         ":corejs_structural_refusal",
-        ":lower_json",
         ":lower_module",
     ],
 )
@@ -746,8 +753,10 @@ lean_library(
         ":corejs_module_location",
         ":corejs_opaque_input",
         ":corejs_structural_refusal",
+        ":estree_map",
         ":estree_units",
         ":local_export_unit",
+        ":lower_module",
         ":module_path",
         ":plan",
     ],
@@ -770,7 +779,6 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_module_input",
         ":estree_units",
-        ":lower_json",
         ":lower_module",
     ],
 )
@@ -783,6 +791,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_opaque_input",
         ":corejs_stable_intrinsic_descriptor",
+        ":estree_decode",
         ":estree_units",
     ],
 )
@@ -1150,7 +1159,6 @@ lean_library(
     srcs = ["EsmSplit/ESTreeEmit.lean"],
     deps = [
         ":corejs_syntax",
-        ":lower_json",
         ":lower_module",
         ":module_path",
         ":plan",
@@ -1161,6 +1169,8 @@ lean_library(
     name = "split_files",
     srcs = ["EsmSplit/SplitFiles.lean"],
     deps = [
+        ":estree_decode",
+        ":estree_encode",
         ":estree_units",
         ":module_path",
     ],
@@ -1667,7 +1677,6 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_module_location",
         ":corejs_primitive_rhs",
-        ":lower_json",
         ":lower_module",
         ":module_path",
         ":operations_hoisted",
@@ -1844,7 +1853,6 @@ lean_library(
         ":effects",
         ":estree_decode",
         ":estree_node",
-        ":lower_json",
         ":split_files",
     ],
 )
@@ -1964,6 +1972,7 @@ test_runner(
     deps = [
         ":corejs_linked_input",
         ":corejs_linked_pivot_certificate",
+        ":estree_decode",
         ":shared_provider_boundary",
     ],
 )
@@ -2232,6 +2241,7 @@ test_runner(
         ":corejs_static_star_exports",
         ":corejs_syntax_match",
         ":corejs_wrapper_loader",
+        ":estree_decode",
         ":estree_emit",
         ":estree_units",
         ":lowersplit_input",
@@ -2333,9 +2343,12 @@ lean_library(
     name = "corejs_from_estree",
     srcs = ["EsmSplit/CoreJS/FromESTree.lean"],
     deps = [
+        ":corejs_estree_name",
         ":corejs_fragment",
         ":corejs_host_profile",
+        ":corejs_module_input",
         ":corejs_number",
+        ":estree_node",
     ],
 )
 
@@ -2400,6 +2413,7 @@ lean_library(
         ":corejs_linked_input",
         ":corejs_linked_input_census",
         ":corejs_run",
+        ":estree_decode",
     ],
 )
 
@@ -4377,6 +4391,7 @@ test_runner(
         ":corejs_authenticated_source",
         ":corejs_link_world",
         ":corejs_opaque_caller",
+        ":estree_decode",
     ],
 )
 

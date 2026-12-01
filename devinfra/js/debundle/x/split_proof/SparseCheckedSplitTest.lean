@@ -2,7 +2,6 @@ import EsmSplit.CoreJS.SparseCheckedSplit
 import EsmSplit.ESTreeEmit
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.ResolvedPlacement CoreJS.SparseCheckedSplit
-open Lean (Json toJson)
 
 namespace SparseCheckedSplitTest
 
@@ -79,18 +78,19 @@ private def checkEmitterBoundary : IO Unit := do
     template.plan.find "entry.mjs" | throw (IO.userError "compact plan has no entry")
   unless entry.stmts == [1] do
     throw (IO.userError "unexpected compact entry ordinal")
-  let seed := Json.mkObj [("type", toJson "VariableDeclaration"), ("marker", toJson "seed")]
-  let metadata :=
-    Json.mkObj
-      [("type", toJson "ExportNamedDeclaration"), ("declaration", .null), ("source", .null),
-        ("specifiers", toJson (#[] : Array Json))]
-  let result := Json.mkObj [("type", toJson "VariableDeclaration"), ("marker", toJson "result")]
+  let declaration (name : String) : ESTree.TopLevel :=
+    { span := none, item := .statement (.declaration (.variable
+        { kind := .const, declarations := #[{ span := none, id := .identifier { name }, init := none }] })) }
+  let seed := declaration "seed"
+  let metadata : ESTree.TopLevel :=
+    { span := none, item := .exportNamed { declaration := none, specifiers := #[], source := none, attributes := #[] } }
+  let result := declaration "result"
   let files ←
     IO.ofExcept
         (EsmSplit.ESTreeEmit.programs #[seed, metadata, result] template.bundle template.plan "")
-  let emitted ← IO.ofExcept (files.getObjVal? "entry.mjs")
-  let body ← IO.ofExcept (emitted.getObjValAs? (Array Json) "body")
-  unless body.toList.contains metadata && !body.toList.contains result do
+  let some emitted := files.get? "entry.mjs" | throw (IO.userError "no emitted entry module")
+  let body := emitted.body
+  unless body.contains metadata && !body.contains result do
     throw (IO.userError "expected the compact plan to select metadata rather than result")
 
 def test : IO Unit := do

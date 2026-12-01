@@ -10,7 +10,6 @@ original units as `[0, 2, 1]`. This does not certify JavaScript source or bytes.
 namespace CoreJS.HoistedFunctionSplit
 
 open LinkedBehavior
-open Lean (Json)
 
 /-- Link-level identity and capture facts established for a planned function.
 Membership of the original statement carries its exact parameters and body. -/
@@ -235,7 +234,7 @@ def construct (source : Program) (request : EsmSplit.Spec) :
 
 /-- Parse the original source JSON at the request's authored entry path, then
 apply the model constructor to that exact program and unchanged request. -/
-def constructSource (source : Json) (request : EsmSplit.Spec) :
+def constructSource (source : ESTree.Program) (request : EsmSplit.Spec) :
     Except String (Σ program : Program, Construction program request) := do
   let program ← LinkedInput.decodeSingletonSource source request.entry
   let result ← construct program request

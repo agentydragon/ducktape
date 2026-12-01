@@ -81,7 +81,7 @@ private def checkOldBoundary (input : LinkedPrimitiveAwait.Input) : Except Strin
   unless staged.jobs.length == 2 do
     throw "the fixed evaluator did not keep both jobs"
 
-private def replay (source files : Json) (plan : EsmSplit.Plan) (swap abrupt : Bool) :
+private def replay (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) (swap abrupt : Bool) :
     Except String Json := do
   let (a, b) ← LinkedPrimitiveAwait.decodePlaced source files plan
   if !swap && !abrupt then
@@ -150,7 +150,8 @@ def main (args : List String) : IO Unit := do
       let observed ← IO.mkRef (none : Option Json)
       let result ←
         EsmSplit.SplitFiles.certifyOutput (α := Unit) [part] out work false false
-            fun files => do
+            fun readback => do
+            let files := readback.files
             if importedCapture then
               match LinkedPrimitiveAwait.decodePlaced ast files plan with
               | .error "placed async declaration 2 captures imported binding trace" =>

@@ -7,7 +7,6 @@ exports the loader returns. Empty imports still require the module's initializat
 
 namespace CoreJS.DynamicImports
 
-open Lean (Json)
 open ModuleLocation (Resource)
 
 structure LinkedRequest where
@@ -25,23 +24,23 @@ structure Boundary where
 
 /-- Discover the direct static dependencies to collect for one external JavaScript file, using
 the validation the complete boundary check applies to each transitive script. -/
-def requests (name : String) (ast : Json) (resource : Resource) : Except String (Array Import) := do
-  unless (← ast.getObjValAs? String "sourceText") == resource.source do
+def requests (name : String) (ast : ESTree.Program) (resource : Resource) : Except String (Array Import) := do
+  unless ast.sourceText == some resource.source do
     throw "parsed source differs from resource"
   let mut imports := #[]
   for node in ← ESTreeUnits.checkedNodes ast resource.source do
-    if let some why := LowerJson.outsideModel false node then
+    if let some why := Lower.outsideModel node.item then
       throw why
-    for use in ← ModuleLocation.uses name node do
+    for use in ← ModuleLocation.uses name (.ofModuleItem node.item) do
       if let .dynamicImport .. := use then
         throw "nested dynamic import"
-    match LowerJson.typ node with
-    | "ImportDeclaration" =>
-      imports := imports.push (← ModuleInput.importDecl name node)
-    | "ExportAllDeclaration" =>
+    match node.item with
+    | .import_ d =>
+      imports := imports.push (← ModuleInput.importDecl name d)
+    | .exportAll _ =>
       throw "unsupported re-export from another module"
-    | "ExportNamedDeclaration" =>
-      unless (← node.getObjVal? "source") == .null do
+    | .exportNamed d =>
+      if d.source.isSome then
         throw "unsupported re-export from another module"
     | _ =>
       pure ()
@@ -51,12 +50,11 @@ def requests (name : String) (ast : Json) (resource : Resource) : Except String 
 recording every name imported from it. For a certificate the linked module names must come from the
 checked module graph. Resolving the recorded names to corresponding live cells, module-cache and
 promise behavior remain deployment correspondence obligations. -/
-def check (target : String) (linked : List String) (parsed : Json)
+def check (target : String) (linked : List String) (files : ESTree.Files)
     (before after : String → Option Resource) : Except String Boundary := do
   EsmSplit.validateModulePaths (target :: linked)
   if linked.contains target then
     throw s!"dynamic import directly requests a linked namespace: {target}"
-  let files ← parsed.getObj?
   let rec visit (fuel : Nat) (name : String) (b : Boundary) : Except String Boundary := do
     if b.scripts.contains name then
       return b

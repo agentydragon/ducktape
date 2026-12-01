@@ -1,6 +1,6 @@
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.ESTreeUnits
-import EsmSplit.LowerJson
+import EsmSplit.Lower
 import EsmSplit.ModulePath
 import EsmSplit.Plan
 
@@ -15,7 +15,6 @@ module records, initialization, namespace values or promise reactions. -/
 
 namespace CoreJS.ModuleLocation
 
-open Lean (Json)
 
 structure Resource where
   effectiveUrl : String
@@ -41,90 +40,77 @@ def packageSpecifier (request : String) : Bool :=
   request.toList.head?.any start &&
     request.toList.all (fun c => start c || ['-', '_', '.', '/'].contains c)
 
-private def importMeta (j : Json) : Bool :=
-  LowerJson.typ j == "MetaProperty" &&
-    (j.getObjVal? "meta" >>= FromESTree.identifier).toOption == some "import" &&
-    (j.getObjVal? "property" >>= FromESTree.identifier).toOption == some "meta"
+private def importMeta : ESTree.Expr → Bool
+  | .metaProperty { name := "import", .. } { name := "meta", .. } => true
+  | _ => false
 
 /-- Whether a parsed node contains `import()` or `import.meta`, including in nested function bodies. -/
-partial def dependent (j : Json) : Bool :=
-  importMeta j || LowerJson.typ j == "ImportExpression" || (LowerJson.children j).any dependent
+partial def dependent (n : ESTree.Node) : Bool :=
+  (match n with | .expr (.importCall ..) => true | .expr e => importMeta e | _ => false) || n.children.any dependent
 
-/-- Prepare a unit that stays at `importer` for concrete lowering. Each
-`import("<relative path>")` without options becomes a request for the module path it
-resolves to, and each non-optional `import.meta.url` read becomes `importer`'s URL.
-Other location-dependent syntax stays and keeps its unit opaque. -/
-partial def concreteSites (importer : String) (j : Json) : Json :=
-  let literalTarget := do
-    unless LowerJson.fld j "options" == .null do none
-    let request ← (FromESTree.stringLiteral (LowerJson.fld j "source")).toOption
-    (ModuleInput.resolve importer request).toOption
-  let metaUrl :=
-    LowerJson.typ j == "MemberExpression" && importMeta (LowerJson.fld j "object") &&
-      (j.getObjValAs? Bool "computed").toOption == some false &&
-      (j.getObjValAs? Bool "optional").toOption != some true &&
-      (j.getObjVal? "property" >>= FromESTree.identifier).toOption == some "url"
-  if let (true, some target) := (LowerJson.typ j == "ImportExpression", literalTarget) then
-    Json.mkObj [("type", "CoreJSDynamicImport"), ("target", target)]
-  else if metaUrl then
-    Json.mkObj [("type", "CoreJSImportMetaUrl"), ("module", importer)]
-  else
-    match j with
-    | .obj fields => Json.mkObj (fields.toList.map fun (key, child) => (key, concreteSites importer child))
-    | .arr items => .arr (items.map (concreteSites importer))
-    | _ => j
+/-- Whether a unit that stays at `importer` uses `import()` or `import.meta` in a way concrete lowering does not
+resolve there. It resolves each `import("<relative path>")` without options to the module path it requests, and
+each non-optional `import.meta.url` read to `importer`'s URL (`FromESTree`'s `location`). -/
+partial def unresolved (importer : String) (n : ESTree.Node) : Bool :=
+  match n with
+  | .expr e =>
+    if (ModuleInput.literalImportTarget importer e).isSome || ModuleInput.isImportMetaUrl e then false
+    else e matches .importCall .. || importMeta e || n.children.any (unresolved importer)
+  | _ => n.children.any (unresolved importer)
 
 /-- URL dependencies present in a parsed node, including nested function bodies. -/
-partial def uses (entry : String) (j : Json) (options : BrowserOptions := {}) :
+partial def uses (entry : String) (n : ESTree.Node) (options : BrowserOptions := {}) :
     Except String (Array Use) := do
-  if options.nativeRecord && importMeta j then
-    return #[.metadata]
-  if
-      !options.nativeRecord && LowerJson.typ j == "MemberExpression" &&
-        importMeta (LowerJson.fld j "object") then
-    unless
-      (← j.getObjValAs? Bool "computed") == false &&
-        (j.getObjVal? "property" >>= FromESTree.identifier).toOption == some "url" do
+  match n with
+  | .expr e =>
+    if options.nativeRecord && importMeta e then
+      return #[.metadata]
+    if !options.nativeRecord then
+      if let .member m := e then
+        if importMeta m.object then
+          unless m.property matches .identifier { name := "url", .. } do
+            throw "expected import.meta.url"
+          return #[.metaUrl]
+    if importMeta e then
       throw "expected import.meta.url"
-    return #[.metaUrl]
-  if importMeta j then
-    throw "expected import.meta.url"
-  if LowerJson.typ j == "ImportExpression" then
-    unless LowerJson.fld j "options" == .null do
-      throw "unsupported dynamic import options"
-    let request ← j.getObjVal? "source" >>= FromESTree.stringLiteral
-    if options.emptyMap && packageSpecifier request then
-      return #[.rejectedImport request]
-    let target ← ModuleInput.resolve entry request
-    return #[.dynamicImport request target]
+    if let .importCall source importOptions := e then
+      if importOptions.isSome then
+        throw "unsupported dynamic import options"
+      let .literal l := source | throw "expected a string literal"
+      let request ← ESTreeName.stringLiteral l
+      if options.emptyMap && packageSpecifier request then
+        return #[.rejectedImport request]
+      let target ← ModuleInput.resolve entry request
+      return #[.dynamicImport request target]
+  | _ => pure ()
   let mut out := #[]
-  for child in LowerJson.children j do
+  for child in n.children do
     out := out ++ (← uses entry child options)
   return out
 
-private def checkedEntryUses (source : Json) (sourceEntry sourceText : String)
+private def checkedEntryUses (source : ESTree.Program) (sourceEntry sourceText : String)
     (options : BrowserOptions) : Except String (Nat × Array (Nat × Use)) := do
   EsmSplit.validateModulePaths [sourceEntry]
-  unless (← source.getObjValAs? String "sourceText") == sourceText do
+  unless source.sourceText == some sourceText do
     throw "parsed source differs from original resource"
   let nodes ← ESTreeUnits.checkedNodes source sourceText
   let mut sites := #[]
   for (node, id) in nodes.zipIdx do
-    if let some why := LowerJson.outsideModel false node then
+    if let some why := Lower.outsideModel node.item then
       throw s!"unit {id}: {why}"
-    for use in (← (uses sourceEntry node options).mapError fun why => s!"unit {id}: {why}") do
+    for use in (← (uses sourceEntry (.ofModuleItem node.item) options).mapError fun why => s!"unit {id}: {why}") do
       sites := sites.push (id, use)
   return (nodes.size, sites)
 
 /-- Discover the literal target paths to collect from the deployment, using the same checked
 source, ranges and ordinals as the full location check. -/
-def entryUses (source : Json) (sourceEntry sourceText : String) (options : BrowserOptions := {}) :
+def entryUses (source : ESTree.Program) (sourceEntry sourceText : String) (options : BrowserOptions := {}) :
     Except String (Array (Nat × Use)) :=
   Prod.snd <$> checkedEntryUses source sourceEntry sourceText options
 
 /-- Copied providers keep their own paths, bytes and module records. Check the
 provider AST against that resource and resolve its sites relative to its path. -/
-def providerUses (file : Json) (name : String) (resource : Resource) (options : BrowserOptions) :
+def providerUses (file : ESTree.Program) (name : String) (resource : Resource) (options : BrowserOptions) :
     Except String (Array (Nat × Use)) := do
   unless !resource.effectiveUrl.isEmpty do
     throw "missing effective provider URL"
@@ -134,7 +120,7 @@ def providerUses (file : Json) (name : String) (resource : Resource) (options : 
 and the same effective target URL and source for every literal relative dynamic import. The plan
 must use fresh output paths. Import maps, custom loaders and context-dependent responses require
 a different deployment model. This is a location check, separate from the execution semantics. -/
-def check (source : Json) (sourceEntry : String) (P : EsmSplit.Plan)
+def check (source : ESTree.Program) (sourceEntry : String) (P : EsmSplit.Plan)
     (before after : String → Option Resource) (options : BrowserOptions := {}) :
     Except String (Array (Nat × Use)) := do
   let names := P.mods.map (·.name)

@@ -39,17 +39,19 @@ def main (args : List String) : IO Unit := do
       let part : OutputPart := { programs, source, input, work }
       let .ok files ←
         certifyOutput [part] staged work true false
-            (fun files => pure (.ok files)) | throw (IO.userError "scratch ESTree recheck refused")
+            (fun readback => pure (.ok readback.files)) | throw (IO.userError "scratch ESTree recheck refused")
       let units :=
         nodes.toList.zipIdx.filterMap fun (node, ordinal) => do
           -- This deliberately checks only direct executable lowering. The linked
           -- classifier can retain deferred function bodies and handles export rows.
-          guard ((node.getObjValAs? String "type").toOption != some "ExportNamedDeclaration")
-          (refusal (CoreJS.FromESTree.linkedUnit [] node)).map fun reason => (ordinal, reason)
+          guard !(node.item matches .exportNamed _)
+          (refusal (match node.item with
+            | .statement s => CoreJS.FromESTree.linkedUnit [] s
+            | item => .error s!"unsupported statement {(ESTree.Node.ofModuleItem item).type}")).map fun reason => (ordinal, reason)
       let classification :=
         CoreJS.AuthenticatedSource.decodeSourceClassification ast source spec.entry
       let indexed := classification >>= CoreJS.AuthenticatedSource.checkIndexedSource
-      let linked := CoreJS.LinkedInput.decodePair ast (Json.mkObj []) files plan
+      let linked := CoreJS.LinkedInput.decodePair ast {} files plan
       IO.println
           (Json.mkObj
               [("order", toJson plan.execOrder),

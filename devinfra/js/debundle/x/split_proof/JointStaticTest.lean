@@ -10,17 +10,18 @@ Use the production resolved-placement planner for each half. -/
 private def fragment (input : Json) : Except String CoreJS.LinkedInput.StaticSplit := do
   let entry ← input.getObjValAs? String "entry"
   let chunk ← input.getObjValAs? String "chunk"
-  let source ← input.getObjVal? "source"
-  let asts ← ESTreeUnits.checkedNodes source (← source.getObjValAs? String "sourceText")
+  let source ← input.getObjVal? "source" >>= ESTree.Decode.program
+  let some text := source.sourceText | throw "program has no sourceText"
+  let asts ← ESTreeUnits.checkedNodes source text
   let spec ← parseResolvedSpec (← input.getObjVal? "placement") chunk entry asts.size
-  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle asts
-  return ⟨source, ← input.getObjVal? "files", mkPlan bundle spec⟩
+  let bundle := EsmSplit.Approaches.OrderedPlan.linkedLayoutBundle asts (Effects.footprintUnits (asts.map (·.item)))
+  return ⟨source, ← input.getObjVal? "files" >>= ESTree.Decode.files, mkPlan bundle spec⟩
 
 private def check (input : Json) : Except String Unit := do
   let app ← fragment (← input.getObjVal? "app")
   let provider ← fragment (← input.getObjVal? "provider")
   let parts := [app, provider]
-  let shared := Json.mkObj []
+  let shared : ESTree.Files := {}
   let _ ←
     (CoreJS.LinkedBehavior.certifyDeployment app.plan.entry parts shared none .empty []).mapError
         CoreJS.LinkedBehavior.StructuralRefusal.reason
