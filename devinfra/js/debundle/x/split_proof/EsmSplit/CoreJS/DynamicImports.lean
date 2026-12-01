@@ -30,12 +30,12 @@ def requests (name : String) (ast : Json) (resource : Resource) : Except String 
     throw "parsed source differs from resource"
   let mut imports := #[]
   for node in ← ESTreeUnits.checkedNodes ast resource.source do
-    if let some why := Lower.outsideModel false node then
+    if let some why := LowerJson.outsideModel false node then
       throw why
     for use in ← ModuleLocation.uses name node do
       if let .dynamicImport .. := use then
         throw "nested dynamic import"
-    match Lower.typ node with
+    match LowerJson.typ node with
     | "ImportDeclaration" =>
       imports := imports.push (← ModuleInput.importDecl name node)
     | "ExportAllDeclaration" =>

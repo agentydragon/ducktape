@@ -1,3 +1,4 @@
+import EsmSplit.ESTree.Syntax
 import Lean.Data.Json
 
 /-- Acorn uses UTF-16 code units. Only the offset between the two halves of a
@@ -30,6 +31,13 @@ private def validateOffset (source : ESTreeSource) (i : Nat) : Except String Uni
 def validate (source : ESTreeSource) (node : Lean.Json) : Except String Unit := do
   let start ← node.getObjValAs? Nat "start"
   let stop ← node.getObjValAs? Nat "end"
+  source.validateOffset start
+  source.validateOffset stop
+  if start > stop then
+    throw "source range ends before its start"
+
+def validateSpan (source : ESTreeSource) (span : Option ESTree.Span) : Except String Unit := do
+  let some ⟨start, stop⟩ := span | throw "source unit has no range"
   source.validateOffset start
   source.validateOffset stop
   if start > stop then

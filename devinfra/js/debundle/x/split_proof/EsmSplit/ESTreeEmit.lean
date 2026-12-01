@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.Syntax
-import EsmSplit.Lower
+import EsmSplit.LowerJson
 import EsmSplit.ModulePath
 import EsmSplit.Plan
 import Lean.Data.Json
@@ -60,8 +60,8 @@ private def glueExports (m : Module) : List Json :=
           ("attributes", .arr #[])]]
 
 private def isRequest (s : Json) : Bool :=
-  Lower.typ s == "ImportDeclaration" ||
-    (Lower.typ s == "ExportNamedDeclaration" && !Lower.isNull (Lower.fld s "source"))
+  LowerJson.typ s == "ImportDeclaration" ||
+    (LowerJson.typ s == "ExportNamedDeclaration" && !LowerJson.isNull (LowerJson.fld s "source"))
 
 private def moduleProgram (asts : Array Json) (imports : List (Nat × Json)) (B : Bundle) (P : Plan)
     (exportsByModule : Std.HashMap ModName (List (Name × Name))) (m : Module)
@@ -73,8 +73,8 @@ private def moduleProgram (asts : Array Json) (imports : List (Nat × Json)) (B 
     let uses := Std.HashSet.ofList (m.stmts.flatMap fun i => (B.stmt i).eager ++ (B.stmt i).lazy)
     for (_, decl) in elsewhere do
       let used :=
-        (Lower.items (Lower.fld decl "specifiers")).filter fun sp =>
-          uses.contains (Lower.specName (Lower.fld sp "local"))
+        (LowerJson.items (LowerJson.fld decl "specifiers")).filter fun sp =>
+          uses.contains (LowerJson.specName (LowerJson.fld sp "local"))
       unless used.isEmpty do
         duplicated :=
           duplicated.push (← request (← setField decl "specifiers" (.arr used)) fromFile m.name)
@@ -85,7 +85,7 @@ private def moduleProgram (asts : Array Json) (imports : List (Nat × Json)) (B 
   -- Keep original directive strings in the prologue even when the plan adds imports.
   let (directives, rest) :=
     statements.partition fun s =>
-      Lower.typ s == "ExpressionStatement" && (s.getObjValAs? String "directive").isOk
+      LowerJson.typ s == "ExpressionStatement" && (s.getObjValAs? String "directive").isOk
   let (requests, body) := rest.partition isRequest
   let requests ← requests.mapM (request · fromFile m.name)
   let output :=
@@ -99,7 +99,7 @@ def programs (asts : Array Json) (B : Bundle) (P : Plan) (source : String)
     (fromFile : String := "bundle.mjs") : Except String Json := do
   let imports :=
     asts.toList.zipIdx.filterMap fun (s, i) =>
-      if Lower.typ s == "ImportDeclaration" then some (i, s) else none
+      if LowerJson.typ s == "ImportDeclaration" then some (i, s) else none
   let hashbang :=
     if source.startsWith "#!" then
       [("hashbang",
@@ -137,12 +137,12 @@ private def coreIdentifier (name : String) : Except String Json := do
 executable syntax from that row and publish exports from the constructed graph. -/
 private def sourceStatement (nodes : Array Json) (id : Nat) : Except String Json := do
   let some ast := nodes[id]? | throw s!"source unit {id} is missing"
-  if Lower.isDefaultExpression ast then return ast
+  if LowerJson.isDefaultExpression ast then return ast
   match ← ast.getObjValAs? String "type" with
   | "ExportNamedDeclaration" | "ExportDefaultDeclaration" =>
     let decl ← ast.getObjVal? "declaration"
     unless ["VariableDeclaration", "FunctionDeclaration", "ClassDeclaration"].contains
-        (Lower.typ decl) do
+        (LowerJson.typ decl) do
       throw s!"source unit {id} has no declaration to emit"
     return decl
   | _ => return ast
@@ -169,7 +169,7 @@ private def coreModule (m : CoreJS.Module) (nodes : Array Json) (hashbang : List
         ("attributes", .arr #[])]]
   -- The expression publishes its own default binding. Keep the constructed
   -- export-table order when named exports appear on either side of it.
-  let (before, after) ← if body.any Lower.isDefaultExpression then do
+  let (before, after) ← if body.any LowerJson.isDefaultExpression then do
     let (before, rest) := m.exports.span (· != ("default", "default"))
     let _ :: after := rest | throw s!"{m.name}: default expression has no default export"
     pure (before, after)

@@ -19,12 +19,12 @@ def classify (ids : List Nat) (nodes : Array Json) : Except String (List Nat) :=
   for (node, ordinal) in nodes.zipIdx do
     if ids.contains ordinal then
       unless
-        Lower.typ node == "VariableDeclaration" && Lower.str (Lower.fld node "kind") == "const" do
+        LowerJson.typ node == "VariableDeclaration" && LowerJson.str (LowerJson.fld node "kind") == "const" do
         throw s!"executable source node {ordinal} is not a const declaration"
     else
       unless
-        Lower.typ node == "ExportNamedDeclaration" && Lower.isNull (Lower.fld node "declaration") &&
-          Lower.isNull (Lower.fld node "source") do
+        LowerJson.typ node == "ExportNamedDeclaration" && LowerJson.isNull (LowerJson.fld node "declaration") &&
+          LowerJson.isNull (LowerJson.fld node "source") do
         throw s!"unsupported omitted source node {ordinal}"
       metadata := metadata ++ [ordinal]
   return metadata

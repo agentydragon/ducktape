@@ -26,20 +26,20 @@ def pivotHints (source : Lean.Json) (plan : EsmSplit.Plan) : Except String (List
 
 private def declarator? (node : Lean.Json) : Option Lean.Json := do
   let node :=
-    if Lower.typ node == "ExportNamedDeclaration" then Lower.fld node "declaration" else node
-  guard (Lower.typ node == "VariableDeclaration")
-  let #[d] := Lower.items (Lower.fld node "declarations") | none
+    if LowerJson.typ node == "ExportNamedDeclaration" then LowerJson.fld node "declaration" else node
+  guard (LowerJson.typ node == "VariableDeclaration")
+  let #[d] := LowerJson.items (LowerJson.fld node "declarations") | none
   return d
 
 /-- Producer hints for local Number operands. Only the checked linked prefix
 can supply a value for a name; the parse tree chooses units to lower. -/
 private partial def numericNames (node : Lean.Json) : List String :=
-  match Lower.typ node with
+  match LowerJson.typ node with
   | "Identifier" =>
-    if Lower.str (Lower.fld node "k") == "T" then [Lower.str (Lower.fld node "name")] else []
+    if LowerJson.str (LowerJson.fld node "k") == "T" then [LowerJson.str (LowerJson.fld node "name")] else []
   | "BinaryExpression" =>
-    if ["+", "-", "*", "/", "%"].contains (Lower.str (Lower.fld node "operator")) then
-      numericNames (Lower.fld node "left") ++ numericNames (Lower.fld node "right")
+    if ["+", "-", "*", "/", "%"].contains (LowerJson.str (LowerJson.fld node "operator")) then
+      numericNames (LowerJson.fld node "left") ++ numericNames (LowerJson.fld node "right")
     else []
   | _ => []
 
@@ -52,22 +52,22 @@ def projectionHints (source : Lean.Json) (pivots : List Nat) : Except String (Li
   for id in pivots do
     let some node := nodes[id]? | continue
     let some d := declarator? node | continue
-    let init := Lower.fld d "init"
-    let base := Lower.fld init "object"
+    let init := LowerJson.fld d "init"
+    let base := LowerJson.fld init "object"
     let objectRead :=
-      Lower.typ init == "MemberExpression" && !Lower.flag init "computed" &&
-        Lower.typ base == "Identifier" &&
-        Lower.str (Lower.fld base "k") == "T"
+      LowerJson.typ init == "MemberExpression" && !LowerJson.flag init "computed" &&
+        LowerJson.typ base == "Identifier" &&
+        LowerJson.str (LowerJson.fld base "k") == "T"
     let names :=
-      if objectRead then [Lower.str (Lower.fld base "name")]
-      else if Lower.typ init == "BinaryExpression" then numericNames init else []
+      if objectRead then [LowerJson.str (LowerJson.fld base "name")]
+      else if LowerJson.typ init == "BinaryExpression" then numericNames init else []
     if names.isEmpty then
       continue
     for i in [id - 32:id] do
       let some producer := nodes[i]?.bind declarator? | continue
-      unless names.contains (Lower.str (Lower.fld (Lower.fld producer "id") "name")) do
+      unless names.contains (LowerJson.str (LowerJson.fld (LowerJson.fld producer "id") "name")) do
         continue
-      if objectRead && Lower.typ (Lower.fld producer "init") != "ObjectExpression" then
+      if objectRead && LowerJson.typ (LowerJson.fld producer "init") != "ObjectExpression" then
         continue
       extra := extra ++ (Array.range (id - i)).map (i + ·)
       break

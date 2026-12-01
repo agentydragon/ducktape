@@ -13,7 +13,7 @@ private def fragment (input : Json) : Except String CoreJS.LinkedInput.StaticSpl
   let source ← input.getObjVal? "source"
   let asts ← ESTreeUnits.checkedNodes source (← source.getObjValAs? String "sourceText")
   let spec ← parseResolvedSpec (← input.getObjVal? "placement") chunk entry asts.size
-  let bundle := EsmSplit.Approaches.OrderedPlan.linkedLayoutBundle asts (Effects.footprintUnits asts)
+  let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle asts
   return ⟨source, ← input.getObjVal? "files", mkPlan bundle spec⟩
 
 private def check (input : Json) : Except String Unit := do

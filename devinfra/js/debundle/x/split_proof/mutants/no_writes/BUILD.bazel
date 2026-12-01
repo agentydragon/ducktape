@@ -35,6 +35,7 @@ lean_library(
         "//devinfra/js/debundle/x/split_proof:cli",
         "//devinfra/js/debundle/x/split_proof:correct",
         "//devinfra/js/debundle/x/split_proof:effects",
+        "//devinfra/js/debundle/x/split_proof:estree_decode",
         "//devinfra/js/debundle/x/split_proof:translate_input",
     ],
 )

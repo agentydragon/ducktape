@@ -1,6 +1,6 @@
 import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.StructuralRefusal
-import EsmSplit.Lower
+import EsmSplit.LowerJson
 
 /-! Build a top-level opaque statement for structural proofs from a parsed, scope-annotated source unit.
 The parser and scope resolver supply identifier classifications. The caller must bind the code ID
@@ -19,7 +19,7 @@ private structure Names where
 /-- Property spellings and labels have no scope annotation. Module variables and imported references
 need actual binding cells. Ambient references stay in the code the world interprets. -/
 private partial def names (j : Json) : StateT Names (Except String) Unit := do
-  if Lower.typ j == "Identifier" then
+  if LowerJson.typ j == "Identifier" then
     let cls ←
       match j.getObjVal? "k" with
       | .error _ =>
@@ -48,7 +48,7 @@ private partial def names (j : Json) : StateT Names (Except String) Unit := do
       else
         modify fun s => { s with references := s.references.insert name }
   else
-    for child in Lower.children j do
+    for child in LowerJson.children j do
       names child
 
 /-- Link function declarations with their visible arity and intrinsic prototype. -/
@@ -58,14 +58,14 @@ private def hoisted (j : Json) : Except String OpaqueHoist := do
     throw "unsupported opaque generator function declaration"
   let params ← j.getObjValAs? (List Json) "params"
   let arity :=
-    (params.takeWhile fun p => !["AssignmentPattern", "RestElement"].contains (Lower.typ p)).length
+    (params.takeWhile fun p => !["AssignmentPattern", "RestElement"].contains (LowerJson.typ p)).length
   return (name, arity, if ← j.getObjValAs? Bool "async" then .asyncFn else .ordinary true)
 
 /-- Lower executable module-body units. Static import and export syntax belongs to the module linker.
 The traversal includes references from deferred code, even when the initial world step never calls it. -/
 def unit (origin : Nat) (j : Json) (loaderNames : Option (List Name) := none) :
     Except String Stmt := do
-  if let some why := Lower.outsideModel false j then
+  if let some why := LowerJson.outsideModel false j then
     throw why
   if
       FromESTree.needsOpaqueContext j (wholeUnit := true) (moduleLocationChecked :=
@@ -80,7 +80,7 @@ def unit (origin : Nat) (j : Json) (loaderNames : Option (List Name) := none) :
       kind do
     throw s!"unsupported opaque module statement {kind}"
   let (_, scope) ← (names j).run {}
-  let declared := (Lower.topDefs j).eraseDups
+  let declared := (LowerJson.topDefs j).eraseDups
   unless declared.Perm scope.declared.toList do
     throw "opaque declarations differ from module scope annotations"
   -- Request slots must be stable across reparsing and JSON object-field order.
@@ -107,7 +107,7 @@ def unit (origin : Nat) (j : Json) (loaderNames : Option (List Name) := none) :
 check that rejects an opaque source unit. -/
 def unitStructural (origin : Nat) (j : Json) (loaderNames : Option (List Name) := none) :
     Except StructuralRefusal Stmt := do
-  if let some why := Lower.outsideModel false j then
+  if let some why := LowerJson.outsideModel false j then
     throw (.unclassified why)
   if
       FromESTree.needsOpaqueContext j (wholeUnit := true) (moduleLocationChecked :=

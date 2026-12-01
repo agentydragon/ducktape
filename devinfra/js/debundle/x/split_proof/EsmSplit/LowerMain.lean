@@ -1,4 +1,5 @@
 import EsmSplit.Cli
+import EsmSplit.ESTree.Decode
 import EsmSplit.Effects
 import EsmSplit.TranslateInput
 
@@ -16,10 +17,10 @@ def main (args : List String) : IO UInt32 := do
   let (units, imports, exported) ←
     IO.ofExcept
         (do
-          if (j.getObjVal? "program").isOk then
-            let bundle ← TranslateInput.bundle j
-            return (bundle.units, bundle.imports, bundle.exports.map (·.2))
-          let asts ← ESTreeUnits.nodes j
+          if let .ok program := j.getObjVal? "program" then
+            let bundle ← ESTree.Decode.program program >>= TranslateInput.bundle
+            return (bundle.units.map .statement, bundle.imports, bundle.exports.map (·.2))
+          let asts := (← ESTree.Decode.program j >>= ESTreeUnits.typedNodes).map (·.item)
           return (footprintUnits asts, importsOf asts,
               (asts.toList.flatMap exportedBindings).toArray))
   let (fps, r) := footprints units imports prem exported

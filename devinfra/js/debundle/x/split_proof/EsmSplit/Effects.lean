@@ -1,7 +1,6 @@
 import EsmSplit.Effects.Domain
 import EsmSplit.Intrinsics
 import EsmSplit.Lower
-import Lean.Data.Json
 import Std.Data.HashMap
 import Std.Data.HashSet
 
@@ -56,7 +55,7 @@ P5 no other chunk runs while this top level runs, except through callbacks this 
 and the vendor table (`Premises`).
 -/
 
-open Lean Lower
+open Lean ESTree Lower
 
 namespace Effects
 
@@ -74,49 +73,72 @@ def dedupeArr (a : Array String) : Array String :=
 /-- The structural hash of a piece of code, computed once per node: hashing a function body again at every call and
 every evaluation is what makes a big bundle slow. Only nodes of the units being analyzed are hashed, and those live as
 long as the analysis does, so an address names one node. -/
-unsafe def codeHashImpl (j : Json) : M UInt64 := do
-  let a := ptrAddrUnsafe j
+unsafe def cachedHashImpl {α : Type} [Hashable α] (x : α) : M UInt64 := do
+  let a := ptrAddrUnsafe x
   match (← get).codeHashes[a]? with
   | some h =>
     return h
   | none =>
-    let h := hash j
+    let h := hash x
     modify fun s => { s with codeHashes := s.codeHashes.insert a h }
     return h
 
-@[implemented_by codeHashImpl]
-opaque codeHash (j : Json) : M UInt64
+@[implemented_by cachedHashImpl]
+opaque cachedHash {α : Type} [Hashable α] (x : α) : M UInt64
+
+/-- The hash of a function's or a class's code. The kind of function is part of it, as the node type was. -/
+def codeHash : Code → M UInt64
+  | .function kind f => return mixHash (hash kind) (← cachedHash f)
+  | .class_ c => return mixHash 0x636c617373 (← cachedHash c)
+
+/-- The node an object's code is. -/
+def Code.node : Code → Node
+  | .function .declaration f => .ofDeclaration (.function_ f)
+  | .function .expression f => .expr (.function_ f)
+  | .function .arrow f => .expr (.arrow f)
+  | .class_ c => .expr (.class_ c)
+
+/-- The address that names a piece of code in the caches. -/
+unsafe def Code.addr : Code → USize
+  | .function _ f => ptrAddrUnsafe f
+  | .class_ c => ptrAddrUnsafe c
 
 /-- What a piece of code mentions (reads or assigns, in its own text or in nested functions), and what it assigns. -/
-unsafe def codeInfoImpl (j : Json) : M (Array String × Array String) := do
-  let a := ptrAddrUnsafe j
+unsafe def codeInfoImpl (code : Code) : M (Array String × Array String) := do
+  let a := code.addr
   match (← get).codeInfos[a]? with
   | some r =>
     return r
   | none =>
-    let acc := (visit [] false j).run {} |>.2
+    let run : Lower.M Unit :=
+      match code with
+      | .function kind f => visitFn [] (if kind == .expression then idBinders f.id else []) f
+      | .class_ c => visitClass [] false c
+    let acc := run.run {} |>.2
     let r := (acc.eager ++ acc.lazy, acc.assignedEager ++ acc.assignedLazy)
     modify fun s => { s with codeInfos := s.codeInfos.insert a r }
     return r
 
 @[implemented_by codeInfoImpl]
-opaque codeInfo (j : Json) : M (Array String × Array String)
+opaque codeInfo (code : Code) : M (Array String × Array String)
 
-/-- The expression inside parentheses and inside an optional chain (`a?.b` is a `ChainExpression` around a member
-access): a `delete`, a call and a tag look at the member access itself. -/
-partial def unwrap (j : Json) : Json :=
-  match typ j with
-  | "ParenthesizedExpression" | "ChainExpression" => unwrap (fld j "expression")
-  | _ => j
+/-- The expression inside an optional chain (`a?.b` is a `ChainExpression` around a member access): a `delete`, a call
+and a tag look at the member access itself. -/
+partial def unwrap : Expr → Expr
+  | .chain e => unwrap e
+  | e => e
+
+/-- The name a non-computed member access spells, a private name without its `#`. -/
+def memberName : MemberProperty → Option String
+  | .identifier id => some id.name
+  | .privateName n => some n
+  | .computed _ => none
 
 /-- The root and the member names of a chain `a.b.c` (`*` for a computed name), or `none` for anything else. -/
-partial def memberChain (j : Json) : Option (String × List String) :=
-  match typ j with
-  | "Identifier" => some (str (fld j "name"), [])
-  | "ParenthesizedExpression" | "ChainExpression" => memberChain (fld j "expression")
-  | "MemberExpression" =>
-    (memberChain (fld j "object")).map fun (r, ks) =>
-      (r, ks ++ [if flag j "computed" then "*" else str (fld (fld j "property") "name")])
+partial def memberChain : Expr → Option (String × List String)
+  | .identifier id => some (id.name, [])
+  | .chain e => memberChain e
+  | .member m => (memberChain m.object).map fun (r, ks) => (r, ks ++ [(memberName m.property).getD "*"])
   | _ => none
 
 /-- What a change of `r.ks…` is, by name: a member of an intrinsic (`Math.max`, which a read can name), a prototype or
@@ -134,17 +156,16 @@ def patchByName (r : String) (ks : List String) (key : Option String) :
     else none
 
 /-- The member an assignment, an update or a `delete` changes. -/
-def targetPatch (t : Json) : Option (String × Option String) :=
-  let t := unwrap t
-  match typ t with
-  | "Identifier" =>
-    if intrinsicGlobals.contains (str (fld t "name")) then
-      some ("global", some (str (fld t "name")))
-    else none
-  | "MemberExpression" =>
-    (memberChain (fld t "object")).bind fun (r, ks) =>
-      patchByName r ks
-        (if flag t "computed" then none else some (str (fld (fld t "property") "name")))
+def targetPatch (t : Expr) : Option (String × Option String) :=
+  match unwrap t with
+  | .identifier id => if intrinsicGlobals.contains id.name then some ("global", some id.name) else none
+  | .member m => (memberChain m.object).bind fun (r, ks) => patchByName r ks (memberName m.property)
+  | _ => none
+
+/-- `targetPatch` of an assignment's left side. -/
+def patternPatch : Pattern → Option (String × Option String)
+  | .identifier id => targetPatch (.identifier id)
+  | .member m => targetPatch (.member m)
   | _ => none
 
 /-- The functions that change their first argument, called as `Object.f(…)` or `Reflect.f(…)`. -/
@@ -156,51 +177,45 @@ def mutatorNames : List String :=
 `Object.defineProperty` and its kin on `Object.prototype`, `Math`, `globalThis.Array`, or a bare assignment to an
 intrinsic global. For code that is not run here (the world may run it at any time, or it is run but not looked into). A
 patch through an alias is not found. -/
-partial def textPatches (j : Json) : Array (String × Option String) :=
-  match j with
-  | .arr xs => xs.foldl (fun acc x => acc ++ textPatches x) #[]
-  | .obj kvs =>
-    let own : Option (String × Option String) :=
-      match typ j with
-      | "AssignmentExpression" => targetPatch (fld j "left")
-      | "UpdateExpression" => targetPatch (fld j "argument")
-      | "UnaryExpression" =>
-        if str (fld j "operator") == "delete" then targetPatch (fld j "argument") else none
-      | "CallExpression" =>
-        let c := unwrap (fld j "callee")
-        if typ c == "MemberExpression" && !flag c "computed" then
-          let m := str (fld (fld c "property") "name")
-          if
-              mutatorNames.contains m &&
-                ["Object", "Reflect"].contains (str (fld (unwrap (fld c "object")) "name")) then
-            match ((items (fld j "arguments"))[0]?).bind memberChain with
-            | some (r, ks) => patchByName r ks none
-            | none => none
+partial def textPatches (n : Node) : Array (String × Option String) :=
+  let own : Option (String × Option String) :=
+    match n with
+    | .expr (.assign _ left _) => patternPatch left
+    | .expr (.update _ _ argument) => targetPatch argument
+    | .expr (.unary .delete argument) => targetPatch argument
+    | .expr (.call callee arguments _) =>
+      match unwrap callee with
+      | .member { object, property, .. } =>
+        (memberName property).bind fun m =>
+          let receiver := match unwrap object with | .identifier id => id.name | _ => ""
+          if mutatorNames.contains m && ["Object", "Reflect"].contains receiver then
+            match (arguments[0]? : Option Element) with
+            | some (.expr first) => (memberChain first).bind fun (r, ks) => patchByName r ks none
+            | _ => none
           else
             if m == "__defineGetter__" || m == "__defineSetter__" then
-              (memberChain (fld c "object")).bind fun (r, ks) => patchByName r ks none
+              (memberChain object).bind fun (r, ks) => patchByName r ks none
             else none
-        else none
       | _ => none
-    let below := kvs.valuesArray.foldl (fun acc v => acc ++ textPatches v) #[]
-    match own with
-    | some p => below.push p
-    | none => below
-  | _ => #[]
+    | _ => none
+  let below := n.children.foldl (fun acc c => acc ++ textPatches c) #[]
+  match own with
+  | some p => below.push p
+  | none => below
 
-/-- `textPatches`, once per node. -/
-unsafe def codePatchesImpl (j : Json) : M (Array (String × Option String)) := do
-  let a := ptrAddrUnsafe j
+/-- `textPatches`, once per piece of code. -/
+unsafe def codePatchesImpl (code : Code) : M (Array (String × Option String)) := do
+  let a := code.addr
   match (← get).codePatchInfos[a]? with
   | some r =>
     return r
   | none =>
-    let r := textPatches j
+    let r := textPatches code.node
     modify fun s => { s with codePatchInfos := s.codePatchInfos.insert a r }
     return r
 
 @[implemented_by codePatchesImpl]
-opaque codePatches (j : Json) : M (Array (String × Option String))
+opaque codePatches (code : Code) : M (Array (String × Option String))
 
 /-- How many nested calls are run. -/
 def maxDepth : Nat :=
@@ -319,9 +334,9 @@ def primitivePrototypeValue : M AV := do
 arguments), and says whether that grew. -/
 def joinKind (a b : Kind) : Kind × Bool :=
   match a, b with
-  | .func code scope t1, .func _ _ t2 =>
+  | .func kind code scope t1, .func _ _ _ t2 =>
     let t := t1.join t2
-    (.func code scope t, t != t1)
+    (.func kind code scope t, t != t1)
   | .bound tg1 t1 as1, .bound tg2 t2 as2 =>
     let tg := tg1.join tg2
     let t := t1.join t2
@@ -372,9 +387,9 @@ def alloc (k : Kind) (key : Option UInt64) : M Nat := do
               | some h => s.sites.insert (s.unit, h) o
               | none => s.sites })
 
-/-- Module-scope names a function or class mentions. -/
-def mentions (code : Json) : Array String :=
-  let acc := (visit [] false code).run {} |>.2
+/-- Module-scope names a piece of code mentions. -/
+def mentions (n : Node) : Array String :=
+  let acc := (visitNode [] false n).run {} |>.2
   acc.eager ++ acc.lazy
 
 mutual
@@ -390,11 +405,11 @@ partial def escapeObj (o : Nat) : M Unit := do
   escapeAV ob.any
   escapeAV ob.proto
   match ob.kind with
-  | .func code scope this =>
+  | .func kind code scope this =>
     escapeAV this
-    escapeCode code scope
+    escapeCode (.function kind code) scope
   | .klass code scope =>
-    escapeCode code scope
+    escapeCode (.class_ code) scope
   | .bound target this args =>
     escapeAV target
     escapeAV this
@@ -409,7 +424,7 @@ partial def escapeAV (v : AV) : M Unit := do
 /-- The world may run the code at any time: what it can reach escapes, and what it assigns may be anything. (Code
 the world runs is not run here: every variable it may assign reads as anything from now on.) Also for code that is
 run but not looked into (a call deeper than the analysis follows, a generator that is advanced later). -/
-partial def escapeCode (code : Json) (scope : Scope) : M Unit := do
+partial def escapeCode (code : Code) (scope : Scope) : M Unit := do
   for fr in scope do
     for c in fr.values do
       escapeObj c
@@ -519,42 +534,34 @@ def noteProps (target : AV) (v : AV) : M Unit := do
         modObj (c - 1) ({ · with hook := true })
 
 /-- Mark everything the code mentions as escaped, and note the unit as touching the world. -/
-def giveUp (why : String) (code : Json) : M Unit := do
+def giveUp (why : String) (n : Node) : M Unit := do
   setWorld ("give up: " ++ why)
   modify fun s => { s with unknown := s.unknown.push why }
-  for (p, k) in (← codePatches code) do
+  for (p, k) in textPatches n do
     patchIntrinsic p k "a patch in code the analysis gave up on"
-  for n in mentions code do
-    if let some c := (← get).mods[n]? then
+  for name in mentions n do
+    if let some c := (← get).mods[name]? then
       escapeObj c
 
 /-! ## Reading and writing properties -/
 
-def litStr (j : Json) : Option String :=
-  if typ j != "Literal" then none
-  else
-    match (fld j "lit").getStr? with
-    | .ok s => if s.startsWith "s:" then some (s.drop 2).toString else none
-    | .error _ =>
-      match (fld j "value").getStr? with
-      | .ok s => some s
-      | .error _ => none
+def litStr : Expr → Option String
+  | .literal l => l.string?
+  | _ => none
 
 /-- The constant key of a member access (`computed` false: the name; otherwise a string literal). -/
-def memberKey (j : Json) : Option String :=
-  let p := fld j "property"
-  if flag j "computed" then litStr p
-  else
-    if typ p == "PrivateIdentifier" then some ("#" ++ str (fld p "name"))
-    else some (str (fld p "name"))
+def memberKey (m : MemberExpression) : Option String :=
+  match m.property with
+  | .computed p => litStr p
+  | .privateName n => some ("#" ++ n)
+  | .identifier id => some id.name
 
 /-- The constant key of a property of an object literal, a class or a pattern. -/
-def propKey (j : Json) : Option String :=
-  let k := fld j "key"
-  if flag j "computed" then litStr k
-  else
-    if typ k == "PrivateIdentifier" then some ("#" ++ str (fld k "name"))
-    else if typ k == "Literal" then litStr k else some (str (fld k "name"))
+def propKey : PropertyKey → Option String
+  | .computed k => litStr k
+  | .privateName n => some ("#" ++ n)
+  | .literal l => l.string?
+  | .identifier id => some id.name
 
 /-- The accessor functions of kind `kind` (`"get"` or `"set"`) an object holds for `key` (any key if `none`): under the
 key's own entry, and among the values of computed keys. -/
@@ -585,24 +592,24 @@ def lookup (fr : Fr) (n : String) : M (Option Nat) := do
 
 /-- A cheap identity for a node: its type and the few scalars that tell two nodes of one kind apart. Two nodes may
 share one; that only merges their objects, which is sound. -/
-partial def shallow (j : Json) : UInt64 :=
-  let t := hash (typ j)
-  match typ j with
-  | "Identifier" => mixHash t (hash (str (fld j "name")))
-  | "Literal" => mixHash t (hash (fld j "lit"))
-  | "MemberExpression" => mixHash (mixHash t (shallow (fld j "object"))) (hash (memberKey j))
-  | "CallExpression" | "NewExpression" =>
-    mixHash (mixHash t (shallow (fld j "callee"))) (UInt64.ofNat (items (fld j "arguments")).size)
-  | "ObjectExpression" => mixHash t (UInt64.ofNat (items (fld j "properties")).size)
-  | "ArrayExpression" => mixHash t (UInt64.ofNat (items (fld j "elements")).size)
+partial def shallow (n : Node) : UInt64 :=
+  let t := hash n.type
+  match n with
+  | .identifier id => mixHash t (hash id.name)
+  | .literal l => mixHash t (hash l.key)
+  | .expr (.member m) => mixHash (mixHash t (shallow (.ofExpr m.object))) (hash (memberKey m))
+  | .expr (.call callee arguments _) | .expr (.new callee arguments) =>
+    mixHash (mixHash t (shallow (.ofExpr callee))) (UInt64.ofNat arguments.size)
+  | .expr (.object members) => mixHash t (UInt64.ofNat members.size)
+  | .expr (.array elements) => mixHash t (UInt64.ofNat elements.size)
   | _ => t
 
-def siteOf (fr : Fr) (j : Json) : UInt64 :=
-  mixHash fr.path (shallow j)
+def siteOf (fr : Fr) (n : Node) : UInt64 :=
+  mixHash fr.path (shallow n)
 
 /-- A function or a class must not share its object with another: the object holds the code. -/
-def codeSite (fr : Fr) (j : Json) : M UInt64 :=
-  return mixHash fr.path (← codeHash j)
+def codeSite (fr : Fr) (code : Code) : M UInt64 :=
+  return mixHash fr.path (← codeHash code)
 
 /-- A fresh frame holding cells for `names`, each starting as `undefined`. -/
 def newFrame (fr : Fr) (names : List String) : M Fr := do
@@ -814,8 +821,8 @@ partial def getVal (c : Nat) (key : Option String) (receiver : Option AV := none
       -- a function's own prototype object exists once someone asks for it
       if k == "prototype" && (ob.props.getD k #[]).isEmpty then
         match ob.kind with
-        | .func code .. =>
-          if typ code == "FunctionExpression" || typ code == "FunctionDeclaration" then
+        | .func kind .. =>
+          if kind != .arrow then
             let p ← alloc .plain (some (mixHash 7 (UInt64.ofNat o)))
             joinProp o "prototype" (AV.ofObj p)
             joinProp p "constructor" (AV.ofObj o)
@@ -995,18 +1002,18 @@ partial def callVal (c : Nat) (thisV : AV) (args : List AV) (isNew : Bool) (fr :
     return ← worldCall (thisV :: args)
   let ob ← getObj (c - 1)
   match ob.kind with
-  | .func code scope cthis =>
+  | .func kind code scope cthis =>
     -- a generator object inherits from the `prototype` of its function: what the program puts there is found through a
     -- value the world made
-    if flag code "generator" then
+    if code.generator then
       escapeObj (c - 1)
     if isNew then
       let inst ← alloc .plain (some (mixHash (mixHash fr.path site) 17))
       joinProto inst (← getVal c (some "prototype"))
-      let r ← callFunc code scope cthis (AV.ofObj inst) args fr site
+      let r ← callFunc kind code scope cthis (AV.ofObj inst) args fr site
       return (AV.ofObj inst).join (if r.any (· ≥ 1) then r else #[])
     else
-      callFunc code scope cthis thisV args fr site
+      callFunc kind code scope cthis thisV args fr site
   | .klass .. =>
     if isNew then
       let inst ← alloc .plain (some (mixHash (mixHash fr.path site) 19))
@@ -1058,28 +1065,27 @@ partial def callAll (callee : AV) (thisV : AV) (args : List AV) (isNew : Bool) (
     r := r.join (← callVal c thisV args isNew fr site)
   return r
 /-- Run a function body in a frame of its own. -/
-partial def callFunc (code : Json) (scope : Scope) (cthis : AV) (thisV : AV) (args : List AV)
-    (fr : Fr) (site : UInt64) : M AV := do
+partial def callFunc (kind : FnKind) (code : Function) (scope : Scope) (cthis : AV) (thisV : AV)
+    (args : List AV) (fr : Fr) (site : UInt64) : M AV := do
   let key :=
-    (mixHash (← codeHash code) (hash (scope.flatMap (·.values))),
+    (mixHash (← codeHash (.function kind code)) (hash (scope.flatMap (·.values))),
       mixHash site (hash (cthis, thisV, args)))
-  withMemo key (callFuncRun code scope cthis thisV args fr site)
-partial def callFuncRun (code : Json) (scope : Scope) (cthis : AV) (thisV : AV) (args : List AV)
-    (fr : Fr) (site : UInt64) : M AV := do
+  withMemo key (callFuncRun kind code scope cthis thisV args fr site)
+partial def callFuncRun (kind : FnKind) (code : Function) (scope : Scope) (cthis : AV) (thisV : AV)
+    (args : List AV) (fr : Fr) (site : UInt64) : M AV := do
   tick
   if (← isBroke) then
     return AV.top
-  if fr.depth ≥ maxDepth || flag code "generator" then
+  if fr.depth ≥ maxDepth || code.generator then
     -- The body is not run here: the world may run it, at any time. (A generator's body runs when its iterator is
     -- advanced, in whichever unit does that.)
-    escapeCode code scope
+    escapeCode (.function kind code) scope
     escapeAV cthis
     return ← worldCall (thisV :: args)
-  let isArrow := typ code == "ArrowFunctionExpression"
-  let params := items (fld code "params")
-  let body := fld code "body"
-  let stmts := if typ body == "BlockStatement" then items (fld body "body") else #[]
-  let selfName := if typ code == "FunctionExpression" then binders (fld code "id") else []
+  let isArrow := kind == .arrow
+  let params := code.params
+  let stmts := match code.body with | .block stmts => stmts | .expression _ => #[]
+  let selfName := if kind == .expression then idBinders code.id else []
   let path := site
   let retCell ← alloc .cell (some (mixHash path 1))
   let argJoin := AV.joinAll args
@@ -1093,7 +1099,7 @@ partial def callFuncRun (code : Json) (scope : Scope) (cthis : AV) (thisV : AV) 
   -- `arguments` is a binding of the function, so an arrow function inside it reads it lexically
   let bindsArguments :=
     !isArrow && !(paramNames ++ bodyNames).contains "arguments" &&
-      (← codeInfo code).1.contains "arguments"
+      (← codeInfo (.function kind code)).1.contains "arguments"
   -- the parameters, and the defaults that run in their scope, do not see what the body declares
   let frP ← newFrame fr0 ((if bindsArguments then ["arguments"] else []) ++ selfName ++ paramNames)
   let outer := (← get).cur
@@ -1106,15 +1112,15 @@ partial def callFuncRun (code : Json) (scope : Scope) (cthis : AV) (thisV : AV) 
   if let some n := selfName.head? then
     -- a function expression's own name
     if let some c := frP.scope.head!.get? n then
-      let f ← alloc (.func code scope cthis) (some (← codeSite fr code))
+      let f ← alloc (.func kind code scope cthis) (some (← codeSite fr (.function kind code)))
       joinAny c (AV.ofObj f)
   -- a call with a spread passes `spreadArity` positions, each holding whatever the spread may: a parameter past them too
   let past : AV := if args.length ≥ spreadArity then args.getLast?.getD #[] else #[]
   for (p, i) in params.toList.zipIdx do
-    if typ p == "RestElement" then
+    if let .rest argument := p then
       let arr ← alloc .array (some (mixHash path (hash p)))
       joinAny arr (AV.joinAll (args.drop i))
-      bindPattern frP (fld p "argument") (AV.ofObj arr)
+      bindPattern frP argument (AV.ofObj arr)
     else
       bindPattern frP p (args[i]?.getD past)
   let fr1 ←
@@ -1123,16 +1129,17 @@ partial def callFuncRun (code : Json) (scope : Scope) (cthis : AV) (thisV : AV) 
     else
       newFrame frP bodyNames
   modify fun s => { s with cur := fr1 }
-  if typ body == "BlockStatement" then
+  match code.body with
+  | .block stmts =>
     hoistFns fr1 stmts
     for s in stmts do
       exec fr1 s
-  else
+  | .expression body =>
     let v ← eval fr1 body
     writeVar retCell v
   modify fun s => { s with cur := outer }
   let r ← readVar retCell
-  if flag code "async" then
+  if code.async then
     callThenables r fr (mixHash site 71)
     let p ← alloc .plain (some (mixHash path 23))
     joinProto p (AV.ofObj (← builtinObj "Promise.prototype"))
@@ -1144,21 +1151,21 @@ a derived one. -/
 partial def initFields (cls : Nat) (inst : Nat) (fr : Fr) : M Unit := do
   let .klass code scope := (← getObj cls).kind | return
   let fr0 : Fr :=
-    { scope := scope, this := AV.ofObj inst, path := mixHash fr.path (hash (shallow code)),
+    { scope := scope, this := AV.ofObj inst, path := mixHash fr.path (hash (shallow (.expr (.class_ code)))),
       site := fr.site, depth := fr.depth, klass := some cls }
-  for m in items (fld (fld code "body") "body") do
-    if typ m == "PropertyDefinition" && !flag m "static" then
-      let v ←
-        if isNull (fld m "value") then
-          pure AV.prim
-        else
-          eval fr0 (fld m "value")
-      recWrite inst
-      match propKey m with
-      | some k =>
-        joinProp inst k v
-      | none =>
-        joinAny inst v
+  for m in code.body do
+    if let .property d := m then
+      unless d.static do
+        let v ←
+          match d.value with
+          | none => pure AV.prim
+          | some e => eval fr0 e
+        recWrite inst
+        match propKey d.key with
+        | some k =>
+          joinProp inst k v
+        | none =>
+          joinAny inst v
   /-- `new C(args)`: instance fields, then the constructor chain. -/
   partial def construct (cls : Nat) (inst : Nat) (args : List AV) (fr : Fr) (site : UInt64) :
       M AV := do
@@ -1169,22 +1176,23 @@ partial def initFields (cls : Nat) (inst : Nat) (fr : Fr) : M Unit := do
       if fr.depth ≥ maxDepth then
         escapeObj cls
         return ← worldCall (AV.ofObj inst :: args)
-      let path := mixHash site (hash (shallow code))
+      let path := mixHash site (hash (shallow (.expr (.class_ code))))
       let fr0 : Fr :=
         { scope := scope, this := AV.ofObj inst, path, site, depth := fr.depth + 1,
           klass := some cls }
-      let members := items (fld (fld code "body") "body")
-      let derived := !isNull (fld code "superClass")
+      let derived := code.superClass.isSome
       -- the fields of a base class exist before its constructor runs; those of a derived class, once `super(…)` returned
       unless derived do
         initFields cls inst fr0
       let ctor :=
-        members.find? fun m => typ m == "MethodDefinition" && str (fld m "kind") == "constructor"
+        code.body.findSome? fun
+          | .method d => if d.kind == .constructor then some d else none
+          | _ => none
       match ctor with
       | some m =>
         -- `new` yields the object the constructor returns, if it returns one
         let r ←
-          callFunc (fld m "value") scope AV.prim (AV.ofObj inst) args { fr0 with depth := fr.depth }
+          callFunc .expression m.value scope AV.prim (AV.ofObj inst) args { fr0 with depth := fr.depth }
               (mixHash site 29)
         return (AV.ofObj inst).join r
       | none =>
@@ -1209,8 +1217,8 @@ partial def superCall (fr : Fr) (args : List AV) : M AV := do
       match pob.kind with
       | .klass .. =>
         r := r.join (← construct (c - 1) inst args fr 31)
-      | .func code scope cthis =>
-        r := r.join (← callFunc code scope cthis fr.this args fr 37)
+      | .func kind code scope cthis =>
+        r := r.join (← callFunc kind code scope cthis fr.this args fr 37)
       | .builtin path =>
         -- a class object inherits from `Function.prototype`, which is not its superclass. A standard constructor builds
         -- the object that is `this`: it holds what the constructor stored
@@ -1640,18 +1648,19 @@ partial def evalIdent (fr : Fr) (n : String) : M AV := do
       -- A host global can be an accessor that calls a previously escaped closure.
       setWorld ("read of host global " ++ n)
       return AV.top
-partial def evalArgs (fr : Fr) (args : Array Json) : M (List AV) := do
+partial def evalArgs (fr : Fr) (args : Array Element) : M (List AV) := do
   let mut out : List AV := []
   -- from the first spread on, a position may hold anything the spread or an argument after it holds
   let mut spread := false
   let mut rest : AV := #[]
   for a in args do
-    if typ a == "SpreadElement" then
-      let v ← eval fr (fld a "argument")
+    match a with
+    | .spread argument =>
+      let v ← eval fr argument
       spread := true
       rest := rest.join (← iterate v)
-    else
-      let v ← eval fr a
+    | .expr e =>
+      let v ← eval fr e
       if spread then
         rest := rest.join v
       else
@@ -1708,173 +1717,170 @@ partial def iterate (v : AV) (optional : Bool := false) : M AV := do
         else
           r := r.join (← worldCall [AV.ofObj (c - 1)])
   return r
-partial def eval (fr : Fr) (j : Json) : M AV := do
+partial def eval (fr : Fr) (e : Expr) : M AV := do
   if (← isBroke) then
     return AV.top
   tick
-  match typ j with
-  | "Literal" =>
-    let lit := (fld j "lit").getStr?.toOption.getD ""
+  let node := Node.ofExpr e
+  match e with
+  | .literal l =>
     if
-        lit == "null" ||
-          (isNull (fld j "lit") && isNull (fld j "regex") && isNull (fld j "value") &&
-            !isNull (fld j "raw") &&
-            str (fld j "raw") == "null") then
+        l.key == some "null" ||
+          (l.key.isNone && l.regex.isNone && l.value == some .null && l.raw == some "null") then
       return #[]
-    if lit.startsWith "r:" || !isNull (fld j "regex") then
-      let o ← alloc .plain (some (siteOf fr j))
+    if l.key.any (·.startsWith "r:") || l.regex.isSome then
+      let o ← alloc .plain (some (siteOf fr node))
       joinProto o (AV.ofObj (← builtinObj "RegExp.prototype"))
       return AV.ofObj o
     return AV.prim
-  | "Identifier" =>
-    evalIdent fr (str (fld j "name"))
-  | "ThisExpression" =>
+  | .identifier id =>
+    evalIdent fr id.name
+  | .this_ =>
     return fr.this
   -- `import.meta` is the module's record of its environment; `new.target` is the function being constructed, or nothing
-  | "MetaProperty" =>
-    if str (fld (fld j "meta") "name") == "import" then
+  | .metaProperty meta_ _ =>
+    if meta_.name == "import" then
       return AV.ofObj (← builtinObj "env:import.meta")
     else
       return AV.top
-  | "ParenthesizedExpression" | "ChainExpression" =>
-    eval fr (fld j "expression")
-  | "TemplateLiteral" =>
-    let vs ← (items (fld j "expressions")).toList.mapM (eval fr)
-    convert vs fr (shallow j)
+  | .chain inner =>
+    eval fr inner
+  | .template t =>
+    let vs ← t.expressions.toList.mapM (eval fr)
+    convert vs fr (shallow node)
     return AV.prim
-  | "TaggedTemplateExpression" =>
-    let (callee, thisV) ← evalCallee fr (fld j "tag")
-    let q := fld j "quasi"
-    let vs ← (items (fld q "expressions")).toList.mapM (eval fr)
-    let strs ← alloc .array (some (siteOf fr j))
-    callAll callee thisV (AV.ofObj strs :: vs) false fr (shallow j)
-  | "ArrayExpression" =>
-    let o ← alloc .array (some (siteOf fr j))
-    for e in items (fld j "elements") do
-      if isNull e then
-        continue
-      if typ e == "SpreadElement" then
-        joinAny o (← iterate (← eval fr (fld e "argument")))
-      else
-        joinAny o (← eval fr e)
+  | .taggedTemplate tag quasi =>
+    let (callee, thisV) ← evalCallee fr tag
+    let vs ← quasi.expressions.toList.mapM (eval fr)
+    let strs ← alloc .array (some (siteOf fr node))
+    callAll callee thisV (AV.ofObj strs :: vs) false fr (shallow node)
+  | .array elements =>
+    let o ← alloc .array (some (siteOf fr node))
+    for el in elements do
+      match el with
+      | none => continue
+      | some (.spread argument) => joinAny o (← iterate (← eval fr argument))
+      | some (.expr x) => joinAny o (← eval fr x)
     return AV.ofObj o
-  | "ObjectExpression" =>
-    evalObject fr j
-  | "FunctionExpression" | "ArrowFunctionExpression" =>
-    return AV.ofObj (← alloc (.func j fr.scope fr.this) (some (← codeSite fr j)))
-  | "ClassExpression" =>
-    evalClass fr j
-  | "UnaryExpression" =>
-    let op := str (fld j "operator")
-    let arg := if op == "delete" then unwrap (fld j "argument") else fld j "argument"
-    if op == "delete" && typ arg == "MemberExpression" then
-      let o ← eval fr (fld arg "object")
-      let k ←
-        if flag arg "computed" then
-          (do
-              convert [← eval fr (fld arg "property")] fr (shallow arg);
-              pure (memberKey arg))
-        else
-          pure (memberKey arg)
-      setAV o k AV.prim
-      return AV.prim
+  | .object members =>
+    evalObject fr node members
+  | .function_ f =>
+    return AV.ofObj (← alloc (.func .expression f fr.scope fr.this) (some (← codeSite fr (.function .expression f))))
+  | .arrow f =>
+    return AV.ofObj (← alloc (.func .arrow f fr.scope fr.this) (some (← codeSite fr (.function .arrow f))))
+  | .class_ c =>
+    evalClass fr c
+  | .unary op argument =>
+    let arg := if op == .delete then unwrap argument else argument
+    if op == .delete then
+      if let .member m := arg then
+        let o ← eval fr m.object
+        if let .computed p := m.property then
+          convert [← eval fr p] fr (shallow (.expr arg))
+        setAV o (memberKey m) AV.prim
+        return AV.prim
     let v ← eval fr arg
-    if op == "typeof" || op == "void" || op == "!" || op == "delete" then
-      pure ()
-    else
-      convert [v] fr (shallow j)
-    return if op == "void" then #[] else AV.prim
-  | "BinaryExpression" =>
-    let a ← eval fr (fld j "left")
-    let b ← eval fr (fld j "right")
-    let op := str (fld j "operator")
-    if op == "in" then
-      recBuiltinsRead b
-      if ← reachesWorldValue b then
-        worldValue "in on"
-    if op == "instanceof" then
-      runProtocol b "@@hasInstance" [a] fr (shallow j)
-      if ← reachesWorldValue a then
-        worldValue "instanceof on"
-    if op == "===" || op == "!==" then
-      pure ()
-    else
-      convert [a, b] fr (shallow j)
-    return AV.prim
-  | "LogicalExpression" =>
-    let a ← eval fr (fld j "left")
-    let b ← eval fr (fld j "right")
+    unless [.typeof, .void, .not, .delete].contains op do
+      convert [v] fr (shallow node)
+    return if op == .void then #[] else AV.prim
+  | .binary op left right =>
+    let a ← eval fr left
+    let b ← eval fr right
+    binaryEffects fr node op a b
+  | .privateIn name right =>
+    -- the left operand is a private name, which the analysis gives up on as an expression
+    let a ←
+      if (← isBroke) then pure AV.top
+      else
+        tick
+        giveUp "PrivateIdentifier" (.privateName name)
+        pure AV.top
+    let b ← eval fr right
+    binaryEffects fr node .in_ a b
+  | .logical _ left right =>
+    let a ← eval fr left
+    let b ← eval fr right
     return a.join b
-  | "ConditionalExpression" =>
-    let _ ← eval fr (fld j "test")
-    let a ← eval fr (fld j "consequent")
-    let b ← eval fr (fld j "alternate")
+  | .conditional test consequent alternate =>
+    let _ ← eval fr test
+    let a ← eval fr consequent
+    let b ← eval fr alternate
     return a.join b
-  | "SequenceExpression" =>
+  | .sequence expressions =>
     let mut r : AV := AV.prim
-    for e in items (fld j "expressions") do
-      r ← eval fr e
+    for x in expressions do
+      r ← eval fr x
     return r
-  | "MemberExpression" =>
-    if typ (fld j "object") == "Super" then
+  | .member m =>
+    if m.object matches .super then
       -- the method it names is not looked up: what `this` inherits may run, at any time
       escapeAV fr.this
-      giveUp "super member" j
+      giveUp "super member" node
       return AV.top
-    let o ← eval fr (fld j "object")
-    if flag j "computed" then
-      convert [← eval fr (fld j "property")] fr (shallow j)
-    getAV o (memberKey j)
-  | "AssignmentExpression" =>
-    evalAssign fr j
-  | "UpdateExpression" =>
+    let o ← eval fr m.object
+    if let .computed p := m.property then
+      convert [← eval fr p] fr (shallow node)
+    getAV o (memberKey m)
+  | .assign op left right =>
+    evalAssign fr node op left right
+  | .update _ _ t =>
     -- reads the target, converts what it read to a number, and assigns
-    let t := fld j "argument"
-    if typ t == "MemberExpression" then
-      let o ← eval fr (fld t "object")
-      if flag t "computed" then
-        convert [← eval fr (fld t "property")] fr (shallow j)
-      convert [← getAV o (memberKey t)] fr (shallow j)
-      setAV o (memberKey t) AV.prim
+    if let .member m := t then
+      let o ← eval fr m.object
+      if let .computed p := m.property then
+        convert [← eval fr p] fr (shallow node)
+      convert [← getAV o (memberKey m)] fr (shallow node)
+      setAV o (memberKey m) AV.prim
     else
-      convert [← eval fr t] fr (shallow j)
-      assignTo fr t AV.prim
+      convert [← eval fr t] fr (shallow node)
+      assignToExpr fr t AV.prim
     return AV.prim
-  | "CallExpression" =>
-    evalCall fr j false
-  | "NewExpression" =>
-    evalCall fr j true
-  | "AwaitExpression" =>
-    awaitValue (← eval fr (fld j "argument")) fr (shallow j)
+  | .call callee arguments _ =>
+    evalCall fr node callee arguments false
+  | .new callee arguments =>
+    evalCall fr node callee arguments true
+  | .await argument =>
+    awaitValue (← eval fr argument) fr (shallow node)
     return AV.top.join AV.prim
-  | "ImportExpression" =>
-    let v ← eval fr (fld j "source")
+  | .importCall source _ =>
+    let v ← eval fr source
     worldCall [v]
-  | t =>
-    giveUp t j
+  | .super | .yield .. | .unknown .. =>
+    giveUp node.type node
     return AV.top
-partial def evalObject (fr : Fr) (j : Json) : M AV := do
-  let o ← alloc .plain (some (siteOf fr j))
-  for p in items (fld j "properties") do
-    if typ p == "SpreadElement" then
-      let src ← eval fr (fld p "argument")
+/-- What a binary operator does to its operands, once they are evaluated. -/
+partial def binaryEffects (fr : Fr) (node : Node) (op : BinaryOperator) (a b : AV) : M AV := do
+  if op == .in_ then
+    recBuiltinsRead b
+    if ← reachesWorldValue b then
+      worldValue "in on"
+  if op == .instanceof then
+    runProtocol b "@@hasInstance" [a] fr (shallow node)
+    if ← reachesWorldValue a then
+      worldValue "instanceof on"
+  unless op == .strictEq || op == .strictNe do
+    convert [a, b] fr (shallow node)
+  return AV.prim
+partial def evalObject (fr : Fr) (node : Node) (members : Array ObjectMember) : M AV := do
+  let o ← alloc .plain (some (siteOf fr node))
+  for member in members do
+    match member with
+    | .spread argument =>
+      let src ← eval fr argument
       for c in src do
         if c ≥ 2 then
           let sob ← getObj (c - 1)
           unless sob.acc.isEmpty do
             setWorld "getter or setter"
       joinAny o (← contentsOf src)
-    else
-      let key ←
-        if flag p "computed" then
-          (do
-              convert [← eval fr (fld p "key")] fr (shallow p);
-              pure (propKey p))
-        else
-          pure (propKey p)
-      let v ← eval fr (fld p "value")
-      let kind := str (fld p "kind")
-      if kind == "get" || kind == "set" then
+    | .property p =>
+      if let .computed k := p.key then
+        convert [← eval fr k] fr (shallow (.property p))
+      let key := propKey p.key
+      let v ← eval fr p.value
+      match p.kind with
+      | .get | .set =>
+        let kind := if p.kind == .get then "get" else "set"
         -- the function is kept under its own key so that escaping finds it; reads of the key are a world call
         modObj o fun x => { x with acc := (key.getD "*") :: x.acc }
         match key with
@@ -1882,11 +1888,11 @@ partial def evalObject (fr : Fr) (j : Json) : M AV := do
           joinProp o (kind ++ ":" ++ k) v
         | none =>
           joinAny o v
-      else
+      | .init =>
         match key with
         -- `__proto__: v` in a literal sets the prototype
         | some "__proto__" =>
-          if flag p "computed" || flag p "shorthand" || flag p "method" then
+          if p.key matches .computed _ || p.shorthand || p.method then
             joinProp o "__proto__" v
           else
             joinProto o v
@@ -1895,15 +1901,13 @@ partial def evalObject (fr : Fr) (j : Json) : M AV := do
         | none =>
           joinAny o v
   return AV.ofObj o
-partial def evalClass (fr : Fr) (c : Json) : M AV := do
-  let hasSuper := !isNull (fld c "superClass")
+partial def evalClass (fr : Fr) (c : Class) : M AV := do
   let superAV ←
-    if hasSuper then
-      eval fr (fld c "superClass")
-    else
-      pure #[]
-  let site ← codeSite fr c
-  let cname := binders (fld c "id")
+    match c.superClass with
+    | some s => eval fr s
+    | none => pure #[]
+  let site ← codeSite fr (.class_ c)
+  let cname := idBinders c.id
   let innerCell ← alloc .cell (some (mixHash site 2))
   let scope' :=
     match cname.head? with
@@ -1917,7 +1921,7 @@ partial def evalClass (fr : Fr) (c : Json) : M AV := do
   joinProto C superAV
   let objProto := AV.ofObj (← builtinObj "Object.prototype")
   let superProto ←
-    if hasSuper then
+    if c.superClass.isSome then
       getAV superAV (some "prototype")
     else
       pure objProto
@@ -1925,70 +1929,63 @@ partial def evalClass (fr : Fr) (c : Json) : M AV := do
   let fr' : Fr :=
     { fr with
       scope := scope', this := AV.ofObj C }
-  let members := items (fld (fld c "body") "body")
   -- every method and accessor is defined, and every computed key evaluated, in order; then the static fields and
   -- blocks run, in order
-  for m in members do
-    match typ m with
-    | "MethodDefinition" =>
-      let kind := str (fld m "kind")
-      let static := flag m "static"
-      let target := if static then C else P
-      let key ←
-        if flag m "computed" then
-          (do
-              convert [← eval fr' (fld m "key")] fr' (shallow m);
-              pure (propKey m))
-        else
-          pure (propKey m)
-      let f ← alloc (.func (fld m "value") scope' AV.prim) (some (mixHash site (← codeHash m)))
-      if kind == "constructor" then
+  for m in c.body do
+    match m with
+    | .method d =>
+      let target := if d.static then C else P
+      if let .computed k := d.key then
+        convert [← eval fr' k] fr' (shallow (.classMember m))
+      let key := propKey d.key
+      let f ← alloc (.func .expression d.value scope' AV.prim) (some (mixHash site (← cachedHash d)))
+      match d.kind with
+      | .constructor =>
         pure ()
-      else if kind == "get" || kind == "set" then
+      | .get | .set =>
+        let kind := if d.kind == .get then "get" else "set"
         modObj target fun x => { x with acc := (key.getD "*") :: x.acc }
         match key with
         | some k =>
           joinProp target (kind ++ ":" ++ k) (AV.ofObj f)
         | none =>
           joinAny target (AV.ofObj f)
-      else
+      | .method =>
         match key with
         | some k =>
           joinProp target k (AV.ofObj f)
         | none =>
           joinAny target (AV.ofObj f)
-    | "PropertyDefinition" =>
-      if flag m "computed" then
-        convert [← eval fr' (fld m "key")] fr' (shallow m)
-    | "StaticBlock" =>
+    | .property d =>
+      if let .computed k := d.key then
+        convert [← eval fr' k] fr' (shallow (.classMember m))
+    | .staticBlock _ =>
       pure ()
-    | t =>
-      giveUp t m
-  for m in members do
-    match typ m with
-    | "PropertyDefinition" =>
-      if flag m "static" && !isNull (fld m "value") then
-        let v ← eval fr' (fld m "value")
-        recWrite C
-        match propKey m with
-        | some k =>
-          joinProp C k v
-        | none =>
-          joinAny C v
-    | "StaticBlock" =>
-      let stmts := items (fld m "body")
+  for m in c.body do
+    match m with
+    | .property d =>
+      if d.static then
+        if let some value := d.value then
+          let v ← eval fr' value
+          recWrite C
+          match propKey d.key with
+          | some k =>
+            joinProp C k v
+          | none =>
+            joinAny C v
+    | .staticBlock stmts =>
       let fr'' ← newFrame fr' (lexicalNames stmts ++ stmts.toList.flatMap varNames)
       hoistFns fr'' stmts
       for s in stmts do
         exec fr'' s
-    | _ =>
+    | .method _ =>
       pure ()
   return AV.ofObj C
 /-- How a callee is written, for the reason a call is a call into the world. -/
-partial def calleeLabel (fr : Fr) (j : Json) : M String := do
-  match typ j with
-  | "Identifier" =>
-    let n := str (fld j "name")
+partial def calleeLabel (fr : Fr) (e : Expr) : M String := do
+  match e with
+  | .identifier id =>
+    let n := id.name
     match ← lookup fr n with
     | some c =>
       return (match (← getObj c).name with
@@ -2000,137 +1997,141 @@ partial def calleeLabel (fr : Fr) (j : Json) : M String := do
         return s!"import {src}#{imp}"
       | none =>
         return "global " ++ n
-  | "MemberExpression" =>
-    return (← calleeLabel fr (fld j "object")) ++ "." ++ ((memberKey j).getD "[]")
-  | "CallExpression" =>
-    return (← calleeLabel fr (fld j "callee")) ++ "()"
-  | "ChainExpression" =>
-    calleeLabel fr (fld j "expression")
-  | "ThisExpression" =>
+  | .member m =>
+    return (← calleeLabel fr m.object) ++ "." ++ ((memberKey m).getD "[]")
+  | .call callee .. =>
+    return (← calleeLabel fr callee) ++ "()"
+  | .chain inner =>
+    calleeLabel fr inner
+  | .this_ =>
     return "this"
-  | t =>
-    return t
-/-- The function a call or a tagged template calls, and its `this`: the object of a member access, also through
-parentheses and an optional chain (`(a?.b)()` calls with `a` as `this`, like `a.b()`). -/
-partial def evalCallee (fr : Fr) (calleeJ : Json) : M (AV × AV) := do
-  let m := unwrap calleeJ
-  if typ m == "MemberExpression" && typ (fld m "object") != "Super" then
-    let o ← eval fr (fld m "object")
-    if flag m "computed" then
-      convert [← eval fr (fld m "property")] fr (shallow m)
+  | e =>
+    return (Node.ofExpr e).type
+/-- The function a call or a tagged template calls, and its `this`: the object of a member access, also through an
+optional chain (`(a?.b)()` calls with `a` as `this`, like `a.b()`). -/
+partial def evalCallee (fr : Fr) (callee : Expr) : M (AV × AV) := do
+  match unwrap callee with
+  | .member m =>
+    if m.object matches .super then
+      return (← eval fr callee, AV.prim)
+    let o ← eval fr m.object
+    if let .computed p := m.property then
+      convert [← eval fr p] fr (shallow (.expr (.member m)))
     return (← getAV o (memberKey m), o)
-  else
-    return (← eval fr calleeJ, AV.prim)
-partial def evalCall (fr : Fr) (j : Json) (isNew : Bool) : M AV := do
-  let calleeJ := fld j "callee"
-  let site := shallow j
-  if typ calleeJ == "Super" then
-    let args ← evalArgs fr (items (fld j "arguments"))
+  | _ =>
+    return (← eval fr callee, AV.prim)
+partial def evalCall (fr : Fr) (node : Node) (callee : Expr) (arguments : Array Element) (isNew : Bool) :
+    M AV := do
+  let site := shallow node
+  if callee matches .super then
+    let args ← evalArgs fr arguments
     return ← superCall fr args
-  if
-      typ (unwrap calleeJ) == "Identifier" && str (fld (unwrap calleeJ) "name") == "eval" &&
-        !isNew then
+  if (unwrap callee) matches .identifier { name := "eval", .. } && !isNew then
     -- a direct eval reads any name in scope by its spelling: everything this unit can see escapes
-    giveUp "direct eval" j
+    giveUp "direct eval" node
     return AV.top
-  let (callee, thisV) ← evalCallee fr calleeJ
-  let args ← evalArgs fr (items (fld j "arguments"))
-  let label ← calleeLabel fr calleeJ
+  let (calleeV, thisV) ← evalCallee fr callee
+  let args ← evalArgs fr arguments
+  let label ← calleeLabel fr callee
   modify fun s => { s with callLabel := label }
-  callAll callee thisV args isNew fr site
+  callAll calleeV thisV args isNew fr site
 /-- Assign `v` to an identifier or a pattern. -/
-partial def assignTo (fr : Fr) (t : Json) (v : AV) : M Unit := do
-  match typ t with
-  | "Identifier" =>
-    match ← lookup fr (str (fld t "name")) with
+partial def assignTo (fr : Fr) (t : Pattern) (v : AV) : M Unit := do
+  match t with
+  | .identifier id =>
+    let n := id.name
+    match ← lookup fr n with
     | some c =>
       writeVar c v
     | none =>
-      let n := str (fld t "name")
       setWorld ("assignment to the global " ++ n);
       escapeAV v
       -- replacing a global that names an intrinsic changes what the name means to every unit
       if intrinsicGlobals.contains n then
         patchIntrinsic "global" (some n) s!"assignment to {n}"
-  | "MemberExpression" =>
-    let o ← eval fr (fld t "object")
-    if flag t "computed" then
-      convert [← eval fr (fld t "property")] fr (shallow t)
-    setAV o (memberKey t) v
+  | .member m =>
+    let o ← eval fr m.object
+    if let .computed p := m.property then
+      convert [← eval fr p] fr (shallow (.expr (.member m)))
+    setAV o (memberKey m) v
     -- a function under a key the analysis does not know may be a `Symbol.iterator` or a conversion hook
-    if (memberKey t).isNone then
+    if (memberKey m).isNone then
       noteProps o v
   | _ =>
     bindPattern fr t v
+/-- Assign to the argument of `++` or `--`. -/
+partial def assignToExpr (fr : Fr) (t : Expr) (v : AV) : M Unit := do
+  match t with
+  | .identifier id => assignTo fr (.identifier id) v
+  | .member m => assignTo fr (.member m) v
+  | e => giveUp (Node.ofExpr e).type (.ofExpr e)
 /-- Bind a pattern (declaration, parameter, assignment target) to a value. -/
-partial def bindPattern (fr : Fr) (p : Json) (v : AV) : M Unit := do
-  match typ p with
-  | "Identifier" | "MemberExpression" =>
+partial def bindPattern (fr : Fr) (p : Pattern) (v : AV) : M Unit := do
+  match p with
+  | .identifier _ | .member _ =>
     assignTo fr p v
-  | "ObjectPattern" =>
-    for q in items (fld p "properties") do
-      if typ q == "RestElement" then
-        let rest ← alloc .plain (some (siteOf fr q))
+  | .object properties =>
+    for q in properties do
+      match q with
+      | .rest argument =>
+        let rest ← alloc .plain (some (siteOf fr (.pattern (.rest argument))))
         joinAny rest (← contentsOf v)
-        bindPattern fr (fld q "argument") (AV.ofObj rest)
-      else
-        let key ←
-          if flag q "computed" then
-            (do
-                convert [← eval fr (fld q "key")] fr (shallow q);
-                pure (propKey q))
-          else
-            pure (propKey q)
-        bindPattern fr (fld q "value") (← getAV v key)
-  | "ArrayPattern" =>
+        bindPattern fr argument (AV.ofObj rest)
+      | .property key value shorthand =>
+        if let .computed k := key then
+          convert [← eval fr k] fr (shallow (.patternProperty key value shorthand))
+        bindPattern fr value (← getAV v (propKey key))
+  | .array elements =>
     let elems ← iterate v
-    for e in items (fld p "elements") do
-      unless isNull e do
-        if typ e == "RestElement" then
-          let rest ← alloc .array (some (siteOf fr e))
-          joinAny rest elems
-          bindPattern fr (fld e "argument") (AV.ofObj rest)
-        else
-          bindPattern fr e elems
-  | "AssignmentPattern" =>
-    let d ← eval fr (fld p "right")
-    bindPattern fr (fld p "left") (v.join d)
-  | "RestElement" =>
-    bindPattern fr (fld p "argument") v
-  | _ =>
-    giveUp (typ p) p
-partial def evalAssign (fr : Fr) (j : Json) : M AV := do
-  let op := str (fld j "operator")
-  let l := fld j "left"
-  let r ← eval fr (fld j "right")
-  if op == "=" then
+    for e in elements do
+      match e with
+      | none => pure ()
+      | some (.rest argument) =>
+        let rest ← alloc .array (some (siteOf fr (.pattern (.rest argument))))
+        joinAny rest elems
+        bindPattern fr argument (AV.ofObj rest)
+      | some e =>
+        bindPattern fr e elems
+  | .assign left right =>
+    let d ← eval fr right
+    bindPattern fr left (v.join d)
+  | .rest argument =>
+    bindPattern fr argument v
+partial def evalAssign (fr : Fr) (node : Node) (op : AssignmentOperator) (l : Pattern) (right : Expr) :
+    M AV := do
+  let r ← eval fr right
+  if op == .assign then
     assignTo fr l r
     return r
   -- compound: read the target, combine, assign
   let cur ←
-    if typ l == "Identifier" || typ l == "MemberExpression" then
-      eval fr l
-    else
-      pure AV.top
-  let isLogical := op == "&&=" || op == "||=" || op == "??="
+    match l with
+    | .identifier id => eval fr (.identifier id)
+    | .member m => eval fr (.member m)
+    | _ => pure AV.top
+  let isLogical := op matches .logical _
   if !isLogical then
-    convert [cur, r] fr (shallow j)
+    convert [cur, r] fr (shallow node)
   let nw := if isLogical then cur.join r else AV.prim
   assignTo fr l nw
   return nw
 -- ## Statements
+/-- A function declaration is bound when its scope is entered. -/
+partial def hoistFn (fr : Fr) (f : Function) : M Unit := do
+  let o ← alloc (.func .declaration f fr.scope AV.prim) (some (← codeSite fr (.function .declaration f)))
+  for n in idBinders f.id do
+    if let some c ← lookup fr n then
+      joinAny c (AV.ofObj o)
 /-- Function declarations are bound when their scope is entered. -/
-partial def hoistFns (fr : Fr) (stmts : Array Json) : M Unit := do
+partial def hoistFns (fr : Fr) (stmts : Array Stmt) : M Unit := do
   for s in stmts do
-    let d :=
-      if typ s == "ExportNamedDeclaration" || typ s == "ExportDefaultDeclaration" then
-        fld s "declaration"
-      else s
-    if typ d == "FunctionDeclaration" then
-      let f ← alloc (.func d fr.scope AV.prim) (some (← codeSite fr d))
-      for n in binders (fld d "id") do
-        if let some c← lookup fr n then
-          joinAny c (AV.ofObj f)
+    if let .declaration (.function_ f) := s then
+      hoistFn fr f
+/-- A module's function declarations, also exported ones, are bound before any code runs. -/
+partial def hoistItem (fr : Fr) : ModuleItem → M Unit
+  | .statement s => hoistFns fr #[s]
+  | .exportNamed { declaration := some (.function_ f), .. } | .exportDefault (.function_ f) => hoistFn fr f
+  | _ => pure ()
 /-- Repeat `body` until a pass changes nothing. -/
 partial def fixLoop (body : M Unit) : M Unit := do
   let mut n := 0
@@ -2143,55 +2144,52 @@ partial def fixLoop (body : M Unit) : M Unit := do
     if n ≥ 6 then
       modify fun s => { s with broke := true }
       break
-partial def exec (fr : Fr) (s : Json) : M Unit := do
+partial def exec (fr : Fr) (s : Stmt) : M Unit := do
   if (← isBroke) then
     return
   tick
-  match typ s with
-  | "ExpressionStatement" =>
-    let _ ← eval fr (fld s "expression")
-  | "VariableDeclaration" =>
+  let node := Node.stmt s
+  match s with
+  | .expression e _ =>
+    let _ ← eval fr e
+  | .declaration (.variable d) =>
     -- `using` calls `[Symbol.dispose]` when the scope ends
-    if (str (fld s "kind")).endsWith "using" then
-      giveUp "using" s
-    for d in items (fld s "declarations") do
-      let v ←
-        if isNull (fld d "init") then
-          pure AV.prim
-        else
-          eval fr (fld d "init")
-      bindPattern fr (fld d "id") v
-  | "FunctionDeclaration" | "EmptyStatement" | "DebuggerStatement" | "BreakStatement" |
-    "ContinueStatement" =>
+    if d.kind == .using || d.kind == .awaitUsing then
+      giveUp "using" node
+    for v in d.declarations do
+      let value ←
+        match v.init with
+        | none => pure AV.prim
+        | some i => eval fr i
+      bindPattern fr v.id value
+  | .declaration (.function_ _) | .empty | .debugger | .break_ _ | .continue_ _ =>
     pure ()
-  | "ClassDeclaration" =>
-    let c ← evalClass fr s
-    for n in binders (fld s "id") do
-      if let some cell← lookup fr n then
-        writeVar cell c
-  | "ReturnStatement" =>
+  | .declaration (.class_ c) =>
+    let v ← evalClass fr c
+    for n in idBinders c.id do
+      if let some cell ← lookup fr n then
+        writeVar cell v
+  | .return_ argument =>
     let v ←
-      if isNull (fld s "argument") then
-        pure AV.prim
-      else
-        eval fr (fld s "argument")
+      match argument with
+      | none => pure AV.prim
+      | some a => eval fr a
     if let some r := fr.ret then
       writeVar r v
-  | "ThrowStatement" =>
-    let v ← eval fr (fld s "argument")
+  | .throw argument =>
+    let v ← eval fr argument
     modify fun st => { st with thrown := st.thrown.join v }
     -- a `throw` that no `catch` around it takes may end the evaluation of the bundle: what ran before it is all that
     -- ran, so the unit keeps its place among the effects, and among the units that declare what the world can still
     -- see afterwards
     if (← get).guarded == 0 then
       setWorld "a throw"
-  | "IfStatement" =>
-    let _ ← eval fr (fld s "test")
-    exec fr (fld s "consequent")
-    unless isNull (fld s "alternate") do
-      exec fr (fld s "alternate")
-  | "BlockStatement" | "StaticBlock" =>
-    let stmts := items (fld s "body")
+  | .if_ test consequent alternate =>
+    let _ ← eval fr test
+    exec fr consequent
+    if let some a := alternate then
+      exec fr a
+  | .block stmts =>
     let names := lexicalNames stmts
     let fr' ←
       if names.isEmpty then
@@ -2201,94 +2199,106 @@ partial def exec (fr : Fr) (s : Json) : M Unit := do
     hoistFns fr' stmts
     for t in stmts do
       exec fr' t
-  | "LabeledStatement" =>
-    exec fr (fld s "body")
-  | "ForStatement" =>
-    let init := fld s "init"
-    let fr' ← newFrame fr (lexicalNames #[init])
-    unless isNull init do
-      if typ init == "VariableDeclaration" then
-        exec fr' init
-      else
-        let _ ← eval fr' init
+  | .labeled _ body =>
+    exec fr body
+  | .for_ init test update body =>
+    let fr' ←
+      newFrame fr (match init with | some (.variable d) => lexicalNames #[.declaration (.variable d)] | _ => [])
+    match init with
+    | some (.variable d) => exec fr' (.declaration (.variable d))
+    | some (.expr e) => let _ ← eval fr' e
+    | none => pure ()
     fixLoop do
-        unless isNull (fld s "test") do
-          let _ ← eval fr' (fld s "test")
-        exec fr' (fld s "body")
-        unless isNull (fld s "update") do
-          let _ ← eval fr' (fld s "update")
-  | "ForInStatement" | "ForOfStatement" =>
-    let left := fld s "left"
-    if typ left == "VariableDeclaration" && (str (fld left "kind")).endsWith "using" then
-      giveUp "using" s
-    let fr' ← newFrame fr (lexicalNames #[left])
-    let right ← eval fr (fld s "right")
-    if typ s == "ForInStatement" then
-      recBuiltinsRead right
-      if ← reachesWorldValue right then
+        if let some t := test then
+          let _ ← eval fr' t
+        exec fr' body
+        if let some u := update then
+          let _ ← eval fr' u
+  | .forIn left right body | .forOf _ left right body =>
+    if let .variable d := left then
+      if d.kind == .using || d.kind == .awaitUsing then
+        giveUp "using" node
+    let fr' ←
+      newFrame fr (match left with | .variable d => lexicalNames #[.declaration (.variable d)] | .pattern _ => [])
+    let rightV ← eval fr right
+    let isForOf := s matches .forOf ..
+    if !isForOf then
+      recBuiltinsRead rightV
+      if ← reachesWorldValue rightV then
         worldValue "for-in over"
     let elems ←
-      if typ s == "ForOfStatement" then
-        iterate right
+      if isForOf then
+        iterate rightV
       else
         pure AV.prim
-    if flag s "await" then
-      awaitValue elems fr (shallow s)
+    if s matches .forOf true .. then
+      awaitValue elems fr (shallow node)
     fixLoop do
-        if typ left == "VariableDeclaration" then
-          for d in items (fld left "declarations") do
-            bindPattern fr' (fld d "id") elems
-        else
-          bindPattern fr' left elems
-        exec fr' (fld s "body")
-  | "WhileStatement" | "DoWhileStatement" =>
+        match left with
+        | .variable d =>
+          for v in d.declarations do
+            bindPattern fr' v.id elems
+        | .pattern p =>
+          bindPattern fr' p elems
+        exec fr' body
+  | .while_ test body | .doWhile body test =>
     fixLoop do
-        let _ ← eval fr (fld s "test")
-        exec fr (fld s "body")
-  | "TryStatement" =>
-    let h := fld s "handler"
-    if isNull h then
-      exec fr (fld s "block")
-    else
+        let _ ← eval fr test
+        exec fr body
+  | .try_ block handler finalizer =>
+    match handler with
+    | none =>
+      exec fr (.block block)
+    | some _ =>
       modify fun st => { st with guarded := st.guarded + 1 }
-      exec fr (fld s "block")
+      exec fr (.block block)
       modify fun st => { st with guarded := st.guarded - 1 }
-    unless isNull h do
-      let param := fld h "param"
-      let fr' ← newFrame fr (binders param)
+    if let some h := handler then
+      let fr' ← newFrame fr (h.param.toList.flatMap binders)
       let err ← alloc .plain (some 83)
       joinProto err (AV.ofObj (← builtinObj "Error.prototype"))
       joinProp err "message" AV.prim
       joinProp err "stack" AV.prim
       -- code that was not run here may have thrown anything the world holds
       let foreign : AV := if (← get).unk then AV.top else #[]
-      unless isNull param do
+      if let some param := h.param then
         bindPattern fr' param (((← get).thrown.join (AV.ofObj err)).join foreign)
-      exec fr' (fld h "body")
-    unless isNull (fld s "finalizer") do
-      exec fr (fld s "finalizer")
-  | "SwitchStatement" =>
-    let _ ← eval fr (fld s "discriminant")
-    let cases := items (fld s "cases")
-    let bodies := cases.flatMap fun c => items (fld c "consequent")
+      exec fr' (.block h.body)
+    if let some f := finalizer then
+      exec fr (.block f)
+  | .switch discriminant cases =>
+    let _ ← eval fr discriminant
+    let bodies := cases.flatMap (·.consequent)
     let fr' ← newFrame fr (lexicalNames bodies)
     hoistFns fr' bodies
     for c in cases do
-      unless isNull (fld c "test") do
-        let _ ← eval fr' (fld c "test")
-      for t in items (fld c "consequent") do
+      if let some t := c.test then
+        let _ ← eval fr' t
+      for t in c.consequent do
         exec fr' t
-  | "ExportNamedDeclaration" =>
-    unless isNull (fld s "declaration") do
-      exec fr (fld s "declaration")
-  | "ExportDefaultDeclaration" =>
-    let d := fld s "declaration"
-    if typ d == "FunctionDeclaration" || typ d == "ClassDeclaration" then
-      exec fr d
-    else
-      let _ ← eval fr d
-  | t =>
-    giveUp t s
+  | .unknown .. =>
+    giveUp node.type node
+/-- Run a top-level statement. A module declaration is a step of its own, around its declaration. -/
+partial def execItem (fr : Fr) (item : ModuleItem) : M Unit := do
+  if let .statement s := item then
+    return ← exec fr s
+  if (← isBroke) then
+    return
+  tick
+  match item with
+  | .exportNamed { declaration := some decl, .. } =>
+    exec fr (.declaration decl)
+  | .exportNamed _ =>
+    pure ()
+  | .exportDefault (.function_ f) =>
+    exec fr (.declaration (.function_ f))
+  | .exportDefault (.class_ c) =>
+    exec fr (.declaration (.class_ c))
+  | .exportDefault (.expression e) =>
+    let _ ← eval fr e
+  | _ =>
+    let node := Node.ofModuleItem item
+    giveUp node.type node
 end
 
 /-! ## The whole bundle -/
@@ -2306,7 +2316,7 @@ def parentsOf (s : St) : Array (Array Nat) :=
         kids := kids ++ AV.objs v
       kids := kids ++ AV.objs ob.any ++ AV.objs ob.proto
       match ob.kind with
-      | .func _ scope this =>
+      | .func _ _ scope this =>
         kids := kids ++ AV.objs this
         for fr in scope do
           kids := kids ++ fr.values
@@ -2380,7 +2390,7 @@ structure Result where
   /-- what the bundle changes in the intrinsics -/
   patches : Array Patch
 
-def analyze (units : Array Json) (imports : Std.HashMap String (String × String)) (prem : Premises)
+def analyze (units : Array ModuleItem) (imports : Std.HashMap String (String × String)) (prem : Premises)
     (exported : Array String) : Result :=
   let act : M (Array (Bool × Bool × String × String × Array Nat × Array String) × Nat × Array Nat) := do
     modify fun s => { s with imports, prem }
@@ -2395,17 +2405,17 @@ def analyze (units : Array Json) (imports : Std.HashMap String (String × String
     -- a module's function declarations exist before any code runs
     for (u, i) in units.toList.zipIdx do
       modify fun s => { s with unit := i }
-      hoistFns { path := UInt64.ofNat (i + 1) } #[u]
+      hoistItem { path := UInt64.ofNat (i + 1) } u
     let mut out : Array (Bool × Bool × String × String × Array Nat × Array String) := #[]
     let mut steps : Array Nat := #[]
     let mut gaveUp := 0
     for (u, i) in units.toList.zipIdx do
       modify fun s => { s with unit := i, writes := {}, reads := {}, world := false, unk := false, why := "", whyUnk := "", callLabel := "", fuel := budget, broke := false, thrown := #[], guarded := 0, cur := { path := UInt64.ofNat (i + 1) } }
-      exec { path := UInt64.ofNat (i + 1) } u
+      execItem { path := UInt64.ofNat (i + 1) } u
       if (← get).broke then
         gaveUp := gaveUp + 1
         modify fun s => { s with broke := false }
-        giveUp "budget" u
+        giveUp "budget" (.ofModuleItem u)
       let s ← get
       out := out.push (s.world, s.unk, s.why, s.whyUnk, s.writes.toArray, s.reads.toArray)
       steps := steps.push (budget - s.fuel)
@@ -2453,7 +2463,7 @@ world holds, which also orders it against every reader of one.
 
 `exported` are the names other modules can observe while this one evaluates (a cycle): they start out held by the
 world. -/
-def footprints (units : Array Json) (imports : Std.HashMap String (String × String)) (prem : Premises)
+def footprints (units : Array ModuleItem) (imports : Std.HashMap String (String × String)) (prem : Premises)
     (exported : Array String := #[]) : Array Footprint × Result :=
   let tops := units.map analyzeTop
   let r := analyze units imports prem exported
@@ -2514,20 +2524,23 @@ def loadPremises (path? : Option String) : IO Premises := do
   IO.ofExcept (Premises.ofJson (← IO.ofExcept (Json.parse (← IO.FS.readFile path))))
 
 /-- Map each imported local binding to its source module and exported name. -/
-def importsOf (asts : Array Json) : Std.HashMap String (String × String) :=
-  asts.foldl (fun acc d =>
-    if typ d != "ImportDeclaration" then acc else
-      (items (fld d "specifiers")).foldl (fun acc sp =>
-        let imported := match typ sp with
-          | "ImportDefaultSpecifier" => "default"
-          | "ImportNamespaceSpecifier" => "*"
-          | _ => specName (fld sp "imported")
-        acc.insert (str (fld (fld sp "local") "name")) (specName (fld d "source"), imported)) acc) {}
+def importsOf (asts : Array ModuleItem) : Std.HashMap String (String × String) :=
+  asts.foldl (fun acc item =>
+    match item with
+    | .import_ d =>
+      d.specifiers.foldl (fun acc sp =>
+        let (imported, l) := match sp with
+          | .default l => ("default", l)
+          | .namespace l => ("*", l)
+          | .named imported l => (specName imported, l)
+        acc.insert l.name (specName (.string d.source), imported)) acc
+    | _ => acc) {}
 
 /-- An import has a source ordinal, but no executable statement. -/
-def footprintUnits (asts : Array Json) : Array Json :=
-  asts.map fun ast =>
-    if typ ast == "ImportDeclaration" then Json.mkObj [("type", "EmptyStatement")] else ast
+def footprintUnits (asts : Array ModuleItem) : Array ModuleItem :=
+  asts.map fun
+    | .import_ _ => .statement .empty
+    | item => item
 
 /-- What a verdict rests on, one line each: the premises of this analysis and what it did not understand. -/
 def premiseLines (prem : Premises) (r : Result) : List String :=

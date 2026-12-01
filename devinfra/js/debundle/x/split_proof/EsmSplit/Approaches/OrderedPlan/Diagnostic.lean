@@ -11,7 +11,7 @@ open Lean EsmSplit.SplitFiles
 /-- The footprints `lower` printed for this bundle (one JSON object per statement). The analysis takes minutes on a
 large bundle and does not depend on the split, so a run of many splits computes it once. The scan of the statements is
 cheap: a file that does not agree with it was made for another bundle. -/
-private def loadFootprints (path : String) (asts : Array Json) : IO (Array Lower.Footprint) := do
+private def loadFootprints (path : String) (asts : Array ESTree.ModuleItem) : IO (Array Lower.Footprint) := do
   let lines := ((← IO.FS.readFile path).splitOn "\n").filter (· != "")
   unless lines.length == asts.size do
     throw (IO.userError s!"{path}: {lines.length} footprints for {asts.size} statements")
@@ -33,29 +33,29 @@ private def loadFootprints (path : String) (asts : Array Json) : IO (Array Lower
 /-! ## CoreJS model diagnostics -/
 
 private partial def anyNode (p : Json → Bool) (j : Json) : Bool :=
-  p j || (Lower.children j).any (anyNode p)
+  p j || (LowerJson.children j).any (anyNode p)
 
 /-- Does `j` read `import.meta` other than in `new URL("/absolute", import.meta.url)`? That one resolves against the
 origin, whichever file the statement is in (as `translate` reads it). -/
 private partial def readsMeta (j : Json) : Bool :=
-  let args := Lower.items (Lower.fld j "arguments")
-  let callee := Lower.fld j "callee"
+  let args := LowerJson.items (LowerJson.fld j "arguments")
+  let callee := LowerJson.fld j "callee"
   if
-      Lower.typ j == "NewExpression" && Lower.typ callee == "Identifier" &&
-        Lower.str (Lower.fld callee "name") == "URL" &&
-        Lower.str (Lower.fld callee "k") == "G" &&
+      LowerJson.typ j == "NewExpression" && LowerJson.typ callee == "Identifier" &&
+        LowerJson.str (LowerJson.fld callee "name") == "URL" &&
+        LowerJson.str (LowerJson.fld callee "k") == "G" &&
         args.size == 2 &&
-        Lower.typ args[0]! == "Literal" &&
-        (Lower.str (Lower.fld args[0]! "lit")).startsWith "s:/" &&
-        Lower.typ args[1]! == "MemberExpression" &&
-        Lower.fld args[1]! "computed" == Json.bool false &&
-        Lower.typ (Lower.fld args[1]! "object") == "MetaProperty" &&
-        Lower.str (Lower.fld (Lower.fld args[1]! "property") "name") == "url" then
+        LowerJson.typ args[0]! == "Literal" &&
+        (LowerJson.str (LowerJson.fld args[0]! "lit")).startsWith "s:/" &&
+        LowerJson.typ args[1]! == "MemberExpression" &&
+        LowerJson.fld args[1]! "computed" == Json.bool false &&
+        LowerJson.typ (LowerJson.fld args[1]! "object") == "MetaProperty" &&
+        LowerJson.str (LowerJson.fld (LowerJson.fld args[1]! "property") "name") == "url" then
     false
   else
-    (Lower.typ j == "MetaProperty" &&
-        Lower.str (Lower.fld (Lower.fld j "meta") "name") == "import") ||
-      (Lower.children j).any readsMeta
+    (LowerJson.typ j == "MetaProperty" &&
+        LowerJson.str (LowerJson.fld (LowerJson.fld j "meta") "name") == "import") ||
+      (LowerJson.children j).any readsMeta
 
 /-- The bundle as the order-kept slice reads it: without its `import`s of outside modules. Such an `import` binds names
 of the world before any statement runs, wherever it stands, and is an empty statement to the analysis
@@ -73,7 +73,7 @@ private structure WithoutImports where
 
 private def withoutImports (asts : Array Json) (B : Bundle) (S : Spec) : WithoutImports :=
   let kept :=
-    (List.range asts.size).filter fun i => Lower.typ (asts.getD i Json.null) != "ImportDeclaration"
+    (List.range asts.size).filter fun i => LowerJson.typ (asts.getD i Json.null) != "ImportDeclaration"
   let rank :=
     kept.zipIdx.foldl (fun (r : Array (Option Nat)) (i, k) => r.set! i (some k))
       (Array.replicate asts.size none)
@@ -114,7 +114,7 @@ private def modelBody (asts : Array Json) : Except String ModelBody := do
   let mut stmts := #[]
   let mut empty := 0
   for (ast, i) in asts.zipIdx do
-    if Lower.typ ast == "ImportDeclaration" then
+    if LowerJson.typ ast == "ImportDeclaration" then
       continue
     match CoreJS.FromESTree.unit ast with
     | .ok (some s, _) =>
@@ -166,7 +166,7 @@ private def movesFailures (allows : Nat → Nat → Bool) (order : Array Nat) :
 private def moveReport (asts : Array Json) (B : Bundle) (S : Spec) (P : Plan) (body : ModelBody) :
     Except String Json := do
   let w :=
-    if asts.any (Lower.typ · == "ImportDeclaration") then withoutImports asts B S
+    if asts.any (LowerJson.typ · == "ImportDeclaration") then withoutImports asts B S
     else { rank := (Array.range asts.size).map some, kept := Array.range asts.size, B, S, P }
   let ss := body.stmts
   let certs := CoreJS.bindingCertificateTab ss w.B
@@ -225,8 +225,8 @@ private def modelDiagnostics (program : Json) (asts : Array Json) (B : Bundle) (
     (checked : Bool) (model : Except String ModelBody) : List String :=
   let kept := "order kept (`CoreJS.valid_order_kept_preserves`)"
   let moves := "moves (`CoreJS.moves_preserve`)"
-  let dynamicImport := asts.any (anyNode (Lower.typ · == "ImportExpression"))
-  let metaUrl := asts.any (anyNode (Lower.typ · == "MetaProperty"))
+  let dynamicImport := asts.any (anyNode (LowerJson.typ · == "ImportExpression"))
+  let metaUrl := asts.any (anyNode (LowerJson.typ · == "MetaProperty"))
   let covered : Except String (List String) := do
     unless checked do
       throw "the split to pass the checks above"
@@ -236,7 +236,7 @@ private def modelDiagnostics (program : Json) (asts : Array Json) (B : Bundle) (
     if dynamicImport && P.mods.any (·.name.contains '/') then
       throw
           "every module in one directory, since the bundle has `import()`, which resolves against the file"
-    let imports := (asts.filter (Lower.typ · == "ImportDeclaration")).size
+    let imports := (asts.filter (LowerJson.typ · == "ImportDeclaration")).size
     let w :=
       if imports == 0 then
         { rank := (Array.range asts.size).map some, kept := Array.range asts.size, B, S, P }
@@ -365,10 +365,11 @@ private def runDiagnostic (chunk : DeploymentChunk) (_out : System.FilePath)
     readBundle chunk.sourceFile work false false (← IO.ofExcept chunk.sourceHash)
   let t1 ← reportElapsed "read + parse JSON" tStart
   let asts ← IO.ofExcept (ESTreeUnits.checkedNodes program source)
-  if let some reason := asts.findSome? unsupportedStatement then
+  let typed ← IO.ofExcept (ESTree.Decode.program program >>= (ESTreeUnits.typedCheckedNodes · source))
+  if let some reason := typed.findSome? unsupportedStatement then
     IO.eprintln reason
     return 3
-  let units := Effects.footprintUnits asts
+  let units := Effects.footprintUnits (typed.map (·.item))
   let fps ←
     match options.footprintPath with
     | some p =>
@@ -378,18 +379,18 @@ private def runDiagnostic (chunk : DeploymentChunk) (_out : System.FilePath)
         loadFootprints p units
     | none =>
       do
-        let (fps, analysis) ← analyzeFootprints asts units options.prem false
+        let (fps, analysis) ← analyzeFootprints typed units options.prem false
         for line in Effects.premiseLines options.prem analysis do
           IO.println line
         pure fps
   let t2 ← reportElapsed "footprints (Lean analysis)" t1
-  let B := bundleOfFootprints asts fps
+  let B := bundleOfFootprints typed fps
   let S ← IO.ofExcept (chunk.spec asts.size)
   let t3 ← reportElapsed "load spec" t2
   IO.println
       s!"{B.length} statements; footprints computed in Lean; {(fps.filter (·.effect)).size} touch the world; {(fps.filter (·.fallback ≠ [])).size} with fallback nodes"
   let mut bad := false
-  for (ast, i) in asts.zipIdx do
+  for (ast, i) in typed.zipIdx do
     if let some reason := entryPlacementProblem B S ast i then
       IO.println s!"  FAIL  {reason}"
       bad := true

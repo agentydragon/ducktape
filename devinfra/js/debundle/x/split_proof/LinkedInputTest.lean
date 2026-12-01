@@ -154,7 +154,7 @@ private def constructorContexts (source : Json) : Except String Json := do
 private def opaqueUnits (input : Json) : Except String Json := do
   let mut units := #[]
   for (j, i) in (← ESTreeUnits.nodes input).zipIdx do
-    if Lower.typ j == "ImportDeclaration" then
+    if LowerJson.typ j == "ImportDeclaration" then
       continue
     let .opaque code decls funs free run ←
       CoreJS.OpaqueInput.unit i j | throw "expected opaque unit"
