@@ -707,7 +707,7 @@ modules read its bindings: a move never reorders its units. -/
 def installTemplates (p : Program) (sites : List TemplateSite) : Except String Program := do
   if sites.isEmpty then
     return p
-  let provider := ":corejs:template-objects"
+  let provider := templateProviderName
   if (p.find provider).isSome then
     throw "reserved template provider name"
   let used :=

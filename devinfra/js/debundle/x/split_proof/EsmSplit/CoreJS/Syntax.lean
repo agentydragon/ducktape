@@ -413,6 +413,10 @@ structure Program where
   entry : String
   modules : List Module
 
+/-- The model-only module that allocates tagged template objects (`LinkedInput.installTemplates`). -/
+def templateProviderName : String :=
+  ":corejs:template-objects"
+
 /-- One module and nothing else: statement `j` has the identity `j`. -/
 def Program.single (ss : List Stmt) : Program where
   entry := "main"

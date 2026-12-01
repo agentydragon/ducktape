@@ -29,10 +29,10 @@ schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactMove {source candidate : Program} (pair : CheckedProbePair source candidate)
     (allowInitializerSwap : Bool) :
-    Except String (PLift (SameExports source candidate ∧
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (SameExports source candidate ∧
       ∀ w fuel, runProgram w fuel source = runProgram w fuel candidate)) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready |
-    throw "hoisted link states differ"
+    throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   let a := unitsOf pair.before.linked
   let b := unitsOf pair.after.linked
   let first := a.filter fun u => !u.stmt.inert
@@ -41,12 +41,12 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
       ExactProjectedSwap.checkSchedule pair.before.ready first second
     else
       let some ⟨same⟩ := sameUnits? first second |
-        throw "move changes executable source order or captures"
+        throw ({ reason := "move changes executable source order or captures" } : ExactProjectedSwap.ExchangeRefusal)
       pure ⟨fun w n => congrFun (runUnits_same n same) (linkState w pair.before.ready)⟩
   let .isTrue empty := (inferInstance : Decidable (a.isEmpty = b.isEmpty)) |
-    throw "one linked schedule is empty"
+    throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
-    throw "hoisted linker did not leave the root allocation region"
+    throw ({ reason := "hoisted linker did not leave the root allocation region" } : ExactProjectedSwap.ExchangeRefusal)
   if exports : exportsMatchFrom pair.before pair.after = true then
     return ⟨pair.sameExports exports, by
       intro w fuel
@@ -63,7 +63,23 @@ private def checkExactMove {source candidate : Program} (pair : CheckedProbePair
           HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
         exact runs w (fuel + 1)⟩
   else
-    throw "entry exports do not resolve to the same live cells"
+    throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
+
+/-- Each named unit's module and position in the linked schedule of each
+program, and the module evaluation orders. The model-only tagged template
+provider is named as such. -/
+private def describeUnits (source candidate : Program) (before after : List LinkedUnit) (ids : List Nat) :
+    String :=
+  let moduleName (name : String) :=
+    if name == templateProviderName then "synthetic template objects" else s!"`{name}`"
+  let owner (p : Program) (id : Nat) :=
+    ((p.modules.find? (·.body.any (·.1 == id))).map (moduleName ·.name)).getD "no module"
+  let position (units : List LinkedUnit) (id : Nat) :=
+    ((units.findIdx? (·.id == id)).map toString).getD "absent"
+  let unit (id : Nat) :=
+    s!"unit {id} in {owner source id} at {position before id}, then in {owner candidate id} at {position after id}"
+  let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
+  s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
 /-- The first executable unit that runs ahead of a unit it followed in the
 source and is not an allocation-only declaration or statement. The pivot proof
@@ -102,10 +118,16 @@ def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source
   match checkExactMove pair allowInitializerSwap with
   | .ok ⟨exports, runs⟩ =>
     return ⟨exports, preserves_of_runs fun w _ n => runs w n⟩
-  | .error exact => do
-    unless allowInitializerSwap do throw exact
-    if let some id := throwingAdvance? (unitsOf pair.before.linked) (unitsOf pair.after.linked) then
-      throw s!"{exact}; unit {id} may throw ahead of units it follows in the source"
+  | .error refusal => do
+    let before := unitsOf pair.before.linked
+    let after := unitsOf pair.after.linked
+    let exact := refusal.reason
+    -- Names the units in each refusal's schedules (a diagnostic suffix only).
+    let located (ids : List Nat) (why : String) :=
+      if ids.isEmpty then why else s!"{why} ({describeUnits source candidate before after ids})"
+    unless allowInitializerSwap do throw (located refusal.units exact)
+    if let some id := throwingAdvance? before after then
+      throw (located (refusal.units ++ [id]) s!"{exact}; unit {id} may throw ahead of units it follows in the source")
     match checkLinkedSchedules [] pair.before pair.after {} with
     | .ok ⟨level, _, ⟨equivalent, exports, throws⟩⟩ =>
       have anyWorld (w : World) : StableIntrinsic.Worlds [] w := by simp [StableIntrinsic.Worlds]
@@ -115,7 +137,7 @@ def checkLinkedMove {source candidate : Program} (pair : CheckedProbePair source
       | .normalCompletion, normal =>
         return ⟨exports, fun w _ final => normal w (anyWorld w) final,
           fun w _ v out world view => throws w (anyWorld w) v out world view⟩
-    | .error pivot => throw s!"{exact}; {pivot.reason}"
+    | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}")
 
 def checkHoistedMove (source candidate : Program) (allowInitializerSwap := false) :
     Except String (PLift (SameExports source candidate ∧
