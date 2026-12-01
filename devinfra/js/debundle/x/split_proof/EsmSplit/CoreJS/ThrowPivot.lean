@@ -1,3 +1,4 @@
+import EsmSplit.CoreJS.HiddenRegion
 import EsmSplit.CoreJS.LinkedPivotInit
 import EsmSplit.CoreJS.ReadyCompletion
 import EsmSplit.CoreJS.ThrowEquivalent
@@ -269,5 +270,188 @@ theorem completionChecked_sound {intrinsics : List StableIntrinsic} {ready : Sta
     rw [hs]
     exact ⟨.normal, _, rfl⟩
   · contradiction
+
+/-- After the prefix, a checked reading pivot's foreign reads are initialized. -/
+theorem CheckedInit.initialized {w : World} {ready : State w} {pre crossed : List LinkedUnit}
+    {pivot : LinkedUnit} (reads : CheckedReads ready pre crossed pivot (foreignReads pivot))
+    (init : CheckedInit ready pre pivot) (n : Nat) :
+    ∀ t, runUnits n pre ready = .ok () t → ∀ c ∈ foreignReads pivot, CellInit t c := by
+  intro t run c hc
+  have region := reads.regions c hc
+  obtain ⟨present, initial, owners⟩ := cellReady_spec (init.cells c hc)
+  exact prefix_init region.nonzero rfl pre region.pre owners pre (fun _ h => h) ready t
+    region.access present run initial
+
+/-- Agreeing on normal ends and on throws of a block extends to any suffix. -/
+theorem throwsAt_append_congr {n : Nat} {a a' suffix : List LinkedUnit} {s : State W}
+    (ok : ∀ t, runUnits n a s = .ok () t ↔ runUnits n a' s = .ok () t)
+    (thrown : ∀ v out world, ThrowsAt n a s v out world ↔ ThrowsAt n a' s v out world)
+    (v : Val) (out : Array String) (world : Host W) :
+    ThrowsAt n (a ++ suffix) s v out world ↔ ThrowsAt n (a' ++ suffix) s v out world := by
+  rw [throwsAt_append, throwsAt_append]
+  exact or_congr (thrown v out world) (exists_congr fun t => and_congr_left fun _ => ok t)
+
+/-- A unit that leaves every reset state as it is can be dropped from a run. -/
+theorem runUnits_idle {n : Nat} {pivot : LinkedUnit}
+    (idle : ∀ t : State W, t.region = 0 → ∃ f, unitStep n pivot t = .ok f t) :
+    ∀ (a b : List LinkedUnit) (s : State W), s.region = 0 →
+      runUnits n (a ++ [pivot] ++ b) s = runUnits n (a ++ b) s
+  | [], b, s, hs => by
+    obtain ⟨f, hf⟩ := idle s hs
+    simp only [List.nil_append, List.singleton_append]
+    rw [runUnits_cons_apply, hf]
+  | u :: a, b, s, hs => by
+    simp only [List.cons_append, List.append_assoc] at *
+    rw [runUnits_cons_apply, runUnits_cons_apply]
+    cases h : unitStep n u s with
+    | ok f t =>
+      have := runUnits_idle idle a b t (runUnit_region h)
+      simp only [List.append_assoc] at this
+      exact this
+    | throw | unknown | fuel => rfl
+
+theorem Local.of_false {r : Nat} {R : Addr → Prop} {α : Type} {m : M W α}
+    (h : Local r (fun _ => False) m) : Local r R m :=
+  fun s t a s' hst hm => h s t a s' ⟨hst.region, hst.region', hst.heap, hst.cells, fun _ f => f.elim⟩ hm
+
+/-- Units isolated from region `q` carry a replacement of it through every outcome. -/
+theorem runUnits_put_isolated {q n : Nat} (hq : q ≠ 0) :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit q u) → ∀ (s : State W),
+      Access [] (Outside q) s → ∀ H C, runUnits n us (s.put q H C) = (runUnits n us s).put q H C
+  | [], _, s, _, H, C => rfl
+  | u :: us, iso, s, access, H, C => by
+    obtain ⟨same, keep⟩ := unit_restore (n := n) hq (iso u List.mem_cons_self) access H C
+    rw [runUnits_cons_apply, runUnits_cons_apply]
+    unfold unitStep
+    rw [same]
+    cases h : runUnit n u.env u.id u.stmt s with
+    | ok f t =>
+      exact runUnits_put_isolated hq us (fun v hv => iso v (List.mem_cons_of_mem _ hv)) t
+        (keep f t h) H C
+    | throw | unknown | fuel => rfl
+
+theorem throwsAt_put_isolated {q n : Nat} (hq : q ≠ 0) {us : List LinkedUnit}
+    (iso : ∀ u ∈ us, IsolatedUnit q u) {s : State W} (access : Access [] (Outside q) s) (H C)
+    (v : Val) (out : Array String) (world : Host W) :
+    ThrowsAt n us (s.put q H C) v out world ↔ ThrowsAt n us s v out world := by
+  simp only [ThrowsAt, runUnits_put_isolated hq us iso s access H C]
+  constructor
+  · rintro ⟨t, run, hout, hworld⟩
+    cases h : runUnits n us s with
+    | throw v' t' =>
+      rw [h] at run
+      simp only [Res.put, Res.throw.injEq] at run
+      obtain ⟨rfl, rfl⟩ := run
+      exact ⟨t', rfl, hout, hworld⟩
+    | ok _ _ | unknown _ _ | fuel => rw [h] at run; simp [Res.put] at run
+  · rintro ⟨t, run, hout, hworld⟩
+    exact ⟨t.put q H C, by rw [run]; rfl, hout, hworld⟩
+
+/-- Two linked unit lists end normally in the same states at every bound, and
+above some bound with the same uncaught exceptions. -/
+def RunsAgree (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (a b : List LinkedUnit) : Prop :=
+  (∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n (final : State w),
+    runUnits n a (linkState w ready) = .ok () final ↔ runUnits n b (linkState w ready) = .ok () final) ∧
+  ∃ bound, ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n, bound ≤ n → ∀ v out (world : Host w),
+    ThrowsAt n a (linkState w ready) v out world ↔ ThrowsAt n b (linkState w ready) v out world
+
+theorem RunsAgree.refl (intrinsics : List StableIntrinsic) (ready : State World.probe)
+    (a : List LinkedUnit) : RunsAgree intrinsics ready a a :=
+  ⟨fun _ _ _ _ => Iff.rfl, 0, fun _ _ _ _ _ _ _ => Iff.rfl⟩
+
+theorem RunsAgree.trans {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {a b c : List LinkedUnit} (ab : RunsAgree intrinsics ready a b)
+    (bc : RunsAgree intrinsics ready b c) : RunsAgree intrinsics ready a c := by
+  obtain ⟨okAB, boundAB, throwAB⟩ := ab
+  obtain ⟨okBC, boundBC, throwBC⟩ := bc
+  refine ⟨fun w hw n final => (okAB w hw n final).trans (okBC w hw n final), max boundAB boundBC,
+    fun w hw n hn v out world => ?_⟩
+  exact (throwAB w hw n (by omega) v out world).trans
+    (throwBC w hw n (by omega) v out world)
+
+theorem RunsAgree.symm {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {a b : List LinkedUnit} (ab : RunsAgree intrinsics ready a b) : RunsAgree intrinsics ready b a := by
+  obtain ⟨ok, bound, thrown⟩ := ab
+  exact ⟨fun w hw n final => (ok w hw n final).symm,
+    bound, fun w hw n hn v out world => (thrown w hw n hn v out world).symm⟩
+
+/-- Equal runs at every bound agree on every outcome. -/
+theorem RunsAgree.of_runs {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {a b : List LinkedUnit}
+    (runs : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
+      runUnits n a (linkState w ready) = runUnits n b (linkState w ready)) :
+    RunsAgree intrinsics ready a b :=
+  ⟨fun w hw n final => by rw [runs w hw n], 0, fun w hw n _ v out world => by
+    simp only [ThrowsAt, runs w hw n]⟩
+
+/-- A run of units that never throw ends without an exception. -/
+theorem runUnits_noThrow {n : Nat} :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, ∀ s : State W, (unitStep n u s).NoThrow) →
+      ∀ s : State W, (runUnits n us s).NoThrow
+  | [], _, _ => trivial
+  | u :: us, quiet, s => by
+    rw [runUnits_cons_apply]
+    have hu := quiet u List.mem_cons_self s
+    cases h : unitStep n u s with
+    | ok f t => exact runUnits_noThrow us (fun v hv => quiet v (List.mem_cons_of_mem _ hv)) t
+    | throw => rw [h] at hu; exact hu.elim
+    | unknown | fuel => trivial
+
+/-- Exchanging two blocks of units that never throw, and that end normally in
+the same states, keeps the uncaught exceptions of any surrounding run. -/
+theorem throwsAt_quiet_segment {n : Nat} {pre a b suffix : List LinkedUnit}
+    (quiet : ∀ u ∈ a ++ b, ∀ s : State W, (unitStep n u s).NoThrow)
+    (ok : ∀ (s t : State W), runUnits n a s = .ok () t ↔ runUnits n b s = .ok () t)
+    (s : State W) (v : Val) (out : Array String) (world : Host W) :
+    ThrowsAt n (pre ++ a ++ suffix) s v out world ↔ ThrowsAt n (pre ++ b ++ suffix) s v out world := by
+  have quietA := runUnits_noThrow a (fun u hu => quiet u (List.mem_append_left _ hu))
+  have quietB := runUnits_noThrow b (fun u hu => quiet u (List.mem_append_right _ hu))
+  have dropA : ∀ t, ¬ ThrowsAt n a t v out world := fun t ⟨u, run, _⟩ => by
+    have := quietA t; rw [run] at this; exact this
+  have dropB : ∀ t, ¬ ThrowsAt n b t v out world := fun t ⟨u, run, _⟩ => by
+    have := quietB t; rw [run] at this; exact this
+  rw [List.append_assoc, List.append_assoc, throwsAt_append, throwsAt_append]
+  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun _ => ?_)
+  rw [throwsAt_append, throwsAt_append]
+  simp only [dropA, dropB, false_or]
+  exact exists_congr fun u => and_congr_left fun _ => ok t u
+
+theorem region_reset {s : State W} (h : s.region = 0) (r : Nat) :
+    ({ ({ s with region := r } : State W) with region := 0 } : State W) = s := by
+  cases s
+  simp only at h
+  subst h
+  rfl
+
+/-- An inert unit leaves every reset state as it is. -/
+theorem inert_idle {n : Nat} {u : LinkedUnit} (h : u.stmt.inert = true) (hn : 1 ≤ n) (t : State W)
+    (ht : t.region = 0) : ∃ f, unitStep n u t = .ok f t := by
+  obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  obtain ⟨id, st, env⟩ := u
+  refine ⟨.normal, ?_⟩
+  simp only [unitStep, runUnit, inRegion_result]
+  cases st <;> simp only [LinkedUnit.stmt, Stmt.inert, Bool.false_eq_true] at h
+  case funDecl f =>
+    rw [show execStmt (m + 1) env (.funDecl f) { t with region := id + 1 } =
+      .ok .normal { t with region := id + 1 } from rfl]
+    exact congrArg (Res.ok _) (region_reset ht _)
+  case varDecl x =>
+    rw [show execStmt (m + 1) env (.varDecl x) { t with region := id + 1 } =
+      .ok .normal { t with region := id + 1 } from rfl]
+    exact congrArg (Res.ok _) (region_reset ht _)
+  case «opaque» code decls funs free action =>
+    cases decls with
+    | cons _ _ => simp [Stmt.inert] at h
+    | nil =>
+      cases action with
+      | world => simp [Stmt.inert] at h
+      | closures fns =>
+        cases fns with
+        | cons _ _ => simp [Stmt.inert] at h
+        | nil =>
+          rw [show execStmt (m + 1) env (.opaque code [] funs free (.closures []))
+            { t with region := id + 1 } = .ok .normal { t with region := id + 1 } from rfl]
+          exact congrArg (Res.ok _) (region_reset ht _)
 
 end CoreJS.LinkedBehavior

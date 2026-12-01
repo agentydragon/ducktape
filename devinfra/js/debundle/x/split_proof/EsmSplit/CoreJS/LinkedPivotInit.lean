@@ -66,7 +66,7 @@ def cellReady {w : World} (ready : State w) (pre : List LinkedUnit) (c : Addr) :
 def CellInit {w : World} (s : State w) (c : Addr) : Prop :=
   ∃ b v, s.cellAt c = some b ∧ b.value = some v
 
-private theorem cellReady_spec {w : World} {ready : State w} {pre : List LinkedUnit} {c : Addr}
+theorem cellReady_spec {w : World} {ready : State w} {pre : List LinkedUnit} {c : Addr}
     (h : cellReady ready pre c = true) :
     (∃ b, ready.cellAt c = some b) ∧
       (CellInit ready c ∨ pre.any (fun u => u.id + 1 == c.region && declaresCell c u) = true) ∧
@@ -128,7 +128,7 @@ theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
 
 /-- Through the prefix the read binding exists, the region stays closed, and
 the binding is initialized once its declarer has run. -/
-private theorem prefix_init {w : World} {q n : Nat} (hq : q ≠ 0) {c : Addr} (hc : c.region = q)
+theorem prefix_init {w : World} {q n : Nat} (hq : q ≠ 0) {c : Addr} (hc : c.region = q)
     (pre : List LinkedUnit) (units : ∀ u ∈ pre, PrefixUnit q u)
     (owners : ∀ u ∈ pre, u.id + 1 = q → declaresCell c u = true) :
     ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ pre) → ∀ (s t : State w),

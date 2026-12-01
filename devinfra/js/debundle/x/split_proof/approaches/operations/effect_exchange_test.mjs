@@ -130,6 +130,34 @@ test("refuse to run ahead a class whose static field reads a binding", () => {
   rejectMove(
     '!(function () { globalThis.seen = "prologue"; })(); class Box { static self = Box; } export { Box };',
     [1],
-    /unit 1 may throw ahead of crossed units/
+    /unit 1 may not complete ahead of crossed units/
+  );
+});
+
+// Lean proves completion only for a fragment of initializers; these stay in
+// order when they would cross an effect.
+for (const [label, input, units] of [
+  [
+    "a negated binding",
+    '!(function () { globalThis.seen = "prologue"; })(); const flag = 1; const record = { negated: !flag }; export { flag, record };',
+    [1, 2],
+  ],
+  [
+    "a duplicate object literal key",
+    '!(function () { globalThis.seen = "prologue"; })(); const record = { key: 1, key: 2 }; export { record };',
+    [1],
+  ],
+]) {
+  test(`refuse to run ahead an initializer with ${label}`, () => {
+    rejectMove(input, units, /may not complete ahead of crossed units/);
+  });
+}
+
+test("refuse an object literal key with an isolated surrogate before the move check", () => {
+  // Decoding already refuses it; the completion fragment excludes it as well.
+  rejectMove(
+    '!(function () { globalThis.seen = "prologue"; })(); const record = { "\\uD800": 1 }; export { record };',
+    [1],
+    /string literal differs from its annotation/
   );
 });

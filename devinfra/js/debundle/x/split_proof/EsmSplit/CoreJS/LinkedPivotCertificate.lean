@@ -6,6 +6,7 @@ import EsmSplit.CoreJS.LinkedPivotInit
 import EsmSplit.CoreJS.PrefixProjection
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.CoreJS.StructuralRefusal
+import EsmSplit.CoreJS.ThrowPivot
 
 namespace CoreJS.LinkedBehavior
 
@@ -51,24 +52,61 @@ private structure CheckedSchedule (intrinsics : List StableIntrinsic) (ready : S
     (source : List PreparedUnit) where
   units : List LinkedUnit
   moves : Nat
-  equivalent :
-    ∀ w,
-      StableIntrinsic.Worlds intrinsics w →
-        ∀ n (final : State w),
-          runUnits n (source.map (·.unit)) (linkState w ready) = .ok () final ↔
-            runUnits n units (linkState w ready) = .ok () final
+  equivalent : RunsAgree intrinsics ready (source.map (·.unit)) units
 
 private abbrev MoveEquivalent (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (pre crossed : List PreparedUnit) (pivot : PreparedUnit) :=
-  ∀ (suffix : List LinkedUnit) w,
-    StableIntrinsic.Worlds intrinsics w →
-      ∀ n (final : State w),
-        runUnits n (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
-              (linkState w ready) =
-            .ok () final ↔
-          runUnits n (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
-              (linkState w ready) =
-            .ok () final
+  ∀ suffix : List LinkedUnit,
+    RunsAgree intrinsics ready (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
+      (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
+
+/-- A checked local pivot that completes agrees on every outcome. -/
+private theorem pivotAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit}
+    (localStep : PivotLocalFor intrinsics pivot) (checks : CheckedPivot ready pre crossed pivot)
+    (region0 : ready.region = 0) (done : completionChecked intrinsics ready [] pivot = true) :
+    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
+      (pre ++ [pivot] ++ crossed ++ suffix) := by
+  obtain ⟨bound, completes⟩ := completionChecked_sound done
+  refine ⟨fun w hw n final => checkedPivot_move n final (localStep w hw n) (checks.forWorld w),
+    bound, fun w hw n hn v out world => ?_⟩
+  exact checkedReads_throw n (Local.of_false (localStep w hw n))
+    ⟨checks.forWorld w, fun _ h => by simp at h⟩
+    region0 (fun _ _ _ h => by simp at h) (fun t ht => completes w hw n hn t ht) v out world
+
+/-- A checked reading pivot that completes agrees on every outcome. -/
+private theorem readsAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} (reads : ReadsLocal pivot)
+    (checks : CheckedReads ready pre crossed pivot (foreignReads pivot))
+    (init : CheckedInit ready pre pivot) (region0 : ready.region = 0)
+    (done : completionChecked intrinsics ready (foreignReads pivot) pivot = true) :
+    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
+      (pre ++ [pivot] ++ crossed ++ suffix) := by
+  obtain ⟨bound, completes⟩ := completionChecked_sound done
+  refine ⟨fun w _ n final => checkedReads_move n final (reads w n) (checks.forWorld w),
+    bound, fun w hw n hn v out world => ?_⟩
+  exact checkedReads_throw n (reads w n) (checks.forWorld w) region0
+    (CheckedInit.initialized (checks.forWorld w) (init.forWorld w) n)
+    (fun t ht => completes w hw n hn t ht) v out world
+
+/-- An inert pivot leaves every reset state as it is. -/
+private theorem inertAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} (inert : pivot.stmt.inert = true)
+    (region0 : ready.region = 0) :
+    RunsAgree intrinsics ready (pre ++ crossed ++ [pivot] ++ suffix)
+      (pre ++ [pivot] ++ crossed ++ suffix) := by
+  refine ⟨fun w hw n final => ?_, 1, fun w hw n hn v out world => ?_⟩
+  · apply Iff.symm
+    apply
+      runUnits_pivot n _ _ _ pivot (fun _ => True) _ _ (fun _ _ => trivial)
+        (fun _ _ _ _ _ _ _ => trivial)
+    intro u _
+    exact ⟨fun s _ => inert_commute inert s, fun s _ => commute_inert inert s⟩
+  · have idle := fun (t : State w) (ht : t.region = 0) => inert_idle inert hn t ht
+    have e1 := runUnits_idle idle (pre ++ crossed) suffix (linkState w ready) region0
+    have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w ready) region0
+    simp only [List.append_assoc] at e1 e2 ⊢
+    simp only [ThrowsAt, e1, e2]
 
 /-- Peel observer rows in order, proving isolation in the current heap before
 recursing. Restore each entire row before the arbitrary suffix runs. -/
@@ -78,17 +116,19 @@ private def checkMaskedMove? (intrinsics : List StableIntrinsic) (ready : State 
     List Nat → Option (PLift (MoveEquivalent intrinsics ready pre crossed pivot))
   | [] => do
     let ⟨checks⟩ ← (checkPivot ready pre crossed pivot.unit).toOption
-    return ⟨fun _ w hw n final => checkedPivot_move n final (localStep w hw n) (checks.forWorld w)⟩
+    let ⟨region0⟩ ← if h : ready.region = 0 then some (PLift.up h) else none
+    let ⟨done⟩ ←
+      if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h) else none
+    return ⟨fun _ => pivotAgree localStep checks region0 done⟩
   | q :: rest => do
     let masked := ready.put q #[] #[]
     let ⟨hq, access, scope⟩ ← checkIsolated? masked q (pre ++ crossed ++ [pivot])
     let ⟨inner⟩ ← checkMaskedMove? intrinsics masked pre crossed pivot localStep rest
     return ⟨by
-        intro suffix w hw n final
         simp only [List.map_append, List.map_cons, List.map_nil] at scope
         let H := ready.heap[q]?.getD #[]
         let C := ready.cells[q]?.getD #[]
-        have restore : (linkState w masked).put q H C = linkState w ready := by
+        have restore (w : World) : (linkState w masked).put q H C = linkState w ready := by
           change linkState w ((ready.put q #[] #[]).put q H C) = _
           rw [State.put_put]
           simp only [State.put, H, C, set!_same rfl]
@@ -97,13 +137,28 @@ private def checkMaskedMove? (intrinsics : List StableIntrinsic) (ready : State 
           intro u hu
           apply scope
           simpa only [List.mem_append, List.mem_singleton, or_assoc, or_left_comm, or_comm] using hu
-        rw [← restore, runUnits_restore hq n _ suffix scope _ _ (Access.linkState access) H C,
-          runUnits_restore hq n _ suffix reordered _ _ (Access.linkState access) H C]
-        apply exists_congr
-        intro t
-        apply and_congr_left
-        intro _
-        simpa only [List.append_nil] using inner [] w hw n t⟩
+        have ok : ∀ (suffix : List LinkedUnit) w, StableIntrinsic.Worlds intrinsics w →
+            ∀ n (final : State w),
+              runUnits n (original pre ++ original crossed ++ [pivot.unit] ++ suffix)
+                  (linkState w ready) = .ok () final ↔
+                runUnits n (original pre ++ [pivot.unit] ++ original crossed ++ suffix)
+                  (linkState w ready) = .ok () final := by
+          intro suffix w hw n final
+          rw [← restore w, runUnits_restore hq n _ suffix scope _ _ (Access.linkState access) H C,
+            runUnits_restore hq n _ suffix reordered _ _ (Access.linkState access) H C]
+          apply exists_congr
+          intro t
+          apply and_congr_left
+          intro _
+          simpa only [List.append_nil] using (inner []).1 w hw n t
+        intro suffix
+        obtain ⟨bound, thrown⟩ := (inner []).2
+        refine ⟨ok suffix, bound, fun w hw n hn v out world => ?_⟩
+        apply throwsAt_append_congr (fun t => by simpa only [List.append_nil] using ok [] w hw n t)
+        intro v out world
+        rw [← restore w, throwsAt_put_isolated hq scope (Access.linkState access) H C,
+          throwsAt_put_isolated hq reordered (Access.linkState access) H C]
+        simpa only [List.append_nil] using thrown w hw n hn v out world⟩
 
 /-- Instantiation has already initialized hoisted functions in both links. For an
 inert body step, even a crossed unit that calls the function commutes with it.
@@ -112,60 +167,50 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
     (pre crossed suffix : List PreparedUnit) (pivot : PreparedUnit) :
     Except StructuralRefusal
       (PLift
-        (∀ w,
-          StableIntrinsic.Worlds intrinsics w →
-            ∀ n (final : State w),
-              runUnits n ((pre ++ crossed ++ [pivot] ++ suffix).map (·.unit)) (linkState w ready) =
-                  .ok () final ↔
-                runUnits n ((pre ++ [pivot] ++ crossed ++ suffix).map (·.unit))
-                    (linkState w ready) =
-                  .ok () final)) :=
+        (RunsAgree intrinsics ready ((pre ++ crossed ++ [pivot] ++ suffix).map (·.unit))
+          ((pre ++ [pivot] ++ crossed ++ suffix).map (·.unit)))) :=
   do
+  let some ⟨region0⟩ := (if h : ready.region = 0 then some (PLift.up h) else none) |
+    throw (.unclassified "the linked state does not start between units")
   if inert : pivot.unit.stmt.inert = true then
     return ⟨by
-        intro w hw n final
-        simp only [List.map_append, List.map_cons, List.map_nil]
-        apply Iff.symm
-        apply
-          runUnits_pivot n _ _ _ pivot.unit (fun _ => True) _ _ (fun _ _ => trivial)
-            (fun _ _ _ _ _ _ _ => trivial)
-        intro u _
-        exact ⟨fun s _ => inert_commute inert s, fun s _ => commute_inert inert s⟩⟩
+        simpa only [List.map_append, List.map_cons, List.map_nil] using
+          inertAgree (suffix := original suffix) inert region0⟩
+  let notCompleted :=
+    StructuralRefusal.unclassified
+      s!"unit {pivot.unit.id} may not complete ahead of crossed units: its initializer is outside the fragment proven to complete, or it may use a binding before its initialization"
   let some ⟨localStep⟩ := checkedLocal? intrinsics pivot.unit |
     match readingLocal? pivot.unit with
     | some ⟨reads⟩ => do
       unless readyPivot pivot.unit do
         throw (.unclassified
           s!"unit {pivot.unit.id} reads bindings in an initializer that may throw ahead of crossed units")
-      -- `checkedInit_noThrow` proves that a pivot passing both checks does not throw here.
-      let some _ := checkInit? ready pre pivot.unit |
+      let some ⟨init⟩ := checkInit? ready pre pivot.unit |
         throw (.unclassified
           s!"unit {pivot.unit.id} may read a binding before its initialization (TDZ)")
       let ⟨checks⟩ ← checkReads ready pre crossed pivot.unit (foreignReads pivot.unit)
+      let some ⟨done⟩ :=
+        (if h : completionChecked intrinsics ready (foreignReads pivot.unit) pivot.unit = true then
+          some (PLift.up h) else none) | throw notCompleted
       return ⟨by
-          intro w _ n final
           simpa only [List.map_append, List.map_cons, List.map_nil] using
-            checkedReads_move (suffix := original suffix) n final (reads w n) (checks.forWorld w)⟩
+            readsAgree (suffix := original suffix) reads checks init region0 done⟩
     | none =>
       throw
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
-  -- The pivot runs ahead of crossed units, so it must not throw there:
-  -- `quietAhead_noThrow` and `pureDecl_noThrow` hold from any state, and
-  -- `checkedVar_noThrow` from the state after `pre`, given the unmasked frame.
-  let needsVar := !(pivot.unit.stmt.quietAhead || pureDecl intrinsics pivot.unit.stmt)
-  if needsVar && !varPivot ready pivot.unit then
-    throw (.unclassified
-      s!"unit {pivot.unit.id} may throw ahead of crossed units: its initializer is not proven not to throw, or it may use its own binding before its initialization")
+  unless completionChecked intrinsics ready [] pivot.unit do
+    throw notCompleted
   match checkPivot ready pre crossed pivot.unit with
   | .ok ⟨checks⟩ =>
+    let some ⟨done⟩ :=
+      (if h : completionChecked intrinsics ready [] pivot.unit = true then some (PLift.up h)
+        else none) | throw notCompleted
     return ⟨by
-        intro w hw n final
         simpa only [List.map_append, List.map_cons, List.map_nil] using
-          checkedPivot_move (suffix := original suffix) n final (localStep w hw n)
-            (checks.forWorld w)⟩
+          pivotAgree (suffix := original suffix) localStep checks region0 done⟩
   | .error why =>
     let qs := observerRegions ready (pivot.unit.id + 1)
-    if qs.isEmpty || needsVar then
+    if qs.isEmpty then
       throw why
     let masked := checkMaskedMove? intrinsics ready pre crossed pivot localStep
     let some ⟨move⟩ :=
@@ -185,24 +230,16 @@ private def checkRun? (intrinsics : List StableIntrinsic) (ready : State World.p
     (group : List PreparedUnit) →
       Option
         (PLift
-          (∀ w,
-            StableIntrinsic.Worlds intrinsics w →
-              ∀ n (final : State w),
-                runUnits n (original (pre ++ crossed ++ group ++ suffix)) (linkState w ready) =
-                    .ok () final ↔
-                  runUnits n (original (pre ++ group ++ crossed ++ suffix)) (linkState w ready) =
-                    .ok () final))
-  | [] => some ⟨by simp⟩
+          (RunsAgree intrinsics ready (original (pre ++ crossed ++ group ++ suffix))
+            (original (pre ++ group ++ crossed ++ suffix))))
+  | [] => some ⟨by simpa using RunsAgree.refl intrinsics ready (original (pre ++ crossed ++ suffix))⟩
   | a :: rest => do
     let ⟨first⟩ ← (checkMove intrinsics ready pre crossed (rest ++ suffix) a).toOption
     let ⟨tail⟩ ← checkRun? intrinsics ready (pre ++ [a]) crossed suffix rest
     return ⟨by
-        intro w hw n final
-        have head := first w hw n final
-        have remaining := tail w hw n final
-        simp only [original, List.append_assoc, List.cons_append,
-          List.nil_append] at head remaining ⊢
-        exact head.trans remaining⟩
+        simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
+          List.cons_append, List.nil_append] at first tail ⊢
+        exact first.trans tail⟩
 
 /-- Rotate a local initializer across other local steps in distinct regions;
 their stored captures may mention each other. -/
@@ -220,6 +257,33 @@ private theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : Li
     ⟨fun t _ => local_units_commute diff hb localA nofun nofun t, fun t _ =>
       local_units_commute diff.symm localA hb nofun nofun t⟩
 
+/-- Local units that cannot throw from any state rotate on every outcome. -/
+private theorem rotateAgree {intrinsics : List StableIntrinsic} {ready : State World.probe}
+    (pre group suffix : List LinkedUnit) (b : LinkedUnit) (hb : PivotLocalFor intrinsics b)
+    (locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
+      ∀ a ∈ group, b.id ≠ a.id ∧ PivotLocal w n a)
+    (quiet : ∀ u ∈ [b] ++ group, u.stmt.quietAhead = true) :
+    RunsAgree intrinsics ready (pre ++ [b] ++ group ++ suffix) (pre ++ group ++ [b] ++ suffix) := by
+  refine ⟨fun w hw n final => rotateLocal n _ final pre group suffix b (hb w hw n)
+    (locals w hw n), 0, fun w hw n _ v out world => ?_⟩
+  have noThrow : ∀ u ∈ ([b] ++ group) ++ (group ++ [b]), ∀ s : State w, (unitStep n u s).NoThrow := by
+    intro u hu s
+    have hq : u.stmt.quietAhead = true := by
+      apply quiet
+      simp only [List.mem_append, List.mem_singleton] at hu ⊢
+      rcases hu with (h | h) | (h | h)
+      · exact Or.inl h
+      · exact Or.inr h
+      · exact Or.inr h
+      · exact Or.inl h
+    exact runUnit_noThrow (quietAhead_noThrow hq n u.env _)
+  have ok : ∀ (s t : State w), runUnits n ([b] ++ group) s = .ok () t ↔
+      runUnits n (group ++ [b]) s = .ok () t := by
+    intro s t
+    simpa using rotateLocal n s t [] group [] b (hb w hw n) (locals w hw n)
+  simpa only [List.append_assoc] using
+    throwsAt_quiet_segment (pre := pre) (suffix := suffix) noThrow ok (linkState w ready) v out world
+
 /-- For crossed code X, a local group G and its later initializer b, prove
 X G b ≃ X b G ≃ b X G ≃ b G X ≃ G b X. Only the two rotations use
 local commutation; every crossing of X uses the regular linked move check. -/
@@ -227,42 +291,41 @@ private def checkGroup? (intrinsics : List StableIntrinsic) (ready : State World
     (pre crossed group suffix : List PreparedUnit) (b : PreparedUnit) :
     Option
       (PLift
-        (∀ w,
-          StableIntrinsic.Worlds intrinsics w →
-            ∀ n (final : State w),
-              runUnits n (original (pre ++ crossed ++ group ++ [b] ++ suffix)) (linkState w ready) =
-                  .ok () final ↔
-                runUnits n (original (pre ++ group ++ [b] ++ crossed ++ suffix))
-                    (linkState w ready) =
-                  .ok () final)) :=
+        (RunsAgree intrinsics ready (original (pre ++ crossed ++ group ++ [b] ++ suffix))
+          (original (pre ++ group ++ [b] ++ crossed ++ suffix)))) :=
   do
   let ⟨hb⟩ ← checkedLocal? intrinsics b.unit
-  -- Each checked move below sees a prefix without the units rotated around it,
-  -- so only units that cannot throw from any state may take this path.
-  guard (b.unit.stmt.quietAhead && group.all (·.unit.stmt.quietAhead))
-  if checked :
-      group.all (fun a => b.unit.id != a.unit.id && (checkedLocal? intrinsics a.unit).isSome) then
-    let ⟨moveB⟩ ← (checkMove intrinsics ready pre crossed (group ++ suffix) b).toOption
-    let ⟨moveGroup⟩ ← checkRun? intrinsics ready (pre ++ [b]) crossed suffix group
-    return ⟨by
-        intro w hw n final
-        have locals : ∀ a ∈ original group, b.unit.id ≠ a.id ∧ PivotLocal w n a := by
-          intro a ha
-          obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ha
-          have ok := List.all_eq_true.mp checked u hu
-          simp only [Bool.and_eq_true] at ok
-          exact ⟨bne_iff_ne.mp ok.1, ((checkedLocal? intrinsics u.unit).get ok.2).down w hw n⟩
-        have before :=
-          rotateLocal n (linkState w ready) final (original pre ++ original crossed)
-            (original group) (original suffix) b.unit (hb w hw n) locals
-        have after :=
-          rotateLocal n (linkState w ready) final (original pre) (original group)
-            (original crossed ++ original suffix) b.unit (hb w hw n) locals
-        have first := moveB w hw n final
-        have next := moveGroup w hw n final
-        simp only [original, List.map_append, List.map_cons, List.append_assoc, List.cons_append,
-          List.nil_append] at before first next after ⊢
-        exact before.symm.trans (first.trans (next.trans after))⟩
+  -- Each rotation exchanges units that cannot throw from any state.
+  if quiet : b.unit.stmt.quietAhead && group.all (·.unit.stmt.quietAhead) then
+    if checked :
+        group.all (fun a => b.unit.id != a.unit.id && (checkedLocal? intrinsics a.unit).isSome) then
+      let ⟨moveB⟩ ← (checkMove intrinsics ready pre crossed (group ++ suffix) b).toOption
+      let ⟨moveGroup⟩ ← checkRun? intrinsics ready (pre ++ [b]) crossed suffix group
+      have locals : ∀ w, StableIntrinsic.Worlds intrinsics w → ∀ n,
+          ∀ a ∈ original group, b.unit.id ≠ a.id ∧ PivotLocal w n a := by
+        intro w hw n a ha
+        obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ha
+        have ok := List.all_eq_true.mp checked u hu
+        simp only [Bool.and_eq_true] at ok
+        exact ⟨bne_iff_ne.mp ok.1, ((checkedLocal? intrinsics u.unit).get ok.2).down w hw n⟩
+      have quietUnits : ∀ u ∈ [b.unit] ++ original group, u.stmt.quietAhead = true := by
+        simp only [Bool.and_eq_true, List.all_eq_true] at quiet
+        intro u hu
+        simp only [List.mem_append, List.mem_singleton] at hu
+        rcases hu with rfl | hu
+        · exact quiet.1
+        · obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+          exact quiet.2 v hv
+      return ⟨by
+          have before := rotateAgree (ready := ready) (original pre ++ original crossed)
+            (original group) (original suffix) b.unit hb locals quietUnits
+          have after := rotateAgree (ready := ready) (original pre) (original group)
+            (original crossed ++ original suffix) b.unit hb locals quietUnits
+          simp only [original, List.map_append, List.map_cons, List.map_nil, List.append_assoc,
+            List.cons_append, List.nil_append] at before moveB moveGroup after ⊢
+          exact before.symm.trans (moveB.trans (moveGroup.trans after))⟩
+    else
+      none
   else
     none
 
@@ -285,7 +348,8 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
   | [] => do
     unless remaining.isEmpty do
       throw (.unclassified "the candidate schedule omits linked units")
-    return ⟨original (prefixRev.reverse ++ remaining), 0, fun _ _ _ _ => Iff.rfl⟩
+    return ⟨original (prefixRev.reverse ++ remaining), 0,
+      RunsAgree.refl intrinsics ready (original (prefixRev.reverse ++ remaining))⟩
   | id :: rest => do
     match h : remaining with
     | u :: tail =>
@@ -320,24 +384,22 @@ private def checkSchedule (intrinsics : List StableIntrinsic) (ready : State Wor
                 checkSchedule intrinsics ready (b :: group.reverse ++ prefixRev) (crossed ++ tail)
                     (rest.drop (k + 1))
               return ⟨next.units, next.moves + group.length + 1, by
-                  intro w hw n final
                   have parted : suffix = middle ++ b :: tail := by
                     rw [← hs]; exact (List.take_append_drop k suffix).symm
-                  have before := move w hw n final
-                  have after := next.equivalent w hw n final
+                  have before := move
+                  have after := next.equivalent
                   simp only [split, parted, group, List.reverse_cons, List.reverse_append,
                     List.reverse_reverse, List.append_assoc, List.cons_append, List.nil_append,
-                    original] at before after ⊢
+                    original, List.map_append, List.map_cons, List.map_nil] at before after ⊢
                   exact before.trans after⟩
           | [] =>
             pure ()
       let ⟨move⟩ ← checkMove intrinsics ready prefixRev.reverse crossed suffix pivot
       let next ← checkSchedule intrinsics ready (pivot :: prefixRev) (crossed ++ suffix) rest
       return ⟨next.units, next.moves + 1, by
-          intro w hw n final
           rw [split]
-          have step := move w hw n final
-          have tail := next.equivalent w hw n final
+          have step := move
+          have tail := next.equivalent
           simp only [List.reverse_cons, List.append_assoc, List.singleton_append] at step tail ⊢
           exact step.trans tail⟩
 termination_by ids => ids.length
@@ -352,14 +414,7 @@ inductive StructuralProof where
 have already been related to the original unit lists. -/
 private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.probe)
     (source candidate : List LinkedUnit) :
-    Except StructuralRefusal
-      (Nat ×
-        PLift
-          (∀ w,
-            StableIntrinsic.Worlds intrinsics w →
-              ∀ n (final : State w),
-                runUnits n source (linkState w ready) = .ok () final ↔
-                  runUnits n candidate (linkState w ready) = .ok () final)) :=
+    Except StructuralRefusal (Nat × PLift (RunsAgree intrinsics ready source candidate)) :=
   do
   let schedule ←
     checkSchedule intrinsics ready [] (source.map PreparedUnit.ofUnit) (candidate.map LinkedUnit.id)
@@ -368,10 +423,10 @@ private def checkRuns (intrinsics : List StableIntrinsic) (ready : State World.p
       candidate | throw (.unclassified "the linked schedules differ in unit order, syntax, or scope")
   return (schedule.moves,
       ⟨by
-        intro w hw n final
-        rw [← runUnits_same n same]
-        simpa [List.map_map, Function.comp_def, PreparedUnit.ofUnit] using
-          schedule.equivalent w hw n final⟩)
+        have scheduled := schedule.equivalent
+        simp only [List.reverse_nil, List.nil_append, List.map_map, Function.comp_def,
+          PreparedUnit.ofUnit, List.map_id'] at scheduled
+        exact scheduled.trans (RunsAgree.of_runs fun w _ n => by rw [runUnits_same n same])⟩)
 
 abbrev ScheduleResult (intrinsics : List StableIntrinsic) (source candidate : Program) :=
   (level : Guarantee) ×
@@ -446,15 +501,16 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
               | .decl _ _ (.binary op _ _) => op.numberArithmetic
               | _ => false) do
           throw why
-        let ⟨beforeUnits, ⟨left⟩⟩ := PrefixProjection.prepare recordPivots before.ready sourceUnits
+        let ⟨beforeUnits, ⟨left⟩⟩ :=
+          PrefixProjection.prepareExact recordPivots before.ready sourceUnits
         let ⟨afterUnits, ⟨right⟩⟩ :=
-          PrefixProjection.prepare recordPivots before.ready candidateUnits
+          PrefixProjection.prepareExact recordPivots before.ready candidateUnits
         let (count, ⟨middle⟩) ← checkRuns intrinsics before.ready beforeUnits afterUnits
         pure
             (count,
               PLift.up
-                (fun w hw n final =>
-                  (left w n final).trans ((middle w hw n final).trans (right w n final).symm)))
+                ((RunsAgree.of_runs fun w _ n => left w n).trans
+                  (middle.trans (RunsAgree.of_runs fun w _ n => (right w n).symm))))
   have equivalent : NormalEquivalent (StableIntrinsic.Worlds intrinsics) source candidate :=
     normalEquivalent_of_bounded fun w hw n final => by
       rw [run_after_link n (before.forWorld w), run_after_link n (after.forWorld w)]
@@ -462,7 +518,7 @@ def checkLinkedSchedules (intrinsics : List StableIntrinsic) {source candidate :
         runUnits n sourceUnits (linkState w before.ready) = .ok () final ↔
           runUnits n candidateUnits (linkState w after.ready) = .ok () final
       rw [← congrArg (linkState w) initial]
-      exact runs.2.down w hw n final
+      exact runs.2.down.1 w hw n final
   let method :=
     match runs.1 with
     | 0 => .preservedOrder
