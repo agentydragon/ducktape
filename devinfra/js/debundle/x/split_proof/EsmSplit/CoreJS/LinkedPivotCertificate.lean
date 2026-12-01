@@ -149,6 +149,16 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
     | none =>
       throw
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
+  -- A ready declaration that is not `quietAhead` reads or writes its own
+  -- binding; `checkedVar_noThrow` proves a checked `var` one cannot throw here,
+  -- given the unmasked frame. Other initializers are left to the gate.
+  let needsVar :=
+    match pivot.unit.stmt with
+    | .decl _ _ e => e.ready && !pivot.unit.stmt.quietAhead
+    | _ => false
+  if needsVar && !varPivot ready pivot.unit then
+    throw (.unclassified
+      s!"unit {pivot.unit.id} may read or write its own binding before its initialization")
   match checkPivot ready pre crossed pivot.unit with
   | .ok ⟨checks⟩ =>
     return ⟨by
@@ -158,7 +168,7 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
             (checks.forWorld w)⟩
   | .error why =>
     let qs := observerRegions ready (pivot.unit.id + 1)
-    if qs.isEmpty then
+    if qs.isEmpty || needsVar then
       throw why
     let masked := checkMaskedMove? intrinsics ready pre crossed pivot localStep
     let some ⟨move⟩ :=

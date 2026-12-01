@@ -1,5 +1,5 @@
 import EsmSplit.CoreJS.LinkedPivotReads
-import EsmSplit.CoreJS.ReadyInitializer
+import EsmSplit.CoreJS.QuietAhead
 
 /-! A reading pivot cannot throw at its new position. Each binding it reads
 exists in the linked state, and its declaring unit runs earlier. The other
@@ -191,5 +191,61 @@ theorem checkedInit_noThrow {w : World} {ready : State w} {pre crossed : List Li
   apply runUnit_noThrow
   rw [hs]
   exact decl_noThrow (x := x) hk hr ha n pivot.env { t with region := pivot.id + 1 } initialized
+
+/-- Units isolated from region `r` keep every binding there. -/
+private theorem prefix_cells {w : World} {r n : Nat} (hr : r ≠ 0) :
+    ∀ (us : List LinkedUnit), (∀ u ∈ us, IsolatedUnit r u) → ∀ (s t : State w),
+      Access [] (Outside r) s → runUnits n us s = .ok () t →
+        ∀ c, c.region = r → t.cellAt c = s.cellAt c
+  | [], _, s, t, _, run, _, _ => by cases run; rfl
+  | u :: us, iso, s, t, access, run, c, hc => by
+    obtain ⟨flow, mid, step, tail⟩ := bind_ok run
+    have isolated := iso u List.mem_cons_self
+    rw [prefix_cells hr us (fun v hv => iso v (List.mem_cons_of_mem _ hv)) mid t
+      (isolated_access hr isolated access step) tail c hc]
+    exact isolated_cellAt hr isolated access step hc
+
+/-- A `var` declaration of a ready initializer whose binding and reads are
+its own, initialized at link (a `var` binding is). -/
+def varPivot {w : World} (ready : State w) (u : LinkedUnit) : Bool :=
+  let ownInit (a : Addr) : Bool :=
+    a.region == u.id + 1 && (ready.cellAt a).any (·.value.isSome)
+  match u.stmt with
+  | .decl .var x e =>
+    e.ready && e.allocOnly &&
+      (u.env.vars.lookup x).any (fun a =>
+        a.region == u.id + 1 && (ready.cellAt a).any (fun b => b.value.isSome && b.mutable)) &&
+      e.readsNow.all fun z => (u.env.vars.lookup z).any ownInit
+  | _ => false
+
+/-- A checked `var` pivot does not throw after any successful run of the
+units before it: they are isolated from its region, so its binding and the
+bindings it reads keep their linked values. -/
+theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List LinkedUnit}
+    {pivot : LinkedUnit} (checks : CheckedPivot ready pre crossed pivot)
+    (ok : varPivot ready pivot = true) (n : Nat) (t : State w)
+    (run : runUnits n pre ready = .ok () t) : (unitStep n pivot t).NoThrow := by
+  have same := prefix_cells (n := n) (by omega : pivot.id + 1 ≠ 0) pre
+    (fun u hu => checks.scope u (List.mem_append_left _ hu)) ready t checks.access run
+  unfold varPivot at ok
+  split at ok
+  · rename_i x e hs
+    simp only [Bool.and_eq_true, List.all_eq_true, Option.any_eq_true, beq_iff_eq] at ok
+    obtain ⟨⟨⟨hr, ha⟩, a, hl, hown, cell⟩, reads⟩ := ok
+    unfold unitStep
+    apply runUnit_noThrow
+    rw [hs]
+    refine varDecl_noThrow (s := { t with region := pivot.id + 1 }) hr ha n pivot.env ?_ hl ?_
+    · intro z hz
+      obtain ⟨c, hlc, hcr, init⟩ := reads z hz
+      obtain ⟨b, hb, hv⟩ := init
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hv
+      exact ⟨c, b, v, hlc, (same c hcr).trans hb, hv⟩
+    · obtain ⟨⟨value, mutable⟩, hb, isInit, isMutable⟩ := cell
+      obtain ⟨old, hold⟩ := Option.isSome_iff_exists.mp isInit
+      simp only at hold isMutable
+      subst hold isMutable
+      exact ⟨old, (same a hown).trans hb⟩
+  · contradiction
 
 end CoreJS.LinkedBehavior
