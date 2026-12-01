@@ -188,6 +188,21 @@ The proxy can combine that definition with the existing policy streams and resol
 from its source. This keeps policy database credentials and schema changes out of the proxy.
 [Current policy RPCs](../policy/v1/policy_service.proto) · [Proxy informer](../egress/internal/informer/informer.go)
 
+### What does binding readiness tell an operator?
+
+Today the UI summarizes reader conditions, and the egress platform test waits for
+`EgressReady`. The proxy reports whether it could find and parse the sets named by a binding.
+One missing set makes the condition false even though rules from the other sets can still
+grant access. Conversely, true does not check the referenced Secret or confirm every proxy
+replica has received the policy. [Condition calculation](../policy/reader/readiness.go)
+
+Proposed cleanup: show missing and invalid sets as diagnostics on the binding. Consider
+computing them when PolicyService resolves the references, using the same rule validation as
+the reader. If operators also need to know whether a policy change has reached the proxies,
+identify the revision each serving replica has applied. A single condition written by all
+replicas cannot answer that question. Tests waiting for propagation need an observation from
+the proxy they exercise.
+
 ### Proxy revocation requirement
 
 Every replica must refuse new requests and close affected connections within a short bound after
