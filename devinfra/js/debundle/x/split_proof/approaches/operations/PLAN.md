@@ -24,9 +24,10 @@ below gets a minimal public fixture (no private source) before the fix, per
 84 chunks / ~47k units. At devel `ba1432d497`, 79/84 chunks accept a trivial
 move and the entry graph needs no stubs. With dynamic-import step 3 (#21184),
 a forward peel moves the entry's first 5,442 units (56%) in 12 blocks in one
-run (133 s, 1.2 GiB). It stopped where effectful units would have to run ahead
-of units that stayed with the two `import.meta.url` readers; both are
-origin-relative `new URL(…, import.meta.url)` and now move.
+run (133 s, 1.2 GiB). With those two origin-relative `new URL(…,
+import.meta.url)` units movable (#21199), it moves the first 8,785 of 9,707
+executable units (90.5%) in 38 blocks in one run (311 s, 1.5 GiB); block 39
+is refused by an exchange with the vendor chunk's stand-in unit.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
