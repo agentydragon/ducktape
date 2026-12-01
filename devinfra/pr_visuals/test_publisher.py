@@ -400,6 +400,35 @@ def test_a_pr_run_whose_commit_is_no_longer_a_pr_head_only_closes_its_check(
     assert publisher_run.comments == []
 
 
+@pytest.mark.parametrize("readiness", ["incomplete", "complete"])
+def test_a_superseded_attempt_skips_its_check_and_leaves_the_rerun_comment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, publisher_run: PublisherRun, readiness: str
+) -> None:
+    # A failed attempt's publication outlives a quick rerun: it waits out its abandoned
+    # invocation (#21135, #21137), then must not report over the rerun.
+    monkeypatch.setattr(
+        "devinfra.pr_visuals.publisher.find_reviewable_pull_request", lambda **_k: PullRequestRef(8733, "c" * 40)
+    )
+    monkeypatch.setattr("devinfra.pr_visuals.publisher.wait_for_test_invocations", lambda *_a, **_k: readiness)
+    monkeypatch.setattr("devinfra.pr_visuals.publisher.list_ci_failures", lambda *_a, **_k: [])
+    bucket: object = EmptyBucket()
+    if readiness == "complete":
+        _, bucket = _publish_one_visual_target(monkeypatch, tmp_path)
+    publisher_run.config = replace(publisher_run.config, ci_conclusion="failure")
+    publisher_run.superseded_by = 2
+
+    if readiness == "incomplete":
+        with pytest.raises(RuntimeError, match="did not complete"):
+            publisher_run.publish(bucket)
+    else:
+        publisher_run.publish(bucket)
+
+    assert [(check["conclusion"], check.get("external_id")) for check in publisher_run.checks] == [
+        ("skipped", PR_CHECK_ID)
+    ]
+    assert publisher_run.comments == []
+
+
 def test_a_failed_pr_lookup_fails_the_check_instead_of_leaving_it_in_progress(
     monkeypatch: pytest.MonkeyPatch, publisher_run: PublisherRun
 ) -> None:
