@@ -168,9 +168,10 @@ same transaction. That argument concerns how grants are written. Forwarding a re
 needs the effective grant and a way to resolve its credential. If the proxy runs separately,
 its identity can be allowed to resolve credentials without being able to change their
 definitions or grant access to a new destination. If both run in one process, code handling
-workload traffic shares the process privileges of the policy writer. Decide whether that
-privilege boundary warrants a separate deployment; neither layout makes PostgreSQL and the
-upstream secret source part of one transaction.
+workload traffic shares the process privileges of the policy writer. Prefer a proxy process with its own restricted identity: it handles traffic from workloads,
+and a fault in request handling should not give it the authority to rewrite the rules it
+enforces. The proxy and policy writer can still share a binary if each runs with only the
+credentials for its role.
 
 ### Proxy revocation requirement
 
