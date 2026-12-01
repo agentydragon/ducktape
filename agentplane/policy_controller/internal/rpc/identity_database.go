@@ -91,7 +91,10 @@ func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, 
 	}
 	revision, err := d.store.Delete(ctx, record.Name, uid, validateOnly)
 	var claimed *identitystore.ClaimedError
+	var references *identitystore.PolicyReferencesError
 	switch {
+	case errors.As(err, &references):
+		return nil, err
 	case errors.As(err, &claimed):
 		return nil, claimedRefusal(claimed)
 	case errors.Is(err, identitystore.ErrNotFound):
@@ -193,7 +196,7 @@ func (d *databaseIdentities) watch(stream grpc.ServerStreamingServer[policypb.Wa
 		}
 	}()
 	view := &identityView{ctx: ctx, store: d.store, namespace: d.namespace}
-	return follow(ctx, wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames())
+	return follow(ctx, wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames(), false)
 }
 
 // frames are the stream's frames: a snapshot_complete carries the revision of the snapshot, an upsert its Identity's

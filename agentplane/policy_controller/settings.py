@@ -12,7 +12,6 @@ from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
 
 
 class IdentityStore(StrEnum):
-    KUBERNETES = "kubernetes"
     DATABASE = "database"
 
 
@@ -81,12 +80,7 @@ class Settings(BaseModel):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
-    identity_store: IdentityStore = Field(
-        description=(
-            "Where the Identity record lives: the Kubernetes API (`kubernetes`) or the Policy Controller's own "
-            "database (`database`)."
-        )
-    )
+    identity_store: IdentityStore = Field(description="Selects the Policy Controller's existing Identity database.")
     database_max_connections: int = Field(
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
@@ -94,8 +88,7 @@ class Settings(BaseModel):
         ge=1,
         le=3600,
         description=(
-            "How often the replica holding the database sweep lease deletes PolicyBindings that name no live "
-            "Identity. The lease outlives a missed sweep by three intervals."
+            "How often the reconciliation leader checks whether database policies' Kubernetes owners still exist."
         ),
     )
 

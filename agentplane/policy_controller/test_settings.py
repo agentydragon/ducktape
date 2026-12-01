@@ -15,7 +15,7 @@ def values(**overrides: Any) -> dict[str, Any]:
         "subject_namespaces": {"test-policies"},
         "accounts_namespace": "test-accounts",
         "grpc_tls": ServerTLSListener(listen=":8083", cert_file=Path("/test/tls.crt"), key_file=Path("/test/tls.key")),
-        "identity_store": IdentityStore.KUBERNETES,
+        "identity_store": IdentityStore.DATABASE,
         "database_max_connections": 8,
         "binding_sweep_interval_seconds": 60,
     } | overrides
@@ -23,7 +23,7 @@ def values(**overrides: Any) -> dict[str, Any]:
 
 def test_database_settings_render() -> None:
     dumped = Settings(**values()).model_dump(mode="json")
-    assert dumped["identity_store"] == "kubernetes"
+    assert dumped["identity_store"] == "database"
     assert dumped["database_max_connections"] == 8
 
 

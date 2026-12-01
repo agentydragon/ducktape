@@ -2,9 +2,14 @@ package rpc
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/google/uuid"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -54,7 +59,7 @@ func (s *Service) GrantSandboxPolicyBinding(ctx context.Context, request *policy
 			PolicySets: slices.Clone(request.GetPolicySets()),
 		},
 	}
-	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt()); err != nil {
+	if err := s.createPolicyBinding(ctx, binding, request.GetExpiresAt(), identity); err != nil {
 		return nil, err
 	}
 	// The owner reference carries the Sandbox UID, but the subject names the Identity by name only.
@@ -80,13 +85,26 @@ func (s *Service) GrantSandboxPolicyBinding(ctx context.Context, request *policy
 // a retry resolves, or for a keyed grant, the binding an earlier call may have created.
 var errBindingNameTaken = status.Error(codes.Aborted, "PolicyBinding creation conflicted; try again")
 
-func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp) error {
+func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.PolicyBinding, expiresAt *timestamppb.Timestamp, identity identityRecord) error {
 	if expiresAt != nil {
 		if err := expiresAt.CheckValid(); err != nil {
 			return status.Error(codes.InvalidArgument, "expires_at must be a valid timestamp")
 		}
 		converted := metav1.NewTime(expiresAt.AsTime().UTC())
 		binding.Spec.ExpiresAt = &converted
+	}
+	if !kubePolicyFixtures || s.policies != nil {
+		err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+			expected, err := uuid.Parse(identity.UID)
+			if err != nil {
+				return errIdentityNotFound
+			}
+			return insertBinding(tx, binding, expected)
+		})
+		if errors.Is(err, identitystore.ErrPolicyExists) {
+			return errBindingNameTaken
+		}
+		return policyError(ctx, err)
 	}
 	if err := s.objects.Create(ctx, binding); err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -98,15 +116,95 @@ func (s *Service) createPolicyBinding(ctx context.Context, binding *policyapi.Po
 	return nil
 }
 
+// insertBinding checks and pins the subject Identity in the same transaction that commits the grant.
+func insertBinding(tx *identitystore.PolicyTx, binding *policyapi.PolicyBinding, expected uuid.UUID) error {
+	name := binding.Name
+	if name == "" {
+		suffix := uuid.NewString()[:13]
+		prefix := strings.TrimRight(binding.GenerateName, ".-")
+		if len(prefix) > 253-len(suffix)-1 {
+			prefix = strings.TrimRight(prefix[:253-len(suffix)-1], ".-")
+		}
+		name = prefix + "-" + suffix
+	}
+	meta := newPolicyMeta(binding.Namespace, name)
+	binding.Name, binding.UID, binding.Generation = meta.Name, meta.UID, meta.Generation
+	binding.CreationTimestamp = meta.CreationTimestamp
+	record, err := recordObject(binding, identitystore.Binding)
+	if err != nil {
+		return err
+	}
+	if binding.Spec.Subject.Identity != nil {
+		uid, err := tx.Identity(binding.Spec.Subject.Identity.Name, expected)
+		if err != nil {
+			return err
+		}
+		record.IdentityUID = uuid.NullUUID{UUID: uid, Valid: true}
+		record.IdentityOwned = binding.OwnedByIdentity(types.UID(uid.String()))
+	}
+	if err := tx.Insert(&record); err != nil {
+		return err
+	}
+	return record.Decode(binding)
+}
+
+func (s *Service) getBinding(ctx context.Context, name string) (*policyapi.PolicyBinding, error) {
+	binding := &policyapi.PolicyBinding{}
+	if !kubePolicyFixtures || s.policies != nil {
+		record, err := s.policies.Policy(ctx, identitystore.Binding, name)
+		if err != nil {
+			return nil, policyError(ctx, err)
+		}
+		return binding, policyError(ctx, record.Decode(binding))
+	}
+	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: name}, binding); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, status.Error(codes.NotFound, "PolicyBinding not found")
+		}
+		return nil, unavailable(ctx, err)
+	}
+	return binding, nil
+}
+
+func (s *Service) removeBinding(ctx context.Context, binding *policyapi.PolicyBinding, compareRevision bool) error {
+	if kubePolicyFixtures && s.policies == nil {
+		options := client.Preconditions{UID: &binding.UID}
+		if compareRevision {
+			options.ResourceVersion = &binding.ResourceVersion
+		}
+		err := s.objects.Delete(ctx, binding, options)
+		switch {
+		case err == nil:
+			return nil
+		case apierrors.IsNotFound(err):
+			return status.Error(codes.NotFound, "PolicyBinding not found")
+		case apierrors.IsConflict(err):
+			return status.Error(codes.Aborted, "PolicyBinding changed; refresh the Sandbox policy view")
+		default:
+			return unavailable(ctx, err)
+		}
+	}
+	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(identitystore.Binding, binding.Name)
+		if err != nil {
+			return err
+		}
+		if record.UID.String() != string(binding.UID) || (compareRevision && binding.ResourceVersion != fmt.Sprint(record.Revision)) {
+			return identitystore.ErrPolicyChanged
+		}
+		return tx.Delete(record)
+	})
+	return policyError(ctx, err)
+}
+
 func (s *Service) cleanupCreatedBinding(ctx context.Context, binding *policyapi.PolicyBinding) {
 	if binding.GetName() == "" || binding.GetUID() == "" || binding.GetResourceVersion() == "" {
 		slog.ErrorContext(ctx, "PolicyService cannot safely clean up a grant after Sandbox identity changed", "binding", binding.GetName())
 		return
 	}
-	uid, resourceVersion := binding.UID, binding.ResourceVersion
 	cleanupContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
-	if err := s.objects.Delete(cleanupContext, binding, client.Preconditions{UID: &uid, ResourceVersion: &resourceVersion}); err != nil && !apierrors.IsNotFound(err) {
+	if err := s.removeBinding(cleanupContext, binding, s.policies == nil); err != nil && status.Code(err) != codes.NotFound {
 		slog.ErrorContext(ctx, "PolicyService stale PolicyBinding cleanup failed", "binding", binding.Name, "error", err)
 	}
 }
@@ -126,13 +224,9 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
-	binding := &policyapi.PolicyBinding{}
-	if err := s.objects.Get(ctx, types.NamespacedName{Namespace: s.namespace, Name: request.GetBindingName()}, binding); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "PolicyBinding not found")
-		}
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding read failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "PolicyBinding is unavailable")
+	binding, err := s.getBinding(ctx, request.GetBindingName())
+	if err != nil {
+		return nil, err
 	}
 	if string(binding.UID) != request.GetBindingUid() {
 		return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Sandbox policy view")
@@ -163,16 +257,8 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	if binding.UID == "" || binding.ResourceVersion == "" {
 		return nil, status.Error(codes.Aborted, "PolicyBinding identity is unavailable; refresh the Sandbox policy view")
 	}
-	uid, resourceVersion := binding.UID, binding.ResourceVersion
-	if err := s.objects.Delete(ctx, binding, client.Preconditions{UID: &uid, ResourceVersion: &resourceVersion}); err != nil {
-		if apierrors.IsNotFound(err) {
-			return nil, status.Error(codes.NotFound, "PolicyBinding not found")
-		}
-		if apierrors.IsConflict(err) {
-			return nil, status.Error(codes.Aborted, "PolicyBinding changed; refresh the Sandbox policy view")
-		}
-		slog.ErrorContext(ctx, "PolicyService PolicyBinding deletion failed", "error", err)
-		return nil, status.Error(codes.Unavailable, "PolicyBinding could not be deleted")
+	if err := s.removeBinding(ctx, binding, true); err != nil {
+		return nil, err
 	}
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
 }
@@ -222,13 +308,13 @@ func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.Enviro
 }
 
 func (s *Service) requireKnownPolicySets(ctx context.Context, names []string) error {
-	var list policyapi.PolicySetList
-	if err := s.objects.List(ctx, &list, client.InNamespace(s.namespace)); err != nil {
+	list, err := s.listSets(ctx)
+	if err != nil {
 		slog.ErrorContext(ctx, "PolicyService PolicySet read failed", "error", err)
 		return status.Error(codes.Unavailable, "PolicySet inventory is unavailable")
 	}
 	known := sets.New[string]()
-	for _, set := range list.Items {
+	for _, set := range list {
 		known.Insert(set.Name)
 	}
 	missing, seen := sets.New[string](), sets.New[string]()

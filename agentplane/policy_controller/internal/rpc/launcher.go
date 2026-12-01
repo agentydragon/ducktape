@@ -1,0 +1,184 @@
+package rpc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb.PutSandboxLauncherGrantRequest) (*policypb.PutSandboxLauncherGrantResponse, error) {
+	if s.policies == nil {
+		return nil, errPolicyDatabaseRequired
+	}
+	if err := validSandboxName(request.GetSandboxName()); err != nil {
+		return nil, err
+	}
+	ownerUID, err := uuid.Parse(request.GetSandboxUid())
+	if err != nil || ownerUID == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "sandbox_uid is required")
+	}
+	if err := s.checkLauncherSandbox(ctx, request.GetSandboxName(), ownerUID); err != nil {
+		return nil, err
+	}
+	spec, err := launcherPolicySpec(request.GetSandboxName(), ownerUID, request.GetGrants())
+	if err != nil {
+		return nil, err
+	}
+	var subject policyapi.Subject
+	if err := decodeSpec(request.GetSubject(), &subject); err != nil {
+		return nil, err
+	}
+	if err := validateSubject(subject); err != nil {
+		return nil, err
+	}
+	var identityUID uuid.UUID
+	if subject.Identity != nil {
+		identityUID, err = uuid.Parse(request.GetIdentityUid())
+		if err != nil || identityUID == uuid.Nil {
+			return nil, status.Error(codes.InvalidArgument, "identity_uid is required for an Identity subject")
+		}
+		identity, err := s.getIdentity(ctx, subject.Identity.Name, errIdentityNotFound)
+		if err != nil {
+			return nil, err
+		}
+		if identity.UID != identityUID.String() || identity.DeletionRequested != nil {
+			return nil, errIdentityNotFound
+		}
+	} else if request.GetIdentityUid() != "" {
+		return nil, status.Error(codes.InvalidArgument, "identity_uid requires an Identity subject")
+	}
+
+	meta := newPolicyMeta(s.namespace, request.GetSandboxName()+".launcher")
+	meta.OwnerReferences = []metav1.OwnerReference{{
+		APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind,
+		Name: request.GetSandboxName(), UID: types.UID(ownerUID.String()),
+	}}
+	set := &policyapi.PolicySet{ObjectMeta: meta, Spec: spec}
+	binding := &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{
+		Subject: subject, PolicySets: []string{meta.Name},
+	}}
+	if subject.Identity != nil {
+		binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
+	}
+	if err := s.storeLauncherGrant(ctx, set, binding, ownerUID, identityUID); err != nil {
+		return nil, err
+	}
+	return &policypb.PutSandboxLauncherGrantResponse{}, nil
+}
+
+func (s *Service) checkLauncherSandbox(ctx context.Context, name string, uid uuid.UUID) error {
+	var sandbox sandboxapi.Sandbox
+	if err := s.objects.Get(ctx, client.ObjectKey{Namespace: s.namespace, Name: name}, &sandbox); err != nil {
+		if apierrors.IsNotFound(err) {
+			return status.Error(codes.NotFound, "Sandbox not found")
+		}
+		return unavailable(ctx, err)
+	}
+	if sandbox.UID != types.UID(uid.String()) || sandbox.DeletionTimestamp != nil {
+		return status.Error(codes.NotFound, "Sandbox not found")
+	}
+	return nil
+}
+
+// launcherPolicySpec retains the former Kubernetes launcher admission boundary. The Actions
+// service selects grants for its caller, but it cannot supply a broader rule or a different target.
+func launcherPolicySpec(name string, uid uuid.UUID, grants []string) (policyapi.PolicySetSpec, error) {
+	var spec policyapi.PolicySetSpec
+	var actions policyapi.ActionNames
+	for _, grant := range grants {
+		switch grant {
+		case "send_message":
+			spec.Rules = []policyapi.Rule{{
+				Type: "session_inbox_access", Operations: []string{"send_message"},
+				Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: name, UID: types.UID(uid.String())}}},
+			}}
+		case "create_session", "submit_input", "interrupt_turn", "change_model", "change_reasoning_effort",
+			"get_session", "list_sessions", "read_turns", "wait_for_turn":
+			if !slices.Contains(actions, grant) {
+				actions = append(actions, grant)
+			}
+		default:
+			return policyapi.PolicySetSpec{}, status.Errorf(codes.InvalidArgument, "unknown launcher grant %q", grant)
+		}
+	}
+	if len(actions) != 0 {
+		schema, err := json.Marshal(map[string]any{
+			"type": "object", "required": []string{"sandbox"},
+			"properties": map[string]any{"sandbox": map[string]any{
+				"const": map[string]string{"name": name, "uid": uid.String()},
+			}},
+		})
+		if err != nil {
+			return policyapi.PolicySetSpec{}, err
+		}
+		spec.Rules = append(spec.Rules, policyapi.Rule{Type: "action_auto_approve", Policy: &policyapi.ActionPolicy{
+			Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"orchestration_v1": actions},
+			Schema: &runtime.RawExtension{Raw: schema},
+		}})
+	}
+	if len(spec.Rules) == 0 {
+		return policyapi.PolicySetSpec{}, status.Error(codes.InvalidArgument, "at least one launcher grant is required")
+	}
+	return spec, nil
+}
+
+func launcherOwned(object metav1.Object, ownerUID uuid.UUID) bool {
+	return slices.ContainsFunc(object.GetOwnerReferences(), func(ref metav1.OwnerReference) bool {
+		return ref.Kind == sandboxapi.SandboxKind && ref.APIVersion == sandboxapi.GroupVersion.String() && string(ref.UID) == ownerUID.String()
+	})
+}
+
+func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicySet, binding *policyapi.PolicyBinding, ownerUID, identityUID uuid.UUID) error {
+	err := s.policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(identitystore.Set, set.Name)
+		switch {
+		case errors.Is(err, identitystore.ErrPolicyNotFound):
+			record, err := recordObject(set, identitystore.Set)
+			if err != nil {
+				return err
+			}
+			if err := tx.Insert(&record); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		default:
+			if err := record.Decode(set); err != nil {
+				return err
+			}
+			if !launcherOwned(set, ownerUID) {
+				return identitystore.ErrPolicyExists
+			}
+		}
+		record, err = tx.Policy(identitystore.Binding, binding.Name)
+		switch {
+		case errors.Is(err, identitystore.ErrPolicyNotFound):
+			return insertBinding(tx, binding, identityUID)
+		case err != nil:
+			return err
+		default:
+			if err := record.Decode(binding); err != nil {
+				return err
+			}
+			if !launcherOwned(binding, ownerUID) {
+				return identitystore.ErrPolicyExists
+			}
+			return nil
+		}
+	})
+	return policyError(ctx, err)
+}

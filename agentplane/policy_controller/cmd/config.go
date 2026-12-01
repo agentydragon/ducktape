@@ -18,8 +18,7 @@ const (
 	// databaseURLEnv is the runtime Secret input holding the Policy Controller database's URL.
 	databaseURLEnv = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
 
-	identityStoreKubernetes = "kubernetes"
-	identityStoreDatabase   = "database"
+	identityStoreDatabase = "database"
 
 	maxDatabaseConnections = 100
 
@@ -42,12 +41,11 @@ type config struct {
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
-	// IdentityStore is where the Identity record lives: "kubernetes" or "database". Required.
+	// IdentityStore selects the existing PostgreSQL Identity database. Required.
 	IdentityStore string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
-	// BindingSweepIntervalSeconds is how often the replica holding the sweep lease deletes PolicyBindings that no
-	// live Identity owns. Required.
+	// BindingSweepIntervalSeconds is the leader's retry interval for checking policy owners. Required.
 	BindingSweepIntervalSeconds int `yaml:"binding_sweep_interval_seconds"`
 	// DatabaseURL is the runtime Secret input; it is never in the settings file.
 	DatabaseURL string `yaml:"-"`
@@ -79,13 +77,8 @@ func loadConfig() (config, error) {
 }
 
 func (c config) validate() error {
-	switch c.IdentityStore {
-	case identityStoreKubernetes:
-	case identityStoreDatabase:
-	case "":
-		return errors.New("identity_store is required (kubernetes or database)")
-	default:
-		return errors.New("identity_store must be kubernetes or database")
+	if c.IdentityStore != identityStoreDatabase {
+		return errors.New("identity_store must be database")
 	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("%s is required", databaseURLEnv)

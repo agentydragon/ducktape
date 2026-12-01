@@ -13,7 +13,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
-	toolscache "k8s.io/client-go/tools/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -23,7 +22,7 @@ import (
 type kubernetesIdentities struct {
 	objects   client.WithWatch
 	namespace string
-	informer  toolscache.SharedIndexInformer
+	informer  *policyInformer
 }
 
 func newKubernetesIdentities(objects client.WithWatch, namespace string) (*kubernetesIdentities, error) {
