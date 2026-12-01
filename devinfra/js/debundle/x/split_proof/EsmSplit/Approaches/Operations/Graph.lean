@@ -106,7 +106,12 @@ structure GraphPart where
   move's source, and its output is its input bytes. -/
   standIn : Bool := false
 
-private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except String GraphPart := do
+/-- With `retainRequests`, a module keeps every module it requested before the
+move, as a side-effect import where it no longer uses a binding. Its last named
+use may have moved into a later worker, which would otherwise load that module
+after the modules this one still requests directly. -/
+private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
+    Except String GraphPart := do
   let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
   let current : Program := ⟨part.file.name, part.modules.map fun m => { m with body := localRows m }⟩
   request.checkSelection current part.file.name (some part.file.nodes)
@@ -148,8 +153,14 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
         unless selected.isEmpty do
           external := external ++ [⟨provider, selected⟩]
     let priority := request.importPriority current m.name
+    let named := external ++ m.imports
+    let retained : List CoreJS.Import :=
+      if retainRequests && m.name != request.target then
+        priority.eraseDups.filterMap fun source =>
+          if named.any (·.source == source) then none else some ⟨source, []⟩
+      else []
     let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
-      (external ++ m.imports)
+      (named ++ retained)
     if m.name == request.target then request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
@@ -257,17 +268,27 @@ def checkedGraph (entry : String) (input : GraphInput)
         throw s!"the operation source `{request.source}` does not name a current module"
       if part.standIn then
         throw s!"the operation source `{request.source}` was read as an opaque stand-in"
-      let next := parts.set! index (← (part.move request).mapError fun why => s!"{part.file.name}: {why}")
-      let after := together next
-      checkGraph after
-      let pair ← checkProbePair installed (← install after)
-      let _ ← checkLinkedMove pair (allowInitializerSwap := true)
-      for original in before.modules do
-        let a ← EntryExports.resolve original.name pair.before.linked
-        let b ← EntryExports.resolve original.name pair.after.linked
-        unless decide (a.Perm b) do
-          throw s!"{original.name}: {EntryExports.mismatch a b}"
-      return next).mapError fun why => s!"operation {i + 1}: {why}"
+      let attempt (retainRequests : Bool) : Except String (Array GraphPart) := do
+        let next := parts.set! index (← (part.move request retainRequests).mapError
+          fun why => s!"{part.file.name}: {why}")
+        let after := together next
+        checkGraph after
+        let pair ← checkProbePair installed (← install after)
+        let _ ← checkLinkedMove pair (allowInitializerSwap := true)
+        for original in before.modules do
+          let a ← EntryExports.resolve original.name pair.before.linked
+          let b ← EntryExports.resolve original.name pair.after.linked
+          unless decide (a.Perm b) do
+            throw s!"{original.name}: {EntryExports.mismatch a b}"
+        return next
+      match attempt false with
+      | .ok next => pure next
+      | .error reason =>
+        -- Keep earlier requests when that gives a different module order.
+        let plain := (part.move request false).toOption.map fun p => (together (parts.set! index p)).evalOrder
+        let kept := (part.move request true).toOption.map fun p => (together (parts.set! index p)).evalOrder
+        if plain == kept then throw reason
+        (attempt true).mapError fun _ => reason).mapError fun why => s!"operation {i + 1}: {why}"
   return { program := together parts, parts := parts.toList, nodes }
 
 end EsmSplit.Approaches.Operations
