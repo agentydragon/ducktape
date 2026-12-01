@@ -293,6 +293,21 @@ The entry's two `import.meta` units both compute `new URL("<absolute
 path>", import.meta.url)`, whose value is independent of the module path.
 PLAN.md: "Move base-independent `import.meta.url` readers".
 
+### Peel with origin-relative `import.meta.url` (#21199)
+
+Built from #21199 (`cf255fc136`, on devel `11050f2a87`): the entry's two
+`new URL("/…", import.meta.url)` units are location-independent and move, so
+nothing stays in the entry. Same forward blocks, no span limit.
+
+| Selection                                          | Result                                                                                                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| whole entry: 48 blocks, 889 functions pulled       | operations 1–38 pass; operation 39 refused: `cannot exchange units 9727 and 9709; unit 9709 may throw ahead of units it follows in the source`. 292 s, 0.9 GiB per run |
+| first 8,785 units: 38 blocks, 802 functions pulled | accepted in one run, 311 s, 1.48 GiB: **90.5% of the entry's 9,707 executable units**                                                                                  |
+
+Block 39 holds 40 `const` declarations and 60 function declarations. Unit
+9709 is outside the entry's ordinals (0–9,708); under the default stand-in
+mode it is the vendor chunk's opaque stand-in unit. Root cause: in progress.
+
 ## Timing and memory
 
 Wall time and peak RSS per CLI run.
