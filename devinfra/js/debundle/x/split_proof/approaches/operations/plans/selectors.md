@@ -360,7 +360,98 @@ and its module names as targets; drop `import_order`, `inline_in_entry`
 and premises. A bridge to the Rust format is not needed; a translator of
 its templates' literal and property anchors into `has` is.
 
-## 4. Proposal
+## 4. Contiguous spec (owner's direction)
+
+Rollup emits each original module's surviving statements as one contiguous
+run in dependency order. A spec of contiguous ranges therefore splits the
+entry without reordering effects. It replaces the Rust grouping (§ 3).
+
+### Format
+
+An ordered partition of the chunk: a start bound, then one end bound per
+range. Range k ends where range k+1 starts, so each cut needs one anchor.
+
+```text
+{ "start": { "at": <sel> } | "chunk_start",
+  "ranges": [ { "name": "app/config/env", "end": { "after": <sel> } | { "before": <sel> } | "chunk_end" }, … ] }
+```
+
+- `<sel>`: the unit selectors of § 5 (`has`, `reads` / `read_by` + `kind`,
+  `shape`).
+- `after X`: the range ends with unit X. `before Y`: it ends just before Y.
+  A cut whose two neighbours are both unpinnable is dropped (the ranges
+  merge).
+- Names: the Rust module owning the majority of the range's units, else
+  `range/rNNNN`. A name reused later gets `.partN`.
+- No `include` / `exclude`: none was needed.
+- Compile: ranges in order become source-order moves
+  (`{source: entry, target: <name>.mjs, units: [a..b]}`, `importOrder`
+  computed). Units outside every range (import declarations, export lists)
+  stay in the entry.
+
+### Boundary reconstruction (no source maps)
+
+Signals, per gap between adjacent units, scored against the edges of the
+Rust spec's contiguous modules (1,675 positive and 1,861 negative labelled
+gaps; base rate 0.47):
+
+| Signal                                                                   | Result         |
+| ------------------------------------------------------------------------ | -------------- |
+| forward-free (no earlier unit references a later one)                    | P 0.45, R 0.45 |
+| short-range crossing ratio (refs spanning ≤ 15 units that cross the gap) | AUC 0.65       |
+| local minimum of the crossing ratio ∧ forward-free (chosen)              | P 0.80, R 0.21 |
+
+- The chosen rule keeps 837 of the 883 contiguous Rust modules unsplit
+  (95 %); 88 equal a range exactly. Recall is low because the Rust
+  taxonomy is finer than the original modules (most of its contiguous
+  modules are 1 unit).
+- 4,393 of 9,708 gaps fall between declarators of one declaration (the
+  minifier merges adjacent declarations across modules); 436 Rust edges sit
+  there. A merged declaration says nothing about module boundaries.
+- Minified identifiers leave no Rollup deconflicting suffixes (`$1`); the
+  app chunk holds no recognizable library runs (vendor is its own chunk).
+- Entry up to unit 8,785 (the template-provider bug stops peels at 8,786):
+  911 ranges, median 3 units, p90 9. One range spans 426–4739 (4,314
+  units): no gap in it is forward-free, as in the forward peel's block 4.
+- Bounds: `after` + `has` 665, `after` + `reads` 112, `after` + `shape` 83,
+  `after` + `read_by` 30, `before` 21; 4 cuts dropped. 611 of the 911
+  ranges take a Rust name.
+
+### Stability on snapshot B
+
+890 of 911 ranges resolve (one failing bound loses the two ranges it
+separates: 16 missing, 4 ambiguous, 1 inverted). 888 hold exactly the
+truth image of their A units plus code new in B; unit recall 100 %; 208
+new units joined ranges, 5 moved in from elsewhere.
+
+### CLI
+
+Devel `ed593b30c2`, entry, ranges up to unit 8,785 as source-order moves
+(910 moves), first refusal truncates the log (one run ≈ 650–690 s).
+
+| Log                                     | Result                                                                                               |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 910 range moves                         | op 114 (the 4,314-unit range) refused: `cannot exchange units 168 and 169; unit 169 may throw ahead` |
+| first 113 ranges                        | **accepted: 425 units (4.4 %), 669 s**                                                               |
+| same, ranges holding 168 and 169 merged | op 113 refused the same way one boundary earlier (`164 and 165`)                                     |
+| forward-peel comparison                 | 38 blocks of ≥ 100 units, functions pulled forward: 8,785 units (90.5 %)                             |
+
+- The refused move adds a module that imports many already-moved small
+  ranges. The checker then sees two adjacent earlier ranges exchanged,
+  though neither moves. Merging them shifts the refusal to the next
+  boundary down. Class (d), unexplained; not yet minimized. The forward
+  peel never hits it because units 0–400 sit in 4 blocks.
+- Variants: without contiguity in the forward-reference sense (cuts that
+  only ignore function references) the first refusal is a back edge to
+  the entry (d); with a facade (`main.mjs` first) the first peel out of
+  it is refused at units 0/1 (d).
+- (a), (b), (c), (e): none surfaced; a run shows only its first refusal.
+
+Next: minimize the 168/169 refusal (a Ducktape repro: two adjacent moved
+modules, then a third importing both); meanwhile coarsen ranges below 100
+units into blocks, as the peel does, and compare.
+
+## 5. Proposal
 
 ### Vocabulary (minimal)
 
