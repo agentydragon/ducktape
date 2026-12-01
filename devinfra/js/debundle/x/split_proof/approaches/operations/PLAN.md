@@ -44,10 +44,13 @@ Handling ideas below are untested sketches, not decisions.
 - [ ] **`super.x` in units that lower opaquely.** The 3 worker scripts
       (see classic scripts). #21055 admitted `super` on the concrete path
       only.
-- [ ] **Derived constructors with a non-guard `if` before `super(...)`.**
-      Only `if (...) throw ...` may precede the call
-      (`unsupported IfStatement before super`); first refusal of a lazy
-      chunk once its defaulted object-rest constructor lowers.
+- [ ] **Receiver binding state for derived constructors.** `derivedBody`
+      in [`Eval.lean`](../../EsmSplit/CoreJS/Eval.lean) runs a prefix, one
+      superclass call (possibly chosen by a terminal if/else) and the
+      continuation. Still refused: a second `super()` (a ReferenceError
+      after constructing the parent again), `super()` in loops or mid-branch,
+      `super.x` and `return` before the call. Sketch: `super(...)` as an
+      expression with a per-call receiver binding state in `Eval`.
 - [ ] **More of the intrinsic `Symbol`.** Well-known members are modeled
       ([CoreJS well-known symbols](../../model/README.md)). Across the
       probed app's 96 chunks, `Symbol.for` appears 139 times (130 calls,

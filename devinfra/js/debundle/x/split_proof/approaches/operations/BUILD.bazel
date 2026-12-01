@@ -379,6 +379,8 @@ js_test(
         "fixtures/super_members/consumer.mjs",
         "fixtures/super_members/entry.mjs",
         "fixtures/super_members/operations.json",
+        "fixtures/super_prefix/consumer.mjs",
+        "fixtures/super_prefix/entry.mjs",
         "fixtures/wrapped_classes/consumer.mjs",
         "fixtures/wrapped_classes/entry.mjs",
         "//devinfra/js/debundle/x/split_proof:observe_module",
