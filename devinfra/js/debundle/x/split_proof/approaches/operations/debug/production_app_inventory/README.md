@@ -304,9 +304,25 @@ nothing stays in the entry. Same forward blocks, no span limit.
 | whole entry: 48 blocks, 889 functions pulled       | operations 1–38 pass; operation 39 refused: `cannot exchange units 9727 and 9709; unit 9709 may throw ahead of units it follows in the source`. 292 s, 0.9 GiB per run |
 | first 8,785 units: 38 blocks, 802 functions pulled | accepted in one run, 311 s, 1.48 GiB: **90.5% of the entry's 9,707 executable units**                                                                                  |
 
-Block 39 holds 40 `const` declarations and 60 function declarations. Unit
-9709 is outside the entry's ordinals (0–9,708); under the default stand-in
-mode it is the vendor chunk's opaque stand-in unit. Root cause: in progress.
+Block 39 holds 40 `const` declarations and 60 function declarations, with no
+expression statements. Unit 9709 is outside the entry's ordinals (0–9,708).
+Under the default stand-in mode, the vendor chunk is one opaque unit with id 9709. The graph has no unit 9727 (input size 9,710), so that id comes from
+the move itself.
+
+Bisection: keep blocks 1–38 and re-plan block 39 as forward blocks of 10, with
+the same function pulling and cut rules (9 blocks). Blocks 39a–39d (units
+8786–8825) pass. Block 39e (8826–8835) is refused:
+`cannot exchange units 8809 and 8816; unit 8825 may throw ahead`. The
+refusal names units of the already moved blocks 39c and 39d, not of 39e.
+
+Each block's import list (the predicted `importOrder`, which the CLI
+accepted) names only earlier blocks and the original providers. So ECMA-262
+evaluation order would keep 39c before 39d. The schedule the checker compares
+puts unit 8825 (39d) ahead of 8809 (39c). Not yet classified: either the
+linked schedule orders the new modules differently from their import lists,
+or the refusal reports units other than the reordered ones. The refusal
+names only unit ids, which here include ids outside the input. See the PLAN
+item "Name the modules in exchange refusals".
 
 ## Timing and memory
 

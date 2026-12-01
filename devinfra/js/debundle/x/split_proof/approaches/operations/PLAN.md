@@ -227,6 +227,16 @@ Handling ideas below are untested sketches, not decisions.
     (`import *`, literal `import()`), under a premise that nothing outside
     the graph enumerates or star-exports it. On hold.
 
+- [ ] **Name the modules in exchange refusals.** `cannot exchange units A and
+B` reports only linked unit ids. On the probed entry, a 38-block peel
+      log is refused at block 39 with an id outside the input (9727, where
+      the input has 9,710). Re-planned as 10-unit blocks, the refusal names
+      units of two earlier, already accepted blocks, whose import lists keep
+      them in source order
+      ([measurements](debug/production_app_inventory/README.md#peel-with-origin-relative-importmetaurl-21199)).
+      Report each exchanged unit's module and position in both schedules,
+      and the module evaluation order, so that a planner or schedule cause
+      can be told from a real effect-ordering constraint.
 - [ ] **Lower only what a move needs.** Every run lowers the whole static
       graph, so a refusal anywhere refuses every chunk that reaches it, and
       even a refusal costs ~31 s. Decide what the proof needs from modules
