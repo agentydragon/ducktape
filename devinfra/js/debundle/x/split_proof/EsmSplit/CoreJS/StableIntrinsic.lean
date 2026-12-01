@@ -34,32 +34,29 @@ private theorem pureRead {w : World} {ref value} (h : w.StableRead ref value) :
   simp only [readHostRef, h]
   rfl
 
+private theorem evalRead_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+    (route : d.dispatched = true) (env : Env) (n : Nat) :
+    evalExpr (W := w) (n + 3) env d.readExpr = pure d.value.val := by
+    have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
+      pureRead hw.1
+    have property : (readHostRef (.property d.owner d.key) : M w Val) = pure d.value.val :=
+      pureRead hw.2
+    change
+      (readHostRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str d.key) :
+          M w Val) =
+        _
+    rw [binding, M.pure_bind]
+    change hostMember d.owner d.key = _
+    simp only [dispatched, Bool.and_eq_true, Bool.not_eq_true'] at route
+    simp only [hostMember, route.1, route.2, Bool.false_eq_true, ↓reduceIte, property]
+
 private theorem evalRead {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     (route : d.dispatched = true) (env : Env) (fuel : Nat) :
     (evalExpr fuel env d.readExpr : M w Val) = outOfFuel ∨
       evalExpr (W := w) fuel env d.readExpr = pure d.value.val := by
-  cases fuel with
-  | zero => exact Or.inl rfl
-  | succ n =>
-    cases n with
-    | zero => exact Or.inl rfl
-    | succ n =>
-      cases n with
-      | zero => exact Or.inl rfl
-      | succ n =>
-        apply Or.inr
-        have binding : (readHostRef (.binding d.binding) : M w Val) = pure (.host d.owner) :=
-          pureRead hw.1
-        have property : (readHostRef (.property d.owner d.key) : M w Val) = pure d.value.val :=
-          pureRead hw.2
-        change
-          (readHostRef (.binding d.binding) >>= fun base => getProp (callFn _) base (.str d.key) :
-              M w Val) =
-            _
-        rw [binding, M.pure_bind]
-        change hostMember d.owner d.key = _
-        simp only [dispatched, Bool.and_eq_true, Bool.not_eq_true'] at route
-        simp only [hostMember, route.1, route.2, Bool.false_eq_true, ↓reduceIte, property]
+  match fuel with
+  | 0 | 1 | 2 => exact Or.inl rfl
+  | n + 3 => exact Or.inr (evalRead_ok hw route env n)
 
 private def readMatch (d : StableIntrinsic) : (e : Expr) → Option (PLift (e = d.readExpr))
   | .get (.prim (.globalRef name) []) (.str key) =>
@@ -75,11 +72,13 @@ been proved Numbers. No rewriting of the initializer or coercion is allowed. -/
 def evalValue? (d : StableIntrinsic) (e : Expr) :
     Option
       (PLift
-        (∀ w,
+        ((∀ w,
           d.Satisfied w →
             ∀ fuel env,
               (evalExpr fuel env e : M w Val) = outOfFuel ∨
-                ∃ value : Val, evalExpr (W := w) fuel env e = pure value)) :=
+                ∃ value : Val, evalExpr (W := w) fuel env e = pure value) ∧
+          ∀ w, d.Satisfied w → ∀ fuel env, 4 ≤ fuel →
+            ∃ value : Val, evalExpr (W := w) fuel env e = pure value)) :=
   do
   let ⟨route⟩ ←
     if h : d.dispatched = true then
@@ -87,7 +86,10 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
     else
       none
   if let some ⟨eq⟩ := d.readMatch e then
-    return ⟨fun w hw fuel env => eq ▸ (evalRead hw route env fuel).imp_right (fun h => ⟨_, h⟩)⟩
+    return ⟨⟨fun w hw fuel env => eq ▸ (evalRead hw route env fuel).imp_right (fun h => ⟨_, h⟩),
+      fun w hw fuel env h => by
+        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
+        exact eq ▸ ⟨_, evalRead_ok hw route env n⟩⟩⟩
   match he : e with
   | .binary .div left (.num denominator) =>
     match kind : d.value with
@@ -95,7 +97,7 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
       none
     | .number bits =>
       let ⟨eq⟩ ← d.readMatch left
-      return ⟨by
+      return ⟨⟨by
           intro w hw fuel env
           rw [he, eq]
           cases fuel with
@@ -107,7 +109,13 @@ def evalValue? (d : StableIntrinsic) (e : Expr) :
               rw [evalExpr]
               rcases evalRead hw route env (n + 1) with out | number
               · rw [out]; exact Or.inl rfl
-              · rw [number, kind]; exact Or.inr ⟨_, rfl⟩⟩
+              · rw [number, kind]; exact Or.inr ⟨_, rfl⟩,
+        by
+          intro w hw fuel env h
+          rw [he, eq]
+          obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 4 := ⟨fuel - 4, by omega⟩
+          rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw route env n, kind]
+          exact ⟨_, rfl⟩⟩⟩
   | _ =>
     none
 

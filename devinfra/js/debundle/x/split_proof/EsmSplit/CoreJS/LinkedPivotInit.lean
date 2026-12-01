@@ -295,7 +295,7 @@ theorem pureDecl_noThrow {intrinsics : List StableIntrinsic} {st : Stmt}
       unfold execStmt
       refine noThrow_bind ?_ fun v s1 _ =>
         noThrow_bind (neverThrows_initVar _ _ _ s1) fun _ _ _ => noThrow_pure _ _
-      rcases evaluate w hw n env with fuel | ⟨v, value⟩
+      rcases evaluate.1 w hw n env with fuel | ⟨v, value⟩
       · rw [fuel]; trivial
       · rw [value]; trivial
 
