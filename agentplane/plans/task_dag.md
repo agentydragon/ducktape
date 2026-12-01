@@ -3739,7 +3739,7 @@ flowchart LR
     ACTION_POLICY_IDENTITY_SUBJECT -. Policies tab Action section .-> SANDBOX_IDENTITY_SURFACES
     IDENTITY_VIEW_READINESS[Unscheduled: check every Identity-view service reports ready only once the view is current]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
-    IDENTITY_DB_WIRE[Proto contract for claims, declared records and revision]
+    IDENTITY_DB_WIRE[Proto contract for claims and revision]
     IDENTITY_DB_FOUNDATION[PolicyService gets its own database and migrations]
     IDENTITY_BINDING_LABEL_OWNERSHIP[Identity-owned bindings use a label, a cascade and a sweeper]
     IDENTITY_DB_RECORDS[PolicyService serves Identities from its database behind a flag]
@@ -3822,10 +3822,10 @@ graph edges are technical prerequisites. `IDENTITY_DB_WIRE`, `IDENTITY_DB_FOUNDA
 `IDENTITY_BINDING_LABEL_OWNERSHIP` start together; after the records node, claims, the provider's acceptance
 test and the test-support migration run in parallel, and the three claim owners run in parallel after claims.
 
-### `IDENTITY_DB_WIRE` — proto contract for claims, declared records and revision
+### `IDENTITY_DB_WIRE` — proto contract for claims and revision
 
-Slice 4.1, landed (#21049): additive `policy_service.proto` messages, the `declaration_services` and
-`claim_owners` caller roles and the method authorization table. Contract:
+Slice 4.1, landed (#21049): additive `policy_service.proto` messages, the
+`claim_owners` caller role and the method authorization table. Contract:
 [`policy_controller/SPEC.md`](../policy_controller/SPEC.md); handlers are slices 4.4 and 4.5.
 
 ### `IDENTITY_DB_FOUNDATION` — PolicyService gets its own database and migrations

@@ -2,7 +2,6 @@ package identitystore
 
 import (
 	"errors"
-	"reflect"
 	"sync"
 	"testing"
 
@@ -166,74 +165,16 @@ func TestDeleteLeavesATombstoneAndRevisionsSurviveARestart(t *testing.T) {
 	}
 }
 
-func TestDeleteRefusesAnotherIncarnationAndADeclaredIdentity(t *testing.T) {
+func TestDeleteRefusesAnotherIncarnation(t *testing.T) {
 	store, _ := openMigrated(t)
 	plain := create(t, store, "plain")
 	if _, err := store.Delete(t.Context(), "plain", uuid.New(), false); !errors.Is(err, ErrChanged) {
 		t.Fatalf("Delete of another incarnation: %v", err)
 	}
-	declared, err := store.Declare(t.Context(), "declared", "test", "declaration-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Delete(t.Context(), "declared", declared.UID, false); !errors.Is(err, ErrDeclared) {
-		t.Fatalf("Delete of a declared Identity: %v", err)
-	}
-	if revisionOf(t, store) != 2 {
-		t.Fatalf("refused deletes bumped the revision to %d", revisionOf(t, store))
+	if revisionOf(t, store) != 1 {
+		t.Fatalf("a refused delete bumped the revision to %d", revisionOf(t, store))
 	}
 	if _, err := store.Get(t.Context(), plain.Name); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestDeclareCreatesUpdatesAndNeverTakesOver(t *testing.T) {
-	store, _ := openMigrated(t)
-	declared, err := store.Declare(t.Context(), "agent", "first", "declaration-a")
-	if err != nil || declared.Declaration == nil || *declared.Declaration != "declaration-a" || declared.Revision != 1 {
-		t.Fatalf("Declare = %+v, %v", declared, err)
-	}
-	same, err := store.Declare(t.Context(), "agent", "first", "declaration-a")
-	if err != nil || !reflect.DeepEqual(same, declared) || revisionOf(t, store) != 1 {
-		t.Fatalf("unchanged Declare = %+v, %v (counter %d)", same, err, revisionOf(t, store))
-	}
-	updated, err := store.Declare(t.Context(), "agent", "second", "declaration-a")
-	if err != nil || updated.UID != declared.UID || updated.Description != "second" || updated.Revision != 2 {
-		t.Fatalf("description update = %+v, %v", updated, err)
-	}
-	if _, err := store.Declare(t.Context(), "agent", "taken", "declaration-b"); !errors.Is(err, ErrNotDeclaredBy) {
-		t.Fatalf("Declare under another declaration: %v", err)
-	}
-	create(t, store, "plain")
-	if _, err := store.Declare(t.Context(), "plain", "taken", "declaration-a"); !errors.Is(err, ErrNotDeclaredBy) {
-		t.Fatalf("Declare over an undeclared Identity: %v", err)
-	}
-}
-
-func TestWithdrawDeletesOnlyTheDeclaredIncarnation(t *testing.T) {
-	store, _ := openMigrated(t)
-	declared, err := store.Declare(t.Context(), "agent", "test", "declaration-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Withdraw(t.Context(), "agent", declared.UID, "declaration-b"); !errors.Is(err, ErrNotDeclaredBy) {
-		t.Fatalf("Withdraw by another declaration: %v", err)
-	}
-	if _, err := store.Withdraw(t.Context(), "agent", uuid.New(), "declaration-a"); !errors.Is(err, ErrChanged) {
-		t.Fatalf("Withdraw of another incarnation: %v", err)
-	}
-	revision, err := store.Withdraw(t.Context(), "agent", declared.UID, "declaration-a")
-	if err != nil || revision == nil || *revision != 2 {
-		t.Fatalf("Withdraw = %v, %v; want revision 2", revision, err)
-	}
-	if _, err := store.Get(t.Context(), "agent"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("withdrawn Identity remains: %v", err)
-	}
-	if revision, err := store.Withdraw(t.Context(), "agent", declared.UID, "declaration-a"); err != nil || revision != nil || revisionOf(t, store) != 2 {
-		t.Fatalf("Withdraw of an absent Identity = %v, %v", revision, err)
-	}
-	plain := create(t, store, "plain")
-	if _, err := store.Withdraw(t.Context(), "plain", plain.UID, "declaration-a"); !errors.Is(err, ErrNotDeclaredBy) {
-		t.Fatalf("Withdraw of an undeclared Identity: %v", err)
 	}
 }

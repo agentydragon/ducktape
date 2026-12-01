@@ -139,14 +139,6 @@ func (k *kubernetesIdentities) remove(ctx context.Context, record identityRecord
 	return nil, nil
 }
 
-func (*kubernetesIdentities) declare(context.Context, string, string, string) (identityRecord, error) {
-	return identityRecord{}, status.Error(codes.Unimplemented, "declared Identities need identity_store: database")
-}
-
-func (*kubernetesIdentities) withdraw(context.Context, string, string, string) (*int64, error) {
-	return nil, status.Error(codes.Unimplemented, "declared Identities need identity_store: database")
-}
-
 var errClaimsNeedDatabase = status.Error(codes.Unimplemented, "Identity claims need identity_store: database")
 
 func (*kubernetesIdentities) registerClaim(context.Context, ClaimOwnerKind, *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error) {

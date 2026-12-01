@@ -25,54 +25,76 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
+const policyNamespace = "fake-policy-namespace"
+
 type fakeRecord struct {
 	uid         string
 	description string
-	declaration string
-	claims      int
+	// key is the idempotency key of the CreateIdentity that made the record; empty for a record another caller made.
+	key    string
+	claims int
 }
 
-// fakePolicyService answers the declared RPCs as PolicyService documents them.
+// fakePolicyService answers the ordinary Identity RPCs as PolicyService documents them.
 type fakePolicyService struct {
 	records map[string]*fakeRecord
 	minted  int
+	deletes []*policypb.DeleteIdentityRequest
 }
 
 func newFakePolicyService() *fakePolicyService {
 	return &fakePolicyService{records: map[string]*fakeRecord{}}
 }
 
-func (f *fakePolicyService) DeclareIdentity(_ context.Context, in *policypb.DeclareIdentityRequest, _ ...grpc.CallOption) (*policypb.DeclareIdentityResponse, error) {
+// seed makes a record that no provider created.
+func (f *fakePolicyService) seed(name, description string) *fakeRecord {
+	f.minted++
+	record := &fakeRecord{uid: fmt.Sprintf("record-uid-%d", f.minted), description: description}
+	f.records[name] = record
+	return record
+}
+
+func (f *fakePolicyService) GetIdentity(_ context.Context, in *policypb.GetIdentityRequest, _ ...grpc.CallOption) (*policypb.GetIdentityResponse, error) {
 	record, exists := f.records[in.GetName()]
-	if exists && record.declaration != in.GetDeclaration() {
-		return nil, status.Error(codes.AlreadyExists, "name held by another declaration")
-	}
 	if !exists {
-		f.minted++
-		record = &fakeRecord{uid: fmt.Sprintf("record-uid-%d", f.minted), declaration: in.GetDeclaration()}
-		f.records[in.GetName()] = record
+		return nil, status.Error(codes.NotFound, "Identity not found")
 	}
-	record.description = in.GetDescription()
-	return &policypb.DeclareIdentityResponse{Identity: &policypb.Identity{
-		Identity: &policypb.PolicyResourceIdentity{Name: in.GetName(), Uid: record.uid},
+	return &policypb.GetIdentityResponse{Identity: &policypb.Identity{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: in.GetName(), Uid: record.uid},
 		Spec:     &resourcepb.IdentitySpec{Description: record.description},
-		Declared: true,
 	}}, nil
 }
 
-func (f *fakePolicyService) WithdrawDeclaredIdentity(_ context.Context, in *policypb.WithdrawDeclaredIdentityRequest, _ ...grpc.CallOption) (*policypb.WithdrawDeclaredIdentityResponse, error) {
+func (f *fakePolicyService) CreateIdentity(_ context.Context, in *policypb.CreateIdentityRequest, _ ...grpc.CallOption) (*policypb.CreateIdentityResponse, error) {
 	record, exists := f.records[in.GetName()]
-	if !exists {
-		return &policypb.WithdrawDeclaredIdentityResponse{}, nil
+	switch {
+	case exists && (in.GetIdempotencyKey() == "" || record.key != in.GetIdempotencyKey()):
+		return nil, status.Error(codes.AlreadyExists, "an Identity of that name exists")
+	case exists && record.description != in.GetDescription():
+		return nil, status.Error(codes.AlreadyExists, "this idempotency_key created another request")
+	case !exists:
+		f.minted++
+		record = &fakeRecord{uid: fmt.Sprintf("record-uid-%d", f.minted), description: in.GetDescription(), key: in.GetIdempotencyKey()}
+		f.records[in.GetName()] = record
 	}
-	if record.uid != in.GetUid() || record.declaration != in.GetDeclaration() {
-		return nil, status.Error(codes.FailedPrecondition, "not the declared incarnation")
-	}
-	if record.claims > 0 {
+	return &policypb.CreateIdentityResponse{Identity: &policypb.Identity{
+		Identity: &policypb.PolicyResourceIdentity{Namespace: policyNamespace, Name: in.GetName(), Uid: record.uid},
+	}}, nil
+}
+
+func (f *fakePolicyService) DeleteIdentity(_ context.Context, in *policypb.DeleteIdentityRequest, _ ...grpc.CallOption) (*policypb.DeleteIdentityResponse, error) {
+	f.deletes = append(f.deletes, in)
+	record, exists := f.records[in.GetName()]
+	switch {
+	case in.GetNamespace() != policyNamespace || !exists:
+		return nil, status.Error(codes.NotFound, "Identity not found")
+	case record.uid != in.GetUid():
+		return nil, status.Error(codes.Aborted, "Identity changed")
+	case record.claims > 0:
 		return nil, status.Error(codes.FailedPrecondition, "Identity has claims")
 	}
 	delete(f.records, in.GetName())
-	return &policypb.WithdrawDeclaredIdentityResponse{}, nil
+	return &policypb.DeleteIdentityResponse{}, nil
 }
 
 type testManager struct {
@@ -119,95 +141,132 @@ func get(t *testing.T, kube client.Client, cr *v1alpha1.Identity) *v1alpha1.Iden
 	return stored
 }
 
-func TestCreateDeclaresTheRecordAndReportsItsOwnUID(t *testing.T) {
-	policy := newFakePolicyService()
-	cr := newIdentity("A fake agent")
-	r, kube := newReconcilerFor(t, policy, cr)
-
-	for range 2 {
+// settle reconciles enough times for a create, the Observe that learns the UID, and a verifying pass.
+func settle(t *testing.T, r *managed.Reconciler, cr *v1alpha1.Identity) {
+	t.Helper()
+	for range 3 {
 		if err := reconcileOnce(t, r, cr); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+func syncedFalse(t *testing.T, stored *v1alpha1.Identity) {
+	t.Helper()
+	if synced := stored.GetCondition(xpv2.TypeSynced); synced.Status != corev1.ConditionFalse || synced.Reason != xpv2.ReasonReconcileError {
+		t.Fatalf("not reported as a reconcile error: %+v", synced)
+	}
+}
+
+func TestCreateCreatesTheRecordAndReportsItsOwnUID(t *testing.T) {
+	policy := newFakePolicyService()
+	cr := newIdentity("A fake agent")
+	r, kube := newReconcilerFor(t, policy, cr)
+
+	settle(t, r, cr)
 	stored := get(t, kube, cr)
 	if got := meta.GetExternalName(stored); got != "fake-agent" {
 		t.Fatalf("external name = %q, want the object name", got)
 	}
 	record := policy.records["fake-agent"]
-	if record == nil || record.declaration != "fake-namespace/fake-agent" || record.description != "A fake agent" {
-		t.Fatalf("record = %+v", record)
+	if record == nil || record.key != "crossplane-provider-agentplane/object-uid-1" || record.description != "A fake agent" || policy.minted != 1 {
+		t.Fatalf("record = %+v after %d minted", record, policy.minted)
 	}
 	if got := stored.Status.AtProvider.UID; got != record.uid || got == string(stored.UID) {
 		t.Fatalf("status UID = %q, want the record UID %q, not metadata.uid", got, record.uid)
 	}
+	if synced := stored.GetCondition(xpv2.TypeSynced); synced.Status != corev1.ConditionTrue {
+		t.Fatalf("synced = %+v", synced)
+	}
 }
 
-func TestReappliedManifestKeepsTheRecordUID(t *testing.T) {
+func TestCreateAfterACrashBeforeItsResultWasRecordedMakesNoSecondRecord(t *testing.T) {
 	policy := newFakePolicyService()
-	first := newIdentity("A fake agent")
-	r, kube := newReconcilerFor(t, policy, first)
-	for range 2 {
-		if err := reconcileOnce(t, r, first); err != nil {
-			t.Fatal(err)
-		}
-	}
-	original := policy.records["fake-agent"].uid
+	cr := newIdentity("A fake agent")
+	// The record exists, made by this object's key; Crossplane never recorded that Create succeeded.
+	policy.records["fake-agent"] = &fakeRecord{uid: "record-uid-1", description: "A fake agent", key: "crossplane-provider-agentplane/object-uid-1"}
+	policy.minted = 1
+	meta.SetExternalName(cr, "fake-agent")
+	meta.SetExternalCreatePending(cr, time.Now())
+	r, kube := newReconcilerFor(t, policy, cr)
 
-	// An unchanged re-apply reconciles again.
-	if err := reconcileOnce(t, r, first); err != nil {
+	settle(t, r, cr)
+	if got := get(t, kube, cr).Status.AtProvider.UID; got != "record-uid-1" || policy.minted != 1 {
+		t.Fatalf("status UID = %q after %d minted, want the existing record and no other", got, policy.minted)
+	}
+}
+
+func TestRecordOfAnotherCallerIsReportedNotAdoptedOrDeleted(t *testing.T) {
+	policy := newFakePolicyService()
+	foreign := policy.seed("fake-agent", "Another caller's agent")
+	cr := newIdentity("A fake agent")
+	r, kube := newReconcilerFor(t, policy, cr)
+
+	settle(t, r, cr)
+	stored := get(t, kube, cr)
+	syncedFalse(t, stored)
+	if stored.Status.AtProvider.UID != "" || policy.records["fake-agent"] != foreign || foreign.description != "Another caller's agent" {
+		t.Fatalf("adopted or changed another caller's record: status %+v, record %+v", stored.Status.AtProvider, policy.records["fake-agent"])
+	}
+
+	if err := kube.Delete(context.Background(), stored); err != nil {
 		t.Fatal(err)
 	}
-	if got := get(t, kube, first).Status.AtProvider.UID; got != original {
-		t.Fatalf("UID after re-apply = %q, want %q", got, original)
+	settle(t, r, cr)
+	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(cr), &v1alpha1.Identity{}); err == nil {
+		t.Fatal("object still held after deletion")
 	}
-
-	// An object deleted with the Orphan policy and applied again is a new object (new metadata.uid)
-	// declaring the same name: it adopts the record.
-	second := newIdentity("A fake agent")
-	second.UID = types.UID("object-uid-2")
-	r, kube = newReconcilerFor(t, policy, second)
-	for range 2 {
-		if err := reconcileOnce(t, r, second); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := get(t, kube, second).Status.AtProvider.UID; got != original || policy.minted != 1 {
-		t.Fatalf("recreated object reports UID %q after %d records minted, want %q after 1", got, policy.minted, original)
+	if policy.records["fake-agent"] != foreign || len(policy.deletes) != 0 {
+		t.Fatalf("deleting the conflicting object deleted the other caller's record: %d deletes", len(policy.deletes))
 	}
 }
 
-func TestObserveAfterExternalDeletionReportsTheNewIncarnation(t *testing.T) {
+func TestRecordReplacedByAnotherCallerIsReportedAndNeverDeleted(t *testing.T) {
 	policy := newFakePolicyService()
 	cr := newIdentity("A fake agent")
 	r, kube := newReconcilerFor(t, policy, cr)
-	for range 2 {
-		if err := reconcileOnce(t, r, cr); err != nil {
-			t.Fatal(err)
-		}
+	settle(t, r, cr)
+	delete(policy.records, "fake-agent")
+	replacement := policy.seed("fake-agent", "A fake agent")
+
+	if err := reconcileOnce(t, r, cr); err != nil {
+		t.Fatal(err)
 	}
+	stored := get(t, kube, cr)
+	syncedFalse(t, stored)
+	if err := kube.Delete(context.Background(), stored); err != nil {
+		t.Fatal(err)
+	}
+	settle(t, r, cr)
+	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(cr), &v1alpha1.Identity{}); err == nil {
+		t.Fatal("object still held after deletion")
+	}
+	if policy.records["fake-agent"] != replacement || len(policy.deletes) != 0 {
+		t.Fatalf("deleted a record this object did not create: %d deletes", len(policy.deletes))
+	}
+}
+
+func TestRecordDeletedByAnotherCallerIsReportedNotRecreated(t *testing.T) {
+	policy := newFakePolicyService()
+	cr := newIdentity("A fake agent")
+	r, kube := newReconcilerFor(t, policy, cr)
+	settle(t, r, cr)
 	delete(policy.records, "fake-agent")
 
 	if err := reconcileOnce(t, r, cr); err != nil {
 		t.Fatal(err)
 	}
-	record := policy.records["fake-agent"]
-	if record == nil || record.uid != "record-uid-2" {
-		t.Fatalf("record not redeclared under a new UID: %+v", record)
-	}
-	if got := get(t, kube, cr).Status.AtProvider.UID; got != record.uid {
-		t.Fatalf("status UID = %q, want the new incarnation %q", got, record.uid)
+	syncedFalse(t, get(t, kube, cr))
+	if len(policy.records) != 0 || policy.minted != 1 {
+		t.Fatalf("recreated a record under a new UID: %d records, %d minted", len(policy.records), policy.minted)
 	}
 }
 
-func TestChangedDescriptionIsDeclaredAgainWithTheSameUID(t *testing.T) {
+func TestChangedDescriptionIsRefusedAndTheRecordIsLeftAlone(t *testing.T) {
 	policy := newFakePolicyService()
 	cr := newIdentity("Before")
 	r, kube := newReconcilerFor(t, policy, cr)
-	for range 2 {
-		if err := reconcileOnce(t, r, cr); err != nil {
-			t.Fatal(err)
-		}
-	}
+	settle(t, r, cr)
 	original := policy.records["fake-agent"].uid
 	stored := get(t, kube, cr)
 	stored.Spec.ForProvider.Description = "After"
@@ -218,12 +277,9 @@ func TestChangedDescriptionIsDeclaredAgainWithTheSameUID(t *testing.T) {
 	if err := reconcileOnce(t, r, cr); err != nil {
 		t.Fatal(err)
 	}
-	record := policy.records["fake-agent"]
-	if record.description != "After" || record.uid != original {
-		t.Fatalf("record = %+v, want the new description under UID %q", record, original)
-	}
-	if got := get(t, kube, cr).Status.AtProvider; got.Description != "After" || got.UID != original {
-		t.Fatalf("status = %+v", got)
+	syncedFalse(t, get(t, kube, cr))
+	if record := policy.records["fake-agent"]; record.description != "Before" || record.uid != original || policy.minted != 1 {
+		t.Fatalf("record = %+v after %d minted, want it untouched", record, policy.minted)
 	}
 }
 
@@ -231,12 +287,9 @@ func TestDeleteWithheldByClaimsLeavesTheFinalizerUntilReleased(t *testing.T) {
 	policy := newFakePolicyService()
 	cr := newIdentity("A fake agent")
 	r, kube := newReconcilerFor(t, policy, cr)
-	for range 2 {
-		if err := reconcileOnce(t, r, cr); err != nil {
-			t.Fatal(err)
-		}
-	}
-	policy.records["fake-agent"].claims = 1
+	settle(t, r, cr)
+	record := policy.records["fake-agent"]
+	record.claims = 1
 	if err := kube.Delete(context.Background(), get(t, kube, cr)); err != nil {
 		t.Fatal(err)
 	}
@@ -247,45 +300,30 @@ func TestDeleteWithheldByClaimsLeavesTheFinalizerUntilReleased(t *testing.T) {
 			t.Fatal(err)
 		}
 		held := get(t, kube, cr)
-		if synced := held.GetCondition(xpv2.TypeSynced); synced.Status != corev1.ConditionFalse || synced.Reason != xpv2.ReasonReconcileError {
-			t.Fatalf("claim-held delete not reported as a reconcile error: %+v", synced)
-		}
+		syncedFalse(t, held)
 		if held.DeletionTimestamp == nil || len(held.Finalizers) == 0 {
 			t.Fatalf("object released while claims remain: %+v", held.ObjectMeta)
 		}
-		if policy.records["fake-agent"] == nil {
-			t.Fatal("record withdrawn while claims remain")
+		if policy.records["fake-agent"] != record {
+			t.Fatal("record deleted while claims remain")
 		}
 	}
 
-	policy.records["fake-agent"].claims = 0
-	// Withdraw, then the verifying reconcile that removes the finalizer.
+	record.claims = 0
+	// Delete, then the verifying reconcile that removes the finalizer.
 	for range 2 {
 		if err := reconcileOnce(t, r, cr); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if len(policy.records) != 0 {
-		t.Fatal("record not withdrawn after the claims were released")
+		t.Fatal("record not deleted after the claims were released")
+	}
+	if last := policy.deletes[len(policy.deletes)-1]; last.GetNamespace() != policyNamespace || last.GetUid() != record.uid {
+		t.Fatalf("delete request = %v, want the policy namespace and the recorded UID", last)
 	}
 	if err := kube.Get(context.Background(), client.ObjectKeyFromObject(cr), &v1alpha1.Identity{}); err == nil {
-		t.Fatal("object still held after the record was withdrawn")
-	}
-}
-
-func TestDeclarationConflictIsReportedNotAdopted(t *testing.T) {
-	policy := newFakePolicyService()
-	policy.records["fake-agent"] = &fakeRecord{uid: "foreign-uid", declaration: "other/declaration"}
-	e := &external{policy: policy}
-	cr := newIdentity("A fake agent")
-	meta.SetExternalName(cr, "fake-agent")
-
-	_, err := e.Create(context.Background(), cr)
-	if status.Code(err) != codes.AlreadyExists {
-		t.Fatalf("Create error = %v, want ALREADY_EXISTS", err)
-	}
-	if cr.Status.AtProvider.UID != "" {
-		t.Fatal("recorded a UID for a record another declaration owns")
+		t.Fatal("object still held after the record was deleted")
 	}
 }
 

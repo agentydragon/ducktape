@@ -53,7 +53,7 @@ const (
 type backendFixture struct {
 	database bool
 	service  *Service
-	// app reads and writes; provider only declares; unlisted holds no role.
+	// app and provider read and write; unlisted holds no role.
 	app, provider, unlisted policypb.PolicyServiceClient
 	// owners are the claim owners by kind.
 	owners map[ClaimOwnerKind]policypb.PolicyServiceClient
@@ -97,7 +97,7 @@ func newBackendFixture(t *testing.T, kube client.WithWatch, database bool, url s
 		}
 		f.store, records = store, store
 	}
-	service, err := New(policyNS, nil, kube, []string{appURI}, []string{appURI}, []string{providerURI}, claimOwnerServices, records)
+	service, err := New(policyNS, nil, kube, []string{appURI, providerURI}, []string{appURI, providerURI}, claimOwnerServices, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,8 +174,8 @@ func TestCreateIsReadBackThroughGetIdentity(t *testing.T) {
 			t.Fatalf("GetIdentity = %v, %v; want %v", got, err, created)
 		}
 		if f.database {
-			if _, err := uuid.Parse(created.GetIdentity().GetUid()); err != nil || created.Revision == nil || created.GetDeclared() {
-				t.Fatalf("database Identity = %v: want a UUID, a revision and no declaration", created)
+			if _, err := uuid.Parse(created.GetIdentity().GetUid()); err != nil || created.Revision == nil {
+				t.Fatalf("database Identity = %v: want a UUID and a revision", created)
 			}
 		} else if created.Revision != nil {
 			t.Fatalf("Kubernetes Identity carries revision %d", created.GetRevision())
@@ -412,77 +412,41 @@ func TestSandboxGrantResolvesItsIdentityInBothBackends(t *testing.T) {
 	})
 }
 
-func TestDeclarationsAreOwnedByTheirProvider(t *testing.T) {
-	f := newBackendFixture(t, newKubeClient(t, policySetObject("base")), true, integrationDatabase.Clone(t))
-	declare := func(client policypb.PolicyServiceClient, name, description, declaration string) (*policypb.DeclareIdentityResponse, error) {
-		return client.DeclareIdentity(testContext(t), &policypb.DeclareIdentityRequest{Name: name, Description: description, Declaration: declaration})
-	}
-	declared, err := declare(f.provider, "declared", "first", "declaration-a")
-	if err != nil || !declared.GetIdentity().GetDeclared() || declared.GetIdentity().Revision == nil {
-		t.Fatalf("Declare = %v, %v", declared, err)
-	}
-	uid := declared.GetIdentity().GetIdentity().GetUid()
-	updated, err := declare(f.provider, "declared", "second", "declaration-a")
-	if err != nil || updated.GetIdentity().GetIdentity().GetUid() != uid || updated.GetIdentity().GetSpec().GetDescription() != "second" ||
-		updated.GetIdentity().GetRevision() <= declared.GetIdentity().GetRevision() {
-		t.Fatalf("description update = %v, %v", updated, err)
-	}
-	_, err = declare(f.provider, "declared", "taken", "declaration-b")
-	wantCode(t, "Declare under another declaration", err, codes.FailedPrecondition)
-	f.create(t, "plain")
-	_, err = declare(f.provider, "plain", "taken", "declaration-a")
-	wantCode(t, "Declare over a CreateIdentity record", err, codes.FailedPrecondition)
-	_, err = declare(f.provider, "", "x", "declaration-a")
-	wantCode(t, "Declare without a name", err, codes.InvalidArgument)
-	_, err = declare(f.app, "other", "x", "declaration-a")
-	wantCode(t, "Declare by the writer", err, codes.PermissionDenied)
-	_, err = f.provider.CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "other", Description: "x"})
-	wantCode(t, "CreateIdentity by the provider", err, codes.PermissionDenied)
+// The Crossplane provider owns no special RPCs: it reads, creates and deletes as every writer does.
+func TestProviderRecordLifecycleUsesOrdinaryRPCs(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+		ctx := testContext(t)
+		create := func(description string) (*policypb.CreateIdentityResponse, error) {
+			return f.provider.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "declared", Description: description, IdempotencyKey: "object-uid-1"})
+		}
+		first, err := create("first")
+		if err != nil {
+			t.Fatal(err)
+		}
+		uid := first.GetIdentity().GetIdentity().GetUid()
+		// A reconcile that repeats after a crash before the UID was recorded finds the same incarnation.
+		again, err := create("first")
+		if err != nil || again.GetIdentity().GetIdentity().GetUid() != uid {
+			t.Fatalf("repeated keyed create = %v, %v; want UID %q", again, err, uid)
+		}
+		_, err = create("changed")
+		wantCode(t, "keyed create with another description", err, codes.AlreadyExists)
+		got, err := f.provider.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: "declared"})
+		if err != nil || got.GetIdentity().GetIdentity().GetUid() != uid || got.GetIdentity().GetIdentity().GetNamespace() != policyNS ||
+			got.GetIdentity().GetSpec().GetDescription() != "first" {
+			t.Fatalf("GetIdentity = %v, %v", got, err)
+		}
 
-	got, err := f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "declared"})
-	if err != nil || !got.GetIdentity().GetDeclared() {
-		t.Fatalf("GetIdentity of a declared Identity = %v, %v", got, err)
-	}
-	_, err = f.app.DeleteIdentity(testContext(t), &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uid})
-	wantCode(t, "DeleteIdentity of a declared Identity", err, codes.FailedPrecondition)
-
-	withdraw := func(name, uid, declaration string) (*policypb.WithdrawDeclaredIdentityResponse, error) {
-		return f.provider.WithdrawDeclaredIdentity(testContext(t), &policypb.WithdrawDeclaredIdentityRequest{Name: name, Uid: uid, Declaration: declaration})
-	}
-	_, err = withdraw("declared", uid, "declaration-b")
-	wantCode(t, "Withdraw by another declaration", err, codes.FailedPrecondition)
-	_, err = withdraw("declared", uuid.NewString(), "declaration-a")
-	wantCode(t, "Withdraw of another incarnation", err, codes.FailedPrecondition)
-	_, err = withdraw("declared", "not-a-uuid", "declaration-a")
-	wantCode(t, "Withdraw with a malformed UID", err, codes.InvalidArgument)
-	_, err = withdraw("plain", uuid.NewString(), "declaration-a")
-	wantCode(t, "Withdraw of a CreateIdentity record", err, codes.FailedPrecondition)
-
-	owned := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "declared-grant", Labels: map[string]string{policyapi.IdentityUIDLabel: uid}},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "declared"}}, PolicySets: []string{"base"}},
-	}
-	if err := f.kube.Create(t.Context(), owned); err != nil {
-		t.Fatal(err)
-	}
-	withdrawn, err := withdraw("declared", uid, "declaration-a")
-	if err != nil || withdrawn.Revision == nil {
-		t.Fatalf("Withdraw = %v, %v", withdrawn, err)
-	}
-	_, err = f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "declared"})
-	wantCode(t, "withdrawn Identity", err, codes.NotFound)
-	if got := f.bindings(t); len(got) != 0 {
-		t.Fatalf("bindings after Withdraw = %v, want its owned binding gone", got)
-	}
-	if again, err := withdraw("declared", uid, "declaration-a"); err != nil || again.Revision != nil {
-		t.Fatalf("Withdraw of an absent Identity = %v, %v", again, err)
-	}
-}
-
-func TestKubernetesBackendLeavesDeclaredRecordsUnimplemented(t *testing.T) {
-	f := newBackendFixture(t, newKubeClient(t), false, "")
-	_, err := f.provider.DeclareIdentity(testContext(t), &policypb.DeclareIdentityRequest{Name: "x", Description: "x", Declaration: "x"})
-	wantCode(t, "Declare against Kubernetes", err, codes.Unimplemented)
+		_, err = f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uuid.NewString()})
+		wantCode(t, "delete of another incarnation", err, codes.Aborted)
+		if _, err := f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uid}); err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.provider.GetIdentity(ctx, &policypb.GetIdentityRequest{Name: "declared"})
+		wantCode(t, "deleted Identity", err, codes.NotFound)
+		_, err = f.provider.DeleteIdentity(ctx, &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "declared", Uid: uid})
+		wantCode(t, "repeated delete", err, codes.NotFound)
+	})
 }
 
 func rawDatabase(t *testing.T, url string) *sql.DB {

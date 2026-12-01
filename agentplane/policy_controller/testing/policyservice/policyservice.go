@@ -82,16 +82,8 @@ func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fi
 // write. The Identity backend follows RunTests, as for Fixture.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	peer, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI, "")
+	peer := serve(t, objects, namespace, openRecords(t), nil, clientURI)
 	return peer
-}
-
-// ServeDatabase is ServeObjects with the Identity record in records (`identity_store: database`), which must be
-// listening. PolicyBindings and PolicySets still come from objects. declarerURI may call only DeclareIdentity and
-// WithdrawDeclaredIdentity; the second peer is its.
-func ServeDatabase(t *testing.T, objects client.WithWatch, namespace, clientURI, declarerURI string, records *identitystore.Store) (identitycache.Peer, identitycache.Peer) {
-	t.Helper()
-	return serve(t, objects, namespace, records, nil, clientURI, declarerURI)
 }
 
 // database is the PostgreSQL server of the package's RunTests, nil in Kubernetes mode.
@@ -138,17 +130,13 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	peer, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, "")
+	peer := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI)
 	return peer
 }
 
-func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI, declarerURI string) (identitycache.Peer, identitycache.Peer) {
+func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string) identitycache.Peer {
 	t.Helper()
-	var declarers []string
-	if declarerURI != "" {
-		declarers = []string{declarerURI}
-	}
-	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, declarers, claimOwners, records)
+	service, err := policyrpc.New(namespace, nil, objects, []string{clientURI}, []string{clientURI}, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,20 +161,14 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 	server := grpc.NewServer(append(methods.ServerOptions(0), grpc.Creds(credentials))...)
 	policypb.RegisterPolicyServiceServer(server, service)
 	target := grpcserver.Serve(t, server)
-	peerOf := func(uri string) identitycache.Peer {
-		svid := ca.Issue(t, uri)
-		return identitycache.Peer{
-			Target: target,
-			TLS: peertls.ClientTLS{
-				CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI,
-				CertFile: svid.CertFile, KeyFile: svid.KeyFile, ClientURI: uri,
-			},
-		}
+	svid := ca.Issue(t, clientURI)
+	return identitycache.Peer{
+		Target: target,
+		TLS: peertls.ClientTLS{
+			CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI,
+			CertFile: svid.CertFile, KeyFile: svid.KeyFile, ClientURI: clientURI,
+		},
 	}
-	if declarerURI == "" {
-		return peerOf(clientURI), identitycache.Peer{}
-	}
-	return peerOf(clientURI), peerOf(declarerURI)
 }
 
 // PassPolicyResources wraps fault-injecting funcs so reads of the resources PolicyService serves (Identities,

@@ -73,8 +73,7 @@ const PolicyControllerURI = "spiffe://agentplane/policy-controller"
 // CentralSamplerURI is the Central Sampler's server-authentication identity.
 const CentralSamplerURI = "spiffe://agentplane/central-sampler"
 
-// CrossplaneProviderAgentplaneURI is the Crossplane Identity provider, a PolicyService client allowed only the
-// declared-Identity RPCs.
+// CrossplaneProviderAgentplaneURI is the Crossplane Identity provider, a PolicyService reader and writer.
 const CrossplaneProviderAgentplaneURI = "spiffe://agentplane/crossplane-provider-agentplane"
 
 // SystemTestRuntimeProxyReaderURI is the isolated Runtime-proxy reader for the k3s system-test fixture.

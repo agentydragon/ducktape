@@ -38,7 +38,6 @@ type config struct {
 	GRPCTLS                *peertls.ServerTLSListener          `yaml:"grpc_tls"`
 	ReaderServices         []string                            `yaml:"reader_services"`
 	WriterServices         []string                            `yaml:"writer_services"`
-	DeclarationServices    []string                            `yaml:"declaration_services"`
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
@@ -135,10 +134,10 @@ func (c config) validate() error {
 			return fmt.Errorf("invalid PolicyService service allowlist")
 		}
 	}
-	if err := policyrpc.ValidateCallerRoles(c.ReaderServices, c.WriterServices, c.DeclarationServices, c.ClaimOwners); err != nil {
+	if err := policyrpc.ValidateClaimOwners(c.ClaimOwners); err != nil {
 		return err
 	}
-	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.DeclarationServices) > 0 || len(c.ClaimOwners) > 0) && c.GRPCTLS.ClientCAFile == "" {
+	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.ClaimOwners) > 0) && c.GRPCTLS.ClientCAFile == "" {
 		return errors.New("PolicyService service allowlists require grpc_tls.client_ca_file")
 	}
 	return nil

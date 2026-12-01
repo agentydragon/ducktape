@@ -8,42 +8,39 @@ import (
 	xpv2 "github.com/crossplane/crossplane/apis/v2/core/v2"
 )
 
-// IdentityParameters describe the Agentplane Identity record to declare. The record's name is the
+// IdentityParameters describe the Agentplane Identity record to create. The record's name is the
 // object's external name, which defaults to metadata.name and cannot change after creation.
 type IdentityParameters struct {
-	// Description says who this agent is, for the operator.
+	// Description says who this agent is, for the operator. It cannot change after creation: the provider
+	// refuses the change, since a new description would need a new record with a new UID.
 	// +kubebuilder:validation:MinLength=1
 	Description string `json:"description"`
 }
 
-// IdentityObservation records what the provider last declared. PolicyService offers the provider
-// no read, so these are the declaration's own answers, not an independent observation.
+// IdentityObservation records which record this object created. The UID is what tells it from another
+// caller's record of the same name.
 type IdentityObservation struct {
-	// Name is the declared record's name; withdrawal uses it, not the current external name.
+	// Name is the record's name; deletion uses it, not the current external name.
 	Name string `json:"name,omitempty"`
 	// UID is the record's own UID, not metadata.uid: the incarnation PolicyService's other callers pin.
 	UID string `json:"uid,omitempty"`
-	// Description is the description last declared.
-	Description string `json:"description,omitempty"`
-	// Withdrawn is set once the record was withdrawn, so the object's finalizer can go.
-	Withdrawn bool `json:"withdrawn,omitempty"`
 }
 
-// An IdentitySpec defines the desired state of an Identity declaration.
+// An IdentitySpec defines the desired state of an Identity.
 type IdentitySpec struct {
 	xpv2.ManagedResourceSpec `json:",inline"`
 	ForProvider              IdentityParameters `json:"forProvider"`
 }
 
-// An IdentityStatus represents the observed state of an Identity declaration.
+// An IdentityStatus represents the observed state of an Identity.
 type IdentityStatus struct {
 	xpv2.ManagedResourceStatus `json:",inline"`
 	AtProvider                 IdentityObservation `json:"atProvider,omitempty"`
 }
 
-// An Identity declares an Agentplane Identity record through PolicyService. The provider
+// An Identity manages an Agentplane Identity record through PolicyService's ordinary Identity RPCs. The provider
 // connects with its own service SVID and uses no ProviderConfig; spec.providerConfigRef is ignored.
-// Deleting the object withdraws the record, which PolicyService refuses while claims name it; the
+// Deleting the object deletes the record, which PolicyService refuses while claims name it; the
 // object then stays held by its finalizer until they are released.
 // +kubebuilder:object:root=true
 // +kubebuilder:printcolumn:name="READY",type="string",JSONPath=".status.conditions[?(@.type=='Ready')].status"

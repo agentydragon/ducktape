@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
-	"strings"
 	"time"
 
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -15,7 +14,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/sets"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // databaseIdentities keeps the Identity record in the Policy Controller's database: the PolicyService of
@@ -28,7 +26,7 @@ type databaseIdentities struct {
 func databaseRecord(record identitystore.Record) identityRecord {
 	return identityRecord{
 		Name: record.Name, UID: record.UID.String(), Description: record.Description,
-		Declared: record.Declaration != nil, Revision: &record.Revision,
+		Revision: &record.Revision,
 	}
 }
 
@@ -84,12 +82,7 @@ func (d *databaseIdentities) create(ctx context.Context, name, description strin
 	return databaseRecord(record), nil
 }
 
-func (*databaseIdentities) protected(record identityRecord) error {
-	if record.Declared {
-		return status.Error(codes.FailedPrecondition, "Identity is declared; its declaration deletes it")
-	}
-	return nil
-}
+func (*databaseIdentities) protected(identityRecord) error { return nil }
 
 func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, validateOnly bool) (*int64, error) {
 	uid, err := uuid.Parse(record.UID)
@@ -105,54 +98,12 @@ func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, 
 		return nil, status.Error(codes.NotFound, "Identity not found")
 	case errors.Is(err, identitystore.ErrChanged):
 		return nil, status.Error(codes.Aborted, "Identity changed; refresh the identities view")
-	case errors.Is(err, identitystore.ErrDeclared):
-		return nil, status.Error(codes.FailedPrecondition, "Identity is declared; its declaration deletes it")
 	case err != nil:
 		return nil, unavailableIdentity(ctx, "deleted", err)
 	case validateOnly:
 		return nil, nil
 	}
 	return &revision, nil
-}
-
-func (d *databaseIdentities) declare(ctx context.Context, name, description, declaration string) (identityRecord, error) {
-	if name == "" || description == "" || declaration == "" {
-		return identityRecord{}, status.Error(codes.InvalidArgument, "Identity name, description and declaration are required")
-	}
-	if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
-		return identityRecord{}, status.Error(codes.InvalidArgument, "Identity name must be a DNS subdomain: "+strings.Join(errs, "; "))
-	}
-	record, err := d.store.Declare(ctx, name, description, declaration)
-	if errors.Is(err, identitystore.ErrNotDeclaredBy) {
-		return identityRecord{}, status.Error(codes.FailedPrecondition, "an Identity of that name exists and this declaration does not own it")
-	}
-	if err != nil {
-		return identityRecord{}, unavailableIdentity(ctx, "declared", err)
-	}
-	return databaseRecord(record), nil
-}
-
-func (d *databaseIdentities) withdraw(ctx context.Context, name, uid, declaration string) (*int64, error) {
-	if name == "" || uid == "" || declaration == "" {
-		return nil, status.Error(codes.InvalidArgument, "Identity name, UID and declaration are required")
-	}
-	parsed, err := uuid.Parse(uid)
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "Identity UID must be a UUID")
-	}
-	revision, err := d.store.Withdraw(ctx, name, parsed, declaration)
-	var claimed *identitystore.ClaimedError
-	switch {
-	case errors.As(err, &claimed):
-		return nil, claimedRefusal(claimed)
-	case errors.Is(err, identitystore.ErrChanged):
-		return nil, status.Error(codes.FailedPrecondition, "Identity is another incarnation than the one named")
-	case errors.Is(err, identitystore.ErrNotDeclaredBy):
-		return nil, status.Error(codes.FailedPrecondition, "this declaration does not own the Identity")
-	case err != nil:
-		return nil, unavailableIdentity(ctx, "withdrawn", err)
-	}
-	return revision, nil
 }
 
 func (d *databaseIdentities) liveUIDs(ctx context.Context) (sets.Set[string], error) {

@@ -14,6 +14,8 @@ go_library(
         "@agentplane_provider_crossplane_runtime//pkg/reconciler/managed",
         "@agentplane_provider_crossplane_runtime//pkg/resource",
         "@agentplane_provider_grpc//:grpc",
+        "@agentplane_provider_grpc//codes",
+        "@agentplane_provider_grpc//status",
     ],
 )
 

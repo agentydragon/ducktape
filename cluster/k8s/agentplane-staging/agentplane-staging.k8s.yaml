@@ -12717,6 +12717,7 @@ data:
     reader_services:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
+      - spiffe://agentplane/crossplane-provider-agentplane
       - spiffe://agentplane/egress-proxy
       - spiffe://agentplane/history-ingress
       - spiffe://agentplane/llm-ingress
@@ -12727,7 +12728,6 @@ data:
     writer_services:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
-    declaration_services:
       - spiffe://agentplane/crossplane-provider-agentplane
     claim_owners:
       spiffe://agentplane/sandbox-controller: sandbox

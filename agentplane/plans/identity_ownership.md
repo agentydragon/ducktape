@@ -282,8 +282,8 @@ a Sandbox binds or unbinds.
 
 **Decided, operator 2026-11-30: the Kubernetes declaration keeps the kind `Identity`, in Agentplane's
 API group, as a Crossplane-style managed resource.** The object is the declared intent; Agentplane
-owns the record it reconciles into. A `declared` marker on the database record names the declaration
-that owns it, so the app shows it read-only. Following Crossplane's convention, the object's name is the
+owns the record it reconciles into. The record carries no marker of the declaration, and no record is
+protected from `DeleteIdentity` (see the next decision). Following Crossplane's convention, the object's name is the
 external name by default, and the record's own UID is reported in the object's status: it is not the
 object's `metadata.uid`, which a re-applied manifest changes.
 
@@ -306,6 +306,15 @@ Identity by name gets a fresh credential for the new incarnation on its next sta
 **Decided, operator 2026-11-30: no rollback plan for the cutover.** The flip is one way. Recovery
 from a bad flip is to fix forward and recreate Identities, which is cheap here because nothing is
 imported and no Session is live.
+
+**Decided, operator 2026-11-30: Crossplane has no special RPCs.** The provider reads, creates and deletes its
+records with `GetIdentity`, `CreateIdentity` (idempotency key from its object's UID) and `DeleteIdentity` (with the
+UID it recorded), as every writer does, and is listed in `reader_services` and `writer_services`. There is no
+`Identity.declared`, no `declaration` column, no `declaration_services` role and no rule that `DeleteIdentity`
+refuses a declared record: a non-Crossplane caller may delete a Crossplane-declared record, and the provider then
+reports the loss rather than recreating it. A record the object did not create (same name, other UID) is a
+conflict the provider reports and never adopts or deletes. `forProvider.description` is immutable for now (the
+provider refuses a change; changing it would need a new UID).
 
 **Decided, operator 2026-11-30: deleting a declaration deletes the Identity if it is deletable.**
 Crossplane's `Delete` management policy is honored. When Crossplane asks for the deletion, PolicyService
@@ -501,7 +510,7 @@ and a resume-from-revision stays possible later. It survives a restart because i
 (landed, 4.1; [`policy_service.proto`](../policy/v1/policy_service.proto), [SPEC](../policy_controller/SPEC.md)):
 one optional `revision` on `WatchIdentitiesResponse` (not per frame) and on `Identity`; existing clients
 ignore it, and `identitycache.Snapshot.Version` stays process-local. Read-your-writes: `CreateIdentity`
-carries it on its `Identity`, `DeleteIdentity` and `WithdrawDeclaredIdentity` on their responses; the
+carries it on its `Identity`, `DeleteIdentity` on its response; the
 `GetIdentity` read-through stays (no new downstream field), now a database read.
 
 **Claims RPCs** (landed on `PolicyService`: `RegisterIdentityClaim`, `ReleaseIdentityClaim`,
@@ -564,9 +573,9 @@ Each slice lists its outcome, files, prerequisites, staging risk (what its PR mu
 touches the auth path or a database also states the rollback per [changes that can break staging](../AGENTS.md#changes-that-can-break-staging)),
 and acceptance evidence. Acceptance is automated unless it says otherwise.
 
-**4.1 Wire contract** (`IDENTITY_DB_WIRE`). Landed (#21049): the claims, `DeclareIdentity` /
-`WithdrawDeclaredIdentity` and `revision` messages, the `declaration_services` and `claim_owners` caller roles, and
-the method-authorization table. Contract: [`policy_service.proto`](../policy/v1/policy_service.proto) and
+**4.1 Wire contract** (`IDENTITY_DB_WIRE`). Landed (#21049): the claims and `revision` messages, the `claim_owners` caller role, and
+the method-authorization table (its `DeclareIdentity` / `WithdrawDeclaredIdentity` / `declared` / `declaration_services`
+were removed afterwards: Crossplane uses the ordinary RPCs). Contract: [`policy_service.proto`](../policy/v1/policy_service.proto) and
 [SPEC](../policy_controller/SPEC.md); the handlers are slices 4.4 and 4.5.
 
 **4.2 Database foundation** (`IDENTITY_DB_FOUNDATION`). Outcome: the Policy Controller connects to its own
@@ -603,18 +612,16 @@ Identity-owned bindings carry the label instead of an `ownerReference`, in both 
   a delete is removed; a same-name successor inherits nothing (existing `service_test.go` cases kept).
 
 **4.4 Database-backed Identity records** (`IDENTITY_DB_RECORDS`). Outcome: with `identity_store: database`,
-PolicyService creates, reads, deletes (no claims yet), declares and watches Identities from its database.
+PolicyService creates, reads, deletes (no claims yet) and watches Identities from its database.
 
 - Files: `internal/identitystore` (store, revision, tombstones, NOTIFY), `identities.go` /
   `watches.go` / `identity_uids.go` / `sandbox_bindings.go` (`sandboxIdentity`) behind one `identityBackend`
   interface with the existing Kubernetes implementation, `informers.go` (identity informer only in
   `kubernetes` mode), `service.go` (`Ready`, `Readyz`, `WaitCurrent` include the store). The record UID is a
   UUID assigned at insert; `idempotency_key` is a unique key and the digest a column (the comment in
-  `identities.go` anticipates it). `DeclareIdentity` upserts with the `declared` marker (name, declaration key)
-  and refuses a record of another declaration or one made by `CreateIdentity`; `WithdrawDeclaredIdentity`
-  deletes the record (tombstone, revision bump) when the declaration key matches, per the
+  `identities.go` anticipates it). `DeleteIdentity` deletes the record (tombstone, revision bump), per the
   [operator's decision](#2-where-the-identity-record-lives) that deleting a declaration deletes the Identity if
-  it is deletable (slice 4.5 makes it fail while claims exist). `DeleteIdentity` refuses a declared record.
+  it is deletable (slice 4.5 makes it fail while claims exist).
 - Prerequisites: 4.1, 4.2. Parallel with 4.3, 4.6 (provider development), 4.8.
 - Staging risk: dark behind the flag; the PR states the flag stays `kubernetes` on staging, and that the
   database mode has no system test beyond the ones added here.
@@ -635,17 +642,17 @@ and `DeleteIdentity` as one transaction that fails while claims exist.
   claims; `validate_only` returns the same refusal.
 
 **4.6 Crossplane provider** (`IDENTITY_CROSSPLANE_PROVIDER`). Outcome: a provider package for the `Identity`
-managed kind that declares a record through PolicyService, with the record UID in `status.atProvider.uid`.
+managed kind that manages a record through the ordinary Identity RPCs, with the record UID in `status.atProvider.uid`.
 
 - Files: new `cluster/providers/agentplane/` modeled on `cluster/providers/buildbuddy` (types with
-  `spec.forProvider.description`, `ManagedResourceSpec`; `ExternalClient` over the `DeclareIdentity` /
-  `WithdrawDeclaredIdentity` gRPC calls with the provider's SVID; codegen via a copy of `codegen.bzl`;
+  `spec.forProvider.description`, `ManagedResourceSpec`; `ExternalClient` over `GetIdentity`, `CreateIdentity` and
+  `DeleteIdentity` with the provider's SVID; codegen via a copy of `codegen.bzl`;
   `package/crossplane.yaml`; OCI image target); `cluster/cdk8s/<identity>_provider.py` (a `Provider` +
   `DeploymentRuntimeConfig` mounting an SVID Certificate from the workload CA, as the Policy Controller's
   chart does; `POLICY_CONTROLLER` client settings); `cluster/cdk8s/providers/crossplane/BUILD.bazel`
   (`cdk8s_import` of the CRD, replacing `//agentplane/crds:identity` for the typed construct);
-  `forgejo_registry/image_automation.py` entry; policy-controller allowlist (the provider's SPIFFE ID, declared
-  RPCs only).
+  `forgejo_registry/image_automation.py` entry; policy-controller allowlists (the provider's SPIFFE ID in
+  `reader_services` and `writer_services`).
 - Prerequisites: 4.1 to build; 4.4 for its acceptance test. Parallel with 4.3, 4.5, 4.8.
 - Staging risk: the provider's group is `agentplane.m.allegedly.works` (decided), so its CRD does not
   collide with the existing `identities.agentplane.allegedly.works`; it can be installed and rehearsed on
