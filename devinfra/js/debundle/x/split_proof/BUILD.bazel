@@ -1106,6 +1106,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_throw_equivalent",
+    srcs = ["EsmSplit/CoreJS/ThrowEquivalent.lean"],
+    deps = [
+        ":corejs_linked_behavior",
+        ":corejs_opaque_frame",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_reads",
     srcs = ["EsmSplit/CoreJS/LinkedPivotReads.lean"],
     deps = [
@@ -2596,6 +2605,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.StatementFrame",
         "EsmSplit.CoreJS.StaticProviderBoundary",
         "EsmSplit.CoreJS.StructuralCertificate",
+        "EsmSplit.CoreJS.ThrowEquivalent",
         "EsmSplit.CoreJS.WrapperLinked",
         "EsmSplit.CoreJS.WrapperMove",
         "EsmSplit.CoreJS.WriteExpr",
@@ -2917,6 +2927,7 @@ lean_proof_test(
         ":corejs_state_match",
         ":corejs_statement_frame",
         ":corejs_structural_certificate",
+        ":corejs_throw_equivalent",
         ":corejs_wrapper_linked",
         ":corejs_wrapper_move",
         ":corejs_write_expr",
