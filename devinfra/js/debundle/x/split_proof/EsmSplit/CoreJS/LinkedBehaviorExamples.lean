@@ -1,6 +1,7 @@
 import EsmSplit.CoreJS.LinkedCertificate.Proof
 import EsmSplit.CoreJS.LinkedCertificate.QuoteCoreJS
 import EsmSplit.CoreJS.LinkedPivotCertificate
+import Lean.Elab.Tactic.Cbv
 
 namespace CoreJS.LinkedBehaviorExamples
 
