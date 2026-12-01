@@ -73,9 +73,52 @@ BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolatio
     -d '{"executionLookup":{"invocationId":"'"$INV"'"},"inlineExecuteResponse":true}'
   ```
 
-- **Unexplained.** `IndexedInlinePlan` on a resumed VM: 8.5 s CPU / 14 s wall in a quiet run
-  (`a7a171ee`), 35.7 s CPU / 322 s wall in CI (`2ad4f6ce`, snapshot from 2026-11-14). Same inputs class,
-  4× CPU: open question for BuildBuddy (lazy snapshot paging, host contention).
+- **Slow resumed actions.** `IndexedInlinePlan` on a resumed VM: 8.5 s CPU / 14 s wall in a quiet run
+  (`a7a171ee`), 35.7 s CPU / 322 s wall in CI (`2ad4f6ce`, `sjc-prod-*` host, snapshot from 2026-11-14).
+  Across 524 `LeanCompile` executions in six runs, per target relative to its cheapest run: `sjc-prod-*`
+  (436 executions) CPU ×1.25, wall/CPU 2.6; `gke-prod-*` (64) CPU ×1.0, wall/CPU 1.8. Host class and
+  load, not recycling, dominate (below).
+
+### Source answers (BuildBuddy `fb94bce2`)
+
+- **Resume.** `firecracker.loadSnapshot` starts the VM with a UFFD memory backend; `uffd.Handler` resolves
+  each guest fault by copying from a `copy_on_write.COWStore` whose chunks are mmapped from the executor's
+  local filecache (`Mmap.fetch` → `snaputil.GetArtifact`; remote only with remote snapshots, which RBE
+  actions lack). A missing local chunk fails the load and the task boots cold, so "resumed" means local
+  chunks. Fault service runs in the executor process: it stalls vCPUs (wall) but is not VM CPU time, so it
+  does not explain ×4 CPU. Snapshot age is irrelevant while chunks stay in the filecache. Confidence: high
+  on mechanism, medium on attribution.
+- **CPU.** `vcpuCount` = max(1, milliCPU/1000) + `executor.firecracker_overprovision_cpus` (default 3):
+  3 CU → 6 vCPUs, 8 CU → 11. `tasksize.GetCgroupSettings`: `cpu.weight` from the estimate, quota 30
+  cores. `cpuset.CPULeaser.Acquire` pins each VM to the least-loaded host CPUs; leases are not exclusive,
+  so VMs share CPUs under weight-based scheduling. Contention therefore shows as wall > CPU and as
+  inflated CPU on SMT/shared cores. Whether `sjc-prod-*` executors are VMs (nested KVM), and their
+  overcommit, is infrastructure outside the source. Confidence: medium.
+- **Properties** (`server/util/platform/platform.go`):
+  - `recycle-runner`: enables local snapshot resume; `runner-recycling-key`, `runner-recycling-max-wait`:
+    keying and wait for CI runners.
+  - `allow-remote-snapshots`: remote chunk sharing; also enables the recyclable-runner router, but the
+    affinity router (first output path) is checked first and applies to every RBE action
+    (`task_router.New` strategy order), so routing does not change.
+  - `remote-snapshot-save-policy`, `min-time-between-snapshot-writes`, `skip-local-snapshot-save`,
+    `skip-remote-snapshot-save`, `snapshot-read-policy`, `snapshot-salt`, `allow-universal-snapshot`,
+    `max-stale-fallback-snapshot-age`: snapshot freshness and selection; none affects inputs.
+  - `preserve-workspace`, `clean-workspace-inputs`, `overlayfs-workspace`: workspace handling; overlayfs
+    is not used by Firecracker; `preserve-workspace` copies the whole workspace back per task.
+  - `enable-vfs`, `vfs-prefetch-mode`: lazy inputs over the VM's VFS server.
+  - `persistent-volumes`: OCI isolation only, behind `executor.oci.enable_persistent_volumes`.
+- **Warm read-only inputs.** Inputs are hardlinked from the host filecache into the action dir, then
+  `createWorkspaceImage` runs `mke2fs -d` over the whole tree (`ext4.DirectoryToImage`) into a new image
+  per task: 2.6 GB / 15k files for every Lean action. Firecracker has no persistent volume or
+  input-reuse path; `enable-vfs` replaces the image with lazy reads. Measured, 3 copies each on
+  `IndexedInlinePlan`: CI platform 14–26 s wall / 8–17 s CPU; `enable-vfs` 55–146 s / 97–194 s CPU;
+  with `vfs-prefetch-mode=none` 30–79 s / 63–126 s (`a7a171ee`; new platform hash, so cold boots, but
+  the CPU gap rules it out). Only the container image rootfs is snapshot-backed and shared.
+
+Best lever for Lean actions: the toolchain on the rootfs of a Lean-only image (option B below); it
+removes the per-task 2.6 GB `mke2fs` and serves `Init`/`Std`/`Lean` `.olean` pages from snapshot-backed,
+host-cached chunks. No platform property tried or found in source avoids the per-task image. For
+BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcommitted.
 
 ## Ruled out
 
