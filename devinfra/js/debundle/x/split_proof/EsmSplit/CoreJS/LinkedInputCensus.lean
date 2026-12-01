@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.OpaqueInput
 import EsmSplit.CoreJS.StableIntrinsicDescriptor
+import EsmSplit.ESTree.Decode
 import EsmSplit.ESTreeUnits
 
 /-! Per-unit diagnostic reports for linked lowering. -/
@@ -17,39 +18,45 @@ structure CensusUnit where
   statement : Except String Stmt
   concreteRefusal : Option String
 
+/-- The opaque fallback for a default export expression, which is not a statement. -/
+private def opaqueDefaultExpression (e : ESTree.Expr) : Except String Stmt := do
+  if let some why := Lower.outsideModelNode false (.ofExpr e) then
+    throw why
+  if FromESTree.needsOpaqueContext (.ofExpr e) (wholeUnit := true) then
+    throw "opaque unit requires source-module or method context"
+  throw s!"unsupported opaque module statement {(ESTree.Node.expr e).type}"
+
 /-- Diagnose concrete and retained lowering per executable unit. Providers are
 not linked; retaining a unit here does not certify a split. -/
-def censusUnits (source : Json) (profile : HostProfile := .empty) :
+def censusUnits (source : ESTree.Program) (profile : HostProfile := .empty) :
     Except String (Array CensusUnit) := do
   let nodes ← ESTreeUnits.nodes source
   let mut imports : List Name := []
   for j in nodes do
-    if (← j.getObjValAs? String "type") == "ImportDeclaration" then
-      for spec in ← j.getObjValAs? (Array Json) "specifiers" do
-        imports := imports ++ [← FromESTree.identifier (← spec.getObjVal? "local")]
+    if let .import_ d := j.item then
+      for spec in d.specifiers do
+        let localId :=
+          match spec with
+          | .default l | .namespace l | .named _ l => l
+        imports := imports ++ [← ESTreeName.identifier localId]
   let mut units := #[]
   for (j, i) in nodes.zipIdx do
-    let kind ← j.getObjValAs? String "type"
-    if
-        ["ImportDeclaration", "ExportAllDeclaration", "EmptyStatement",
-              "DebuggerStatement"].contains
-          kind then
-      continue
-    let ast ←
-      if kind == "ExportNamedDeclaration" || kind == "ExportDefaultDeclaration" then
-        j.getObjVal? "declaration"
-      else
-        pure j
-    if ast == .null then
-      continue
-    let lowered :=
-      LinkedInput.lowerLinkedStatement profile imports i ast (kind == "ExportDefaultDeclaration")
-        (kind == "ExportNamedDeclaration")
+    let (item, namedExport, retained) ←
+      match j.item with
+      | .import_ _ | .exportAll _ | .statement .empty | .statement .debugger => continue
+      | .exportNamed { declaration := none, .. } => continue
+      | .exportNamed { declaration := some d, .. } =>
+        pure (ESTree.ModuleItem.statement (.declaration d), true, OpaqueInput.unit i (.declaration d))
+      | .exportDefault (.expression e) => pure (j.item, false, opaqueDefaultExpression e)
+      | .exportDefault (.function_ f) => pure (j.item, false, OpaqueInput.unit i (.declaration (.function_ f)))
+      | .exportDefault (.class_ c) => pure (j.item, false, OpaqueInput.unit i (.declaration (.class_ c)))
+      | .statement s => pure (j.item, false, OpaqueInput.unit i s)
+    let lowered := LinkedInput.lowerLinkedStatement profile imports i item namedExport
     let result :=
       match lowered with
       | .ok stmt => .ok stmt
       | .error why =>
-        match OpaqueInput.unit i ast with
+        match retained with
         | .ok stmt => .ok stmt
         | .error opaqueWhy => .error s!"{why}; opaque: {opaqueWhy}"
     let refusal :=
@@ -61,7 +68,7 @@ def censusUnits (source : Json) (profile : HostProfile := .empty) :
 
 /-- Diagnose concrete linked lowering in isolation. Providers are not linked,
 and each unit records only its first refusal. -/
-def concreteCensus (source : Json) (profile : HostProfile) : Except String Json := do
+def concreteCensus (source : ESTree.Program) (profile : HostProfile) : Except String Json := do
   let units ← censusUnits source profile
   let mut refusals : Array Json := #[]
   for unit in units do
@@ -85,7 +92,7 @@ def censusProfile (j : Json) : Except String HostProfile := do
 /-- Run a census report on `AST [--host-contract FILE]`, printing one line of
 JSON. The default is the empty production profile; `allowNodeRecording` also
 admits `AST --node-recording`. -/
-def runCensusArgs (report : Json → HostProfile → Except String Json) (allowNodeRecording : Bool)
+def runCensusArgs (report : ESTree.Program → HostProfile → Except String Json) (allowNodeRecording : Bool)
     (args : List String) : IO UInt32 := do
   let input : Except String (String × HostProfile) ←
     match args with
@@ -97,7 +104,8 @@ def runCensusArgs (report : Json → HostProfile → Except String Json) (allowN
     | _ => pure (.error "usage: AST [--host-contract FILE]")
   let report ← match input with
     | .error why => pure (.error why)
-    | .ok (file, profile) => do pure (Json.parse (← IO.FS.readFile file) >>= (report · profile))
+    | .ok (file, profile) => do
+      pure (Json.parse (← IO.FS.readFile file) >>= ESTree.Decode.program >>= (report · profile))
   match report with
   | .ok result =>
     IO.println result.compress;
