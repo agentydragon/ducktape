@@ -1065,6 +1065,15 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_ready_initializer",
+    srcs = ["EsmSplit/CoreJS/ReadyInitializer.lean"],
+    deps = [
+        ":corejs_class_origin",
+        ":corejs_frame",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_reads",
     srcs = ["EsmSplit/CoreJS/LinkedPivotReads.lean"],
     deps = [
@@ -2481,6 +2490,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ProbeReplay",
         "EsmSplit.CoreJS.Reachability",
         "EsmSplit.CoreJS.ReachabilityExamples",
+        "EsmSplit.CoreJS.ReadyInitializer",
         "EsmSplit.CoreJS.RecordOrigin",
         "EsmSplit.CoreJS.Request.Allocation",
         "EsmSplit.CoreJS.Request.Dispatch",
