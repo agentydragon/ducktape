@@ -15,11 +15,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubefault"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -83,7 +81,7 @@ func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fi
 // write. The Identity backend follows RunTests, as for Fixture.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	peer, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI, nil)
+	peer, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI)
 	return peer
 }
 
@@ -101,7 +99,7 @@ func RunTests(run func() int) int {
 func openRecords(t *testing.T) *identitystore.Store {
 	t.Helper()
 	if database == nil {
-		return nil
+		t.Fatal("PolicyService requires PostgreSQL: call policyservice.RunTests from TestMain")
 	}
 	store, err := identitystore.Open(t.Context(), database.Clone(t), 8)
 	if err != nil {
@@ -124,28 +122,22 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 		t.Fatal(err)
 	}
 	records := openRecords(t)
-	if records == nil {
-		t.Fatal("ServeClaimOwner needs database mode: call policyservice.RunTests from TestMain")
-	}
 	scheme := runtime.NewScheme()
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	peer, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, nil)
+	peer, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI)
 	return peer
 }
 
-func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, policies *identitystore.Store) (identitycache.Peer, identitycache.Peer) {
+func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string) (identitycache.Peer, identitycache.Peer) {
 	t.Helper()
 	readers := []string{clientURI}
-	var managers []string
-	if policies != nil {
-		managers = []string{peertls.CrossplaneProviderAgentplaneURI}
-		if !slices.Contains(readers, managers[0]) {
-			readers = append(readers, managers[0])
-		}
+	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
+	if !slices.Contains(readers, managers[0]) {
+		readers = append(readers, managers[0])
 	}
-	service, err := policyrpc.New(namespace, nil, objects, readers, []string{clientURI}, managers, claimOwners, records, policies)
+	service, err := policyrpc.New(namespace, nil, objects, readers, []string{clientURI}, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,50 +172,5 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 			},
 		}
 	}
-	var manager identitycache.Peer
-	if policies != nil {
-		manager = peer(peertls.CrossplaneProviderAgentplaneURI)
-	}
-	return peer(clientURI), manager
-}
-
-// PassPolicyResources wraps fault-injecting funcs so reads of the resources PolicyService serves (Identities,
-// PolicyBindings, PolicySets) reach the wrapped client untouched. Hand the result to kubefault.New for a client
-// that ServeObjects can serve: the injected faults keep hitting every other kind's reads and watches, and the
-// production PolicyService still sees its resources.
-func PassPolicyResources(funcs kubefault.Hooks) kubefault.Hooks {
-	if get := funcs.Get; get != nil {
-		funcs.Get = func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
-			switch object.(type) {
-			case *policyapi.Identity, *policyapi.PolicyBinding, *policyapi.PolicySet:
-				return source.Get(ctx, key, object, options...)
-			}
-			return get(ctx, source, key, object, options...)
-		}
-	}
-	if list := funcs.List; list != nil {
-		funcs.List = func(ctx context.Context, source client.WithWatch, objects client.ObjectList, options ...client.ListOption) error {
-			if servedByPolicyService(objects) {
-				return source.List(ctx, objects, options...)
-			}
-			return list(ctx, source, objects, options...)
-		}
-	}
-	if watcher := funcs.Watch; watcher != nil {
-		funcs.Watch = func(ctx context.Context, source client.WithWatch, objects client.ObjectList, options ...client.ListOption) (watch.Interface, error) {
-			if servedByPolicyService(objects) {
-				return source.Watch(ctx, objects, options...)
-			}
-			return watcher(ctx, source, objects, options...)
-		}
-	}
-	return funcs
-}
-
-func servedByPolicyService(objects client.ObjectList) bool {
-	switch objects.(type) {
-	case *policyapi.IdentityList, *policyapi.PolicyBindingList, *policyapi.PolicySetList:
-		return true
-	}
-	return false
+	return peer(clientURI), peer(peertls.CrossplaneProviderAgentplaneURI)
 }

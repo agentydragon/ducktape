@@ -119,9 +119,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			Environments: []policyapi.EnvironmentSelector{{BoundIdentity: &policyapi.BoundIdentitySelector{Self: true}}},
 		}}},
 	}
-	if err := objects.Create(t.Context(), policySet); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.SeedPolicies(t, policySet)
 	policyBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicyBindingSpec{
@@ -129,9 +127,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 			PolicySets: []string{policySet.Name},
 		},
 	}
-	if err := objects.Create(t.Context(), policyBinding); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.SeedPolicies(t, policyBinding)
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: sandboxName},
 		Spec: sandboxapi.SandboxSpec{
@@ -365,9 +361,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	eventually.Eventually(t, "the second replica to be ready again", func() bool { return second.server.Check(nil) == nil })
 	waitForHealthStatus(t, healthClient, grpc_health_v1.HealthCheckResponse_SERVING)
 	eventuallyResumeOutcome(t, delegatedClient, delegatedRequest, environmentpb.ResumeOutcome_RESUME_OUTCOME_ALREADY_RUNNING)
-	if err := objects.Delete(t.Context(), policyBinding); err != nil {
-		t.Fatal(err)
-	}
+	policyFixture.DeleteDatabasePolicyBinding(t, policyBinding.Name)
 	eventuallyRPCCode(t, delegatedClient, delegatedRequest, codes.PermissionDenied)
 	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(sandbox), sandbox); err != nil {
 		t.Fatal(err)

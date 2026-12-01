@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -35,8 +34,7 @@ type Service struct {
 	// when it is off, since no record is issued then.
 	workloadNamespaces []string
 	objects            client.WithWatch
-	informers          informers
-	// identities holds the Identity record: Kubernetes or the Policy Controller's database.
+	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store
 	sandboxes             *sandboxreader.Reader
@@ -81,7 +79,6 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 }
 
 // New serves PolicyService for the policy namespace from the Policy Controller database.
-// The test-only library uses policyStore to select its real PostgreSQL fixture.
 func New(
 	namespace string,
 	workloadNamespaces []string,
@@ -89,7 +86,6 @@ func New(
 	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
-	policyStore ...*identitystore.Store,
 ) (*Service, error) {
 	if namespace == "" || objects == nil {
 		return nil, errors.New("policy namespace and Kubernetes watch client are required")
@@ -106,67 +102,35 @@ func New(
 	if err := ValidateClaimOwners(claimOwners); err != nil {
 		return nil, err
 	}
-	var identities identityBackend
-	if records != nil {
-		identities = &databaseIdentities{store: records, namespace: namespace}
-	} else {
-		kubernetes, err := newKubernetesIdentities(objects, namespace)
-		if err != nil {
-			return nil, err
-		}
-		identities = kubernetes
+	if records == nil {
+		return nil, errors.New("database policy and Identity storage are required")
 	}
+	identities := &databaseIdentities{store: records, namespace: namespace}
 	sandboxes, err := sandboxreader.New(namespace, objects, identities)
 	if err != nil {
 		return nil, err
 	}
-	var policies *identitystore.Store
-	var shared informers
-	if !kubePolicyFixtures {
-		policies = records
-	} else if len(policyStore) != 0 {
-		policies = policyStore[0]
-	}
-	if !kubePolicyFixtures && (policies == nil || records != policies) {
-		return nil, errors.New("database policy and Identity storage are required")
-	}
-	if kubePolicyFixtures && policies == nil {
-		shared, err = newInformers(objects, namespace)
-		if err != nil {
-			return nil, err
-		}
-	} else if records != policies {
-		return nil, errors.New("database policies require database Identities in the same store")
-	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
-		informers: shared, identities: identities, sandboxes: sandboxes, policies: policies,
+		identities: identities, sandboxes: sandboxes, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil
 }
 
-// Start runs the informers the Watch streams serve from until ctx ends; a stream opened earlier waits for their first
-// sync. Every replica serves watches, so it needs no leader election.
+// Start runs the database-backed Identity watch service.
 func (s *Service) Start(ctx context.Context) error {
-	var running sync.WaitGroup
-	if kubePolicyFixtures && s.policies == nil {
-		running.Go(func() { s.informers.run(ctx) })
-	}
-	running.Go(func() { s.identities.run(ctx) })
-	running.Wait()
+	s.identities.run(ctx)
 	return nil
 }
 
-// Ready reports whether the initial snapshots for all watch-backed policy resources are current.
-func (s *Service) Ready() bool {
-	return s.identities.ready() && (!kubePolicyFixtures || s.policies != nil || (s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()))
-}
+// Ready reports whether the policy store can serve initial snapshots.
+func (s *Service) Ready() bool { return s.identities.ready() }
 
 // Readyz is the controller-runtime health check for the policy watch snapshot.
 func (s *Service) Readyz(_ *http.Request) error {
 	if !s.Ready() {
-		return errors.New("policy informers or the Identity store are not ready")
+		return errors.New("policy and Identity store is not ready")
 	}
 	return nil
 }

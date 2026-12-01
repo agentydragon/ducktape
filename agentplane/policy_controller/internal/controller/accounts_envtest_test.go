@@ -24,6 +24,7 @@ import (
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 )
 
 // A temporary account, run by the controller's watches with no restart: it creates the
@@ -33,7 +34,7 @@ import (
 // object itself outlives the account here; deleting it is the collector's job.
 func TestManagedServiceAccountLifecycleThroughExpiry(t *testing.T) {
 	ctx := context.Background()
-	api, _, _ := startPolicyAPIServer(t, true)
+	api, _, r := startPolicyAPIServer(t, true)
 	setUpGrantCluster(t, api)
 	account := testManagedAccount("test-temporary-account")
 	set := testRoleSet("test-node-read", clusterRoleBindingRule(nodeReader))
@@ -47,23 +48,20 @@ func TestManagedServiceAccountLifecycleThroughExpiry(t *testing.T) {
 		natives := grantNatives(t, api, grant.Name)
 		return len(natives) == 1 && allBind(natives, first), describe(natives)
 	})
-	assertAccountUse(t, api, account, first)
+	assertAccountUse(t, api, r, account, first)
 	// A hand-deleted use set and a hand-edited credential are restored.
-	if err := api.Delete(ctx, readUseSet(t, api, account.Name)); err != nil {
-		t.Fatal(err)
-	}
+	deleteStoredPolicy(t, r.Policies, identitystore.Set, AccountCredentialName(account.Name))
 	edited := readCredential(t, api, account.Name)
 	edited.Spec.Source.KubernetesServiceAccount.Name = "test-other-account"
 	if err := api.Update(ctx, edited); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the account's use restored", func() (bool, string) {
-		var set policyapi.PolicySet
-		err := api.Get(ctx, client.ObjectKey{Namespace: policyNamespace, Name: AccountCredentialName(account.Name)}, &set)
+		_, err := r.Policies.Policy(ctx, identitystore.Set, AccountCredentialName(account.Name))
 		source := readCredential(t, api, account.Name).Spec.Source.KubernetesServiceAccount
 		return err == nil && source.Name == first.Name, fmt.Sprintf("PolicySet: %v, source: %+v", err, source)
 	})
-	assertAccountUse(t, api, account, first)
+	assertAccountUse(t, api, r, account, first)
 
 	if err := api.Delete(ctx, first); err != nil {
 		t.Fatal(err)
@@ -134,10 +132,10 @@ func TestManagedServiceAccountIsNeverAdoptedByName(t *testing.T) {
 		status.ServiceAccount.UID != created.UID || accountReason(status) != "Created" {
 		t.Fatalf("created ServiceAccount %+v for account uid=%s", created.ObjectMeta, account.UID)
 	}
-	assertAccountUse(t, api, account, created)
+	assertAccountUse(t, api, r, account, created)
 
 	// A new account of the same name does not take over its predecessor's ServiceAccount, nor its
-	// EgressCredential and PolicySet until the garbage collector, which envtest lacks, removes them.
+	// EgressCredential and PolicySet until their stale owners are collected.
 	if err := api.Delete(ctx, account); err != nil {
 		t.Fatal(err)
 	}
@@ -154,11 +152,12 @@ func TestManagedServiceAccountIsNeverAdoptedByName(t *testing.T) {
 	if credential := readCredential(t, api, account.Name); !metav1.IsControlledBy(credential, account) {
 		t.Fatalf("predecessor's EgressCredential taken over: %+v", credential.OwnerReferences)
 	}
-	collect(t, api, readCredential(t, api, account.Name), readUseSet(t, api, account.Name))
+	collect(t, api, readCredential(t, api, account.Name))
+	deleteStoredPolicy(t, r.Policies, identitystore.Set, AccountCredentialName(account.Name))
 	if _, err := r.ReconcileManagedServiceAccount(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	assertAccountUse(t, api, successor, readServiceAccount(t, api, foreign.Name))
+	assertAccountUse(t, api, r, successor, readServiceAccount(t, api, foreign.Name))
 	replaced := readServiceAccount(t, api, foreign.Name)
 	if replaced.UID == created.UID || replaced.Labels[ManagedAccountUIDLabel] != string(successor.UID) ||
 		readManagedAccount(t, api, successor.Name).Status.ServiceAccount.UID != replaced.UID {
@@ -290,14 +289,21 @@ func TestManagedAccountUseIsNeverAdopted(t *testing.T) {
 				create(t, api, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}})
 			}
 			account := testManagedAccount("test-collision")
-			create(t, api, account, tc.foreign)
+			create(t, api, account)
+			if _, ok := tc.foreign.(*policyapi.PolicySet); ok {
+				insertPolicy(t, r.Policies, tc.foreign)
+			} else {
+				create(t, api, tc.foreign)
+			}
 			before := tc.foreign.GetResourceVersion()
 			waitForCachedAccount(t, cached, account)
 			request := reconcile.Request{NamespacedName: client.ObjectKeyFromObject(account)}
 			if _, err := r.ReconcileManagedServiceAccount(ctx, request); err == nil {
 				t.Fatal("reconcile adopted a use object it did not create")
 			}
-			if err := api.Get(ctx, client.ObjectKeyFromObject(tc.foreign), tc.foreign); err != nil {
+			if _, ok := tc.foreign.(*policyapi.PolicySet); ok {
+				readStoredPolicy(t, r.Policies, tc.foreign.GetName(), tc.foreign)
+			} else if err := api.Get(ctx, client.ObjectKeyFromObject(tc.foreign), tc.foreign); err != nil {
 				t.Fatal(err)
 			}
 			if tc.foreign.GetResourceVersion() != before || len(tc.foreign.GetOwnerReferences()) != 0 {
@@ -307,7 +313,9 @@ func TestManagedAccountUseIsNeverAdopted(t *testing.T) {
 				t.Fatalf("reason after a collision: %s", reason)
 			}
 
-			if err := api.Delete(ctx, tc.foreign); err != nil {
+			if _, ok := tc.foreign.(*policyapi.PolicySet); ok {
+				deleteStoredPolicy(t, r.Policies, identitystore.Set, tc.foreign.GetName())
+			} else if err := api.Delete(ctx, tc.foreign); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := r.ReconcileManagedServiceAccount(ctx, request); err != nil {
@@ -316,7 +324,7 @@ func TestManagedAccountUseIsNeverAdopted(t *testing.T) {
 			if reason := accountReason(readManagedAccount(t, api, account.Name).Status); reason != "Created" {
 				t.Fatalf("reason once the collision is gone: %s", reason)
 			}
-			assertAccountUse(t, api, account, readServiceAccount(t, api, account.Name))
+			assertAccountUse(t, api, r, account, readServiceAccount(t, api, account.Name))
 		})
 	}
 }
@@ -357,7 +365,7 @@ func TestManagedAccountCredentialIsAdmitted(t *testing.T) {
 	if _, err := r.ReconcileManagedServiceAccount(ctx, reconcile.Request{NamespacedName: client.ObjectKeyFromObject(account)}); err != nil {
 		t.Fatal(err)
 	}
-	assertAccountUse(t, api, account, readServiceAccount(t, api, account.Name))
+	assertAccountUse(t, api, r, account, readServiceAccount(t, api, account.Name))
 	if reason := accountReason(readManagedAccount(t, api, account.Name).Status); reason != "Created" {
 		t.Fatalf("reason after an admitted reconcile: %s", reason)
 	}
@@ -390,10 +398,10 @@ func installManagedAccountAdmission(t *testing.T, api client.Client) {
 // assertAccountUse checks the account's EgressCredential and use PolicySet: the shape cdk8s renders
 // for a static account, acting as serviceAccount, and controlled by account so garbage collection
 // removes them with it.
-func assertAccountUse(t *testing.T, api client.Client, account *policyapi.ManagedServiceAccount, serviceAccount *corev1.ServiceAccount) {
+func assertAccountUse(t *testing.T, api client.Client, r *Reconciler, account *policyapi.ManagedServiceAccount, serviceAccount *corev1.ServiceAccount) {
 	t.Helper()
 	credential := readCredential(t, api, account.Name)
-	set := readUseSet(t, api, account.Name)
+	set := readUseSet(t, r, account.Name)
 	for _, owned := range []client.Object{credential, set} {
 		if refs := owned.GetOwnerReferences(); len(refs) != 1 || !metav1.IsControlledBy(owned, account) ||
 			refs[0].Kind != "ManagedServiceAccount" || (refs[0].BlockOwnerDeletion != nil && *refs[0].BlockOwnerDeletion) {
@@ -438,12 +446,10 @@ func readCredential(t *testing.T, api client.Client, account string) *egressapi.
 	return &credential
 }
 
-func readUseSet(t *testing.T, api client.Client, account string) *policyapi.PolicySet {
+func readUseSet(t *testing.T, r *Reconciler, account string) *policyapi.PolicySet {
 	t.Helper()
 	var set policyapi.PolicySet
-	if err := api.Get(context.Background(), client.ObjectKey{Namespace: policyNamespace, Name: AccountCredentialName(account)}, &set); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, AccountCredentialName(account), &set)
 	return &set
 }
 

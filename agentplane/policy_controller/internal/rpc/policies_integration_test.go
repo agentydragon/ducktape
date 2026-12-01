@@ -36,7 +36,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 		t.Fatal(err)
 	}
 	services := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI}
-	service, err := New(policyNS, nil, kube, services, services, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store, store)
+	service, err := New(policyNS, nil, kube, services, services, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +192,7 @@ func TestGrantAndIdentityDeletionFenceAcrossReplicas(t *testing.T) {
 	}
 
 	for range 8 {
+		ctx := testContext(t)
 		created, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "same-name", Description: "one incarnation"})
 		if err != nil {
 			t.Fatal(err)

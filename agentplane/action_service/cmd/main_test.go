@@ -657,15 +657,9 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	caller := workload.Subject.Identity
 	service := start(t, kube.Config, &catalog.Catalog{})
 	service.actions = service.connectAs(t, workload)
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	policyObjects, err := client.New(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, object := range []client.Object{
+	policy := policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI)
+	policy.SeedPolicies(
+		t,
 		&policyapi.PolicySet{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-set"},
 			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
@@ -679,17 +673,14 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 				PolicySets: []string{"test-policy-set"},
 			},
 		},
-	} {
-		if err := policyObjects.Create(ctx, object); err != nil {
-			t.Fatal(err)
-		}
-	}
+	)
 	waitReady(t, service)
 	waitAdmitted(t, service.actions)
 
 	authorized := ctx
 	var got *action_servicepb.GetActionPolicyResponse
-	err = wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
+	err := wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
+		var err error
 		got, err = service.actions.GetActionPolicy(authorized, &action_servicepb.GetActionPolicyRequest{})
 		return got.GetActionPolicy().GetSynced() && len(got.GetActionPolicy().GetAutoApproveIf()) == 2, err
 	})

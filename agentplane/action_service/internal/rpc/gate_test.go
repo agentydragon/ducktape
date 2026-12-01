@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
@@ -27,7 +26,6 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func requestIDs(requests []*action_servicepb.ActionRequest) []string {
@@ -240,15 +238,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	wantCode(t, "an Action method without Connection delegation", err, codes.Unauthenticated)
 
 	set := namespace.policySet(t, "connection-subject-set", exactActions("other-group", "not-this-action"))
-	binding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "connection-subject-binding"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}}, PolicySets: []string{set.Name},
-		},
-	}
-	if err := policyObjects.Create(t.Context(), binding); err != nil {
-		t.Fatal(err)
-	}
+	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
+
 	eventually.Eventually(t, "Identity PolicyBinding", func() bool {
 		return s.index.AdmitsIdentity(identity)
 	})
@@ -299,15 +290,8 @@ func TestConnectionDelegationUsesAnExactIdentityAndRechecksItOnActionStreams(t *
 	}
 
 	// A separately admitted sampler watch also rechecks its exact Session-profile Identity.
-	sessionBinding := &policyapi.PolicyBinding{
-		ObjectMeta: metav1.ObjectMeta{Namespace: s.policy, Name: "session-subject-binding"},
-		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: successor.Name}}, PolicySets: []string{set.Name},
-		},
-	}
-	if err := policyObjects.Create(t.Context(), sessionBinding); err != nil {
-		t.Fatal(err)
-	}
+	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
+
 	eventually.Eventually(t, "replacement Identity PolicyBinding", func() bool {
 		return s.index.AdmitsIdentity(successor)
 	})
