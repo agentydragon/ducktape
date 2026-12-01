@@ -469,6 +469,14 @@ module, including inside a function or class printed from its source. The
 reparsed output must lower to the same requests, and its syntax must match
 the original's with each specifier read as the path it requests.
 
+`new URL("<string>", import.meta.url)` with the global `URL` does not depend
+on the module's path when the string is path-absolute (`/x`), scheme-relative
+(`//host/x`) or has a scheme followed by `//` (`https://host/x`). Its value
+then depends only on the deployment's origin, so it does not pin its unit and
+can move with it: concretely, `import.meta.url` there lowers to one host value
+for the whole deployment. `./x`, `../x`, `x` and `http:x` still resolve
+against the module's path.
+
 Any other unit that contains `import()` or `import.meta` is pinned: it stays
 in its original module, and a move that selects it is refused. This holds for
 a graph member and for an import-free input. It lowers as an opaque unit with
@@ -497,6 +505,9 @@ The proof does not model module loading. Lean checks these facts:
 
 These are premises:
 
+- Every module of the deployment is served from the same origin, so an
+  origin-relative `new URL(…, import.meta.url)` has the same value in every
+  module.
 - The deployment serves the output tree at the input's base URL, with the
   input directory's other files unchanged. Pinned units therefore resolve
   relative requests and read `import.meta` identically.
@@ -531,6 +542,12 @@ peel the parent class and a constant out of the import-free module. A graph
 entry's subclass requests the sibling directly from a method; a constant moves
 out of the entry, and the subclass moves into `widgets/widget.mjs`. Both trees
 give the same names, request results and URL.
+
+The [base-independent URL fixture](fixtures/base_independent_url/) moves
+readers of `new URL("/static/a.js", import.meta.url)`, of an `https://` URL
+and an async function building `new URL("/static/", import.meta.url)` into
+`assets/urls.mjs`; both trees give the same URLs. Moving the
+`new URL("./a.js", import.meta.url)` reader is refused.
 
 ### Tagged templates
 

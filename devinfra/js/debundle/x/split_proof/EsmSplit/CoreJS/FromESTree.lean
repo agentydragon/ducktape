@@ -680,6 +680,8 @@ function or class above, within the walked syntax, is a non-arrow function, whos
 fields, static blocks and computed keys have no such function. -/
 private partial def opaqueContext? (q : ContextQuery) (newTarget derived owned : Bool) (ctor : CtorState)
     (site : SuperSite) (n : Node) : Option String := Id.run do
+  if let .expr e := n then
+    if ModuleInput.baseIndependentUrl e then return none
   if let (some path, .expr e) := (q.location, n) then
     if (ModuleInput.literalImportTarget path e).isSome || ModuleInput.isImportMetaUrl e then
       return none
@@ -1183,6 +1185,13 @@ private partial def linkedExprScoped (cx : Lowering) (scope : LinkedExprScope) (
     linkedClassScoped cx scope nameHint c
   | .new callee arguments =>
     let lower := linkedExprScoped cx scope ""
+    if ModuleInput.baseIndependentUrl e then
+      -- Its `import.meta.url` contributes only the deployment origin, the same from every
+      -- module (README premise), so moving the expression keeps its value.
+      let #[.expr specifier, _] := arguments | throw "expected new URL(specifier, import.meta.url)"
+      let constructor ←
+        if profile.opaqueConstructor "URL" then pure (.prim (.opaqueConstructorRef "URL") []) else lower callee
+      return .new constructor [← lower specifier, .host "import.meta.url origin"]
     let args := arguments.toList.map some
     if let .identifier id := callee then
       if id.binding == some .global then
