@@ -42,6 +42,24 @@ for (const count of [1, 2, 3]) {
   });
 }
 
+const indexFixture = path.join(import.meta.dirname, "fixtures", "index_exchange");
+const indexOriginal = observeModule(path.join(indexFixture, "consumer.mjs"));
+
+test("the index fixture observes the prologue, the aliased tables and a mutation", () => {
+  assert.deepEqual(indexOriginal, {
+    output: '{"prologue":"registered"}\n' + "true true 2\n" + "3 wave smile tree\n",
+    exports: {},
+  });
+});
+
+test("move an index object over two moved tables ahead of the effectful prologue", () => {
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "index-exchange-")), "out");
+  const verdict = move(path.join(indexFixture, "entry.mjs"), path.join(indexFixture, "operations.json"), out, 0);
+  assert.deepEqual(verdict.modules.toSorted(), ["categories.mjs", "emojis.mjs", "entry.mjs", "index.mjs"]);
+  copyFileSync(path.join(indexFixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
+  assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), indexOriginal);
+});
+
 function rejectMove(input, units, reason) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "effect-refusal-"));
   const source = path.join(root, "entry.mjs");
@@ -54,11 +72,31 @@ function rejectMove(input, units, reason) {
 }
 
 test("refuse an initializer that reads a cell an earlier effect writes", () => {
-  // The source table holds 2; the moved one would hold 1.
+  // The source table holds 2; the moved one would hold 1. The hoisted `bump`
+  // that the crossed call runs captures `shared`.
   rejectMove(
     "let shared = 1; function bump() { shared = 2; } bump(); const table = [shared]; export { table };",
     [0, 1, 3],
-    /cannot exchange units 2 and 3; unit 3 may throw ahead of units it follows/
+    /cannot exchange units 2 and 3; unit 1 may let crossed code write the binding of unit 0 that unit 3 reads/
+  );
+});
+
+test("refuse an initializer whose crossed unit writes the binding it reads", () => {
+  // The source index holds 2; the moved one would read `undefined` from the
+  // entry, which links `shared` before the worker runs.
+  rejectMove(
+    "var shared = 1; shared = 2; const index = { shared: shared }; export { index, shared };",
+    [2],
+    /crossed unit 0 may write the binding of unit 0 that unit 2 reads/
+  );
+});
+
+test("refuse an initializer that reads a binding in its TDZ", () => {
+  // The worker runs first and reads `table` before the entry declares it.
+  rejectMove(
+    '!(function () { globalThis.seen = "prologue"; })(); const table = [1]; const index = { table: table }; export { index, table };',
+    [2],
+    /unit 2 may throw ahead of units it follows in the source: it may read table before its initialization \(TDZ\)/
   );
 });
 

@@ -146,24 +146,30 @@ Handling ideas below are untested sketches, not decisions.
       unit that fails to lower. Sketch: an unsupported unmoved unit
       becomes a retained opaque unit with a conservative footprint (all cells,
       effects) that orders but doesn't block.
-- [ ] **Allocation-only declarations that read other bindings cannot cross
-      effects.** A declaration whose initializer reads no binding now runs
-      ahead of effectful units
-      ([effect exchange fixture](fixtures/effect_exchange/)). One that reads
-      another statement's binding, such as an index object
-      `{ categories: e, emojis: i }` over moved tables, is still refused
-      (`unit N may throw ahead of units it follows in the source`). A read
-      may throw in its TDZ, which would suppress the crossed effects: also
-      prove the read cell initialized, e.g. its declarer is in the prefix.
-      Classes refuse the same way when their definition reads a binding: a
-      subclass of a local class or of `Error`, and `[Symbol.iterator]` keys.
-      Sketch: generalize the pivot's read set `R` to foreign cells.
-      `evaluatorFrames` requires `R` inside the pivot's region (`notRead`),
-      because a crossed unit may allocate fresh cells anywhere outside it.
-      Either prove that fresh cells never land in `R`, or protect each read
-      cell's whole region with a second `evaluatorFrames` instance per region.
-      The latter also needs every earlier unit isolated from that region,
-      except its declarer, which needs a locality lemma.
+- [ ] **Reads that cross effects need an isolated read region.** An
+      allocation-only declaration may now read bindings of earlier
+      declarations while crossing effects
+      ([index exchange fixture](fixtures/index_exchange/)). Each read
+      region gets a whole-region frame, so the move is refused when anything
+      else can reach that region: a hoisted function or closure capturing a
+      read binding, a second reader already holding a table pointer, or an
+      earlier unit other than the region's local declarer
+      (`may let crossed code write the binding of unit N that unit M reads`).
+      Observer masking (`checkMaskedMove?`) does not yet apply to read
+      regions. Classes whose definition reads a binding (a subclass of a
+      local class or of `Error`, `[Symbol.iterator]` keys) are not yet
+      exercised on this path. Sketch: frame only the read cells, not whole
+      regions, which needs an evaluator lemma that initialized `const` cells
+      are never written.
+- [ ] **Trusted base: the TDZ gate.** The pivot proof relates normal
+      completions only, so it does not show that a moved declaration cannot
+      throw ahead of crossed effects. `throwingAdvance?` in `Hoisted.lean`
+      checks that syntactically and is not proven: it accepts `var` reads and
+      reads of `.decl` bindings declared earlier in the candidate. A bug
+      there cannot make the Lean theorem false, but could accept a move that
+      suppresses effects before an uncaught exception. Sketch: prove each
+      read cell initialized in the prefix state and strengthen the guarantee
+      past normal completion.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The
