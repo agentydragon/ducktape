@@ -285,7 +285,34 @@ class ExcludedFlowSummary(_SpendResponseModel):
     pending_count: int = Field(ge=0)
 
 
+class TransactionCoverageReason(StrEnum):
+    MISSING = "missing"
+    DETACHED = "detached"
+    INACTIVE = "inactive"
+    UNSUPPORTED = "unsupported"
+    STALE = "stale"
+
+
+class TransactionCoverageIssue(_SpendResponseModel):
+    """An expected spending account cannot provide complete current coverage."""
+
+    account_label: str
+    reason: TransactionCoverageReason
+
+    def explanation(self) -> str:
+        detail = {
+            TransactionCoverageReason.MISSING: "is missing from Plaid",
+            TransactionCoverageReason.DETACHED: "is missing from the latest Plaid account list",
+            TransactionCoverageReason.INACTIVE: "has an inactive Plaid link",
+            TransactionCoverageReason.UNSUPPORTED: "has an unsupported account type",
+            TransactionCoverageReason.STALE: "has no recent Plaid sync",
+        }[self.reason]
+        return f"{self.account_label} {detail}."
+
+
 class TransactionPeriodSummary(_SpendResponseModel):
+    """Totals for the returned rows, which can have partial account coverage."""
+
     transaction_count: int
     net_allowance_spend_minor_units: int
     unmatched_charge_count: int
@@ -299,4 +326,5 @@ class SpendTransactionsView(_SpendResponseModel):
     period: Period
     summary: TransactionPeriodSummary
     allowance: AllowanceView | None
+    coverage_issues: list[TransactionCoverageIssue] = Field(default_factory=list)
     rows: list[SpendTransactionRow]

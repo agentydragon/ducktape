@@ -14,6 +14,7 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import asyncpg
+import httpx
 import pytest
 import pytest_asyncio
 import pytest_bazel
@@ -29,7 +30,7 @@ from finance.plaid.spend.allowance import (
     Status,
     prepare_accounting,
 )
-from finance.plaid.spend.app import _event_stream
+from finance.plaid.spend.app import _event_stream, _require_spend_access, build_app
 from finance.plaid.spend.configuration import CardConfig, SpendConfiguration
 from finance.plaid.spend.models import (
     AlertState,
@@ -38,6 +39,7 @@ from finance.plaid.spend.models import (
     CardStatementEffect,
     SpendTransaction,
     SpendTransactionRow,
+    SpendTransactionsView,
     StatementReason,
 )
 from finance.plaid.spend.plaid_valuation import unavailable_source
@@ -1175,6 +1177,93 @@ async def test_detached_spending_account_makes_allowance_and_sustainability_unav
     assert retained is not None
     assert retained["amount"] == Decimal("25.00")
     assert retained["removed"] is False
+
+
+@pytest.mark.parametrize("account_state", ["detached", "stale", "inactive", "revoked", "missing"])
+async def test_transactions_api_classifies_retained_rows_with_incomplete_coverage(
+    connection: asyncpg.Connection, postgres_url: str, account_state: str
+) -> None:
+    now = datetime.now(UTC)
+    today = now.date()
+    await add_link(connection, "healthy-item", synced=now)
+    await add_account(connection, "healthy-card", "healthy-item", type="credit")
+    await add_liability(connection, "healthy-card", "healthy-item", today - timedelta(days=1))
+    healthy = partial(add_transaction, connection, "healthy-card", "healthy-item")
+    await healthy("pending-purchase", today, Decimal(11), pending=True, raw_json={"transaction_id": "pending-purchase"})
+    await healthy(
+        "posted-purchase",
+        today,
+        Decimal(10),
+        pending_transaction_id="pending-purchase",
+        raw_json={"transaction_id": "posted-purchase"},
+    )
+    await healthy("removed-purchase", today, Decimal(75), raw_json={"transaction_id": "removed-purchase"})
+    await connection.execute("UPDATE public.transactions SET removed = true WHERE transaction_id = 'removed-purchase'")
+
+    other_account_id = "synthetic-opaque-account-id"
+    if account_state != "missing":
+        synced = now - timedelta(days=4) if account_state == "stale" else now
+        await add_link(connection, "other-item", synced=synced)
+        await add_account(connection, other_account_id, "other-item", type="depository")
+        other = partial(add_transaction, connection, other_account_id, "other-item")
+        await other("retained-purchase", today, Decimal(25), raw_json={"transaction_id": "retained-purchase"})
+        if account_state == "detached":
+            await connection.execute(
+                "UPDATE public.accounts SET detached_at = $2 WHERE account_id = $1", other_account_id, now
+            )
+        elif account_state in ("inactive", "revoked"):
+            status = "login_required" if account_state == "inactive" else "revoked"
+            await connection.execute("UPDATE public.links SET status = $1 WHERE item_id = 'other-item'", status)
+
+    config = _allowance_configuration(
+        activation_at=today - timedelta(days=5),
+        spending_account_ids={"healthy-card", other_account_id},
+        cards=[CardConfig(account_id="healthy-card", label="Everyday card", enabled=True)],
+    ).model_copy(update={"account_labels": {other_account_id: "Checking"}})
+    reader = SpendService(postgres_url, config, dashboard_url="https://spend.example.test")
+    app = build_app(lifespan=None)
+    app.state.spend_service = reader
+    app.dependency_overrides[_require_spend_access] = lambda: None
+    async with (
+        reader.lifespan(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://spend.test") as client,
+    ):
+        response = await client.get("/api/v1/transactions", params={"period": "credit_cycle"})
+        assert response.status_code == 200
+        result = SpendTransactionsView.model_validate(response.json())
+        current = (await client.get("/api/v1/view")).json()["allowance"]
+        assert current["available_minor_units"] is None
+        assert (await client.get("/api/v1/pace-history")).json()["windows"] == []
+
+    assert other_account_id not in response.text
+    assert result.period.id == PeriodId.ROLLING_30D
+    assert result.allowance is not None
+    assert result.allowance.status == Status.UNAVAILABLE
+    assert result.allowance.available_minor_units is None
+    assert result.allowance.forecast.projected_cycle_end_minor_units is None
+    assert current["note"] == result.allowance.note == result.coverage_issues[0].explanation()
+    assert result.allowance.spend_periods == []
+    assert [issue.model_dump() for issue in result.coverage_issues] == [
+        {"account_label": "Checking", "reason": "missing" if account_state == "revoked" else account_state}
+    ]
+
+    rows = {row.transaction.details.transaction_id: row for row in result.rows}
+    retained = account_state in ("detached", "stale", "inactive")
+    expected_ids = {"pending-purchase", "posted-purchase"} | ({"retained-purchase"} if retained else set())
+    assert set(rows) == expected_ids
+    assert len(result.rows) == result.summary.transaction_count == len(expected_ids)
+    assert rows["pending-purchase"].allowance.disposition == Disposition.SUPERSEDED_PENDING
+    posted = rows["posted-purchase"]
+    assert posted.allowance.rule == _SHOPPING_RULE
+    assert posted.allowance.effective_kind == Kind.FLEXIBLE
+    assert posted.statement.amount_minor_units == 1_000
+    if retained:
+        purchase = rows["retained-purchase"]
+        assert purchase.transaction.account_label == "Checking"
+        assert purchase.allowance.disposition == Disposition.COUNTED
+        assert purchase.allowance.rule_number == 1
+        assert purchase.allowance.rule == _SHOPPING_RULE
+    assert result.summary.net_allowance_spend_minor_units == (3_500 if retained else 1_000)
 
 
 class _ConnectedRequest:

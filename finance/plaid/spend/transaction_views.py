@@ -29,6 +29,7 @@ from finance.plaid.spend.models import (
     SpendTransactionsView,
     SpendView,
     StatementReason,
+    TransactionCoverageIssue,
     TransactionPeriodSummary,
 )
 from finance.plaid.spend.rules import Kind
@@ -44,6 +45,7 @@ def project_transactions(
     card_transactions: Sequence[Transaction],
     statement_decisions: Mapping[tuple[str, str], tuple[StatementReason, int]],
     transaction_details: Mapping[tuple[str, str], PlaidTransactionDetails],
+    coverage_issues: Sequence[TransactionCoverageIssue] = (),
 ) -> SpendTransactionsView:
     """Build the transaction response from an already loaded view and ledger facts."""
     today = view.generated_at.astimezone(configuration.time_zone).date()
@@ -170,6 +172,7 @@ def project_transactions(
             excluded_flows=summarize_excluded_flows(rows),
         ),
         allowance=view.allowance,
+        coverage_issues=list(coverage_issues),
         rows=rows,
     )
 
