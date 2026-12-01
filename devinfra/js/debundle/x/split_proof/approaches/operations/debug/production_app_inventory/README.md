@@ -11,6 +11,10 @@ beside the app snapshot; this report names no app chunks or identifiers.
 | current | `eb16667a34` (#21112) | #21105 retained declarations, #21108 `new.target`, #21112 tagged templates |
 | before  | `cdf8302bfa` (devel)  | —                                                                          |
 
+Landed after `eb16667a34`, not measured here: #21117 (destructuring
+declarations move), #21118 (class expressions and effectful class definitions
+move). Both target retained-declaration shapes below.
+
 Input: 84 chunks, 46,977 top-level units (`topLevelStatements` ordinals).
 
 - Entry: 9,709 units, ~7 MB. Statically imports a vendor chunk: 20,033 units, ~10 MB.
