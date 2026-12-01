@@ -151,7 +151,7 @@ func newPolicyNamespace(t *testing.T) policyNamespace {
 func (n policyNamespace) watch(t *testing.T) *informer.Index {
 	t.Helper()
 	index := informer.NewIndex(time.Second)
-	policyInformer, err := informer.New(kube.Config, index, n.name, n.identities.View())
+	policyInformer, err := informer.New(n.identities.Policy(), index, n.name, n.identities.View())
 	if err != nil {
 		t.Fatal(err)
 	}

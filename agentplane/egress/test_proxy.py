@@ -48,8 +48,7 @@ from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process
 from agentplane.identity.auth import listener
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
-from agentplane.policy_controller.testing.policy_controller_process import PolicyController
-from agentplane.policy_sets import POLICY_BINDINGS_PLURAL, POLICY_SETS_PLURAL
+from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
 from agentplane.subjects import ServiceAccountRef
 from agentplane.testing.kubernetes import CustomObjectsClient
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer, kubernetes_apiserver
@@ -200,8 +199,12 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
         name: await policy.create_identity(name=name, description=f"Sandbox {name} test Identity")
         for name in (SUBJECT_A, SUBJECT_B)
     }
-    bodies: dict[str, dict[str, Any]] = {
-        CREDENTIALS_PLURAL: {
+    await custom.create_namespaced_custom_object(
+        GROUP,
+        VERSION,
+        NAMESPACE,
+        CREDENTIALS_PLURAL,
+        {
             "apiVersion": _API_VERSION,
             "kind": "EgressCredential",
             "metadata": {"name": _CONTRACT_CREDENTIAL},
@@ -211,11 +214,11 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
                 "targets": [{"header": "x-buildbuddy-api-key", "method": "wholeValue"}],
             },
         },
-        POLICY_SETS_PLURAL: {
-            "apiVersion": _API_VERSION,
-            "kind": "PolicySet",
-            "metadata": {"name": _CONTRACT_CREDENTIAL},
-            "spec": {
+    )
+    async with policy.client(POLICY_MANAGER_URI) as manager:
+        await manager.create_policy_set(
+            _CONTRACT_CREDENTIAL,
+            {
                 "rules": [
                     {
                         "type": "egress",
@@ -226,37 +229,17 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
                     {"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/public/**"]},
                 ]
             },
-        },
-        POLICY_BINDINGS_PLURAL: {
-            "apiVersion": _API_VERSION,
-            "kind": "PolicyBinding",
-            "metadata": {"name": BINDING},
-            "spec": {"subject": {"identity": {"name": SUBJECT_A}}, "policySets": [_CONTRACT_CREDENTIAL]},
-        },
-    }
-    for plural, body in bodies.items():
-        await custom.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, plural, body)
-    for plural, body in (
-        (
-            POLICY_SETS_PLURAL,
-            {
-                "apiVersion": _API_VERSION,
-                "kind": "PolicySet",
-                "metadata": {"name": "sandbox-b-private-policy"},
-                "spec": {"rules": [{"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}]},
-            },
-        ),
-        (
-            POLICY_BINDINGS_PLURAL,
-            {
-                "apiVersion": _API_VERSION,
-                "kind": "PolicyBinding",
-                "metadata": {"name": BINDING_B},
-                "spec": {"subject": {"identity": {"name": SUBJECT_B}}, "policySets": ["sandbox-b-private-policy"]},
-            },
-        ),
-    ):
-        await custom.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, plural, body)
+        )
+        await manager.create_policy_binding(
+            BINDING, {"subject": {"identity": {"name": SUBJECT_A}}, "policySets": [_CONTRACT_CREDENTIAL]}
+        )
+        await manager.create_policy_set(
+            "sandbox-b-private-policy",
+            {"rules": [{"type": "egress", "hosts": [UPSTREAM_HOST], "paths": ["/private-b-only"]}]},
+        )
+        await manager.create_policy_binding(
+            BINDING_B, {"subject": {"identity": {"name": SUBJECT_B}}, "policySets": ["sandbox-b-private-policy"]}
+        )
     await custom.create_namespaced_custom_object(
         GROUP,
         VERSION,
@@ -368,10 +351,9 @@ async def rotate_record(custom: CustomObjectsClient, pod_uid: str) -> None:
     )
 
 
-async def revoke_binding(server: KubernetesApiServer) -> None:
-    await cast(CustomObjectsClient, k8s_client.CustomObjectsApi(server.api)).delete_namespaced_custom_object(
-        GROUP, VERSION, NAMESPACE, POLICY_BINDINGS_PLURAL, BINDING, body=k8s_client.V1DeleteOptions()
-    )
+async def revoke_binding(policy: PolicyController) -> None:
+    async with policy.client(POLICY_MANAGER_URI) as manager:
+        await manager.delete_policy_binding(BINDING)
 
 
 @dataclass(frozen=True)
@@ -382,6 +364,7 @@ class Egress:
     client_tls: ssl.SSLContext
     client_certificate: tuple[Path, Path]
     api: KubernetesApiServer
+    policy: PolicyController
     interception_ca: CertificateAuthority
     upstream_ca: CertificateAuthority
     runtime_ca: CertificateAuthority
@@ -447,6 +430,7 @@ async def egress(
                 client_tls=client_tls,
                 client_certificate=client_certificate,
                 api=api,
+                policy=policy,
                 interception_ca=interception_ca,
                 upstream_ca=upstream_ca,
                 runtime_ca=runtime_ca,
@@ -1025,16 +1009,8 @@ async def revocable_kubeconfig(server: KubernetesApiServer, path: Path, via: Sev
                 k8s_client.V1PolicyRule(api_groups=[""], resources=["serviceaccounts"], verbs=["get"]),
                 k8s_client.V1PolicyRule(
                     api_groups=[GROUP],
-                    resources=[
-                        CREDENTIALS_PLURAL,
-                        POLICY_SETS_PLURAL,
-                        POLICY_BINDINGS_PLURAL,
-                        WORKLOAD_CREDENTIALS_PLURAL,
-                    ],
+                    resources=[CREDENTIALS_PLURAL, WORKLOAD_CREDENTIALS_PLURAL],
                     verbs=["get", "list", "watch"],
-                ),
-                k8s_client.V1PolicyRule(
-                    api_groups=[GROUP], resources=[f"{POLICY_BINDINGS_PLURAL}/status"], verbs=["patch"]
                 ),
             ],
         )
@@ -1139,7 +1115,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
             await get(first, first_tls, "first", 200)
             await get(second, second_tls, "second", 200)
             # Only one watch source observes revocation. No replica can acknowledge the other.
-            await revoke_binding(first_api)
+            await revoke_binding(first_policy)
             async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
                 with attempt:
                     await get(first, first_tls, "revoked", 403)
@@ -1155,8 +1131,8 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
             unavailable_before = await asyncio.to_thread(
                 _unavailable_decisions, history_db_url, host=UPSTREAM_HOST, method="GET"
             )
-            # Its policy views go stale once their grace ends. Its Identity view stays current (the database does
-            # not depend on the cut API server), so the refusal may name the subject.
+            # Its credential watch is unavailable. Its PolicyService views stay current, so the refusal may
+            # name the subject.
             async for attempt in AsyncRetrying(stop=stop_after_delay(60), wait=wait_fixed(0.5), reraise=True):
                 with attempt:
                     await get(second, second_tls, "stale-existing-connection", 502, denied_reason="unavailable")
@@ -1166,10 +1142,9 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                         )
                     ) > unavailable_before
             assert len(upstream.requests) == before
-            await revoke_binding(second_api)
+            await revoke_binding(second_policy)
             await grant_replica(second_api, NAMESPACE)
-            # The outage outlasted the Identity grace, so client-go's watch backoff (up to 30s) has grown past
-            # one health wait.
+            # The credential watch retries on client-go's backoff.
             async for attempt in AsyncRetrying(stop=stop_after_attempt(3), reraise=True):
                 with attempt:
                     await second.process.health(serving=True)
@@ -1250,7 +1225,7 @@ async def test_real_binding_revocation_denies_the_next_connection(egress: Egress
                 return error.status
 
         assert await request_status() == 200
-        await revoke_binding(egress.api)
+        await revoke_binding(egress.policy)
         async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
             with attempt:
                 assert await request_status() == 403

@@ -26,8 +26,8 @@ type PolicySet[R any] struct {
 	Rules      []NumberedRule[R]
 }
 
-// Index holds one reader's rules and the bindings that grant them, keyed by name. Its writer is
-// the informer; readers take the state of one moment.
+// Index holds one reader's rules and the bindings that grant them, keyed by name. The policy
+// watches update it, and each lookup reads its state under one lock.
 type Index[R any] struct {
 	ruleType string
 	parse    func(policyapi.Rule) (R, error)

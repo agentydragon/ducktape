@@ -1,5 +1,5 @@
-// Package informer keeps a policy.Index equal to the API server and reports the EgressReady
-// condition this proxy keeps on each PolicyBinding: the one write the proxy makes to the API server.
+// Package informer follows PolicyService rules and Kubernetes credentials, and reports the
+// EgressReady condition the proxy keeps on each PolicyBinding through PolicyService.
 package informer
 
 import (
@@ -14,6 +14,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	corev1 "k8s.io/api/core/v1"
 	coreinformers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes"
@@ -21,11 +23,12 @@ import (
 )
 
 // EgressReady is the condition this proxy keeps on each PolicyBinding.
-var EgressReady = reader.Condition{Type: "EgressReady", FieldManager: "agentplane-egress", Rules: "egress rules", Reason: "Enforced"}
+var EgressReady = reader.Condition{Type: "EgressReady", Rules: "egress rules", Reason: "Enforced"}
 
 // Config says what to watch.
 type Config struct {
-	Index *policy.Index
+	Index         *policy.Index
+	PolicyService policypb.PolicyServiceClient
 	// RulesNamespace holds the PolicySets, PolicyBindings and EgressCredentials this proxy enforces.
 	RulesNamespace string
 	// CredentialsNamespace holds the Secrets those credentials read.
@@ -34,7 +37,7 @@ type Config struct {
 	Identities *identitycache.Cache
 }
 
-// Informer fills the Index from the API server and keeps EgressReady on the bindings.
+// Informer fills the Index from PolicyService and the API server, and reports EgressReady.
 type Informer struct {
 	index   *policy.Index
 	watches *reader.Watches
@@ -42,18 +45,23 @@ type Informer struct {
 
 // New returns an Informer that is idle until Run. The API server is reached only from Run.
 func New(base *rest.Config, config Config) (*Informer, error) {
-	watches := reader.NewWatches(base, config.Index.Health)
-	credentials, err := egressclient.NewForConfig(watches.Config())
+	watches := reader.NewWatches(config.Index.Health)
+	kube := config.Index.Health.Config(base, watchhealth.KindByPath)
+	credentials, err := egressclient.NewForConfig(kube)
 	if err != nil {
 		return nil, err
 	}
-	core, err := kubernetes.NewForConfig(watches.Config())
+	core, err := kubernetes.NewForConfig(kube)
 	if err != nil {
 		return nil, err
 	}
 	i := &Informer{index: config.Index, watches: watches}
+	policyWatches, err := reader.WatchPolicy(watches, config.PolicyService, config.RulesNamespace, config.Identities)
+	if err != nil {
+		return nil, err
+	}
+	reader.WatchRules(policyWatches, config.Index.Rules, EgressReady)
 	if err := errors.Join(
-		reader.WatchRules(watches, config.Index.Rules, config.RulesNamespace, EgressReady, config.Identities),
 		reader.Watch(watches, policy.Credentials, egressinformers.NewTypedFilteredEgressCredentialInformer(credentials, config.RulesNamespace, 0, nil, nil), i.putCredential, i.index.DeleteCredential),
 		reader.Watch(watches, policy.Secrets, coreinformers.NewTypedFilteredSecretInformer(core, config.CredentialsNamespace, 0, nil, nil), i.putSecret, i.index.DeleteSecret),
 	); err != nil {

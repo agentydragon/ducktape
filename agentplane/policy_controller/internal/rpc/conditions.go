@@ -29,6 +29,9 @@ func (s *Service) ReportPolicyBindingCondition(ctx context.Context, request *pol
 		return nil, status.Error(codes.Unauthenticated, "service caller required")
 	}
 	reported := request.GetCondition()
+	if reported.GetType() == "" {
+		return nil, status.Error(codes.InvalidArgument, "condition type is required")
+	}
 	if !slices.Contains(conditionTypes[caller.Caller.SPIFFEID], reported.GetType()) {
 		return nil, status.Error(codes.PermissionDenied, "service does not own this binding condition")
 	}

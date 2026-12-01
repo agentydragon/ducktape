@@ -1,25 +1,19 @@
 package informer
 
 import (
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
-	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -56,9 +50,8 @@ func TestMain(m *testing.M) {
 // fixture is one test's namespaces, its Index, and an Informer against the shared API server.
 type fixture struct {
 	kubeapiserver.TestClient
-	t      *testing.T
-	index  *Index
-	faults *failingPaths
+	t     *testing.T
+	index *Index
 	// policy holds the PolicySets and PolicyBindings, callers the accounts they name, and elsewhere is a namespace
 	// the Informer does not read.
 	policy, callers, elsewhere string
@@ -70,7 +63,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	prefix := fmt.Sprintf("test-%d", fixtures.Add(1))
 	f := &fixture{
-		t: t, TestClient: kubeapiserver.NewTestClient(t, apiClient), faults: &failingPaths{failing: map[string]bool{}},
+		t: t, TestClient: kubeapiserver.NewTestClient(t, apiClient),
 		policy: prefix + "-policy", callers: prefix + "-callers", elsewhere: prefix + "-elsewhere",
 	}
 	for _, namespace := range []string{f.policy, f.callers, f.elsewhere} {
@@ -91,9 +84,7 @@ func (f *fixture) identity(name string) *policyapi.Identity {
 func (f *fixture) start() {
 	f.t.Helper()
 	f.index = NewIndex(time.Second)
-	base := rest.CopyConfig(server.Config)
-	base.Wrap(f.faults.wrap)
-	informer, err := New(base, f.index, f.policy, f.identities.View())
+	informer, err := New(f.identities.Policy(), f.index, f.policy, f.identities.View())
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -146,45 +137,4 @@ func (f *fixture) eventuallyActionsReady(name string, accept func(*metav1.Condit
 		return condition != nil && accept(condition)
 	})
 	return condition
-}
-
-// failingPaths is a transport under the Informer's own, where a test can make the requests under a path fail, as an
-// unreachable API server does.
-type failingPaths struct {
-	mu      sync.Mutex
-	failing map[string]bool
-	open    httptransport.WatchStreams[string]
-}
-
-func (p *failingPaths) wrap(next http.RoundTripper) http.RoundTripper {
-	return httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
-		p.mu.Lock()
-		failing := false
-		for prefix := range p.failing {
-			failing = failing || strings.HasPrefix(request.URL.Path, prefix)
-		}
-		p.mu.Unlock()
-		if failing {
-			return nil, errors.New("test fault: the API server is unreachable")
-		}
-		response, err := next.RoundTrip(request)
-		if err == nil && request.URL.Query().Get("watch") == "true" {
-			p.open.Add(request.URL.Path, response.Body)
-		}
-		return response, err
-	})
-}
-
-// fail makes every request under the path fail, and cuts the watches open under it, until the returned restore is
-// called.
-func (p *failingPaths) fail(prefix string) (restore func()) {
-	p.mu.Lock()
-	p.failing[prefix] = true
-	p.mu.Unlock()
-	p.open.CloseMatching(func(path string) bool { return strings.HasPrefix(path, prefix) })
-	return func() {
-		p.mu.Lock()
-		delete(p.failing, prefix)
-		p.mu.Unlock()
-	}
 }

@@ -30,7 +30,6 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -113,18 +112,13 @@ func run(c config) error {
 	if err := mgr.Add(states); err != nil {
 		return err
 	}
-	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
 	claims, err := c.IdentityClaims.owner(func() (identityclaims.Claims, error) {
-		connection, err := c.PolicyService.Dial()
-		if err != nil {
-			return nil, fmt.Errorf("PolicyService claim connection: %w", err)
-		}
-		// Open for the process lifetime, like the Identity view's.
-		return identityclaims.NewClient(policypb.NewPolicyServiceClient(connection)), nil
+		return identityclaims.NewClient(policyClient), nil
 	})
 	if err != nil {
 		return err
@@ -143,7 +137,7 @@ func run(c config) error {
 	}
 	ready := healthz.Ping
 	if c.EnvironmentService != nil {
-		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, identities, claims)
+		server, err := serving.New(*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims)
 		if err != nil {
 			return err
 		}

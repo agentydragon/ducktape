@@ -136,10 +136,15 @@ flowchart LR
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
     gw --> k8s
-    notif -->|live workload credentials, Identities, Sandboxes and send grants| k8s
-    actions -->|Action Pods, launched Sandboxes and their launcher grants| k8s
-    policy --> k8s
-    policy -->|migrated at startup; serves Identities only when identity_store: database| policydb
+    notif -->|live workload credentials and Sandboxes| k8s
+    notif -->|watch Identities: Notifications SVID mTLS| policy
+    actions -->|Action Pods and launched Sandboxes| k8s
+    actions -->|policy watches, ActionsReady and launcher grants: Actions SVID mTLS| policy
+    egress -->|policy watches and EgressReady: Egress Proxy SVID mTLS| policy
+    gw -->|policy watches and mailbox / environment readiness: Sessions SVID mTLS| policy
+    sandboxctl -->|policy watches and EnvironmentReady: Sandbox Controller SVID mTLS| policy
+    policy -->|native account resources and RBAC reconciliation| k8s
+    policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
     sandboxctl --> k8s
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
     gw -->|HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
@@ -258,10 +263,9 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
 
 Each service owns a database on one shared CNPG cluster: `app`, `sandbox_service`
 (Session history, owned by the History Service), `actions`, `egress`, `notifications` and
-`session_dispatcher` (including the Sessions queue), and `policy` (the Policy Controller's, unused
-until Identity records move into it). The
-optional central sampler owns its separate continuation database and uses PostgreSQL notifications
-for resident Session work and History export wakeups.
+`session_dispatcher` (including the Sessions queue) and `policy` (Identity, PolicySet, PolicyBinding
+and claim records). The optional central sampler owns its separate continuation database and uses
+PostgreSQL notifications for resident Session work and History export wakeups.
 
 ### Sandbox lifecycle and runner control
 
@@ -338,8 +342,8 @@ presents its service SVID on Dispatcher, History and EnvironmentService calls, i
 `EnvironmentService` list/get methods and its separately configured
 `EnvironmentService.ResumeEnvironment` method. The receiver applies the caller identity from the
 shared delegation envelope, then checks the current Sandbox and explicit Identity resume grant.
-The lifecycle consumer watches PolicySets, PolicyBindings and Identities through its typed policy index;
-a failed policy watch refuses explicit Identity resume while implied self-reads remain available.
+Environments builds its policy index from PolicyService watches of PolicySets, PolicyBindings and
+Identities. A failed policy watch refuses explicit Identity resume while implied self-reads remain available.
 Dispatcher constructs its own environment-policy index and watches for native Identity `CreateSession`
 with `bind_session`; it records the placed Sandbox's exact live Identity as the Session principal,
 and retains the effective creator and actor separately. These consumers share an evaluator library,
@@ -521,8 +525,8 @@ flowchart LR
     end
     history[History ingress]
     sandboxctl -->|lifecycle + diagnostics / HarnessHost / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
-    policy_api[Kubernetes PolicySets / PolicyBindings / Identities]
-    sandboxctl -->|list/watch grants; patch EnvironmentReady| policy_api
+    policy_api[PolicyService]
+    sandboxctl -->|watch PolicySets, PolicyBindings and Identities and report EnvironmentReady: service SVID mTLS| policy_api
     sandboxctl[Environments :8082: EnvironmentService, Runtime proxy, HarnessHost and Executor] -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
     delivery -.->|durable journal push and ACK| history
 ```
@@ -689,7 +693,9 @@ flowchart LR
     github --> notifications
     notifications --> github
     notifications -->|Action history: gRPC mTLS, Notifications SVID| actions
-    notifications -->|live workload credentials, Identities, Sandboxes and send grants| k8s
+    notifications -->|live workload credentials and Sandboxes| k8s
+    notifications -->|watch Identities: Notifications SVID mTLS| policy[PolicyService]
+    dispatcher -->|watch send grants: Sessions SVID mTLS| policy
     notifications -->|Session validation + SubmitInput via sessions:8080: Notifications SVID mTLS| dispatcher
     notifications -->|command receipts: mTLS, Notifications SVID| history
 ```
@@ -704,9 +710,8 @@ diagnostic methods. That service grant never supplies an agent Identity or permi
 The Notification service does not call the integration app, which watches subscription and notice
 state over the diagnostic methods of the `Notifications` gRPC service. GitHub sends it signed webhooks; it
 makes GitHub App REST calls, reads receipt evidence from History before retrying a delivery, and
-submits every runner notice through the Session Dispatcher. It authorizes a message against the
-PolicySets and PolicyBindings it watches, and asks History which Sandbox wrote a Session before a
-message opens that Session's inbox.
+submits every runner notice through the Session Dispatcher. Dispatcher authorizes cross-Sandbox
+mailbox sends against PolicySets and PolicyBindings from PolicyService.
 
 ## Actions and egress
 
@@ -751,7 +756,9 @@ flowchart LR
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
-    egress -->|policy and credential watches; live Sandbox lookup for SVID| k8s
+    actions -->|policy watches, ActionsReady and launcher grants: Actions SVID mTLS| policy[PolicyService]
+    egress -->|policy watches and EgressReady: Egress Proxy SVID mTLS| policy
+    egress -->|credential and Secret watches; live Sandbox lookup for SVID| k8s
     egress -->|policy-approved requests| other
     egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm

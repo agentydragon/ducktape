@@ -184,7 +184,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 
-	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("start PolicyService Identity view: %w", err)
 	}
@@ -208,7 +208,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	}
 	watcher, err := informer.New(base, informer.Config{
 		Index: index, RulesNamespace: c.RulesNamespace, CredentialsNamespace: c.CredentialsNamespace,
-		Identities: identities,
+		Identities: identities, PolicyService: policyClient,
 	})
 	if err != nil {
 		return err

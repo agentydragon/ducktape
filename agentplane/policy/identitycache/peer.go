@@ -49,17 +49,25 @@ func (p Peer) Dial() (*grpc.ClientConn, error) {
 
 // Start dials PolicyService and runs a Cache until ctx ends. stop ends it, waits for it and closes the connection.
 func Start(ctx context.Context, peer Peer, grace time.Duration) (*Cache, func(), error) {
+	_, cache, stop, err := Connect(ctx, peer, grace)
+	return cache, stop, err
+}
+
+// Connect runs the Identity cache and returns the PolicyService client on the shared connection.
+// stop ends the cache and closes the connection.
+func Connect(ctx context.Context, peer Peer, grace time.Duration) (policypb.PolicyServiceClient, *Cache, func(), error) {
 	connection, err := peer.Dial()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	cache, err := New(policypb.NewPolicyServiceClient(connection), grace)
+	policy := policypb.NewPolicyServiceClient(connection)
+	cache, err := New(policy, grace)
 	if err != nil {
 		_ = connection.Close()
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	runContext, stopRunning := context.WithCancel(ctx)
 	running := make(chan struct{})
 	go func() { defer close(running); _ = cache.Run(runContext) }()
-	return cache, func() { stopRunning(); <-running; _ = connection.Close() }, nil
+	return policy, cache, func() { stopRunning(); <-running; _ = connection.Close() }, nil
 }
