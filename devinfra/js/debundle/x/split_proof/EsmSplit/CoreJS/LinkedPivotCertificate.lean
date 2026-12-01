@@ -2,6 +2,7 @@ import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.HiddenRegion
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.LinkedPivotReads
 import EsmSplit.CoreJS.PrefixProjection
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.CoreJS.StructuralRefusal
@@ -37,14 +38,6 @@ theorem pivotFrameOk_move {W : World} {ready : State W} {pre crossed : List Prep
       runUnits n (pre.map (·.unit) ++ [pivot] ++ crossed.map (·.unit) ++ suffix) ready =
         .ok () final :=
   checkedPivot_move n final localStep (pivotFrameOk_sound ok)
-
-private theorem Access.linkState {w cells A} {s : State World.probe} (access : Access cells A s) :
-    Access cells A (linkState w s) := by
-  refine ⟨access.handed, access.supplied, ?_⟩
-  intro src dst hsrc edge
-  cases edge with
-  | obj ho hm => exact access.closed _ _ hsrc (.obj ho hm)
-  | cell hc hm => exact access.closed _ _ hsrc (.cell hc hm)
 
 private theorem CheckedPivot.forWorld {ready pre crossed pivot}
     (checks : CheckedPivot ready pre crossed pivot) (w : World) :
@@ -139,7 +132,15 @@ private def checkMove (intrinsics : List StableIntrinsic) (ready : State World.p
         intro u _
         exact ⟨fun s _ => inert_commute inert s, fun s _ => commute_inert inert s⟩⟩
   let some ⟨localStep⟩ := checkedLocal? intrinsics pivot.unit |
-    throw
+    match readingLocal? pivot.unit with
+    | some ⟨reads⟩ => do
+      let ⟨checks⟩ ← checkReads ready pre crossed pivot.unit (foreignReads pivot.unit)
+      return ⟨by
+          intro w _ n final
+          simpa only [List.map_append, List.map_cons, List.map_nil] using
+            checkedReads_move (suffix := original suffix) n final (reads w n) (checks.forWorld w)⟩
+    | none =>
+      throw
         (.coded .nonLocalAllocation s!"unit {pivot.unit.id} is not a local allocating declaration")
   match checkPivot ready pre crossed pivot.unit with
   | .ok ⟨checks⟩ =>
