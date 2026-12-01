@@ -72,10 +72,11 @@ and would otherwise accept suppressing output before an uncaught exception.
 declaration of a ready initializer passes too: the linked pivot check proves
 it cannot throw where it moves (`checkedInit_noThrow` for reads of other
 units' bindings, `checkedVar_noThrow` for a `var`) or refuses the move.
-**Trusted:** other allocation-only declarations (opaque `var` closures, and
-declarations of classes whose static field initializers read a binding or
-whose fields are named `prototype`) pass on this syntactic check alone when
-each read is the unit's own `var` binding, which is initialized at link. -/
+An opaque statement that makes closures passes; `checkedVar_noThrow`
+covers its `var` bindings. **Trusted:** declarations of classes whose static
+field initializers read a binding or whose fields are named `prototype` pass
+on this syntactic check alone when each read is the unit's own `var`
+binding, which is initialized at link. -/
 private def throwingAdvance? (source candidate : List LinkedUnit) : Option (Nat × String) := Id.run do
   let position : Std.HashMap Nat Nat := source.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let mut seen : Std.HashSet Nat := {}

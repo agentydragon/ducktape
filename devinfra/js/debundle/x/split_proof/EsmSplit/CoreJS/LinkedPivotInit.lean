@@ -216,7 +216,22 @@ def varPivot {w : World} (ready : State w) (u : LinkedUnit) : Bool :=
       (u.env.vars.lookup x).any (fun a =>
         a.region == u.id + 1 && (ready.cellAt a).any (fun b => b.value.isSome && b.mutable)) &&
       e.readsNow.all fun z => (u.env.vars.lookup z).any ownInit
+  | .opaque _ decls _ _ (.closures _) =>
+    decls.all fun (x, kind) =>
+      kind != .var ||
+        (u.env.vars.lookup x).any (fun a =>
+          a.region == u.id + 1 && (ready.cellAt a).any (fun b => b.value.isSome && b.mutable))
   | _ => false
+
+private theorem writable_of_ready {w : World} {ready t : State w} {a : Addr} {r : Nat}
+    (same : ∀ c, c.region = r → t.cellAt c = ready.cellAt c) (hr : a.region = r)
+    (cell : ∃ b, ready.cellAt a = some b ∧ b.value.isSome = true ∧ b.mutable = true) :
+    Writable t a := by
+  obtain ⟨⟨value, mutable⟩, hb, isInit, isMutable⟩ := cell
+  obtain ⟨old, hold⟩ := Option.isSome_iff_exists.mp isInit
+  simp only at hold isMutable
+  subst hold isMutable
+  exact ⟨old, (same a hr).trans hb⟩
 
 /-- A checked `var` pivot does not throw after any successful run of the
 units before it: they are isolated from its region, so its binding and the
@@ -241,11 +256,22 @@ theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List Lin
       obtain ⟨b, hb, hv⟩ := init
       obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp hv
       exact ⟨c, b, v, hlc, (same c hcr).trans hb, hv⟩
-    · obtain ⟨⟨value, mutable⟩, hb, isInit, isMutable⟩ := cell
-      obtain ⟨old, hold⟩ := Option.isSome_iff_exists.mp isInit
-      simp only at hold isMutable
-      subst hold isMutable
-      exact ⟨old, (same a hown).trans hb⟩
+    · exact writable_of_ready same hown cell
+  · rename_i code decls funs free fns hs
+    simp only [List.all_eq_true, Bool.or_eq_true, bne_iff_ne, ne_eq, Option.any_eq_true,
+      Bool.and_eq_true, beq_iff_eq] at ok
+    unfold unitStep
+    apply runUnit_noThrow
+    rw [hs]
+    cases n with
+    | zero => unfold execStmt; trivial
+    | succ n =>
+      unfold execStmt
+      refine noThrow_bind (initClosures_noThrow _ _ _ _ _ _ _ fun x hx => ?_)
+        fun _ _ _ => noThrow_pure _ _
+      rcases ok (x, .var) hx with away | ⟨a, hl, hown, cell⟩
+      · exact (away rfl).elim
+      · exact ⟨a, hl, writable_of_ready same hown cell⟩
   · contradiction
 
 end CoreJS.LinkedBehavior
