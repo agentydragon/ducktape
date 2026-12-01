@@ -26,11 +26,13 @@ def decodeConstructedOutput (files : Json) (constructed : Program)
   let names := (← files.getObj?).toList.map Prod.fst
   unless names.Perm (constructed.modules.map (·.name)) do
     throw "output filenames differ from the constructed modules"
-  let modules : List Module ←
-    constructed.modules.mapM fun m => do
-        let nodes ← ESTreeUnits.nodes (← files.getObjVal? m.name)
-        LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
-          (pinLocation := pinned.contains m.name)
+  -- Modules lower independently, so each gets a task. `Task.get` of a spawned
+  -- task is the function's value, and the first error in module order wins.
+  let lowered := constructed.modules.map fun m => Task.spawn fun _ => do
+    let nodes ← ESTreeUnits.nodes (← files.getObjVal? m.name)
+    LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
+      (pinLocation := pinned.contains m.name)
+  let modules : List Module ← lowered.mapM Task.get
   return { entry := constructed.entry, modules }
 
 /-- Check exact CoreJS identity at the artifact boundary. This checks the
