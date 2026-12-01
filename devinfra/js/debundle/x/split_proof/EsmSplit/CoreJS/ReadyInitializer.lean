@@ -325,7 +325,7 @@ def Open (s : State W) (a : Addr) (K : List String) : Prop :=
   ∃ o, s.objAt a = some o ∧ o.frozen = false ∧ o.array = false ∧
     ∀ q ∈ o.props, q.2.configurable = true ∨ ∃ k ∈ K, q.1 = .str k
 
-private theorem props_lookup_mem {props : List (PropertyKey × Property)} {k : PropertyKey}
+theorem props_lookup_mem {props : List (PropertyKey × Property)} {k : PropertyKey}
     {p : Property} (h : props.lookup k = some p) : (k, p) ∈ props := by
   induction props with
   | nil => simp at h
@@ -340,7 +340,7 @@ private theorem props_lookup_mem {props : List (PropertyKey × Property)} {k : P
       simp only [List.lookup, hne] at h
       exact List.mem_cons_of_mem _ (ih h)
 
-private theorem mem_setOwn {props : List (PropertyKey × Property)} {k : PropertyKey}
+theorem mem_setOwn {props : List (PropertyKey × Property)} {k : PropertyKey}
     {p : Property} {q : PropertyKey × Property} (h : q ∈ setOwn props k p) :
     q ∈ props ∨ q.2 = p := by
   unfold setOwn at h
