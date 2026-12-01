@@ -103,7 +103,7 @@ private def testRetainedOpaque : IO Unit := do
     ⟨"entry.mjs", [], items.filterMap LinkedInput.SourceItem.executable?, [("result", "result")]⟩
   let baseline : Program := ⟨entry.name, [entry]⟩
   let decoded : LinkedInput.DecodedSource :=
-    { nodes := #[.null, .null, .null]
+    { nodes := #[default, default, default]
       program := baseline
       source := entry
       singleton := rfl

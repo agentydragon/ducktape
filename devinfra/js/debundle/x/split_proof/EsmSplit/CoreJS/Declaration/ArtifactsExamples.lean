@@ -2,48 +2,32 @@ import EsmSplit.CoreJS.Declaration.Artifacts
 
 namespace CoreJS.DeclarationArtifactsExamples
 
-open Lean (Json)
 
-private def node (kind : String) (fields : List (String × Json)) :=
-  Json.mkObj (("type", .str kind) :: fields)
+private def binding (name : String) : ESTree.Expr :=
+  .identifier { name, binding := some .module }
 
-private def identifier (name cls : String) :=
-  node "Identifier" [("name", .str name), ("k", .str cls)]
+private def stringLiteral (value : String) : ESTree.Literal :=
+  { value := some (.string value) }
 
-private def localName (name : String) :=
-  node "Identifier" [("name", .str name)]
+private def program (body : Array ESTree.ModuleItem) : ESTree.Program :=
+  { body := body.map ({ span := none, item := · }), sourceType := .module }
 
-private def stringLiteral (value : String) :=
-  node "Literal" [("value", .str value)]
+private def declaration (kind : ESTree.VariableKind) (name : String) (init : Option ESTree.Expr) : ESTree.VariableDeclaration :=
+  { kind, declarations := #[{ span := none, id := .identifier { name, binding := some .module }, init }] }
 
-private def program (body : Array Json) :=
-  node "Program" [("sourceType", .str "module"), ("body", .arr body)]
-
-private def declaration (kind name : String) (init : Json) :=
-  node "VariableDeclaration"
-    [("kind", .str kind),
-      ("declarations",
-        .arr #[node "VariableDeclarator" [("id", identifier name "T"), ("init", init)]])]
-
-private def exportDecl (decl : Json) (specs : Array Json) :=
-  node "ExportNamedDeclaration"
-    [("declaration", decl), ("source", .null), ("specifiers", .arr specs)]
+private def exportDecl (decl : Option ESTree.Declaration) (specs : Array ESTree.ExportSpecifier) : ESTree.ModuleItem :=
+  .exportNamed { declaration := decl, specifiers := specs, source := none, attributes := #[] }
 
 private def exampleCheck (request : String) : Bool :=
-  let sourceX := declaration "var" "x" .null
-  let exportY := exportDecl (declaration "const" "y" (identifier "x" "T")) #[]
+  let sourceX := ESTree.ModuleItem.statement (.declaration (.variable (declaration .var "x" none)))
+  let exportY := exportDecl (some (.variable (declaration .const "y" (some (binding "x"))))) #[]
   let source := program #[sourceX, exportY]
-  let sp :=
-    node "ImportSpecifier" [("imported", stringLiteral "shared name"), ("local", localName "x")]
-  let req :=
-    node "ImportDeclaration" [("source", stringLiteral request), ("specifiers", .arr #[sp])]
-  let exp :=
-    exportDecl .null
-      #[node "ExportSpecifier"
-          [("local", localName "x"), ("exported", stringLiteral "shared name")]]
-  let files :=
-    Json.mkObj
-      [("main/entry.mjs", program #[req, exportY]), ("lib/side.mjs", program #[sourceX, exp])]
+  let req := ESTree.ModuleItem.import_
+    { specifiers := #[.named (.string (stringLiteral "shared name")) { name := "x" }],
+      source := stringLiteral request, attributes := #[] }
+  let exp := exportDecl none #[{ local_ := .identifier { name := "x" }, exported := .string (stringLiteral "shared name") }]
+  let files : ESTree.Files :=
+    Std.TreeMap.ofList [("main/entry.mjs", program #[req, exportY]), ("lib/side.mjs", program #[sourceX, exp])]
   let B : EsmSplit.Bundle :=
     [{ src := "var x;", defs := ["x"] },
       { src := "export const y = x;", defs := ["y"], eager := ["x"], exports := [("y", some "y")] }]

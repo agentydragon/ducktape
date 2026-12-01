@@ -34,7 +34,7 @@ private def operations (json : Json) : Except String (List MoveOperation) := do
 template sites takes the one-file graph route, which installs one. `nodes` are
 the units of the input at path `name`; units that use `import()` or
 `import.meta` stay in it. -/
-private def standalone? (name : String) (nodes : Array Json) (requests : List MoveOperation) :
+private def standalone? (name : String) (nodes : Array ESTree.TopLevel) (requests : List MoveOperation) :
     Except String (Option (CoreJS.LinkedInput.DecodedSource × LocationUses)) := do
   let first :: _ := requests | throw "expected at least one move"
   let uses ← LocationUses.scan [(name, nodes)]
@@ -56,12 +56,12 @@ private def checked (source : CoreJS.LinkedInput.DecodedSource × LocationUses)
 
 /-- `pinned` names the original modules, which keep their paths and may hold
 units that use `import()` or `import.meta`. -/
-private def publish (parts : List OutputPart) (nodes : Array Json) (out work : System.FilePath)
+private def publish (parts : List OutputPart) (nodes : Array ESTree.TopLevel) (out work : System.FilePath)
     (program : CoreJS.Program) (pinned : List String := []) : IO Unit := do
-  let result ← certifyOutput parts out work false false fun files => do
+  let result ← certifyOutput parts out work false false fun readback => do
     let verified : Except String Unit := do
-      CoreJS.ConstructedOutput.checkNoWrittenImports files
-      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files program .openWorldReferences
+      CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
+      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput readback.files program .openWorldReferences
         (sourceNodes := some nodes) (pinned := pinned)
       return ()
     pure (verified.mapError fun reason => { reason })
@@ -95,7 +95,8 @@ private def discover (entry : GraphModule) (deps : List String) (root work : Sys
     layer := #[]
     pending := []
     for name in names do
-      let file ← IO.ofExcept (files.getObjVal? name >>= GraphModule.fromAST name)
+      let some ast := files.get? name | throw (IO.userError s!"missing parsed module {name}")
+      let file ← IO.ofExcept (GraphModule.fromAST name ast)
       let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
       pending := dependencies ++ pending
       layer := layer.push file
@@ -127,7 +128,7 @@ private def runSource (path out work : System.FilePath) (requests : List MoveOpe
     let file := part.file
     let verbatim := part.modules.length == 1
     let input := work / s!"original-{i}.mjs"
-    let programs ← if verbatim then pure (Json.mkObj [(file.name, file.ast)])
+    let programs ← if verbatim then pure ((∅ : ESTree.Files).insert file.name file.ast)
       else do
         IO.FS.writeFile input file.source
         IO.ofExcept (ESTreeEmit.corePrograms ⟨file.name, part.modules⟩ graph.nodes file.source)
@@ -146,7 +147,7 @@ def main (args : List String) : IO UInt32 := do
     let program ← IO.FS.withTempDir fun work => do
       match output with
       | none =>
-        let ast ← readJson sourcePath
+        let ast ← readProgram sourcePath
         let nodes ← IO.ofExcept (ESTreeUnits.nodes ast)
         let some first := requests.head? | throw (IO.userError "expected at least one move")
         -- Without a deployment, the first operation's source names the input.
