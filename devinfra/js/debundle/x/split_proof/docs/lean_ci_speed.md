@@ -27,22 +27,98 @@ once 603 s. Compare chains across runs only with that noise in mind.
 `LinkedBehaviorExamples` compiles in 15 s on a workstation (139 % CPU), 40–135 s on RBE. In PR CI, fresh
 Lean actions run at CPU/wall ≈ 0.3. Per action:
 
-- **Fresh VM.** 13 probe actions all reported `uptime` 0 min and a cold page cache, including
-  back-to-back runs with identical platform properties and `--jobs=1`; `recycle-runner` never reused a
-  warm VM and `preserve-workspace` had nothing to preserve.
+- **Fresh workspace, recycled VM.** CI runners do recycle: 258/261 fresh actions of a split_proof run
+  resumed a VM snapshot (one platform hash; snapshot age p50 6.5 h, p90 16 days). Recycling cannot keep
+  inputs warm: each task gets a new ext4 workspace image built on the host from its input tree and
+  hot-swapped into the VM ([Runner recycling](#runner-recycling)).
 - **Toolchain materialization.** Every `LeanCompile`/`LeanProofCheck` input tree carries rules_lean's
   `compile_files`: 2.6 GB, 15,269 files (`bin/**`, `lib/lean/**` minus `*.a`), copied into a fresh ext4
   workspace. Critical-path `setup` per action 1–41 s.
 - **Cold `.olean` reads.** Lean opens 0.9–1.24 GB of toolchain `.olean`/`.olean.server`/`.olean.private`
-  per compile (`import Lean.Elab.Tactic.Cbv` alone: 1146 MB; `Init` alone: 366 MB). Cold read in the VM
-  13–75 s at 25–175 MB/s, sys-heavy; warm 2–12 s.
+  per compile (`import Lean.Elab.Tactic.Cbv` alone: 1146 MB; `Init` alone: 366 MB). Cold read in a
+  cold-booted probe VM 13–75 s at 25–175 MB/s, sys-heavy; warm 2–12 s.
 - **Host variance.** Single-thread Python loop: Xeon 2.7 GHz 3.6 s, EPYC 1.6 s, workstation 1.75 s.
 
 Probe method (re-runnable): a throwaway rule with the Lean toolchain and a module's `LeanInfo` deps,
 `execution_requirements = {"no-remote-cache": "1"}`, whose script logs `uptime`, `nproc`, `free -m`, CPU
 model, `time` of `cat`-ing every toolchain `.olean*` twice (cold, warm), then `time lean --setup … <src>`
-twice. Run with `bbr build`; read the log with `bbapi artifact cat <invocation> <name>.log`. Vary
-`exec_properties` per probe target to compare platforms.
+twice. Run with `bbr build`; read the log with `bbapi artifact cat <invocation> <name>.log`. Any extra
+`exec_properties` key gives the probe its own platform hash, hence a cold boot on a host without a
+snapshot for it; keep the CI platform to measure recycled VMs.
+
+## Runner recycling
+
+BuildBuddy master `fb94bce2` (2026-11-30), managed executors, `workload-isolation-type=firecracker`,
+`recycle-runner=true`:
+
+- **Key.** `snaploader.SnapshotKeySet`: instance name, platform hash, VM configuration hash (host kernel,
+  Firecracker version, CPU/RAM/disk, `init-dockerd`; differs between `sjc-prod-*` and `gke-prod-*` hosts),
+  git ref (empty for RBE actions). Without `allow-remote-snapshots` the snapshot is local to its host.
+- **Save.** After a clean run the VM is paused into a local snapshot; RBE actions save only if none exists
+  for the key (`shouldSaveLocalSnapshot`), so a host keeps its first snapshot (hence the 16-day-old ones).
+- **Placement.** `task_router`: the affinity router keys by platform plus the action's first output path,
+  so only re-runs of the same action prefer the same host; the recyclable-runner router needs
+  `allow-remote-snapshots`. One CI run spread 261 actions over 210 hosts.
+- **Workspace.** `createWorkspaceImage` builds a new ext4 image from the action's inputs per task.
+  `preserve-workspace=true` copies the whole workspace back to the host after each task and does not ride
+  along in snapshots, so it adds work without warming inputs.
+- **Evidence.** `GetExecution` with `inlineExecuteResponse: true` returns `firecracker.VMMetadata`
+  (`lastExecutedTask` set: resumed from a snapshot; `savedLocalSnapshot`: cold boot saved one) and
+  `ExecutionAuxiliaryMetadata` (`executorHostname`, `vmMetrics`, `runnerMetadata`); `bbapi execution`
+  omits them:
+
+  ```bash
+  curl -s https://app.buildbuddy.io/rpc/BuildBuddyService/GetExecution \
+    -H "Content-Type: application/json" -H "x-buildbuddy-api-key: $BUILDBUDDY_API_KEY" \
+    -d '{"executionLookup":{"invocationId":"'"$INV"'"},"inlineExecuteResponse":true}'
+  ```
+
+- **Slow resumed actions.** `IndexedInlinePlan` on a resumed VM: 8.5 s CPU / 14 s wall in a quiet run
+  (`a7a171ee`), 35.7 s CPU / 322 s wall in CI (`2ad4f6ce`, `sjc-prod-*` host, snapshot from 2026-11-14).
+  Across 524 `LeanCompile` executions in six runs, per target relative to its cheapest run: `sjc-prod-*`
+  (436 executions) CPU ×1.25, wall/CPU 2.6; `gke-prod-*` (64) CPU ×1.0, wall/CPU 1.8. Host class and
+  load, not recycling, dominate (below).
+
+### Source answers (BuildBuddy `fb94bce2`)
+
+- **Resume.** `firecracker.loadSnapshot` starts the VM with a UFFD memory backend; `uffd.Handler` resolves
+  each guest fault by copying from a `copy_on_write.COWStore` whose chunks are mmapped from the executor's
+  local filecache (`Mmap.fetch` → `snaputil.GetArtifact`; remote only with remote snapshots, which RBE
+  actions lack). Without remote snapshots a chunk evicted from the filecache cannot be fetched again (`Mmap.fetch` errors). Fault service runs in the executor process: it stalls vCPUs (wall) but is not VM CPU time, so it
+  does not explain ×4 CPU. Snapshot age is irrelevant while chunks stay in the filecache. Confidence: high
+  on mechanism, medium on attribution.
+- **CPU.** `vcpuCount` = max(1, milliCPU/1000) + `executor.firecracker_overprovision_cpus` (default 3):
+  3 CU → 6 vCPUs, 8 CU → 11. `tasksize.GetCgroupSettings`: `cpu.weight` from the estimate, quota 30
+  cores. `cpuset.CPULeaser.Acquire` pins each VM to the least-loaded host CPUs; leases are not exclusive,
+  so VMs share CPUs under weight-based scheduling. Contention therefore shows as wall > CPU and as
+  inflated CPU on SMT/shared cores. Whether `sjc-prod-*` executors are VMs (nested KVM), and their
+  overcommit, is infrastructure outside the source. Confidence: medium.
+- **Properties** (`server/util/platform/platform.go`):
+  - `recycle-runner`: enables local snapshot resume; `runner-recycling-key`, `runner-recycling-max-wait`:
+    keying and wait for CI runners.
+  - `allow-remote-snapshots`: remote chunk sharing; also enables the recyclable-runner router, but the
+    affinity router (first output path) is checked first and applies to every RBE action
+    (`task_router.New` strategy order), so routing does not change.
+  - `remote-snapshot-save-policy`, `min-time-between-snapshot-writes`, `skip-local-snapshot-save`,
+    `skip-remote-snapshot-save`, `snapshot-read-policy`, `snapshot-salt`, `allow-universal-snapshot`,
+    `max-stale-fallback-snapshot-age`: snapshot freshness and selection; none affects inputs.
+  - `preserve-workspace`, `clean-workspace-inputs`, `overlayfs-workspace`: workspace handling; overlayfs
+    is not used by Firecracker; `preserve-workspace` copies the whole workspace back per task.
+  - `enable-vfs`, `vfs-prefetch-mode`: lazy inputs over the VM's VFS server.
+  - `persistent-volumes`: OCI isolation only, behind `executor.oci.enable_persistent_volumes`.
+- **Warm read-only inputs.** Inputs are hardlinked from the host filecache into the action dir
+  (`server/cache/dirtools`), then
+  `createWorkspaceImage` runs `mke2fs -d` over the whole tree (`ext4.DirectoryToImage`) into a new image
+  per task: 2.6 GB / 15k files for every Lean action. Firecracker has no persistent volume or
+  input-reuse path; `enable-vfs` replaces the image with lazy reads. Measured, 3 copies each on
+  `IndexedInlinePlan`: CI platform 14–26 s wall / 8–17 s CPU; `enable-vfs` 55–146 s / 97–194 s CPU;
+  with `vfs-prefetch-mode=none` 30–79 s / 63–126 s (`a7a171ee`; new platform hash, so cold boots, but
+  the CPU gap rules it out). Only the container image rootfs is snapshot-backed and shared.
+
+Best lever for Lean actions: the toolchain on the rootfs of a Lean-only image (option B below); it
+removes the per-task 2.6 GB `mke2fs` and serves `Init`/`Std`/`Lean` `.olean` pages from snapshot-backed,
+host-cached chunks. No platform property tried or found in source avoids the per-task image. For
+BuildBuddy: whether `sjc-prod-*` executors run nested and how hosts are overcommitted.
 
 ## Ruled out
 
