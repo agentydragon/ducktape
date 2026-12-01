@@ -221,10 +221,18 @@ Handling ideas below are untested sketches, not decisions.
       functions into the earlier block; the lazy references leave 4,434 of
       9,708 source boundaries usable, and one gap of 4,313 units stops the
       peel at ~4% of the entry. Next steps:
-  - Try the [facade pattern](README.md#existing-esm-graphs) on the entry:
-    move its body into `main.mjs`, then peel from there. Back edges into the
-    14 units pinned for `import()` still need entry exports until
-    dynamic-import step 3 lets those units move.
+  - The [facade pattern](README.md#existing-esm-graphs) on the entry gets
+    no further ([measurements](debug/production_app_inventory/README.md#facade-pattern)):
+    - The facade body cannot reach past the first units pinned for
+      `import()`, because later units would run ahead of them.
+    - It cannot reach past the early lazy read of a late namespace object
+      either, because the entry would need a new export.
+    - Peeling `main.mjs` in source order turns a back edge into an import of
+      a later block, and ESM then evaluates that block first. Pull the
+      hoisted targets forward (forward blocks), or route back edges through
+      the facade, which needs re-exports.
+    - Back edges into the pinned units still need entry exports until
+      dynamic-import step 3.
   - Only if that leaves a gap: fresh-name glue exports on an original
     module, opt-in, when nothing in the graph observes its namespace
     (`import *`, literal `import()`), under a premise that nothing outside

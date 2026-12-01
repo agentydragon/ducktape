@@ -251,6 +251,27 @@ spans the gap (~4% of the entry). Beyond it, either move units containing
 literal `import()` (dynamic-import step 3) so the gap moves as one block, or
 let the entry export the bindings that lazy back edges read.
 
+### Facade pattern
+
+Devel `08ccaa3abf` merged with #21169 (import cycles admitted). No stubs. The
+entry's 41 units pinned for `import()` stay in it, as do the units that read or
+write their bindings (666 in all). Peel from `main.mjs` in source-order blocks
+of 100, without pulling functions forward.
+
+| Facade body                                | First refusal                                                                                                                                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| every movable unit (9,042)                 | `cannot exchange units … may throw ahead`: units after the first pinned effectful units (lazy component loaders) would run ahead of them, since the entry evaluates `main.mjs` first. One unit per run. |
+| units before the first pinned unit (1,915) | `entry exports do not resolve … extra 1`: an early factory call lazily reads a namespace object 4,313 units later, so the entry would need a new export                                                 |
+| units before that factory call (425)       | `main.mjs` (425 units) and block 1 (100 units) are accepted. Block 2 is refused with `cannot exchange units … may throw ahead` (see below)                                                              |
+
+Why block 2 is refused: block 1's functions read hoisted functions declared in
+block 2. While those stay in `main.mjs` the back edge targets the facade, which
+is still evaluating. Once block 2 moves, block 1 imports block 2. ESM
+evaluates a module's imports first, so block 2 runs before block 1 and its
+effectful units cross block 1's. The facade only keeps back edges harmless
+while their targets stay in it. Forward blocks avoid the edge by pulling the
+functions forward (420 units, above).
+
 ## Timing and memory
 
 Wall time and peak RSS per CLI run.
