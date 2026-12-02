@@ -48,7 +48,7 @@ from cluster.cdk8s.vpa_policy import (
 NAME = "crossplane"
 NAMESPACE = "crossplane-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-VERSION = "2.4.2"
+VERSION = "2.5.0"
 LITELLM_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-litellm"
 LITELLM_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{LITELLM_PROVIDER_KUSTOMIZATION_NAME}"
 LITELLM_PROVIDER_PACKAGE = "git.allegedly.works/ducktape-ci/provider-litellm:v2.1.0-1.ducktape.5cc2f4308916"

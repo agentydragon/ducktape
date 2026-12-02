@@ -329,16 +329,16 @@ http_file(
 http_file(
     name = "crossplane_pkg_provider_crd",
     downloaded_file_path = "pkg.crossplane.io_providers.yaml",
-    sha256 = "205f660040a78a297190a1940a7d36d57a61bd27ac6e6286964734570cb4ed91",
-    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.4.2/cluster/crds/pkg.crossplane.io_providers.yaml"],
+    sha256 = "021cb3c5461a1041201fd7fa6b8738cccf44efc8ccdcd3fb528099d79dab91ef",
+    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.5.0/cluster/crds/pkg.crossplane.io_providers.yaml"],
 )
 
 # Match Crossplane core; runtime configuration supplies scoped Kubernetes clients.
 http_file(
     name = "crossplane_deploymentruntimeconfig_crd",
     downloaded_file_path = "pkg.crossplane.io_deploymentruntimeconfigs.yaml",
-    sha256 = "43ac451d27247eb141bd9c12bc9739ecf1e02fc0a42e19eb210edf2350b8d731",
-    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.4.2/cluster/crds/pkg.crossplane.io_deploymentruntimeconfigs.yaml"],
+    sha256 = "8f9181081bbcea2d653c0eac958d12c51de5ae6764a6f4fa69df06261e4d547c",
+    urls = ["https://raw.githubusercontent.com/crossplane/crossplane/v2.5.0/cluster/crds/pkg.crossplane.io_deploymentruntimeconfigs.yaml"],
 )
 
 # Crossplane LiteLLM CRDs used by cluster/cdk8s/providers/litellm. The local package build applies

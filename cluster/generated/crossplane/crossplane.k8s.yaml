@@ -43,7 +43,7 @@ spec:
         kind: HelmRepository
         name: crossplane
         namespace: crossplane-system
-      version: 2.4.2
+      version: 2.5.0
   install:
     remediation:
       retries: 3
