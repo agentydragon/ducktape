@@ -1,5 +1,5 @@
 {
-  "checksum": "621a0f8a943ef925d50b0876e2c3c025ae05ad8136d795b0b85ee710959c8b04",
+  "checksum": "6f8c659368eafbde40fa1f1627fb52e9a36e9049f91d6b37eb390009bedd6d9c",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -19556,7 +19556,7 @@
             "target": "serde_json"
           },
           {
-            "id": "zmij 1.0.21",
+            "id": "zmij 1.0.23",
             "target": "zmij"
           }
         ],
@@ -34042,7 +34042,7 @@
             "target": "serde_json"
           },
           {
-            "id": "zmij 1.0.21",
+            "id": "zmij 1.0.23",
             "target": "zmij"
           }
         ],
@@ -36879,7 +36879,7 @@
               "target": "serde_core"
             },
             {
-              "id": "zmij 1.0.21",
+              "id": "zmij 1.0.23",
               "target": "zmij"
             }
           ],
@@ -49533,7 +49533,7 @@
       ],
       "version": "0.6.9"
     },
-    "zmij 1.0.21": {
+    "zmij 1.0.23": {
       "build_script_attrs": {},
       "common_attrs": {
         "edition": "2021",
@@ -49551,8 +49551,8 @@
       "package_url": "https://github.com/dtolnay/zmij",
       "repository": {
         "Http": {
-          "sha256": "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa",
-          "url": "https://static.crates.io/crates/zmij/1.0.21/download"
+          "sha256": "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b",
+          "url": "https://static.crates.io/crates/zmij/1.0.23/download"
         }
       },
       "targets": [
@@ -49569,7 +49569,7 @@
           }
         }
       ],
-      "version": "1.0.21"
+      "version": "1.0.23"
     },
     "zstd 0.13.6": {
       "common_attrs": {
