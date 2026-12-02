@@ -1,0 +1,11 @@
+--- a/src/features/plugins/pluginConfigDraft.ts
++++ b/src/features/plugins/pluginConfigDraft.ts
+@@ -13,7 +13,7 @@
+   touchedFields: Record<string, boolean>;
+ }
+ 
+-type Translate = (key: string, options?: Record<string, unknown>) => string;
++type Translate = (key: string) => string;
+ 
+ export const normalizePluginConfigFieldType = (field: PluginConfigField): string =>
+   field.type.trim().toLowerCase();
