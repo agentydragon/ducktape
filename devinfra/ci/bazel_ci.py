@@ -9,6 +9,7 @@ workflow.
 
 from __future__ import annotations
 
+import ast
 import fnmatch
 import json
 import logging
@@ -144,6 +145,48 @@ def graph_wide_change_reason(paths: list[str]) -> str | None:
     return None
 
 
+def _may_set_package_features(source: str) -> bool:
+    # Python's parser covers ordinary BUILD syntax. Sweep if it cannot classify a file.
+    try:
+        nodes = list(ast.walk(ast.parse(source)))
+    except SyntaxError:
+        return True
+    calls = [
+        node
+        for node in nodes
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "package"
+    ]
+    if any(call.args or any(keyword.arg in {"features", None} for keyword in call.keywords) for call in calls):
+        return True
+    # An indirect reference could invoke the builtin with arguments we cannot inspect.
+    direct_calls = {call.func for call in calls}
+    return any(
+        (isinstance(node, ast.Name) and node.id == "package" and node not in direct_calls)
+        or (isinstance(node, ast.Attribute) and node.attr == "package")
+        for node in nodes
+    )
+
+
+def _package_features_change(paths: list[str], before: str, after: str) -> str | None:
+    build_files = [path for path in paths if Path(path).name in {"BUILD", "BUILD.bazel"}]
+    if not build_files:
+        return None
+    # Check both revisions so additions, removals and renames cannot hide package features.
+    matches = subprocess.run(
+        ["git", "--literal-pathspecs", "grep", "-l", "-z", "-F", "-e", "package", before, after, "--", *build_files],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if matches.returncode == 1:
+        return None
+    matches.check_returncode()
+    for refpath in matches.stdout.split("\0")[:-1]:
+        if _may_set_package_features(_capture(["git", "show", refpath])):
+            return f"{refpath.partition(':')[2]} may set package features"
+    return None
+
+
 def _quote_labels(path: Path) -> str:
     """Format labels as literals in a Bazel ``set()`` expression."""
     labels = [line for line in path.read_text().splitlines() if line]
@@ -237,9 +280,8 @@ def _select_targets(temp_dir: Path) -> TargetSelection:
     print(f"pr-head:         {pr_head}")
     print(f"merge:           {head_sha}")
 
-    changed_files = temp_dir / "changed-files.txt"
-    changed_files.write_text(_capture(["git", "diff", "--name-only", base, head_sha]))
-    reason = graph_wide_change_reason(changed_files.read_text().splitlines())
+    changed_paths = _capture(["git", "diff", "--name-only", "--no-renames", "-z", base, head_sha]).split("\0")[:-1]
+    reason = graph_wide_change_reason(changed_paths) or _package_features_change(changed_paths, base, head_sha)
     if reason is not None:
         print(f"graph-wide change: {reason}")
         test_query.write_text("tests(//...)\n")
