@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "d906c72d40aecc45ca66ce99ecc155f724ebbe58806a527e6b028a15759976f6",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -12126,9 +12126,9 @@
       ],
       "version": "1.0.20"
     },
-    "ego-tree 0.11.0": {
+    "ego-tree 0.11.1": {
       "common_attrs": {
-        "edition": "2021"
+        "edition": "2024"
       },
       "library_target_name": "ego_tree",
       "license": "ISC",
@@ -12140,8 +12140,8 @@
       "package_url": "https://github.com/rust-scraper/ego-tree",
       "repository": {
         "Http": {
-          "sha256": "b04dc5a38e4f151a79d9f2451ae6037fb6eaf5cba34771f44781f80e508498e3",
-          "url": "https://static.crates.io/crates/ego-tree/0.11.0/download"
+          "sha256": "7bd50d24b1b75aa817bb0339cb9f2e0e664bdfab1e160a69a0fda9145b77fab2",
+          "url": "https://static.crates.io/crates/ego-tree/0.11.1/download"
         }
       },
       "targets": [
@@ -12152,7 +12152,7 @@
           }
         }
       ],
-      "version": "0.11.0"
+      "version": "0.11.1"
     },
     "either 1.15.0": {
       "common_attrs": {
@@ -23555,7 +23555,7 @@
             "target": "log"
           },
           {
-            "id": "tendril 0.5.0",
+            "id": "tendril 0.5.1",
             "target": "tendril"
           },
           {
@@ -34561,7 +34561,7 @@
             "target": "cssparser"
           },
           {
-            "id": "ego-tree 0.11.0",
+            "id": "ego-tree 0.11.1",
             "target": "ego_tree"
           },
           {
@@ -34581,7 +34581,7 @@
             "target": "selectors"
           },
           {
-            "id": "tendril 0.5.0",
+            "id": "tendril 0.5.1",
             "target": "tendril"
           }
         ],
@@ -40788,16 +40788,12 @@
       ],
       "version": "3.27.0"
     },
-    "tendril 0.5.0": {
+    "tendril 0.5.1": {
       "common_attrs": {
         "deps": [
           {
             "id": "new_debug_unreachable 1.0.6",
             "target": "debug_unreachable"
-          },
-          {
-            "id": "utf-8 0.7.6",
-            "target": "utf8"
           }
         ],
         "edition": "2021"
@@ -40813,8 +40809,8 @@
       "package_url": "https://github.com/servo/html5ever",
       "repository": {
         "Http": {
-          "sha256": "c4790fc369d5a530f4b544b094e31388b9b3a37c0f4652ade4505945f5660d24",
-          "url": "https://static.crates.io/crates/tendril/0.5.0/download"
+          "sha256": "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08",
+          "url": "https://static.crates.io/crates/tendril/0.5.1/download"
         }
       },
       "targets": [
@@ -40825,7 +40821,7 @@
           }
         }
       ],
-      "version": "0.5.0"
+      "version": "0.5.1"
     },
     "term-table 1.4.0": {
       "common_attrs": {
@@ -43982,35 +43978,6 @@
         }
       ],
       "version": "2.5.9"
-    },
-    "utf-8 0.7.6": {
-      "common_attrs": {
-        "edition": "2015"
-      },
-      "library_target_name": "utf8",
-      "license": "MIT OR Apache-2.0",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "utf-8",
-      "package_url": "https://github.com/SimonSapin/rust-utf8",
-      "repository": {
-        "Http": {
-          "sha256": "09cc8ee72d2a9becf2f2febe0205bbed8fc6615b7cb429ad062dc7b7ddd036a9",
-          "url": "https://static.crates.io/crates/utf-8/0.7.6/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "utf8",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.7.6"
     },
     "utf8-ranges 1.0.5": {
       "common_attrs": {
