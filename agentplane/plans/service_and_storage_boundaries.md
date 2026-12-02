@@ -82,12 +82,12 @@ offline when its model permits, is a further case to explore.
 ### Where a test can already omit the API server
 
 The policy reader tests on `devel` run the production PolicyService RPC implementation with
-PostgreSQL. They exercise policy watches without starting a Kubernetes API server. The Actions
-admission informer is a candidate for the same fixture. Its fixture starts an API server and
-creates Namespaces. The informer itself receives Identities, policy sets and bindings through
-PolicyService. Try running its existing admission, watch-failure and binding-status checks with
-the real PolicyService and PostgreSQL alone.
-[Policy reader fixture](https://github.com/agentydragon/ducktape/blob/de91e2016baec8e1448f2e1ca991f7d827cf2df3/agentplane/policy/reader/fixture_test.go) · [Actions informer fixture](https://github.com/agentydragon/ducktape/blob/c41263685167a13abfe4d5cfde5da195cc1757b5/agentplane/action_service/internal/admission/informer/fixture_test.go)
+PostgreSQL. They exercise policy watches without starting a Kubernetes API server. The same
+approach passed the Actions admission informer tests in PR #21770. The informer receives
+Identities, policy sets and bindings through PolicyService. Its namespace isolation, watch
+failure and binding status assertions run without creating Kubernetes Namespaces. The nearby
+egress informer suite exercises Kubernetes Secret watches and REST failures.
+[Policy reader fixture](https://github.com/agentydragon/ducktape/blob/de91e2016baec8e1448f2e1ca991f7d827cf2df3/agentplane/policy/reader/fixture_test.go) · [Actions fixture change](https://github.com/agentydragon/ducktape/pull/21770) · [Passing test](https://app.buildbuddy.io/invocation/efa9e727-1a32-441d-b165-e1a642e95fc6)
 
 For each `k3s` or `envtest` scenario, identify the operation that needs Kubernetes. A watch between
 two Agentplane services can be exercised with local processes or containers. Checking that a grant
@@ -114,7 +114,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 [Database catalog](../../cluster/cdk8s/agentplane/service_database.py) · [Cluster and role configuration](../../cluster/cdk8s/agentplane/database.py)
 
 - [ ] **Policy Controller / PolicyService — `policy`.** The implementation on `devel` stores Identities, claims, policy sets and bindings in one database. Creating a grant can check the live Identity atomically, and deleting an Identity can remove its owned grants. The same process serves the policy API and, on the elected leader, reconciles Kubernetes access. [Worker placement remains open](#who-owns-requests-for-kubernetes-accounts-and-access).
-- [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials?
+- [ ] **Actions — `actions`.** Requests, decisions, executions, events, upstream MCP linkage and Web Push delivery. Which writes belong in the approval transaction? Which executors need their own process or credentials? [Action boxes and Environments](#could-an-action-box-be-an-execution-only-environment)
 - [ ] **MCP edge — `mcp_edge`.** External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
 - [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
@@ -268,6 +268,57 @@ A command already delivered to the old attachment can still have an unknown outc
   the process, which attaches as `rt-3` and reports ready. If it disconnects, availability
   becomes `Unreachable`. Agentplane can keep the Session targeted at `env-24` without
   promising to start a new process or replay a command with an unknown outcome.
+
+#### Which target does a caller need for a command or a turn?
+
+A hosted harness runs the agent loop for a **Session**. For example, one Codex app-server can
+host several Sessions, while Claude Code runs a process per Session. An execution backend runs
+commands and handles files in an **Environment**. Agentplane's native executor and upstream
+`codex exec-server` are implementations. A hosted Codex Session can use a separate executor.
+An external MCP agent can want a shell even though its conversation runs entirely elsewhere.
+[Session runtime model](session_runtime_model.md#role-boundaries-and-routing) · [Execution backends](../env/runtime/execution/README.md#backend-configuration)
+
+Runtime already distinguishes these. Dispatcher delivers Session commands through `HarnessHost`.
+Runtime reports harness process IDs and their hosted Sessions in operator diagnostics. The typed
+`Executor` returns an execution-session ID and scopes process handles to an executor incarnation.
+A backend restart can invalidate a process handle while the Session still targets the same
+Environment UID. Retrying a command with an unknown outcome can run it twice.
+[HarnessHost status](../harness_host/README.md#session-status) · [Executor contract](../env/runtime/execution/executor.proto)
+
+**Recommendation for review.** Address a turn to a Session and a command to an Environment that
+offers execution. Let the caller discover which operations the Environment supports. Keep process
+selection inside Runtime. Expose a separate executor or harness host if a caller needs to select, grant access to, or
+replace one independently. Two Sessions sharing an app-server can already be addressed separately
+by Session UID.
+[Harness placement decision](task_dag.md#runner_harness_objects_design--decide-process-diagnostics-and-placement-policy)
+
+#### Could an Action box be an execution-only Environment?
+
+Today `sandbox/create` starts a plain Pod from an offered template for the requesting Identity.
+`sandbox/exec` runs a bounded script through Kubernetes `pods/exec`. Actions checks its box labels
+and the caller's Identity UID. A hosted Environment has a separate inventory and creation path.
+Its Executor proxy admits configured service peers. The runtime-model plan already proposes shared
+provisioning where the contracts match, and the freezer records eventual convergence.
+[Action box contract](../action_service/sandbox/README.md) · [Executor proxy authorization](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization) · [Convergence proposal](task_freezer.md#sandbox_box_convergence--sandboxes-and-action-boxes-as-one-object-type)
+
+Consider an MCP agent asking for a disposable build Environment. The user approves a create
+Action showing the template, resources, acting Identity and any grants being requested. Actions
+owns the decision and outcome. Environments could fulfill the approved request once, return the
+Environment UID, and report when it can execute. The agent could then run a bounded build there
+without creating a hosted Session, a harness state volume or a second compute inventory. The
+existing `orchestration_v1/launch_sandbox` already calls EnvironmentService after a launch
+decision. An incremental option is to offer the existing Pod exec backend behind a common
+Environment interface. It could keep boxes lightweight while preserving bounded command results,
+output limits, disposal and uncertain outcomes.
+[Launch Action](../action_service/orchestration_v1/README.md#the-contract) · [Box tool surface](../action_service/sandbox/README.md#tool-surface)
+
+The existing Environment rules give an Identity authority to execute in a workload bound to it.
+Under that model, check the effective caller against the target's **current** acting Identity when
+admitting a command. Reject shell access through a former binding or a same-named replacement Identity. Creation, resume, deletion, rebind and hosted Session placement each have their own
+authorization. A create approval covers the reviewed launch. If a deployment relies on a decision
+for each script through Actions, a direct exec path needs to preserve that restriction. Which
+callers should reach exec directly, and which command approvals do we want to preserve?
+[Environment authority](../docs/adr_environment_rules.md#decisions) · [Launch and delegation policy](task_dag.md#agent_launch_policy_design--sandbox-launch-and-delegation-policy)
 
 ### Who owns an Action submitted through an MCP Connection?
 
