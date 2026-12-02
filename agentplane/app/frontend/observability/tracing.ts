@@ -4,7 +4,7 @@ import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { registerInstrumentations } from "@opentelemetry/instrumentation";
 import { FetchInstrumentation } from "@opentelemetry/instrumentation-fetch";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import { BatchSpanProcessor, TracerProvider, type Span as SdkSpan } from "@opentelemetry/sdk-trace";
 
 const tracer = trace.getTracer("agentplane-web");
 const PENDING_PREFIX = "agentplane:session-create-trace:";
@@ -165,6 +165,15 @@ function safeUrl(request: Request | string | URL): URL {
   return new URL(request, document.baseURI);
 }
 
+class BrowserBatchSpanProcessor extends BatchSpanProcessor {
+  onEnding(span: SdkSpan): void {
+    // Fetch instrumentation adds server attributes after applyCustomAttributesOnSpan.
+    if (span.instrumentationScope.name === "@opentelemetry/instrumentation-fetch") {
+      span.setAttributes({ "server.address": "", "server.port": 0 });
+    }
+  }
+}
+
 /** Install browser trace export and same-origin W3C trace-context propagation once at startup. */
 export async function initializeBrowserTracing(): Promise<void> {
   if (initialized) return;
@@ -176,7 +185,7 @@ export async function initializeBrowserTracing(): Promise<void> {
   const provider = new TracerProvider({
     resource: resourceFromAttributes({ "service.name": "agentplane-web" }),
     spanProcessors: [
-      new BatchSpanProcessor({
+      new BrowserBatchSpanProcessor({
         exporter: new OTLPTraceExporter({ url: new URL("/telemetry/v1/traces", window.location.origin).toString() }),
       }),
     ],
@@ -202,8 +211,6 @@ export async function initializeBrowserTracing(): Promise<void> {
           span.setAttribute("url.path", path);
           span.setAttribute("url.query", "");
           span.setAttribute("http.target", path);
-          span.setAttribute("server.address", "");
-          span.setAttribute("server.port", 0);
         },
       }),
     ],
