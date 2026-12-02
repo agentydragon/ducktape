@@ -1,5 +1,5 @@
 # Python OCI image layering (aspect_rules_py)
-bazel_dep(name = "aspect_rules_py", version = "1.12.1")
+bazel_dep(name = "aspect_rules_py", version = "1.13.0")
 
 # The ownership mutation in py_image_layer drops the common rule attributes
 # forwarded to every other expanded target. Drop the patch when the pinned
