@@ -1,5 +1,5 @@
 {
-  "checksum": "2b3cebc7059f108adf6a60df73315b4917d152b343ac03a59024f350054a7819",
+  "checksum": "402a88fabd86f6bffe37061aa4f093009d19be03bfe23b2783ebba9406fd8b55",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -29056,98 +29056,6 @@
       ],
       "version": "3.5.0"
     },
-    "proc-macro-error-attr2 2.0.0": {
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "proc-macro2 1.0.107",
-            "target": "proc_macro2"
-          },
-          {
-            "id": "quote 1.0.47",
-            "target": "quote"
-          }
-        ],
-        "edition": "2021"
-      },
-      "library_target_name": "proc_macro_error_attr2",
-      "license": "MIT OR Apache-2.0",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "proc-macro-error-attr2",
-      "package_url": "https://github.com/GnomedDev/proc-macro-error-2",
-      "repository": {
-        "Http": {
-          "sha256": "96de42df36bb9bba5542fe9f1a054b8cc87e172759a1868aa05c1f3acc89dfc5",
-          "url": "https://static.crates.io/crates/proc-macro-error-attr2/2.0.0/download"
-        }
-      },
-      "targets": [
-        {
-          "ProcMacro": {
-            "crate_name": "proc_macro_error_attr2",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "2.0.0"
-    },
-    "proc-macro-error2 2.0.1": {
-      "common_attrs": {
-        "crate_features": [
-          "default",
-          "syn-error"
-        ],
-        "deps": [
-          {
-            "id": "proc-macro2 1.0.107",
-            "target": "proc_macro2"
-          },
-          {
-            "id": "quote 1.0.47",
-            "target": "quote"
-          },
-          {
-            "id": "syn 2.0.117",
-            "target": "syn"
-          }
-        ],
-        "edition": "2021",
-        "proc_macro_deps": [
-          {
-            "id": "proc-macro-error-attr2 2.0.0",
-            "target": "proc_macro_error_attr2"
-          }
-        ]
-      },
-      "library_target_name": "proc_macro_error2",
-      "license": "MIT OR Apache-2.0",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "proc-macro-error2",
-      "package_url": "https://github.com/GnomedDev/proc-macro-error-2",
-      "repository": {
-        "Http": {
-          "sha256": "11ec05c52be0a07b08061f7dd003e7d7092e0472bc731b4af7bb1ef876109802",
-          "url": "https://static.crates.io/crates/proc-macro-error2/2.0.1/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "proc_macro_error2",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "2.0.1"
-    },
     "proc-macro2 1.0.107": {
       "build_script_attrs": {},
       "common_attrs": {
@@ -35645,16 +35553,12 @@
       ],
       "version": "0.29.0"
     },
-    "sea-bae 0.2.1": {
+    "sea-bae 0.2.2": {
       "common_attrs": {
         "deps": [
           {
             "id": "heck 0.4.1",
             "target": "heck"
-          },
-          {
-            "id": "proc-macro-error2 2.0.1",
-            "target": "proc_macro_error2"
           },
           {
             "id": "proc-macro2 1.0.107",
@@ -35680,8 +35584,8 @@
       "package_url": "https://github.com/SeaQL/sea-bae.git",
       "repository": {
         "Http": {
-          "sha256": "f694a6ab48f14bc063cfadff30ab551d3c7e46d8f81836c51989d548f44a2a25",
-          "url": "https://static.crates.io/crates/sea-bae/0.2.1/download"
+          "sha256": "260bbc7148a8d6818ac5032a1b9970da1a68bdd723d45b12d59f7c1bf3565e24",
+          "url": "https://static.crates.io/crates/sea-bae/0.2.2/download"
         }
       },
       "targets": [
@@ -35692,7 +35596,7 @@
           }
         }
       ],
-      "version": "0.2.1"
+      "version": "0.2.2"
     },
     "sea-orm 2.0.4": {
       "common_attrs": {
@@ -35867,7 +35771,7 @@
         "proc_macro_deps": [
           {
             "alias": "bae",
-            "id": "sea-bae 0.2.1",
+            "id": "sea-bae 0.2.2",
             "target": "sea_bae"
           }
         ]
