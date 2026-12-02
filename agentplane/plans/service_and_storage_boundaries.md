@@ -134,7 +134,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
 - [ ] **Kubernetes credentials and grants.** The agreed home for account requests, grants and role sets is [PostgreSQL](#who-owns-requests-for-kubernetes-accounts-and-access). Review `WorkloadCredential` and `EgressCredential` separately: who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
-- [ ] **LLM ingress.** Inference forwarding and ModelConfig share a listener. Model settings and upstream key material come from deployment configuration and Secrets. Should model configuration travel with this gateway, the sampler or the harnesses that consume it?
+- [ ] **LLM ingress.** Inference forwarding and ModelConfig share a listener. Model settings and upstream key material come from deployment configuration and Secrets. [Should inference run in the central egress proxy?](#should-llm-ingress-run-in-the-central-egress-proxy)
 
 ### UI, replication and optional components
 
@@ -500,6 +500,53 @@ workload traffic shares the process privileges of the policy writer. Prefer a pr
 and a fault in request handling should not give it the authority to rewrite the rules it
 enforces. The proxy and policy writer can still share a binary if each runs with only the
 credentials for its role.
+
+### Should LLM ingress run in the central egress proxy?
+
+**Proposed direction.** Make Agentplane-funded inference a route on the central proxy. Run one
+gateway deployment where both features are enabled. An egress-only installation should start
+without a model key or catalog. A central sampler that needs only inference should be able to
+start the gateway without an interception CA or an egress history database. Keep LiteLLM in
+charge of provider routing and budgets. Keep ModelConfig and the Codex catalog beside the
+inference handler for now. Both can answer from local configuration during a LiteLLM outage.
+[LLM ingress](../llm_ingress/README.md) · [ModelConfig](../llm_ingress/v1/model_config.proto)
+
+**Who may spend.** Today any live workload Identity may use the ingress's LiteLLM key. Give
+Identities the right to use funded inference through the existing PolicySet and PolicyBinding
+mechanism. For example, an external agent can bring its own model and submit an Action over
+MCP. An Identity with that permission alone should have no right to spend the operator's model
+budget. The operator could later grant funded inference to the same Identity, then withdraw it
+while the agent runs. Check the effective Identity on each model request. When the gateway
+observes revocation of the last applicable grant or reaches its expiry, refuse new calls and
+cancel active streams. The provider may already have billed for work when cancellation reaches it.
+Staging's `litellm-cheap-experiments` credential already illustrates a grant to a budgeted,
+model-limited key. Reuse policy storage and leave the rule's wire shape open.
+[Staging grant](../../cluster/cdk8s/agentplane/egress.py) · [Revocation bound](#proxy-revocation-requirement)
+
+**What the inference route does.** A hosted harness currently reaches ingress through an opaque
+CONNECT. The inference endpoint authenticates the workload at the far end of TLS. The central
+sampler calls the endpoint directly with its service SVID and typed delegation naming the
+effective Identity and Session. Preserve both authentication paths. Ordinary credential
+substitution cannot establish which Session made the call. The route must discard caller-supplied attribution,
+stamp verified claims, present the key only to its configured LiteLLM upstream, and stream
+provider-native responses to the caller. A sampler's delegation applies only on that route.
+[Caller and attribution contract](../llm_ingress/README.md#trusted-central-session-attribution) · [Proxy routing](../egress/SPEC.md#decision)
+
+**Failure test for the merge.** Take down only the egress admission database with both features
+enabled. An external request must be refused before forwarding. A direct sampler call with
+healthy inference authorization should still stream a response. A hosted harness opening a
+fresh CONNECT takes the egress admission path today and would still be refused there. Exercise
+these through the deployed service addresses because two ports on a Pod still share its readiness.
+During a normal gateway roll, verify that an interrupted model stream leaves the Session able
+to accept its next input without duplicating a model call whose outcome is unknown.
+[Egress admission](#what-happens-if-the-proxy-cannot-record-a-decision) · [Session resilience](../docs/principles.md#components-roll-and-fail-independently)
+
+The strongest reason for separate processes is credential isolation. Today the inference
+process holds a LiteLLM key and has narrow network access. Code execution there after a merge
+would also expose the interception CA key and the external credentials the proxy can present.
+If keeping those credentials out of the inference process is a requirement, keep the two
+deployments and apply the same funded-inference grant at ingress. Neither layout needs a new
+inference policy service or database. [Ingress network policy](../../cluster/cdk8s/agentplane/llm_ingress.py)
 
 ### How should the proxy read policy?
 
