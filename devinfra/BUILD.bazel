@@ -36,12 +36,12 @@ modules_mapping(
 
 # Generate gazelle_python.yaml manifest for Gazelle to resolve PyPI imports.
 # Run `bazel run //devinfra:gazelle_python_manifest.update` to regenerate.
-# The .test target verifies the manifest is up-to-date.
+# Verify the generated import mapping directly. Lockfile changes that preserve
+# the mapping then leave the manifest unchanged.
 gazelle_python_manifest(
     name = "gazelle_python_manifest",
     modules_mapping = ":modules_map",
     pip_repository_name = "pypi",
-    requirements = "//:requirements_bazel.txt",
 )
 
 gazelle_binary(
