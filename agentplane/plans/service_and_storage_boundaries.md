@@ -147,6 +147,21 @@ declare one through the Agentplane API. Another option is to keep the Sandbox CR
 for the Kubernetes backend and give other backends their own way to register an Environment.
 Compare what the common API needs to remember across a backend restart before choosing.
 
+Consider two ways the same Environment could become available. In one, Agentplane is asked
+to keep it running; a provisioner creates the Pod or container. In the other, an operator
+registers the Environment, obtains a workload credential and starts the runtime locally.
+The runtime authenticates and reports ready for commands in either case. Docker could be
+used either way: the important distinction is who is responsible for starting it.
+
+Distinguish the durable Environment registration (which Environment Sessions address), the
+credential binding (which peer may attach to that UID), the current runtime attachment
+(which instance is reachable and ready), and optional provisioning intent (what to create
+or stop and which backend object fulfills it). These have different lifetimes: a certificate
+can rotate without changing the Environment, and a runtime can disconnect without its process
+having exited. For an externally started runtime, report that it is unreachable and await
+reconnection. Only a provisioner that owns a running-state request should consider creating
+a replacement, after checking the substrate. This distinction need not imply separate services.
+
 If we add a Crossplane declaration, start with existence and configuration. Leave suspend and
 resume to lifecycle operations; a later Git reconciliation should leave an operator-suspended
 Environment suspended. A successful resume request and an Environment ready for a Session are
