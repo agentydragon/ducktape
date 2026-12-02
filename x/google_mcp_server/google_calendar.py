@@ -162,7 +162,15 @@ def build_mcp(calendar: CalendarToolsClient) -> FastMCP:
         )
         return calendar.update_event(args)
 
-    @mcp.tool
+    # Keep the structured null result advertised by earlier FastMCP versions.
+    @mcp.tool(
+        output_schema={
+            "type": "object",
+            "properties": {"result": {"type": "null"}},
+            "required": ["result"],
+            "x-fastmcp-wrap-result": True,
+        }
+    )
     async def delete_event(
         event_id: Annotated[str, Field(description="Google Calendar event or recurring-series master ID to delete.")],
         calendar_id: Annotated[
