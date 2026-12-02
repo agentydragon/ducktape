@@ -145,11 +145,11 @@ let
           doCheck = false;
         };
         # nixpkgs unstable has the newer aiofile release required by
-        # py-key-value-aio 0.4.5; build both upstream recipes against our stable
+        # py-key-value-aio 0.5.0; build both upstream recipes against our stable
         # interpreter so FastMCP's runtime closure remains consistent.
         caio = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/caio") { };
         aiofile = pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/aiofile") { };
-        # Reuse nixpkgs' 0.4.5 recipe and source. Stable uv-build is 0.10.0 while
+        # Reuse nixpkgs' recipe with the 0.5.0 source. Stable uv-build is 0.10.0 while
         # the package metadata requires >=0.11.4; the recipe's own postPatch already
         # drops that bound, and this build and its checks pass with 0.10.0.
         py-key-value-aio =
@@ -157,6 +157,13 @@ let
             inherit (pyfinal) uv-build;
           }).overridePythonAttrs
             {
+              version = "0.5.0";
+              src = pkgs.fetchFromGitHub {
+                owner = "strawgate";
+                repo = "py-key-value";
+                tag = "0.5.0";
+                hash = "sha256-wZFmT0juml528hS9gPNAQ6AWkEGKo6zACSsgZzz2Zmc=";
+              };
               dependencies = with pyfinal; [
                 beartype
                 typing-extensions
