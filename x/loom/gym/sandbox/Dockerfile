@@ -35,6 +35,6 @@ RUN pip install --no-cache-dir \
     arch==8.0.0 \
     requests==2.34.2 \
     beautifulsoup4==4.15.0 \
-    lxml==6.1.3
+    lxml==6.2.1
 
 CMD ["bash"]
