@@ -139,7 +139,7 @@ def _synapse(scope: Construct) -> None:
         NAMESPACE,
         repository=https_helm_repository(scope, _HELM_REPOSITORY, NAMESPACE, url="https://ananace.gitlab.io/charts"),
         chart="matrix-synapse",
-        version="3.12.37",
+        version="3.12.43",
         interval="15m",
         install=HelmReleaseSpecInstall(
             strategy=HelmReleaseSpecInstallStrategy(name=HelmReleaseSpecInstallStrategyName.RETRY_ON_FAILURE)
@@ -168,7 +168,7 @@ def _synapse(scope: Construct) -> None:
             ),
         ],
         values={
-            "image": {"repository": "matrixdotorg/synapse", "tag": "v1.160.0", "pullPolicy": "IfNotPresent"},
+            "image": {"repository": "matrixdotorg/synapse", "tag": "v1.166.0", "pullPolicy": "IfNotPresent"},
             # Server name - this is the domain used in Matrix user IDs (@user:allegedly.works)
             "serverName": "allegedly.works",
             # Public server name - the hostname where Synapse is publicly accessible.
