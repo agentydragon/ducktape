@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "487d30dedd4421283a1d0f01f04d2c7e1c4fb94eb5cfd67f0a8292f0551f3325",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -19767,7 +19767,7 @@
             "target": "permutation"
           },
           {
-            "id": "pin-project 1.1.11",
+            "id": "pin-project 1.2.0",
             "target": "pin_project"
           },
           {
@@ -20069,7 +20069,7 @@
             "target": "object_store"
           },
           {
-            "id": "pin-project 1.1.11",
+            "id": "pin-project 1.2.0",
             "target": "pin_project"
           },
           {
@@ -20232,7 +20232,7 @@
             "target": "log"
           },
           {
-            "id": "pin-project 1.1.11",
+            "id": "pin-project 1.2.0",
             "target": "pin_project"
           },
           {
@@ -21016,7 +21016,7 @@
               "target": "path_abs"
             },
             {
-              "id": "pin-project 1.1.11",
+              "id": "pin-project 1.2.0",
               "target": "pin_project"
             },
             {
@@ -21816,7 +21816,7 @@
             "target": "object_store"
           },
           {
-            "id": "pin-project 1.1.11",
+            "id": "pin-project 1.2.0",
             "target": "pin_project"
           },
           {
@@ -27801,12 +27801,12 @@
       ],
       "version": "0.13.1"
     },
-    "pin-project 1.1.11": {
+    "pin-project 1.2.0": {
       "common_attrs": {
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "pin-project-internal 1.1.11",
+            "id": "pin-project-internal 1.2.0",
             "target": "pin_project_internal"
           }
         ]
@@ -27822,8 +27822,8 @@
       "package_url": "https://github.com/taiki-e/pin-project",
       "repository": {
         "Http": {
-          "sha256": "f1749c7ed4bcaf4c3d0a3efc28538844fb29bcdd7d2b67b2be7e20ba861ff517",
-          "url": "https://static.crates.io/crates/pin-project/1.1.11/download"
+          "sha256": "a6c2123f4708bbd422630a6dae7c03f678b1ce1f1c99e4c4b3beac69c8174cc9",
+          "url": "https://static.crates.io/crates/pin-project/1.2.0/download"
         }
       },
       "targets": [
@@ -27834,9 +27834,9 @@
           }
         }
       ],
-      "version": "1.1.11"
+      "version": "1.2.0"
     },
-    "pin-project-internal 1.1.11": {
+    "pin-project-internal 1.2.0": {
       "common_attrs": {
         "deps": [
           {
@@ -27848,7 +27848,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -27865,8 +27865,8 @@
       "package_url": "https://github.com/taiki-e/pin-project",
       "repository": {
         "Http": {
-          "sha256": "d9b20ed30f105399776b9c883e68e536ef602a16ae6f596d2c473591d6ad64c6",
-          "url": "https://static.crates.io/crates/pin-project-internal/1.1.11/download"
+          "sha256": "358938fd6df944c1e44bb328b60fb275f13c804aac47ba26a1165d45a3f87756",
+          "url": "https://static.crates.io/crates/pin-project-internal/1.2.0/download"
         }
       },
       "targets": [
@@ -27877,7 +27877,7 @@
           }
         }
       ],
-      "version": "1.1.11"
+      "version": "1.2.0"
     },
     "pin-project-lite 0.2.17": {
       "common_attrs": {
@@ -42716,7 +42716,7 @@
             "target": "futures_task"
           },
           {
-            "id": "pin-project 1.1.11",
+            "id": "pin-project 1.2.0",
             "target": "pin_project"
           },
           {
