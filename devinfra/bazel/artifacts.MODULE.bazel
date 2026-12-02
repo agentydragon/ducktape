@@ -836,8 +836,8 @@ http_file(
     name = "sops_linux_amd64",
     downloaded_file_path = "sops",
     executable = True,
-    sha256 = "5488e32bc471de7982ad895dd054bbab3ab91c417a118426134551e9626e4e85",
-    urls = ["https://github.com/getsops/sops/releases/download/v3.9.4/sops-v3.9.4.linux.amd64"],
+    sha256 = "e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b",
+    urls = ["https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64"],
 )
 
 # stalwart-cli — Stalwart's management CLI, layered onto the server image for
