@@ -1,14 +1,14 @@
 # Vendored Browsertrix chart
 
 This chart is based on the `chart/` directory from Webrecorder Browsertrix
-`v1.24.2`:
+`v1.27.0`:
 
 - Repository: <https://github.com/webrecorder/browsertrix>
-- Release tag: `v1.24.2`
-- Upstream commit: `380ed775c9d5b759624ec4b04711e42e3450d413`
+- Release tag: `v1.27.0`
+- Upstream commit: `b174267c56288f5f4c6bc9d31effceb726fd9100`
 - Immutable source tree:
-  <https://github.com/webrecorder/browsertrix/tree/380ed775c9d5b759624ec4b04711e42e3450d413/chart>
-- Snapshot taken: 2026-08-06
+  <https://github.com/webrecorder/browsertrix/tree/b174267c56288f5f4c6bc9d31effceb726fd9100/chart>
+- Snapshot refreshed: 2026-12-01
 - License: AGPL-3.0; see `LICENSE.browsertrix`
 
 The initial snapshot copied upstream `chart/`, excluding its development-only
@@ -17,15 +17,15 @@ changes below were then applied.
 
 Ducktape carries a narrow downstream patch because the upstream chart:
 
-- grants its Kubernetes controller permissions to both the namespace's
-  `default` ServiceAccount and `system:anonymous`;
+- grants its Kubernetes controller permissions to the namespace's `default`
+  ServiceAccount;
 - has no way to assign those permissions to a dedicated ServiceAccount;
 - couples the application's public origin to creation of an Ingress; and
 - only enables the frontend's same-origin object-storage proxy for bundled
   MinIO.
 
-The downstream patch removes anonymous access, gives the backend and generated
-background jobs a dedicated controller ServiceAccount, prevents unrelated
+The downstream patch gives the backend and generated background jobs a dedicated
+controller ServiceAccount, preserves upstream removal of anonymous access, prevents unrelated
 workloads from mounting that token, supports arbitrary node selectors and a
 Gateway API deployment through `external_url`, and permits proxying the existing
 in-cluster SeaweedFS S3 bucket. Mutable crawler and rclone image tags are pinned
