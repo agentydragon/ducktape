@@ -195,7 +195,7 @@ tf.download(
     # Each version must satisfy the constraints of ALL modules that use it.
     # When modules disagree (e.g., ~>3.0 vs ~>3.7.0), use the tighter range.
     mirror = {
-        "authentik": "goauthentik/authentik:2026.8.0",
+        "authentik": "goauthentik/authentik:2026.8.2",
         "aws": "hashicorp/aws:6.74.0",
         "external": "hashicorp/external:2.4.2",
         "forgejo": "svalabs/forgejo:1.6.0",
