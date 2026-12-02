@@ -433,4 +433,4 @@ manifest:
     zstandard: zstandard
   pip_repository:
     name: pypi
-integrity: b0b488eb913f780a5909fbf6d11a2e57ebba922cd4490e825fac5ec2114bf6c1
+integrity: d414fe091913e635d96324673f6181b993c7876c57aaf84f6293a6d0f9d9d6b3
