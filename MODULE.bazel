@@ -226,7 +226,7 @@ tf.download(
     tfdoc_version = "0.19.0",
     tflint_version = "0.53.0",
     use_tofu = True,
-    version = "1.12.6",  # OpenTofu version (latest checked 2026-09)
+    version = "1.13.11",  # OpenTofu version
 )
 use_repo(tf, "tf_toolchains")
 

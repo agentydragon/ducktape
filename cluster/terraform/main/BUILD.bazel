@@ -17,7 +17,7 @@ tf_providers_versions(
         "sops": "carlpett/sops:~>1.4.0",
         "ovh": "ovh/ovh:~>2.0",
     },
-    tf_version = "1.12.6",
+    tf_version = "1.13.11",
 )
 
 tf_module(
