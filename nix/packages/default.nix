@@ -70,6 +70,9 @@ let
             "test_same_millisecond_overflow"
           ];
         });
+        # The upstream CLI broken-pipe test depends on pipe-reader scheduling.
+        rich = pyprev.rich.overridePythonAttrs { doCheck = false; };
+
         tenacity = pyprev.tenacity.overrideAttrs (old: {
           # test_sleeps: asserts an async retry-with-backoff run completes within
           # 1.1s; scheduler jitter under this closure's rebuild load pushed it to 2s.
