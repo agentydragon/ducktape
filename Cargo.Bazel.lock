@@ -1,5 +1,5 @@
 {
-  "checksum": "a3eff39c80e03ddfdd35c0a13701056e02dc16ccf110c32b3fdeed4cd156b68e",
+  "checksum": "ef12bb2399c6f1ee91484864e9779c08efeb5269d786a97fbbba322c180d67f4",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11876,7 +11876,7 @@
             "target": "shlex"
           },
           {
-            "id": "starlark 0.14.2",
+            "id": "starlark 0.14.3",
             "target": "starlark"
           },
           {
@@ -11940,7 +11940,7 @@
             "target": "tokio_vsock"
           },
           {
-            "id": "tree-sitter 0.27.0",
+            "id": "tree-sitter 0.27.2",
             "target": "tree_sitter"
           },
           {
@@ -38321,7 +38321,7 @@
       ],
       "version": "0.1.24"
     },
-    "starlark 0.14.2": {
+    "starlark 0.14.3": {
       "build_script_attrs": {},
       "common_attrs": {
         "deps": {
@@ -38496,8 +38496,8 @@
       "package_url": "https://github.com/facebook/starlark-rust",
       "repository": {
         "Http": {
-          "sha256": "9062e866918dc4c9701c98ac99f7f4fa9e4b3b4edce306e147393bc75458c4fc",
-          "url": "https://static.crates.io/crates/starlark/0.14.2/download"
+          "sha256": "96df274e6a186b63cb91f3f7014a0badd228f1ed174fe0d617ddba41ed0c6459",
+          "url": "https://static.crates.io/crates/starlark/0.14.3/download"
         }
       },
       "targets": [
@@ -38514,7 +38514,7 @@
           }
         }
       ],
-      "version": "0.14.2"
+      "version": "0.14.3"
     },
     "starlark_derive 0.14.2": {
       "common_attrs": {
@@ -42826,7 +42826,7 @@
       ],
       "version": "0.3.23"
     },
-    "tree-sitter 0.27.0": {
+    "tree-sitter 0.27.2": {
       "build_script_attrs": {
         "deps": [
           {
@@ -42840,7 +42840,7 @@
         ],
         "link_deps": [
           {
-            "id": "tree-sitter-language 0.1.8",
+            "id": "tree-sitter-language 0.1.9",
             "target": "tree_sitter_language"
           }
         ],
@@ -42861,7 +42861,7 @@
             "target": "streaming_iterator"
           },
           {
-            "id": "tree-sitter-language 0.1.8",
+            "id": "tree-sitter-language 0.1.9",
             "target": "tree_sitter_language"
           }
         ],
@@ -42880,8 +42880,8 @@
       "package_url": "https://github.com/tree-sitter/tree-sitter",
       "repository": {
         "Http": {
-          "sha256": "2038684e0058edba0d17302619f62eabce4a8e11c6ac59506996a8d79848851d",
-          "url": "https://static.crates.io/crates/tree-sitter/0.27.0/download"
+          "sha256": "37b2bed8f39a73439f3b0b7ed8f452be5d2911b5e9da69d352ef113bb7448fb8",
+          "url": "https://static.crates.io/crates/tree-sitter/0.27.2/download"
         }
       },
       "targets": [
@@ -42898,7 +42898,7 @@
           }
         }
       ],
-      "version": "0.27.0"
+      "version": "0.27.2"
     },
     "tree-sitter-bash 0.25.1": {
       "build_script_attrs": {
@@ -42910,7 +42910,7 @@
         ],
         "link_deps": [
           {
-            "id": "tree-sitter-language 0.1.8",
+            "id": "tree-sitter-language 0.1.9",
             "target": "tree_sitter_language"
           }
         ]
@@ -42918,7 +42918,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "tree-sitter-language 0.1.8",
+            "id": "tree-sitter-language 0.1.9",
             "target": "tree_sitter_language"
           }
         ],
@@ -42957,7 +42957,7 @@
       ],
       "version": "0.25.1"
     },
-    "tree-sitter-language 0.1.8": {
+    "tree-sitter-language 0.1.9": {
       "build_script_attrs": {
         "links": "tree-sitter-language"
       },
@@ -42977,8 +42977,8 @@
       "package_url": "https://github.com/tree-sitter/tree-sitter",
       "repository": {
         "Http": {
-          "sha256": "ca0d1bf6fdd806e43ae5198f82f527056d359def39e54e67a0f478ac09dac081",
-          "url": "https://static.crates.io/crates/tree-sitter-language/0.1.8/download"
+          "sha256": "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a",
+          "url": "https://static.crates.io/crates/tree-sitter-language/0.1.9/download"
         }
       },
       "targets": [
@@ -42995,7 +42995,7 @@
           }
         }
       ],
-      "version": "0.1.8"
+      "version": "0.1.9"
     },
     "triomphe 0.1.15": {
       "common_attrs": {
@@ -48576,7 +48576,7 @@
     "sha2 0.11.3",
     "shellexpand 3.1.2",
     "shlex 2.0.1",
-    "starlark 0.14.2",
+    "starlark 0.14.3",
     "strum 0.28.0",
     "swc_atoms 10.0.0",
     "swc_common 26.0.0",
@@ -48592,7 +48592,7 @@
     "tokio 1.54.1",
     "tokio-tungstenite 0.30.0",
     "tokio-vsock 0.7.3",
-    "tree-sitter 0.27.0",
+    "tree-sitter 0.27.2",
     "tree-sitter-bash 0.25.1",
     "ts-rs 12.0.1",
     "url 2.5.9",
