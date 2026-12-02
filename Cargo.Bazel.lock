@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "8a18672dd78f1e8a91c7b8f1dd92fc1d89d141f4f2058566397d06c22ea4a7d6",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -6301,7 +6301,7 @@
       ],
       "version": "0.15.11"
     },
-    "const-hex 1.19.3": {
+    "const-hex 1.20.0": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -6318,13 +6318,13 @@
           "selects": {
             "cfg(any(target_arch = \"x86\", target_arch = \"x86_64\"))": [
               {
-                "id": "cpufeatures 0.2.17",
+                "id": "cpufeatures 0.3.0",
                 "target": "cpufeatures"
               }
             ]
           }
         },
-        "edition": "2021"
+        "edition": "2024"
       },
       "library_target_name": "const_hex",
       "license": "MIT OR Apache-2.0",
@@ -6337,8 +6337,8 @@
       "package_url": "https://github.com/danipopes/const-hex",
       "repository": {
         "Http": {
-          "sha256": "0e59eef12462b0f9b0a3620219be5d639afd79fe39dff0a42c3997061f9298b4",
-          "url": "https://static.crates.io/crates/const-hex/1.19.3/download"
+          "sha256": "dec64a10a1f3012c9950a1759c99e09444a61087441a9b1ced0039c21365f859",
+          "url": "https://static.crates.io/crates/const-hex/1.20.0/download"
         }
       },
       "targets": [
@@ -6349,7 +6349,7 @@
           }
         }
       ],
-      "version": "1.19.3"
+      "version": "1.20.0"
     },
     "const-oid 0.10.2": {
       "common_attrs": {
@@ -26295,7 +26295,7 @@
             "target": "base64"
           },
           {
-            "id": "const-hex 1.19.3",
+            "id": "const-hex 1.20.0",
             "target": "const_hex"
           },
           {
