@@ -10,15 +10,15 @@ go_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", isolate = 
 go_deps.from_file(go_mod = "//:go.mod")
 go_deps.module(
     path = "github.com/ironsh/iron-proxy",
-    version = "v0.53.1-0.20261016193733-7c6a6e9261f0",
+    version = "v0.61.1-0.20261129024436-c33848a73cb0",
 )
 go_deps.archive_override(
     patch_strip = 1,
     patches = ["//:schema.patch"],
     path = "github.com/ironsh/iron-proxy",
-    sha256 = "4db7516e515e40aec6a339574b5383639a2ab7c74f76eee93ef53f05b3e2c299",
-    strip_prefix = "iron-proxy-7c6a6e9261f09aa4f4efdb0bc20bdbbfb306603d",
-    urls = ["https://github.com/paradigmxyz/iron-proxy/archive/7c6a6e9261f09aa4f4efdb0bc20bdbbfb306603d.tar.gz"],
+    sha256 = "3e16f410f9c0d0de3e03ac3f1e927ab57dcfa79a6fa6192a3cec479570c10c81",
+    strip_prefix = "iron-proxy-c33848a73cb0156a9549ca37c5a5f30842acde62",
+    urls = ["https://github.com/paradigmxyz/iron-proxy/archive/c33848a73cb0156a9549ca37c5a5f30842acde62.tar.gz"],
 )
 
 # This is a reuse experiment: expose internal packages through Bazel aliases without changing Go
@@ -40,7 +40,7 @@ patched_go_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", is
 patched_go_deps.from_file(go_mod = "//:go.mod")
 patched_go_deps.module(
     path = "github.com/ironsh/iron-proxy",
-    version = "v0.53.1-0.20261016193733-7c6a6e9261f0",
+    version = "v0.61.1-0.20261129024436-c33848a73cb0",
 )
 patched_go_deps.archive_override(
     patch_strip = 1,
@@ -49,9 +49,9 @@ patched_go_deps.archive_override(
         "//:streaming.patch",
     ],
     path = "github.com/ironsh/iron-proxy",
-    sha256 = "4db7516e515e40aec6a339574b5383639a2ab7c74f76eee93ef53f05b3e2c299",
-    strip_prefix = "iron-proxy-7c6a6e9261f09aa4f4efdb0bc20bdbbfb306603d",
-    urls = ["https://github.com/paradigmxyz/iron-proxy/archive/7c6a6e9261f09aa4f4efdb0bc20bdbbfb306603d.tar.gz"],
+    sha256 = "3e16f410f9c0d0de3e03ac3f1e927ab57dcfa79a6fa6192a3cec479570c10c81",
+    strip_prefix = "iron-proxy-c33848a73cb0156a9549ca37c5a5f30842acde62",
+    urls = ["https://github.com/paradigmxyz/iron-proxy/archive/c33848a73cb0156a9549ca37c5a5f30842acde62.tar.gz"],
 )
 patched_go_deps.gazelle_override(
     build_file_generation = "on",
