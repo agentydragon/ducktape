@@ -131,7 +131,7 @@ spec:
         kind: HelmRepository
         name: gitlab-spike-runner
         namespace: gitlab-spike-ci
-      version: 0.94.1
+      version: 0.95.1
   interval: 15m
   timeout: 10m
   values:
