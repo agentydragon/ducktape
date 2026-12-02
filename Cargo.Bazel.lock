@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "7396b183323fe7c9c15d6f2884c7ec84358a59597d10d95fc766f09f86bd9e8a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -19579,7 +19579,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "prost-build 0.14.4",
+            "id": "prost-build 0.14.6",
             "target": "prost_build"
           }
         ]
@@ -19771,11 +19771,11 @@
             "target": "pin_project"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
-            "id": "prost-types 0.14.4",
+            "id": "prost-types 0.14.6",
             "target": "prost_types"
           },
           {
@@ -20073,7 +20073,7 @@
             "target": "pin_project"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
@@ -20152,7 +20152,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "prost-build 0.14.4",
+            "id": "prost-build 0.14.6",
             "target": "prost_build"
           }
         ]
@@ -20236,7 +20236,7 @@
             "target": "pin_project"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
@@ -20369,7 +20369,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "prost-build 0.14.4",
+            "id": "prost-build 0.14.6",
             "target": "prost_build"
           }
         ]
@@ -20453,7 +20453,7 @@
             "target": "num_traits"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
@@ -20515,7 +20515,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "prost-build 0.14.4",
+            "id": "prost-build 0.14.6",
             "target": "prost_build"
           }
         ]
@@ -20595,11 +20595,11 @@
             "target": "object_store"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
-            "id": "prost-types 0.14.4",
+            "id": "prost-types 0.14.6",
             "target": "prost_types"
           },
           {
@@ -20659,7 +20659,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "prost-build 0.14.4",
+            "id": "prost-build 0.14.6",
             "target": "prost_build"
           }
         ]
@@ -20823,11 +20823,11 @@
             "target": "object_store"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
-            "id": "prost-types 0.14.4",
+            "id": "prost-types 0.14.6",
             "target": "prost_types"
           },
           {
@@ -21020,7 +21020,7 @@
               "target": "pin_project"
             },
             {
-              "id": "prost 0.14.4",
+              "id": "prost 0.14.6",
               "target": "prost"
             },
             {
@@ -21394,7 +21394,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "prost-build 0.14.4",
+            "id": "prost-build 0.14.6",
             "target": "prost_build"
           }
         ]
@@ -21466,11 +21466,11 @@
             "target": "object_store"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
-            "id": "prost-types 0.14.4",
+            "id": "prost-types 0.14.6",
             "target": "prost_types"
           },
           {
@@ -26307,7 +26307,7 @@
             "target": "opentelemetry_sdk"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
@@ -28351,6 +28351,57 @@
       ],
       "version": "0.2.37"
     },
+    "prettyplease 0.3.0": {
+      "build_script_attrs": {
+        "links": "prettyplease03"
+      },
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "proc-macro2 1.0.107",
+            "target": "proc_macro2"
+          },
+          {
+            "id": "syn 3.0.10",
+            "target": "syn"
+          }
+        ],
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "prettyplease",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "prettyplease",
+      "package_url": "https://github.com/dtolnay/prettyplease",
+      "repository": {
+        "Http": {
+          "sha256": "2bfe0f4c752e450fc2faf62654f1c134747922825d5b04ca717b8874f41a40c0",
+          "url": "https://static.crates.io/crates/prettyplease/0.3.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "prettyplease",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
+        }
+      ],
+      "version": "0.3.0"
+    },
     "proc-macro-crate 3.5.0": {
       "common_attrs": {
         "deps": [
@@ -28754,7 +28805,7 @@
       ],
       "version": "1.12.0"
     },
-    "prost 0.14.4": {
+    "prost 0.14.6": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -28770,7 +28821,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "prost-derive 0.14.4",
+            "id": "prost-derive 0.14.6",
             "target": "prost_derive"
           }
         ]
@@ -28785,8 +28836,8 @@
       "package_url": "https://github.com/tokio-rs/prost",
       "repository": {
         "Http": {
-          "sha256": "528ac67416ff8646872a3c02cad9cc4ee5dc9f9540c9b10771855c95cb2e5ae1",
-          "url": "https://static.crates.io/crates/prost/0.14.4/download"
+          "sha256": "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4",
+          "url": "https://static.crates.io/crates/prost/0.14.6/download"
         }
       },
       "targets": [
@@ -28797,9 +28848,9 @@
           }
         }
       ],
-      "version": "0.14.4"
+      "version": "0.14.6"
     },
-    "prost-build 0.14.4": {
+    "prost-build 0.14.6": {
       "common_attrs": {
         "deps": [
           {
@@ -28823,11 +28874,11 @@
             "target": "petgraph"
           },
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           },
           {
-            "id": "prost-types 0.14.4",
+            "id": "prost-types 0.14.6",
             "target": "prost_types"
           },
           {
@@ -28851,8 +28902,8 @@
       "package_url": "https://github.com/tokio-rs/prost",
       "repository": {
         "Http": {
-          "sha256": "03da047801ff44bb6a4d407d4860c05fd70bb81714e6b2f3812603d5b145b042",
-          "url": "https://static.crates.io/crates/prost-build/0.14.4/download"
+          "sha256": "b6e4d69d0fa3e7f6f9cf6b53a0e83e4fc99ba3586f65ce166cff30bd13bb4ad2",
+          "url": "https://static.crates.io/crates/prost-build/0.14.6/download"
         }
       },
       "targets": [
@@ -28863,9 +28914,9 @@
           }
         }
       ],
-      "version": "0.14.4"
+      "version": "0.14.6"
     },
-    "prost-derive 0.14.4": {
+    "prost-derive 0.14.6": {
       "common_attrs": {
         "deps": [
           {
@@ -28901,8 +28952,8 @@
       "package_url": "https://github.com/tokio-rs/prost",
       "repository": {
         "Http": {
-          "sha256": "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf",
-          "url": "https://static.crates.io/crates/prost-derive/0.14.4/download"
+          "sha256": "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d",
+          "url": "https://static.crates.io/crates/prost-derive/0.14.6/download"
         }
       },
       "targets": [
@@ -28913,13 +28964,13 @@
           }
         }
       ],
-      "version": "0.14.4"
+      "version": "0.14.6"
     },
-    "prost-types 0.14.4": {
+    "prost-types 0.14.6": {
       "common_attrs": {
         "deps": [
           {
-            "id": "prost 0.14.4",
+            "id": "prost 0.14.6",
             "target": "prost"
           }
         ],
@@ -28935,8 +28986,8 @@
       "package_url": "https://github.com/tokio-rs/prost",
       "repository": {
         "Http": {
-          "sha256": "f94967dc7688f3054c7fac87473ffae4cc4c3904800e2d9f5b857246d8963b0a",
-          "url": "https://static.crates.io/crates/prost-types/0.14.4/download"
+          "sha256": "f29a7c4c7a84cef41a53d338a2d10d4f1b043ea5c3dde26db22ee2c9c1b1c75b",
+          "url": "https://static.crates.io/crates/prost-types/0.14.6/download"
         }
       },
       "targets": [
@@ -28947,7 +28998,7 @@
           }
         }
       ],
-      "version": "0.14.4"
+      "version": "0.14.6"
     },
     "protobuf 3.7.2": {
       "build_script_attrs": {},
