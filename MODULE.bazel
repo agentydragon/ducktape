@@ -251,7 +251,7 @@ node.toolchain(node_version = "22.23.5")  # LTS 'Jod'
 typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
 
 # rules_ts requires an exact version. Keep it in step with pnpm-lock.yaml's resolved TypeScript.
-typescript.deps(version = "5.9.3")
+typescript.deps(version = "6.0.3")
 use_repo(typescript, "npm_typescript")
 
 # Pin pnpm v9 to match the lockfile format instead of relying on the rules_js
