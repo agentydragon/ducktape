@@ -162,6 +162,18 @@ blocked until repair; if registration fails, the consumer must decline the new b
 that cost with moving the authoritative relationship or letting deletion revoke further use
 of the old UID. The review has not selected a deletion rule yet.
 
+One option for an external consumer is a Kubernetes-style finalizer per service and Identity
+UID. The edge would hold its marker before committing a bind. A delete request would mark
+the Identity as deleting, refuse new binds and wait for the marker to clear. If the last
+Connection unbinds while PolicyService is down, the edge can later reconcile from its own
+records and remove its marker. The current per-Connection claim sync also repairs lost releases.
+
+Removing a shared marker requires coordinating the check for zero bindings with in-flight
+binds across edge replicas. Otherwise a reconciler can see zero, then clear the marker just
+as another replica commits a bind. A durable pending bind counts until it commits or is
+abandoned. A finalizer delays physical removal; whether existing Connections keep authority
+during deletion and whether the edge should unbind them are separate product choices.
+
 ### Could Connection bindings replace their Identity claims?
 
 A Connection's bound Identity UID and its claim in PolicyService describe the same relationship
