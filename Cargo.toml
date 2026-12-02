@@ -54,7 +54,7 @@ term-table = "^1.4.0"
 shlex = "^2.0.1"
 glob = "^0.3.4"
 csv = "^1.4.0"
-scraper = "^0.27.0"
+scraper = "^0.29.0"
 # process_api RE dependencies
 tokio-tungstenite = "^0.30.0"
 tokio-vsock = "^0.7.2"
