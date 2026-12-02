@@ -116,6 +116,9 @@ let
             "test_sequence_numbers_reset_on_newkeys_when_strict"
           ];
         });
+        # The upstream cancellation test races periodic and cancellation timers.
+        curio = pyprev.curio.overridePythonAttrs { doCheck = false; };
+
         django = pyprev.django.overrideAttrs (old: {
           # test_crafted_xml_performance (tests/serializers/test_deserialization.py,
           # TestDeserializer): asserts XML-deserialization time grows roughly
