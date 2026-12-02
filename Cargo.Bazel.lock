@@ -1,5 +1,5 @@
 {
-  "checksum": "3e48323b835cde1e4e7f8bf6d7ce0d8f3a9c43de6e94863f00d6d784fdd3d390",
+  "checksum": "ab1df6dc059b25b70eb80e1685316670a7d142e923e6bfb82610211f7288b583",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -10694,14 +10694,7 @@
     "deranged 0.5.8": {
       "common_attrs": {
         "crate_features": [
-          "default",
-          "powerfmt"
-        ],
-        "deps": [
-          {
-            "id": "powerfmt 0.2.0",
-            "target": "powerfmt"
-          }
+          "default"
         ],
         "edition": "2021"
       },
@@ -37926,7 +37919,7 @@
             "target": "thiserror"
           },
           {
-            "id": "time 0.3.47",
+            "id": "time 0.3.55",
             "target": "time"
           }
         ],
@@ -42339,7 +42332,7 @@
       ],
       "version": "0.11.3"
     },
-    "time 0.3.47": {
+    "time 0.3.55": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -42354,10 +42347,6 @@
             "target": "deranged"
           },
           {
-            "id": "itoa 1.0.19",
-            "target": "itoa"
-          },
-          {
             "id": "num-conv 0.2.2",
             "target": "num_conv"
           },
@@ -42366,14 +42355,14 @@
             "target": "powerfmt"
           },
           {
-            "id": "time-core 0.1.8",
+            "id": "time-core 0.1.9",
             "target": "time_core"
           }
         ],
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "time-macros 0.2.27",
+            "id": "time-macros 0.2.32",
             "target": "time_macros"
           }
         ]
@@ -42389,8 +42378,8 @@
       "package_url": "https://github.com/time-rs/time",
       "repository": {
         "Http": {
-          "sha256": "743bd48c283afc0388f9b8827b976905fb217ad9e647fae3a379a9283c4def2c",
-          "url": "https://static.crates.io/crates/time/0.3.47/download"
+          "sha256": "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134",
+          "url": "https://static.crates.io/crates/time/0.3.55/download"
         }
       },
       "targets": [
@@ -42401,9 +42390,9 @@
           }
         }
       ],
-      "version": "0.3.47"
+      "version": "0.3.55"
     },
-    "time-core 0.1.8": {
+    "time-core 0.1.9": {
       "common_attrs": {
         "edition": "2024"
       },
@@ -42418,8 +42407,8 @@
       "package_url": "https://github.com/time-rs/time",
       "repository": {
         "Http": {
-          "sha256": "7694e1cfe791f8d31026952abf09c69ca6f6fa4e1a1229e18988f06a04a12dca",
-          "url": "https://static.crates.io/crates/time-core/0.1.8/download"
+          "sha256": "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109",
+          "url": "https://static.crates.io/crates/time-core/0.1.9/download"
         }
       },
       "targets": [
@@ -42430,9 +42419,9 @@
           }
         }
       ],
-      "version": "0.1.8"
+      "version": "0.1.9"
     },
-    "time-macros 0.2.27": {
+    "time-macros 0.2.32": {
       "common_attrs": {
         "crate_features": [
           "formatting",
@@ -42444,7 +42433,7 @@
             "target": "num_conv"
           },
           {
-            "id": "time-core 0.1.8",
+            "id": "time-core 0.1.9",
             "target": "time_core"
           }
         ],
@@ -42461,8 +42450,8 @@
       "package_url": "https://github.com/time-rs/time",
       "repository": {
         "Http": {
-          "sha256": "2e70e4c5a0e0a8a4823ad65dfe1a6930e4f4d756dcd9dd7939022b5e8c501215",
-          "url": "https://static.crates.io/crates/time-macros/0.2.27/download"
+          "sha256": "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85",
+          "url": "https://static.crates.io/crates/time-macros/0.2.32/download"
         }
       },
       "targets": [
@@ -42473,7 +42462,7 @@
           }
         }
       ],
-      "version": "0.2.27"
+      "version": "0.2.32"
     },
     "tiny-keccak 2.0.2": {
       "build_script_attrs": {},
