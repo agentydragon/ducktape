@@ -54,9 +54,9 @@ packages:
     resolution:
       { integrity: sha512-xJBAbDifo5hpffDBuHl0Y8ywswbiAp/Wi7Y/GtAgSlZyIABppyurxVueOPE8LUQOxdlgi6Zqce7uoEpqNTeiUw== }
 
-  "@types/estree@1.0.10":
+  "@types/estree@1.0.11":
     resolution:
-      { integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g== }
+      { integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg== }
 
   acorn@8.19.0:
     resolution:
@@ -160,7 +160,7 @@ packages:
 snapshots:
   "@types/esrecurse@4.3.1": {}
 
-  "@types/estree@1.0.10": {}
+  "@types/estree@1.0.11": {}
 
   acorn@8.19.0: {}
 
@@ -169,7 +169,7 @@ snapshots:
   eslint-scope@9.1.2:
     dependencies:
       "@types/esrecurse": 4.3.1
-      "@types/estree": 1.0.10
+      "@types/estree": 1.0.11
       esrecurse: 4.3.0
       estraverse: 5.3.0
 
