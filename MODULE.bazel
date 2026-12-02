@@ -65,7 +65,7 @@ bazel_dep(name = "or-tools", version = "9.15")
 
 # OR-Tools 9.15 still selects bzip2 1.0.8.bcr.2, whose native cc_binary
 # declaration is removed by Bazel 9. Use the BCR compatibility release.
-bazel_dep(name = "bzip2", version = "1.0.8.bcr.4")
+bazel_dep(name = "bzip2", version = "1.0.8.bcr.5")
 bazel_dep(name = "abseil-cpp", version = "20260817.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
 bazel_dep(name = "googleapis", version = "0.0.0-20261103-57aa4dbc")
