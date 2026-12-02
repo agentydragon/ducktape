@@ -332,7 +332,7 @@ def _setup_job(scope: Construct, scripts: ConfigMap) -> None:
                     containers=[
                         k8s.Container(
                             name="setup",
-                            image="curlimages/curl:8.22.0",
+                            image="curlimages/curl:8.23.0",
                             command=[f"{_SCRIPTS_DIR}/{_SETUP_SCRIPT}"],
                             env=[k8s.EnvVar(name="OLLAMA_HOST", value="http://127.0.0.1:11434")],
                             # curl calls against the local registration API.
