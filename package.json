@@ -78,7 +78,7 @@
     "globals": "^17.0.0",
     "happy-dom": "^20.14.6",
     "http-server": "^14.1.1",
-    "jsdom": "^30.0.0",
+    "jsdom": "^31.0.1",
     "@hey-api/openapi-ts": "0.99.0",
     "json-schema-to-typescript": "^16.0.0",
     "openapi-typescript": "^7.10.1",
