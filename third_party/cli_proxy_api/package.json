@@ -20,7 +20,7 @@
     "@uiw/react-codemirror": "^4.25.14",
     "axios": "1.21.1",
     "i18next": "^27.2.10",
-    "motion": "^13.0.0",
+    "motion": "^14.14.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.3",
