@@ -1290,8 +1290,8 @@ dbus-fast==5.0.22 \
     --hash=sha256:f8244561e503cffcd5e6b1ff6544a44aa0b65b6856f2f64d04345ebf82f8ac48 \
     --hash=sha256:fb73f1d8374253b7c17d69e902cf2ded1bfb089cb6ae67c10b4e0bdfe1b8fe08
     # via ducktape (pyproject.toml)
-dbus-python==1.4.0 \
-    --hash=sha256:991666e498f60dbf3e49b8b7678f5559b8a65034fdf61aae62cdecdb7d89c770
+dbus-python==1.5.1 \
+    --hash=sha256:57423cf87d09b7d084f420b55b737fe654c33339b06df77945620d97795c6ac4
     # via ducktape (pyproject.toml)
 debugpy==1.8.21 \
     --hash=sha256:0042da0ecd0a8b50dc4a54395ecd870d258d73fa18776f50c91fdcabdcad2675 \
@@ -4584,8 +4584,8 @@ pygments==2.21.0 \
     #   rich
     #   rich-rst
     #   textual
-pygobject==3.58.0 \
-    --hash=sha256:45068697de3ffe46840ca369705f23118b34db4f7deb63f6eff079a6734ddcca
+pygobject==3.58.1 \
+    --hash=sha256:4c80598ade17fbaa7798e01a25d0bf29ce109740786026a074c5c62bb3e79d23
     # via ducktape (pyproject.toml)
 pygohcl==1.2.9 \
     --hash=sha256:01bba75d7ade1d142ca11b68d558d4e09139afbe949050d0d8d5a61a7d3cad09 \
