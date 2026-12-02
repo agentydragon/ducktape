@@ -1,5 +1,5 @@
 {
-  "checksum": "8959d842df26137d0791a4ebdab9d6194767724d97da7666c8183af9b25d541a",
+  "checksum": "d405e9d3dbd32ea15adb416960af2dbcf0ace0c5fb13f4ac8a54e8572877eed0",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -17382,7 +17382,7 @@
             "target": "potential_utf"
           },
           {
-            "id": "utf8_iter 1.0.4",
+            "id": "utf8_iter 1.1.0",
             "target": "utf8_iter"
           },
           {
@@ -17819,7 +17819,7 @@
             "target": "smallvec"
           },
           {
-            "id": "utf8_iter 1.0.4",
+            "id": "utf8_iter 1.1.0",
             "target": "utf8_iter"
           }
         ],
@@ -45254,8 +45254,14 @@
       ],
       "version": "1.0.5"
     },
-    "utf8_iter 1.0.4": {
+    "utf8_iter 1.1.0": {
       "common_attrs": {
+        "deps": [
+          {
+            "id": "utf_types 1.0.0",
+            "target": "utf_types"
+          }
+        ],
         "edition": "2021"
       },
       "library_target_name": "utf8_iter",
@@ -45269,8 +45275,8 @@
       "package_url": "https://github.com/hsivonen/utf8_iter",
       "repository": {
         "Http": {
-          "sha256": "b6c140620e7ffbb22c2dee59cafe6084a59b5ffc27a8859a5f0d494b5d52b6be",
-          "url": "https://static.crates.io/crates/utf8_iter/1.0.4/download"
+          "sha256": "af3bd9d3e571c26fcce9d033b87ea5ab061b8d2ffe9b7a5675d810d68f03edf0",
+          "url": "https://static.crates.io/crates/utf8_iter/1.1.0/download"
         }
       },
       "targets": [
@@ -45281,7 +45287,7 @@
           }
         }
       ],
-      "version": "1.0.4"
+      "version": "1.1.0"
     },
     "utf8parse 0.2.2": {
       "common_attrs": {
@@ -45314,6 +45320,35 @@
         }
       ],
       "version": "0.2.2"
+    },
+    "utf_types 1.0.0": {
+      "common_attrs": {
+        "edition": "2021"
+      },
+      "library_target_name": "utf_types",
+      "license": "Apache-2.0 OR MIT",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "utf_types",
+      "package_url": "https://github.com/hsivonen/utf_types",
+      "repository": {
+        "Http": {
+          "sha256": "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6",
+          "url": "https://static.crates.io/crates/utf_types/1.0.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "utf_types",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "1.0.0"
     },
     "uuid 1.26.1": {
       "common_attrs": {
