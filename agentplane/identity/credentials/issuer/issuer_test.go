@@ -356,17 +356,30 @@ func TestIssuerHandlesStoredLegacyRecordAfterIdentitySchemaTightens(t *testing.T
 	}
 }
 
+// awaitCertificate waits for the reconcile that creates the Certificate after the ID is recorded.
+func awaitCertificate(t *testing.T, name string) *unstructured.Unstructured {
+	t.Helper()
+	var issued *unstructured.Unstructured
+	eventually(t, "Certificate "+name, func() (bool, string) {
+		var err error
+		issued, err = certificate(t, name)
+		if apierrors.IsNotFound(err) {
+			return false, err.Error()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return true, ""
+	})
+	return issued
+}
+
 // issue does what cert-manager would for the Certificate named in the record's status: marks it
 // Ready and writes its Secret, labelled from secretTemplate.
 func issue(t *testing.T, ca *transporttesting.CA, record *workloadapi.WorkloadCredential) {
 	t.Helper()
 	ctx := t.Context()
-	var issued *unstructured.Unstructured
-	eventually(t, "Certificate "+record.Status.SecretName, func() (bool, string) {
-		var err error
-		issued, err = certificate(t, record.Status.SecretName)
-		return err == nil, fmt.Sprint(err)
-	})
+	issued := awaitCertificate(t, record.Status.SecretName)
 	labels, _, _ := unstructured.NestedStringMap(issued.Object, "spec", "secretTemplate", "labels")
 	uris, _, _ := unstructured.NestedStringSlice(issued.Object, "spec", "uris")
 	config := ca.IssueWithUsage(t, uris[0], x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
@@ -465,10 +478,7 @@ func TestARequestIsIssued(t *testing.T) {
 	if credential, err := requests.Ensure(t.Context(), request); err != nil || credential.(requester.Pending).Reason != "CertificatePending" {
 		t.Fatalf("before cert-manager: %+v, %v", credential, err)
 	}
-	issued, err := certificate(t, record.Status.SecretName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	issued := awaitCertificate(t, record.Status.SecretName)
 	spec, _, _ := unstructured.NestedMap(issued.Object, "spec")
 	if uris := spec["uris"].([]interface{}); len(uris) != 1 || uris[0] != record.Status.URI ||
 		spec["issuerRef"].(map[string]interface{})["name"] != testIssuer || !metav1.IsControlledBy(issued, record) ||
