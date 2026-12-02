@@ -1,5 +1,5 @@
 {
-  "checksum": "438306120aa1b61ed6c8114e5f0e06ef96d6dcca6f0dae9a977dd395f24a6e34",
+  "checksum": "944ddaf395ad2097c988cea550c57a0c9ebea33a2fea93a25b56ba23eca72caa",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4201,7 +4201,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "hybrid-array 0.4.12",
+            "id": "hybrid-array 0.4.15",
             "target": "hybrid_array"
           }
         ],
@@ -7426,7 +7426,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "hybrid-array 0.4.12",
+            "id": "hybrid-array 0.4.15",
             "target": "hybrid_array"
           }
         ],
@@ -16542,7 +16542,7 @@
       ],
       "version": "2.4.0"
     },
-    "hybrid-array 0.4.12": {
+    "hybrid-array 0.4.15": {
       "common_attrs": {
         "deps": [
           {
@@ -16563,8 +16563,8 @@
       "package_url": "https://github.com/RustCrypto/hybrid-array",
       "repository": {
         "Http": {
-          "sha256": "9155a582abd142abc056962c29e3ce5ff2ad5469f4246b537ed42c5deba857da",
-          "url": "https://static.crates.io/crates/hybrid-array/0.4.12/download"
+          "sha256": "27f864f10dfb56725ce5ce5472bc52252c8f93a4ab86327122cebf62c5f59a17",
+          "url": "https://static.crates.io/crates/hybrid-array/0.4.15/download"
         }
       },
       "targets": [
@@ -16575,7 +16575,7 @@
           }
         }
       ],
-      "version": "0.4.12"
+      "version": "0.4.15"
     },
     "hyper 1.13.0": {
       "common_attrs": {
