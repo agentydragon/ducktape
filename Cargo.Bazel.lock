@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "7c0e8e15950b7c3bb80dc84b82140653d88ef40263baf11cf2b1f7cc86713799",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1310,7 +1310,7 @@
       ],
       "version": "0.3.9"
     },
-    "arrayvec 0.7.6": {
+    "arrayvec 0.7.9": {
       "common_attrs": {
         "crate_features": [
           "std"
@@ -1328,8 +1328,8 @@
       "package_url": "https://github.com/bluss/arrayvec",
       "repository": {
         "Http": {
-          "sha256": "7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50",
-          "url": "https://static.crates.io/crates/arrayvec/0.7.6/download"
+          "sha256": "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d",
+          "url": "https://static.crates.io/crates/arrayvec/0.7.9/download"
         }
       },
       "targets": [
@@ -1340,7 +1340,7 @@
           }
         }
       ],
-      "version": "0.7.6"
+      "version": "0.7.9"
     },
     "arrow 58.4.0": {
       "common_attrs": {
@@ -2855,7 +2855,7 @@
             "target": "anyhow"
           },
           {
-            "id": "arrayvec 0.7.6",
+            "id": "arrayvec 0.7.9",
             "target": "arrayvec"
           },
           {
@@ -2940,7 +2940,7 @@
             "target": "anyhow"
           },
           {
-            "id": "arrayvec 0.7.6",
+            "id": "arrayvec 0.7.9",
             "target": "arrayvec"
           },
           {
@@ -2978,7 +2978,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrayvec 0.7.6",
+            "id": "arrayvec 0.7.9",
             "target": "arrayvec"
           }
         ],
@@ -4116,7 +4116,7 @@
             "target": "arrayref"
           },
           {
-            "id": "arrayvec 0.7.6",
+            "id": "arrayvec 0.7.9",
             "target": "arrayvec"
           },
           {
@@ -29615,7 +29615,7 @@
               "target": "thiserror"
             },
             {
-              "id": "tinyvec 1.11.0",
+              "id": "tinyvec 1.13.3",
               "target": "tinyvec"
             },
             {
@@ -30522,7 +30522,7 @@
               "target": "aligned_vec"
             },
             {
-              "id": "arrayvec 0.7.6",
+              "id": "arrayvec 0.7.9",
               "target": "arrayvec"
             },
             {
@@ -32934,7 +32934,7 @@
         ],
         "deps": [
           {
-            "id": "arrayvec 0.7.6",
+            "id": "arrayvec 0.7.9",
             "target": "arrayvec"
           },
           {
@@ -41458,18 +41458,11 @@
       ],
       "version": "0.8.3"
     },
-    "tinyvec 1.11.0": {
+    "tinyvec 1.13.3": {
       "common_attrs": {
         "crate_features": [
           "alloc",
-          "default",
-          "tinyvec_macros"
-        ],
-        "deps": [
-          {
-            "id": "tinyvec_macros 0.1.1",
-            "target": "tinyvec_macros"
-          }
+          "default"
         ],
         "edition": "2018"
       },
@@ -41485,8 +41478,8 @@
       "package_url": "https://github.com/Lokathor/tinyvec",
       "repository": {
         "Http": {
-          "sha256": "3e61e67053d25a4e82c844e8424039d9745781b3fc4f32b8d55ed50f5f667ef3",
-          "url": "https://static.crates.io/crates/tinyvec/1.11.0/download"
+          "sha256": "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee",
+          "url": "https://static.crates.io/crates/tinyvec/1.13.3/download"
         }
       },
       "targets": [
@@ -41497,37 +41490,7 @@
           }
         }
       ],
-      "version": "1.11.0"
-    },
-    "tinyvec_macros 0.1.1": {
-      "common_attrs": {
-        "edition": "2018"
-      },
-      "library_target_name": "tinyvec_macros",
-      "license": "MIT OR Apache-2.0 OR Zlib",
-      "license_file": "LICENSE-APACHE.md",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT",
-        "Zlib"
-      ],
-      "name": "tinyvec_macros",
-      "package_url": "https://github.com/Soveu/tinyvec_macros",
-      "repository": {
-        "Http": {
-          "sha256": "1f3ccbac311fea05f86f61904b462b55fb3df8837a366dfc601a0161d0532f20",
-          "url": "https://static.crates.io/crates/tinyvec_macros/0.1.1/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "tinyvec_macros",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.1.1"
+      "version": "1.13.3"
     },
     "tokenizers 0.21.4": {
       "common_attrs": {
@@ -43566,7 +43529,7 @@
         ],
         "deps": [
           {
-            "id": "tinyvec 1.11.0",
+            "id": "tinyvec 1.13.3",
             "target": "tinyvec"
           }
         ],
