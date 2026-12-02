@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "24167574aeac936e6e39dc65ace3e678ebfda113f73a6fd92abf476ac60bd059",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -3189,7 +3189,7 @@
           "selects": {
             "cfg(unix)": [
               {
-                "id": "pkg-config 0.3.33",
+                "id": "pkg-config 0.3.34",
                 "target": "pkg_config"
               }
             ]
@@ -25986,7 +25986,7 @@
             "target": "cc"
           },
           {
-            "id": "pkg-config 0.3.33",
+            "id": "pkg-config 0.3.34",
             "target": "pkg_config"
           }
         ],
@@ -26185,7 +26185,7 @@
             "target": "cc"
           },
           {
-            "id": "pkg-config 0.3.33",
+            "id": "pkg-config 0.3.34",
             "target": "pkg_config"
           },
           {
@@ -26545,7 +26545,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "pkg-config 0.3.33",
+            "id": "pkg-config 0.3.34",
             "target": "pkg_config"
           }
         ]
@@ -27908,9 +27908,9 @@
       ],
       "version": "0.2.17"
     },
-    "pkg-config 0.3.33": {
+    "pkg-config 0.3.34": {
       "common_attrs": {
-        "edition": "2018"
+        "edition": "2021"
       },
       "library_target_name": "pkg_config",
       "license": "MIT OR Apache-2.0",
@@ -27923,8 +27923,8 @@
       "package_url": "https://github.com/rust-lang/pkg-config-rs",
       "repository": {
         "Http": {
-          "sha256": "19f132c84eca552bf34cab8ec81f1c1dcc229b811638f9d283dceabe58c5569e",
-          "url": "https://static.crates.io/crates/pkg-config/0.3.33/download"
+          "sha256": "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548",
+          "url": "https://static.crates.io/crates/pkg-config/0.3.34/download"
         }
       },
       "targets": [
@@ -27935,7 +27935,7 @@
           }
         }
       ],
-      "version": "0.3.33"
+      "version": "0.3.34"
     },
     "pluralizer 0.5.0": {
       "common_attrs": {
@@ -48457,7 +48457,7 @@
             "target": "cc"
           },
           {
-            "id": "pkg-config 0.3.33",
+            "id": "pkg-config 0.3.34",
             "target": "pkg_config"
           }
         ],
