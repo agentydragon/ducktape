@@ -7,6 +7,8 @@ settings:
 overrides:
   esbuild: '>=0.28.0'
 
+packageExtensionsChecksum: 4418ff1820bb1af2ed307a7d03f98297
+
 importers:
 
   .:
@@ -144,9 +146,6 @@ importers:
       '@eslint/js':
         specifier: ^9
         version: 9.39.5
-      '@excalidraw/excalidraw':
-        specifier: 0.18.1
-        version: 0.18.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@hey-api/openapi-ts':
         specifier: 0.99.0
         version: 0.99.0(typescript@5.9.3)
@@ -177,9 +176,6 @@ importers:
       cdk8s-cli:
         specifier: ^2.207.91
         version: 2.207.91
-      clsx:
-        specifier: 1.1.1
-        version: 1.1.1
       esbuild:
         specifier: '>=0.28.0'
         version: 0.28.2
@@ -219,9 +215,6 @@ importers:
       quicktype-core:
         specifier: 26.0.0
         version: 26.0.0
-      roughjs:
-        specifier: 4.6.4
-        version: 4.6.4
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
@@ -236,6 +229,30 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(happy-dom@21.0.4)(jsdom@31.0.1)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   airlock/frontend: {}
+
+  devinfra/js/debundle/excalidraw:
+    dependencies:
+      '@excalidraw/excalidraw':
+        specifier: 0.18.1
+        version: 0.18.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      clsx:
+        specifier: 1.1.1
+        version: 1.1.1
+      react:
+        specifier: 19.3.0
+        version: 19.3.0
+      react-dom:
+        specifier: 19.3.0
+        version: 19.3.0(react@19.3.0)
+      roughjs:
+        specifier: 4.6.4
+        version: 4.6.4
 
   props/frontend:
     dependencies:
@@ -4423,6 +4440,8 @@ packages:
 
   tunnel-rat@0.1.2:
     resolution: {integrity: sha512-lR5VHmkPhzdhrM092lI2nACsLO4QubF0/yoOhzX7c+wIpbN1GjHNzCc91QlpxBi+cnx8vVJ+Ur6vL5cEoQPFpQ==}
+    peerDependencies:
+      react: '*'
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -9219,11 +9238,11 @@ snapshots:
 
   tunnel-rat@0.1.2(@types/react@19.3.0)(react@19.3.0):
     dependencies:
+      react: 19.3.0
       zustand: 4.5.7(@types/react@19.3.0)(react@19.3.0)
     transitivePeerDependencies:
       - '@types/react'
       - immer
-      - react
 
   type-check@0.4.0:
     dependencies:

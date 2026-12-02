@@ -318,7 +318,7 @@ js_test(
 _EXCALIDRAW_BROWSER_PY = "browser_smoke_test.py"
 
 _EXCALIDRAW_BROWSER_DATA = [
-    "//:node_modules/@excalidraw/excalidraw/dir",
+    "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
     "//devinfra/js/debundle/excalidraw:bundle",
     "//devinfra/js/debundle/excalidraw:inputs",
 ]
@@ -326,7 +326,7 @@ _EXCALIDRAW_BROWSER_DATA = [
 _EXCALIDRAW_BROWSER_ENV = {
     "EXCALIDRAW_INPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:inputs)",
     "EXCALIDRAW_OUTPUTS": "$(rlocationpaths //devinfra/js/debundle/excalidraw:bundle)",
-    "EXCALIDRAW_PACKAGE": "$(rlocationpath //:node_modules/@excalidraw/excalidraw/dir)",
+    "EXCALIDRAW_PACKAGE": "$(rlocationpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)",
 }
 
 _EXCALIDRAW_BROWSER_DEPS = [
@@ -410,25 +410,25 @@ js_test(
     name = "mapped_bindings_test",
     data = [
         "mapped_bindings.mjs",
-        "//:node_modules/@excalidraw/excalidraw/dir",
+        "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
         "//devinfra/js/debundle/x/split_proof/translation:parser",
     ],
     entry_point = "mapped_bindings_test.mjs",
-    env = {"EXCALIDRAW_PACKAGE": "$(rootpath //:node_modules/@excalidraw/excalidraw/dir)"},
+    env = {"EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)"},
     tags = ["manual"],
 )
 
 _FONT_SUBSET_DATA = [
     "font_subset_operations.json",
     "mapped_bindings.mjs",
-    "//:node_modules/@excalidraw/excalidraw/dir",
+    "//devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir",
     "//devinfra/js/debundle/x/split_proof:operations",
     "//devinfra/js/debundle/x/split_proof/translation:parser",
     "//devinfra/js/debundle/x/split_proof/translation:scope_metadata",
 ]
 
 _FONT_SUBSET_ENV = {
-    "EXCALIDRAW_PACKAGE": "$(rootpath //:node_modules/@excalidraw/excalidraw/dir)",
+    "EXCALIDRAW_PACKAGE": "$(rootpath //devinfra/js/debundle/excalidraw:node_modules/@excalidraw/excalidraw/dir)",
     "OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)",
 }
 
