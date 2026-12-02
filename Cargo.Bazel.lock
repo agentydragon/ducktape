@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "5c1b740cfd8d4fc67c28886f45df8a59ac8b1c7371839c73adee0d693b7ca91d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -19032,6 +19032,35 @@
       ],
       "version": "0.1.8"
     },
+    "jiff-tzdb 1.0.0": {
+      "common_attrs": {
+        "edition": "2024"
+      },
+      "library_target_name": "jiff_tzdb",
+      "license": "Unlicense OR MIT",
+      "license_file": "LICENSE-MIT",
+      "license_ids": [
+        "MIT",
+        "Unlicense"
+      ],
+      "name": "jiff-tzdb",
+      "package_url": "https://github.com/BurntSushi/jiff",
+      "repository": {
+        "Http": {
+          "sha256": "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc",
+          "url": "https://static.crates.io/crates/jiff-tzdb/1.0.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "jiff_tzdb",
+            "crate_root": "lib.rs"
+          }
+        }
+      ],
+      "version": "1.0.0"
+    },
     "jiff-tzdb-platform 0.1.3": {
       "common_attrs": {
         "deps": [
@@ -19066,6 +19095,41 @@
         }
       ],
       "version": "0.1.3"
+    },
+    "jiff-tzdb-platform 1.0.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "jiff-tzdb 1.0.0",
+            "target": "jiff_tzdb"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "jiff_tzdb_platform",
+      "license": "Unlicense OR MIT",
+      "license_file": "LICENSE-MIT",
+      "license_ids": [
+        "MIT",
+        "Unlicense"
+      ],
+      "name": "jiff-tzdb-platform",
+      "package_url": "https://github.com/BurntSushi/jiff",
+      "repository": {
+        "Http": {
+          "sha256": "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e",
+          "url": "https://static.crates.io/crates/jiff-tzdb-platform/1.0.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "jiff_tzdb_platform",
+            "crate_root": "lib.rs"
+          }
+        }
+      ],
+      "version": "1.0.0"
     },
     "jni 0.22.4": {
       "build_script_attrs": {
@@ -21352,7 +21416,7 @@
             "target": "serde_json"
           },
           {
-            "id": "serde_with 3.23.0",
+            "id": "serde_with 3.25.0",
             "target": "serde_with"
           },
           {
@@ -21840,7 +21904,7 @@
             "target": "serde_json"
           },
           {
-            "id": "serde_with 3.23.0",
+            "id": "serde_with 3.25.0",
             "target": "serde_with"
           },
           {
@@ -36026,7 +36090,7 @@
       ],
       "version": "0.7.1"
     },
-    "serde_with 3.23.0": {
+    "serde_with 3.25.0": {
       "common_attrs": {
         "deps": [
           {
@@ -36047,8 +36111,8 @@
       "package_url": "https://github.com/jonasbb/serde_with/",
       "repository": {
         "Http": {
-          "sha256": "935177bb8c0cd8ca1a4e6d1a2ac8988bea69cab4f9d3a31311e012ad27868ea4",
-          "url": "https://static.crates.io/crates/serde_with/3.23.0/download"
+          "sha256": "56cb1ca7c93ae63d6439b5250f6b6b040f7e121f32e5dd2f5d523dd4149b3204",
+          "url": "https://static.crates.io/crates/serde_with/3.25.0/download"
         }
       },
       "targets": [
@@ -36059,9 +36123,9 @@
           }
         }
       ],
-      "version": "3.23.0"
+      "version": "3.25.0"
     },
-    "serde_with_macros 3.23.0": {
+    "serde_with_macros 3.25.0": {
       "common_attrs": {
         "deps": [
           {
@@ -36094,8 +36158,8 @@
       "package_url": "https://github.com/jonasbb/serde_with/",
       "repository": {
         "Http": {
-          "sha256": "1d607aa01a3cb0ad757d6fd216136910db3c97b102fe686585689615a02dbcdc",
-          "url": "https://static.crates.io/crates/serde_with_macros/3.23.0/download"
+          "sha256": "cff15a7c864bbec77d9586ca6822bc7c369bdf19e9243134a62b0b51ce26b31f",
+          "url": "https://static.crates.io/crates/serde_with_macros/3.25.0/download"
         }
       },
       "targets": [
@@ -36106,7 +36170,7 @@
           }
         }
       ],
-      "version": "3.23.0"
+      "version": "3.25.0"
     },
     "serde_yaml 0.9.34+deprecated": {
       "common_attrs": {
