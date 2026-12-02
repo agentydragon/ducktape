@@ -662,19 +662,19 @@ artifact_pins.file(
     urls = ["https://github.com/kyverno/kyverno/releases/download/v1.19.1/install.yaml"],
 )
 
-# Match the volsync chart 0.16.0 in cluster/cdk8s/volsync.py; the chart templates these CRDs verbatim.
+# Match the volsync chart 0.17.0 in cluster/cdk8s/volsync.py; the chart templates these CRDs verbatim.
 http_file(
     name = "volsync_replicationdestination_crd",
     downloaded_file_path = "volsync.backube_replicationdestinations.yaml",
-    sha256 = "503cb28f7eafc73b9c3332cdc084aca3149f8520e3b265769caf02a47f51251d",
-    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.16.0/config/crd/bases/volsync.backube_replicationdestinations.yaml"],
+    sha256 = "42f1ec090ca7445594c7183e1c0c256a45e52f8ff8756a7ab67b730fa84e449e",
+    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.17.0/config/crd/bases/volsync.backube_replicationdestinations.yaml"],
 )
 
 http_file(
     name = "volsync_replicationsource_crd",
     downloaded_file_path = "volsync.backube_replicationsources.yaml",
-    sha256 = "597e68a855277fe5bfb86f1239ab472dda1fe4660fca22fa932ff2f13b72d29b",
-    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.16.0/config/crd/bases/volsync.backube_replicationsources.yaml"],
+    sha256 = "4cb8c678874a049e9903d80f6859080aa94505fbdb445325bcd1f09e6ce439db",
+    urls = ["https://raw.githubusercontent.com/backube/volsync/v0.17.0/config/crd/bases/volsync.backube_replicationsources.yaml"],
 )
 
 # The redis-operator chart's CRD bundle. Chart 0.26.1 (cluster/cdk8s/valkey.py) ships the same
