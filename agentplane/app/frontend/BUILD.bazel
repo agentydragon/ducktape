@@ -71,7 +71,7 @@ filegroup(
         "//:node_modules/@opentelemetry/instrumentation",
         "//:node_modules/@opentelemetry/instrumentation-fetch",
         "//:node_modules/@opentelemetry/resources",
-        "//:node_modules/@opentelemetry/sdk-trace-web",
+        "//:node_modules/@opentelemetry/sdk-trace",
         "//:node_modules/@tabler/icons-react",
         "//:node_modules/@types/node",
         "//:node_modules/date-fns",
