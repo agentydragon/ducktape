@@ -1,5 +1,5 @@
 {
-  "checksum": "c7fbe68717517bcbab98e9a723c10ba9f40ebb952e6148c11ea539d9215ca2e1",
+  "checksum": "06dd76625935475cde8d6895b30356b579cfd81b75b8d2ee994ec2de3ac0f67a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -16792,7 +16792,7 @@
             "target": "hyper_util"
           },
           {
-            "id": "rustls 0.23.40",
+            "id": "rustls 0.23.47",
             "target": "rustls"
           },
           {
@@ -32278,7 +32278,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls 0.23.40",
+                "id": "rustls 0.23.47",
                 "target": "rustls"
               },
               {
@@ -32329,7 +32329,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls 0.23.40",
+                "id": "rustls 0.23.47",
                 "target": "rustls"
               },
               {
@@ -32450,7 +32450,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls 0.23.40",
+                "id": "rustls 0.23.47",
                 "target": "rustls"
               },
               {
@@ -32501,7 +32501,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls 0.23.40",
+                "id": "rustls 0.23.47",
                 "target": "rustls"
               },
               {
@@ -32552,7 +32552,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls 0.23.40",
+                "id": "rustls 0.23.47",
                 "target": "rustls"
               },
               {
@@ -32603,7 +32603,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls 0.23.40",
+                "id": "rustls 0.23.47",
                 "target": "rustls"
               },
               {
@@ -34309,7 +34309,7 @@
       ],
       "version": "1.1.4"
     },
-    "rustls 0.23.40": {
+    "rustls 0.23.47": {
       "build_script_attrs": {
         "link_deps": {
           "common": [
@@ -34408,7 +34408,7 @@
               "target": "rustls_pki_types"
             },
             {
-              "id": "rustls-webpki 0.103.13",
+              "id": "rustls-webpki 0.103.17",
               "target": "webpki"
             },
             {
@@ -34476,8 +34476,8 @@
       "package_url": "https://github.com/rustls/rustls",
       "repository": {
         "Http": {
-          "sha256": "ef86cd5876211988985292b91c96a8f2d298df24e75989a43a3c73f2d4d8168b",
-          "url": "https://static.crates.io/crates/rustls/0.23.40/download"
+          "sha256": "4ac0e747c10d93d873fd4c50b26ef47ad92d1bfb48f6922003bb514070f6e88c",
+          "url": "https://static.crates.io/crates/rustls/0.23.47/download"
         }
       },
       "targets": [
@@ -34494,7 +34494,7 @@
           }
         }
       ],
-      "version": "0.23.40"
+      "version": "0.23.47"
     },
     "rustls-native-certs 0.8.4": {
       "common_attrs": {
@@ -34604,7 +34604,7 @@
               "target": "log"
             },
             {
-              "id": "rustls 0.23.40",
+              "id": "rustls 0.23.47",
               "target": "rustls"
             }
           ],
@@ -34615,7 +34615,7 @@
                 "target": "rustls_native_certs"
               },
               {
-                "id": "rustls-webpki 0.103.13",
+                "id": "rustls-webpki 0.103.17",
                 "target": "webpki"
               }
             ],
@@ -34639,7 +34639,7 @@
             ],
             "cfg(target_arch = \"wasm32\")": [
               {
-                "id": "rustls-webpki 0.103.13",
+                "id": "rustls-webpki 0.103.17",
                 "target": "webpki"
               },
               {
@@ -34661,7 +34661,7 @@
                 "target": "rustls_platform_verifier_android"
               },
               {
-                "id": "rustls-webpki 0.103.13",
+                "id": "rustls-webpki 0.103.17",
                 "target": "webpki"
               }
             ],
@@ -34728,7 +34728,7 @@
       ],
       "version": "0.1.1"
     },
-    "rustls-webpki 0.103.13": {
+    "rustls-webpki 0.103.17": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -34824,8 +34824,8 @@
       "package_url": "https://github.com/rustls/webpki",
       "repository": {
         "Http": {
-          "sha256": "61c429a8649f110dddef65e2a5ad240f747e85f7758a6bccc7e5777bd33f756e",
-          "url": "https://static.crates.io/crates/rustls-webpki/0.103.13/download"
+          "sha256": "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5",
+          "url": "https://static.crates.io/crates/rustls-webpki/0.103.17/download"
         }
       },
       "targets": [
@@ -34836,7 +34836,7 @@
           }
         }
       ],
-      "version": "0.103.13"
+      "version": "0.103.17"
     },
     "rustversion 1.0.22": {
       "build_script_attrs": {},
@@ -38780,7 +38780,7 @@
             "target": "percent_encoding"
           },
           {
-            "id": "rustls 0.23.40",
+            "id": "rustls 0.23.47",
             "target": "rustls"
           },
           {
@@ -43005,7 +43005,7 @@
         ],
         "deps": [
           {
-            "id": "rustls 0.23.40",
+            "id": "rustls 0.23.47",
             "target": "rustls"
           },
           {
