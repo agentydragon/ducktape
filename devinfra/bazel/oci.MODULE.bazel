@@ -79,10 +79,10 @@ oci.pull(
 # rebuilding that runtime from the Python wheel alone.
 oci.pull(
     name = "litellm_upstream",
-    digest = "sha256:83ead050a8e93842f3468a6cad3c43a0abb267915cdc84a0db8354cfd42dfd7c",
+    digest = "sha256:7e26f198655a9c3f5e920a3de3f99cb6a12d8e9ace2fa6259a95909f1f208dcd",
     image = "mirror.gcr.io/litellm/litellm",
     platforms = ["linux/amd64"],
-    tag = "1.111.1",
+    tag = "1.112.0",
 )
 
 # Base of //cluster/tf_runner:image. Before deploying a new runner, publish this build and pair
