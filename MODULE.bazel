@@ -213,7 +213,7 @@ tf.download(
         "litellm": "ncecere/litellm:2.2.3",
         "local": "hashicorp/local:2.9.1",
         "null": "hashicorp/null:3.3.2",
-        "ovh": "ovh/ovh:2.19.0",
+        "ovh": "ovh/ovh:2.26.0",
         "proxmox": "bpg/proxmox:0.125.0",
         "random": "hashicorp/random:3.9.1",
         # Receives the ducktape-ci password (tf/gitops/forgejo-images), which Forgejo's own
