@@ -99,7 +99,9 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
         role_sets = {
             doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "KubernetesRoleSet")
         }
-        credentials = {doc["metadata"]["name"]: doc["spec"]["source"] for doc in _of(docs, "EgressCredential")}
+        credentials = {
+            doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
+        }
         grants = _of(docs, "ServiceAccountGrant")
 
         for name, rule_sets in effective_rules.items():
@@ -196,7 +198,9 @@ def test_api_server_is_reached_only_as_rendered_accounts(identity_catalog_manife
     docs = identity_catalog_manifests
     policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
     assert not [rule for rule in policy_sets[BASIC_POLICY] if KUBERNETES_HOST in rule.get("hosts", [])]
-    credentials = {doc["metadata"]["name"]: doc["spec"]["source"] for doc in _of(docs, "EgressCredential")}
+    credentials = {
+        doc["metadata"]["name"]: doc["spec"]["forProvider"]["source"] for doc in _of(docs, "EgressCredential")
+    }
     accounts = _names(docs, "ServiceAccount")
     account_sets = set()
     for name, rules in policy_sets.items():

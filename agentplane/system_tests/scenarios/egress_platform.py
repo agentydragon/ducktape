@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
 from agentplane.egress.resources import placeholder_of
 from agentplane.environments.v1 import environment_service_pb2
@@ -134,22 +133,15 @@ async def create_kubernetes_probe(
                 "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": name},
             },
         )
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": f"{GROUP}/{VERSION}",
-                "kind": "EgressCredential",
-                "metadata": {"name": policy_set, "ownerReferences": owner_references},
-                "spec": {
+        async with PolicyObjects(cluster=cluster) as policies:
+            await policies.create_egress_credential(
+                policy_set,
+                {
                     "description": f"Read ConfigMap {cluster.namespace}/{name} as {account_namespace}/{account}.",
                     "source": {"kubernetesServiceAccount": {"namespace": account_namespace, "name": account}},
                     "targets": [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}],
                 },
-            },
-        )
-        async with PolicyObjects(cluster=cluster) as policies:
+            )
             await policies.create_set(
                 policy_set,
                 [

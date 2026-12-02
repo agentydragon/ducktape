@@ -11,14 +11,11 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
-	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/event"
@@ -112,66 +109,6 @@ func (r *Reconciler) databaseBindingStatus(ctx context.Context, binding *policya
 		}
 		current.Status.MissingRoles = e.missingRoles
 		record.Object, err = json.Marshal(&current)
-		if err != nil {
-			return err
-		}
-		return tx.Update(&record)
-	})
-}
-
-func (r *Reconciler) ensureDatabaseAccountSet(ctx context.Context, account *policyapi.ManagedServiceAccount, name string) error {
-	spec := policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-		Type: "egress", Hosts: []string{localAPIServerHost}, ClusterInternal: true,
-		CredentialRef: &policyapi.CredentialRef{Name: name},
-	}}}
-	return r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		current, err := tx.Policy(identitystore.Account, account.Name)
-		if err != nil {
-			return err
-		}
-		var live policyapi.ManagedServiceAccount
-		if err := current.Decode(&live); err != nil {
-			return err
-		}
-		if live.UID != account.UID || live.Generation != account.Generation || live.DeletionTimestamp != nil ||
-			!policyapi.Live(live.Spec.ExpiresAt, time.Now()) {
-			return identitystore.ErrPolicyChanged
-		}
-		var set policyapi.PolicySet
-		record, err := tx.Policy(identitystore.Set, name)
-		switch {
-		case errors.Is(err, identitystore.ErrPolicyNotFound):
-			uid := uuid.New()
-			set = policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{
-				Name: name, Namespace: r.PolicyNamespace, UID: types.UID(uid.String()), Generation: 1,
-				CreationTimestamp: metav1.Now(),
-				OwnerReferences:   []metav1.OwnerReference{*metav1.NewControllerRef(account, databaseAccountOwnerKind)},
-			}, Spec: spec}
-			block := false
-			set.OwnerReferences[0].BlockOwnerDeletion = &block
-			object, err := json.Marshal(&set)
-			if err != nil {
-				return err
-			}
-			return tx.Insert(&identitystore.PolicyRecord{Kind: identitystore.Set, Name: name, UID: uid, Object: object})
-		case err != nil:
-			return err
-		}
-		if err := record.Decode(&set); err != nil {
-			return err
-		}
-		if !metav1.IsControlledBy(&set, account) {
-			return &errForeignAccountUse{
-				reason:  PolicySetConflict,
-				message: fmt.Sprintf("refusing to adopt PolicySet %s for ManagedServiceAccount %s uid=%s: it is not controlled by this account", set.Name, account.Name, account.UID),
-			}
-		}
-		if apiequality.Semantic.DeepEqual(set.Spec, spec) {
-			return nil
-		}
-		set.Spec = spec
-		set.Generation++
-		record.Object, err = json.Marshal(&set)
 		if err != nil {
 			return err
 		}
@@ -303,7 +240,7 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 			// Legacy record UID references cannot be carried across this cutover.
 			continue
 		case "PostgresManagedServiceAccount":
-			if ref.APIVersion != databaseAccountOwnerKind.GroupVersion().String() {
+			if ref.APIVersion != identitystore.ManagedAccountOwnerKind.GroupVersion().String() {
 				return false, fmt.Errorf("unsupported account owner API %s", ref.APIVersion)
 			}
 			record, err := r.Policies.Policy(ctx, identitystore.Account, ref.Name)

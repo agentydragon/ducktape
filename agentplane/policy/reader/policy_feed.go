@@ -127,6 +127,38 @@ func followFeed[T any](next func() (frame[T], error), namespace string, current 
 	}
 }
 
+// WatchEgressCredentials attaches the proxy's definition index to a PolicyService
+// stream. The complete snapshot is installed before the watch is considered healthy.
+func WatchEgressCredentials(w *Watches, service policypb.PolicyServiceClient, namespace string, kind watchhealth.Kind, put func(*policypb.EgressCredential), remove func(string)) {
+	wrap := func(record *policypb.EgressCredential) (*resource[*policypb.EgressCredential], error) {
+		return &resource[*policypb.EgressCredential]{identity: record.GetIdentity(), value: record}, nil
+	}
+	handlers := []changes[*policypb.EgressCredential]{{put: put, remove: remove}}
+	addPolicyFeed(w, kind, namespace, func(ctx context.Context) (func() (frame[*policypb.EgressCredential], error), error) {
+		stream, err := service.WatchEgressCredentials(ctx, &policypb.WatchEgressCredentialsRequest{})
+		if err != nil {
+			return nil, err
+		}
+		return func() (f frame[*policypb.EgressCredential], err error) {
+			response, err := stream.Recv()
+			if err != nil {
+				return f, err
+			}
+			switch item := response.GetFrame().(type) {
+			case *policypb.WatchEgressCredentialsResponse_Snapshot:
+				f.snapshot, err = convertSnapshot(item.Snapshot.GetCredentials(), wrap)
+			case *policypb.WatchEgressCredentialsResponse_SnapshotComplete:
+				f.complete = true
+			case *policypb.WatchEgressCredentialsResponse_Upsert:
+				f.upsert, err = wrap(item.Upsert)
+			case *policypb.WatchEgressCredentialsResponse_Removed:
+				f.removed = item.Removed
+			}
+			return f, err
+		}, nil
+	}, &handlers)
+}
+
 func (w *PolicyWatches) watchSets(ctx context.Context) (func() (frame[*policyapi.PolicySet], error), error) {
 	stream, err := w.policy.WatchPolicySets(ctx, &policypb.WatchPolicySetsRequest{})
 	if err != nil {

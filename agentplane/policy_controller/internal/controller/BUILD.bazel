@@ -12,7 +12,6 @@ _SRCS = [
 
 _DEPS = [
     "//agentplane/egress/api/v1alpha1",
-    "//agentplane/egress/client:applyconfiguration_api",
     "//agentplane/egress/resources",
     "//agentplane/policy/api/v1alpha1",
     "//agentplane/policy_controller/internal/identitystore",

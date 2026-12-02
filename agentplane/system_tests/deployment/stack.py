@@ -191,7 +191,9 @@ def _pod_template_images(objects: list[dict[str, Any]]) -> set[str]:
 async def _seed_policies(cluster: Cluster, objects: list[dict[str, Any]]) -> None:
     async with policy_manager_client(cluster) as client:
         for obj in objects:
-            if obj["kind"] == "PolicySet":
+            if obj["kind"] == "EgressCredential":
+                await client.create_egress_credential(obj["metadata"]["name"], obj["spec"]["forProvider"])
+            elif obj["kind"] == "PolicySet":
                 await client.create_policy_set(obj["metadata"]["name"], obj["spec"]["forProvider"])
         for obj in objects:
             if obj["kind"] == "PolicyBinding":
@@ -615,7 +617,7 @@ def running_stack(
                 setup.add_event("CRDs applied")
                 # Namespaces first, then CRD-backed and the rest; one apply tolerates ordering within a kind only.
                 namespaces = [d for d in fixture.objects if d["kind"] == "Namespace"]
-                policy_kinds = {"PolicySet", "PolicyBinding"}
+                policy_kinds = {"EgressCredential", "PolicySet", "PolicyBinding"}
                 policies = [d for d in fixture.objects if d["kind"] in policy_kinds]
                 rest = [d for d in fixture.objects if d["kind"] not in {"Namespace", *policy_kinds}]
                 with tracer.start_as_current_span("system_test.manifests.apply"):

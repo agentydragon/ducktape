@@ -307,6 +307,54 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 	wantCode(t, "cannot resurrect a pending grant", err, codes.FailedPrecondition)
 }
 
+func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
+	f := openPolicyFixture(t, newKubeClient(t))
+	ctx := testContext(t)
+	stream, err := f.proxy.WatchEgressCredentials(ctx, &policypb.WatchEgressCredentialsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+		t.Fatalf("starting snapshot: %v, %v", frame, err)
+	}
+	spec := &policypb.EgressCredentialSpec{
+		Description: "test bearer",
+		Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{
+			SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "test", Key: "token"},
+		}},
+		Targets: []*policypb.EgressCredentialSpec_Target{{Header: "Authorization", Method: "schemeToken", Scheme: "Bearer"}},
+	}
+	invalid := proto.CloneOf(spec)
+	invalid.Targets[0].Method = "not-a-method"
+	_, err = f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "example", Spec: invalid})
+	wantCode(t, "invalid presentation", err, codes.InvalidArgument)
+	req := &policypb.CreateEgressCredentialRequest{Name: "example", Spec: spec, IdempotencyKey: "declaration"}
+	_, err = f.proxy.CreateEgressCredential(ctx, req)
+	wantCode(t, "proxy cannot write definitions", err, codes.PermissionDenied)
+	created, err := f.provider.CreateEgressCredential(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := created.GetRecord().GetIdentity().GetUid()
+	if frame, err := stream.Recv(); err != nil || !proto.Equal(frame.GetUpsert().GetSpec(), spec) {
+		t.Fatalf("definition stream did not publish the exact reference and presentation: %v", err)
+	}
+	got, err := f.provider.GetEgressCredential(ctx, &policypb.GetEgressCredentialRequest{Name: req.Name, CreateIdempotencyKey: req.IdempotencyKey})
+	if err != nil || got.GetRecord().GetIdentity().GetUid() != uid {
+		t.Fatalf("keyed Get did not recover the record: %v", err)
+	}
+	update := &policypb.UpdateEgressCredentialRequest{Name: req.Name, RecordUid: uuid.NewString(), Spec: spec}
+	_, err = f.provider.UpdateEgressCredential(ctx, update)
+	wantCode(t, "foreign UID update", err, codes.Aborted)
+	del := &policypb.DeleteEgressCredentialRequest{Name: req.Name, RecordUid: uid}
+	if _, err := f.provider.DeleteEgressCredential(ctx, del); err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); err != nil || frame.GetRemoved().GetUid() != uid {
+		t.Fatalf("removal was not published: %v", err)
+	}
+}
+
 func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
 	f := openPolicyFixture(t, newKubeClient(t))
 	ctx := testContext(t)

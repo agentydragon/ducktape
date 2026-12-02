@@ -183,16 +183,21 @@ See <../docs/grpc_services.md>.
 
 ## ServiceAccount permissions
 
-The proxy's SVID can read the policy catalog through PolicyService, including watching all bindings.
-It cannot report binding conditions. Kubernetes permissions cover EgressCredentials in the rules
-namespace, Secrets in the credentials namespace, and the existing workload identity and credential
-substitution paths (see <SPEC.md> § Identity). No Kubernetes permissions changed when egress stopped
-reporting binding conditions.
+The proxy reads policy, Identities and credential definitions through PolicyService over mTLS.
+It gets WorkloadCredentials in its configured workload namespaces on demand (see <SPEC.md> §
+Identity). In the credentials namespace (`credentials_namespace`) it can get, list and watch
+Secrets. It does not need Kubernetes access to the native EgressCredential kind or a connection
+to the policy database. Each replica watches policy independently and cannot report binding conditions.
 
 Substituted credentials live in a namespace of their own because RBAC cannot filter Secrets by
 label: a namespace-wide read where the sandboxes run would hand the proxy the model key and the
 database credential along with the ones it is meant to substitute. Staging uses
 `agentplane-staging-egress-credentials`.
+
+Credential definitions live in the policy database. The proxy's PolicyService watch supplies
+each source reference and exact presentation; the proxy alone reads Kubernetes Secret values
+and the local API bearer. The [credential definition cutover](docs/credential_definition_cutover.md)
+describes ownership and verification.
 
 ## Decision history
 

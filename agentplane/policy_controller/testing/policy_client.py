@@ -23,6 +23,78 @@ class PolicyClient:
         )
         self._timeout_s = timeout_s
 
+    async def create_egress_credential(
+        self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
+    ) -> policy_service_pb2.EgressCredential:
+        request = policy_service_pb2.CreateEgressCredentialRequest(name=name, idempotency_key=idempotency_key)
+        ParseDict(dict(spec), request.spec)
+        response = await call_unary(self._service.CreateEgressCredential, request, timeout_s=self._timeout_s)
+        return response.record
+
+    async def get_egress_credential(
+        self, name: str, *, create_idempotency_key: str = ""
+    ) -> policy_service_pb2.EgressCredential | None:
+        try:
+            response = await call_unary(
+                self._service.GetEgressCredential,
+                policy_service_pb2.GetEgressCredentialRequest(name=name, create_idempotency_key=create_idempotency_key),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code == grpc.StatusCode.NOT_FOUND:
+                return None
+            raise
+        return response.record
+
+    async def delete_egress_credential(self, name: str, *, record_uid: str) -> None:
+        try:
+            await call_unary(
+                self._service.DeleteEgressCredential,
+                policy_service_pb2.DeleteEgressCredentialRequest(name=name, record_uid=record_uid),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+
+    async def create_managed_service_account(
+        self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
+    ) -> policy_service_pb2.ManagedServiceAccount:
+        request = policy_service_pb2.CreateManagedServiceAccountRequest(name=name, idempotency_key=idempotency_key)
+        # A standing account has no spec fields, but the RPC requires the spec message.
+        request.spec.SetInParent()
+        ParseDict(dict(spec), request.spec)
+        response = await call_unary(self._service.CreateManagedServiceAccount, request, timeout_s=self._timeout_s)
+        return response.record
+
+    async def get_managed_service_account(
+        self, name: str, *, create_idempotency_key: str = ""
+    ) -> policy_service_pb2.ManagedServiceAccount | None:
+        try:
+            response = await call_unary(
+                self._service.GetManagedServiceAccount,
+                policy_service_pb2.GetManagedServiceAccountRequest(
+                    name=name, create_idempotency_key=create_idempotency_key
+                ),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code == grpc.StatusCode.NOT_FOUND:
+                return None
+            raise
+        return response.record
+
+    async def delete_managed_service_account(self, name: str, *, record_uid: str) -> None:
+        try:
+            await call_unary(
+                self._service.DeleteManagedServiceAccount,
+                policy_service_pb2.DeleteManagedServiceAccountRequest(name=name, record_uid=record_uid),
+                timeout_s=self._timeout_s,
+            )
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND:
+                raise
+
     async def create_policy_set(
         self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
     ) -> policy_service_pb2.PolicySet:

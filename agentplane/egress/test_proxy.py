@@ -40,7 +40,7 @@ from agentplane.egress.platform_routes import (
     PlatformRoutes,
     TLSConnectRouteTransport,
 )
-from agentplane.egress.resources import CREDENTIALS_PLURAL, placeholder_of
+from agentplane.egress.resources import placeholder_of
 from agentplane.egress.settings import Settings
 from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
@@ -258,23 +258,15 @@ async def seed(server: KubernetesApiServer, policy: PolicyController) -> SeededS
         name: await policy.create_identity(name=name, description=f"Sandbox {name} test Identity")
         for name in (SUBJECT_A, SUBJECT_B)
     }
-    await custom.create_namespaced_custom_object(
-        GROUP,
-        VERSION,
-        NAMESPACE,
-        CREDENTIALS_PLURAL,
-        {
-            "apiVersion": _API_VERSION,
-            "kind": "EgressCredential",
-            "metadata": {"name": _CONTRACT_CREDENTIAL},
-            "spec": {
+    async with policy.client(POLICY_MANAGER_URI) as manager:
+        await manager.create_egress_credential(
+            _CONTRACT_CREDENTIAL,
+            {
                 "source": {"secretRef": {"name": _CONTRACT_CREDENTIAL, "key": "key"}},
                 "description": "a test credential",
                 "targets": [{"header": "x-buildbuddy-api-key", "method": "wholeValue"}],
             },
-        },
-    )
-    async with policy.client(POLICY_MANAGER_URI) as manager:
+        )
         await manager.create_policy_set(
             _CONTRACT_CREDENTIAL,
             {
@@ -1122,7 +1114,7 @@ async def severable_proxy(kubeconfig: Path) -> AsyncIterator[SeverableProxy]:
         await server.wait_closed()
 
 
-# The second replica reads as this user. Taking its grant in the rules namespace makes that replica's
+# The second replica reads as this user. Taking its grant in the Secrets namespace makes that replica's
 # API server refuse its lists and watches there, so its view fails while it still reviews tokens.
 _REPLICA_USER = "test-egress-replica"
 _RBAC = "rbac.authorization.k8s.io"
@@ -1149,9 +1141,7 @@ async def revocable_kubeconfig(server: KubernetesApiServer, path: Path, via: Sev
                 k8s_client.V1PolicyRule(api_groups=[""], resources=["secrets"], verbs=["get", "list", "watch"]),
                 k8s_client.V1PolicyRule(api_groups=[""], resources=["serviceaccounts"], verbs=["get"]),
                 k8s_client.V1PolicyRule(
-                    api_groups=[GROUP],
-                    resources=[CREDENTIALS_PLURAL, WORKLOAD_CREDENTIALS_PLURAL],
-                    verbs=["get", "list", "watch"],
+                    api_groups=[GROUP], resources=[WORKLOAD_CREDENTIALS_PLURAL], verbs=["get", "list", "watch"]
                 ),
             ],
         )
@@ -1261,10 +1251,10 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                 with attempt:
                     await get(first, first_tls, "revoked", 403)
             await get(second, second_tls, "still-current", 200)
-            # Its API server now refuses the second replica's lists and watches of the rules namespace. RBAC
+            # Its API server now refuses the second replica's lists and watches of the Secrets namespace. RBAC
             # is checked only when a request starts, so cut the watches already open to make them restart.
             await k8s_client.RbacAuthorizationV1Api(second_api.api).delete_namespaced_role_binding(
-                _REPLICA_USER, NAMESPACE
+                _REPLICA_USER, CREDENTIALS_NAMESPACE
             )
             second_path.sever()
             await second.process.health(serving=False)
@@ -1272,7 +1262,7 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
             unavailable_before = await asyncio.to_thread(
                 _unavailable_decisions, history_db_url, host=UPSTREAM_HOST, method="GET"
             )
-            # Its credential watch is unavailable. Its PolicyService views stay current, so the refusal may
+            # Its Secret watch is unavailable. Its PolicyService views stay current, so the refusal may
             # name the subject.
             async for attempt in AsyncRetrying(stop=stop_after_delay(60), wait=wait_fixed(0.5), reraise=True):
                 with attempt:
@@ -1284,8 +1274,8 @@ async def test_two_process_replicas_diverge_fail_closed_and_share_decisions(
                     ) > unavailable_before
             assert len(upstream.requests) == before
             await revoke_binding(second_policy)
-            await grant_replica(second_api, NAMESPACE)
-            # The credential watch retries on client-go's backoff.
+            await grant_replica(second_api, CREDENTIALS_NAMESPACE)
+            # The Secret watch retries on client-go's backoff.
             async for attempt in AsyncRetrying(stop=stop_after_attempt(3), reraise=True):
                 with attempt:
                     await second.process.health(serving=True)

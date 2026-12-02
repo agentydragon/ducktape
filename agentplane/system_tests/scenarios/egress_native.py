@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import secrets
-from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from typing import Any
 
@@ -19,7 +18,6 @@ from agentplane.egress import sidecar_config
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
 from agentplane.egress.resources import placeholder_of
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cluster import Cluster
@@ -43,14 +41,6 @@ _RUNNER_CONTAINER = "environment-runtime"
 _BOX_SVID_DIR = "/run/agentplane/workload-svid"
 _SIDECAR_PROXY = "http://127.0.0.1:3128"
 _STANDING_SECONDS = 120.0
-
-
-def _owned_by(*sandboxes: environment_service_pb2.EnvironmentDescriptor) -> list[dict[str, str]]:
-    """Owner references that collect an object once every one of these Sandboxes is gone."""
-    return [
-        {"apiVersion": SANDBOX_API_VERSION, "kind": SANDBOX_KIND, "name": view.target.name, "uid": str(view.target.uid)}
-        for view in sandboxes
-    ]
 
 
 async def _whoami(cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor, credential: str) -> str:
@@ -164,50 +154,13 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
     """
     first, second = await asyncio.gather(sandbox("systest-account-first"), sandbox("systest-account-second"))
     suffix = secrets.token_hex(4)
-    account, credential = f"shared-{suffix}", f"k8s-account-{suffix}"
+    account = f"shared-{suffix}"
+    credential = f"k8s-account-{account}"
     accounts = kubernetes_accounts_namespace(cluster.namespace)
     username = f"system:serviceaccount:{accounts}:{account}"
-    # The later -n overrides the fixture namespace the driver passes.
-    await cluster.kubectl(
-        "create",
-        "-n",
-        accounts,
-        "-f",
-        "-",
-        body={"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": account, "namespace": accounts}},
-    )
-    async with AsyncExitStack() as cleanup:
-        cleanup.push_async_callback(
-            cluster.kubectl, "delete", "serviceaccount", account, "-n", accounts, "--ignore-not-found"
-        )
-        policies = await cleanup.enter_async_context(PolicyObjects(cluster=cluster))
-        owners = _owned_by(first, second)
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": f"{GROUP}/{VERSION}",
-                "kind": "EgressCredential",
-                "metadata": {"name": credential, "ownerReferences": owners},
-                "spec": {
-                    "description": f"Act as {accounts}/{account} on the local API server.",
-                    "source": {"kubernetesServiceAccount": {"namespace": accounts, "name": account}},
-                    "targets": [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}],
-                },
-            },
-        )
-        await policies.create_set(
-            credential,
-            [
-                {
-                    "type": "egress",
-                    "hosts": [KUBERNETES_HOST],
-                    "clusterInternal": True,
-                    "credentialRef": {"name": credential},
-                }
-            ],
-        )
+    async with PolicyObjects(cluster=cluster) as policies:
+        # The worker creates the native ServiceAccount and owns the credential/rule pair.
+        await policies.create_managed_service_account(account)
         revoked = await policies.create_binding(f"{credential}-first", sandbox=first, policy_sets=[credential])
         await policies.create_binding(f"{credential}-second", sandbox=second, policy_sets=[credential])
 

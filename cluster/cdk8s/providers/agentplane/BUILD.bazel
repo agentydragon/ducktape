@@ -11,8 +11,10 @@ py_library(
     srcs = ["egress_credential.py"],
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
-        "//agentplane/crds:egresscredential",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
+        "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
     ],
 )
 

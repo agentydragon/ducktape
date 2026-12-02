@@ -2259,14 +2259,6 @@ rules:
   - apiGroups:
       - agentplane.allegedly.works
     resources:
-      - egresscredentials
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
       - sandboxes
     verbs:
       - get
@@ -2372,70 +2364,74 @@ spec:
     cdk8s.io/metadata.addr: agentplane-egress-deployment-c84e690f
   type: ClusterIP
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: github-pat
   namespace: agentplane-staging
 spec:
-  description: A GitHub personal access token belonging to the bot account agentydragon-agent. Requests carrying it act as that account and are attributable to it. The proxy does not narrow what the token itself may do — the rule's hosts and methods are the only limit it adds, so treat anything the token can reach on those hosts as reachable.
-  source:
-    secretRef:
-      key: token
-      name: agentplane-github-pat
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: A GitHub personal access token belonging to the bot account agentydragon-agent. Requests carrying it act as that account and are attributable to it. The proxy does not narrow what the token itself may do — the rule's hosts and methods are the only limit it adds, so treat anything the token can reach on those hosts as reachable.
+    source:
+      secretRef:
+        key: token
+        name: agentplane-github-pat
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
+      - header: Authorization
+        method: basicPassword
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: buildbuddy
   namespace: agentplane-staging
 spec:
-  description: The shared BuildBuddy API key, copied into this environment's isolated egress-credentials namespace by ESO. BuildBuddy uses this key for its JSON-over-HTTP API and gRPC services, presented as the literal value of the `x-buildbuddy-api-key` header/metadata entry. Its authority is the account's BuildBuddy permissions; the egress policy limits where it is sent.
-  source:
-    secretRef:
-      key: api-key
-      name: buildbuddy-api-key
-  targets:
-    - header: x-buildbuddy-api-key
-      method: wholeValue
+  forProvider:
+    description: The shared BuildBuddy API key, copied into this environment's isolated egress-credentials namespace by ESO. BuildBuddy uses this key for its JSON-over-HTTP API and gRPC services, presented as the literal value of the `x-buildbuddy-api-key` header/metadata entry. Its authority is the account's BuildBuddy permissions; the egress policy limits where it is sent.
+    source:
+      secretRef:
+        key: api-key
+        name: buildbuddy-api-key
+    targets:
+      - header: x-buildbuddy-api-key
+        method: wholeValue
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: ollama
   namespace: agentplane-staging
 spec:
-  description: Direct Ollama inference and model metadata at http://ollama.ollama.svc.cluster.local:11435. Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. Shared local GPUs; avoid unbounded or concurrent load experiments.
-  source:
-    secretRef:
-      key: token
-      name: ollama-direct-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Direct Ollama inference and model metadata at http://ollama.ollama.svc.cluster.local:11435. Uses the existing token-authenticated proxy, not the unauthenticated Ollama port. Shared local GPUs; avoid unbounded or concurrent load experiments.
+    source:
+      secretRef:
+        key: token
+        name: ollama-direct-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: litellm-cheap-experiments
   namespace: agentplane-staging
 spec:
-  description: The shared LiteLLM cheap-experiments virtual key at http://litellm.litellm.svc.cluster.local:4000. LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.
-  source:
-    secretRef:
-      key: api-key
-      name: litellm-key-cheap-experiments
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: The shared LiteLLM cheap-experiments virtual key at http://litellm.litellm.svc.cluster.local:4000. LiteLLM enforces its model allowlist and shared spending budget; this is not an admin key.
+    source:
+      secretRef:
+        key: api-key
+        name: litellm-key-cheap-experiments
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -5177,14 +5173,6 @@ rules:
       - virtualmachineinstances/console
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - egresscredentials
-    verbs:
-      - get
-      - list
-      - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -12210,21 +12198,22 @@ spec:
       name: shared-diagnostics
       namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-shared-diagnostics
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/shared-diagnostics ServiceAccount: Read-only namespace diagnostics every agent may use. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-shared-diagnostics for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: shared-diagnostics
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/shared-diagnostics ServiceAccount: Read-only namespace diagnostics every agent may use. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-shared-diagnostics for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: shared-diagnostics
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12265,21 +12254,22 @@ spec:
       name: public-coder
       namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-public-coder
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/public-coder ServiceAccount: The 'public-coder' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-public-coder for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: public-coder
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/public-coder ServiceAccount: The 'public-coder' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-public-coder for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: public-coder
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12324,21 +12314,22 @@ spec:
       name: finance-agent
       namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-finance-agent
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/finance-agent ServiceAccount: The 'finance-agent' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-finance-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: finance-agent
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/finance-agent ServiceAccount: The 'finance-agent' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-finance-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: finance-agent
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12382,21 +12373,22 @@ spec:
       name: haku
       namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-haku
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku ServiceAccount: The 'haku' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: haku
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku ServiceAccount: The 'haku' preset's Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: haku
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12464,21 +12456,22 @@ spec:
       name: claude-ai
       namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-claude-ai
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/claude-ai ServiceAccount: The claude-ai agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-claude-ai for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: claude-ai
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/claude-ai ServiceAccount: The claude-ai agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-claude-ai for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: claude-ai
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12518,21 +12511,22 @@ spec:
       name: haku-agent
       namespace: agentplane-staging-k8s-accounts
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: k8s-account-haku-agent
   namespace: agentplane-staging
 spec:
-  description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku-agent ServiceAccount: The haku-agent agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-  source:
-    kubernetesServiceAccount:
-      name: haku-agent
-      namespace: agentplane-staging-k8s-accounts
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku-agent ServiceAccount: The haku-agent agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
+    source:
+      kubernetesServiceAccount:
+        name: haku-agent
+        namespace: agentplane-staging-k8s-accounts
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12960,16 +12954,6 @@ rules:
   - apiGroups:
       - agentplane.allegedly.works
     resources:
-      - egresscredentials
-    verbs:
-      - create
-      - update
-      - patch
-      - get
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
       - sandboxes
     verbs:
       - get
@@ -13051,55 +13035,6 @@ subjects:
     kind: ServiceAccount
     name: policy-controller
     namespace: agentplane-staging
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
-  name: agentplane-staging-managed-account-use
-spec:
-  failurePolicy: Fail
-  matchConditions:
-    - expression: request.userInfo.username == 'system:serviceaccount:agentplane-staging:policy-controller'
-      name: policy-controller
-  matchConstraints:
-    resourceRules:
-      - apiGroups:
-          - agentplane.allegedly.works
-        apiVersions:
-          - "*"
-        operations:
-          - CREATE
-          - UPDATE
-          - DELETE
-        resources:
-          - egresscredentials
-  validations:
-    - expression: request.namespace == 'agentplane-staging' && variables.ann[?'policy.agentplane.allegedly.works/intent-source'].orValue('') == 'postgres' && variables.labels[?'app.kubernetes.io/managed-by'].orValue('') == 'agentplane-policy-controller' && variables.labels[?'policy.agentplane.allegedly.works/policy-namespace'].orValue('') == 'agentplane-staging' && variables.uid.matches('^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') && variables.account != '' && variables.credential.metadata.name == 'k8s-account-' + variables.account && size(variables.credential.metadata.?ownerReferences.orValue([])) == 0
-      message: The Policy Controller writes only credentials owned by a PostgreSQL account record.
-    - expression: request.operation != 'UPDATE' || (oldObject.metadata.?annotations.orValue({})[?'policy.agentplane.allegedly.works/intent-source'].orValue('') == 'postgres' && oldObject.metadata.?labels.orValue({})[?'policy.agentplane.allegedly.works/managed-service-account-uid'].orValue('') == variables.uid && size(oldObject.metadata.?ownerReferences.orValue([])) == 0)
-      message: The Policy Controller cannot take over a foreign credential.
-    - expression: request.operation == 'DELETE' || (has(object.spec.source.kubernetesServiceAccount) && object.spec.source.kubernetesServiceAccount.namespace == 'agentplane-staging-k8s-accounts' && object.spec.source.kubernetesServiceAccount.name == variables.account)
-      message: A managed account's EgressCredential acts as that account's ServiceAccount.
-  variables:
-    - expression: "request.operation == 'DELETE' ? oldObject : object"
-      name: credential
-    - expression: variables.credential.metadata.?annotations.orValue({})
-      name: ann
-    - expression: variables.credential.metadata.?labels.orValue({})
-      name: labels
-    - expression: variables.ann[?'policy.agentplane.allegedly.works/managed-service-account'].orValue('')
-      name: account
-    - expression: variables.labels[?'policy.agentplane.allegedly.works/managed-service-account-uid'].orValue('')
-      name: uid
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: agentplane-staging-managed-account-use
-spec:
-  policyName: agentplane-staging-managed-account-use
-  validationActions:
-    - Deny
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -14968,21 +14903,22 @@ spec:
     deletionPolicy: Retain
     name: agentplane-github-pat
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: gaffer-private-archive
   namespace: agentplane-staging
 spec:
-  description: Read source archives of agentydragon/gaffer-private with a repository-scoped GitHub App token.
-  source:
-    secretRef:
-      key: token
-      name: gaffer-private-archive
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Read source archives of agentydragon/gaffer-private with a repository-scoped GitHub App token.
+    source:
+      secretRef:
+        key: token
+        name: gaffer-private-archive
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15080,20 +15016,21 @@ spec:
     deletionPolicy: Retain
     name: haku-forgejo-git
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: forgejo-haku
   namespace: agentplane-staging
 spec:
-  description: "The password of the `haku` account on the internal Forgejo, the service user that owns haku-state and haku's mirrors. Requests carrying it act as that account with its full authority -- it is the account's own password, not a scoped token, so it reaches every repository haku can reach and the web UI besides. The proxy narrows nothing but the host: treat a sandbox bound to this as holding haku's Forgejo account."
-  source:
-    secretRef:
-      key: password
-      name: haku-forgejo-git
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: "The password of the `haku` account on the internal Forgejo, the service user that owns haku-state and haku's mirrors. Requests carrying it act as that account with its full authority -- it is the account's own password, not a scoped token, so it reaches every repository haku can reach and the web UI besides. The proxy narrows nothing but the host: treat a sandbox bound to this as holding haku's Forgejo account."
+    source:
+      secretRef:
+        key: password
+        name: haku-forgejo-git
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15188,20 +15125,21 @@ spec:
     deletionPolicy: Retain
     name: finance-agent-git-creds
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: forgejo-finance-agent
   namespace: agentplane-staging
 spec:
-  description: The password of the `finance-agent` account on the internal Forgejo, the service user that owns the finance-agent repo (tf/gitops/finance-agent) -- Rai's personal financial-leash agent workspace. Requests carrying it act as that account with its full authority, but the account owns exactly one repo, so the blast radius is that repo alone.
-  source:
-    secretRef:
-      key: password
-      name: finance-agent-git-creds
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The password of the `finance-agent` account on the internal Forgejo, the service user that owns the finance-agent repo (tf/gitops/finance-agent) -- Rai's personal financial-leash agent workspace. Requests carrying it act as that account with its full authority, but the account owns exactly one repo, so the blast radius is that repo alone.
+    source:
+      secretRef:
+        key: password
+        name: finance-agent-git-creds
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15225,21 +15163,22 @@ spec:
           - git.allegedly.works
         type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: google-readonly
   namespace: agentplane-staging
 spec:
-  description: "A Google OAuth access token minted and refreshed by Airlock (cluster/k8s/agents/airlock), mirrored into this namespace by ESO: the token of Airlock's `google` provider, whose scopes are all `.readonly` (Gmail, Calendar, Drive, Drive Activity, Tasks, Contacts, Docs, Sheets, Slides, YouTube). What the token was actually granted is whatever the operator consented to at Airlock, which can be narrower than that list -- an API outside it answers 403 `insufficientPermissions`. `google-readonly`'s rules restrict where the proxy presents it."
-  source:
-    secretRef:
-      key: access_token
-      name: google-access-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: "A Google OAuth access token minted and refreshed by Airlock (cluster/k8s/agents/airlock), mirrored into this namespace by ESO: the token of Airlock's `google` provider, whose scopes are all `.readonly` (Gmail, Calendar, Drive, Drive Activity, Tasks, Contacts, Docs, Sheets, Slides, YouTube). What the token was actually granted is whatever the operator consented to at Airlock, which can be narrower than that list -- an API outside it answers 403 `insufficientPermissions`. `google-readonly`'s rules restrict where the proxy presents it."
+    source:
+      secretRef:
+        key: access_token
+        name: google-access-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15354,20 +15293,21 @@ spec:
     deletionPolicy: Retain
     name: grocy-sf-readonly
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: grocy-sf-readonly
   namespace: agentplane-staging
 spec:
-  description: The app password of `agentplane-grocy-sf-readonly`, an Authentik service account admitted to the grocy-sf application (tf/gitops/agent-machine-access/grocy-sf.tf), copied into this namespace by ESO. Send it as HTTP Basic under that username. Grocy knows the account as a user with no permissions, and the `grocy-sf-reads` PolicySet presents the password only on GETs to Grocy's read routes.
-  source:
-    secretRef:
-      key: password
-      name: grocy-sf-readonly
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The app password of `agentplane-grocy-sf-readonly`, an Authentik service account admitted to the grocy-sf application (tf/gitops/agent-machine-access/grocy-sf.tf), copied into this namespace by ESO. Send it as HTTP Basic under that username. Grocy knows the account as a user with no permissions, and the `grocy-sf-reads` PolicySet presents the password only on GETs to Grocy's read routes.
+    source:
+      secretRef:
+        key: password
+        name: grocy-sf-readonly
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15440,21 +15380,22 @@ spec:
     deletionPolicy: Retain
     name: home-assistant-readonly
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: home-assistant-readonly
   namespace: agentplane-staging
 spec:
-  description: A long-lived token of `agentplane-reader`, a Home Assistant user in the read-only group, which the Home Assistant provisioner (homeassistant/provisioner) creates and keeps valid; ESO copies it into this namespace. Home Assistant refuses that user every service call, and the `home-assistant-reads` PolicySet presents the token only on GETs of entity states and their history.
-  source:
-    secretRef:
-      key: token
-      name: home-assistant-readonly
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: A long-lived token of `agentplane-reader`, a Home Assistant user in the read-only group, which the Home Assistant provisioner (homeassistant/provisioner) creates and keeps valid; ESO copies it into this namespace. Home Assistant refuses that user every service call, and the `home-assistant-reads` PolicySet presents the token only on GETs of entity states and their history.
+    source:
+      secretRef:
+        key: token
+        name: home-assistant-readonly
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15527,21 +15468,22 @@ spec:
     deletionPolicy: Retain
     name: activitywatch-read-token
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: activitywatch-read
   namespace: agentplane-staging
 spec:
-  description: The static bearer of the central ActivityWatch server's read route (cluster/docs/activitywatch/README.md), copied into this namespace by ESO. The route's own proxy admits it on GETs and on POST to its query endpoint (with or without the trailing slash) only, so it cannot write; what it reads is every device's window titles, URLs and AFK history.
-  source:
-    secretRef:
-      key: token
-      name: activitywatch-read-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: The static bearer of the central ActivityWatch server's read route (cluster/docs/activitywatch/README.md), copied into this namespace by ESO. The route's own proxy admits it on GETs and on POST to its query endpoint (with or without the trailing slash) only, so it cannot write; what it reads is every device's window titles, URLs and AFK history.
+    source:
+      secretRef:
+        key: token
+        name: activitywatch-read-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15571,21 +15513,22 @@ spec:
           - /api/0/query/
         type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: aiquota-read
   namespace: agentplane-staging
 spec:
-  description: aiquota's shared API bearer (aiquota.py), mirrored into this namespace by reflector. The API behind it serves only reads -- the Claude and Codex subscription quotas and each provider's raw usage response -- and `aiquota-read`'s rule presents it only on GETs under /v1/.
-  source:
-    secretRef:
-      key: bearer-token
-      name: aiquota-api-bearer-agentplane-staging
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: aiquota's shared API bearer (aiquota.py), mirrored into this namespace by reflector. The API behind it serves only reads -- the Claude and Codex subscription quotas and each provider's raw usage response -- and `aiquota-read`'s rule presents it only on GETs under /v1/.
+    source:
+      secretRef:
+        key: bearer-token
+        name: aiquota-api-bearer-agentplane-staging
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -15658,20 +15601,21 @@ spec:
     deletionPolicy: Retain
     name: clickhouse-aiquota-history-credentials
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: clickhouse-aiquota-history-credentials
   namespace: agentplane-staging
 spec:
-  description: Typed AIQuota history ClickHouse reader; HTTP Basic password for aiquota_history_reader.
-  source:
-    secretRef:
-      key: password
-      name: clickhouse-aiquota-history-credentials
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: Typed AIQuota history ClickHouse reader; HTTP Basic password for aiquota_history_reader.
+    source:
+      secretRef:
+        key: password
+        name: clickhouse-aiquota-history-credentials
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15712,21 +15656,22 @@ spec:
           - /
         type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: quest-scheduler-read
   namespace: agentplane-staging
 spec:
-  description: Quest scheduling, account, and insurance lookup API. The upstream paths are exposed under https://platform-sessions.allegedly.works/proxy/quest-scheduler. The bearer is substituted only for the listed lookup paths.
-  source:
-    secretRef:
-      key: token
-      name: platform-sessions-quest-scheduler-bearer
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Quest scheduling, account, and insurance lookup API. The upstream paths are exposed under https://platform-sessions.allegedly.works/proxy/quest-scheduler. The bearer is substituted only for the listed lookup paths.
+    source:
+      secretRef:
+        key: token
+        name: platform-sessions-quest-scheduler-bearer
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15769,21 +15714,22 @@ spec:
           - /proxy/quest-scheduler/guest/getPricing
         type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: thrive-read
   namespace: agentplane-staging
 spec:
-  description: Read Thrive Market catalog, orders, account, cart, and autoship through Platform Sessions.
-  source:
-    secretRef:
-      key: token
-      name: platform-sessions-thrive-read-bearer
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: Read Thrive Market catalog, orders, account, cart, and autoship through Platform Sessions.
+    source:
+      secretRef:
+        key: token
+        name: platform-sessions-thrive-read-bearer
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -15879,21 +15825,22 @@ spec:
     deletionPolicy: Retain
     name: haku-mail-token
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: haku-mailbox
   namespace: agentplane-staging
 spec:
-  description: The Authentik JWT of Haku's mailbox account (haku@allegedly.works on the Stalwart server, cluster/k8s/haku/mailbox), rotated by authentik-jwt-rotation and copied into this namespace by ESO. It reads and changes the contents of that one mailbox over JMAP; it cannot send mail or administer the server (haku/docs/security.md).
-  source:
-    secretRef:
-      key: jwt
-      name: haku-mail-token
-  targets:
-    - header: Authorization
-      method: schemeToken
-      scheme: Bearer
+  forProvider:
+    description: The Authentik JWT of Haku's mailbox account (haku@allegedly.works on the Stalwart server, cluster/k8s/haku/mailbox), rotated by authentik-jwt-rotation and copied into this namespace by ESO. It reads and changes the contents of that one mailbox over JMAP; it cannot send mail or administer the server (haku/docs/security.md).
+    source:
+      secretRef:
+        key: jwt
+        name: haku-mail-token
+    targets:
+      - header: Authorization
+        method: schemeToken
+        scheme: Bearer
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -16014,20 +15961,21 @@ spec:
     deletionPolicy: Retain
     name: plaid-pgweb-auth
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: plaid-pgweb
   namespace: agentplane-staging
 spec:
-  description: The HTTP Basic password of pgweb's `plaid` user (cluster/cdk8s/plaid_mcp/pgweb.py), minted in plaid-mcp and copied into this namespace by ESO. Send it as HTTP Basic under that username. pgweb runs SQL as `plaid_ro`, a Postgres role that can only SELECT from the Plaid mirror -- every linked account's balances, transactions and holdings -- and Agentplane's egress rules present the password only on pgweb's query API.
-  source:
-    secretRef:
-      key: password
-      name: plaid-pgweb-auth
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The HTTP Basic password of pgweb's `plaid` user (cluster/cdk8s/plaid_mcp/pgweb.py), minted in plaid-mcp and copied into this namespace by ESO. Send it as HTTP Basic under that username. pgweb runs SQL as `plaid_ro`, a Postgres role that can only SELECT from the Plaid mirror -- every linked account's balances, transactions and holdings -- and Agentplane's egress rules present the password only on pgweb's query API.
+    source:
+      secretRef:
+        key: password
+        name: plaid-pgweb-auth
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -16242,20 +16190,21 @@ spec:
     deletionPolicy: Retain
     name: public-coder-clickhouse
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: public-coder-clickhouse
   namespace: agentplane-staging
 spec:
-  description: The existing read-only ClickHouse public_coder_analytics password. Present as the Basic password with that username.
-  source:
-    secretRef:
-      key: password
-      name: public-coder-clickhouse
-  targets:
-    - header: Authorization
-      method: basicPassword
+  forProvider:
+    description: The existing read-only ClickHouse public_coder_analytics password. Present as the Basic password with that username.
+    source:
+      secretRef:
+        key: password
+        name: public-coder-clickhouse
+    targets:
+      - header: Authorization
+        method: basicPassword
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -16328,20 +16277,21 @@ spec:
     deletionPolicy: Retain
     name: public-coder-matrix
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: public-coder-matrix
   namespace: agentplane-staging
 spec:
-  description: The existing public-coder Matrix bot login password, only in the exact login password field. Login responses can contain session tokens; this does not hide those from the client.
-  source:
-    secretRef:
-      key: password
-      name: public-coder-matrix
-  targets:
-    - field: password
-      method: jsonField
+  forProvider:
+    description: The existing public-coder Matrix bot login password, only in the exact login password field. Login responses can contain session tokens; this does not hide those from the client.
+    source:
+      secretRef:
+        key: password
+        name: public-coder-matrix
+    targets:
+      - field: password
+        method: jsonField
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
@@ -16363,20 +16313,21 @@ spec:
     deletionPolicy: Retain
     name: brave-search
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: EgressCredential
 metadata:
   name: brave-search
   namespace: agentplane-staging
 spec:
-  description: The shared Brave Search API key, substituted only at Brave's API in X-Subscription-Token.
-  source:
-    secretRef:
-      key: api-key
-      name: brave-search
-  targets:
-    - header: X-Subscription-Token
-      method: wholeValue
+  forProvider:
+    description: The shared Brave Search API key, substituted only at Brave's API in X-Subscription-Token.
+    source:
+      secretRef:
+        key: api-key
+        name: brave-search
+    targets:
+      - header: X-Subscription-Token
+        method: wholeValue
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet

@@ -6,11 +6,10 @@ isolated namespace; the app receives canonical placeholders under its existing e
 
 from pathlib import Path
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredential,
-    EgressCredentialSpec,
-    EgressCredentialSpecTargets,
-    EgressCredentialSpecTargetsMethod,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderTargets,
+    EgressCredentialSpecForProviderTargetsMethod,
 )
 from agentplane_m_policybinding_crds.works.allegedly.m.agentplane import (
     PolicyBinding,
@@ -38,7 +37,7 @@ from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.providers.agentplane.egress_credential import Source
+from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
 from cluster.cdk8s.settings_file import PodWiring, SettingsFile
@@ -146,8 +145,8 @@ def add_gateway_resources(
         secret=client.PUBLIC_CODER_CREDENTIALS,
         key=client.PASSWORD_KEY,
         description=f"The existing read-only ClickHouse {client.PUBLIC_CODER_USER} password. Present as the Basic password with that username.",
-        target=EgressCredentialSpecTargets(
-            header="Authorization", method=EgressCredentialSpecTargetsMethod.BASIC_PASSWORD
+        target=EgressCredentialSpecForProviderTargets(
+            header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.BASIC_PASSWORD
         ),
     )
     _copied_credential(
@@ -160,7 +159,9 @@ def add_gateway_resources(
         secret="public-coder-agent-matrix-bot-password",
         key="password",
         description="The existing public-coder Matrix bot login password, only in the exact login password field. Login responses can contain session tokens; this does not hide those from the client.",
-        target=EgressCredentialSpecTargets(method=EgressCredentialSpecTargetsMethod.JSON_FIELD, field="password"),
+        target=EgressCredentialSpecForProviderTargets(
+            method=EgressCredentialSpecForProviderTargetsMethod.JSON_FIELD, field="password"
+        ),
     )
     credential_external_secret(
         scope,
@@ -174,12 +175,12 @@ def add_gateway_resources(
         scope,
         f"credential-{BRAVE_CREDENTIAL}",
         metadata=ApiObjectMetadata(name=BRAVE_CREDENTIAL, namespace=namespace),
-        spec=EgressCredentialSpec(
+        definition=EgressCredentialSpecForProvider(
             description="The shared Brave Search API key, substituted only at Brave's API in X-Subscription-Token.",
             source=Source.secret_ref(name=BRAVE_CREDENTIAL, key="api-key"),
             targets=[
-                EgressCredentialSpecTargets(
-                    header="X-Subscription-Token", method=EgressCredentialSpecTargetsMethod.WHOLE_VALUE
+                EgressCredentialSpecForProviderTargets(
+                    header="X-Subscription-Token", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
                 )
             ],
         ),
@@ -285,7 +286,7 @@ def _copied_credential(
     secret: str,
     key: str,
     description: str,
-    target: EgressCredentialSpecTargets,
+    target: EgressCredentialSpecForProviderTargets,
 ) -> None:
     store = single_secret_store(
         scope, f"agentplane-{credential}", reader=reader, source_namespace=source_namespace, source_secret=secret
@@ -297,7 +298,7 @@ def _copied_credential(
         scope,
         f"credential-{credential}",
         metadata=ApiObjectMetadata(name=credential, namespace=namespace),
-        spec=EgressCredentialSpec(
+        definition=EgressCredentialSpecForProvider(
             description=description, source=Source.secret_ref(name=credential, key=key), targets=[target]
         ),
     )

@@ -532,7 +532,6 @@ py_library(
     deps = [
         ":egress_platform",
         "//agentplane:crd_group",
-        "//agentplane:sandbox_resource",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/egress:resources",
         "//agentplane/egress:sidecar_config",
@@ -555,7 +554,6 @@ py_library(
     name = "egress_platform",
     srcs = ["egress_platform.py"],
     deps = [
-        "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
         "//agentplane/egress:resources",
         "//agentplane/egress/api/admin:egress_admin_pb2",

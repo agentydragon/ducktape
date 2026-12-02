@@ -1,21 +1,23 @@
-// Package informer follows PolicyService rules and Kubernetes credentials.
+// Package informer follows PolicyService rules and credential definitions, and Kubernetes Secrets.
 package informer
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"log/slog"
 
 	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
-	egressclient "github.com/agentydragon/ducktape/agentplane/egress/client/clientset/versioned"
-	egressinformers "github.com/agentydragon/ducktape/agentplane/egress/client/informers/api/v1alpha1"
+
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
+	"google.golang.org/protobuf/encoding/protojson"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	coreinformers "k8s.io/client-go/informers/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -43,10 +45,6 @@ type Informer struct {
 func New(base *rest.Config, config Config) (*Informer, error) {
 	watches := reader.NewWatches(config.Index.Health)
 	kube := config.Index.Health.Config(base, watchhealth.KindByPath)
-	credentials, err := egressclient.NewForConfig(kube)
-	if err != nil {
-		return nil, err
-	}
 	core, err := kubernetes.NewForConfig(kube)
 	if err != nil {
 		return nil, err
@@ -57,10 +55,8 @@ func New(base *rest.Config, config Config) (*Informer, error) {
 		return nil, err
 	}
 	reader.WatchRules(policyWatches, config.Index.Rules)
-	if err := errors.Join(
-		reader.Watch(watches, policy.Credentials, egressinformers.NewTypedFilteredEgressCredentialInformer(credentials, config.RulesNamespace, 0, nil, nil), i.putCredential, i.index.DeleteCredential),
-		reader.Watch(watches, policy.Secrets, coreinformers.NewTypedFilteredSecretInformer(core, config.CredentialsNamespace, 0, nil, nil), i.putSecret, i.index.DeleteSecret),
-	); err != nil {
+	reader.WatchEgressCredentials(watches, config.PolicyService, config.RulesNamespace, policy.Credentials, i.putCredential, i.index.DeleteCredential)
+	if err := reader.Watch(watches, policy.Secrets, coreinformers.NewTypedFilteredSecretInformer(core, config.CredentialsNamespace, 0, nil, nil), i.putSecret, i.index.DeleteSecret); err != nil {
 		return nil, err
 	}
 	return i, nil
@@ -68,14 +64,22 @@ func New(base *rest.Config, config Config) (*Informer, error) {
 
 // putCredential removes a credential this proxy cannot read, rather than keep the last one it could:
 // a credential read wrongly is a placeholder forwarded raw or a secret sent where it should not go.
-func (i *Informer) putCredential(credential *egressapi.EgressCredential) {
-	parsed, err := resources.CredentialFromAPI(credential)
-	if err != nil {
-		slog.Warn("EgressCredential refused", "credential", credential.Name, "error", err)
-		i.index.DeleteCredential(credential.Name)
-		return
+func (i *Informer) putCredential(record *policypb.EgressCredential) {
+	name := record.GetIdentity().GetName()
+	credential := &egressapi.EgressCredential{ObjectMeta: metav1.ObjectMeta{Name: name, UID: types.UID(record.GetIdentity().GetUid())}}
+	data, err := protojson.Marshal(record.GetSpec())
+	if err == nil {
+		err = json.Unmarshal(data, &credential.Spec)
 	}
-	i.index.PutCredential(parsed)
+	if err == nil {
+		parsed, err := resources.CredentialFromAPI(credential)
+		if err == nil {
+			i.index.PutCredential(parsed)
+			return
+		}
+	}
+	slog.Warn("EgressCredential refused", "credential", name)
+	i.index.DeleteCredential(name)
 }
 
 func (i *Informer) putSecret(secret *corev1.Secret) {

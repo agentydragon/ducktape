@@ -116,6 +116,9 @@ func (f *Fixture) Peer() identitycache.Peer { return f.peer }
 // Policy is the fixture's authenticated PolicyService client.
 func (f *Fixture) Policy() policypb.PolicyServiceClient { return f.policy }
 
+// Manager is the fixture's authenticated policy manager.
+func (f *Fixture) Manager() policypb.PolicyServiceClient { return f.manager }
+
 // Client is the Kubernetes client; writing a native Identity through it fails the test.
 func (f *Fixture) Client() client.WithWatch { return f.guarded }
 

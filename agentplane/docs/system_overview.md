@@ -140,7 +140,7 @@ flowchart LR
     notif -->|watch Identities: Notifications SVID mTLS| policy
     actions -->|Action Pods and launched Sandboxes| k8s
     actions -->|policy watches, ActionsReady and launcher grants: Actions SVID mTLS| policy
-    egress -->|policy watches: Egress Proxy SVID mTLS| policy
+    egress -->|policy and credential definition watches: Egress Proxy SVID mTLS| policy
     gw -->|policy watches and mailbox / environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches and EnvironmentReady: Sandbox Controller SVID mTLS| policy
     policy -->|native account resources and RBAC reconciliation| k8s
@@ -757,8 +757,8 @@ flowchart LR
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
     actions -->|policy watches, ActionsReady and launcher grants: Actions SVID mTLS| policy[PolicyService]
-    egress -->|policy watches: Egress Proxy SVID mTLS| policy
-    egress -->|credential and Secret watches; live Sandbox lookup for SVID| k8s
+    egress -->|policy and credential definition watches: Egress Proxy SVID mTLS| policy
+    egress -->|Secret watches and live SVID credential lookup| k8s
     egress -->|policy-approved requests| other
     egress -.->|opaque TLS; Rules verifies SVID :8081| rules[Rules and EgressAdmin TLS gRPC :8081]
     egress -.->|opaque TLS to shared SVID RPC listener :8080| llm

@@ -419,7 +419,7 @@ def test_inference_is_granted_separately_from_platform_operations(catalog_manife
         assert any("POST" in rule["methods"] and "/v1/chat/completions" in rule["paths"] for rule in rules)
         assert all(set(rule["methods"]) <= {"GET", "POST"} for rule in rules)
         credential = find_resource(catalog_manifests, "EgressCredential", name)
-        source = credential["spec"]["source"]["secretRef"]
+        source = credential["spec"]["forProvider"]["source"]["secretRef"]
         secret = find_resource(catalog_manifests, "ExternalSecret", source["name"])
         assert secret["metadata"]["namespace"] == f"{staging.ENV.namespace}-egress-credentials"
         assert source["key"] in {item["secretKey"] for item in secret["spec"]["data"]}

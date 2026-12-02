@@ -182,6 +182,9 @@ var (
 )
 
 var policyMutationMethods = []string{
+	policypb.PolicyService_CreateEgressCredential_FullMethodName,
+	policypb.PolicyService_UpdateEgressCredential_FullMethodName,
+	policypb.PolicyService_DeleteEgressCredential_FullMethodName,
 	policypb.PolicyService_CreateManagedServiceAccount_FullMethodName,
 	policypb.PolicyService_UpdateManagedServiceAccount_FullMethodName,
 	policypb.PolicyService_DeleteManagedServiceAccount_FullMethodName,
@@ -255,6 +258,16 @@ func (s *Service) Methods() (auth.Methods, error) {
 	for _, method := range policyMutationMethods {
 		methods[method] = manager
 	}
+	var credentialReaders []string
+	if s.readerServices.Has(peertls.EgressProxyURI) {
+		credentialReaders = append(credentialReaders, peertls.EgressProxyURI)
+	}
+	credentialReader, err := auth.Services(credentialReaders)
+	if err != nil {
+		return nil, err
+	}
+	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
+	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = manager
 	methods[policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName] = launcher
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil
