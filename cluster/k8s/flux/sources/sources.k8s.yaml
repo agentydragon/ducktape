@@ -19,7 +19,7 @@ metadata:
 spec:
   interval: 1h
   ref:
-    tag: v0.94.1
+    tag: v0.95.2
   url: https://github.com/prometheus-operator/prometheus-operator.git
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
