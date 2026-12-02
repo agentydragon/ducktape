@@ -502,8 +502,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "sigs.k8s.io/controller-tools",
-    sum = "h1:VWZF71pwSQ2lZZCt7hFGJsOfDc5dVG28/IysjjMWXL8=",
-    version = "v0.20.0",
+    sum = "h1:GFmPTaHSyje/kZv/4XOdR1v3rWz0/OJixwpPnGyV4Sw=",
+    version = "v0.23.0",
 )
 go_deps.module(
     path = "go.etcd.io/bbolt",
