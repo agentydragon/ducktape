@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "1ba5606b40424a4eb7895f8c58d71bee39acd57ccf7246b03c21b16763ffa2bb",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4421,7 +4421,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "serde_repr 0.1.20",
+            "id": "serde_repr 0.1.21",
             "target": "serde_repr"
           }
         ]
@@ -12677,7 +12677,7 @@
       ],
       "version": "0.3.31"
     },
-    "erased-serde 0.4.10": {
+    "erased-serde 0.4.11": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -12721,8 +12721,8 @@
       "package_url": "https://github.com/dtolnay/erased-serde",
       "repository": {
         "Http": {
-          "sha256": "d2add8a07dd6a8d93ff627029c51de145e12686fbc36ecb298ac22e74cf02dec",
-          "url": "https://static.crates.io/crates/erased-serde/0.4.10/download"
+          "sha256": "1e59b668157f32d3459d4bd634861a06ffa2503a461ca5f0916b9f0252605e66",
+          "url": "https://static.crates.io/crates/erased-serde/0.4.11/download"
         }
       },
       "targets": [
@@ -12739,7 +12739,7 @@
           }
         }
       ],
-      "version": "0.4.10"
+      "version": "0.4.11"
     },
     "errno 0.2.8": {
       "common_attrs": {
@@ -21363,7 +21363,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "serde_repr 0.1.20",
+            "id": "serde_repr 0.1.21",
             "target": "serde_repr"
           }
         ]
@@ -23259,7 +23259,7 @@
         "edition": "2018",
         "proc_macro_deps": [
           {
-            "id": "serde_repr 0.1.20",
+            "id": "serde_repr 0.1.21",
             "target": "serde_repr"
           }
         ]
@@ -26622,7 +26622,7 @@
             "target": "either"
           },
           {
-            "id": "erased-serde 0.4.10",
+            "id": "erased-serde 0.4.11",
             "target": "erased_serde"
           },
           {
@@ -34211,7 +34211,7 @@
             "target": "serde_derive"
           },
           {
-            "id": "serde_repr 0.1.20",
+            "id": "serde_repr 0.1.21",
             "target": "serde_repr"
           }
         ]
@@ -35936,7 +35936,7 @@
       ],
       "version": "0.1.20"
     },
-    "serde_repr 0.1.20": {
+    "serde_repr 0.1.21": {
       "common_attrs": {
         "deps": [
           {
@@ -35948,7 +35948,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -35965,8 +35965,8 @@
       "package_url": "https://github.com/dtolnay/serde-repr",
       "repository": {
         "Http": {
-          "sha256": "175ee3e80ae9982737ca543e96133087cbd9a485eecc3bc4de9c1a37b47ea59c",
-          "url": "https://static.crates.io/crates/serde_repr/0.1.20/download"
+          "sha256": "8d3b1629de253c70a0508c3899572da79ca359fdab27c7920ff00406df418906",
+          "url": "https://static.crates.io/crates/serde_repr/0.1.21/download"
         }
       },
       "targets": [
@@ -35977,7 +35977,7 @@
           }
         }
       ],
-      "version": "0.1.20"
+      "version": "0.1.21"
     },
     "serde_urlencoded 0.7.1": {
       "common_attrs": {
