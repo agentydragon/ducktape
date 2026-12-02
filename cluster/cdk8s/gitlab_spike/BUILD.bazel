@@ -58,6 +58,7 @@ py_library(
     deps = [
         ":app",
         ":demo",
+        "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:image_automation",
         "//cluster/cdk8s/providers/flux:gitrepository",

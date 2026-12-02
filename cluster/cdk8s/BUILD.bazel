@@ -1447,6 +1447,7 @@ py_library(
     srcs = ["opentofu.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
+        ":api_resource",
         ":flux",
         ":secret_ref",
         ":tofu_state",
