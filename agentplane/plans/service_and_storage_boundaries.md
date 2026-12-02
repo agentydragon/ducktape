@@ -98,11 +98,12 @@ retention and operating costs. Record which deployments need each dependency whe
 
 ## Boundaries discussed so far
 
-For the policy cutover, the catalog starts empty. Crossplane recreates the cdk8s-defined sets and
-bindings through ordinary policy CRUD. Kubernetes holds the managed resources and reconciliation
-status. Existing Identity records retain their UIDs. Core policy operations should be testable
-against PostgreSQL without starting a Kubernetes API server.
-[Policy migration](https://github.com/agentydragon/ducktape/pull/21170) · [Task DAG](task_dag.md#grant_objects_db_design--plan-the-policybinding-and-policyset-cutovers)
+[PolicySets and PolicyBindings moved to PostgreSQL in #21170](https://github.com/agentydragon/ducktape/pull/21170).
+Crossplane recreates Git-authored declarations through ordinary PolicyService CRUD; Kubernetes
+holds the managed resources and their reconciliation status. Existing PostgreSQL Identity records
+retained their UIDs. [#21211](https://github.com/agentydragon/ducktape/pull/21211) removed the native
+Identity CRD from GitOps, and [#21213](https://github.com/agentydragon/ducktape/pull/21213) retired
+native policy backends from the tests.
 
 ### Who owns requests for Kubernetes accounts and access?
 
@@ -328,15 +329,12 @@ questions. Deletion of today's scattered Session records can be designed indepen
 
 ### Where does an egress credential get its value?
 
-**Planned after the account and grant cutover.** Move the native `EgressCredential` definitions
-to PostgreSQL once staging verifies that the intended access still works through the proxy
-after the legacy account and grant CRDs are removed. The managed-account controller provisions
-a credential for proxy use, so verify that path before changing where definitions live.
-
-Agentplane will own the credential definition in PostgreSQL. The definition names a source
-for the value; policy determines which workloads can use it for which requests. In a
-Kubernetes installation the source might name a Secret and key that the proxy can read.
-The Secret can remain in Kubernetes even though its Agentplane definition lives elsewhere.
+[#21275](https://github.com/agentydragon/ducktape/pull/21275) moved credential definitions to
+PostgreSQL. Crossplane writes static definitions through PolicyService; the managed-account
+controller creates and revokes each account's definition and PolicySet together. Kubernetes
+still holds the referenced Secrets. Staging serves requests through the upgraded proxy: an
+existing Sandbox used GitHub, BuildBuddy and its scoped Kubernetes access after rollout.
+Retiring the native CRD is a separate [cutover step](https://github.com/agentydragon/ducktape/blob/devel/agentplane/egress/docs/credential_definition_cutover.md).
 
 Use the OpenClaw workload without a Kubernetes cluster as a design check: adding another
 source later should require no changes to workload grants or to how the workload uses the
@@ -346,12 +344,9 @@ requires that store nor selects it over an external secret store.
 
 ## What happens if the proxy cannot record a decision?
 
-**Decision:** keep the egress history database required. Today the proxy queues decisions for
-best-effort writes. Change admission so that before forwarding a request, the proxy has
-confirmation that PostgreSQL committed its admission record. If the write fails or its
-outcome is unknown, refuse the request. Report the proxy unready while it cannot write
-history; the request path must enforce this even if a readiness probe has not yet noticed
-the failure. Resume forwarding once the proxy can record decisions again.
+[#21216](https://github.com/agentydragon/ducktape/pull/21216) made the proxy wait for a
+confirmed PostgreSQL admission record before forwarding. A failed or ambiguous commit refuses
+the request, and a proxy that cannot write history reports itself unready.
 
 The record describes admission. A proxy can crash after the commit and before forwarding,
 so the record alone cannot establish that the upstream received the request. Preserve the
@@ -369,8 +364,7 @@ service identity. A separate proxy process could read grants and write decision 
 the control plane can change grants. Both could ship in the same binary. Either layout must
 support Actions over MCP with the proxy disabled.
 
-Moving the native `EgressCredential` definition into PostgreSQL gives us a reason to consider
-the policy database: a grant naming a credential could be checked against its definition in the
+With credential definitions in the policy database, a grant naming a credential could be checked against its definition in the
 same transaction. That argument concerns how grants are written. Forwarding a request only
 needs the effective grant and a way to resolve its credential. If the proxy runs separately,
 its identity can be allowed to resolve credentials without being able to change their
@@ -382,30 +376,19 @@ credentials for its role.
 
 ### How should the proxy read policy?
 
-Prefer the existing PolicyService API. The proxy watches Identities, PolicySets and
-PolicyBindings and uses a local index to authorize requests. Today it watches Kubernetes for
-EgressCredential definitions and Secrets. After the definition migration, PolicyService should
-also publish the credential name and how to resolve it (for example, a Secret name and key).
-The proxy can combine that definition with the existing policy streams and resolve the value
-from its source. This keeps policy database credentials and schema changes out of the proxy.
-[Current policy RPCs](../policy/v1/policy_service.proto) · [Proxy informer](../egress/internal/informer/informer.go)
+The proxy watches Identities, PolicySets, PolicyBindings and credential definitions through
+PolicyService. It resolves values from their sources, including Kubernetes Secrets, without
+access to the policy database. The credential watch is restricted to the proxy service identity.
+[PolicyService RPCs](../policy/v1/policy_service.proto) · [Proxy informer](../egress/internal/informer/informer.go)
 
 ### What does binding readiness tell an operator?
 
-Today the UI summarizes reader conditions, and the egress platform test waits for
-`EgressReady`. The proxy reports whether it could find and parse the sets named by a binding.
-One missing set makes the condition false even though rules from the other sets can still
-grant access. Conversely, true does not check the referenced Secret or confirm every proxy
-replica has received the policy. [Condition calculation](../policy/reader/readiness.go)
-
-**Decision:** remove the stored `EgressReady` condition from PostgreSQL policy bindings.
-PolicyService should expose missing or invalid sets when it resolves the binding; the UI can
-then show which sets still grant access. A Crossplane declaration keeps its own reconciliation
-status so operators can tell whether the provider applied it to PolicyService.
-
-Move the UI and operator guidance to those diagnostics. Tests that need to know whether policy
-has propagated should observe the proxy they exercise. Once those consumers have moved, stop
-the proxy's condition reports and remove its permission to write them.
+[#21217](https://github.com/agentydragon/ducktape/pull/21217) removed the stored
+`EgressReady` condition and the proxy's permission to report it. PolicyService computes
+missing sets, invalid sets and surviving rules on request from one catalog snapshot and
+streams them to the UI. A Crossplane declaration still reports its own reconciliation status.
+Neither view proves that every replica has applied the catalog or that a referenced credential
+works; the propagation tests exercise the proxy itself.
 
 ### Proxy revocation requirement
 
