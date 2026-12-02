@@ -1,5 +1,5 @@
 {
-  "checksum": "e59514a61fd56b22189fe01cc2f0c553ffe366d6a54121c5f88d9d502fdef577",
+  "checksum": "89c2bc5e73202ddd5e45035587ca7372f31a6da43a921ec7581836f00df35bb3",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4973,7 +4973,7 @@
       ],
       "version": "1.12.2"
     },
-    "bytes-str 0.2.7": {
+    "bytes-str 0.2.9": {
       "common_attrs": {
         "crate_features": [
           "serde"
@@ -4999,8 +4999,8 @@
       "package_url": "https://github.com/dudykr/ddbase.git",
       "repository": {
         "Http": {
-          "sha256": "7c60b5ce37e0b883c37eb89f79a1e26fbe9c1081945d024eee93e8d91a7e18b3",
-          "url": "https://static.crates.io/crates/bytes-str/0.2.7/download"
+          "sha256": "4dde6d05e75a31ec9610eb6446a6f0a10dd30ff5100d720fee4c7c7a9008b5ba",
+          "url": "https://static.crates.io/crates/bytes-str/0.2.9/download"
         }
       },
       "targets": [
@@ -5011,7 +5011,7 @@
           }
         }
       ],
-      "version": "0.2.7"
+      "version": "0.2.9"
     },
     "castaway 0.2.4": {
       "common_attrs": {
@@ -40594,7 +40594,7 @@
             "target": "better_scoped_tls"
           },
           {
-            "id": "bytes-str 0.2.7",
+            "id": "bytes-str 0.2.9",
             "target": "bytes_str"
           },
           {
