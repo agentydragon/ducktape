@@ -248,7 +248,6 @@ type PolicyBindingSpec struct {
 // +kubebuilder:printcolumn:name="Subject",type=string,JSONPath=".spec.subject.name"
 // +kubebuilder:printcolumn:name="Expires",type=string,JSONPath=".spec.expiresAt"
 // +kubebuilder:printcolumn:name="Kubernetes",type=string,JSONPath=".status.conditions[?(@.type==\"KubernetesReady\")].status"
-// +kubebuilder:printcolumn:name="Egress",type=string,JSONPath=".status.conditions[?(@.type==\"EgressReady\")].status"
 // +kubebuilder:printcolumn:name="Environment",type=string,JSONPath=".status.conditions[?(@.type==\"EnvironmentReady\")].status"
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 type PolicyBinding struct {

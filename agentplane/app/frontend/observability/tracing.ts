@@ -1,10 +1,10 @@
-import { context, ROOT_CONTEXT, trace, type Span, type SpanContext } from "@opentelemetry/api";
+import { context, propagation, ROOT_CONTEXT, trace, type Span, type SpanContext } from "@opentelemetry/api";
 import { W3CTraceContextPropagator } from "@opentelemetry/core";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { registerInstrumentations } from "@opentelemetry/instrumentation";
 import { FetchInstrumentation } from "@opentelemetry/instrumentation-fetch";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import { BatchSpanProcessor, WebTracerProvider } from "@opentelemetry/sdk-trace-web";
+import { BatchSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 
 const tracer = trace.getTracer("agentplane-web");
 const PENDING_PREFIX = "agentplane:session-create-trace:";
@@ -173,18 +173,17 @@ export async function initializeBrowserTracing(): Promise<void> {
   // Zone.js patches browser APIs at import time. Load it only in the real app entrypoint so
   // importing tracing helpers in component tests does not replace their fake browser APIs.
   const { ZoneContextManager } = await import("@opentelemetry/context-zone");
-  const provider = new WebTracerProvider({
+  const provider = new TracerProvider({
     resource: resourceFromAttributes({ "service.name": "agentplane-web" }),
     spanProcessors: [
-      new BatchSpanProcessor(
-        new OTLPTraceExporter({ url: new URL("/telemetry/v1/traces", window.location.origin).toString() })
-      ),
+      new BatchSpanProcessor({
+        exporter: new OTLPTraceExporter({ url: new URL("/telemetry/v1/traces", window.location.origin).toString() }),
+      }),
     ],
   });
-  provider.register({
-    contextManager: new ZoneContextManager(),
-    propagator: new W3CTraceContextPropagator(),
-  });
+  trace.setGlobalTracerProvider(provider);
+  context.setGlobalContextManager(new ZoneContextManager().enable());
+  propagation.setGlobalPropagator(new W3CTraceContextPropagator());
   const escapedOrigin = window.location.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   registerInstrumentations({
     tracerProvider: provider,

@@ -76,7 +76,7 @@ async def create_scenario_identity(cluster: Cluster, name: str, policy_sets: lis
     return {"namespace": created.namespace, "name": created.name, "uid": created.uid}
 
 
-def _identity_still_claimed(error: BaseException) -> bool:
+def _identity_has_pending_cleanup(error: BaseException) -> bool:
     cause = error.__cause__
     if not isinstance(error, RefusedError) or not isinstance(cause, grpc.aio.AioRpcError):
         return False
@@ -87,7 +87,7 @@ def _identity_still_claimed(error: BaseException) -> bool:
             failure = error_details_pb2.PreconditionFailure()
             if detail.Unpack(failure):
                 return bool(failure.violations) and all(
-                    violation.type in {"SandboxClaim", "SessionClaim", "ConnectionClaim"}
+                    violation.type in {"SandboxClaim", "SessionClaim", "ConnectionClaim", "WorkloadCredential"}
                     for violation in failure.violations
                 )
     return False
@@ -120,11 +120,12 @@ async def delete_scenario_identity(cluster: Cluster, identity: ScenarioIdentity)
                 for binding in foreign:
                     await manager.delete_policy_binding(binding.identity.name, record_uid=binding.identity.uid)
 
-        # The owner can release its claim asynchronously after the Sandbox disappears.
+        # Claims and runner WorkloadCredentials can outlive the Sandbox briefly. Let PolicyService
+        # keep refusing the UID-fenced delete until those references have cleared.
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(CLAIM_RELEASE_SECONDS),
             wait=wait_fixed(1),
-            retry=retry_if_exception(_identity_still_claimed),
+            retry=retry_if_exception(_identity_has_pending_cleanup),
             reraise=True,
         ):
             with attempt:

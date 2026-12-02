@@ -169,7 +169,7 @@ func (f *fixture) startWith(identities *identitycache.Cache) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	WatchRules(policy, f.index, testCondition)
+	WatchRulesAndReport(policy, f.index, testCondition)
 	kubeapiserver.RunUntilCleanup(f.t, watches.Run)
 }
 

@@ -20,9 +20,9 @@ const messageLimit = 32768
 
 // Condition is the condition a reader keeps on each PolicyBinding through PolicyService.
 type Condition struct {
-	// Type is the condition type, such as EgressReady.
+	// Type is the condition type, such as ActionsReady.
 	Type string
-	// Rules names the reader's rules in a ready condition's message, such as "egress rules".
+	// Rules names the reader's rules in a ready condition's message, such as "action policies".
 	Rules string
 	// Reason is a ready condition's reason, such as Enforced.
 	Reason string
@@ -77,7 +77,7 @@ func (r *rules[R]) apply(ctx context.Context, name string) error {
 	}
 	r.index.mu.RLock()
 	binding, found := r.index.bindings[name]
-	resolved := r.index.resolve(binding.Spec.PolicySets)
+	resolved := r.index.catalog.Resolve(binding.Spec.PolicySets)
 	r.index.mu.RUnlock()
 	if !found {
 		return nil

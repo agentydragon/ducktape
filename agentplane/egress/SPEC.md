@@ -228,10 +228,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   is separate, so a workload is never in a namespace holding the Secrets the proxy substitutes. The proxy's picture is kept equal to the API server's, and a
   rotated Secret is substituted from the next request on without a restart. An authenticated
   workload source is request context, not a Secret or another watched object.
-- Each `PolicyBinding` carries an `EgressReady` condition, applied under the proxy's own field
-  manager so other readers' conditions stay: `Enforced`, or `False` with reason
-  `PolicySetUnavailable` naming the missing sets. Every replica writes it from its own picture, so
-  it says what a replica resolved, never that every proxy has.
+- The proxy does not write binding status. PolicyService's opt-in binding diagnostics use the same
+  rule parser and set resolution as the proxy. Missing or invalid sets contribute no egress rules;
+  valid sibling sets still contribute theirs. The diagnostics represent the catalog. Only the
+  proxy can verify credential substitution and access for a particular request.
 - Admission requires a synced, healthy policy index and a confirmed history commit. Readiness
   requires both the index and admission writes to be available. Existing inspected CONNECT and
   HTTP/2 connections do not bypass per-request admission. API/watch changes are independently

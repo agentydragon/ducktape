@@ -1,6 +1,8 @@
 package rpc
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,8 +23,8 @@ import (
 )
 
 type policyFixture struct {
-	operator, provider, actions, egress policypb.PolicyServiceClient
-	store                               *identitystore.Store
+	operator, provider, actions, proxy policypb.PolicyServiceClient
+	store                              *identitystore.Store
 }
 
 func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
@@ -53,7 +55,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 	}
 	return policyFixture{
 		operator: newClient(peertls.AppURI), provider: newClient(peertls.CrossplaneProviderAgentplaneURI),
-		actions: newClient(peertls.ActionsURI), egress: newClient(peertls.EgressProxyURI), store: store,
+		actions: newClient(peertls.ActionsURI), proxy: newClient(peertls.EgressProxyURI), store: store,
 	}
 }
 
@@ -159,6 +161,8 @@ func TestPolicyBindingWatchesAndIdentityReference(t *testing.T) {
 	}
 	_, err = f.actions.ReportPolicyBindingCondition(ctx, report)
 	wantCode(t, "wrong condition owner", err, codes.PermissionDenied)
+	_, err = f.proxy.ReportPolicyBindingCondition(ctx, report)
+	wantCode(t, "proxy can no longer report conditions", err, codes.PermissionDenied)
 	report.Condition.Type = "ActionsReady"
 	if _, err = f.actions.ReportPolicyBindingCondition(ctx, report); err != nil {
 		t.Fatal(err)
@@ -306,7 +310,7 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	f := openPolicyFixture(t, newKubeClient(t))
 	ctx := testContext(t)
-	stream, err := f.egress.WatchEgressCredentials(ctx, &policypb.WatchEgressCredentialsRequest{})
+	stream, err := f.proxy.WatchEgressCredentials(ctx, &policypb.WatchEgressCredentialsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +329,7 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	_, err = f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "example", Spec: invalid})
 	wantCode(t, "invalid presentation", err, codes.InvalidArgument)
 	req := &policypb.CreateEgressCredentialRequest{Name: "example", Spec: spec, IdempotencyKey: "declaration"}
-	_, err = f.egress.CreateEgressCredential(ctx, req)
+	_, err = f.proxy.CreateEgressCredential(ctx, req)
 	wantCode(t, "proxy cannot write definitions", err, codes.PermissionDenied)
 	created, err := f.provider.CreateEgressCredential(ctx, req)
 	if err != nil {
@@ -348,5 +352,87 @@ func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
 	}
 	if frame, err := stream.Recv(); err != nil || frame.GetRemoved().GetUid() != uid {
 		t.Fatalf("removal was not published: %v", err)
+	}
+}
+
+func TestBindingEgressDiagnosticsWatchTracksSetChanges(t *testing.T) {
+	f := openPolicyFixture(t, newKubeClient(t))
+	ctx := testContext(t)
+	if _, err := f.operator.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "agent", Description: "bound"}); err != nil {
+		t.Fatal(err)
+	}
+	createSet := func(name string, spec *resourcepb.PolicySetSpec) *policypb.PolicySet {
+		t.Helper()
+		got, err := f.provider.CreatePolicySet(ctx, &policypb.CreatePolicySetRequest{Name: name, Spec: spec})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.GetPolicySet()
+	}
+	good := createSet("good", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
+		{Type: "kubernetes_cluster_role_binding", ClusterRole: "view"},
+		{Type: "egress", Hosts: []string{"allowed.example.org"}},
+	}})
+	createSet("bad", &resourcepb.PolicySetSpec{Rules: []*resourcepb.Rule{
+		{Type: "egress", Hosts: []string{"not-allowed.example.org"}},
+		{Type: "egress", Hosts: []string{strings.Repeat("x", 257)}},
+	}})
+	created, err := f.provider.CreatePolicyBinding(ctx, &policypb.CreatePolicyBindingRequest{
+		Name: "mixed", Spec: &resourcepb.PolicyBindingSpec{
+			Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "agent"}}, PolicySets: []string{"good", "bad", "absent"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy, err := f.proxy.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
+		Selector: &policypb.WatchPolicyBindingsRequest_EveryBinding{EveryBinding: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := proxy.Recv(); err != nil || len(frame.GetSnapshot().GetBindings()) != 1 || !proto.Equal(frame.GetSnapshot().GetBindings()[0], created.GetBinding()) {
+		t.Fatalf("proxy still receives the undecorated binding: %v, %v", frame, err)
+	}
+	operator, err := f.operator.WatchPolicyBindings(ctx, &policypb.WatchPolicyBindingsRequest{
+		Selector:                 &policypb.WatchPolicyBindingsRequest_Identity{Identity: "agent"},
+		IncludeEgressDiagnostics: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := operator.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frame.GetSnapshot().GetBindings()) != 1 {
+		t.Fatalf("diagnostics snapshot = %v", frame)
+	}
+	before := frame.GetSnapshot().GetBindings()[0]
+	details := before.GetEgressDiagnostics()
+	if !slices.Equal(details.GetMissingSets(), []string{"absent"}) ||
+		len(details.GetInvalidSets()) != 1 || details.GetInvalidSets()[0].GetIdentity().GetName() != "bad" ||
+		!strings.Contains(details.GetInvalidSets()[0].GetReason(), "longer than") {
+		t.Fatalf("missing/invalid set diagnostics = %v", details)
+	}
+	resolved := details.GetResolvedSets()
+	if len(resolved) != 1 || !proto.Equal(resolved[0].GetIdentity(), good.GetIdentity()) ||
+		resolved[0].GetGeneration() != good.GetGeneration() || !slices.Equal(resolved[0].GetRuleIndices(), []uint32{1}) {
+		t.Fatalf("exact surviving rule = %v", resolved)
+	}
+	if frame, err := operator.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+		t.Fatalf("diagnostics snapshot marker = %v, %v", frame, err)
+	}
+	createSet("absent", egressPolicySpec("restored.example.org"))
+	frame, err = operator.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := frame.GetUpsert()
+	details = after.GetEgressDiagnostics()
+	if !proto.Equal(before.GetIdentity(), after.GetIdentity()) || before.GetGeneration() != after.GetGeneration() ||
+		before.GetResourceVersion() != after.GetResourceVersion() ||
+		details == nil || len(details.GetMissingSets()) != 0 || len(details.GetResolvedSets()) != 2 {
+		t.Fatalf("set-only update should refresh diagnostics without editing the binding: before=%v after=%v", before, after)
 	}
 }

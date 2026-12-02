@@ -16,7 +16,7 @@ DOMAIN = "indoor_aqi"
 async def _init_config_flow(hass: HomeAssistant, data: dict | None = None):
     """Initialize the YAML import configuration flow with the given data."""
     # Import inside function to avoid loading HA modules before
-    # pytest_homeassistant_custom_component can patch them
+    # pytest_homeassistant can patch them
     from homeassistant import config_entries  # noqa: PLC0415
 
     return await hass.config_entries.flow.async_init(
@@ -42,8 +42,8 @@ async def test_import_flow(hass: HomeAssistant):
 async def test_import_flow_already_exists(hass: HomeAssistant):
     """Test the import flow when an entry already exists."""
     # Import inside function to avoid loading HA modules before
-    # pytest_homeassistant_custom_component can patch them
-    from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: PLC0415
+    # pytest_homeassistant can patch them
+    from pytest_homeassistant.common import MockConfigEntry  # noqa: PLC0415
 
     # Create an existing entry with the same unique ID
     MockConfigEntry(domain=DOMAIN, unique_id="indoor_aqi_yaml_import", data={}).add_to_hass(hass)

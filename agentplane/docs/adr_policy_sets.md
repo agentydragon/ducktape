@@ -3,10 +3,10 @@
 A `PolicySet` is a named, subject-free list of typed rules. A `PolicyBinding` attaches sets to
 one ServiceAccount. Egress, Action, Session inbox and Kubernetes rules share these two kinds
 (`agentplane/crds/manifests/crd-policy{sets,bindings}.yaml`), so one binding grants all of them
-and one set can carry rules for several services. Each reader enforces only its own rule types and
-reports in its own condition (`KubernetesReady`, `ActionsReady`, `EgressReady`,
-`SessionInboxAccessReady`, `SessionMailboxAccessReady`) under its own field manager; egress and the Notification service read
-through the shared `policy/reader` package. `EgressCredential` stays a separate kind. The Kubernetes reader is the
+and one set can carry rules for several services. Each reader enforces only its own rule types.
+Readers that report a stored condition (`KubernetesReady`, `ActionsReady`, `SessionInboxAccessReady`,
+`SessionMailboxAccessReady`) own their own condition. The egress proxy only reads policy; PolicyService
+can report catalog resolution from the same parser the proxy uses. `EgressCredential` stays a separate kind. The Kubernetes reader is the
 [Policy Controller](../policy_controller/SPEC.md); the Sandbox Controller writes each Sandbox's
 binding ([SPEC](../environments/SPEC.md#identity)).
 

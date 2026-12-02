@@ -38,9 +38,15 @@ func WatchPolicy(w *Watches, policy policypb.PolicyServiceClient, namespace stri
 	return r, nil
 }
 
-// WatchRules keeps index equal to the PolicyService view and reports this reader's condition on
-// policy bindings once all watches have synced.
-func WatchRules[R any](w *PolicyWatches, index *Index[R], condition Condition) {
+// WatchRules keeps index equal to the PolicyService view without reporting a condition.
+func WatchRules[R any](w *PolicyWatches, index *Index[R]) {
+	w.sets = append(w.sets, changes[*policyapi.PolicySet]{put: index.PutPolicySet, remove: index.DeletePolicySet})
+	w.bindings = append(w.bindings, changes[*policyapi.PolicyBinding]{put: index.PutBinding, remove: index.DeleteBinding})
+	w.identities = append(w.identities, index.replaceIdentities)
+}
+
+// WatchRulesAndReport also reports this reader's condition once all watches have synced.
+func WatchRulesAndReport[R any](w *PolicyWatches, index *Index[R], condition Condition) {
 	r := &rules[R]{
 		index:     index,
 		condition: condition,

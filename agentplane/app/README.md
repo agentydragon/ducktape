@@ -692,13 +692,12 @@ up.
 The Sandbox page's Policies tab, carried in the live snapshot frame, lists every `PolicyBinding` naming
 the ServiceAccount the Sandbox runs as, from the generated PolicyService watch.
 A row is the binding's provenance (git; the Sandbox's own, which its controller keeps equal to the
-Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names, a missing or refused
-one in red. Its icon sums up the verdicts each reader wrote to the binding's status (`KubernetesReady`,
-`ActionsReady`, `EgressReady`): ready when every reader that has judged it accepts its current
-generation, pending while none has or one is behind, refused when one says false or a named set is
-missing or refused. The reasons are the icon's hover text. Expanding a row shows each set's rules of
-every type in the set's order: an egress rule as its hosts, methods, paths and credential, any other as
-the set states it. A binding is the grant, so nothing here depends on the Action Service being asked.
+Sandbox's policy sets; or an operator's grant), its expiry, and the sets it names. Its icon summarizes
+catalog issues and the conditions still reported by other readers, such as `KubernetesReady` and
+`ActionsReady`. Expand **Rules** for missing sets, invalid egress rules and their errors, and the
+specific egress rules that still resolve. A binding can have issues and still grant access through
+its valid sets. These catalog diagnostics do not check credentials or propagation to a proxy; verify
+actual access through the proxy you are using.
 
 Revoke requests deletion of an operator's grant; the Policy Controller refuses bindings from git or
 the Sandbox's own, since each would be applied again. **Grant policy sets** requests a binding naming

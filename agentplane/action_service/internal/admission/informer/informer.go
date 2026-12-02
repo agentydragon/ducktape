@@ -96,7 +96,7 @@ func New(policy policypb.PolicyServiceClient, index *Index, policyNamespace stri
 	if err != nil {
 		return nil, err
 	}
-	reader.WatchRules(policyWatches, index.Rules, ActionsReady)
+	reader.WatchRulesAndReport(policyWatches, index.Rules, ActionsReady)
 	return &Informer{watches: watches}, nil
 }
 

@@ -11,7 +11,7 @@ single_version_override(
 )
 
 # Container images (rules_oci)
-bazel_dep(name = "rules_oci", version = "2.3.0")
+bazel_dep(name = "rules_oci", version = "2.3.5")
 bazel_dep(name = "rules_distroless", version = "0.9.4")
 bazel_dep(name = "rules_pkg", version = "1.3.0")
 
@@ -79,10 +79,10 @@ oci.pull(
 # rebuilding that runtime from the Python wheel alone.
 oci.pull(
     name = "litellm_upstream",
-    digest = "sha256:bd089afdcd35b894b14a93f9743cdc8b591f82da1a38dd43a010a7b0c9de5fd7",
+    digest = "sha256:83ead050a8e93842f3468a6cad3c43a0abb267915cdc84a0db8354cfd42dfd7c",
     image = "mirror.gcr.io/litellm/litellm",
     platforms = ["linux/amd64"],
-    tag = "1.103.0",
+    tag = "1.111.1",
 )
 
 # Base of //cluster/tf_runner:image. Before deploying a new runner, publish this build and pair

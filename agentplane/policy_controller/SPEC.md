@@ -243,10 +243,25 @@ The server revalidates the service certificate at admission, before each stream 
 idle; an expired or refused certificate ends the stream.
 
 Each stream sends snapshot chunks, `snapshot_complete`, then coalesced resource upserts and
-UID-fenced removals. It opens Kubernetes watches before reading the snapshot, so an intervening
-change is revisited. A closed or failed Kubernetes watch ends the RPC; a client must mark the data
-stale and reconnect for a fresh snapshot. The watches do not provide an atomic cross-kind view.
+UID-fenced removals. A failed watch ends the RPC; a client must mark the data stale and reconnect
+for a fresh snapshot. The independent watches do not provide an atomic cross-kind view.
 No fixed timer forces healthy clients to reconnect.
+
+Set `include_egress_diagnostics` on `WatchPolicyBindings` to see missing sets, invalid sets and
+their parse errors, and the original egress rule positions that still resolve. Each such watch
+resolves sets and bindings from the same PostgreSQL snapshot using the proxy's parser. A set-only
+change can produce a binding upsert with the same binding resource version. Rule positions refer
+to the supplied set UID and generation; compare these before annotating rules from the independent
+set watch. Diagnostics are catalog data; they do not check subject liveness, binding expiry,
+credentials, or propagation to a proxy.
+
+For the egress condition cutover, update consumers to read diagnostics or probe their own proxy
+for propagation. Roll out the proxy that no longer reports `EgressReady` before deploying the
+PolicyService migration, to avoid retry noise from old proxies. Migration 6 removes only that
+condition, and the database rejects attempts from overlapping old PolicyService replicas to
+reintroduce it. New PolicyService replicas deny the proxy's condition reports but still allow its
+all-binding watch. The app tolerates missing diagnostics during the rollout and ignores legacy
+egress conditions. Rolling back the database constraint does not restore the removed observations.
 
 The Kubernetes Go resource types and their validation markers remain authoritative. Explicit `proto`
 field numbers on those types generate the resource protobuf messages at build time. Do not renumber

@@ -33,8 +33,8 @@ The Go implementation is split into public boundary packages and `internal/` run
 - `internal/upstream`: the admitted host resolved by the proxy, refused when it points anywhere not globally
   reachable, and pinned so the dial goes to the address checked.
 - `internal/informer`: list-and-watch of those kinds into each replica's `Index`. `../policy/reader` watches
-  the PolicySets, PolicyBindings and Identities, keeps the `EgressReady` condition on each binding, and bounds
-  watch periods for every kind; this package adds EgressCredentials and Secrets through
+  the PolicySets, PolicyBindings and Identities through PolicyService and bounds watch periods
+  for every kind; this package adds EgressCredentials and Secrets through
   Kubernetes-generated clients and shared informers from `client/`.
 - `internal/rules`: the `EgressRules` gRPC service, which projects the authenticated workload's effective rules.
 - `internal/decision` and `internal/history`: admission records, and their bounded best-effort write to the shared
@@ -187,8 +187,7 @@ The proxy reads policy, Identities and credential definitions through PolicyServ
 It gets WorkloadCredentials in its configured workload namespaces on demand (see <SPEC.md> §
 Identity). In the credentials namespace (`credentials_namespace`) it can get, list and watch
 Secrets. It does not need Kubernetes access to the native EgressCredential kind or a connection
-to the policy database. There is no leader election: each replica independently watches policy
-and reports EgressReady through PolicyService.
+to the policy database. Each replica watches policy independently and cannot report binding conditions.
 
 Substituted credentials live in a namespace of their own because RBAC cannot filter Secrets by
 label: a namespace-wide read where the sandboxes run would hand the proxy the model key and the

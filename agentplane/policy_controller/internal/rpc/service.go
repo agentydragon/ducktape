@@ -202,9 +202,11 @@ var policyMutationMethods = []string{
 	policypb.PolicyService_DeletePolicyBinding_FullMethodName,
 }
 
+// Reading the complete enforcement view does not confer permission to report a condition.
+var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI)
+
 var conditionTypes = map[string][]string{
 	peertls.ActionsURI:           {"ActionsReady"},
-	peertls.EgressProxyURI:       {"EgressReady"},
 	peertls.SandboxControllerURI: {"EnvironmentReady"},
 	peertls.SessionsURI:          {"EnvironmentReady", "SessionMailboxAccessReady"},
 }

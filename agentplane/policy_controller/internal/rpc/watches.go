@@ -37,7 +37,7 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 			return err
 		}
 		caller, ok := admitted.(auth.ServiceAdmission)
-		if !ok || len(conditionTypes[caller.Caller.SPIFFEID]) == 0 {
+		if !ok || !allBindingReaders.Has(caller.Caller.SPIFFEID) {
 			return status.Error(codes.PermissionDenied, "service cannot watch all bindings")
 		}
 	}
@@ -45,7 +45,11 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 	if err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Binding,
+	var decorate func([]identitystore.PolicyRecord) (func(*policypb.PolicyBinding), error)
+	if request.GetIncludeEgressDiagnostics() {
+		decorate = egressDiagnostics
+	}
+	return servePolicyWatch(stream, s.policies, identitystore.Binding, decorate,
 		func(binding *policyapi.PolicyBinding) bool { return selected(binding.Spec.Subject) }, bindingMessage, "invalid policy binding",
 		watchFrames[*policypb.PolicyBinding, policypb.WatchPolicyBindingsResponse]{
 			snapshot: func(items []*policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
@@ -107,7 +111,7 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, identitystore.Set, every, policySetMessage, "invalid policy set",
+	return servePolicyWatch(stream, s.policies, identitystore.Set, nil, every, policySetMessage, "invalid policy set",
 		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
 			snapshot: func(items []*policypb.PolicySet) *policypb.WatchPolicySetsResponse {
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
@@ -146,6 +150,7 @@ func servePolicyWatch[T any, O interface {
 	client.Object
 }, W policyResource, F any](
 	stream grpc.ServerStreamingServer[F], store *identitystore.Store, kind identitystore.PolicyKind,
+	decorate func([]identitystore.PolicyRecord) (func(W), error),
 	keep func(O) bool, convert func(O) (W, error),
 	invalid string, frames watchFrames[W, F],
 ) error {
@@ -168,7 +173,18 @@ func servePolicyWatch[T any, O interface {
 		if current == revision {
 			return cached, nil
 		}
-		records, err := store.Policies(ctx, kind)
+		var records []identitystore.PolicyRecord
+		var annotate func(W)
+		if decorate == nil {
+			records, err = store.Policies(ctx, kind)
+		} else {
+			// Resolve the binding and its referenced sets from the same PostgreSQL snapshot.
+			var sets []identitystore.PolicyRecord
+			current, records, sets, err = store.BindingCatalog(ctx)
+			if err == nil {
+				annotate, err = decorate(sets)
+			}
+		}
 		if err != nil {
 			return nil, unavailable(ctx, err)
 		}
@@ -182,6 +198,9 @@ func servePolicyWatch[T any, O interface {
 				message, err := convert(object)
 				if err != nil {
 					return nil, status.Error(codes.Internal, invalid)
+				}
+				if annotate != nil {
+					annotate(message)
 				}
 				out[object.GetName()] = message
 			}
