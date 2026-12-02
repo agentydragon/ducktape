@@ -67,7 +67,7 @@ use_repo(oci, "loki_test", "loki_test_linux_amd64")
 # The hermetic Python toolchain is bundled in the interpreter layer.
 oci.pull(
     name = "debian_trixie_slim",
-    digest = "sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132",
+    digest = "sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0",
     image = "mirror.gcr.io/library/debian",
     platforms = ["linux/amd64"],
     tag = "trixie-slim",
@@ -144,7 +144,7 @@ oci.pull(
 # Static Go services need certificates and runtime data, but no shell or libc.
 oci.pull(
     name = "distroless_static_debian13",
-    digest = "sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3",
+    digest = "sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5",
     image = "gcr.io/distroless/static-debian13",
     platforms = ["linux/amd64"],
     tag = "nonroot",
