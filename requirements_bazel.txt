@@ -4554,9 +4554,9 @@ pydantic-graph==1.107.5 \
     --hash=sha256:39ae9dee918d65b7f2e5de49fc141d9548b66531c3da36c5ca3dda4a10c5e655 \
     --hash=sha256:92d28c1b662425117d3f3936fede1ad838cf52507adcfa5da854a90b4fa52104
     # via pydantic-ai-slim
-pydantic-settings==2.15.0 \
-    --hash=sha256:0ba092c291c94baceb5eff768aa0d56400a457585bc0175925a5a5510303da42 \
-    --hash=sha256:694b793e84f766ba76a90ebdefc01d0a9a045dab0382bee70393da93712ad117
+pydantic-settings==2.16.3 \
+    --hash=sha256:10e36f616623ebb586c05ca3d3cd22927146869db413d4f14c20c514442a1337 \
+    --hash=sha256:d1db16a2d34006323a1b42c0640898da58adfbad7ec30baaa9e2b18aafc08999
     # via
     #   ducktape (pyproject.toml)
     #   fastmcp-slim
@@ -5790,6 +5790,7 @@ typing-extensions==4.16.0 \
     #   py-key-value-aio
     #   pydantic
     #   pydantic-core
+    #   pydantic-settings
     #   pyee
     #   pygithub
     #   sqlalchemy
