@@ -1,5 +1,5 @@
 {
-  "checksum": "1db553e5642926130848cbd2a5f2cddddd25a627495e9aa27843416123b8aeb7",
+  "checksum": "78151b570966815355c7a62f38a549b91551606695432bea839561c888e75b1d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -6342,7 +6342,7 @@
       ],
       "version": "1.19.3"
     },
-    "const-oid 0.10.2": {
+    "const-oid 0.10.3": {
       "common_attrs": {
         "edition": "2024"
       },
@@ -6357,8 +6357,8 @@
       "package_url": "https://github.com/RustCrypto/formats",
       "repository": {
         "Http": {
-          "sha256": "a6ef517f0926dd24a1582492c791b6a4818a4d94e789a334894aa15b0d12f55c",
-          "url": "https://static.crates.io/crates/const-oid/0.10.2/download"
+          "sha256": "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a",
+          "url": "https://static.crates.io/crates/const-oid/0.10.3/download"
         }
       },
       "targets": [
@@ -6369,7 +6369,7 @@
           }
         }
       ],
-      "version": "0.10.2"
+      "version": "0.10.3"
     },
     "const-random 0.1.18": {
       "common_attrs": {
@@ -11265,7 +11265,7 @@
             "target": "block_buffer"
           },
           {
-            "id": "const-oid 0.10.2",
+            "id": "const-oid 0.10.3",
             "target": "const_oid"
           },
           {
