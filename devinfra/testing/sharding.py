@@ -7,7 +7,7 @@ import pytest
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_sessionfinish(session: pytest.Session) -> Generator[None, None, None]:
+def pytest_sessionfinish(session: pytest.Session) -> Generator[None]:
     # pytest-bazel passes a shard with no assigned cases after another shard received
     # the filtered cases. If the target matched nothing, it leaves NO_TESTS_COLLECTED
     # here, then turns that into success for a Bazel --test_filter.

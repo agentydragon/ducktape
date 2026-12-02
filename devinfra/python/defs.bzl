@@ -82,6 +82,10 @@ def py_test(name, size = "small", requires_docker = False, uses_syrupy = False, 
         "PYTEST_ADDOPTS": "--import-mode=importlib -o consider_namespace_packages=true",
         # Existing Bazel filter commands use pytest -k substring matching.
         "PYTEST_BAZEL_EXACT_TEST_FILTER": "0",
+        # Some Bazel targets run a test module supplied by another package.
+        "PYTEST_BAZEL_SCOPE_COLLECTION_TO_PACKAGE": "0",
+        # Preserve TEST_TMPDIR for fixtures whose Unix socket paths have a length limit.
+        "PYTEST_BAZEL_KEEP_FAILED_TMP_PATH": "0",
     } | (env or {})
     if requires_docker:
         base_tags = base_tags + ["requires_docker"]
