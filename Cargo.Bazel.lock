@@ -1,5 +1,5 @@
 {
-  "checksum": "5c16795c4c6258a40117b6cc2f4f1bd9b26a1bea0264931275cfb5ec3468b36c",
+  "checksum": "e24b060ce14c5f2c52429730309d36b3aa6d876318966a2ee2eefcfce07c940a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -410,7 +410,7 @@
       ],
       "version": "0.8.12"
     },
-    "aho-corasick 1.1.4": {
+    "aho-corasick 1.1.5": {
       "common_attrs": {
         "crate_features": [
           "perf-literal",
@@ -418,7 +418,7 @@
         ],
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           }
         ],
@@ -435,8 +435,8 @@
       "package_url": "https://github.com/BurntSushi/aho-corasick",
       "repository": {
         "Http": {
-          "sha256": "ddd31a130427c27518df266943a5308ed92d4b226cc639f5a8f1002816174301",
-          "url": "https://static.crates.io/crates/aho-corasick/1.1.4/download"
+          "sha256": "c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba",
+          "url": "https://static.crates.io/crates/aho-corasick/1.1.5/download"
         }
       },
       "targets": [
@@ -447,7 +447,7 @@
           }
         }
       ],
-      "version": "1.1.4"
+      "version": "1.1.5"
     },
     "aligned 0.4.3": {
       "common_attrs": {
@@ -1895,7 +1895,7 @@
             "target": "lexical_core"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -2151,7 +2151,7 @@
             "target": "arrow_select"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -3303,7 +3303,7 @@
             "target": "matchit"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -5976,7 +5976,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           }
         ],
@@ -7667,7 +7667,7 @@
         ],
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           }
         ],
@@ -9421,7 +9421,7 @@
             "target": "md5"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -14820,7 +14820,7 @@
             "target": "futures_task"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -16312,7 +16312,7 @@
             "target": "markup5ever"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           }
         ],
@@ -23213,7 +23213,7 @@
             "target": "hashbrown"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -23960,7 +23960,7 @@
       ],
       "version": "0.11.0"
     },
-    "memchr 2.8.0": {
+    "memchr 2.8.3": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -23980,8 +23980,8 @@
       "package_url": "https://github.com/BurntSushi/memchr",
       "repository": {
         "Http": {
-          "sha256": "f8ca58f447f06ed17d5fc4043ce1b10dd205e060fb3ce5b979b8ed8e59ff3f79",
-          "url": "https://static.crates.io/crates/memchr/2.8.0/download"
+          "sha256": "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98",
+          "url": "https://static.crates.io/crates/memchr/2.8.3/download"
         }
       },
       "targets": [
@@ -23992,7 +23992,7 @@
           }
         }
       ],
-      "version": "2.8.0"
+      "version": "2.8.3"
     },
     "memmap2 0.9.11": {
       "common_attrs": {
@@ -25151,7 +25151,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           }
         ],
@@ -25190,7 +25190,7 @@
         ],
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -25228,7 +25228,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           }
         ],
@@ -25782,7 +25782,7 @@
         ],
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           }
         ],
@@ -29232,7 +29232,7 @@
             "target": "lazy_static"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -30022,7 +30022,7 @@
         ],
         "deps": [
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -31784,11 +31784,11 @@
         ],
         "deps": [
           {
-            "id": "aho-corasick 1.1.4",
+            "id": "aho-corasick 1.1.5",
             "target": "aho_corasick"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -31860,11 +31860,11 @@
         ],
         "deps": [
           {
-            "id": "aho-corasick 1.1.4",
+            "id": "aho-corasick 1.1.5",
             "target": "aho_corasick"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -34663,7 +34663,7 @@
               "target": "log"
             },
             {
-              "id": "memchr 2.8.0",
+              "id": "memchr 2.8.3",
               "target": "memchr"
             },
             {
@@ -36470,7 +36470,7 @@
               "target": "itoa"
             },
             {
-              "id": "memchr 2.8.0",
+              "id": "memchr 2.8.3",
               "target": "memchr"
             },
             {
@@ -38367,7 +38367,7 @@
             "target": "log"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -38743,7 +38743,7 @@
               "target": "md5"
             },
             {
-              "id": "memchr 2.8.0",
+              "id": "memchr 2.8.3",
               "target": "memchr"
             },
             {
@@ -39371,7 +39371,7 @@
             "target": "lsp_types"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -40383,7 +40383,7 @@
             "target": "dragonbox_ecma"
           },
           {
-            "id": "memchr 2.8.0",
+            "id": "memchr 2.8.3",
             "target": "memchr"
           },
           {
@@ -42240,7 +42240,7 @@
             "target": "ahash"
           },
           {
-            "id": "aho-corasick 1.1.4",
+            "id": "aho-corasick 1.1.5",
             "target": "aho_corasick"
           },
           {
