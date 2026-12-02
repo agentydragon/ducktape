@@ -508,7 +508,7 @@ spec:
         kind: HelmRepository
         name: authentik
         namespace: authentik
-      version: 2026.8.2
+      version: 2026.8.7
   install:
     strategy:
       name: RetryOnFailure

@@ -177,7 +177,7 @@ def _helm_release(chart: Chart) -> None:
         NAMESPACE,
         repository=https_helm_repository(chart, NAME, NAMESPACE, url="https://charts.goauthentik.io"),
         chart="authentik",
-        version="2026.8.2",
+        version="2026.8.7",
         interval="15m",
         timeout="15m",
         install=HelmReleaseSpecInstall(
