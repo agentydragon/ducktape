@@ -5,7 +5,7 @@
   },
   "buildbuddy_remote_runner": {
     "image": "ghcr.io/agentydragon/buildbuddy-remote-runner",
-    "digest": "sha256:8ace0311ae3af3c3bfa7dcfa415c6c1dd7de5ce18c9f0dbf8e887679b93471b5"
+    "digest": "sha256:e67e466c7990535af6fbc32fd162ef746a09062eaed11e25469a0dcac8aade65"
   },
   "busybox_1_38": {
     "image": "mirror.gcr.io/library/busybox",
