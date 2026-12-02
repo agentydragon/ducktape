@@ -1,5 +1,5 @@
 {
-  "checksum": "8691ca437e09f7367edaf72906045454aea87320bc74b15a1980dd04281c91bb",
+  "checksum": "3ec34dfbbfb00762638940ea0d16d59276eb58b4d06b7562f69c1be67cbb8670",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -18346,7 +18346,7 @@
       ],
       "version": "0.2.4"
     },
-    "inventory 0.3.24": {
+    "inventory 0.3.25": {
       "common_attrs": {
         "edition": "2021",
         "proc_macro_deps": {
@@ -18372,8 +18372,8 @@
       "package_url": "https://github.com/dtolnay/inventory",
       "repository": {
         "Http": {
-          "sha256": "a4f0c30c76f2f4ccee3fe55a2435f691ca00c0e4bd87abe4f4a851b1d4dac39b",
-          "url": "https://static.crates.io/crates/inventory/0.3.24/download"
+          "sha256": "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c",
+          "url": "https://static.crates.io/crates/inventory/0.3.25/download"
         }
       },
       "targets": [
@@ -18384,7 +18384,7 @@
           }
         }
       ],
-      "version": "0.3.24"
+      "version": "0.3.25"
     },
     "io-uring 0.7.15": {
       "build_script_attrs": {},
@@ -27027,7 +27027,7 @@
             "target": "indexmap"
           },
           {
-            "id": "inventory 0.3.24",
+            "id": "inventory 0.3.25",
             "target": "inventory"
           },
           {
@@ -39482,7 +39482,7 @@
               "target": "indexmap"
             },
             {
-              "id": "inventory 0.3.24",
+              "id": "inventory 0.3.25",
               "target": "inventory"
             },
             {
