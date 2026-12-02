@@ -9,7 +9,7 @@
     "esbuild": "^0.28.0",
     "esbuild-plugin-tailwindcss": "^2.0.3",
     "openapi-typescript": "^7.10.1",
-    "tailwindcss": "^4.3.3",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.9.0"
   },
   "dependencies": {
