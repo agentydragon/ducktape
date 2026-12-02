@@ -1,5 +1,5 @@
 {
-  "checksum": "d05b50ea94ba563a14ceac9d501e02e7fbe8e03b2cda247d03d6862001e80100",
+  "checksum": "d1f3d1ea19de30f957e732528df250388d9b34486e0198b19642650e323f3265",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11590,7 +11590,7 @@
             "target": "env_logger"
           },
           {
-            "id": "flate2 1.1.10",
+            "id": "flate2 1.1.11",
             "target": "flate2"
           },
           {
@@ -13623,7 +13623,7 @@
       ],
       "version": "25.12.19"
     },
-    "flate2 1.1.10": {
+    "flate2 1.1.11": {
       "common_attrs": {
         "crate_features": [
           "any_impl",
@@ -13653,8 +13653,8 @@
       "package_url": "https://github.com/rust-lang/flate2-rs",
       "repository": {
         "Http": {
-          "sha256": "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb",
-          "url": "https://static.crates.io/crates/flate2/1.1.10/download"
+          "sha256": "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4",
+          "url": "https://static.crates.io/crates/flate2/1.1.11/download"
         }
       },
       "targets": [
@@ -13665,7 +13665,7 @@
           }
         }
       ],
-      "version": "1.1.10"
+      "version": "1.1.11"
     },
     "fluent-uri 0.1.4": {
       "common_attrs": {
@@ -27719,7 +27719,7 @@
             "target": "fdeflate"
           },
           {
-            "id": "flate2 1.1.10",
+            "id": "flate2 1.1.11",
             "target": "flate2"
           },
           {
@@ -48246,7 +48246,7 @@
     "dirs 7.0.0",
     "dunce 1.0.5",
     "env_logger 0.11.11",
-    "flate2 1.1.10",
+    "flate2 1.1.11",
     "futures 0.3.34",
     "glob 0.3.4",
     "http 1.5.0",
