@@ -148,10 +148,10 @@
       # Python and Bazel toolchains while nixpkgs catches up.
       ruffLatest = pkgs.stdenvNoCC.mkDerivation {
         pname = "ruff";
-        version = "0.17.4";
+        version = "0.17.6";
         src = pkgs.fetchurl {
-          url = "https://github.com/astral-sh/ruff/releases/download/0.17.4/ruff-x86_64-unknown-linux-gnu.tar.gz";
-          hash = "sha256-OrKzSurNvB6lxSnNvaPgV5JjPVhyKBI/0J87Wg+ssno=";
+          url = "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz";
+          hash = "sha256-lLM3kfSM1UqzWtZzpEOlwAHT5th+/+q6mJkHC3ANRfM=";
         };
         nativeBuildInputs = [ pkgs.autoPatchelfHook ];
         buildInputs = [ pkgs.stdenv.cc.cc.lib ];

@@ -319,7 +319,7 @@ split_proof_npm.npm_translate_lock(
 )
 use_repo(split_proof_npm, "npm_split_proof")
 
-# Custom multitool lockfile with newer ruff (0.17.4 vs 0.8.3 in aspect_rules_lint)
+# Use the repository's multitool lockfile to keep Ruff aligned with the devshell.
 multitool = use_extension("@rules_multitool//multitool:extension.bzl", "multitool")
 multitool.hub(lockfile = "//devinfra:lockfile.json")
 use_repo(multitool, "multitool")
