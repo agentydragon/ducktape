@@ -1,6 +1,7 @@
 package informer
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"sync/atomic"
@@ -19,7 +20,6 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 )
 
 var fixtures atomic.Int32
@@ -69,7 +69,16 @@ func (f *fixture) start() {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	kubeapiserver.RunUntilCleanup(f.t, informer.Run)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		informer.Run(ctx)
+	}()
+	f.t.Cleanup(func() {
+		cancel()
+		<-done
+	})
 }
 
 // eventually waits for the condition; on giving up, it reports what each of lastSeen says.
