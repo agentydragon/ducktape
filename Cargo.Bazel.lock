@@ -1,5 +1,5 @@
 {
-  "checksum": "c8f080dd6a437426b847d26d4e79ea85516ea77bcbf975b91a13596ad549482d",
+  "checksum": "92244837b7cd18a9ad41a48b02e878096d0eba016a7ccd2445faee76b023a64b",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -6208,7 +6208,7 @@
         ],
         "deps": [
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           }
         ],
@@ -7085,7 +7085,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           }
         ],
@@ -7116,7 +7116,8 @@
       ],
       "version": "0.5.17"
     },
-    "crossbeam-deque 0.8.6": {
+    "crossbeam-deque 0.8.8": {
+      "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
           "default",
@@ -7124,15 +7125,18 @@
         ],
         "deps": [
           {
-            "id": "crossbeam-epoch 0.9.18",
+            "id": "crossbeam-epoch 0.9.21",
             "target": "crossbeam_epoch"
           },
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           }
         ],
-        "edition": "2021"
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
       },
       "library_target_name": "crossbeam_deque",
       "license": "MIT OR Apache-2.0",
@@ -7145,8 +7149,8 @@
       "package_url": "https://github.com/crossbeam-rs/crossbeam",
       "repository": {
         "Http": {
-          "sha256": "9dd111b7b7f7d55b72c0a6ae361660ee5853c9af73f70c3c2ef6858b950e2e51",
-          "url": "https://static.crates.io/crates/crossbeam-deque/0.8.6/download"
+          "sha256": "622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a",
+          "url": "https://static.crates.io/crates/crossbeam-deque/0.8.8/download"
         }
       },
       "targets": [
@@ -7155,11 +7159,18 @@
             "crate_name": "crossbeam_deque",
             "crate_root": "src/lib.rs"
           }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
         }
       ],
-      "version": "0.8.6"
+      "version": "0.8.8"
     },
-    "crossbeam-epoch 0.9.18": {
+    "crossbeam-epoch 0.9.21": {
+      "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -7167,11 +7178,14 @@
         ],
         "deps": [
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           }
         ],
-        "edition": "2021"
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
       },
       "library_target_name": "crossbeam_epoch",
       "license": "MIT OR Apache-2.0",
@@ -7184,8 +7198,8 @@
       "package_url": "https://github.com/crossbeam-rs/crossbeam",
       "repository": {
         "Http": {
-          "sha256": "5b82ac4a3c2ca9c3460964f020e1402edd5753411d7737aa39c3714ad1b5420e",
-          "url": "https://static.crates.io/crates/crossbeam-epoch/0.9.18/download"
+          "sha256": "dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d",
+          "url": "https://static.crates.io/crates/crossbeam-epoch/0.9.21/download"
         }
       },
       "targets": [
@@ -7194,11 +7208,17 @@
             "crate_name": "crossbeam_epoch",
             "crate_root": "src/lib.rs"
           }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
         }
       ],
-      "version": "0.9.18"
+      "version": "0.9.21"
     },
-    "crossbeam-queue 0.3.12": {
+    "crossbeam-queue 0.3.14": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -7207,7 +7227,7 @@
         ],
         "deps": [
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           }
         ],
@@ -7224,8 +7244,8 @@
       "package_url": "https://github.com/crossbeam-rs/crossbeam",
       "repository": {
         "Http": {
-          "sha256": "0f58bbc28f91df819d0aa2a2c00cd19754769c2fad90579b3592b1c9ba7a3115",
-          "url": "https://static.crates.io/crates/crossbeam-queue/0.3.12/download"
+          "sha256": "03e8bd762f7479489c70ed6c768ddca99d7296857de437a68dcb2a94365b3fae",
+          "url": "https://static.crates.io/crates/crossbeam-queue/0.3.14/download"
         }
       },
       "targets": [
@@ -7236,17 +7256,17 @@
           }
         }
       ],
-      "version": "0.3.12"
+      "version": "0.3.14"
     },
     "crossbeam-skiplist 0.1.3": {
       "common_attrs": {
         "deps": [
           {
-            "id": "crossbeam-epoch 0.9.18",
+            "id": "crossbeam-epoch 0.9.21",
             "target": "crossbeam_epoch"
           },
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           }
         ],
@@ -7277,7 +7297,7 @@
       ],
       "version": "0.1.3"
     },
-    "crossbeam-utils 0.8.21": {
+    "crossbeam-utils 0.8.23": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -7300,8 +7320,8 @@
       "package_url": "https://github.com/crossbeam-rs/crossbeam",
       "repository": {
         "Http": {
-          "sha256": "d0a5c400df2834b80a4c3327b3aad3a4c4cd4de0629063962b03235697506a28",
-          "url": "https://static.crates.io/crates/crossbeam-utils/0.8.21/download"
+          "sha256": "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6",
+          "url": "https://static.crates.io/crates/crossbeam-utils/0.8.23/download"
         }
       },
       "targets": [
@@ -7318,7 +7338,7 @@
           }
         }
       ],
-      "version": "0.8.21"
+      "version": "0.8.23"
     },
     "crunchy 0.2.4": {
       "build_script_attrs": {},
@@ -8138,7 +8158,7 @@
             "target": "cfg_if"
           },
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           },
           {
@@ -19753,7 +19773,7 @@
             "target": "chrono"
           },
           {
-            "id": "crossbeam-queue 0.3.12",
+            "id": "crossbeam-queue 0.3.14",
             "target": "crossbeam_queue"
           },
           {
@@ -20817,7 +20837,7 @@
             "target": "chrono"
           },
           {
-            "id": "crossbeam-queue 0.3.12",
+            "id": "crossbeam-queue 0.3.14",
             "target": "crossbeam_queue"
           },
           {
@@ -24350,11 +24370,11 @@
             "target": "crossbeam_channel"
           },
           {
-            "id": "crossbeam-epoch 0.9.18",
+            "id": "crossbeam-epoch 0.9.21",
             "target": "crossbeam_epoch"
           },
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           },
           {
@@ -31429,11 +31449,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "crossbeam-deque 0.8.6",
+            "id": "crossbeam-deque 0.8.8",
             "target": "crossbeam_deque"
           },
           {
-            "id": "crossbeam-utils 0.8.21",
+            "id": "crossbeam-utils 0.8.23",
             "target": "crossbeam_utils"
           }
         ],
@@ -38702,7 +38722,7 @@
             "target": "crc"
           },
           {
-            "id": "crossbeam-queue 0.3.12",
+            "id": "crossbeam-queue 0.3.14",
             "target": "crossbeam_queue"
           },
           {
