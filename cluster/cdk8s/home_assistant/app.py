@@ -250,7 +250,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         ),
                         k8s.Container(
                             name="caddy",
-                            image="caddy:2.11.4-alpine",
+                            image="caddy:2.11.9-alpine",
                             env=[_METRICS_TOKEN.env_var("METRICS_TOKEN")],
                             ports=[SERVICE.port.k8s_container_port()],
                             readiness_probe=k8s.Probe(
