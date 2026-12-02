@@ -46,6 +46,8 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 http_archive(
     name = "cli_proxy_webui",
     build_file = "//:webui.BUILD.bazel",
+    patch_args = ["-p1"],
+    patches = ["//patches:i18next-translate-type.patch"],
     sha256 = "bc2d4d9858a4a89ec80ce1b531b042b04e78d54c6e14b1deb09e027e10f4232a",
     strip_prefix = "Cli-Proxy-API-Management-Center-69b6303eb935050788772285f30268ed81d0a91c",
     urls = ["https://github.com/agentydragon/Cli-Proxy-API-Management-Center/archive/69b6303eb935050788772285f30268ed81d0a91c.tar.gz"],
