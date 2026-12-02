@@ -418,7 +418,7 @@ spec:
       features:
         signUpDisabled: false
       image:
-        tag: 4.67.0
+        tag: 4.91.0
       nextauth:
         secret:
           secretKeyRef:
