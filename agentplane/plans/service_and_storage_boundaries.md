@@ -181,6 +181,14 @@ Sessions target its UID even when there is no runtime connected.
 | Backend object (when managed)   | Pod UID and phase, or container ID and state                                                              | Kubernetes or Docker owns the concrete instance.                               |
 | Session                         | Session UID, target Environment UID                                                                       | Dispatch resolves the current attachment when it needs to deliver a command.   |
 
+For workload calls to Agentplane services, including the egress proxy, verify the peer's
+SVID and resolve its SPIFFE subject through the active credential registration. That
+registration identifies the Environment and the acting Identity UID it was issued for.
+Authorize the request using that Identity's current policy. For example, the runtime for
+`local-dev` can use a GitHub credential only where its acting Identity has a matching grant.
+On rebind, refuse credentials from the previous binding; an old runtime must not acquire the
+new Identity's grants merely because the Environment UID stayed the same.
+
 - **Managed Pod:** register `build-box` (UID `env-17`) and authorize its runtime credential.
   A provisioning request for `env-17` asks Kubernetes to run the build image. The provisioner
   reports Pod `pod-81` running. Availability is still `AwaitingRuntime` until authenticated
