@@ -627,7 +627,7 @@ spec:
                     secretKeyRef:
                       key: token
                       name: gitlab-spike-benchmark-token
-              image: nicolaka/netshoot:v0.13@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b
+              image: nicolaka/netshoot:v0.17@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
               imagePullPolicy: IfNotPresent
               name: benchmark
               resources:
@@ -708,7 +708,7 @@ spec:
                     secretKeyRef:
                       key: password
                       name: forgejo-spike-benchmark
-              image: nicolaka/netshoot:v0.13@sha256:a20c2531bf35436ed3766cd6cfe89d352b050ccc4d7005ce6400adf97503da1b
+              image: nicolaka/netshoot:v0.17@sha256:7c6d613e96cbd29bc74f2d1d35035eeb2ec5e7b1cfbbc3277bd697bc3db7b40a
               imagePullPolicy: IfNotPresent
               name: benchmark
               resources:
