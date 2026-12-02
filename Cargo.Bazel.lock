@@ -1,5 +1,5 @@
 {
-  "checksum": "70f898b1a37156d5965d9244626d0dd8b37c99d8557e343a9a3c2a4a9ea6eb9e",
+  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11968,7 +11968,7 @@
             "target": "xdg"
           },
           {
-            "id": "zstd 0.13.3",
+            "id": "zstd 0.14.5",
             "target": "zstd"
           }
         ],
@@ -48266,34 +48266,28 @@
       ],
       "version": "1.0.21"
     },
-    "zstd 0.13.3": {
+    "zstd 0.13.6": {
       "common_attrs": {
-        "crate_features": [
-          "arrays",
-          "default",
-          "legacy",
-          "zdict_builder"
-        ],
         "deps": [
           {
-            "id": "zstd-safe 7.3.0",
+            "id": "zstd-safe 7.4.2",
             "target": "zstd_safe"
           }
         ],
         "edition": "2018"
       },
       "library_target_name": "zstd",
-      "license": "MIT",
+      "license": "BSD-3-Clause",
       "license_file": "LICENSE",
       "license_ids": [
-        "MIT"
+        "BSD-3-Clause"
       ],
       "name": "zstd",
       "package_url": "https://github.com/gyscos/zstd-rs",
       "repository": {
         "Http": {
-          "sha256": "e91ee311a569c327171651566e07972200e76fcfe2242a4fa446149a3881c08a",
-          "url": "https://static.crates.io/crates/zstd/0.13.3/download"
+          "sha256": "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45",
+          "url": "https://static.crates.io/crates/zstd/0.13.6/download"
         }
       },
       "targets": [
@@ -48304,27 +48298,61 @@
           }
         }
       ],
-      "version": "0.13.3"
+      "version": "0.13.6"
     },
-    "zstd-safe 7.3.0": {
+    "zstd 0.14.5": {
+      "common_attrs": {
+        "crate_features": [
+          "arrays",
+          "default",
+          "legacy",
+          "zdict_builder"
+        ],
+        "deps": [
+          {
+            "id": "zstd-safe 8.4.0",
+            "target": "zstd_safe"
+          }
+        ],
+        "edition": "2018"
+      },
+      "library_target_name": "zstd",
+      "license": "BSD-3-Clause",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "BSD-3-Clause"
+      ],
+      "name": "zstd",
+      "package_url": "https://github.com/gyscos/zstd-rs",
+      "repository": {
+        "Http": {
+          "sha256": "465cb081cac3a28a84ef547702dba1fe0f4a9f22e4e57a0b675ceee028c2af80",
+          "url": "https://static.crates.io/crates/zstd/0.14.5/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "zstd",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.5"
+    },
+    "zstd-safe 7.4.2": {
       "build_script_attrs": {
         "link_deps": [
           {
-            "id": "zstd-sys 2.1.0+zstd.1.5.7",
+            "id": "zstd-sys 2.2.0+zstd.1.6.0",
             "target": "zstd_sys"
           }
         ]
       },
       "common_attrs": {
-        "crate_features": [
-          "arrays",
-          "legacy",
-          "std",
-          "zdict_builder"
-        ],
         "deps": [
           {
-            "id": "zstd-sys 2.1.0+zstd.1.5.7",
+            "id": "zstd-sys 2.2.0+zstd.1.6.0",
             "target": "zstd_sys"
           }
         ],
@@ -48343,8 +48371,8 @@
       "package_url": "https://github.com/gyscos/zstd-rs",
       "repository": {
         "Http": {
-          "sha256": "64d80649ab6db9d9f6f9c80a40becd948eda4714a0a5ac8c4d157a32231c7882",
-          "url": "https://static.crates.io/crates/zstd-safe/7.3.0/download"
+          "sha256": "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281",
+          "url": "https://static.crates.io/crates/zstd-safe/7.4.2/download"
         }
       },
       "targets": [
@@ -48361,9 +48389,67 @@
           }
         }
       ],
-      "version": "7.3.0"
+      "version": "7.4.2"
     },
-    "zstd-sys 2.1.0+zstd.1.5.7": {
+    "zstd-safe 8.4.0": {
+      "build_script_attrs": {
+        "link_deps": [
+          {
+            "id": "zstd-sys 2.2.0+zstd.1.6.0",
+            "target": "zstd_sys"
+          }
+        ]
+      },
+      "common_attrs": {
+        "crate_features": [
+          "alloc",
+          "arrays",
+          "legacy",
+          "std",
+          "zdict_builder"
+        ],
+        "deps": [
+          {
+            "id": "zstd-sys 2.2.0+zstd.1.6.0",
+            "target": "zstd_sys"
+          }
+        ],
+        "edition": "2018",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "zstd_safe",
+      "license": "BSD-3-Clause",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "BSD-3-Clause"
+      ],
+      "name": "zstd-safe",
+      "package_url": "https://github.com/gyscos/zstd-rs",
+      "repository": {
+        "Http": {
+          "sha256": "9b09bddd92c53b91833f4df03e0ea07e02d8367cfcd15a3b9acda94fc273f793",
+          "url": "https://static.crates.io/crates/zstd-safe/8.4.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "zstd_safe",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
+        }
+      ],
+      "version": "8.4.0"
+    },
+    "zstd-sys 2.2.0+zstd.1.6.0": {
       "build_script_attrs": {
         "deps": [
           {
@@ -48389,17 +48475,18 @@
         ]
       },
       "library_target_name": "zstd_sys",
-      "license": "BSD-3-Clause",
+      "license": "BSD-3-Clause AND BSD-2-Clause",
       "license_file": "LICENSE",
       "license_ids": [
+        "BSD-2-Clause",
         "BSD-3-Clause"
       ],
       "name": "zstd-sys",
       "package_url": "https://github.com/gyscos/zstd-rs",
       "repository": {
         "Http": {
-          "sha256": "0ef0a8027ec3ee71300ab3bcbcd0393f434aa72b91ca6d635a39941deae8eea0",
-          "url": "https://static.crates.io/crates/zstd-sys/2.1.0+zstd.1.5.7/download"
+          "sha256": "c3f4089cda6dda4dc43c43dd9f8964140064fd2f752f3da46c3a483c3c175160",
+          "url": "https://static.crates.io/crates/zstd-sys/2.2.0+zstd.1.6.0/download"
         }
       },
       "targets": [
@@ -48416,7 +48503,7 @@
           }
         }
       ],
-      "version": "2.1.0+zstd.1.5.7"
+      "version": "2.2.0+zstd.1.6.0"
     },
     "zune-core 0.5.3": {
       "common_attrs": {
@@ -48599,7 +48686,7 @@
     "v8_valueserializer 0.1.2",
     "which 8.0.6",
     "xdg 3.0.0",
-    "zstd 0.13.3"
+    "zstd 0.14.5"
   ],
   "direct_dev_deps": [],
   "workspace_members": {
