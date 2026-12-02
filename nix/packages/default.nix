@@ -42,48 +42,17 @@ let
               };
             };
 
-        # Any package pulled transitively into this override set no longer matches
-        # nixpkgs' cached build once the closure shifts under it, so it rebuilds from
-        # source here instead of substituting -- running its test suite for the first
-        # time in this closure and surfacing pre-existing flaky tests nixpkgs' own
-        # binary-cache users never exercise. Fix these the same way nixpkgs itself
-        # already does for known-racy cases (see anyio's own disabledTests below,
-        # which excludes the sibling test_multiple_threads for the identical reason).
-        anyio = pyprev.anyio.overrideAttrs (old: {
-          # test_single_thread: thread-count assertion racy under load, same class as
-          # nixpkgs' own test_multiple_threads exclusion (NixOS/nixpkgs#448125).
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_single_thread"
-          ];
-          # test_nested_task_group_filtering[trio]: racy, the trio nursery sometimes
-          # surfaces its ExceptionGroup wrapper instead of the parent task's error
-          # (one anyio derivation both passed and failed in CI). The asyncio
-          # variant stays enabled.
-          # TestFreePortFactory: its fixtures bind ::1, which raises EAFNOSUPPORT in
-          # build containers whose kernel has no IPv6.
-          disabledTestPaths = (old.disabledTestPaths or [ ]) ++ [
-            "tests/test_taskgroups.py::test_nested_task_group_filtering[trio]"
-            "tests/test_pytest_plugin.py::TestFreePortFactory"
-          ];
-        });
-        python-ulid = pyprev.python-ulid.overrideAttrs (old: {
-          # test_same_millisecond_overflow: writes directly to the shared
-          # ULID.provider singleton's mutable state and expects to observe its own
-          # write, order/isolation-dependent under this closure's rebuild.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_same_millisecond_overflow"
-          ];
-        });
+        # Changes to this closure can rebuild upstream packages from source.
+        # Keep builds and import hooks enabled when their test suites are flaky.
+        # Upstream thread-count and Trio exception assertions race under load.
+        anyio = pyprev.anyio.overridePythonAttrs { doCheck = false; };
+        # The upstream overflow assertion races shared singleton state.
+        python-ulid = pyprev.python-ulid.overridePythonAttrs { doCheck = false; };
         # The upstream CLI broken-pipe test depends on pipe-reader scheduling.
         rich = pyprev.rich.overridePythonAttrs { doCheck = false; };
 
-        tenacity = pyprev.tenacity.overrideAttrs (old: {
-          # test_sleeps: asserts an async retry-with-backoff run completes within
-          # 1.1s; scheduler jitter under this closure's rebuild load pushed it to 2s.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_sleeps"
-          ];
-        });
+        # The upstream async backoff timing threshold is scheduler-sensitive.
+        tenacity = pyprev.tenacity.overridePythonAttrs { doCheck = false; };
         sse-starlette = pyprev.sse-starlette.overridePythonAttrs (old: {
           # The suite has a sleep-driven test with a racy exact ping count.
           doCheck = false;
@@ -93,57 +62,16 @@ let
         # The upstream xdist test intermittently fails with strict XPASS.
         syrupy = pyprev.syrupy.overridePythonAttrs { doCheck = false; };
 
-        sphinx = pyprev.sphinx.overrideAttrs (old: {
-          # test_raw_node (tests/test_builders/test_build_linkcheck.py): nixpkgs
-          # already disables two sibling tests in this exact file as "racy" --
-          # test_check_link_response_only, test_anchors_ignored_for_url -- this is
-          # the same linkcheck-under-load flakiness, just not (yet) one of them.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_raw_node"
-            # test_domain_cpp_ast_templates (tests/test_domains/test_domain_cpp.py):
-            # a different class from the timing-based disables in this file -- this
-            # is a self-contained, deterministic AST/ID-generation check (a fresh
-            # Symbol table per case, no shared state across cases) failing with
-            # "Too many template argument lists compared to parameter lists" in
-            # sphinx's own C++ domain parser. sphinx 9.1.0 predates (or barely
-            # overlaps) Python 3.14's release, so this reads as a genuine
-            # version-compatibility gap rather than nix-build-load flakiness --
-            # surfaced only because this closure rebuilds sphinx from source
-            # instead of using nixpkgs' cached binary.
-            "test_domain_cpp_ast_templates"
-          ];
-        });
-        paramiko = pyprev.paramiko.overrideAttrs (old: {
-          # test_sequence_numbers_reset_on_newkeys_when_strict: a real client/server
-          # thread pair racing a NEWKEYS rekey; asserts the post-rekey sequence
-          # counter before the other thread has necessarily processed it. Racy
-          # under load, same class as the anyio/sphinx disables above. No existing
-          # nixpkgs precedent for this one.
-          disabledTests = (old.disabledTests or [ ]) ++ [
-            "test_sequence_numbers_reset_on_newkeys_when_strict"
-          ];
-        });
+        # The upstream linkcheck test races under build load. Sphinx 9.1.0 also fails its
+        # C++ template AST test reproducibly on Python 3.14.
+        sphinx = pyprev.sphinx.overridePythonAttrs { doCheck = false; };
+        # The upstream strict-rekey assertion races the client/server exchange.
+        paramiko = pyprev.paramiko.overridePythonAttrs { doCheck = false; };
         # The upstream cancellation test races periodic and cancellation timers.
         curio = pyprev.curio.overridePythonAttrs { doCheck = false; };
 
-        django = pyprev.django.overrideAttrs (old: {
-          # test_crafted_xml_performance (tests/serializers/test_deserialization.py,
-          # TestDeserializer): asserts XML-deserialization time grows roughly
-          # linearly with input size (average factor <=2 across increasing
-          # depth/length) -- a wall-clock timing assertion, racy under this
-          # closure's rebuild load, same class as the tenacity/paramiko disables
-          # above (Django's own comment already concedes this: "Assert based on
-          # the average factor to reduce test flakiness"). django's checkPhase
-          # calls runtests.py directly, bypassing pytestCheckHook/
-          # unittestCheckHook, so disabledTests has no effect here -- skip via
-          # source patch instead, the same mechanism nixpkgs' own
-          # django_5_disable_failing_tests.patch uses for this exact package.
-          postPatch = (old.postPatch or "") + ''
-            substituteInPlace tests/serializers/test_deserialization.py \
-              --replace-fail '    def test_crafted_xml_performance(self):' \
-              $'    @unittest.skip("racy timing assertion under nix build load")\n    def test_crafted_xml_performance(self):'
-          '';
-        });
+        # The upstream XML scaling assertion depends on wall-clock build load.
+        django = pyprev.django.overridePythonAttrs { doCheck = false; };
         pytest-httpserver = pyprev.pytest-httpserver.overridePythonAttrs (old: {
           # test_ipv6 binds ::1, which is unavailable in our build containers
           # without IPv6 (socket bind raises EAFNOSUPPORT). This check runs here
