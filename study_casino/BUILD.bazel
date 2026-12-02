@@ -507,7 +507,9 @@ py_library(
 
 py_test(
     name = "test_app_admin",
+    size = "medium",
     srcs = ["test_app_admin.py"],
+    requires_docker = True,
     deps = [
         ":app_fixtures",
         ":conftest",
@@ -522,7 +524,9 @@ py_test(
 
 py_test(
     name = "test_app_games",
+    size = "medium",
     srcs = ["test_app_games.py"],
+    requires_docker = True,
     deps = [
         ":app",
         ":app_fixtures",
