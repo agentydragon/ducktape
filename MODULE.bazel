@@ -223,7 +223,7 @@ tf.download(
         "sops": "carlpett/sops:1.4.1",
         "talos": "siderolabs/talos:0.11.0",
     },
-    tfdoc_version = "0.19.0",
+    tfdoc_version = "0.25.1",
     tflint_version = "0.53.0",
     use_tofu = True,
     version = "1.12.6",  # OpenTofu version (latest checked 2026-09)
