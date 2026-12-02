@@ -1,0 +1,57 @@
+name: Obsolete CI checkout A/B probe
+
+on:
+  push:
+    branches: [codex/probe-obsolete-ci-checkout-ab-20261202]
+
+permissions:
+  contents: read
+
+env:
+  CHECKOUT_PROBE_SHA: 4f4948f454737fb565ae765e2ca03354200a12b2
+
+jobs:
+  benchmark:
+    name: Paired full and sparse checkouts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Full checkout a
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CHECKOUT_PROBE_SHA }}
+          path: full-a
+          persist-credentials: false
+      - name: Sparse checkout a
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CHECKOUT_PROBE_SHA }}
+          path: sparse-a
+          persist-credentials: false
+          sparse-checkout: |
+            /devinfra/ci/cancel_obsolete_pr_runs.py
+            /devinfra/ci/pr_mergeability.py
+          sparse-checkout-cone-mode: false
+      - name: Sparse checkout b
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CHECKOUT_PROBE_SHA }}
+          path: sparse-b
+          persist-credentials: false
+          sparse-checkout: |
+            /devinfra/ci/cancel_obsolete_pr_runs.py
+            /devinfra/ci/pr_mergeability.py
+          sparse-checkout-cone-mode: false
+      - name: Full checkout b
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CHECKOUT_PROBE_SHA }}
+          path: full-b
+          persist-credentials: false
+      - name: Verify exact revision and count packed objects
+        run: |
+          for tree in full-a sparse-a sparse-b full-b; do
+            test "$(git -C "$tree" rev-parse HEAD)" = "$CHECKOUT_PROBE_SHA"
+            printf '%s\n' "$tree"
+            git -C "$tree" count-objects -v
+          done
