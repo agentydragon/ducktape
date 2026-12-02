@@ -12,9 +12,9 @@ agent-framework-anthropic==1.0.0b261112 \
     --hash=sha256:44403e124ef70b28982ac76ebe34324db41198450d38068aee77fb6a485e2336 \
     --hash=sha256:a4c1719d0d852fef210cb22632a297edf0b2866ae5ee9fe8bf2f2aab543058f8
     # via ducktape (pyproject.toml)
-agent-framework-claude==1.0.0b260910 \
-    --hash=sha256:a36bfb49e724f30e8fe9601d3c03dbb48ad665f8265ef1c88e9c39bead542b02 \
-    --hash=sha256:ed69a4390e95cbb446197cf7eb6fe3f1504bd3bef63961356687abc8261d1a4e
+agent-framework-claude==1.0.0b261112 \
+    --hash=sha256:0ba66831c502bd4abe9466cb83f5c6cd4b68f9a230db3d56e3d29cc2d5e5b650 \
+    --hash=sha256:6add4ecc0ad7928bbe038248b2513b84d93ca48453ccc35af3365725852ba6ac
     # via ducktape (pyproject.toml)
 agent-framework-core==1.26.0 \
     --hash=sha256:175b75f07e15d1bb7b6cea9cb35b965ac2528cd96e3eae8f791c85c48c7232b3 \
@@ -25,9 +25,9 @@ agent-framework-core==1.26.0 \
     #   agent-framework-claude
     #   agent-framework-openai
     #   agent-framework-redis
-agent-framework-openai==1.14.3 \
-    --hash=sha256:187587bb1026f0989bbfcbb1f94e058103cbfc5066006d4b82d4c00f94469a53 \
-    --hash=sha256:b24b19b641531ef09e5cf52d5e5d20ba1be7299477d721e3516fc2da55e7f1ef
+agent-framework-openai==1.18.2 \
+    --hash=sha256:e88cd384af6cdc12a855425fd92d6131519550cc6157afc24796250af8ebb33e \
+    --hash=sha256:f0522f10ced39f9956cdb55956582f1abcbfdda528cf7d9a02c46f2f73e09460
     # via ducktape (pyproject.toml)
 agent-framework-redis==1.0.0b261112 \
     --hash=sha256:2099e7b8289b2ef08533ad58b2054466e5de6c8337060c3cc080fe937e1ad1c8 \
@@ -1157,13 +1157,13 @@ charset-normalizer==3.5.3 \
     --hash=sha256:fcb17f1d40c38912a2cdb56ea47aadac3527cd0b06fe24f3a0c4896febbea063 \
     --hash=sha256:fd0341b9dea133d187d7c5a2cd7e21ae6449a7b68ea8c2454f9cf77def11ec1b
     # via requests
-claude-agent-sdk==0.2.152 \
-    --hash=sha256:0822bbdf700ccdd1acecf8365345a56bde07833afe7f8bd1bee68cba0e2fcf9a \
-    --hash=sha256:1e5b619e6fa3c98f06ddc107652f7820c4573fb73a9a24263568d9974078bbc2 \
-    --hash=sha256:6cc1e949743c7634274ae526bfd1c0a216ff9d71c6b36d94cab80f32b0d32b4c \
-    --hash=sha256:9c79c4ef91b15e5fae6aba62a82afb983dc360bc159902c541046227e2852c86 \
-    --hash=sha256:f422c256358997ffa3a740f9fdc8127aa8404a9d57493502dc7d2ac05ecb5486 \
-    --hash=sha256:f885bd935054082a599dcf92bbdaf3c0b853117a79375cb3aae74674a8124326
+claude-agent-sdk==0.2.189 \
+    --hash=sha256:1d859a142ee6cd97aef972215ed7ab5c09f623018194a6577c7dafbbfa481216 \
+    --hash=sha256:3f52f027373b68080cdcb2f01da01835cf4967a4e9f1647fcd35fdbdfa785591 \
+    --hash=sha256:52787450048ce5eb950106e0566ed7c36544e6fc6c974f11d2c3c8c953612445 \
+    --hash=sha256:7e89e56f968a2f2b09e1a86cb66a937f004fc33948faad66425df847b07c5769 \
+    --hash=sha256:8ac25a2a7499955abb89e5efd7e06489fd3ea71f9b4854dcb719dacf5ddc17c6 \
+    --hash=sha256:b26a6a30a4e2cb025a6f5c95e1ce4469b38fcc51015c392f627bea7c948d67ad
     # via
     #   ducktape (pyproject.toml)
     #   agent-framework-claude
