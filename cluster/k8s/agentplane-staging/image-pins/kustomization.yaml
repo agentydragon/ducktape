@@ -4,7 +4,7 @@ images:
   - name: git.allegedly.works/ducktape-ci/agentplane-frontend
     newTag: devel-20261202230511-4e675be # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-policy-controller
-    newTag: devel-20261202231250-4e675be # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
+    newTag: devel-20261202233916-2692270 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-environments
     newTag: devel-20261202230515-4e675be # {"$imagepolicy": "flux-system:agentplane-environments:tag"}
   - name: git.allegedly.works/ducktape-ci/agentplane-llm-ingress
