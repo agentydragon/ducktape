@@ -167,6 +167,31 @@ resume to lifecycle operations; a later Git reconciliation should leave an opera
 Environment suspended. A successful resume request and an Environment ready for a Session are
 distinct observations regardless of backend.
 
+#### Sketch: two ways to start an Environment
+
+These names and fields illustrate a possible API. The operator registers an Environment once;
+Sessions target its UID even when there is no runtime connected.
+
+| Record                          | Example fields                                                                                            | Source of truth                                                                |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Environment                     | UID, display name, acting Identity UID; derived availability and current attachment                       | Operator chooses the binding; availability follows the attachment.             |
+| Runtime credential registration | Environment UID, authorized SPIFFE subject, trust domain, revoked state                                   | Agentplane authorizes attachment; an issuer issues and renews the certificate. |
+| Runtime attachment              | Environment UID, runtime instance ID, attachment generation, last seen, command readiness, capabilities   | Runtime reports readiness; Agentplane observes connection loss.                |
+| Provisioning request (optional) | Environment UID, backend, template or image, desired running state; observed backend object UID and phase | Operator requests lifecycle changes; provisioner reports what it observes.     |
+| Backend object (when managed)   | Pod UID and phase, or container ID and state                                                              | Kubernetes or Docker owns the concrete instance.                               |
+| Session                         | Session UID, target Environment UID                                                                       | Dispatch resolves the current attachment when it needs to deliver a command.   |
+
+- **Managed Pod:** register `build-box` (UID `env-17`) and authorize its runtime credential.
+  A provisioning request for `env-17` asks Kubernetes to run the build image. The provisioner
+  reports Pod `pod-81` running. Availability is still `AwaitingRuntime` until authenticated
+  instance `rt-9` attaches and reports ready. A replacement Pod gets a new Pod UID and
+  runtime instance; the Environment UID remains `env-17`.
+- **Local process:** register `local-dev` (UID `env-24`) and authorize its runtime credential.
+  Availability is `AwaitingRuntime`; there is no provisioning request. The operator starts
+  the process, which attaches as `rt-3` and reports ready. If it disconnects, availability
+  becomes `Unreachable`. Agentplane can keep the Session targeted at `env-24` without
+  promising to start a new process or replay a command with an unknown outcome.
+
 ### Who owns an Action submitted through an MCP Connection?
 
 **Decision:** once Actions accepts a request from the MCP edge under an authenticated Identity,
