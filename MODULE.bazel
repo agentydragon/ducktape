@@ -14,6 +14,7 @@ archive_override(
     patches = [
         "//patches:martianoff_rules_lean_proof_gates.patch",
         "//patches:martianoff_rules_lean_module_system.patch",
+        "//patches:martianoff_rules_lean_436.patch",
     ],
     strip_prefix = "rules_lean-44fc4e4b299a32fd278865a45df24e0d05eb96a8",
     urls = ["https://github.com/martianoff/rules_lean/archive/44fc4e4b299a32fd278865a45df24e0d05eb96a8.tar.gz"],
