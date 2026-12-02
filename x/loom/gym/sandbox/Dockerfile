@@ -30,7 +30,7 @@ RUN pip install --no-cache-dir \
     statsmodels==0.15.0 \
     python-dateutil==2.9.0.post0 \
     scikit-learn==1.9.1 \
-    pymc==6.3.2 \
+    pymc==6.4.0 \
     arviz==1.3.0 \
     arch==9.0.0 \
     requests==2.34.2 \
