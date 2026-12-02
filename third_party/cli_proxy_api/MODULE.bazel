@@ -81,11 +81,11 @@ go_deps.module(
     version = "v8.0.64-0.20261110011029-4122f254516d",
 )
 
-# The v8 source imports stun/v3; our newer WebRTC dependencies also use stun/v4.
+# The pinned v8 source imports stun/v3.
 go_deps.module(
     path = "github.com/pion/stun/v3",
-    sum = "h1:uRXMTlGLf89WgItGNyZ6aR5jMTX0NBbybXADpQCzn+E=",
-    version = "v3.1.7",
+    sum = "h1:WnhsD0eHCiwCfKNkVx0VJJwr2Y3eV4Ueih3KJ+dfZy8=",
+    version = "v3.1.6",
 )
 
 # Rebased OIDC branch: v8.0.63 plus the closed management OIDC PR.
