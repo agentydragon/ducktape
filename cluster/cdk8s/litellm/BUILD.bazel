@@ -14,6 +14,7 @@ oci_layout_py(
 py_test(
     name = "test_attribution_export",
     size = "medium",
+    timeout = "long",  # Cold image loading and the generated Prisma imports can exceed 300s.
     srcs = ["test_attribution_export.py"],
     data = ["attribution_export_smoke.py"],
     requires_docker = True,
