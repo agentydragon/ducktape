@@ -158,37 +158,61 @@ def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, g
 
 
 @pytest.mark.parametrize(
-    ("build_base", "build_merge", "full_sweep"),
+    ("base_features", "merge_features", "expected_reason", "expected_queries"),
     [
-        ("", 'package(features = ["new"])', True),
-        ('package(features = ["old"])', "", True),
-        ('package(features = ["old"])', 'package(features = ["new"])', True),
-        ("package(**settings)", "package(**settings)", True),
-        ("declare_package = package", "declare_package = package", True),
-        (
-            'package(default_visibility = ["//visibility:public"])',
-            'package(default_visibility = ["//visibility:public"])\ncc_library(name = "x", features = ["new"])',
-            False,
-        ),
+        ([], ["new"], "//example:BUILD.bazel declares package features", ["merge"]),
+        (["old"], [], "//example:BUILD.bazel declares package features", ["merge", "base"]),
+        (["old"], ["new"], "//example:BUILD.bazel declares package features", ["merge"]),
+        (None, [], "could not read package metadata", ["merge", "base"]),
+        ([], None, "could not read package metadata", ["merge"]),
+        ([], [], "", ["merge", "base"]),
     ],
 )
 def test_build_package_features_select_full_graph(
-    tmp_path: Path, run_ci: RunCI, build_base: str, build_merge: str, full_sweep: bool
+    tmp_path: Path,
+    run_ci: RunCI,
+    base_features: list[str] | None,
+    merge_features: list[str] | None,
+    expected_reason: str,
+    expected_queries: list[str],
 ) -> None:
+    package = tmp_path / "workspace/example"
+    package.mkdir()
+    (package / "BUILD.bazel").touch()
+
+    def metadata(features: list[str] | None) -> str:
+        if features is None:
+            return "fail"
+        return json.dumps(
+            {
+                "type": "SOURCE_FILE",
+                "sourceFile": {"name": "//example:BUILD.bazel", "packageContainsErrors": False, "feature": features},
+            }
+        )
+
     result = run_ci(
         {
             "GITHUB_EVENT_NAME": "pull_request",
             "PR_HEAD_SHA": "pr-head",
             "PR_BASE_SHA": "base",
             "CHANGED_FILE": "example/BUILD.bazel",
-            "BUILD_BASE": build_base,
-            "BUILD_MERGE": build_merge,
+            "BUILD_BASE": metadata(base_features),
+            "BUILD_MERGE": metadata(merge_features),
         }
     )
     assert result.returncode == 0, result.stderr + result.stdout
-    assert ("graph-wide change: example/BUILD.bazel may set package features" in result.stdout) is full_sweep
+    full_sweep = bool(expected_reason)
+    if full_sweep:
+        assert f"graph-wide change: {expected_reason}" in result.stdout
     assert (tmp_path / "bazel-diff-args.log").exists() is not full_sweep
     assert ("//..." in (tmp_path / "test-args.log").read_text().splitlines()) is full_sweep
+    assert (tmp_path / "package-query.log").read_text().splitlines() == [
+        f'{revision} set("//example:BUILD.bazel")' for revision in expected_queries
+    ]
+    assert (
+        not (tmp_path / "workspace/current-revision.txt").exists()
+        or (tmp_path / "workspace/current-revision.txt").read_text() == "merge"
+    )
 
 
 @pytest.mark.parametrize(
