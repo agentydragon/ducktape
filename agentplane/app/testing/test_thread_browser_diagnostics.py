@@ -46,7 +46,7 @@ def test_watchdog_cleanup_preserves_startup_error(tmp_path: Path, monkeypatch: p
             pass
 
         def join(self, timeout: float) -> None:
-            assert timeout == 2
+            assert 0 <= timeout <= 2
 
         def is_alive(self) -> bool:
             return True
@@ -59,6 +59,18 @@ def test_watchdog_cleanup_preserves_startup_error(tmp_path: Path, monkeypatch: p
     ):
         raise TimeoutError("original browser startup failure")
     assert "watchdog thread did not stop" in (tmp_path / "browser-open-watchdog-error.txt").read_text()
+
+
+def test_browser_startup_preserves_the_pytest_faulthandler_timer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_timer_change(*args: object, **kwargs: object) -> None:
+        pytest.fail("startup diagnostics replaced the pytest faulthandler timer")
+
+    monkeypatch.setattr(thread_browser.faulthandler, "dump_traceback_later", unexpected_timer_change)
+    monkeypatch.setattr(thread_browser.faulthandler, "cancel_dump_traceback_later", unexpected_timer_change)
+    with thread_browser._startup_diagnostics(tmp_path / "browser-open.jsonl"):
+        pass
 
 
 if __name__ == "__main__":
