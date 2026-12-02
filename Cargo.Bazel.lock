@@ -1,5 +1,5 @@
 {
-  "checksum": "d844ae1ed371641789cf8f555b18a14e00ea31f5577e1519f2730e1fd2298f99",
+  "checksum": "87492f913dcdfeffa9774f7a2d9d34840c7fb78cb7d2e997b14d216262d78851",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -26800,7 +26800,7 @@
       ],
       "version": "2.0.0-rc.9"
     },
-    "pagable 0.4.1": {
+    "pagable 0.4.2": {
       "common_attrs": {
         "crate_features": [
           "default"
@@ -26918,7 +26918,7 @@
             "target": "async_trait"
           },
           {
-            "id": "pagable_derive 0.4.1",
+            "id": "pagable_derive 0.4.2",
             "target": "pagable_derive"
           }
         ]
@@ -26932,8 +26932,8 @@
       "package_url": "https://github.com/facebook/starlark-rust",
       "repository": {
         "Http": {
-          "sha256": "3658968938a4d1eaa1987e69dcd84b01fb067c5b3416dccc8d71373b6ded6821",
-          "url": "https://static.crates.io/crates/pagable/0.4.1/download"
+          "sha256": "f2b6c3024f51bd32fc2fbadedb27783151515348f24cdf2e0ad83270b844f449",
+          "url": "https://static.crates.io/crates/pagable/0.4.2/download"
         }
       },
       "targets": [
@@ -26944,9 +26944,9 @@
           }
         }
       ],
-      "version": "0.4.1"
+      "version": "0.4.2"
     },
-    "pagable_derive 0.4.1": {
+    "pagable_derive 0.4.2": {
       "common_attrs": {
         "deps": [
           {
@@ -26972,8 +26972,8 @@
       "name": "pagable_derive",
       "repository": {
         "Http": {
-          "sha256": "838d17166587914f4e99353766c29160462b681511f08679545a0d07a0dc9415",
-          "url": "https://static.crates.io/crates/pagable_derive/0.4.1/download"
+          "sha256": "7332d8709796f21d6ffd1b0565e2846717cb56700f3cc1b1a3d0ba242c0b1512",
+          "url": "https://static.crates.io/crates/pagable_derive/0.4.2/download"
         }
       },
       "targets": [
@@ -26984,7 +26984,7 @@
           }
         }
       ],
-      "version": "0.4.1"
+      "version": "0.4.2"
     },
     "par-core 2.0.0": {
       "common_attrs": {
@@ -39512,7 +39512,7 @@
               "target": "once_cell"
             },
             {
-              "id": "pagable 0.4.1",
+              "id": "pagable 0.4.2",
               "target": "pagable"
             },
             {
@@ -39691,7 +39691,7 @@
             "target": "hashbrown"
           },
           {
-            "id": "pagable 0.4.1",
+            "id": "pagable 0.4.2",
             "target": "pagable"
           },
           {
@@ -39785,7 +39785,7 @@
             "target": "once_cell"
           },
           {
-            "id": "pagable 0.4.1",
+            "id": "pagable 0.4.2",
             "target": "pagable"
           },
           {
