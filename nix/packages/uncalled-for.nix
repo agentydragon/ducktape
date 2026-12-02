@@ -9,12 +9,12 @@
 }:
 python314Packages.buildPythonPackage {
   pname = "uncalled-for";
-  version = "0.4.0";
+  version = "0.6.4";
   format = "wheel";
 
   src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/a2/40/97cec87c077eb3291fc7905e6633e08b7ca593c57d30238444bcb6bb3d53/uncalled_for-0.4.0-py3-none-any.whl";
-    hash = "sha256-FsS7MzdTLkvVVprcGSKFl2861TBUAiVtNMZ6ErXJaL0=";
+    url = "https://files.pythonhosted.org/packages/eb/cd/e1ebea64d24b2a487d1d5954299814be0385cea4b8bd8ac8da2fb086a7b5/uncalled_for-0.6.4-py3-none-any.whl";
+    hash = "sha256-QZZ8m1HWf1DpgzH+E3/k19YUNJjA2mZsS3bh8akP3NQ=";
   };
 
   doCheck = false;
