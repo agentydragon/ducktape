@@ -202,7 +202,7 @@ tf.download(
         "github": "integrations/github:6.13.0",
         "gitlab": "gitlabhq/gitlab:19.4.0",
         "helm": "hashicorp/helm:3.3.0",
-        "http": "hashicorp/http:3.6.2",
+        "http": "hashicorp/http:3.6.3",
         "kubernetes": "hashicorp/kubernetes:3.2.1",
         # CAUTION: low-user-count community provider; the Upjet Crossplane
         # provider is generated from it, and the one-shot Terraform handoff still
