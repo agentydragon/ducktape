@@ -1,8 +1,11 @@
 """Gateway recovery evidence survives code-mode wait boundaries."""
 
+import asyncio
 import json
+from collections.abc import AsyncIterator
 from dataclasses import replace
-from typing import cast
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock, create_autospec
 
 import pytest
@@ -78,6 +81,52 @@ async def test_follow_cell_preserves_notice_across_wait_call_ids(notice_channel:
         assert item["name"] == "wait"
         assert item["call_id"] == call_id
         assert json.loads(item["arguments"])["cell_id"] == "retained-cell"
+
+
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_resume_assertions_wait_for_later_events(replacement: bool) -> None:
+    started = asyncio.Event()
+    published = asyncio.Event()
+    old_session = "original-session"
+    completed_session = "replacement-session" if replacement else old_session
+
+    def follow_events(request: Any, *, timeout: int) -> AsyncIterator[Any]:
+        async def stream() -> AsyncIterator[Any]:
+            started.set()
+            if not request.follow:
+                return
+            await published.wait()
+            for direction, payload in (
+                ("dispatch", {"method": "initialize", "resume_session_id": old_session}),
+                ("result", {"outcome": "completed", "execution_session_id": completed_session}),
+            ):
+                boundary = SimpleNamespace(
+                    boundary="executor",
+                    direction=direction,
+                    correlation_id="call",
+                    fragment_count=1,
+                    payload=json.dumps(payload).encode(),
+                )
+                event = SimpleNamespace(boundary_record=boundary, HasField=lambda _: True)
+                yield SimpleNamespace(entry=SimpleNamespace(event=event))
+
+        return stream()
+
+    deployed = cast(Any, SimpleNamespace(sampler_admin=SimpleNamespace(FollowEvents=follow_events)))
+    result: asyncio.Task[str] | asyncio.Task[None]
+    if replacement:
+        result = asyncio.create_task(
+            gateway_recovery._assert_replacement_native_session_started(deployed, "session", 17, old_session)
+        )
+    else:
+        result = asyncio.create_task(
+            gateway_recovery._assert_original_native_session_resumed(deployed, "session", 17, old_session)
+        )
+    await started.wait()
+    published.set()
+    actual = await result
+    if replacement:
+        assert actual == completed_session
 
 
 if __name__ == "__main__":

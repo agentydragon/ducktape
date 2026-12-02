@@ -88,7 +88,7 @@ async def _assert_original_native_session_resumed(
 ) -> None:
     """Require a successful resume of the original native session after Gateway recovery."""
     stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor), timeout=10
+        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor, follow=True), timeout=10
     )
     resumed_intents: set[str] = set()
     async for frame in stream:
@@ -116,7 +116,7 @@ async def _assert_replacement_native_session_started(
     deployed: CentralStack, session_id: str, after_cursor: int, original_session_id: str
 ) -> str:
     stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor), timeout=10
+        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor, follow=True), timeout=10
     )
     initialize_intents: set[str] = set()
     async for frame in stream:
