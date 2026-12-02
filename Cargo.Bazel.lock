@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "3d0df31f272c15b8581df7fe6c39247d42bbfa7378cb41668d8b31b71c7ec20d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -28487,7 +28487,7 @@
         ],
         "deps": [
           {
-            "id": "unicode-ident 1.0.24",
+            "id": "unicode-ident 1.0.27",
             "target": "unicode_ident"
           }
         ],
@@ -34825,7 +34825,7 @@
             "target": "syn"
           },
           {
-            "id": "unicode-ident 1.0.24",
+            "id": "unicode-ident 1.0.27",
             "target": "unicode_ident"
           }
         ],
@@ -39625,7 +39625,7 @@
             "target": "swc_visit"
           },
           {
-            "id": "unicode-id-start 1.4.0",
+            "id": "unicode-id-start 1.5.0",
             "target": "unicode_id_start"
           }
         ],
@@ -40281,7 +40281,7 @@
             "target": "quote"
           },
           {
-            "id": "unicode-ident 1.0.24",
+            "id": "unicode-ident 1.0.27",
             "target": "unicode_ident"
           }
         ],
@@ -40346,7 +40346,7 @@
             "target": "quote"
           },
           {
-            "id": "unicode-ident 1.0.24",
+            "id": "unicode-ident 1.0.27",
             "target": "unicode_ident"
           }
         ],
@@ -40401,7 +40401,7 @@
             "target": "quote"
           },
           {
-            "id": "unicode-ident 1.0.24",
+            "id": "unicode-ident 1.0.27",
             "target": "unicode_ident"
           }
         ],
@@ -43498,7 +43498,7 @@
       ],
       "version": "0.1.10"
     },
-    "unicode-id-start 1.4.0": {
+    "unicode-id-start 1.5.0": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -43514,8 +43514,8 @@
       "package_url": "https://github.com/Boshen/unicode-id-start",
       "repository": {
         "Http": {
-          "sha256": "81b79ad29b5e19de4260020f8919b443b2ef0277d242ce532ec7b7a2cc8b6007",
-          "url": "https://static.crates.io/crates/unicode-id-start/1.4.0/download"
+          "sha256": "0825d2e09dcae814a4273c1e1435979d414ede25b2ee235b1545da6682483765",
+          "url": "https://static.crates.io/crates/unicode-id-start/1.5.0/download"
         }
       },
       "targets": [
@@ -43526,9 +43526,9 @@
           }
         }
       ],
-      "version": "1.4.0"
+      "version": "1.5.0"
     },
-    "unicode-ident 1.0.24": {
+    "unicode-ident 1.0.27": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -43544,8 +43544,8 @@
       "package_url": "https://github.com/dtolnay/unicode-ident",
       "repository": {
         "Http": {
-          "sha256": "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75",
-          "url": "https://static.crates.io/crates/unicode-ident/1.0.24/download"
+          "sha256": "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563",
+          "url": "https://static.crates.io/crates/unicode-ident/1.0.27/download"
         }
       },
       "targets": [
@@ -43556,7 +43556,7 @@
           }
         }
       ],
-      "version": "1.0.24"
+      "version": "1.0.27"
     },
     "unicode-normalization 0.1.25": {
       "common_attrs": {
@@ -44808,7 +44808,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "unicode-ident 1.0.24",
+            "id": "unicode-ident 1.0.27",
             "target": "unicode_ident"
           }
         ],
