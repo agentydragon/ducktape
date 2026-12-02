@@ -1,5 +1,5 @@
 {
-  "checksum": "6ede590a8afbe7239e38dc7463c5a8c278d965f2dede9143edeffc34e0f917de",
+  "checksum": "c7fbe68717517bcbab98e9a723c10ba9f40ebb952e6148c11ea539d9215ca2e1",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -24603,7 +24603,7 @@
           "selects": {
             "cfg(not(any(target_os = \"windows\", target_vendor = \"apple\")))": [
               {
-                "id": "openssl-sys 0.9.115",
+                "id": "openssl-sys 0.9.118",
                 "target": "openssl_sys"
               }
             ]
@@ -24624,7 +24624,7 @@
                 "target": "log"
               },
               {
-                "id": "openssl 0.10.79",
+                "id": "openssl 0.10.82",
                 "target": "openssl"
               },
               {
@@ -24632,7 +24632,7 @@
                 "target": "openssl_probe"
               },
               {
-                "id": "openssl-sys 0.9.115",
+                "id": "openssl-sys 0.9.118",
                 "target": "openssl_sys"
               }
             ],
@@ -26248,12 +26248,12 @@
       ],
       "version": "69.9.3"
     },
-    "openssl 0.10.79": {
+    "openssl 0.10.82": {
       "build_script_attrs": {
         "link_deps": [
           {
             "alias": "ffi",
-            "id": "openssl-sys 0.9.115",
+            "id": "openssl-sys 0.9.118",
             "target": "openssl_sys"
           }
         ]
@@ -26281,7 +26281,7 @@
           },
           {
             "alias": "ffi",
-            "id": "openssl-sys 0.9.115",
+            "id": "openssl-sys 0.9.118",
             "target": "openssl_sys"
           }
         ],
@@ -26306,8 +26306,8 @@
       "package_url": "https://github.com/rust-openssl/rust-openssl",
       "repository": {
         "Http": {
-          "sha256": "bf0b434746ee2832f4f0baf10137e1cabb18cbe6912c69e2e33263c45250f542",
-          "url": "https://static.crates.io/crates/openssl/0.10.79/download"
+          "sha256": "4de8111e94a56adca7ebfe6c365b6d42f99deb69b74b6becacd4204e2f193aa2",
+          "url": "https://static.crates.io/crates/openssl/0.10.82/download"
         }
       },
       "targets": [
@@ -26324,7 +26324,7 @@
           }
         }
       ],
-      "version": "0.10.79"
+      "version": "0.10.82"
     },
     "openssl-macros 0.1.1": {
       "common_attrs": {
@@ -26397,7 +26397,7 @@
       ],
       "version": "0.2.1"
     },
-    "openssl-sys 0.9.115": {
+    "openssl-sys 0.9.118": {
       "build_script_attrs": {
         "deps": [
           {
@@ -26437,8 +26437,8 @@
       "package_url": "https://github.com/rust-openssl/rust-openssl",
       "repository": {
         "Http": {
-          "sha256": "158fe5b292746440aa6e7a7e690e55aeb72d41505e2804c23c6973ad0e9c9781",
-          "url": "https://static.crates.io/crates/openssl-sys/0.9.115/download"
+          "sha256": "19c413d6ec9ebaf5e1c829d355cb3e9f783778d700f135be0921d52fce3c60ae",
+          "url": "https://static.crates.io/crates/openssl-sys/0.9.118/download"
         }
       },
       "targets": [
@@ -26455,7 +26455,7 @@
           }
         }
       ],
-      "version": "0.9.115"
+      "version": "0.9.118"
     },
     "opentelemetry 0.33.1": {
       "common_attrs": {
