@@ -24,6 +24,20 @@ let
         };
       in
       {
+        # Use nixpkgs' maintained certificate recipe, including its Nix CA override.
+        certifi =
+          (pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/certifi") { })
+          .overridePythonAttrs
+            {
+              version = "2026.11.20";
+              src = pkgs.fetchFromGitHub {
+                owner = "certifi";
+                repo = "python-certifi";
+                tag = "2026.11.20";
+                hash = "sha256-0wu2HR9JgE4TONyzLT0d/+Kt1CSeFFTNyOboZhhcJJU=";
+              };
+            };
+
         # Any package pulled transitively into this override set no longer matches
         # nixpkgs' cached build once the closure shifts under it, so it rebuilds from
         # source here instead of substituting -- running its test suite for the first
