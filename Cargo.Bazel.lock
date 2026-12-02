@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "13dc04a3b55a38539196783b7ea03e31dc93461f69532bd5b1a4902d240e0e37",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -3304,7 +3304,7 @@
             "target": "memchr"
           },
           {
-            "id": "mime 0.3.17",
+            "id": "mime 0.3.18",
             "target": "mime"
           },
           {
@@ -3409,7 +3409,7 @@
             "target": "http_body_util"
           },
           {
-            "id": "mime 0.3.17",
+            "id": "mime 0.3.18",
             "target": "mime"
           },
           {
@@ -23077,7 +23077,7 @@
             "target": "memchr"
           },
           {
-            "id": "mime 0.3.17",
+            "id": "mime 0.3.18",
             "target": "mime"
           },
           {
@@ -23942,7 +23942,7 @@
       ],
       "version": "0.9.1"
     },
-    "mime 0.3.17": {
+    "mime 0.3.18": {
       "common_attrs": {
         "edition": "2015"
       },
@@ -23957,8 +23957,8 @@
       "package_url": "https://github.com/hyperium/mime",
       "repository": {
         "Http": {
-          "sha256": "6877bb514081ee2a7ff5ef9de3281f14a4dd4bceac4c09388074a6b5df8a139a",
-          "url": "https://static.crates.io/crates/mime/0.3.17/download"
+          "sha256": "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1",
+          "url": "https://static.crates.io/crates/mime/0.3.18/download"
         }
       },
       "targets": [
@@ -23969,13 +23969,13 @@
           }
         }
       ],
-      "version": "0.3.17"
+      "version": "0.3.18"
     },
     "mime_guess 2.0.5": {
       "build_script_attrs": {
         "deps": [
           {
-            "id": "unicase 2.9.0",
+            "id": "unicase 2.10.0",
             "target": "unicase"
           }
         ]
@@ -23987,11 +23987,11 @@
         ],
         "deps": [
           {
-            "id": "mime 0.3.17",
+            "id": "mime 0.3.18",
             "target": "mime"
           },
           {
-            "id": "unicase 2.9.0",
+            "id": "unicase 2.10.0",
             "target": "unicase"
           }
         ],
@@ -32237,7 +32237,7 @@
             "target": "indexmap"
           },
           {
-            "id": "mime 0.3.17",
+            "id": "mime 0.3.18",
             "target": "mime"
           },
           {
@@ -43407,7 +43407,7 @@
       ],
       "version": "0.1.4"
     },
-    "unicase 2.9.0": {
+    "unicase 2.10.0": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -43422,8 +43422,8 @@
       "package_url": "https://github.com/seanmonstar/unicase",
       "repository": {
         "Http": {
-          "sha256": "dbc4bc3a9f746d862c45cb89d705aa10f187bb96c76001afab07a0d35ce60142",
-          "url": "https://static.crates.io/crates/unicase/2.9.0/download"
+          "sha256": "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f",
+          "url": "https://static.crates.io/crates/unicase/2.10.0/download"
         }
       },
       "targets": [
@@ -43434,7 +43434,7 @@
           }
         }
       ],
-      "version": "2.9.0"
+      "version": "2.10.0"
     },
     "unicode-bidi 0.3.18": {
       "common_attrs": {
