@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "6a2336b3417cc4ac2dc2ca04c09c5918b9058eefb97807fc1ecee8a790e974a7",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -594,7 +594,7 @@
             "target": "hashbrown"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           }
         ],
@@ -1499,7 +1499,7 @@
               "target": "num_complex"
             },
             {
-              "id": "num-integer 0.1.46",
+              "id": "num-integer 0.1.47",
               "target": "num_integer"
             },
             {
@@ -1561,7 +1561,7 @@
             "target": "half"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -1751,7 +1751,7 @@
             "target": "half"
           },
           {
-            "id": "num-integer 0.1.46",
+            "id": "num-integer 0.1.47",
             "target": "num_integer"
           },
           {
@@ -3638,11 +3638,11 @@
             "target": "libm"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
-            "id": "num-integer 0.1.46",
+            "id": "num-integer 0.1.47",
             "target": "num_integer"
           },
           {
@@ -24633,7 +24633,7 @@
               "target": "num_complex"
             },
             {
-              "id": "num-integer 0.1.46",
+              "id": "num-integer 0.1.47",
               "target": "num_integer"
             },
             {
@@ -25124,7 +25124,7 @@
       ],
       "version": "0.50.3"
     },
-    "num-bigint 0.4.6": {
+    "num-bigint 0.4.8": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -25133,7 +25133,7 @@
         ],
         "deps": [
           {
-            "id": "num-integer 0.1.46",
+            "id": "num-integer 0.1.47",
             "target": "num_integer"
           },
           {
@@ -25158,8 +25158,8 @@
       "package_url": "https://github.com/rust-num/num-bigint",
       "repository": {
         "Http": {
-          "sha256": "a5e44f723f1133c9deac646763579fdb3ac745e418f2a7af9cd0c431da1f20b9",
-          "url": "https://static.crates.io/crates/num-bigint/0.4.6/download"
+          "sha256": "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367",
+          "url": "https://static.crates.io/crates/num-bigint/0.4.8/download"
         }
       },
       "targets": [
@@ -25170,7 +25170,7 @@
           }
         }
       ],
-      "version": "0.4.6"
+      "version": "0.4.8"
     },
     "num-complex 0.4.6": {
       "common_attrs": {
@@ -25279,7 +25279,7 @@
       ],
       "version": "0.4.2"
     },
-    "num-integer 0.1.46": {
+    "num-integer 0.1.47": {
       "common_attrs": {
         "crate_features": [
           "i128",
@@ -25304,8 +25304,8 @@
       "package_url": "https://github.com/rust-num/num-integer",
       "repository": {
         "Http": {
-          "sha256": "7969661fd2958a5cb096e56c8e1ad0444ac2bbcd0061bd28660485a44879858f",
-          "url": "https://static.crates.io/crates/num-integer/0.1.46/download"
+          "sha256": "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b",
+          "url": "https://static.crates.io/crates/num-integer/0.1.47/download"
         }
       },
       "targets": [
@@ -25316,13 +25316,13 @@
           }
         }
       ],
-      "version": "0.1.46"
+      "version": "0.1.47"
     },
     "num-rational 0.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "num-integer 0.1.46",
+            "id": "num-integer 0.1.47",
             "target": "num_integer"
           },
           {
@@ -26638,7 +26638,7 @@
             "target": "inventory"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -36774,7 +36774,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -38399,7 +38399,7 @@
               "target": "memoffset"
             },
             {
-              "id": "num-bigint 0.4.6",
+              "id": "num-bigint 0.4.8",
               "target": "num_bigint"
             },
             {
@@ -38672,7 +38672,7 @@
             "target": "memchr"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -39503,7 +39503,7 @@
             "target": "either"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -39597,7 +39597,7 @@
             "target": "bitflags"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -39684,7 +39684,7 @@
             "target": "memchr"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -39822,7 +39822,7 @@
               "target": "either"
             },
             {
-              "id": "num-bigint 0.4.6",
+              "id": "num-bigint 0.4.8",
               "target": "num_bigint"
             },
             {
@@ -40093,7 +40093,7 @@
             "target": "debug_unreachable"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
@@ -44147,7 +44147,7 @@
             "target": "indexmap"
           },
           {
-            "id": "num-bigint 0.4.6",
+            "id": "num-bigint 0.4.8",
             "target": "num_bigint"
           },
           {
