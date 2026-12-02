@@ -1,5 +1,5 @@
 {
-  "checksum": "92244837b7cd18a9ad41a48b02e878096d0eba016a7ccd2445faee76b023a64b",
+  "checksum": "8959d842df26137d0791a4ebdab9d6194767724d97da7666c8183af9b25d541a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -17378,7 +17378,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "potential_utf 0.1.5",
+            "id": "potential_utf 0.1.6",
             "target": "potential_utf"
           },
           {
@@ -17437,7 +17437,7 @@
         ],
         "deps": [
           {
-            "id": "litemap 0.8.2",
+            "id": "litemap 0.8.3",
             "target": "litemap"
           },
           {
@@ -22878,7 +22878,7 @@
       ],
       "version": "0.12.1"
     },
-    "litemap 0.8.2": {
+    "litemap 0.8.3": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -22892,8 +22892,8 @@
       "package_url": "https://github.com/unicode-org/icu4x",
       "repository": {
         "Http": {
-          "sha256": "92daf443525c4cce67b150400bc2316076100ce0b3686209eb8cf3c31612e6f0",
-          "url": "https://static.crates.io/crates/litemap/0.8.2/download"
+          "sha256": "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae",
+          "url": "https://static.crates.io/crates/litemap/0.8.3/download"
         }
       },
       "targets": [
@@ -22904,7 +22904,7 @@
           }
         }
       ],
-      "version": "0.8.2"
+      "version": "0.8.3"
     },
     "lock_api 0.4.14": {
       "common_attrs": {
@@ -28897,7 +28897,7 @@
       ],
       "version": "1.2.0"
     },
-    "potential_utf 0.1.5": {
+    "potential_utf 0.1.6": {
       "common_attrs": {
         "crate_features": [
           "zerovec"
@@ -28920,8 +28920,8 @@
       "package_url": "https://github.com/unicode-org/icu4x",
       "repository": {
         "Http": {
-          "sha256": "0103b1cef7ec0cf76490e969665504990193874ea05c85ff9bab8b911d0a0564",
-          "url": "https://static.crates.io/crates/potential_utf/0.1.5/download"
+          "sha256": "d83eb9bc6d8e5cf568e7a1101d60ee05e81ed50ea106026f3d18deeb046d7661",
+          "url": "https://static.crates.io/crates/potential_utf/0.1.6/download"
         }
       },
       "targets": [
@@ -28932,7 +28932,7 @@
           }
         }
       ],
-      "version": "0.1.5"
+      "version": "0.1.6"
     },
     "powerfmt 0.2.0": {
       "common_attrs": {
