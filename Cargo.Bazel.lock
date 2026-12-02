@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "40de355d2f77322b3bbc21357d6ebb1f858f4cd7ea435fca4fa0332a33526b8a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -12809,7 +12809,7 @@
       ],
       "version": "0.2.8"
     },
-    "errno 0.3.14": {
+    "errno 0.3.15": {
       "common_attrs": {
         "crate_features": [
           "std"
@@ -12856,8 +12856,8 @@
       "package_url": "https://github.com/lambda-fairy/rust-errno",
       "repository": {
         "Http": {
-          "sha256": "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb",
-          "url": "https://static.crates.io/crates/errno/0.3.14/download"
+          "sha256": "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776",
+          "url": "https://static.crates.io/crates/errno/0.3.15/download"
         }
       },
       "targets": [
@@ -12868,7 +12868,7 @@
           }
         }
       ],
-      "version": "0.3.14"
+      "version": "0.3.15"
     },
     "errno-dragonfly 0.1.2": {
       "build_script_attrs": {
@@ -13527,7 +13527,7 @@
           "selects": {
             "cfg(unix)": [
               {
-                "id": "rustix 1.1.4",
+                "id": "rustix 1.1.6",
                 "target": "rustix"
               }
             ],
@@ -33098,7 +33098,7 @@
       ],
       "version": "0.4.1"
     },
-    "rustix 1.1.4": {
+    "rustix 1.1.6": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -33118,7 +33118,7 @@
             "aarch64-apple-darwin": [
               {
                 "alias": "libc_errno",
-                "id": "errno 0.3.14",
+                "id": "errno 0.3.15",
                 "target": "errno"
               },
               {
@@ -33141,7 +33141,7 @@
             "cfg(all(not(windows), any(rustix_use_libc, miri, not(all(target_os = \"linux\", any(target_endian = \"little\", any(target_arch = \"s390x\", target_arch = \"powerpc\")), any(target_arch = \"arm\", all(target_arch = \"aarch64\", target_pointer_width = \"64\"), target_arch = \"riscv64\", all(rustix_use_experimental_asm, target_arch = \"powerpc\"), all(rustix_use_experimental_asm, target_arch = \"powerpc64\"), all(rustix_use_experimental_asm, target_arch = \"s390x\"), all(rustix_use_experimental_asm, target_arch = \"mips\"), all(rustix_use_experimental_asm, target_arch = \"mips32r6\"), all(rustix_use_experimental_asm, target_arch = \"mips64\"), all(rustix_use_experimental_asm, target_arch = \"mips64r6\"), target_arch = \"x86\", all(target_arch = \"x86_64\", target_pointer_width = \"64\")))))))": [
               {
                 "alias": "libc_errno",
-                "id": "errno 0.3.14",
+                "id": "errno 0.3.15",
                 "target": "errno"
               },
               {
@@ -33152,7 +33152,7 @@
             "cfg(windows)": [
               {
                 "alias": "libc_errno",
-                "id": "errno 0.3.14",
+                "id": "errno 0.3.15",
                 "target": "errno"
               },
               {
@@ -33163,7 +33163,7 @@
             "wasm32-wasip1": [
               {
                 "alias": "libc_errno",
-                "id": "errno 0.3.14",
+                "id": "errno 0.3.15",
                 "target": "errno"
               },
               {
@@ -33189,8 +33189,8 @@
       "package_url": "https://github.com/bytecodealliance/rustix",
       "repository": {
         "Http": {
-          "sha256": "b6fe4565b9518b83ef4f91bb47ce29620ca828bd32cb7e408f0062e9930ba190",
-          "url": "https://static.crates.io/crates/rustix/1.1.4/download"
+          "sha256": "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa",
+          "url": "https://static.crates.io/crates/rustix/1.1.6/download"
         }
       },
       "targets": [
@@ -33207,7 +33207,7 @@
           }
         }
       ],
-      "version": "1.1.4"
+      "version": "1.1.6"
     },
     "rustls 0.23.40": {
       "build_script_attrs": {
@@ -40725,7 +40725,7 @@
             ],
             "cfg(any(unix, target_os = \"wasi\"))": [
               {
-                "id": "rustix 1.1.4",
+                "id": "rustix 1.1.6",
                 "target": "rustix"
               }
             ],
