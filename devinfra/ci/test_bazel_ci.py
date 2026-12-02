@@ -158,6 +158,40 @@ def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, g
 
 
 @pytest.mark.parametrize(
+    ("build_base", "build_merge", "full_sweep"),
+    [
+        ("", 'package(features = ["new"])', True),
+        ('package(features = ["old"])', "", True),
+        ('package(features = ["old"])', 'package(features = ["new"])', True),
+        ("package(**settings)", "package(**settings)", True),
+        ("declare_package = package", "declare_package = package", True),
+        (
+            'package(default_visibility = ["//visibility:public"])',
+            'package(default_visibility = ["//visibility:public"])\ncc_library(name = "x", features = ["new"])',
+            False,
+        ),
+    ],
+)
+def test_build_package_features_select_full_graph(
+    tmp_path: Path, run_ci: RunCI, build_base: str, build_merge: str, full_sweep: bool
+) -> None:
+    result = run_ci(
+        {
+            "GITHUB_EVENT_NAME": "pull_request",
+            "PR_HEAD_SHA": "pr-head",
+            "PR_BASE_SHA": "base",
+            "CHANGED_FILE": "example/BUILD.bazel",
+            "BUILD_BASE": build_base,
+            "BUILD_MERGE": build_merge,
+        }
+    )
+    assert result.returncode == 0, result.stderr + result.stdout
+    assert ("graph-wide change: example/BUILD.bazel may set package features" in result.stdout) is full_sweep
+    assert (tmp_path / "bazel-diff-args.log").exists() is not full_sweep
+    assert ("//..." in (tmp_path / "test-args.log").read_text().splitlines()) is full_sweep
+
+
+@pytest.mark.parametrize(
     ("overrides", "expected", "phases"),
     [
         ({}, 0, ["test", "build"]),
