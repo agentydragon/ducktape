@@ -1,5 +1,5 @@
 {
-  "checksum": "2a73861167d12c4dd92a754f27509ddc31c436dbc60b9411f10eeaf9f42286d8",
+  "checksum": "c2b6667568908000a13b8e96a7f63fc0ecf99bcb85eb5bc0f7203707dcb55270",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11732,7 +11732,7 @@
             "target": "imbl"
           },
           {
-            "id": "jsonwebtoken 11.0.0",
+            "id": "jsonwebtoken 12.0.0",
             "target": "jsonwebtoken"
           },
           {
@@ -19560,7 +19560,7 @@
       ],
       "version": "0.5.6"
     },
-    "jsonwebtoken 11.0.0": {
+    "jsonwebtoken 12.0.0": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -19569,11 +19569,11 @@
         "deps": {
           "common": [
             {
-              "id": "base64 0.22.1",
+              "id": "base64 0.23.1",
               "target": "base64"
             },
             {
-              "id": "pem 3.0.6",
+              "id": "pem 4.0.0",
               "target": "pem"
             },
             {
@@ -19585,7 +19585,7 @@
               "target": "serde_json"
             },
             {
-              "id": "signature 2.2.0",
+              "id": "signature 3.0.0",
               "target": "signature"
             },
             {
@@ -19600,7 +19600,7 @@
           "selects": {
             "cfg(target_arch = \"wasm32\")": [
               {
-                "id": "getrandom 0.2.17",
+                "id": "getrandom 0.4.2",
                 "target": "getrandom"
               },
               {
@@ -19622,8 +19622,8 @@
       "package_url": "https://github.com/Keats/jsonwebtoken",
       "repository": {
         "Http": {
-          "sha256": "881733cbc631fc9e472e24447ce32a64bedf2da498d6d8570b08edc87de71f65",
-          "url": "https://static.crates.io/crates/jsonwebtoken/11.0.0/download"
+          "sha256": "f347a975eb5fa8f5c4eadce6c1152c11c326cf32cf839fb64ff12d5cb8f4ce8b",
+          "url": "https://static.crates.io/crates/jsonwebtoken/12.0.0/download"
         }
       },
       "targets": [
@@ -19634,7 +19634,7 @@
           }
         }
       ],
-      "version": "11.0.0"
+      "version": "12.0.0"
     },
     "kanaria 0.2.0": {
       "common_attrs": {
@@ -27419,7 +27419,7 @@
       ],
       "version": "0.5.1"
     },
-    "pem 3.0.6": {
+    "pem 4.0.0": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -27427,7 +27427,7 @@
         ],
         "deps": [
           {
-            "id": "base64 0.22.1",
+            "id": "base64 0.23.1",
             "target": "base64"
           }
         ],
@@ -27443,8 +27443,8 @@
       "package_url": "https://github.com/jcreekmore/pem-rs.git",
       "repository": {
         "Http": {
-          "sha256": "1d30c53c26bc5b31a98cd02d20f25a7c8567146caf63ed593a9d87b2775291be",
-          "url": "https://static.crates.io/crates/pem/3.0.6/download"
+          "sha256": "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120",
+          "url": "https://static.crates.io/crates/pem/4.0.0/download"
         }
       },
       "targets": [
@@ -27455,7 +27455,7 @@
           }
         }
       ],
-      "version": "3.0.6"
+      "version": "4.0.0"
     },
     "percent-encoding 2.3.2": {
       "common_attrs": {
@@ -37248,13 +37248,19 @@
       ],
       "version": "1.4.8"
     },
-    "signature 2.2.0": {
+    "signature 3.0.0": {
       "common_attrs": {
         "crate_features": [
           "alloc",
-          "std"
+          "rand_core"
         ],
-        "edition": "2021"
+        "deps": [
+          {
+            "id": "rand_core 0.10.1",
+            "target": "rand_core"
+          }
+        ],
+        "edition": "2024"
       },
       "library_target_name": "signature",
       "license": "Apache-2.0 OR MIT",
@@ -37264,11 +37270,11 @@
         "MIT"
       ],
       "name": "signature",
-      "package_url": "https://github.com/RustCrypto/traits/tree/master/signature",
+      "package_url": "https://github.com/RustCrypto/traits",
       "repository": {
         "Http": {
-          "sha256": "77549399552de45a898a580c1b41d445bf730df867cc44e6c0233bbc4b8329de",
-          "url": "https://static.crates.io/crates/signature/2.2.0/download"
+          "sha256": "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5",
+          "url": "https://static.crates.io/crates/signature/3.0.0/download"
         }
       },
       "targets": [
@@ -37279,7 +37285,7 @@
           }
         }
       ],
-      "version": "2.2.0"
+      "version": "3.0.0"
     },
     "simd-adler32 0.3.10": {
       "common_attrs": {
@@ -49267,7 +49273,7 @@
     "hyper 1.13.0",
     "hyper-util 0.1.21",
     "imbl 7.0.2",
-    "jsonwebtoken 11.0.0",
+    "jsonwebtoken 12.0.0",
     "libc 0.2.191",
     "libtest-mimic 0.8.2",
     "log 0.4.35",
