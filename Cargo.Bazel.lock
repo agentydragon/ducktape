@@ -1,5 +1,5 @@
 {
-  "checksum": "cf374e1155b2882563cde696d3c035170596ee19715e46cee99e6b079c0ecdfc",
+  "checksum": "9477de589d5dd1bdceeabdac2c18200a4e9dcd9d266df0c468870092a10127e2",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11650,7 +11650,7 @@
             "target": "nix"
           },
           {
-            "id": "object_store 0.14.1",
+            "id": "object_store 0.14.2",
             "target": "object_store"
           },
           {
@@ -11742,7 +11742,7 @@
             "target": "scraper"
           },
           {
-            "id": "sea-orm 2.0.3",
+            "id": "sea-orm 2.0.4",
             "target": "sea_orm"
           },
           {
@@ -25372,7 +25372,7 @@
       ],
       "version": "0.13.2"
     },
-    "object_store 0.14.1": {
+    "object_store 0.14.2": {
       "common_attrs": {
         "crate_features": [
           "aws",
@@ -25406,7 +25406,7 @@
               "target": "aws_lc_rs"
             },
             {
-              "id": "base64 0.22.1",
+              "id": "base64 0.23.1",
               "target": "base64"
             },
             {
@@ -25580,8 +25580,8 @@
       "package_url": "https://github.com/apache/arrow-rs-object-store",
       "repository": {
         "Http": {
-          "sha256": "d354792e39fa5f0009e47623cf8b15b099bf9a652fa55c6f817fe28ac84fea50",
-          "url": "https://static.crates.io/crates/object_store/0.14.1/download"
+          "sha256": "f1796bc93603f78c5760a69f2d58badc9618d22adade0a95385bb2adbae4eb94",
+          "url": "https://static.crates.io/crates/object_store/0.14.2/download"
         }
       },
       "targets": [
@@ -25592,7 +25592,7 @@
           }
         }
       ],
-      "version": "0.14.1"
+      "version": "0.14.2"
     },
     "once_cell 1.21.4": {
       "common_attrs": {
@@ -34406,7 +34406,7 @@
       ],
       "version": "0.2.1"
     },
-    "sea-orm 2.0.3": {
+    "sea-orm 2.0.4": {
       "common_attrs": {
         "crate_features": [
           "macros",
@@ -34504,7 +34504,7 @@
             "target": "derive_where"
           },
           {
-            "id": "sea-orm-macros 2.0.3",
+            "id": "sea-orm-macros 2.0.4",
             "target": "sea_orm_macros"
           }
         ]
@@ -34520,8 +34520,8 @@
       "package_url": "https://github.com/SeaQL/sea-orm",
       "repository": {
         "Http": {
-          "sha256": "e01d46a6e22b8ce84aba64fe97011669859bc7f7120a47f5b58839dcaaa4545c",
-          "url": "https://static.crates.io/crates/sea-orm/2.0.3/download"
+          "sha256": "40bc08e0aa1963295a30473f98d9b4c9c2b0b3a028381e0143cb2647d0a59a32",
+          "url": "https://static.crates.io/crates/sea-orm/2.0.4/download"
         }
       },
       "targets": [
@@ -34532,9 +34532,9 @@
           }
         }
       ],
-      "version": "2.0.3"
+      "version": "2.0.4"
     },
-    "sea-orm-macros 2.0.3": {
+    "sea-orm-macros 2.0.4": {
       "common_attrs": {
         "crate_features": [
           "async",
@@ -34594,8 +34594,8 @@
       "package_url": "https://github.com/SeaQL/sea-orm",
       "repository": {
         "Http": {
-          "sha256": "e24c82fc1e76c014dffe5ecdac8f654da73161d703a16ea13414581e07459c83",
-          "url": "https://static.crates.io/crates/sea-orm-macros/2.0.3/download"
+          "sha256": "91fa8c81c20fc8cfe78d22d9a2721ca5ef151dc4a8a7b372de218aaba33733fa",
+          "url": "https://static.crates.io/crates/sea-orm-macros/2.0.4/download"
         }
       },
       "targets": [
@@ -34606,7 +34606,7 @@
           }
         }
       ],
-      "version": "2.0.3"
+      "version": "2.0.4"
     },
     "sea-query 1.0.2": {
       "common_attrs": {
@@ -48289,7 +48289,7 @@
     "lol_html 3.0.1",
     "multimap 0.10.1",
     "nix 0.31.3",
-    "object_store 0.14.1",
+    "object_store 0.14.2",
     "once_cell 1.21.4",
     "opentelemetry 0.33.1",
     "opentelemetry-proto 0.33.1",
@@ -48313,7 +48313,7 @@
     "rusty-money 0.5.0",
     "schemars 1.2.2",
     "scraper 0.27.0",
-    "sea-orm 2.0.3",
+    "sea-orm 2.0.4",
     "serde 1.0.229",
     "serde-xml-rs 0.8.2",
     "serde_json 1.0.151",
