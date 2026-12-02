@@ -1,5 +1,5 @@
 {
-  "checksum": "3ec34dfbbfb00762638940ea0d16d59276eb58b4d06b7562f69c1be67cbb8670",
+  "checksum": "ebc86e0525803821741caa3bc1f89667e8ec1d4f3dc56685d4d9f7b8d23f48d5",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -17391,7 +17391,7 @@
             "target": "yoke"
           },
           {
-            "id": "zerofrom 0.1.7",
+            "id": "zerofrom 0.1.8",
             "target": "zerofrom"
           },
           {
@@ -17697,7 +17697,7 @@
             "target": "yoke"
           },
           {
-            "id": "zerofrom 0.1.7",
+            "id": "zerofrom 0.1.8",
             "target": "zerofrom"
           },
           {
@@ -41570,52 +41570,6 @@
       ],
       "version": "1.0.2"
     },
-    "synstructure 0.13.2": {
-      "common_attrs": {
-        "crate_features": [
-          "default",
-          "proc-macro"
-        ],
-        "deps": [
-          {
-            "id": "proc-macro2 1.0.107",
-            "target": "proc_macro2"
-          },
-          {
-            "id": "quote 1.0.47",
-            "target": "quote"
-          },
-          {
-            "id": "syn 2.0.117",
-            "target": "syn"
-          }
-        ],
-        "edition": "2018"
-      },
-      "library_target_name": "synstructure",
-      "license": "MIT",
-      "license_file": "LICENSE",
-      "license_ids": [
-        "MIT"
-      ],
-      "name": "synstructure",
-      "package_url": "https://github.com/mystor/synstructure",
-      "repository": {
-        "Http": {
-          "sha256": "728a70f3dbaf5bab7f0c4b1ac8d7ae5ea60a4b5549c8a5914361c99147a709d2",
-          "url": "https://static.crates.io/crates/synstructure/0.13.2/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "synstructure",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.13.2"
-    },
     "synstructure 0.14.0": {
       "common_attrs": {
         "crate_features": [
@@ -49065,7 +49019,7 @@
             "target": "stable_deref_trait"
           },
           {
-            "id": "zerofrom 0.1.7",
+            "id": "zerofrom 0.1.8",
             "target": "zerofrom"
           }
         ],
@@ -49245,7 +49199,7 @@
       ],
       "version": "0.8.48"
     },
-    "zerofrom 0.1.7": {
+    "zerofrom 0.1.8": {
       "common_attrs": {
         "crate_features": [
           "derive"
@@ -49253,7 +49207,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "zerofrom-derive 0.1.7",
+            "id": "zerofrom-derive 0.1.8",
             "target": "zerofrom_derive"
           }
         ]
@@ -49268,8 +49222,8 @@
       "package_url": "https://github.com/unicode-org/icu4x",
       "repository": {
         "Http": {
-          "sha256": "69faa1f2a1ea75661980b013019ed6687ed0e83d069bc1114e2cc74c6c04c4df",
-          "url": "https://static.crates.io/crates/zerofrom/0.1.7/download"
+          "sha256": "0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272",
+          "url": "https://static.crates.io/crates/zerofrom/0.1.8/download"
         }
       },
       "targets": [
@@ -49280,9 +49234,9 @@
           }
         }
       ],
-      "version": "0.1.7"
+      "version": "0.1.8"
     },
-    "zerofrom-derive 0.1.7": {
+    "zerofrom-derive 0.1.8": {
       "common_attrs": {
         "deps": [
           {
@@ -49294,11 +49248,11 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           },
           {
-            "id": "synstructure 0.13.2",
+            "id": "synstructure 0.14.0",
             "target": "synstructure"
           }
         ],
@@ -49314,8 +49268,8 @@
       "package_url": "https://github.com/unicode-org/icu4x",
       "repository": {
         "Http": {
-          "sha256": "11532158c46691caf0f2593ea8358fed6bbf68a0315e80aae9bd41fbade684a1",
-          "url": "https://static.crates.io/crates/zerofrom-derive/0.1.7/download"
+          "sha256": "f75b4683f6c7f45248d4d64056a24298c6281e0993356d7d1b4a1a962ef10d4a",
+          "url": "https://static.crates.io/crates/zerofrom-derive/0.1.8/download"
         }
       },
       "targets": [
@@ -49326,7 +49280,7 @@
           }
         }
       ],
-      "version": "0.1.7"
+      "version": "0.1.8"
     },
     "zeroize 1.8.2": {
       "common_attrs": {
@@ -49424,7 +49378,7 @@
             "target": "yoke"
           },
           {
-            "id": "zerofrom 0.1.7",
+            "id": "zerofrom 0.1.8",
             "target": "zerofrom"
           }
         ],
@@ -49472,7 +49426,7 @@
             "target": "yoke"
           },
           {
-            "id": "zerofrom 0.1.7",
+            "id": "zerofrom 0.1.8",
             "target": "zerofrom"
           }
         ],
