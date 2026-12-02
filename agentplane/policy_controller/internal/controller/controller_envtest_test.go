@@ -326,13 +326,10 @@ func startPolicyAPIServerAs(t *testing.T, controller bool, user string) (client.
 		HealthProbeBindAddress: "0",
 		WebhookServer:          webhook.NewServer(webhook.Options{Port: 0}),
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
-			&policyapi.KubernetesRoleSet{}:     {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&policyapi.ServiceAccountGrant{}:   {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&policyapi.ManagedServiceAccount{}: {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&egressapi.EgressCredential{}:      {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&corev1.ServiceAccount{}:           {Namespaces: map[string]cache.Config{subjectNamespace: {}, accountsNamespace: {}}},
-			&rbacv1.RoleBinding{}:              {Label: managed},
-			&rbacv1.ClusterRoleBinding{}:       {Label: managed},
+			&egressapi.EgressCredential{}: {Namespaces: map[string]cache.Config{policyNamespace: {}}},
+			&corev1.ServiceAccount{}:      {Namespaces: map[string]cache.Config{subjectNamespace: {}, accountsNamespace: {}}},
+			&rbacv1.RoleBinding{}:         {Label: managed},
+			&rbacv1.ClusterRoleBinding{}:  {Label: managed},
 		}},
 	})
 	if err != nil {
@@ -529,3 +526,19 @@ func clusterBindingKeys(bindings []*rbacv1.ClusterRoleBinding) []string {
 	}
 	return keys
 }
+
+func eventually(t *testing.T, what string, check func() (bool, string)) {
+	t.Helper()
+	var state string
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		var ok bool
+		if ok, state = check(); ok {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s; last state: %s", what, state)
+}
+
+// grantReady reports whether the grant's KubernetesReady condition has reason.

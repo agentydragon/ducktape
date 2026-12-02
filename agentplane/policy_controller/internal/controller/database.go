@@ -125,6 +125,18 @@ func (r *Reconciler) ensureDatabaseAccountSet(ctx context.Context, account *poli
 		CredentialRef: &policyapi.CredentialRef{Name: name},
 	}}}
 	return r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		current, err := tx.Policy(identitystore.Account, account.Name)
+		if err != nil {
+			return err
+		}
+		var live policyapi.ManagedServiceAccount
+		if err := current.Decode(&live); err != nil {
+			return err
+		}
+		if live.UID != account.UID || live.Generation != account.Generation || live.DeletionTimestamp != nil ||
+			!policyapi.Live(live.Spec.ExpiresAt, time.Now()) {
+			return identitystore.ErrPolicyChanged
+		}
 		var set policyapi.PolicySet
 		record, err := tx.Policy(identitystore.Set, name)
 		switch {
@@ -133,7 +145,7 @@ func (r *Reconciler) ensureDatabaseAccountSet(ctx context.Context, account *poli
 			set = policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{
 				Name: name, Namespace: r.PolicyNamespace, UID: types.UID(uid.String()), Generation: 1,
 				CreationTimestamp: metav1.Now(),
-				OwnerReferences:   []metav1.OwnerReference{*metav1.NewControllerRef(account, policyapi.SchemeGroupVersion.WithKind("ManagedServiceAccount"))},
+				OwnerReferences:   []metav1.OwnerReference{*metav1.NewControllerRef(account, databaseAccountOwnerKind)},
 			}, Spec: spec}
 			block := false
 			set.OwnerReferences[0].BlockOwnerDeletion = &block
@@ -288,7 +300,27 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 		case sandboxapi.SandboxKind:
 			object = &sandboxapi.Sandbox{}
 		case "ManagedServiceAccount":
-			object = &policyapi.ManagedServiceAccount{}
+			// Legacy record UID references cannot be carried across this cutover.
+			continue
+		case "PostgresManagedServiceAccount":
+			if ref.APIVersion != databaseAccountOwnerKind.GroupVersion().String() {
+				return false, fmt.Errorf("unsupported account owner API %s", ref.APIVersion)
+			}
+			record, err := r.Policies.Policy(ctx, identitystore.Account, ref.Name)
+			if errors.Is(err, identitystore.ErrPolicyNotFound) {
+				continue
+			}
+			if err != nil {
+				return false, err
+			}
+			var account policyapi.ManagedServiceAccount
+			if err := record.Decode(&account); err != nil {
+				return false, err
+			}
+			if account.UID == ref.UID && account.DeletionTimestamp == nil && policyapi.Live(account.Spec.ExpiresAt, time.Now()) {
+				return true, nil
+			}
+			continue
 		default:
 			return false, fmt.Errorf("unsupported owner %s/%s", ref.Kind, ref.Name)
 		}

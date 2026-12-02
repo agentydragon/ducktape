@@ -331,9 +331,10 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
         if doc["kind"] == "PolicySet"
     }
     account_grants = {
-        (grant["spec"]["serviceAccount"]["namespace"], grant["spec"]["serviceAccount"]["name"]): set(
-            grant["spec"]["roleSets"]
-        )
+        (
+            grant["spec"]["forProvider"]["serviceAccount"]["namespace"],
+            grant["spec"]["forProvider"]["serviceAccount"]["name"],
+        ): set(grant["spec"]["forProvider"]["roleSets"])
         for grant in staging_manifests
         if grant["kind"] == "ServiceAccountGrant"
     }

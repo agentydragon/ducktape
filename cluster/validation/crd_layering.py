@@ -28,6 +28,9 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "Identity.agentplane.m.allegedly.works",
         "PolicySet.agentplane.m.allegedly.works",
         "PolicyBinding.agentplane.m.allegedly.works",
+        "ManagedServiceAccount.agentplane.m.allegedly.works",
+        "ServiceAccountGrant.agentplane.m.allegedly.works",
+        "KubernetesRoleSet.agentplane.m.allegedly.works",
     },
     "crossplane-provider-litellm": {
         "Key.litellm.m.crossplane.io",
@@ -100,10 +103,6 @@ OPERATOR_CRDS: dict[str, set[str]] = {
     },
     "agentplane-crds": {
         "EgressCredential",
-        "Identity",
-        "KubernetesRoleSet",
-        "ServiceAccountGrant",
-        "ManagedServiceAccount",
         "WorkloadCredential",
         "Sandbox.agentplane.allegedly.works",
         "SandboxTemplate.agentplane.allegedly.works",

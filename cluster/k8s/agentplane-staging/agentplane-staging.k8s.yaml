@@ -11528,15 +11528,16 @@ spec:
   ingress:
     - {}
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: cluster-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterRole: cluster-diagnostics-reader
-      type: cluster_role_binding
+  forProvider:
+    rules:
+      - clusterRole: cluster-diagnostics-reader
+        type: cluster_role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -11549,19 +11550,20 @@ spec:
       - clusterRole: cluster-diagnostics-reader
         type: kubernetes_cluster_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: coinbase
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: claude-ai-coinbase-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: claude-ai-coinbase-reader
+        type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -11597,19 +11599,20 @@ spec:
           - GET
         type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: haku-sandbox-write
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - haku-sandbox
-      role:
-        kind: Role
-        name: haku-sandbox-admin
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - haku-sandbox
+        role:
+          kind: Role
+          name: haku-sandbox-admin
+        type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -11626,19 +11629,20 @@ spec:
           name: haku-sandbox-admin
         type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: ovh-billing
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: ovh-billing-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: ovh-billing-reader
+        type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -11686,19 +11690,20 @@ spec:
           - /1.0/service/**
         type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: plaid-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - plaid-mcp
-      role:
-        kind: Role
-        name: plaid-finance-diagnostics-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - plaid-mcp
+        role:
+          kind: Role
+          name: plaid-finance-diagnostics-reader
+        type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -11774,17 +11779,18 @@ spec:
           - /api/query
         type: egress
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: public-inventory
   namespace: agentplane-staging
 spec:
-  rules:
-    - clusterRole: public-coder-agent-cluster-metadata-reader
-      type: cluster_role_binding
-    - clusterRole: public-coder-agent-node-reader
-      type: cluster_role_binding
+  forProvider:
+    rules:
+      - clusterRole: public-coder-agent-cluster-metadata-reader
+        type: cluster_role_binding
+      - clusterRole: public-coder-agent-node-reader
+        type: cluster_role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -11799,19 +11805,20 @@ spec:
       - clusterRole: public-coder-agent-node-reader
         type: kubernetes_cluster_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: sandbox-tool-config
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: agentplane-sandbox-tool-config-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: agentplane-sandbox-tool-config-reader
+        type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -11828,111 +11835,112 @@ spec:
           name: agentplane-sandbox-tool-config-reader
         type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: shared-diagnostics
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - activitywatch
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-logs
-      type: role_binding
-    - namespaces:
-        - activitywatch
-        - agent-sandbox-system
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - public-coder-agent
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-metadata
-      type: role_binding
-    - namespaces:
-        - clickhouse
-      role:
-        kind: Role
-        name: agent-clickhouse-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - haku-console
-      role:
-        kind: Role
-        name: agent-haku-console-metadata-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: agent-public-coder-extended-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - ducktape-flux
-      role:
-        kind: Role
-        name: ducktape-flux-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: public-coder-agent-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - activitywatch
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-logs
+        type: role_binding
+      - namespaces:
+          - activitywatch
+          - agent-sandbox-system
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - public-coder-agent
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-metadata
+        type: role_binding
+      - namespaces:
+          - clickhouse
+        role:
+          kind: Role
+          name: agent-clickhouse-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - haku-console
+        role:
+          kind: Role
+          name: agent-haku-console-metadata-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: agent-public-coder-extended-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - ducktape-flux
+        role:
+          kind: Role
+          name: ducktape-flux-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: public-coder-agent-reader
+        type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12041,19 +12049,20 @@ spec:
           name: public-coder-agent-reader
         type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: spend-policy-config
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - plaid-mcp
-      role:
-        kind: Role
-        name: plaid-spend-finance-config-reader
-      type: role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - plaid-mcp
+        role:
+          kind: Role
+          name: plaid-spend-finance-config-reader
+        type: role_binding
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -12070,113 +12079,114 @@ spec:
           name: plaid-spend-finance-config-reader
         type: kubernetes_role_binding
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: claude-ai-static
   namespace: agentplane-staging
 spec:
-  rules:
-    - namespaces:
-        - activitywatch
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-logs
-      type: role_binding
-    - namespaces:
-        - activitywatch
-        - agent-sandbox-system
-        - agentplane-staging
-        - airlock
-        - authentik
-        - cert-manager
-        - cli-proxy-api
-        - clickhouse
-        - cnpg-system
-        - external-dns
-        - flux-system
-        - forgejo
-        - gatus
-        - grocy-sf
-        - grocy-vallejo
-        - ha-mcp
-        - haku-ci
-        - kyverno
-        - litellm
-        - loki
-        - monitoring
-        - nix-cache
-        - node-feature-discovery
-        - nvidia-device-plugin
-        - oci-cache
-        - ollama
-        - proxmox-proxy
-        - public-coder-agent
-        - study-casino
-        - tana-mcp
-      role:
-        kind: ClusterRole
-        name: agent-readable-namespace-metadata
-      type: role_binding
-    - namespaces:
-        - clickhouse
-      role:
-        kind: Role
-        name: agent-clickhouse-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - haku-console
-      role:
-        kind: Role
-        name: agent-haku-console-metadata-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: agent-public-coder-extended-diagnostics-reader
-      type: role_binding
-    - namespaces:
-        - agentplane-staging
-      role:
-        kind: Role
-        name: claude-ai-sandbox-reader
-      type: role_binding
-    - namespaces:
-        - public-coder-agent
-      role:
-        kind: Role
-        name: public-coder-agent-reader
-      type: role_binding
-    - clusterRole: cluster-diagnostics-reader
-      type: cluster_role_binding
+  forProvider:
+    rules:
+      - namespaces:
+          - activitywatch
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-logs
+        type: role_binding
+      - namespaces:
+          - activitywatch
+          - agent-sandbox-system
+          - agentplane-staging
+          - airlock
+          - authentik
+          - cert-manager
+          - cli-proxy-api
+          - clickhouse
+          - cnpg-system
+          - external-dns
+          - flux-system
+          - forgejo
+          - gatus
+          - grocy-sf
+          - grocy-vallejo
+          - ha-mcp
+          - haku-ci
+          - kyverno
+          - litellm
+          - loki
+          - monitoring
+          - nix-cache
+          - node-feature-discovery
+          - nvidia-device-plugin
+          - oci-cache
+          - ollama
+          - proxmox-proxy
+          - public-coder-agent
+          - study-casino
+          - tana-mcp
+        role:
+          kind: ClusterRole
+          name: agent-readable-namespace-metadata
+        type: role_binding
+      - namespaces:
+          - clickhouse
+        role:
+          kind: Role
+          name: agent-clickhouse-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - haku-console
+        role:
+          kind: Role
+          name: agent-haku-console-metadata-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: agent-public-coder-extended-diagnostics-reader
+        type: role_binding
+      - namespaces:
+          - agentplane-staging
+        role:
+          kind: Role
+          name: claude-ai-sandbox-reader
+        type: role_binding
+      - namespaces:
+          - public-coder-agent
+        role:
+          kind: Role
+          name: public-coder-agent-reader
+        type: role_binding
+      - clusterRole: cluster-diagnostics-reader
+        type: cluster_role_binding
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -12187,17 +12197,18 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: shared-diagnostics
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-  serviceAccount:
-    name: shared-diagnostics
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+    serviceAccount:
+      name: shared-diagnostics
+      namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -12239,19 +12250,20 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: public-coder
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-    - public-inventory
-    - cluster-diagnostics
-  serviceAccount:
-    name: public-coder
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+      - public-inventory
+      - cluster-diagnostics
+    serviceAccount:
+      name: public-coder
+      namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -12293,23 +12305,24 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: finance-agent
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-    - public-inventory
-    - cluster-diagnostics
-    - coinbase
-    - ovh-billing
-    - spend-policy-config
-    - plaid-diagnostics
-  serviceAccount:
-    name: finance-agent
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+      - public-inventory
+      - cluster-diagnostics
+      - coinbase
+      - ovh-billing
+      - spend-policy-config
+      - plaid-diagnostics
+    serviceAccount:
+      name: finance-agent
+      namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -12351,22 +12364,23 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: haku
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - shared-diagnostics
-    - cluster-diagnostics
-    - haku-sandbox-write
-    - coinbase
-    - ovh-billing
-    - plaid-diagnostics
-  serviceAccount:
-    name: haku
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - shared-diagnostics
+      - cluster-diagnostics
+      - haku-sandbox-write
+      - coinbase
+      - ovh-billing
+      - plaid-diagnostics
+    serviceAccount:
+      name: haku
+      namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -12435,19 +12449,20 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: claude-ai
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - coinbase
-    - plaid-diagnostics
-    - claude-ai-static
-  serviceAccount:
-    name: claude-ai
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - coinbase
+      - plaid-diagnostics
+      - claude-ai-static
+    serviceAccount:
+      name: claude-ai
+      namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -12489,18 +12504,19 @@ metadata:
   namespace: agentplane-staging-k8s-accounts
 automountServiceAccountToken: false
 ---
-apiVersion: agentplane.allegedly.works/v1alpha1
+apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: ServiceAccountGrant
 metadata:
   name: haku-agent
   namespace: agentplane-staging
 spec:
-  roleSets:
-    - coinbase
-    - plaid-diagnostics
-  serviceAccount:
-    name: haku-agent
-    namespace: agentplane-staging-k8s-accounts
+  forProvider:
+    roleSets:
+      - coinbase
+      - plaid-diagnostics
+    serviceAccount:
+      name: haku-agent
+      namespace: agentplane-staging-k8s-accounts
 ---
 apiVersion: agentplane.allegedly.works/v1alpha1
 kind: EgressCredential
@@ -12950,52 +12966,13 @@ rules:
       - update
       - patch
       - get
-      - list
-      - watch
+      - delete
   - apiGroups:
       - agentplane.allegedly.works
     resources:
       - sandboxes
     verbs:
       - get
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - kubernetesrolesets
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - serviceaccountgrants
-    verbs:
-      - get
-      - list
-      - watch
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - managedserviceaccounts
-    verbs:
-      - get
-      - list
-      - watch
-      - delete
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - serviceaccountgrants/status
-    verbs:
-      - patch
-  - apiGroups:
-      - agentplane.allegedly.works
-    resources:
-      - managedserviceaccounts/status
-    verbs:
-      - patch
   - apiGroups:
       - ""
     resources:
@@ -13093,22 +13070,27 @@ spec:
         operations:
           - CREATE
           - UPDATE
+          - DELETE
         resources:
           - egresscredentials
   validations:
-    - expression: variables.owned && object.metadata.name == 'k8s-account-' + variables.owner.name
-      message: The Policy Controller writes only a ManagedServiceAccount's use, named for and controlled by that account alone.
-    - expression: "!variables.owned || request.operation != 'UPDATE' || oldObject.metadata.?ownerReferences.orValue([]).exists(r, r.uid == variables.owner.uid && r.?controller.orValue(false))"
-      message: The Policy Controller never takes over an object its ManagedServiceAccount did not control.
-    - expression: "!variables.owned || (has(object.spec.source.kubernetesServiceAccount) && object.spec.source.kubernetesServiceAccount.namespace == 'agentplane-staging-k8s-accounts' && object.spec.source.kubernetesServiceAccount.name == variables.owner.name)"
+    - expression: request.namespace == 'agentplane-staging' && variables.ann[?'policy.agentplane.allegedly.works/intent-source'].orValue('') == 'postgres' && variables.labels[?'app.kubernetes.io/managed-by'].orValue('') == 'agentplane-policy-controller' && variables.labels[?'policy.agentplane.allegedly.works/policy-namespace'].orValue('') == 'agentplane-staging' && variables.uid.matches('^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') && variables.account != '' && variables.credential.metadata.name == 'k8s-account-' + variables.account && size(variables.credential.metadata.?ownerReferences.orValue([])) == 0
+      message: The Policy Controller writes only credentials owned by a PostgreSQL account record.
+    - expression: request.operation != 'UPDATE' || (oldObject.metadata.?annotations.orValue({})[?'policy.agentplane.allegedly.works/intent-source'].orValue('') == 'postgres' && oldObject.metadata.?labels.orValue({})[?'policy.agentplane.allegedly.works/managed-service-account-uid'].orValue('') == variables.uid && size(oldObject.metadata.?ownerReferences.orValue([])) == 0)
+      message: The Policy Controller cannot take over a foreign credential.
+    - expression: request.operation == 'DELETE' || (has(object.spec.source.kubernetesServiceAccount) && object.spec.source.kubernetesServiceAccount.namespace == 'agentplane-staging-k8s-accounts' && object.spec.source.kubernetesServiceAccount.name == variables.account)
       message: A managed account's EgressCredential acts as that account's ServiceAccount.
   variables:
-    - expression: object.metadata.?ownerReferences.orValue([])
-      name: owners
-    - expression: size(variables.owners) == 1 && variables.owners[0].apiVersion == 'agentplane.allegedly.works/v1alpha1' && variables.owners[0].kind == 'ManagedServiceAccount' && variables.owners[0].?controller.orValue(false)
-      name: owned
-    - expression: variables.owners[0]
-      name: owner
+    - expression: "request.operation == 'DELETE' ? oldObject : object"
+      name: credential
+    - expression: variables.credential.metadata.?annotations.orValue({})
+      name: ann
+    - expression: variables.credential.metadata.?labels.orValue({})
+      name: labels
+    - expression: variables.ann[?'policy.agentplane.allegedly.works/managed-service-account'].orValue('')
+      name: account
+    - expression: variables.labels[?'policy.agentplane.allegedly.works/managed-service-account-uid'].orValue('')
+      name: uid
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

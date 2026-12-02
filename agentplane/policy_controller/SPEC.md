@@ -16,18 +16,19 @@ Kubernetes client configuration and telemetry still use their infrastructure env
 
 ## Expiry
 
-The controller deletes a `PolicyBinding`, `ServiceAccountGrant` or `ManagedServiceAccount` once
-its `expiresAt` passes, and is the only deleter. The pass that deletes one also treats it as gone,
-removing what it kept in the same pass. Until it is deleted, an expired object is absent to
-readers too: the shared reader (`agentplane/policy/reader`) skips a `PolicyBinding` past its
-`expiresAt` and tells its watchers at that instant, so a controller outage does not extend a
-grant. Liveness is derived from `expiresAt` in that one reader; individual services never carry
-expiry logic of their own. These three kinds are the only ones with an expiry. An object that a GitOps tool owns must not set `expiresAt`, or the tool recreates it.
+PolicyBinding readers filter expired bindings at their deadline. The Policy Controller removes
+expired bindings and reconciles their native effects.
 
-An owner's clock is the only clock. A binding or grant that a `ManagedServiceAccount` owns goes with
-the account and must not set its own `expiresAt`. Admission cannot see ownerReferences, so the
-controller checks this instead. Such an object reports `KubernetesReady` `False` with reason
-`ConflictingExpiry`, keeps no native bindings and is not expired until the conflict is removed.
+For ManagedServiceAccount and ServiceAccountGrant the leader records expiry in PostgreSQL in a
+separate loop that does not wait for Kubernetes requests. A successful Delete RPC also records intent to remove the exact UID.
+Pending removal reserves the name, excludes the record from new realization, and remains visible
+on Get as `removal_requested_at`. The same rules apply to explicit KubernetesRoleSet deletion.
+Updates cannot resurrect expired or pending records. Get returns NotFound after the worker has
+confirmed removal. A successful Kubernetes delete request can leave a finalizing object; cleanup
+requires observed absence. A target outage can therefore leave working RBAC after the expiry or
+revocation commits. Work resumes from PostgreSQL on retry, including after leader replacement.
+GitOps standing declarations should omit expiry; to recreate a removed record, create a new
+Crossplane declaration with a new UID.
 
 ## Grants
 
@@ -161,61 +162,36 @@ name-based ServiceAccount grant before cleanup or owner-reference garbage collec
 prevents that binding from belonging to a later Sandbox incarnation. Revoke's resourceVersion
 precondition prevents deleting a binding edited or replaced after its read.
 
-## ServiceAccount grants
+## Kubernetes account intent
 
-- A `ServiceAccountGrant` in the policy namespace attaches `KubernetesRoleSet`s in its own
-  namespace to one ServiceAccount, named by namespace and name. Its role sets'
-  `role_binding` and `cluster_role_binding` rules mean what the `PolicySet` Kubernetes rule types
-  mean, and the controller keeps their native bindings exactly as it keeps a binding's: one per
-  grant, role and namespace; additive across grants and bindings on one account; converged on
-  every change; never adopted on name alone; a recreated ServiceAccount bound afresh. A grant's
-  native bindings carry its name and UID in place of a binding's, so a grant and a binding never
-  share or prune each other's.
-- A grant binds whatever ServiceAccount currently has its name; only `ManagedServiceAccount` refuses
-  a foreign account of the same name.
-- A role set naming a role the controller has no `bind` permission for reports `ApplyFailed`: the
-  apiserver refuses the native binding.
-- The ServiceAccount may live in a subject namespace or the accounts namespace, in the cluster the
-  controller runs in.
-- Its status is a binding's: `KubernetesReady` with reasons `Applied`, `SubjectNotWatched`,
-  `SubjectMissing`, `RoleMissing`, `RoleSetUnavailable`, `ConflictingExpiry` or `ApplyFailed`, and
-  `status.missingRoles`.
+PolicyService's Get/Create/Update/Delete methods for ManagedServiceAccount, ServiceAccountGrant and
+KubernetesRoleSet use PostgreSQL only. `reader_services` admits read callers and
+`policy_manager_services` admits mutations. Staging only authorizes the Crossplane provider SVID
+to manage this catalog. Creates can use a caller-scoped idempotency key; updates and deletion
+require the exact record UID. Kubernetes admission and RBAC still authorize each target effect.
 
-## Managed ServiceAccounts
+A ServiceAccountGrant attaches role sets to a named ServiceAccount in the accounts namespace or a
+configured subject namespace. Multiple grants add independently; each names explicit namespaces
+and existing roles, and never defines permissions itself. The controller resolves the current
+ServiceAccount UID and labels grants by PostgreSQL record UID, subject UID and source.
+`KubernetesReady` reports apply errors and missing roles, sets or subjects. Missing roles or sets
+do not block the remaining valid ones. A role set pending removal stops contributing to all
+grants; its record is retained until the worker completes a grant sweep without outstanding cleanup.
 
-- For a `ManagedServiceAccount`, the controller creates a ServiceAccount of the same name in the accounts namespace, labeled with the account's UID, and records that
-  incarnation in `status.serviceAccount`. One deleted by hand is recreated.
-- A ServiceAccount at that name without this account's UID label is never adopted: the reconcile
-  fails, `status.serviceAccount` stays unset and `KubernetesReady` is `False` with reason
-  `ServiceAccountConflict` until the name is free. One created for an earlier
-  account of the same name is deleted and replaced.
-- It also keeps the account's use, as cdk8s renders it for a static account
-  (`cluster/cdk8s/agentplane/kubernetes_accounts.py`), both named `k8s-account-<name>` in the policy
-  namespace and controlled by the account, so garbage collection removes them with it: an
-  `EgressCredential` with source `kubernetesServiceAccount` naming the created ServiceAccount and
-  target `Authorization` `schemeToken` `Bearer`, and a one-rule `PolicySet`, an `egress` rule for the
-  local API server host with `clusterInternal`, whose `credentialRef` names that credential. A
-  binding naming the set lets its subject act as the account through the proxy. Both are written
-  only after the ServiceAccount is the account's own, and restored when edited or deleted by hand.
-- An `EgressCredential` or `PolicySet` at that name the account does not control, or one being
-  deleted, is never adopted: `KubernetesReady` is `False` with reason `EgressCredentialConflict` or
-  `PolicySetConflict` until the name is free. An earlier account's of the same name block a new one
-  until garbage collection removes them.
-- A `ValidatingAdmissionPolicy` (`cluster/cdk8s/agentplane/managed_account_admission.py`) admits the
-  controller's `EgressCredential` and `PolicySet` writes only in that shape, controlled by the one
-  `ManagedServiceAccount` they are named for, and never an update of an object that account did not
-  already control; its RBAC on both kinds cannot name objects and covers the whole policy namespace.
-- Once the account is gone, through expiry, its owner's deletion or by hand, the controller deletes
-  the ServiceAccounts labeled with its UID and, in the same pass, every native binding on each of
-  them, whichever binding or grant keeps it. No ownerReference reaches across namespaces, and no
-  finalizer holds the account. Grants, bindings, the credential and the use set the account owns go
-  by garbage collection.
-- Its `KubernetesReady` condition is `Created`, `ServiceAccountConflict`, `EgressCredentialConflict`,
-  `PolicySetConflict`, or `ConflictingExpiry` naming each binding or grant it owns that sets its own
-  `expiresAt`.
-- Deleting the ServiceAccount is not revocation by itself: RBAC matches by name, and impersonation
-  needs no ServiceAccount object. The native bindings are the authority, which is why they go in
-  the same pass; a grant whose ServiceAccount is missing keeps none (`SubjectMissing`).
+A ManagedServiceAccount creates a ServiceAccount in the accounts namespace and records its UID.
+The worker also keeps an EgressCredential and a PolicySet named `k8s-account-<name>`. The
+credential uses the Kubernetes ServiceAccount source and a Bearer token target; the set has one
+cluster-internal egress rule for the local API server. Existing PolicyBindings can grant use of
+that set. The native effects are explicitly reconciled by the worker, without a Kubernetes
+ownerReference to database intent. A validating admission policy limits the controller's credential
+writes and prevents taking over a static or foreign credential. The worker never adopts a
+same-named ServiceAccount, EgressCredential or PolicySet belonging to another owner.
+
+On removal the worker withdraws the PolicySet and deletes the credential, ServiceAccount and
+controller-owned native bindings for that account incarnation. Revocation needs to remove the
+bindings: RBAC matches by name and impersonation does not require a ServiceAccount object.
+Per-grant cleanup is independent: a name-based ServiceAccountGrant can bind a later account of
+the same name if it still expresses active intent. No legacy owner references or UIDs are imported.
 
 ## Workload credentials
 

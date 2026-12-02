@@ -8,7 +8,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from pathlib import Path
 
-from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import KubernetesRoleSet, KubernetesRoleSetSpec
+from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
+    KubernetesRoleSet,
+    KubernetesRoleSetSpec,
+    KubernetesRoleSetSpecForProvider,
+)
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
 from cdk8s import ApiObjectMetadata, App, Chart, Duration
 from cdk8s_plus_34 import DeploymentStrategy, PercentOrAbsolute, ServiceAccount
@@ -860,7 +864,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             chart,
             f"kubernetes-role-set-{name}",
             metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-            spec=KubernetesRoleSetSpec(rules=agent_access_profiles.role_set_rules_for_grants(grants)),
+            spec=KubernetesRoleSetSpec(
+                for_provider=KubernetesRoleSetSpecForProvider(
+                    rules=agent_access_profiles.role_set_rules_for_grants(grants)
+                )
+            ),
         )
         if not env.identity_catalog:
             PolicySet(
@@ -886,7 +894,9 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         "kubernetes-role-set-claude-ai-static",
         metadata=ApiObjectMetadata(name=agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET, namespace=env.namespace),
         spec=KubernetesRoleSetSpec(
-            rules=agent_access_profiles.role_set_rules_for_grants(agent_access_profiles.CLAUDE_AI_STATIC_GRANTS)
+            for_provider=KubernetesRoleSetSpecForProvider(
+                rules=agent_access_profiles.role_set_rules_for_grants(agent_access_profiles.CLAUDE_AI_STATIC_GRANTS)
+            )
         ),
     )
     _add_launch_accounts(chart, env, role_sets=role_sets)

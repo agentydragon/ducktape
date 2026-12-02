@@ -96,7 +96,9 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
     for docs in (staging_manifests, identity_catalog_manifests):
         identities = _names(docs, "Identity")
         policy_sets = {doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "PolicySet")}
-        role_sets = {doc["metadata"]["name"]: doc["spec"]["rules"] for doc in _of(docs, "KubernetesRoleSet")}
+        role_sets = {
+            doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"] for doc in _of(docs, "KubernetesRoleSet")
+        }
         credentials = {doc["metadata"]["name"]: doc["spec"]["source"] for doc in _of(docs, "EgressCredential")}
         grants = _of(docs, "ServiceAccountGrant")
 
@@ -117,12 +119,13 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
             grant = one(
                 doc
                 for doc in grants
-                if doc["spec"]["serviceAccount"] == {"name": account.name, "namespace": account.namespace}
+                if doc["spec"]["forProvider"]["serviceAccount"]
+                == {"name": account.name, "namespace": account.namespace}
             )
             expected_role_sets = set(expected_role_set_rules)
             if name == "claude-ai":
                 expected_role_sets.add(agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET)
-            assert set(grant["spec"]["roleSets"]) == expected_role_sets
+            assert set(grant["spec"]["forProvider"]["roleSets"]) == expected_role_sets
             assert {name: role_sets[name] for name in expected_role_set_rules} == expected_role_set_rules
 
     assert all(rules[0] == rules[1] for rules in effective_rules.values())
@@ -181,8 +184,8 @@ def test_every_grant_names_role_sets_and_an_account_that_exist(
     accounts = _names(identity_catalog_manifests, "ServiceAccount")
     for grant in grants:
         namespace = grant["metadata"]["namespace"]
-        assert {(namespace, name) for name in grant["spec"]["roleSets"]} <= role_sets, grant["metadata"]
-        account = grant["spec"]["serviceAccount"]
+        assert {(namespace, name) for name in grant["spec"]["forProvider"]["roleSets"]} <= role_sets, grant["metadata"]
+        account = grant["spec"]["forProvider"]["serviceAccount"]
         assert (account["namespace"], account["name"]) in accounts, grant["metadata"]
 
 

@@ -11,8 +11,8 @@
 # gazelle:resolve py agentplane_m_policybinding_crds //cluster/cdk8s/providers/crossplane:policy_binding
 # gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 # gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity
-# gazelle:resolve py agentplane_kubernetesroleset_crds //agentplane/crds:kubernetesroleset
-# gazelle:resolve py agentplane_serviceaccountgrant_crds //agentplane/crds:serviceaccountgrant
+# gazelle:resolve py agentplane_m_kubernetesroleset_crds //cluster/cdk8s/providers/crossplane:kubernetes_role_set
+# gazelle:resolve py agentplane_m_serviceaccountgrant_crds //cluster/cdk8s/providers/crossplane:service_account_grant
 # gazelle:resolve py agentplane_workloadcredential_crds //agentplane/crds:workloadcredential
 # gazelle:resolve py cilium_crds //cluster/cdk8s/providers/cilium:ciliumnetworkpolicy
 # gazelle:resolve py crossplane_pkg_provider_crds //cluster/cdk8s/providers/crossplane:provider
@@ -2337,12 +2337,12 @@ py_library(
     visibility = ["//cluster/cdk8s:deployment_consumers"],
     deps = [
         ":namespace_access",
-        "//agentplane/crds:kubernetesroleset",
         "//cluster/cdk8s/agentplane:kubernetes_grants",
         "//cluster/cdk8s/plaid_mcp:pgweb",
         "//cluster/cdk8s/plaid_mcp:spend",
         "//cluster/cdk8s/providers/agentplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/agentplane:policy_set",
+        "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",

@@ -118,13 +118,10 @@ func run(c config) error {
 	// The cache holds the Kubernetes account and credential inputs and the native bindings
 	// carrying this controller's label. PolicyService reads its policy records from PostgreSQL.
 	byObject := map[client.Object]cache.ByObject{
-		&policyapi.KubernetesRoleSet{}:     {Namespaces: only(c.PolicyNamespace)},
-		&policyapi.ServiceAccountGrant{}:   {Namespaces: only(c.PolicyNamespace)},
-		&policyapi.ManagedServiceAccount{}: {Namespaces: only(c.PolicyNamespace)},
-		&egressapi.EgressCredential{}:      {Namespaces: only(c.PolicyNamespace)},
-		&corev1.ServiceAccount{}:           {Namespaces: only(append(slices.Clone(c.SubjectNamespaces), c.AccountsNamespace)...)},
-		&rbacv1.RoleBinding{}:              {Label: ours},
-		&rbacv1.ClusterRoleBinding{}:       {Label: ours},
+		&egressapi.EgressCredential{}: {Namespaces: only(c.PolicyNamespace)},
+		&corev1.ServiceAccount{}:      {Namespaces: only(append(slices.Clone(c.SubjectNamespaces), c.AccountsNamespace)...)},
+		&rbacv1.RoleBinding{}:         {Label: ours},
+		&rbacv1.ClusterRoleBinding{}:  {Label: ours},
 	}
 	issuesWorkloadCredentials := c.WorkloadIssuer != ""
 	if issuesWorkloadCredentials {

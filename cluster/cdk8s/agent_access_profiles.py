@@ -12,9 +12,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from agentplane_kubernetesroleset_crds.works.allegedly.agentplane import (
-    KubernetesRoleSetSpecRules,
-    KubernetesRoleSetSpecRulesRoleKind,
+from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
+    KubernetesRoleSetSpecForProviderRules,
+    KubernetesRoleSetSpecForProviderRulesRoleKind,
 )
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySetSpecForProviderRules,
@@ -198,11 +198,11 @@ def rules_for_grants(grants: Sequence[KubernetesGrant]) -> list[PolicySetSpecFor
     ]
 
 
-def role_set_rules_for_grants(grants: Sequence[KubernetesGrant]) -> list[KubernetesRoleSetSpecRules]:
+def role_set_rules_for_grants(grants: Sequence[KubernetesGrant]) -> list[KubernetesRoleSetSpecForProviderRules]:
     """Render Kubernetes grants as the rules a KubernetesRoleSet materializes."""
     role_kinds = {
-        "Role": KubernetesRoleSetSpecRulesRoleKind.ROLE,
-        "ClusterRole": KubernetesRoleSetSpecRulesRoleKind.CLUSTER_ROLE,
+        "Role": KubernetesRoleSetSpecForProviderRulesRoleKind.ROLE,
+        "ClusterRole": KubernetesRoleSetSpecForProviderRulesRoleKind.CLUSTER_ROLE,
     }
     role_bindings, cluster_roles = _bindings_for_grants(grants)
     return [

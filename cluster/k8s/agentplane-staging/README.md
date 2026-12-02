@@ -152,6 +152,11 @@ deletes any remaining legacy objects with their CRDs. Check external declaration
 deleting the CRDs. To roll back after deletion, restore the previous CRD install list before restoring
 the previous Kubernetes policy declarations.
 
+## Kubernetes account intent
+
+Follow the [staged cutover and legacy retirement procedure](kubernetes-account-cutover.md)
+when moving the three Kubernetes account intent kinds to PolicyService.
+
 ## Browser notifications
 
 `web-push-vapid.sops.yaml` owns a staging-only P-256 VAPID identity. The

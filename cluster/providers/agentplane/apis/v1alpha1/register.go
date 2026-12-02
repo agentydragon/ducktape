@@ -25,8 +25,11 @@ var (
 
 // Managed kind metadata.
 var (
-	IdentityKind                  = reflect.TypeOf(Identity{}).Name()
-	IdentityGroupVersionKind      = SchemeGroupVersion.WithKind(IdentityKind)
-	PolicyBindingGroupVersionKind = SchemeGroupVersion.WithKind("PolicyBinding")
-	PolicySetGroupVersionKind     = SchemeGroupVersion.WithKind("PolicySet")
+	ManagedServiceAccountGroupVersionKind = SchemeGroupVersion.WithKind("ManagedServiceAccount")
+	ServiceAccountGrantGroupVersionKind   = SchemeGroupVersion.WithKind("ServiceAccountGrant")
+	KubernetesRoleSetGroupVersionKind     = SchemeGroupVersion.WithKind("KubernetesRoleSet")
+	IdentityKind                          = reflect.TypeOf(Identity{}).Name()
+	IdentityGroupVersionKind              = SchemeGroupVersion.WithKind(IdentityKind)
+	PolicyBindingGroupVersionKind         = SchemeGroupVersion.WithKind("PolicyBinding")
+	PolicySetGroupVersionKind             = SchemeGroupVersion.WithKind("PolicySet")
 )

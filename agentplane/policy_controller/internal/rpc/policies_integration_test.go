@@ -254,3 +254,51 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "replacement Sandbox cannot reuse launcher grant", err, codes.NotFound)
 }
+
+func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T) {
+	f := openPolicyFixture(t, newKubeClient(t))
+	ctx := testContext(t)
+	spec := &resourcepb.ServiceAccountGrantSpec{
+		ServiceAccount: &resourcepb.ServiceAccountTarget{Namespace: "test", Name: "reader"},
+		RoleSets:       []string{"read"},
+	}
+	request := &policypb.CreateServiceAccountGrantRequest{Name: "grant", Spec: spec, IdempotencyKey: "declaration"}
+	_, err := f.operator.CreateServiceAccountGrant(ctx, request)
+	wantCode(t, "a regular writer cannot create native RBAC intent", err, codes.PermissionDenied)
+	invalid := proto.CloneOf(request)
+	invalid.Spec.RoleSets = nil
+	_, err = f.provider.CreateServiceAccountGrant(ctx, invalid)
+	wantCode(t, "empty role sets", err, codes.InvalidArgument)
+
+	created, err := f.provider.CreateServiceAccountGrant(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := created.GetRecord().GetIdentity().GetUid()
+	if _, err := uuid.Parse(uid); err != nil {
+		t.Fatalf("record UID %q: %v", uid, err)
+	}
+	retry, err := f.provider.CreateServiceAccountGrant(ctx, request)
+	if err != nil || retry.GetRecord().GetIdentity().GetUid() != uid {
+		t.Fatalf("retry did not recover the existing record: %v %v", retry, err)
+	}
+	remove := &policypb.DeleteServiceAccountGrantRequest{Name: request.Name, RecordUid: uuid.NewString()}
+	_, err = f.provider.DeleteServiceAccountGrant(ctx, remove)
+	wantCode(t, "stale deletion is fenced", err, codes.Aborted)
+	remove.RecordUid = uid
+	_, err = f.operator.DeleteServiceAccountGrant(ctx, remove)
+	wantCode(t, "a regular writer cannot revoke arbitrary grants", err, codes.PermissionDenied)
+	if _, err := f.provider.DeleteServiceAccountGrant(ctx, remove); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.provider.GetServiceAccountGrant(ctx, &policypb.GetServiceAccountGrantRequest{
+		Name: request.Name, CreateIdempotencyKey: request.IdempotencyKey,
+	})
+	if err != nil || got.GetRecord().GetRemovalRequestedAt() == nil || got.GetRecord().GetIdentity().GetUid() != uid {
+		t.Fatalf("delete did not retain a pending record: %v %v", got, err)
+	}
+	_, err = f.provider.UpdateServiceAccountGrant(ctx, &policypb.UpdateServiceAccountGrantRequest{
+		Name: request.Name, RecordUid: uid, Spec: spec,
+	})
+	wantCode(t, "cannot resurrect a pending grant", err, codes.FailedPrecondition)
+}

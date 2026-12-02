@@ -55,27 +55,9 @@ class PolicyControllerRbac(Construct):
             rules=[
                 RolePolicyRule(
                     resources=[custom_resource(GROUP, "egresscredentials")],
-                    verbs=["create", "update", "patch", "get", "list", "watch"],
+                    verbs=["create", "update", "patch", "get", "delete"],
                 ),
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get"]),
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, "kubernetesrolesets")], verbs=["get", "list", "watch"]
-                ),
-                # Deleting is how a grant or a managed account expires.
-                RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, "serviceaccountgrants"),
-                        custom_resource(GROUP, "managedserviceaccounts"),
-                    ],
-                    verbs=["get", "list", "watch", "delete"],
-                ),
-                RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, "serviceaccountgrants/status"),
-                        custom_resource(GROUP, "managedserviceaccounts/status"),
-                    ],
-                    verbs=["patch"],
-                ),
                 RolePolicyRule(
                     resources=[cast(IApiResource, ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
                 ),

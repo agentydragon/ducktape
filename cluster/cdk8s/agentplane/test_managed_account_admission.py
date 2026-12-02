@@ -32,19 +32,21 @@ CONTROLLER = ServiceAccountRef(namespace=NAMESPACE, name="test-policy-controller
 CONTROLLER_USER = f"system:serviceaccount:{CONTROLLER.namespace}:{CONTROLLER.name}"
 OTHER_USER = f"system:serviceaccount:{NAMESPACE}:test-other-account"
 ACCOUNT = KubernetesAccountRef(namespace=ACCOUNTS_NAMESPACE, name="test-managed-account")
-OWNER: Body = {
-    "apiVersion": f"{GROUP}/{VERSION}",
-    "kind": "ManagedServiceAccount",
-    "name": ACCOUNT.name,
-    "uid": "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1",
-    "controller": True,
-}
+_ACCOUNT_LABEL = "policy.agentplane.allegedly.works/managed-service-account-uid"
+_ACCOUNT_ANN = "policy.agentplane.allegedly.works/managed-service-account"
+_SOURCE_ANN = "policy.agentplane.allegedly.works/intent-source"
+_UID = "3b1c0f1e-7a52-4f0c-9d52-2d7a54f0b2a1"
 _PLURAL = "egresscredentials"
 
 
-def _owned(body: Body, owners: list[Body]) -> Body:
+def _owned(body: Body, uid: str = _UID) -> Body:
     changed = copy.deepcopy(body)
-    changed["metadata"]["ownerReferences"] = owners
+    changed["metadata"].setdefault("annotations", {}).update({_ACCOUNT_ANN: ACCOUNT.name, _SOURCE_ANN: "postgres"})
+    changed["metadata"]["labels"] = {
+        "app.kubernetes.io/managed-by": "agentplane-policy-controller",
+        "policy.agentplane.allegedly.works/policy-namespace": NAMESPACE,
+        _ACCOUNT_LABEL: uid,
+    }
     return changed
 
 
@@ -101,7 +103,7 @@ async def test_controller_writes_only_its_accounts_use(scratch_chart: Chart) -> 
     )
     documents = scratch_chart.to_json()
     static_credential = one(d for d in documents if d["kind"] == "EgressCredential")
-    credential = _owned(static_credential, [OWNER])
+    credential = _owned(static_credential)
 
     async with kubernetes_apiserver() as server:
         await server.install_admission_policy(
@@ -113,16 +115,13 @@ async def test_controller_writes_only_its_accounts_use(scratch_chart: Chart) -> 
 
         assert await _admitted(server, CONTROLLER_USER, credential)
 
-        def without_controller(owners: list[Body]) -> list[Body]:
-            return [{k: v for k, v in owner.items() if k != "controller"} for owner in owners]
-
-        other_owner = {**OWNER, "name": "test-other-managed-account"}
         refused = {
-            "an unowned credential": _owned(credential, []),
-            "a credential owned without control": _owned(credential, without_controller([OWNER])),
-            "a credential owned by another kind": _owned(credential, [{**OWNER, "kind": "ServiceAccountGrant"}]),
-            "a credential with a second owner": _owned(credential, [OWNER, {**other_owner, "controller": False}]),
-            "a credential named for another account": _owned(credential, [other_owner]),
+            "missing UID": _changed(credential, lambda b: b["metadata"]["labels"].pop(_ACCOUNT_LABEL)),
+            "an arbitrary UID": _owned(credential, "not-a-uid"),
+            "missing intent source": _changed(credential, lambda b: b["metadata"]["annotations"].pop(_SOURCE_ANN)),
+            "a credential named for another account": _changed(
+                credential, lambda b: b["metadata"]["annotations"].update({_ACCOUNT_ANN: "other"})
+            ),
             "a credential at another name": _renamed(credential, "test-other-name"),
             "a credential with a secret source": _changed(
                 credential, lambda b: b["spec"].update(source={"secretRef": {"name": "test-secret", "key": "token"}})
@@ -144,15 +143,27 @@ async def test_controller_writes_only_its_accounts_use(scratch_chart: Chart) -> 
         objects = k8s_client.CustomObjectsApi(server.api)
         await objects.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, _PLURAL, static_credential)
         assert not await _replaced(server, CONTROLLER_USER, credential)
+        async with server.impersonating(CONTROLLER_USER) as impersonating:
+            assert not await dry_run_admitted(
+                k8s_client.CustomObjectsApi(impersonating).delete_namespaced_custom_object(
+                    GROUP, VERSION, NAMESPACE, _PLURAL, static_credential["metadata"]["name"], dry_run="All"
+                )
+            )
 
         # Its account's own it may restore, but not hand to the next account of the same name.
-        successor = {**OWNER, "uid": "5d2e7c4a-1b3f-4e6a-8c9d-0f1e2d3c4b5a"}
+        successor = "5d2e7c4a-1b3f-4e6a-8c9d-0f1e2d3c4b5a"
         await objects.delete_namespaced_custom_object(
             GROUP, VERSION, NAMESPACE, _PLURAL, credential["metadata"]["name"]
         )
         await objects.create_namespaced_custom_object(GROUP, VERSION, NAMESPACE, _PLURAL, credential)
         assert await _replaced(server, CONTROLLER_USER, credential)
-        assert not await _replaced(server, CONTROLLER_USER, _owned(credential, [successor]))
+        async with server.impersonating(CONTROLLER_USER) as impersonating:
+            assert await dry_run_admitted(
+                k8s_client.CustomObjectsApi(impersonating).delete_namespaced_custom_object(
+                    GROUP, VERSION, NAMESPACE, _PLURAL, credential["metadata"]["name"], dry_run="All"
+                )
+            )
+        assert not await _replaced(server, CONTROLLER_USER, _owned(credential, successor))
 
 
 if __name__ == "__main__":

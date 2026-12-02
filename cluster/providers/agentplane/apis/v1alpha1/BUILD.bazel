@@ -8,6 +8,7 @@ go_library(
     srcs = [
         "doc.go",
         "identity_types.go",
+        "kubernetes_intent_types.go",
         "policy_binding_types.go",
         "policy_set_types.go",
         "register.go",
@@ -107,4 +108,28 @@ go_library(
         "@agentplane_provider_crossplane_runtime//pkg/resource",
         "@agentplane_provider_k8s_apimachinery//pkg/runtime",
     ],
+)
+
+genrule(
+    name = "managed_service_account_crd",
+    srcs = [":crds"],
+    outs = ["managedserviceaccounts.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_managedserviceaccounts.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "service_account_grant_crd",
+    srcs = [":crds"],
+    outs = ["serviceaccountgrants.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_serviceaccountgrants.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+genrule(
+    name = "kubernetes_role_set_crd",
+    srcs = [":crds"],
+    outs = ["kubernetesrolesets.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_kubernetesrolesets.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
 )
