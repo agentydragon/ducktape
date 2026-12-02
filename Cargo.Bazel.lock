@@ -1,5 +1,5 @@
 {
-  "checksum": "748d6b96911661f78e21a28bef22f621cb6c2596269173b3ede80513b3df17b2",
+  "checksum": "c8f080dd6a437426b847d26d4e79ea85516ea77bcbf975b91a13596ad549482d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -351,7 +351,7 @@
       ],
       "version": "2.0.1"
     },
-    "ahash 0.8.12": {
+    "ahash 0.8.15": {
       "build_script_attrs": {
         "deps": [
           {
@@ -378,6 +378,12 @@
                 "id": "once_cell 1.21.4",
                 "target": "once_cell"
               }
+            ],
+            "cfg(target_arch = \"wasm32\")": [
+              {
+                "id": "getrandom 0.4.2",
+                "target": "getrandom"
+              }
             ]
           }
         },
@@ -397,8 +403,8 @@
       "package_url": "https://github.com/tkaitchuck/ahash",
       "repository": {
         "Http": {
-          "sha256": "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75",
-          "url": "https://static.crates.io/crates/ahash/0.8.12/download"
+          "sha256": "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519",
+          "url": "https://static.crates.io/crates/ahash/0.8.15/download"
         }
       },
       "targets": [
@@ -415,7 +421,7 @@
           }
         }
       ],
-      "version": "0.8.12"
+      "version": "0.8.15"
     },
     "aho-corasick 1.1.5": {
       "common_attrs": {
@@ -1525,13 +1531,13 @@
           "selects": {
             "cfg(not(target_arch = \"wasm32\"))": [
               {
-                "id": "ahash 0.8.12",
+                "id": "ahash 0.8.15",
                 "target": "ahash"
               }
             ],
             "cfg(target_arch = \"wasm32\")": [
               {
-                "id": "ahash 0.8.12",
+                "id": "ahash 0.8.15",
                 "target": "ahash"
               }
             ]
@@ -2084,7 +2090,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -8592,7 +8598,7 @@
         "deps": {
           "common": [
             {
-              "id": "ahash 0.8.12",
+              "id": "ahash 0.8.15",
               "target": "ahash"
             },
             {
@@ -9471,7 +9477,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -9559,7 +9565,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -9999,7 +10005,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -10149,7 +10155,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -10285,7 +10291,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -21748,7 +21754,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -31023,7 +31029,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
@@ -42691,7 +42697,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ahash 0.8.12",
+            "id": "ahash 0.8.15",
             "target": "ahash"
           },
           {
