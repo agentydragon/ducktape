@@ -6,7 +6,7 @@ import socket
 import ssl
 import stat
 from asyncio.unix_events import _UnixDefaultEventLoopPolicy
-from collections.abc import AsyncIterator, Buffer
+from collections.abc import AsyncIterator, Buffer, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -98,7 +98,7 @@ class Harness:
 
 @pytest.fixture
 async def proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Harness]:
-    async def resolve(self: PublicOrigins, host: str, port: int) -> list[str]:
+    async def resolve(self: PublicOrigins, host: str, port: int) -> Sequence[str]:
         match host:
             case "api.github.com" | "claude.ai":
                 return ["93.184.216.34"]
@@ -149,7 +149,7 @@ async def proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
         type: int = 0,
         proto: int = 0,
         flags: int = 0,
-    ) -> list[
+    ) -> Sequence[
         tuple[
             socket.AddressFamily,
             socket.SocketKind,
