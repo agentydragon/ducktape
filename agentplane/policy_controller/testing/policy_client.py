@@ -61,6 +61,8 @@ class PolicyClient:
         self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
     ) -> policy_service_pb2.ManagedServiceAccount:
         request = policy_service_pb2.CreateManagedServiceAccountRequest(name=name, idempotency_key=idempotency_key)
+        # A standing account has no spec fields, but the RPC requires the spec message.
+        request.spec.SetInParent()
         ParseDict(dict(spec), request.spec)
         response = await call_unary(self._service.CreateManagedServiceAccount, request, timeout_s=self._timeout_s)
         return response.record
