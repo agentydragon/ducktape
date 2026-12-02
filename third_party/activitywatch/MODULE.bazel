@@ -56,7 +56,7 @@ npm_activitywatch.npm_translate_lock(
         "axios": [""],
         # webpack loaders and source files rely on npm's flat tree for these
         # packages; select the versions exposed at the root of package-lock.json.
-        "autoprefixer@10.4.27(postcss@8.5.13)": [""],
+        "autoprefixer@10.7.1(postcss@8.5.13)": [""],
         "d3-shape@3.2.0": [""],
         # vue.config.js imports yargs, but upstream relies on npm's flat tree
         # to expose this transitive package.
