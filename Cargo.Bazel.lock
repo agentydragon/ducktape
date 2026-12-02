@@ -1,5 +1,5 @@
 {
-  "checksum": "06dd76625935475cde8d6895b30356b579cfd81b75b8d2ee994ec2de3ac0f67a",
+  "checksum": "cf133a95827a0f95cacc9e835b63a7a9ad050373789aa5a209863b35fb716d54",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -2989,50 +2989,50 @@
       ],
       "version": "0.8.9"
     },
-    "aws-lc-rs 1.18.1": {
+    "aws-lc-rs 1.19.0": {
       "build_script_attrs": {
         "link_deps": {
           "common": [],
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "wasm32-wasip1": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ]
           }
         },
-        "links": "aws_lc_rs_1_18_1_sys"
+        "links": "aws_lc_rs_1_19_0_sys"
       },
       "common_attrs": {
         "crate_features": {
@@ -3074,37 +3074,37 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "wasm32-wasip1": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "aws-lc-sys 0.45.0",
+                "id": "aws-lc-sys 0.47.0",
                 "target": "aws_lc_sys"
               }
             ]
@@ -3126,8 +3126,8 @@
       "package_url": "https://github.com/aws/aws-lc-rs",
       "repository": {
         "Http": {
-          "sha256": "b281d307588d634de920874890732659e2e7672f72b5e10e81badc1a8a83621e",
-          "url": "https://static.crates.io/crates/aws-lc-rs/1.18.1/download"
+          "sha256": "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53",
+          "url": "https://static.crates.io/crates/aws-lc-rs/1.19.0/download"
         }
       },
       "targets": [
@@ -3144,9 +3144,9 @@
           }
         }
       ],
-      "version": "1.18.1"
+      "version": "1.19.0"
     },
-    "aws-lc-sys 0.45.0": {
+    "aws-lc-sys 0.47.0": {
       "build_script_attrs": {
         "deps": {
           "common": [
@@ -3176,7 +3176,7 @@
             ]
           }
         },
-        "links": "aws_lc_0_45_0"
+        "links": "aws_lc_0_47_0"
       },
       "common_attrs": {
         "crate_features": [
@@ -3201,8 +3201,8 @@
       "package_url": "https://github.com/aws/aws-lc-rs",
       "repository": {
         "Http": {
-          "sha256": "9bff6c3b54fad79a2e60b8102caf565819711497c1f5f092f49508e2f5c31b27",
-          "url": "https://static.crates.io/crates/aws-lc-sys/0.45.0/download"
+          "sha256": "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52",
+          "url": "https://static.crates.io/crates/aws-lc-sys/0.47.0/download"
         }
       },
       "targets": [
@@ -3219,7 +3219,7 @@
           }
         }
       ],
-      "version": "0.45.0"
+      "version": "0.47.0"
     },
     "axum 0.8.9": {
       "common_attrs": {
@@ -25887,7 +25887,7 @@
         "deps": {
           "common": [
             {
-              "id": "aws-lc-rs 1.18.1",
+              "id": "aws-lc-rs 1.19.0",
               "target": "aws_lc_rs"
             },
             {
@@ -34321,37 +34321,37 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "wasm32-wasip1": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ]
@@ -34423,37 +34423,37 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "wasm32-wasip1": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ]
@@ -34776,37 +34776,37 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "wasm32-wasip1": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "aws-lc-rs 1.18.1",
+                "id": "aws-lc-rs 1.19.0",
                 "target": "aws_lc_rs"
               }
             ]
