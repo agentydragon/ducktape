@@ -134,7 +134,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
 - [ ] **Kubernetes credentials and grants.** The agreed home for account requests, grants and role sets is [PostgreSQL](#who-owns-requests-for-kubernetes-accounts-and-access). Review `WorkloadCredential` and `EgressCredential` separately: who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
-- [ ] **LLM ingress.** The central egress proxy may hold the LiteLLM virtual key. Review whether the inference handler should share the proxy process and which Identities may spend through it. [Inference proposal](#should-llm-ingress-run-in-the-central-egress-proxy)
+- [ ] **LLM ingress.** Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
 
 ### UI, replication and optional components
 
@@ -503,11 +503,9 @@ credentials for its role.
 
 ### Should LLM ingress run in the central egress proxy?
 
-**Agreed on the key.** The central egress proxy may hold the LiteLLM virtual key for
-Agentplane-funded inference and present it to the configured LiteLLM upstream on a caller's behalf.
-
-**Proposed direction.** Make Agentplane-funded inference a route on the central proxy. Run one
-gateway deployment where both features are enabled. An egress-only installation should start
+**Decision.** Move the LLM ingress handler into the central egress proxy process. The proxy may
+hold the LiteLLM virtual key and present it to the configured LiteLLM upstream on a caller's behalf.
+Run one gateway deployment where both features are enabled. An egress-only installation should start
 without a model key or catalog. A central sampler that needs only inference should be able to
 start the gateway without an interception CA or an egress history database. Keep LiteLLM in
 charge of provider routing and budgets. Keep ModelConfig and the Codex catalog beside the
@@ -536,6 +534,15 @@ substitution cannot establish which Session made the call. The route must discar
 stamp verified claims, present the key only to its configured LiteLLM upstream, and stream
 provider-native responses to the caller. A sampler's delegation applies only on that route.
 [Caller and attribution contract](../llm_ingress/README.md#trusted-central-session-attribution) · [Proxy routing](../egress/SPEC.md#decision)
+
+**Cutover for running Sessions.** First bring up the combined gateway while the standalone
+ingress still serves its clients. In an isolated deployment, start a hosted Session before
+the switch and send it another turn afterward using its original address and TLS settings.
+Exercise the direct sampler path as well. A hosted stream traverses both the old central proxy
+and the standalone ingress. Keep both ends of that tunnel serving until it drains, including
+during proxy image updates. Verify that existing clients can reconnect after cutover and after
+routing back. Retire the standalone ingress once these checks pass and its streams have drained.
+Preserve current inference access through the cutover.
 
 **Failure test for the merge.** Take down only the egress admission database with both features
 enabled. An external request must be refused before forwarding. A direct sampler call with
