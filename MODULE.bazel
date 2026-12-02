@@ -469,6 +469,17 @@ crate.annotation(
     version = "52.0.1",
 )
 
+# OpenEXR's two-architecture SIMD dispatcher expands cfg tokens in HashMap
+# iteration order. Separate metadata and link actions then disagree on the
+# crate hash. Backport https://github.com/calebzulawski/multiversion/pull/50
+# while OpenEXR requires the multiversion 0.8 line.
+crate.annotation(
+    crate = "multiversion-macros",
+    patch_args = ["-p1"],
+    patches = ["//patches:multiversion_macros_0_8_1_deterministic_cfg.patch"],
+    version = "0.8.1",
+)
+
 # expose the generated repo (↑ name="crates")
 use_repo(crate, "crates")
 
