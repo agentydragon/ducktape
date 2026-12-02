@@ -6,7 +6,7 @@
 ---
 manifest:
   modules_mapping:
-    08ae81f72d5a2b5fa9e0__mypyc: mypy
+    6ec57f84c680d3a3778b__mypyc: mypy
     FreeCADTemplates: freecad_stubs
     OpenSSL: pyopenssl
     PIL: pillow
@@ -433,4 +433,4 @@ manifest:
     zstandard: zstandard
   pip_repository:
     name: pypi
-integrity: 1e78f57236e19435c54c51c37fe53ec784605b30cbf9b72d664b03eba3b26877
+integrity: ca41cd5429e1971bf0cac9af583a21083de16cc61a5d5393a8669afe34ad2fc9
