@@ -1,14 +1,45 @@
 # Agentplane service and storage boundary review
 
-After moving Identities to PostgreSQL, which Agentplane records should share a database, and which
-capabilities need their own deployment? These are separate decisions. An Identity and its grants
-can share a transaction while the proxy that enforces those grants runs in its own process.
+Agentplane's current services and databases are one way to deliver the behaviors below. Use these
+requirements to judge a proposed split or consolidation. Extend them as further workflows come up.
 
-The aim is to keep Agentplane usable in pieces. Splitting every capability into a service has
-given us separate migration machinery, startup code, configuration and SPIFFE identities to
-maintain. Grouping everything together risks making a small installation depend on components it
-never uses. For each proposed boundary, ask what must change atomically, what can be omitted,
-and which privileges or failures need isolation.
+## What Agentplane must support
+
+- **Agents in three settings.** Agentplane must serve agents whose turns run in its central sampler,
+  external agents whose only connection to Agentplane is MCP, and agents running native harnesses
+  such as Codex or Claude Code on compute we manage. [Deployment examples](#which-capabilities-can-run-on-their-own)
+- **Ordinary rolling updates.** Replacing any one service replica during a turn must let the agent
+  continue and accept its next input without operator recovery. For example, roll the Dispatcher
+  after it accepts an input and before it delivers it. The replacement must pick up the accepted
+  work. If delivery may already have taken effect, preserve that uncertainty and avoid duplicating
+  the effect. This applies when the central sampler itself rolls, too. The possible exception is
+  replacing the agent's own Environment while a native harness is running there. What can resume
+  in that case remains open. A backend roll must still be survivable for that same hosted agent.
+  [Resilience principles](../docs/principles.md#components-roll-and-fail-independently)
+- **Permissions can change while an agent is running.** The operator can grant and revoke an
+  Identity's allowed network destinations, use of an external service's API key, and access to a
+  Kubernetes cluster when granted. The agent can use a new grant without being relaunched.
+  Revoking the grant must withdraw the access it conferred. For egress this includes affected
+  open streams. The bound during a loss of contact with policy is still under review.
+  [Proxy revocation](#proxy-revocation-requirement) · [Kubernetes grants](#who-owns-requests-for-kubernetes-accounts-and-access)
+- **A useful installation can run with no Kubernetes cluster at all.** This is a design requirement.
+  Staging runs on Kubernetes today. A candidate workflow must work with the API server absent
+  from the Agentplane side as well as the agent side. Which workflow to support first and how
+  much functionality to offer in that installation are open. Kubernetes-backed compute, GitOps
+  declarations and grants into a target cluster each have their own reason to use Kubernetes.
+
+## What the review can change
+
+Service count, which listeners and workers share a binary or deployment, and which records share
+a schema or database are design choices. So is the way operators declare configuration. Kubernetes
+custom resources were once assumed to be the authoritative store for Agentplane objects. Today
+PolicyService owns Identities, policy sets and bindings in PostgreSQL, and Crossplane reconciles
+Git-authored declarations through its API. The placement of Sandbox and workload credential
+registrations is still open. [Current storage decisions](#boundaries-discussed-so-far)
+
+Each extra deployment has startup, configuration, migration or service-identity costs. A shared
+process also shares its privileges and failures. An Identity and its grants can share a transaction
+while the proxy enforcing those grants runs under a separate identity.
 
 ## How to choose a boundary
 
@@ -35,15 +66,33 @@ leaving the current boundary in place.
 
 ## Which capabilities can run on their own?
 
-| Use case                                                                                                                           | What the operator needs                                                                     | What they should be able to omit                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Actions over MCP.** An external client submits an Action over an authenticated Connection.                                       | Identity, bound approval policy, Action execution and a record of the decision and outcome. | Egress proxy and its CA, hosted Sandbox or Session, central sampler and Session History.  |
-| **Egress for OpenClaw.** An independently hosted workload uses Agentplane for network access and upstream credential substitution. | Workload authentication, Identity, bound egress rules and the proxy.                        | Kubernetes, MCP, Actions, hosted Sandbox or Session, central sampler and Session History. |
+| Use case                                                                                                                           | What the operator needs                                                                       | What they should be able to omit                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Actions over MCP.** An external client submits an Action over an authenticated Connection.                                       | Identity, bound approval policy, Action execution and a record of the decision and outcome.   | Egress proxy and its CA, hosted Sandbox or Session, central sampler and Session History.  |
+| **Central sampler.** Roll a sampler replica during a Session, then send another input.                                             | Durable Session and sampler state, a model provider, and an executor when the work needs one. | A native Codex or Claude Code harness.                                                    |
+| **Managed compute.** Run Codex or Claude Code in a hosted Environment while a backend rolls.                                       | The native harness, its Environment and the services it actually calls.                       | The central sampler and an external MCP Connection.                                       |
+| **Egress for OpenClaw.** An independently hosted workload uses Agentplane for network access and upstream credential substitution. | Workload authentication, Identity, bound egress rules and the proxy.                          | Kubernetes, MCP, Actions, hosted Sandbox or Session, central sampler and Session History. |
 
 These are design checks. For instance, would an Actions-only installation start with the proxy
 disabled and no proxy configuration? A hosted harness using host-provided networking, or running
 offline when its model permits, is a further case to explore.
 [MCP edge](../mcp_edge/README.md) · [Egress proxy](../egress/README.md)
+
+### Where a test can already omit the API server
+
+The policy reader tests on `devel` run the production PolicyService RPC implementation with
+PostgreSQL. They exercise policy watches without starting a Kubernetes API server. The Actions
+admission informer is a candidate for the same fixture. Its fixture starts an API server and
+creates Namespaces. The informer itself receives Identities, policy sets and bindings through
+PolicyService. Try running its existing admission, watch-failure and binding-status checks with
+the real PolicyService and PostgreSQL alone.
+[Policy reader fixture](https://github.com/agentydragon/ducktape/blob/de91e2016baec8e1448f2e1ca991f7d827cf2df3/agentplane/policy/reader/fixture_test.go) · [Actions informer fixture](https://github.com/agentydragon/ducktape/blob/c41263685167a13abfe4d5cfde5da195cc1757b5/agentplane/action_service/internal/admission/informer/fixture_test.go)
+
+For each `k3s` or `envtest` scenario, identify the operation that needs Kubernetes. A watch between
+two Agentplane services can be exercised with local processes or containers. Checking that a grant
+produces a real RoleBinding, a Pod mounts its credential, or routing survives a Kubernetes rollout
+needs the corresponding Kubernetes components. A lighter component test proves the behavior of
+that path. Running a whole installation without a cluster is a separate acceptance check.
 
 ## Service and database review checklist
 
