@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "5574526524c87757b12b3dc9783adb73d2e1d2c1466bc1c962f34b9ce92a509b",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -23374,7 +23374,7 @@
       ],
       "version": "1.11.1+lz4-1.10.0"
     },
-    "lz4_flex 0.13.1": {
+    "lz4_flex 0.13.2": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -23388,8 +23388,8 @@
       "package_url": "https://github.com/pseitz/lz4_flex",
       "repository": {
         "Http": {
-          "sha256": "7ef0d4ed8669f8f8826eb00dc878084aa8f253506c4fd5e8f58f5bce72ddb97e",
-          "url": "https://static.crates.io/crates/lz4_flex/0.13.1/download"
+          "sha256": "6a027efd2ad3c4dbb4123b5c018e3efbe7f6236da7c7612f122dad030f5d2de5",
+          "url": "https://static.crates.io/crates/lz4_flex/0.13.2/download"
         }
       },
       "targets": [
@@ -23400,7 +23400,7 @@
           }
         }
       ],
-      "version": "0.13.1"
+      "version": "0.13.2"
     },
     "mac_address 1.1.8": {
       "common_attrs": {
