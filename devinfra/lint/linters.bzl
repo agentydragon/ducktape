@@ -7,7 +7,7 @@ load("@pip_types//:types.bzl", "types")
 load("@rules_mypy//mypy:mypy.bzl", "mypy")
 
 # Ruff aspect (lint aspects run by default on all builds)
-# Uses ruff from the multitool lockfile bundled with aspect_rules_lint
+# Uses Ruff from the repository's multitool lockfile.
 ruff = lint_ruff_aspect(
     binary = "@multitool//tools/ruff",
     configs = [
