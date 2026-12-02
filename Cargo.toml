@@ -78,9 +78,8 @@ ring = "^0.17.14"
 object_store = { version = "^0.14.1", features = ["aws"] }
 sea-orm = { version = "2.0.3", default-features = false, features = ["macros", "runtime-tokio-rustls", "sqlx-postgres", "with-json"] }
 # skills/info_gathering/evals/twenty_questions/x/rig
-# rig-core's default `reqwest-rustls` feature pulls aws-lc-rs → aws-lc-sys (needs cmake).
-# Use native-tls instead (system OpenSSL on Linux, no cmake required).
-rig = { version = "^0.42.0", default-features = false, features = ["agent", "derive", "native-tls"] }
+# Select the reqwest transport explicitly and use native TLS on Linux.
+rig = { version = "^0.47.1", default-features = false, features = ["agent", "derive", "native-tls", "reqwest"] }
 bollard = "^0.22.0"
 swc_atoms = "^11.0.0"
 swc_common = { version = "^28.0.0", features = ["concurrent"] }

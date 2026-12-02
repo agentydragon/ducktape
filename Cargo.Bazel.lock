@@ -1,5 +1,5 @@
 {
-  "checksum": "b267c44f33d7c9d3d69c50e7584270aee7397015c268dc1acfb54a3f7306d786",
+  "checksum": "6ede590a8afbe7239e38dc7463c5a8c278d965f2dede9143edeffc34e0f917de",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -175,6 +175,13 @@
       "x86_64-unknown-nixos-gnu"
     ],
     "cfg(not(target_arch = \"wasm32\"))": [
+      "aarch64-apple-darwin",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-pc-windows-msvc",
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-nixos-gnu"
+    ],
+    "cfg(not(target_family = \"wasm\"))": [
       "aarch64-apple-darwin",
       "aarch64-unknown-linux-gnu",
       "x86_64-pc-windows-msvc",
@@ -2192,35 +2199,6 @@
         }
       ],
       "version": "58.4.0"
-    },
-    "as-any 0.3.2": {
-      "common_attrs": {
-        "edition": "2018"
-      },
-      "library_target_name": "as_any",
-      "license": "MIT OR Apache-2.0",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "as-any",
-      "package_url": "https://codeberg.org/fogti/as-any",
-      "repository": {
-        "Http": {
-          "sha256": "b0f477b951e452a0b6b4a10b53ccd569042d1d01729b519e02074a9c0958a063",
-          "url": "https://static.crates.io/crates/as-any/0.3.2/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "as_any",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.3.2"
     },
     "as-slice 0.2.1": {
       "common_attrs": {
@@ -6605,6 +6583,10 @@
     },
     "core-foundation 0.9.4": {
       "common_attrs": {
+        "crate_features": [
+          "default",
+          "link"
+        ],
         "deps": [
           {
             "id": "core-foundation-sys 0.8.7",
@@ -7354,9 +7336,6 @@
     },
     "crypto-common 0.1.7": {
       "common_attrs": {
-        "crate_features": [
-          "std"
-        ],
         "deps": [
           {
             "id": "generic-array 0.14.7",
@@ -11199,7 +11178,6 @@
           "core-api",
           "default",
           "mac",
-          "std",
           "subtle"
         ],
         "deps": [
@@ -11807,7 +11785,7 @@
             "target": "reqwest"
           },
           {
-            "id": "rig 0.42.0",
+            "id": "rig 0.47.1",
             "target": "rig"
           },
           {
@@ -13224,52 +13202,6 @@
         }
       ],
       "version": "0.5.4"
-    },
-    "eventsource-stream 0.2.3": {
-      "common_attrs": {
-        "crate_features": [
-          "default",
-          "std"
-        ],
-        "deps": [
-          {
-            "id": "futures-core 0.3.34",
-            "target": "futures_core"
-          },
-          {
-            "id": "nom 7.1.3",
-            "target": "nom"
-          },
-          {
-            "id": "pin-project-lite 0.2.17",
-            "target": "pin_project_lite"
-          }
-        ],
-        "edition": "2018"
-      },
-      "library_target_name": "eventsource_stream",
-      "license": "MIT OR Apache-2.0",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "eventsource-stream",
-      "package_url": "https://github.com/jpopesculian/eventsource-stream",
-      "repository": {
-        "Http": {
-          "sha256": "74fef4569247a5f429d9156b9d0a2599914385dd189c539334c625d8099d90ab",
-          "url": "https://static.crates.io/crates/eventsource-stream/0.2.3/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "eventsource_stream",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.2.3"
     },
     "exr 1.74.2": {
       "common_attrs": {
@@ -16985,26 +16917,32 @@
           "selects": {
             "aarch64-apple-darwin": [
               "client-proxy",
+              "client-proxy-system",
               "http2"
             ],
             "aarch64-unknown-linux-gnu": [
               "client-proxy",
+              "client-proxy-system",
               "http2"
             ],
             "wasm32-wasip1": [
               "client-proxy",
+              "client-proxy-system",
               "http2"
             ],
             "x86_64-pc-windows-msvc": [
               "client-proxy",
+              "client-proxy-system",
               "http2"
             ],
             "x86_64-unknown-linux-gnu": [
               "client-proxy",
+              "client-proxy-system",
               "http2"
             ],
             "x86_64-unknown-nixos-gnu": [
               "client-proxy",
+              "client-proxy-system",
               "http2"
             ]
           }
@@ -17077,6 +17015,10 @@
               {
                 "id": "percent-encoding 2.3.2",
                 "target": "percent_encoding"
+              },
+              {
+                "id": "system-configuration 0.7.0",
+                "target": "system_configuration"
               }
             ],
             "aarch64-unknown-linux-gnu": [
@@ -17119,6 +17061,10 @@
               {
                 "id": "percent-encoding 2.3.2",
                 "target": "percent_encoding"
+              },
+              {
+                "id": "windows-registry 0.6.1",
+                "target": "windows_registry"
               }
             ],
             "x86_64-unknown-linux-gnu": [
@@ -24169,9 +24115,6 @@
     },
     "minimal-lexical 0.2.1": {
       "common_attrs": {
-        "crate_features": [
-          "std"
-        ],
         "edition": "2018"
       },
       "library_target_name": "minimal_lexical",
@@ -25181,10 +25124,6 @@
     },
     "nom 7.1.3": {
       "common_attrs": {
-        "crate_features": [
-          "alloc",
-          "std"
-        ],
         "deps": [
           {
             "id": "memchr 2.8.3",
@@ -32254,13 +32193,15 @@
           "__rustls",
           "__rustls-aws-lc-rs",
           "__tls",
+          "charset",
           "form",
           "http2",
           "json",
           "multipart",
           "native-tls",
           "rustls",
-          "stream"
+          "stream",
+          "system-proxy"
         ],
         "deps": {
           "common": [
@@ -32312,6 +32253,10 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
+                "id": "encoding_rs 0.8.35",
+                "target": "encoding_rs"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               },
@@ -32322,6 +32267,10 @@
               {
                 "id": "hyper-tls 0.6.0",
                 "target": "hyper_tls"
+              },
+              {
+                "id": "mime 0.3.17",
+                "target": "mime"
               },
               {
                 "alias": "native_tls_crate",
@@ -32355,6 +32304,10 @@
             ],
             "aarch64-unknown-linux-gnu": [
               {
+                "id": "encoding_rs 0.8.35",
+                "target": "encoding_rs"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               },
@@ -32365,6 +32318,10 @@
               {
                 "id": "hyper-tls 0.6.0",
                 "target": "hyper_tls"
+              },
+              {
+                "id": "mime 0.3.17",
+                "target": "mime"
               },
               {
                 "alias": "native_tls_crate",
@@ -32468,6 +32425,10 @@
             ],
             "wasm32-wasip1": [
               {
+                "id": "encoding_rs 0.8.35",
+                "target": "encoding_rs"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               },
@@ -32478,6 +32439,10 @@
               {
                 "id": "hyper-tls 0.6.0",
                 "target": "hyper_tls"
+              },
+              {
+                "id": "mime 0.3.17",
+                "target": "mime"
               },
               {
                 "alias": "native_tls_crate",
@@ -32511,6 +32476,10 @@
             ],
             "x86_64-pc-windows-msvc": [
               {
+                "id": "encoding_rs 0.8.35",
+                "target": "encoding_rs"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               },
@@ -32521,6 +32490,10 @@
               {
                 "id": "hyper-tls 0.6.0",
                 "target": "hyper_tls"
+              },
+              {
+                "id": "mime 0.3.17",
+                "target": "mime"
               },
               {
                 "alias": "native_tls_crate",
@@ -32554,6 +32527,10 @@
             ],
             "x86_64-unknown-linux-gnu": [
               {
+                "id": "encoding_rs 0.8.35",
+                "target": "encoding_rs"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               },
@@ -32564,6 +32541,10 @@
               {
                 "id": "hyper-tls 0.6.0",
                 "target": "hyper_tls"
+              },
+              {
+                "id": "mime 0.3.17",
+                "target": "mime"
               },
               {
                 "alias": "native_tls_crate",
@@ -32597,6 +32578,10 @@
             ],
             "x86_64-unknown-nixos-gnu": [
               {
+                "id": "encoding_rs 0.8.35",
+                "target": "encoding_rs"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               },
@@ -32607,6 +32592,10 @@
               {
                 "id": "hyper-tls 0.6.0",
                 "target": "hyper_tls"
+              },
+              {
+                "id": "mime 0.3.17",
+                "target": "mime"
               },
               {
                 "alias": "native_tls_crate",
@@ -32695,27 +32684,32 @@
       ],
       "version": "0.8.53"
     },
-    "rig 0.42.0": {
+    "rig 0.47.1": {
       "common_attrs": {
         "crate_features": [
           "agent",
           "derive",
-          "native-tls"
+          "native-tls",
+          "reqwest"
         ],
         "deps": [
           {
-            "id": "rig-agent 0.42.0",
+            "id": "rig-agent 0.47.1",
             "target": "rig_agent"
           },
           {
-            "id": "rig-core 0.42.0",
+            "id": "rig-core 0.47.1",
             "target": "rig_core"
+          },
+          {
+            "id": "rig-reqwest 0.47.1",
+            "target": "rig_reqwest"
           }
         ],
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "rig-derive 0.42.0",
+            "id": "rig-derive 0.47.1",
             "target": "rig_derive"
           }
         ]
@@ -32730,8 +32724,8 @@
       "package_url": "https://github.com/0xPlaygrounds/rig",
       "repository": {
         "Http": {
-          "sha256": "b989f4060e5f3c1ea4b8b6999f6759949d820704286cc6976b7a688cc0133029",
-          "url": "https://static.crates.io/crates/rig/0.42.0/download"
+          "sha256": "8400c238ea633780bdd0f960eece8863f67e8d45fc01fa9048519447740cc18e",
+          "url": "https://static.crates.io/crates/rig/0.47.1/download"
         }
       },
       "targets": [
@@ -32742,9 +32736,9 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
     },
-    "rig-agent 0.42.0": {
+    "rig-agent 0.47.1": {
       "common_attrs": {
         "crate_features": [
           "derive"
@@ -32753,10 +32747,6 @@
           {
             "id": "async-stream 0.3.6",
             "target": "async_stream"
-          },
-          {
-            "id": "fastrand 2.4.1",
-            "target": "fastrand"
           },
           {
             "id": "futures 0.3.34",
@@ -32771,8 +32761,12 @@
             "target": "indexmap"
           },
           {
-            "id": "rig-core 0.42.0",
+            "id": "rig-core 0.47.1",
             "target": "rig_core"
+          },
+          {
+            "id": "rig-memory 0.47.1",
+            "target": "rig_memory"
           },
           {
             "id": "schemars 1.2.3",
@@ -32791,10 +32785,6 @@
             "target": "thiserror"
           },
           {
-            "id": "tokio 1.54.1",
-            "target": "tokio"
-          },
-          {
             "id": "tracing 0.1.44",
             "target": "tracing"
           },
@@ -32806,7 +32796,7 @@
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "rig-derive 0.42.0",
+            "id": "rig-derive 0.47.1",
             "target": "rig_derive"
           }
         ]
@@ -32820,8 +32810,8 @@
       "package_url": "https://github.com/0xPlaygrounds/rig",
       "repository": {
         "Http": {
-          "sha256": "b66477c0d0a786358d078e7e3541a73089dd9009100d6e2b3fe3b0d730e8550f",
-          "url": "https://static.crates.io/crates/rig-agent/0.42.0/download"
+          "sha256": "e6ee4a0b71d70a127ee16d53330f3990579de37fb32aaf6c27a5c349f45e3a40",
+          "url": "https://static.crates.io/crates/rig-agent/0.47.1/download"
         }
       },
       "targets": [
@@ -32832,34 +32822,76 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
     },
-    "rig-core 0.42.0": {
+    "rig-cassette 0.47.1": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "base64 0.23.1",
+            "target": "base64"
+          },
+          {
+            "id": "futures 0.3.34",
+            "target": "futures"
+          },
+          {
+            "id": "rig-core 0.47.1",
+            "target": "rig_core"
+          },
+          {
+            "id": "serde 1.0.229",
+            "target": "serde"
+          },
+          {
+            "id": "serde_json 1.0.154",
+            "target": "serde_json"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "rig_cassette",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "rig-cassette",
+      "package_url": "https://github.com/0xPlaygrounds/rig",
+      "repository": {
+        "Http": {
+          "sha256": "f599e922761871fba733234fa3e7d6ce2494e0330cdc19b1ba80d67f92d163c6",
+          "url": "https://static.crates.io/crates/rig-cassette/0.47.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rig_cassette",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.47.1"
+    },
+    "rig-core 0.47.1": {
       "common_attrs": {
         "crate_features": [
           "derive",
-          "native-tls"
+          "native-tls",
+          "reqwest"
         ],
         "deps": [
-          {
-            "id": "as-any 0.3.2",
-            "target": "as_any"
-          },
           {
             "id": "async-stream 0.3.6",
             "target": "async_stream"
           },
           {
-            "id": "base64 0.22.1",
+            "id": "base64 0.23.1",
             "target": "base64"
           },
           {
             "id": "bytes 1.12.2",
             "target": "bytes"
-          },
-          {
-            "id": "eventsource-stream 0.2.3",
-            "target": "eventsource_stream"
           },
           {
             "id": "fastrand 2.4.1",
@@ -32870,16 +32902,16 @@
             "target": "futures"
           },
           {
-            "id": "futures-timer 3.0.3",
-            "target": "futures_timer"
-          },
-          {
             "id": "glob 0.3.4",
             "target": "glob"
           },
           {
             "id": "http 1.6.0",
             "target": "http"
+          },
+          {
+            "id": "httpdate 1.0.3",
+            "target": "httpdate"
           },
           {
             "id": "indexmap 2.14.0",
@@ -32898,12 +32930,12 @@
             "target": "ordered_float"
           },
           {
-            "id": "pin-project-lite 0.2.17",
-            "target": "pin_project_lite"
+            "id": "rig-http 0.47.1",
+            "target": "rig_http"
           },
           {
-            "id": "reqwest 0.13.5",
-            "target": "reqwest"
+            "id": "rig-reqwest 0.47.1",
+            "target": "rig_reqwest"
           },
           {
             "id": "schemars 1.2.3",
@@ -32918,7 +32950,11 @@
             "target": "serde_json"
           },
           {
-            "id": "sha2 0.10.9",
+            "id": "serde_path_to_error 0.1.20",
+            "target": "serde_path_to_error"
+          },
+          {
+            "id": "sha2 0.11.3",
             "target": "sha2"
           },
           {
@@ -32926,26 +32962,26 @@
             "target": "thiserror"
           },
           {
-            "id": "tokio 1.54.1",
-            "target": "tokio"
-          },
-          {
             "id": "tracing 0.1.44",
             "target": "tracing"
           },
           {
-            "id": "tracing-futures 0.2.5",
-            "target": "tracing_futures"
-          },
-          {
             "id": "url 2.5.9",
             "target": "url"
+          },
+          {
+            "id": "uuid 1.26.1",
+            "target": "uuid"
+          },
+          {
+            "id": "web-time 1.1.0",
+            "target": "web_time"
           }
         ],
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "rig-derive 0.42.0",
+            "id": "rig-derive 0.47.1",
             "target": "rig_derive"
           }
         ]
@@ -32960,8 +32996,8 @@
       "package_url": "https://github.com/0xPlaygrounds/rig",
       "repository": {
         "Http": {
-          "sha256": "432d83e0facf16749f91fe729cbffca84437e8062d2f4e92f4f12e903693922d",
-          "url": "https://static.crates.io/crates/rig-core/0.42.0/download"
+          "sha256": "8ea12b6d2a5d2591192636d30af2981ce180b45204e19b7f14ce1347215603c8",
+          "url": "https://static.crates.io/crates/rig-core/0.47.1/download"
         }
       },
       "targets": [
@@ -32972,9 +33008,9 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
     },
-    "rig-derive 0.42.0": {
+    "rig-derive 0.47.1": {
       "common_attrs": {
         "deps": [
           {
@@ -32994,7 +33030,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -33009,8 +33045,8 @@
       "package_url": "https://github.com/0xPlaygrounds/rig",
       "repository": {
         "Http": {
-          "sha256": "de0a33f1bac45f16e50146c248bcbbfaa44518c7252d274e972c7f4ad71aaba7",
-          "url": "https://static.crates.io/crates/rig-derive/0.42.0/download"
+          "sha256": "44c6574c1c31b6700e6030cee43bdb63eff9b9d555e1b1be3eb571bdc40f5c39",
+          "url": "https://static.crates.io/crates/rig-derive/0.47.1/download"
         }
       },
       "targets": [
@@ -33021,9 +33057,9 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
     },
-    "rig-fastembed 0.42.0": {
+    "rig-fastembed 0.47.1": {
       "common_attrs": {
         "deps": [
           {
@@ -33031,24 +33067,12 @@
             "target": "fastembed"
           },
           {
-            "id": "rig-core 0.42.0",
+            "id": "futures 0.3.34",
+            "target": "futures"
+          },
+          {
+            "id": "rig-core 0.47.1",
             "target": "rig_core"
-          },
-          {
-            "id": "schemars 1.2.3",
-            "target": "schemars"
-          },
-          {
-            "id": "serde 1.0.229",
-            "target": "serde"
-          },
-          {
-            "id": "serde_json 1.0.154",
-            "target": "serde_json"
-          },
-          {
-            "id": "tracing 0.1.44",
-            "target": "tracing"
           }
         ],
         "edition": "2024"
@@ -33062,8 +33086,8 @@
       "package_url": "https://github.com/0xPlaygrounds/rig",
       "repository": {
         "Http": {
-          "sha256": "f1dff99f9bea13108bb14df5431b6fc0738beb87f1fe5ebfcf26ae9fe54a188d",
-          "url": "https://static.crates.io/crates/rig-fastembed/0.42.0/download"
+          "sha256": "d5843da4eedc8234fca4aac9c2341ab0121c0318cdcc0303061488378ebc18c2",
+          "url": "https://static.crates.io/crates/rig-fastembed/0.47.1/download"
         }
       },
       "targets": [
@@ -33074,9 +33098,9 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
     },
-    "rig-helixdb 0.42.0": {
+    "rig-helixdb 0.47.1": {
       "common_attrs": {
         "deps": [
           {
@@ -33084,7 +33108,7 @@
             "target": "reqwest"
           },
           {
-            "id": "rig-core 0.42.0",
+            "id": "rig-core 0.47.1",
             "target": "rig_core"
           },
           {
@@ -33111,8 +33135,8 @@
       "package_url": "https://github.com/0xPlaygrounds/rig",
       "repository": {
         "Http": {
-          "sha256": "b5fa2b188a1e9e65d29c34738c97465f0822c57540d6d45fd4f04dad906c966a",
-          "url": "https://static.crates.io/crates/rig-helixdb/0.42.0/download"
+          "sha256": "691a8970917f7754280f39b8e24a99a8ae84b526d1683cdda365e944cc6c34bf",
+          "url": "https://static.crates.io/crates/rig-helixdb/0.47.1/download"
         }
       },
       "targets": [
@@ -33123,14 +33147,129 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
     },
-    "rig-lancedb 0.42.0": {
+    "rig-http 0.47.1": {
+      "common_attrs": {
+        "crate_features": {
+          "common": [],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "tokio"
+            ],
+            "aarch64-unknown-linux-gnu": [
+              "tokio"
+            ],
+            "x86_64-pc-windows-msvc": [
+              "tokio"
+            ],
+            "x86_64-unknown-linux-gnu": [
+              "tokio"
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              "tokio"
+            ]
+          }
+        },
+        "deps": {
+          "common": [
+            {
+              "id": "bytes 1.12.2",
+              "target": "bytes"
+            },
+            {
+              "id": "futures 0.3.34",
+              "target": "futures"
+            },
+            {
+              "id": "futures-timer 3.0.3",
+              "target": "futures_timer"
+            },
+            {
+              "id": "http 1.6.0",
+              "target": "http"
+            },
+            {
+              "id": "mime 0.3.17",
+              "target": "mime"
+            },
+            {
+              "id": "thiserror 2.0.21",
+              "target": "thiserror"
+            },
+            {
+              "id": "url 2.5.9",
+              "target": "url"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              {
+                "id": "tokio 1.54.1",
+                "target": "tokio"
+              }
+            ],
+            "aarch64-unknown-linux-gnu": [
+              {
+                "id": "tokio 1.54.1",
+                "target": "tokio"
+              }
+            ],
+            "x86_64-pc-windows-msvc": [
+              {
+                "id": "tokio 1.54.1",
+                "target": "tokio"
+              }
+            ],
+            "x86_64-unknown-linux-gnu": [
+              {
+                "id": "tokio 1.54.1",
+                "target": "tokio"
+              }
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              {
+                "id": "tokio 1.54.1",
+                "target": "tokio"
+              }
+            ]
+          }
+        },
+        "edition": "2024"
+      },
+      "library_target_name": "rig_http",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "rig-http",
+      "package_url": "https://github.com/0xPlaygrounds/rig",
+      "repository": {
+        "Http": {
+          "sha256": "06e3c63862bb7f08460f95815ee82dc883a59409883c4e60aa19ade0556864a8",
+          "url": "https://static.crates.io/crates/rig-http/0.47.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rig_http",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.47.1"
+    },
+    "rig-lancedb 0.47.1": {
       "common_attrs": {
         "deps": [
           {
             "id": "arrow-array 58.4.0",
             "target": "arrow_array"
+          },
+          {
+            "id": "arrow-json 58.4.0",
+            "target": "arrow_json"
           },
           {
             "id": "futures 0.3.34",
@@ -33141,7 +33280,7 @@
             "target": "lancedb"
           },
           {
-            "id": "rig-core 0.42.0",
+            "id": "rig-core 0.47.1",
             "target": "rig_core"
           },
           {
@@ -33165,8 +33304,8 @@
       "package_url": "https://github.com/0xPlaygrounds/rig",
       "repository": {
         "Http": {
-          "sha256": "c5fe3555202c5bd4e30948414c2e234fddd9260d4520046733fcf0d58718f3a1",
-          "url": "https://static.crates.io/crates/rig-lancedb/0.42.0/download"
+          "sha256": "083181de58a0a70327e09150abdde96a94e59cd2b2383031b8ad8eacc229930e",
+          "url": "https://static.crates.io/crates/rig-lancedb/0.47.1/download"
         }
       },
       "targets": [
@@ -33177,17 +33316,24 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
     },
-    "rig-milvus 0.42.0": {
+    "rig-memory 0.47.1": {
       "common_attrs": {
+        "crate_features": [
+          "default"
+        ],
         "deps": [
           {
-            "id": "reqwest 0.13.5",
-            "target": "reqwest"
+            "id": "base64 0.23.1",
+            "target": "base64"
           },
           {
-            "id": "rig-core 0.42.0",
+            "id": "memchr 2.8.3",
+            "target": "memchr"
+          },
+          {
+            "id": "rig-core 0.47.1",
             "target": "rig_core"
           },
           {
@@ -33199,8 +33345,57 @@
             "target": "serde_json"
           },
           {
-            "id": "uuid 1.26.1",
-            "target": "uuid"
+            "id": "thiserror 2.0.21",
+            "target": "thiserror"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "rig_memory",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "rig-memory",
+      "package_url": "https://github.com/0xPlaygrounds/rig",
+      "repository": {
+        "Http": {
+          "sha256": "0a29509f0a89f4f865ecaee6296c8ff48fc39ff23ad0769515f95ea65ca0bb7e",
+          "url": "https://static.crates.io/crates/rig-memory/0.47.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rig_memory",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.47.1"
+    },
+    "rig-milvus 0.47.1": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "reqwest 0.13.5",
+            "target": "reqwest"
+          },
+          {
+            "id": "rig-core 0.47.1",
+            "target": "rig_core"
+          },
+          {
+            "id": "rig-reqwest 0.47.1",
+            "target": "rig_reqwest"
+          },
+          {
+            "id": "serde 1.0.229",
+            "target": "serde"
+          },
+          {
+            "id": "serde_json 1.0.154",
+            "target": "serde_json"
           }
         ],
         "edition": "2024"
@@ -33213,8 +33408,8 @@
       "name": "rig-milvus",
       "repository": {
         "Http": {
-          "sha256": "af9c7b7ff7ed9c16da983a21f1e81f425c9805355427a92f4d2d97ba1fe2aa12",
-          "url": "https://static.crates.io/crates/rig-milvus/0.42.0/download"
+          "sha256": "4ac843b4f1421bbaf06c45c8f90a75b3c61850ab653df01d008cc0fb187574f5",
+          "url": "https://static.crates.io/crates/rig-milvus/0.47.1/download"
         }
       },
       "targets": [
@@ -33225,7 +33420,224 @@
           }
         }
       ],
-      "version": "0.42.0"
+      "version": "0.47.1"
+    },
+    "rig-reqwest 0.47.1": {
+      "common_attrs": {
+        "crate_features": [
+          "native-tls"
+        ],
+        "deps": [
+          {
+            "id": "bytes 1.12.2",
+            "target": "bytes"
+          },
+          {
+            "id": "futures 0.3.34",
+            "target": "futures"
+          },
+          {
+            "id": "http 1.6.0",
+            "target": "http"
+          },
+          {
+            "id": "reqwest 0.13.5",
+            "target": "reqwest"
+          },
+          {
+            "id": "rig-http 0.47.1",
+            "target": "rig_http"
+          },
+          {
+            "id": "thiserror 2.0.21",
+            "target": "thiserror"
+          },
+          {
+            "id": "url 2.5.9",
+            "target": "url"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "rig_reqwest",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "rig-reqwest",
+      "package_url": "https://github.com/0xPlaygrounds/rig",
+      "repository": {
+        "Http": {
+          "sha256": "aac938aaebb4c0ab051444da7846c128fec2648c82826dd938ee2af02fbc1963",
+          "url": "https://static.crates.io/crates/rig-reqwest/0.47.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rig_reqwest",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.47.1"
+    },
+    "rig-tungstenite 0.47.1": {
+      "common_attrs": {
+        "deps": {
+          "common": [
+            {
+              "id": "futures 0.3.34",
+              "target": "futures"
+            },
+            {
+              "id": "rig-http 0.47.1",
+              "target": "rig_http"
+            },
+            {
+              "id": "thiserror 2.0.21",
+              "target": "thiserror"
+            }
+          ],
+          "selects": {
+            "cfg(not(target_family = \"wasm\"))": [
+              {
+                "id": "tokio 1.54.1",
+                "target": "tokio"
+              },
+              {
+                "id": "tokio-tungstenite 0.29.0",
+                "target": "tokio_tungstenite"
+              }
+            ]
+          }
+        },
+        "edition": "2024"
+      },
+      "library_target_name": "rig_tungstenite",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "rig-tungstenite",
+      "package_url": "https://github.com/0xPlaygrounds/rig",
+      "repository": {
+        "Http": {
+          "sha256": "a75c531f43d4f8783c20158337508004853267288a44bd252dfcbdd362187bd7",
+          "url": "https://static.crates.io/crates/rig-tungstenite/0.47.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rig_tungstenite",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.47.1"
+    },
+    "rig-typesafeai 0.47.1": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "http 1.6.0",
+            "target": "http"
+          },
+          {
+            "id": "rig-core 0.47.1",
+            "target": "rig_core"
+          },
+          {
+            "id": "serde 1.0.229",
+            "target": "serde"
+          },
+          {
+            "id": "serde_json 1.0.154",
+            "target": "serde_json"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "rig_typesafeai",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "rig-typesafeai",
+      "package_url": "https://github.com/0xPlaygrounds/rig",
+      "repository": {
+        "Http": {
+          "sha256": "c1a1117e7d9f3f3ba9fe79f8f502851b27aa3262dcbd452fb077cacbafe0cd37",
+          "url": "https://static.crates.io/crates/rig-typesafeai/0.47.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rig_typesafeai",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.47.1"
+    },
+    "rig-vectorize 0.47.1": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "reqwest 0.13.5",
+            "target": "reqwest"
+          },
+          {
+            "id": "rig-core 0.47.1",
+            "target": "rig_core"
+          },
+          {
+            "id": "serde 1.0.229",
+            "target": "serde"
+          },
+          {
+            "id": "serde_json 1.0.154",
+            "target": "serde_json"
+          },
+          {
+            "id": "thiserror 2.0.21",
+            "target": "thiserror"
+          },
+          {
+            "id": "tracing 0.1.44",
+            "target": "tracing"
+          },
+          {
+            "id": "uuid 1.26.1",
+            "target": "uuid"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "rig_vectorize",
+      "license": "MIT",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "rig-vectorize",
+      "package_url": "https://github.com/0xPlaygrounds/rig",
+      "repository": {
+        "Http": {
+          "sha256": "b8d49b0d842fe698b3ecc12aa07be09f3340eb0f6dc4f4e1cd103fa4f8a7d02d",
+          "url": "https://static.crates.io/crates/rig-vectorize/0.47.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rig_vectorize",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.47.1"
     },
     "ring 0.17.14": {
       "build_script_attrs": {
@@ -37079,10 +37491,6 @@
     },
     "sha2 0.10.9": {
       "common_attrs": {
-        "crate_features": [
-          "default",
-          "std"
-        ],
         "deps": {
           "common": [
             {
@@ -44804,6 +45212,72 @@
     },
     "uuid 1.26.1": {
       "common_attrs": {
+        "crate_features": {
+          "common": [
+            "default",
+            "rng",
+            "serde",
+            "std",
+            "v4"
+          ],
+          "selects": {
+            "wasm32-unknown-unknown": [
+              "js"
+            ]
+          }
+        },
+        "deps": {
+          "common": [
+            {
+              "id": "serde_core 1.0.229",
+              "target": "serde_core"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              {
+                "id": "getrandom 0.4.2",
+                "target": "getrandom"
+              }
+            ],
+            "aarch64-unknown-linux-gnu": [
+              {
+                "id": "getrandom 0.4.2",
+                "target": "getrandom"
+              }
+            ],
+            "wasm32-unknown-unknown": [
+              {
+                "id": "wasm-bindgen 0.2.120",
+                "target": "wasm_bindgen"
+              }
+            ],
+            "wasm32-wasip1": [
+              {
+                "id": "getrandom 0.4.2",
+                "target": "getrandom"
+              }
+            ],
+            "x86_64-pc-windows-msvc": [
+              {
+                "id": "getrandom 0.4.2",
+                "target": "getrandom"
+              }
+            ],
+            "x86_64-unknown-linux-gnu": [
+              {
+                "id": "getrandom 0.4.2",
+                "target": "getrandom"
+              }
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              {
+                "id": "getrandom 0.4.2",
+                "target": "getrandom"
+              }
+            ]
+          }
+        },
         "edition": "2021"
       },
       "library_target_name": "uuid",
@@ -46649,6 +47123,10 @@
     },
     "windows-registry 0.6.1": {
       "common_attrs": {
+        "crate_features": [
+          "default",
+          "std"
+        ],
         "deps": [
           {
             "id": "windows-link 0.2.1",
@@ -46692,6 +47170,9 @@
     },
     "windows-result 0.4.1": {
       "common_attrs": {
+        "crate_features": [
+          "std"
+        ],
         "deps": [
           {
             "id": "windows-link 0.2.1",
@@ -46727,6 +47208,9 @@
     },
     "windows-strings 0.5.1": {
       "common_attrs": {
+        "crate_features": [
+          "std"
+        ],
         "deps": [
           {
             "id": "windows-link 0.2.1",
@@ -49367,7 +49851,7 @@
     "regex 1.13.2",
     "relative-path 2.0.4",
     "reqwest 0.13.5",
-    "rig 0.42.0",
+    "rig 0.47.1",
     "ring 0.17.14",
     "rmp-serde 1.3.1",
     "roaring 0.12.0",
