@@ -106,6 +106,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         ":aw_models",
+        ":aw_transform",
         "@aw_server_crates//:chrono",
         "@aw_server_crates//:dirs",
         "@aw_server_crates//:fs4",
