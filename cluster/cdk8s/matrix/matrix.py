@@ -294,7 +294,7 @@ def _element(scope: Construct) -> None:
                     containers=[
                         k8s.Container(
                             name=_ELEMENT,
-                            image="vectorim/element-web:v1.12.27",
+                            image="vectorim/element-web:v1.12.36",
                             ports=[_ELEMENT_HTTP.k8s_container_port()],
                             volume_mounts=[
                                 k8s.VolumeMount(
