@@ -175,8 +175,8 @@ importers:
         specifier: ^1.6.28
         version: 1.6.28(@typescript-eslint/eslint-plugin@8.70.0(@typescript-eslint/parser@8.70.0(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0))(typescript@5.9.3)(vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(happy-dom@21.0.4)(jsdom@31.0.1)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       cdk8s-cli:
-        specifier: ^2.207.90
-        version: 2.207.90
+        specifier: ^2.207.91
+        version: 2.207.91
       clsx:
         specifier: 1.1.1
         version: 1.1.1
@@ -2304,8 +2304,8 @@ packages:
     resolution: {integrity: sha512-mzDSXIPaFwVDvZAHqZ9VlbyF4yyXRuX6IvB06WvPYkqJVO24kX1PPhv9bfpKNFZyxYFmmgo03HUiD8iklmJYRQ==}
     engines: {node: '>= 0.8.0'}
 
-  cdk8s-cli@2.207.90:
-    resolution: {integrity: sha512-zXEVz5sWoRM4QgtMPNjXQajocDecIL+Bv4vV6EO1j/inOaJ0YqzoAR5dunoDpACjwTOxa+631/+eRCqpDyZ0Ug==}
+  cdk8s-cli@2.207.91:
+    resolution: {integrity: sha512-2/XOaLLGweaDe5Tcyj5IsM0GC0kATUOCfeNWD8EKrprcqzB2aUlRHw5XbTUW3BVF3g4izviap/HBOwkHSgMoCA==}
     engines: {node: '>= 16.20.0'}
     hasBin: true
 
@@ -6986,7 +6986,7 @@ snapshots:
 
   case@1.6.3: {}
 
-  cdk8s-cli@2.207.90:
+  cdk8s-cli@2.207.91:
     dependencies:
       '@types/node': 16.18.126
       ajv: 8.20.0
