@@ -1,5 +1,5 @@
 {
-  "checksum": "c79dc20893da20c07e3d86dad26b62dbefeef6dcda2d824e45fdff27f9e8cccd",
+  "checksum": "08ba7113ec3f68ffde2f8042f5a6f8cdee990407abdcdc2d61b8bb495b34b56a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -525,7 +525,7 @@
       ],
       "version": "0.6.4"
     },
-    "alloc-no-stdlib 2.0.4": {
+    "alloc-no-stdlib 3.0.0": {
       "common_attrs": {
         "edition": "2015"
       },
@@ -539,8 +539,8 @@
       "package_url": "https://github.com/dropbox/rust-alloc-no-stdlib",
       "repository": {
         "Http": {
-          "sha256": "cc7bb162ec39d46ab1ca8c77bf72e890535becd1751bb45f64c597edb4c8c6b3",
-          "url": "https://static.crates.io/crates/alloc-no-stdlib/2.0.4/download"
+          "sha256": "c2fb6cfd47bf496ff64095c20eaba0c201404ee38714d4142fcfa1dc334fcc7a",
+          "url": "https://static.crates.io/crates/alloc-no-stdlib/3.0.0/download"
         }
       },
       "targets": [
@@ -551,13 +551,13 @@
           }
         }
       ],
-      "version": "2.0.4"
+      "version": "3.0.0"
     },
-    "alloc-stdlib 0.2.4": {
+    "alloc-stdlib 0.3.0": {
       "common_attrs": {
         "deps": [
           {
-            "id": "alloc-no-stdlib 2.0.4",
+            "id": "alloc-no-stdlib 3.0.0",
             "target": "alloc_no_stdlib"
           }
         ],
@@ -572,8 +572,8 @@
       "package_url": "https://github.com/dropbox/rust-alloc-no-stdlib",
       "repository": {
         "Http": {
-          "sha256": "0e76a019e91224d279006ff972f1e984179a6e9feb050adba6ce8274aef23195",
-          "url": "https://static.crates.io/crates/alloc-stdlib/0.2.4/download"
+          "sha256": "0b5c1865780388bfa186411ab5f247819487fc4864c6e9c3106611fa347586e1",
+          "url": "https://static.crates.io/crates/alloc-stdlib/0.3.0/download"
         }
       },
       "targets": [
@@ -584,7 +584,7 @@
           }
         }
       ],
-      "version": "0.2.4"
+      "version": "0.3.0"
     },
     "allocative 0.3.6": {
       "build_script_attrs": {},
@@ -4528,15 +4528,15 @@
       ],
       "version": "1.8.1"
     },
-    "brotli 8.0.4": {
+    "brotli 9.1.3": {
       "common_attrs": {
         "deps": [
           {
-            "id": "alloc-no-stdlib 2.0.4",
+            "id": "alloc-no-stdlib 3.0.0",
             "target": "alloc_no_stdlib"
           },
           {
-            "id": "brotli-decompressor 5.0.3",
+            "id": "brotli-decompressor 6.4.1",
             "target": "brotli_decompressor"
           }
         ],
@@ -4553,8 +4553,8 @@
       "package_url": "https://github.com/dropbox/rust-brotli",
       "repository": {
         "Http": {
-          "sha256": "5cc91aac060a7a1e25823bdccbfb6af1875b88f17c6daac97894eed8207166b3",
-          "url": "https://static.crates.io/crates/brotli/8.0.4/download"
+          "sha256": "9071f285ed78f04f37d675abaaef5de7689e2f30a216c8dc6795465d81910a13",
+          "url": "https://static.crates.io/crates/brotli/9.1.3/download"
         }
       },
       "targets": [
@@ -4565,13 +4565,13 @@
           }
         }
       ],
-      "version": "8.0.4"
+      "version": "9.1.3"
     },
-    "brotli-decompressor 5.0.3": {
+    "brotli-decompressor 6.4.1": {
       "common_attrs": {
         "deps": [
           {
-            "id": "alloc-no-stdlib 2.0.4",
+            "id": "alloc-no-stdlib 3.0.0",
             "target": "alloc_no_stdlib"
           }
         ],
@@ -4588,8 +4588,8 @@
       "package_url": "https://github.com/dropbox/rust-brotli-decompressor",
       "repository": {
         "Http": {
-          "sha256": "3a32acac15fe1967bc3986b2a6347dffc965602354ea6f450ad07e8bfd253583",
-          "url": "https://static.crates.io/crates/brotli-decompressor/5.0.3/download"
+          "sha256": "50986a054f56ca3e15382f3c09abee2bf494c00311b238daae118a06bc1c15f1",
+          "url": "https://static.crates.io/crates/brotli-decompressor/6.4.1/download"
         }
       },
       "targets": [
@@ -4600,7 +4600,7 @@
           }
         }
       ],
-      "version": "5.0.3"
+      "version": "6.4.1"
     },
     "bs58 0.5.1": {
       "common_attrs": {
@@ -20384,7 +20384,7 @@
             "target": "rand_xoshiro"
           },
           {
-            "id": "random_word 0.5.2",
+            "id": "random_word 0.5.3",
             "target": "random_word"
           }
         ],
@@ -30991,7 +30991,7 @@
       ],
       "version": "0.7.0"
     },
-    "random_word 0.5.2": {
+    "random_word 0.5.3": {
       "common_attrs": {
         "deps": [
           {
@@ -30999,21 +30999,15 @@
             "target": "ahash"
           },
           {
-            "id": "brotli 8.0.4",
+            "id": "brotli 9.1.3",
             "target": "brotli"
           },
           {
-            "id": "rand 0.9.4",
+            "id": "rand 0.10.2",
             "target": "rand"
           }
         ],
-        "edition": "2024",
-        "proc_macro_deps": [
-          {
-            "id": "paste 1.0.15",
-            "target": "paste"
-          }
-        ]
+        "edition": "2024"
       },
       "library_target_name": "random_word",
       "license": "MIT",
@@ -31024,8 +31018,8 @@
       "package_url": "https://github.com/MitchellRhysHall/random_word",
       "repository": {
         "Http": {
-          "sha256": "e47a395bdb55442b883c89062d6bcff25dc90fa5f8369af81e0ac6d49d78cf81",
-          "url": "https://static.crates.io/crates/random_word/0.5.2/download"
+          "sha256": "a624195e0ebed209339a96296c5cee20400354f834b49cc5a7da4f4c38b14d88",
+          "url": "https://static.crates.io/crates/random_word/0.5.3/download"
         }
       },
       "targets": [
@@ -31036,7 +31030,7 @@
           }
         }
       ],
-      "version": "0.5.2"
+      "version": "0.5.3"
     },
     "rangemap 1.8.0": {
       "common_attrs": {
