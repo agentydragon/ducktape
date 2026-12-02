@@ -6,4 +6,4 @@ images:
   - name: git.allegedly.works/ducktape-ci/tana-firebase-resigner
     newTag: devel-20261202093159-81ce228 # {"$imagepolicy": "flux-system:tana-firebase-resigner:tag"}
   - name: git.allegedly.works/ducktape-ci/mcp-oauth-facade
-    newTag: devel-20261202080717-af4313a # {"$imagepolicy": "flux-system:mcp-oauth-facade:tag"}
+    newTag: devel-20261202093713-81ce228 # {"$imagepolicy": "flux-system:mcp-oauth-facade:tag"}
