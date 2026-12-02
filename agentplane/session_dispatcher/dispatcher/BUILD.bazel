@@ -149,6 +149,7 @@ go_test(
         "watch_versions_integration_test.go",
     ],
     embed = [":dispatcher"],
+    shard_count = 2,
     tags = ["requires_docker"],
     deps = [
         "//agentplane/environments/access",
