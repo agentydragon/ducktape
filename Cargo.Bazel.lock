@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "6f98b44bcd7517a93af734daf653a2021a64984779ad96eae1f2aa21bb46e199",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -100,6 +100,13 @@
       "x86_64-unknown-nixos-gnu"
     ],
     "cfg(any(target_arch = \"x86_64\", target_arch = \"x86\"))": [
+      "x86_64-pc-windows-msvc",
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-nixos-gnu"
+    ],
+    "cfg(any(target_arch = \"x86_64\", target_arch = \"x86\", target_arch = \"aarch64\", all(target_arch = \"wasm32\", target_feature = \"simd128\")))": [
+      "aarch64-apple-darwin",
+      "aarch64-unknown-linux-gnu",
       "x86_64-pc-windows-msvc",
       "x86_64-unknown-linux-gnu",
       "x86_64-unknown-nixos-gnu"
@@ -12329,19 +12336,56 @@
       ],
       "version": "1.0.0"
     },
-    "encoding_rs 0.8.35": {
+    "encoding_rs 0.8.44": {
+      "build_script_attrs": {
+        "proc_macro_deps": [
+          {
+            "id": "rustversion 1.0.22",
+            "target": "rustversion"
+          }
+        ]
+      },
       "common_attrs": {
         "crate_features": [
           "alloc",
           "default"
         ],
-        "deps": [
-          {
-            "id": "cfg-if 1.0.4",
-            "target": "cfg_if"
+        "deps": {
+          "common": [
+            {
+              "id": "cfg-if 1.0.4",
+              "target": "cfg_if"
+            },
+            {
+              "id": "scopeguard 1.2.0",
+              "target": "scopeguard"
+            }
+          ],
+          "selects": {
+            "cfg(any(target_arch = \"x86_64\", target_arch = \"x86\"))": [
+              {
+                "id": "core_detect 1.0.0",
+                "target": "core_detect"
+              }
+            ],
+            "cfg(any(target_arch = \"x86_64\", target_arch = \"x86\", target_arch = \"aarch64\", all(target_arch = \"wasm32\", target_feature = \"simd128\")))": [
+              {
+                "id": "simdutf8 0.1.5",
+                "target": "simdutf8"
+              }
+            ]
           }
+        },
+        "edition": "2024",
+        "extra_deps": [
+          ":build_script_build"
         ],
-        "edition": "2018"
+        "proc_macro_deps": [
+          {
+            "id": "multiversion_no_op 1.0.0",
+            "target": "multiversion_no_op"
+          }
+        ]
       },
       "library_target_name": "encoding_rs",
       "license": "(Apache-2.0 OR MIT) AND BSD-3-Clause",
@@ -12355,8 +12399,8 @@
       "package_url": "https://github.com/hsivonen/encoding_rs",
       "repository": {
         "Http": {
-          "sha256": "75030f3c4f45dafd7586dd6780965a8c7e8e285a5ecb86713e63a79c5b2766f3",
-          "url": "https://static.crates.io/crates/encoding_rs/0.8.35/download"
+          "sha256": "89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5",
+          "url": "https://static.crates.io/crates/encoding_rs/0.8.44/download"
         }
       },
       "targets": [
@@ -12365,15 +12409,21 @@
             "crate_name": "encoding_rs",
             "crate_root": "src/lib.rs"
           }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
         }
       ],
-      "version": "0.8.35"
+      "version": "0.8.44"
     },
     "encoding_rs_io 0.1.8": {
       "common_attrs": {
         "deps": [
           {
-            "id": "encoding_rs 0.8.35",
+            "id": "encoding_rs 0.8.44",
             "target": "encoding_rs"
           }
         ],
@@ -22574,7 +22624,7 @@
             "target": "derive_builder"
           },
           {
-            "id": "encoding_rs 0.8.35",
+            "id": "encoding_rs 0.8.44",
             "target": "encoding_rs"
           },
           {
@@ -23061,7 +23111,7 @@
             "target": "cssparser"
           },
           {
-            "id": "encoding_rs 0.8.35",
+            "id": "encoding_rs 0.8.44",
             "target": "encoding_rs"
           },
           {
@@ -24439,6 +24489,35 @@
         }
       ],
       "version": "0.10.1"
+    },
+    "multiversion_no_op 1.0.0": {
+      "common_attrs": {
+        "edition": "2021"
+      },
+      "library_target_name": "multiversion_no_op",
+      "license": "Apache-2.0 OR MIT",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "multiversion_no_op",
+      "package_url": "https://github.com/hsivonen/multiversion_no_op",
+      "repository": {
+        "Http": {
+          "sha256": "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d",
+          "url": "https://static.crates.io/crates/multiversion_no_op/1.0.0/download"
+        }
+      },
+      "targets": [
+        {
+          "ProcMacro": {
+            "crate_name": "multiversion_no_op",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "1.0.0"
     },
     "munge 0.4.7": {
       "common_attrs": {
@@ -36741,6 +36820,8 @@
     "simdutf8 0.1.5": {
       "common_attrs": {
         "crate_features": [
+          "aarch64_neon",
+          "public_imp",
           "std"
         ],
         "edition": "2018"
@@ -44139,7 +44220,7 @@
             "target": "bitflags"
           },
           {
-            "id": "encoding_rs 0.8.35",
+            "id": "encoding_rs 0.8.44",
             "target": "encoding_rs"
           },
           {
