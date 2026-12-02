@@ -1,5 +1,5 @@
 {
-  "checksum": "0eb887cf64ac07b4cb22f6ba8b1599980a4bf3bd5015b507efebb80935bc5ebd",
+  "checksum": "6a2bcd6717e00dfb71e7624661f1874c8a13991ea4cdecced8fdaaf9bcc2a6ed",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -2442,7 +2442,7 @@
       ],
       "version": "3.4.2"
     },
-    "async-recursion 1.1.1": {
+    "async-recursion 1.2.0": {
       "common_attrs": {
         "deps": [
           {
@@ -2454,7 +2454,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -2471,8 +2471,8 @@
       "package_url": "https://github.com/dcchut/async-recursion",
       "repository": {
         "Http": {
-          "sha256": "3b43422f69d8ff38f95f1b2bb76517c91589a924d1559a0e935d7c8ce0274c11",
-          "url": "https://static.crates.io/crates/async-recursion/1.1.1/download"
+          "sha256": "4f8abc12baad266b1c8cec146854c195b5864b4221d4b2ca7296a7ae82d9e451",
+          "url": "https://static.crates.io/crates/async-recursion/1.2.0/download"
         }
       },
       "targets": [
@@ -2483,7 +2483,7 @@
           }
         }
       ],
-      "version": "1.1.1"
+      "version": "1.2.0"
     },
     "async-stream 0.3.6": {
       "common_attrs": {
@@ -19957,7 +19957,7 @@
         ],
         "proc_macro_deps": [
           {
-            "id": "async-recursion 1.1.1",
+            "id": "async-recursion 1.2.0",
             "target": "async_recursion"
           },
           {
@@ -20737,7 +20737,7 @@
         ],
         "proc_macro_deps": [
           {
-            "id": "async-recursion 1.1.1",
+            "id": "async-recursion 1.2.0",
             "target": "async_recursion"
           },
           {
@@ -21009,7 +21009,7 @@
         ],
         "proc_macro_deps": [
           {
-            "id": "async-recursion 1.1.1",
+            "id": "async-recursion 1.2.0",
             "target": "async_recursion"
           },
           {
@@ -21180,7 +21180,7 @@
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "async-recursion 1.1.1",
+            "id": "async-recursion 1.2.0",
             "target": "async_recursion"
           },
           {
