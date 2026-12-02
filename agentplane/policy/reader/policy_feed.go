@@ -35,10 +35,8 @@ func addPolicyFeed[T any](w *Watches, kind watchhealth.Kind, namespace string, w
 	var synced atomic.Bool
 	w.synced = append(w.synced, synced.Load)
 	w.feeds = append(w.feeds, func(ctx context.Context) {
-		newBackoff := func() retry.Backoff {
-			return retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
-		}
-		backoff := newBackoff()
+		backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
+		var failures uint64
 		current := map[string]string{}
 		for ctx.Err() == nil {
 			streamCtx, stop := context.WithCancel(ctx)
@@ -47,7 +45,7 @@ func addPolicyFeed[T any](w *Watches, kind watchhealth.Kind, namespace string, w
 				err = followFeed(next, namespace, current, *handlers, func() {
 					w.health.RecordSuccess(kind)
 					synced.Store(true)
-					backoff = newBackoff()
+					failures = 0
 				})
 			}
 			stop()
@@ -56,7 +54,8 @@ func addPolicyFeed[T any](w *Watches, kind watchhealth.Kind, namespace string, w
 			}
 			w.health.RecordFailure(kind, err)
 			slog.WarnContext(ctx, "PolicyService watch ended", "kind", kind, "error", err)
-			delay, _ := backoff.Next()
+			delay, _ := backoff(failures)
+			failures++
 			select {
 			case <-ctx.Done():
 			case <-time.After(delay):
