@@ -198,7 +198,7 @@ tf.download(
         "authentik": "goauthentik/authentik:2026.8.0",
         "aws": "hashicorp/aws:6.74.0",
         "external": "hashicorp/external:2.4.2",
-        "forgejo": "svalabs/forgejo:1.6.0",
+        "forgejo": "svalabs/forgejo:1.7.0",
         "github": "integrations/github:6.13.0",
         "gitlab": "gitlabhq/gitlab:19.4.0",
         "helm": "hashicorp/helm:3.3.0",
