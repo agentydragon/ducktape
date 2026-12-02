@@ -1,5 +1,5 @@
 {
-  "checksum": "121d2b0be041115f2399508c9d1e664dc829578615dff2335c287ab5a129cb57",
+  "checksum": "fd979f8f1e3c1c2f62e21d746daaced9fe194347de4fcd15c71ce7d39499c512",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -997,7 +997,7 @@
           "selects": {
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.60.2",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -1046,7 +1046,7 @@
                 "target": "once_cell_polyfill"
               },
               {
-                "id": "windows-sys 0.60.2",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -7588,7 +7588,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -12819,9 +12819,25 @@
     },
     "errno 0.3.14": {
       "common_attrs": {
-        "crate_features": [
-          "std"
-        ],
+        "crate_features": {
+          "common": [
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "default"
+            ],
+            "aarch64-unknown-linux-gnu": [
+              "default"
+            ],
+            "x86_64-unknown-linux-gnu": [
+              "default"
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              "default"
+            ]
+          }
+        },
         "deps": {
           "common": [],
           "selects": {
@@ -12845,7 +12861,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ]
@@ -22426,7 +22442,7 @@
       ],
       "version": "0.2.16"
     },
-    "libredox 0.1.16": {
+    "libredox 0.1.25": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -22440,8 +22456,8 @@
       "package_url": "https://gitlab.redox-os.org/redox-os/libredox.git",
       "repository": {
         "Http": {
-          "sha256": "e02f3bb43d335493c96bf3fd3a321600bf6bd07ed34bc64118e9293bdffea46c",
-          "url": "https://static.crates.io/crates/libredox/0.1.16/download"
+          "sha256": "61ff90caf6077a803a240f62fdbe88645a890bbca49ef8174c3cb0404362171d",
+          "url": "https://static.crates.io/crates/libredox/0.1.25/download"
         }
       },
       "targets": [
@@ -22452,7 +22468,7 @@
           }
         }
       ],
-      "version": "0.1.16"
+      "version": "0.1.25"
     },
     "libsqlite3-sys 0.30.1": {
       "build_script_attrs": {
@@ -25679,6 +25695,88 @@
         }
       ],
       "version": "0.4.0"
+    },
+    "objc2-core-foundation 0.3.2": {
+      "common_attrs": {
+        "crate_features": [
+          "CFArray",
+          "CFDictionary",
+          "CFError",
+          "CFRunLoop",
+          "CFString",
+          "bitflags"
+        ],
+        "deps": [
+          {
+            "id": "bitflags 2.11.1",
+            "target": "bitflags"
+          }
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "objc2_core_foundation",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT",
+        "Zlib"
+      ],
+      "name": "objc2-core-foundation",
+      "package_url": "https://github.com/madsmtm/objc2",
+      "repository": {
+        "Http": {
+          "sha256": "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536",
+          "url": "https://static.crates.io/crates/objc2-core-foundation/0.3.2/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "objc2_core_foundation",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.3.2"
+    },
+    "objc2-system-configuration 0.3.2": {
+      "common_attrs": {
+        "crate_features": [
+          "SCDynamicStore",
+          "SCDynamicStoreCopySpecific"
+        ],
+        "deps": [
+          {
+            "id": "objc2-core-foundation 0.3.2",
+            "target": "objc2_core_foundation"
+          }
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "objc2_system_configuration",
+      "license": "Zlib OR Apache-2.0 OR MIT",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT",
+        "Zlib"
+      ],
+      "name": "objc2-system-configuration",
+      "package_url": "https://github.com/madsmtm/objc2",
+      "repository": {
+        "Http": {
+          "sha256": "7216bd11cbda54ccabcab84d523dc93b858ec75ecfb3a7d89513fa22464da396",
+          "url": "https://static.crates.io/crates/objc2-system-configuration/0.3.2/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "objc2_system_configuration",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.3.2"
     },
     "object 0.37.3": {
       "build_script_attrs": {},
@@ -30233,7 +30331,7 @@
                 "target": "once_cell"
               },
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ]
@@ -31553,7 +31651,7 @@
             "target": "getrandom"
           },
           {
-            "id": "libredox 0.1.16",
+            "id": "libredox 0.1.25",
             "target": "libredox"
           },
           {
@@ -33761,7 +33859,7 @@
                 "target": "errno"
               },
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ],
@@ -34172,7 +34270,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ]
@@ -35319,11 +35417,11 @@
               "target": "serde_json"
             },
             {
-              "id": "sqlx 0.9.0",
+              "id": "sqlx 0.9.1",
               "target": "sqlx"
             },
             {
-              "id": "sqlx-core 0.9.0",
+              "id": "sqlx-core 0.9.1",
               "target": "sqlx_core"
             },
             {
@@ -35600,7 +35698,7 @@
             "target": "sea_query"
           },
           {
-            "id": "sqlx 0.9.0",
+            "id": "sqlx 0.9.1",
             "target": "sqlx"
           }
         ],
@@ -37213,7 +37311,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "errno 0.2.8",
+            "id": "errno 0.3.14",
             "target": "errno"
           },
           {
@@ -37836,7 +37934,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.60.2",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -38160,7 +38258,7 @@
       ],
       "version": "0.5.0"
     },
-    "sqlx 0.9.0": {
+    "sqlx 0.9.1": {
       "common_attrs": {
         "crate_features": [
           "_rt-tokio",
@@ -38174,11 +38272,11 @@
         ],
         "deps": [
           {
-            "id": "sqlx-core 0.9.0",
+            "id": "sqlx-core 0.9.1",
             "target": "sqlx_core"
           },
           {
-            "id": "sqlx-postgres 0.9.0",
+            "id": "sqlx-postgres 0.9.1",
             "target": "sqlx_postgres"
           }
         ],
@@ -38195,8 +38293,8 @@
       "package_url": "https://github.com/launchbadge/sqlx",
       "repository": {
         "Http": {
-          "sha256": "378620ccc25c62c89d8be1c819e76a88d59bdcc3304733330788948e619bfd71",
-          "url": "https://static.crates.io/crates/sqlx/0.9.0/download"
+          "sha256": "edb1dddfbdfe5fb99dba0541a87b2edb8adbd59e45815db22d32d4fbbb8813dd",
+          "url": "https://static.crates.io/crates/sqlx/0.9.1/download"
         }
       },
       "targets": [
@@ -38207,9 +38305,9 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
-    "sqlx-core 0.9.0": {
+    "sqlx-core 0.9.1": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -38333,7 +38431,7 @@
             "target": "serde_json"
           },
           {
-            "id": "sha2 0.10.9",
+            "id": "sha2 0.11.3",
             "target": "sha2"
           },
           {
@@ -38378,8 +38476,8 @@
       "package_url": "https://github.com/launchbadge/sqlx",
       "repository": {
         "Http": {
-          "sha256": "05b44e85bf579a8eeb4ceaa77a3a523baf2bf0e9bac7e40f405d537b5d2d5ccb",
-          "url": "https://static.crates.io/crates/sqlx-core/0.9.0/download"
+          "sha256": "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072",
+          "url": "https://static.crates.io/crates/sqlx-core/0.9.1/download"
         }
       },
       "targets": [
@@ -38390,9 +38488,9 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
-    "sqlx-macros 0.9.0": {
+    "sqlx-macros 0.9.1": {
       "common_attrs": {
         "deps": [
           {
@@ -38404,11 +38502,11 @@
             "target": "quote"
           },
           {
-            "id": "sqlx-core 0.9.0",
+            "id": "sqlx-core 0.9.1",
             "target": "sqlx_core"
           },
           {
-            "id": "sqlx-macros-core 0.9.0",
+            "id": "sqlx-macros-core 0.9.1",
             "target": "sqlx_macros_core"
           },
           {
@@ -38429,8 +38527,8 @@
       "package_url": "https://github.com/launchbadge/sqlx",
       "repository": {
         "Http": {
-          "sha256": "bd2b84f2bc39a5705ef27ec785a11c934a41bbd4a24941e257927cddc26b60bf",
-          "url": "https://static.crates.io/crates/sqlx-macros/0.9.0/download"
+          "sha256": "bf62c58a1e7fd6031ee684eee21d07572f5aebe71c273a01ae4f04eeeba47c47",
+          "url": "https://static.crates.io/crates/sqlx-macros/0.9.1/download"
         }
       },
       "targets": [
@@ -38441,9 +38539,9 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
-    "sqlx-macros-core 0.9.0": {
+    "sqlx-macros-core 0.9.1": {
       "common_attrs": {
         "crate_features": [
           "default"
@@ -38486,11 +38584,11 @@
             "target": "serde_json"
           },
           {
-            "id": "sha2 0.10.9",
+            "id": "sha2 0.11.3",
             "target": "sha2"
           },
           {
-            "id": "sqlx-core 0.9.0",
+            "id": "sqlx-core 0.9.1",
             "target": "sqlx_core"
           },
           {
@@ -38515,8 +38613,8 @@
       "package_url": "https://github.com/launchbadge/sqlx",
       "repository": {
         "Http": {
-          "sha256": "fb8d96de5fdc85a5c4ec813432b523ec637e80ba98f046555f75f7908ddac7c3",
-          "url": "https://static.crates.io/crates/sqlx-macros-core/0.9.0/download"
+          "sha256": "c1ff75c9d609ac84aa8a3e0d92b5c0c54bf541a7f70db492fb40c9a4bea792c8",
+          "url": "https://static.crates.io/crates/sqlx-macros-core/0.9.1/download"
         }
       },
       "targets": [
@@ -38527,9 +38625,9 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
-    "sqlx-mysql 0.9.0": {
+    "sqlx-mysql 0.9.1": {
       "common_attrs": {
         "deps": [
           {
@@ -38585,7 +38683,7 @@
             "target": "sha2"
           },
           {
-            "id": "sqlx-core 0.9.0",
+            "id": "sqlx-core 0.9.1",
             "target": "sqlx_core"
           },
           {
@@ -38610,8 +38708,8 @@
       "package_url": "https://github.com/launchbadge/sqlx",
       "repository": {
         "Http": {
-          "sha256": "90b8020fe17c5f2c245bfa2505d7ef59c5604839527c740266ad2214acebea27",
-          "url": "https://static.crates.io/crates/sqlx-mysql/0.9.0/download"
+          "sha256": "19eeb93b96eb10a3a59dfb436f3daf87d2fc41168ed9e9dc153ec8257dd6a761",
+          "url": "https://static.crates.io/crates/sqlx-mysql/0.9.1/download"
         }
       },
       "targets": [
@@ -38622,9 +38720,9 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
-    "sqlx-postgres 0.9.0": {
+    "sqlx-postgres 0.9.1": {
       "common_attrs": {
         "crate_features": [
           "json",
@@ -38713,7 +38811,7 @@
               "target": "smallvec"
             },
             {
-              "id": "sqlx-core 0.9.0",
+              "id": "sqlx-core 0.9.1",
               "target": "sqlx_core"
             },
             {
@@ -38755,8 +38853,8 @@
       "package_url": "https://github.com/launchbadge/sqlx",
       "repository": {
         "Http": {
-          "sha256": "87a2bdd6e83f6b3ea525ca9fee568030508b58355a43d0b2c1674d5f79dcd65e",
-          "url": "https://static.crates.io/crates/sqlx-postgres/0.9.0/download"
+          "sha256": "b0e9e02f764a1fe640eeefc8eb33eeddd274204654ec9f2db8ff851a1dee2364",
+          "url": "https://static.crates.io/crates/sqlx-postgres/0.9.1/download"
         }
       },
       "targets": [
@@ -38767,9 +38865,9 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
-    "sqlx-sqlite 0.9.0": {
+    "sqlx-sqlite 0.9.1": {
       "common_attrs": {
         "deps": [
           {
@@ -38817,7 +38915,7 @@
             "target": "percent_encoding"
           },
           {
-            "id": "sqlx-core 0.9.0",
+            "id": "sqlx-core 0.9.1",
             "target": "sqlx_core"
           },
           {
@@ -38846,8 +38944,8 @@
       "package_url": "https://github.com/launchbadge/sqlx",
       "repository": {
         "Http": {
-          "sha256": "488e99c397a62007e4229aec669a179816339afc6d2620ca6fa420dbee2e982c",
-          "url": "https://static.crates.io/crates/sqlx-sqlite/0.9.0/download"
+          "sha256": "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e",
+          "url": "https://static.crates.io/crates/sqlx-sqlite/0.9.1/download"
         }
       },
       "targets": [
@@ -38858,7 +38956,7 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.9.1"
     },
     "stable_deref_trait 1.2.1": {
       "common_attrs": {
@@ -38922,13 +39020,13 @@
           "selects": {
             "arm64ec-pc-windows-msvc": [
               {
-                "id": "windows-sys 0.60.2",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ],
             "cfg(all(windows, not(target_arch = \"arm64ec\")))": [
               {
-                "id": "windows-sys 0.60.2",
+                "id": "windows-sys 0.61.2",
                 "target": "windows_sys"
               }
             ]
@@ -41380,7 +41478,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ],
@@ -46137,6 +46235,42 @@
     },
     "whoami 2.1.3": {
       "common_attrs": {
+        "crate_features": [
+          "std"
+        ],
+        "deps": {
+          "common": [],
+          "selects": {
+            "aarch64-apple-darwin": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              },
+              {
+                "id": "objc2-system-configuration 0.3.2",
+                "target": "objc2_system_configuration"
+              }
+            ],
+            "aarch64-unknown-linux-gnu": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "x86_64-unknown-linux-gnu": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ]
+          }
+        },
         "edition": "2021"
       },
       "library_target_name": "whoami",
@@ -46321,7 +46455,7 @@
           "selects": {
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.52.0",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ]
@@ -46679,12 +46813,8 @@
           "Win32",
           "Win32_Foundation",
           "Win32_Security",
-          "Win32_Security_Cryptography",
-          "Win32_Storage",
-          "Win32_Storage_FileSystem",
           "Win32_System",
           "Win32_System_Console",
-          "Win32_System_SystemInformation",
           "Win32_System_Threading",
           "Win32_UI",
           "Win32_UI_Input",
@@ -46730,11 +46860,15 @@
           "Win32",
           "Win32_Foundation",
           "Win32_Globalization",
+          "Win32_Security",
+          "Win32_Security_Cryptography",
           "Win32_Storage",
           "Win32_Storage_FileSystem",
           "Win32_System",
           "Win32_System_Com",
+          "Win32_System_Console",
           "Win32_System_IO",
+          "Win32_System_SystemInformation",
           "Win32_UI",
           "Win32_UI_Shell",
           "default"
@@ -46774,19 +46908,6 @@
     },
     "windows-sys 0.60.2": {
       "common_attrs": {
-        "crate_features": [
-          "Win32",
-          "Win32_Foundation",
-          "Win32_Networking",
-          "Win32_Networking_WinSock",
-          "Win32_System",
-          "Win32_System_Console",
-          "Win32_System_IO",
-          "Win32_System_Memory",
-          "Win32_System_Threading",
-          "Win32_System_WindowsProgramming",
-          "default"
-        ],
         "deps": [
           {
             "id": "windows-targets 0.53.5",
