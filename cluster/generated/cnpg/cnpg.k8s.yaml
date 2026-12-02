@@ -100,7 +100,7 @@ spec:
         kind: HelmRepository
         name: cnpg
         namespace: flux-system
-      version: 0.8.0
+      version: 0.9.0
   install:
     crds: CreateReplace
     remediation:

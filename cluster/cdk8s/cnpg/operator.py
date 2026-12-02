@@ -75,7 +75,7 @@ def chart(app: App) -> Chart:
         NAMESPACE,
         repository=repository,
         chart=_BARMAN_CLOUD,
-        version="0.8.0",
+        version="0.9.0",
         interval="30m",
         install=HelmReleaseSpecInstall(
             crds=HelmReleaseSpecInstallCrds.CREATE_REPLACE, remediation=HelmReleaseSpecInstallRemediation(retries=3)
