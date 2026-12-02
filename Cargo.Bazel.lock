@@ -1,5 +1,5 @@
 {
-  "checksum": "a979c2ed8e5ff82fbb01e3985f479a4b587ab7f1236026d13bbd88c85897fcd2",
+  "checksum": "6189163323955d43859f8100d846cd9111709974f705335fa6a84a5a9a026c7e",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -24628,7 +24628,7 @@
                 "target": "openssl"
               },
               {
-                "id": "openssl-probe 0.2.1",
+                "id": "openssl-probe 0.2.2",
                 "target": "openssl_probe"
               },
               {
@@ -24644,7 +24644,7 @@
             ],
             "cfg(target_os = \"windows\")": [
               {
-                "id": "schannel 0.1.29",
+                "id": "schannel 0.1.30",
                 "target": "schannel"
               }
             ],
@@ -26368,7 +26368,7 @@
       ],
       "version": "0.1.1"
     },
-    "openssl-probe 0.2.1": {
+    "openssl-probe 0.2.2": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -26383,8 +26383,8 @@
       "package_url": "https://github.com/rustls/openssl-probe",
       "repository": {
         "Http": {
-          "sha256": "7c87def4c32ab89d880effc9e097653c8da5d6ef28e6b539d313baaacfbafcbe",
-          "url": "https://static.crates.io/crates/openssl-probe/0.2.1/download"
+          "sha256": "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1",
+          "url": "https://static.crates.io/crates/openssl-probe/0.2.2/download"
         }
       },
       "targets": [
@@ -26395,7 +26395,7 @@
           }
         }
       ],
-      "version": "0.2.1"
+      "version": "0.2.2"
     },
     "openssl-sys 0.9.118": {
       "build_script_attrs": {
@@ -34509,7 +34509,7 @@
           "selects": {
             "cfg(all(unix, not(target_os = \"macos\")))": [
               {
-                "id": "openssl-probe 0.2.1",
+                "id": "openssl-probe 0.2.2",
                 "target": "openssl_probe"
               }
             ],
@@ -34521,7 +34521,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "schannel 0.1.29",
+                "id": "schannel 0.1.30",
                 "target": "schannel"
               }
             ]
@@ -35246,7 +35246,7 @@
       ],
       "version": "1.0.6"
     },
-    "schannel 0.1.29": {
+    "schannel 0.1.30": {
       "common_attrs": {
         "deps": [
           {
@@ -35266,8 +35266,8 @@
       "package_url": "https://github.com/steffengy/schannel-rs",
       "repository": {
         "Http": {
-          "sha256": "91c1b7e4904c873ef0710c1f407dde2e6287de2bebc1bbbf7d430bb7cbffd939",
-          "url": "https://static.crates.io/crates/schannel/0.1.29/download"
+          "sha256": "9cb23c424d8ee841bb4d813677ca237e2a610067d594fec130f87d6093495ab5",
+          "url": "https://static.crates.io/crates/schannel/0.1.30/download"
         }
       },
       "targets": [
@@ -35278,7 +35278,7 @@
           }
         }
       ],
-      "version": "0.1.29"
+      "version": "0.1.30"
     },
     "schemafy 0.5.2": {
       "common_attrs": {
