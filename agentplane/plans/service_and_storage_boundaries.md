@@ -189,6 +189,15 @@ release and sync for the MCP edge. Before moving only that record, check how enr
 rebind commit today so the move does not recreate a two-database protocol on the edge side.
 The public listener can remain a separate process with narrow API permissions.
 
+If Connections and Identities share a database, give the edge its own database role. A narrow
+view of live Identity names and UIDs could serve both its picker and exact UID checks. During
+enrollment the edge could commit consent and the binding together, using a database operation
+that serializes with Identity deletion. A plain read followed by a separate write is not
+sufficient: the Identity might be deleted between them. Keep Identity creation and deletion
+with their owner; the edge needs neither privilege. This would replace its Identity lookup,
+watch and Connection claim RPCs while leaving its ActionService calls intact. The tradeoff is
+that changes to the database interface must support the edge versions running during rollout.
+
 ### Which Identity dependencies justify sharing a database?
 
 Identity consumers already depend on PolicyService. A proxy checking whether an Identity is
