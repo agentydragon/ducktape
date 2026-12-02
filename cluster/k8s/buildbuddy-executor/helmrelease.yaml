@@ -33,7 +33,7 @@ spec:
   chart:
     spec:
       chart: buildbuddy-executor
-      version: "0.0.485"
+      version: "0.0.492"
       sourceRef:
         kind: HelmRepository
         name: buildbuddy
