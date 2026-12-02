@@ -11,7 +11,7 @@ def mcp_recovery_test(name, fixture_manifest, image_manifest):
         fixture_manifest: Rendered Kubernetes fixture label.
         image_manifest: Label for the image list that fixture needs.
     """
-    cert_manager = "@cert_manager_v1_21_2_release//file"
+    cert_manager = "@cert_manager_v1_21_3_release//file"
     trust_manager = "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml"
     py_test(
         name = name,
