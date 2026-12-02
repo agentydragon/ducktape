@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "07a7019c53e51fac621392b8b7a1884e56c7bafeb7b30775987f0b6197826e91",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -3086,7 +3086,7 @@
         "deps": {
           "common": [
             {
-              "id": "zeroize 1.8.2",
+              "id": "zeroize 1.9.2",
               "target": "zeroize"
             }
           ],
@@ -7580,7 +7580,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -19499,7 +19499,7 @@
               "target": "simple_asn1"
             },
             {
-              "id": "zeroize 1.8.2",
+              "id": "zeroize 1.9.2",
               "target": "zeroize"
             }
           ],
@@ -33316,7 +33316,7 @@
               "target": "subtle"
             },
             {
-              "id": "zeroize 1.8.2",
+              "id": "zeroize 1.9.2",
               "target": "zeroize"
             }
           ],
@@ -33464,7 +33464,7 @@
         ],
         "deps": [
           {
-            "id": "zeroize 1.8.2",
+            "id": "zeroize 1.9.2",
             "target": "zeroize"
           }
         ],
@@ -47978,7 +47978,7 @@
       ],
       "version": "0.1.7"
     },
-    "zeroize 1.8.2": {
+    "zeroize 1.9.2": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -47986,7 +47986,7 @@
           "derive",
           "zeroize_derive"
         ],
-        "edition": "2021",
+        "edition": "2024",
         "proc_macro_deps": [
           {
             "id": "zeroize_derive 1.5.0",
@@ -48005,8 +48005,8 @@
       "package_url": "https://github.com/RustCrypto/utils",
       "repository": {
         "Http": {
-          "sha256": "b97154e67e32c85465826e8bcc1c59429aaaf107c1e4a9e53c8d8ccd5eff88d0",
-          "url": "https://static.crates.io/crates/zeroize/1.8.2/download"
+          "sha256": "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa",
+          "url": "https://static.crates.io/crates/zeroize/1.9.2/download"
         }
       },
       "targets": [
@@ -48017,7 +48017,7 @@
           }
         }
       ],
-      "version": "1.8.2"
+      "version": "1.9.2"
     },
     "zeroize_derive 1.5.0": {
       "common_attrs": {
