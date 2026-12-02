@@ -11,7 +11,7 @@ require (
 // Direct dependencies for skills/.../genkit (20q eval)
 require (
 	github.com/docker/docker v28.5.2+incompatible
-	github.com/firebase/genkit/go v1.13.1
+	github.com/firebase/genkit/go v1.14.0
 )
 
 // Direct dependencies for Agentplane Kubernetes authentication.
