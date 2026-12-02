@@ -557,23 +557,10 @@ rec {
     description = "Gazelle BUILD generator with ducktape's Python plugin";
   };
 
-  bbapi = pkgs.stdenv.mkDerivation {
+  bbapi = mkBinaryArtifact {
     pname = "bbapi";
-    version = "latest";
     src = artifacts.bbapi;
-    dontUnpack = true;
-    installPhase = ''
-      mkdir -p $out/bin
-      cp $src $out/bin/bbapi
-      chmod +x $out/bin/bbapi
-    '';
-    meta = {
-      description = "BuildBuddy API CLI";
-      homepage = "https://github.com/agentydragon/ducktape";
-      license = lib.licenses.agpl3Only;
-      mainProgram = "bbapi";
-      platforms = [ "x86_64-linux" ];
-    };
+    description = "BuildBuddy API CLI";
   };
 
   # Skills data: $out/share/claude-hooks/skills/<name>/. Each skill ships as its
