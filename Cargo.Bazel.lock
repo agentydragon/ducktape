@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "03ea339f4fa83e5bea93c14ea7f57df8940ab9c0da4e09df5a9964a76968c409",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4813,7 +4813,7 @@
         "edition": "2018",
         "proc_macro_deps": [
           {
-            "id": "bytemuck_derive 1.11.0",
+            "id": "bytemuck_derive 1.12.1",
             "target": "bytemuck_derive"
           }
         ]
@@ -4844,7 +4844,7 @@
       ],
       "version": "1.25.2"
     },
-    "bytemuck_derive 1.11.0": {
+    "bytemuck_derive 1.12.1": {
       "common_attrs": {
         "deps": [
           {
@@ -4856,7 +4856,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -4874,8 +4874,8 @@
       "package_url": "https://github.com/Lokathor/bytemuck",
       "repository": {
         "Http": {
-          "sha256": "f65693059b6b9c588b9f62fed1cedbf0a8b805631457ea162d68f0de186f3de5",
-          "url": "https://static.crates.io/crates/bytemuck_derive/1.11.0/download"
+          "sha256": "6a1f896587b6f2c069c73d2f0913e2d590c3990285cd2f0b6aa02b786b4c679c",
+          "url": "https://static.crates.io/crates/bytemuck_derive/1.12.1/download"
         }
       },
       "targets": [
@@ -4886,7 +4886,7 @@
           }
         }
       ],
-      "version": "1.11.0"
+      "version": "1.12.1"
     },
     "byteorder 1.5.0": {
       "common_attrs": {
