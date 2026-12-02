@@ -112,6 +112,22 @@ cleanup from confirmed removal. Keeping the worker with PolicyService saves a de
 separating it would let the API run without Kubernetes RBAC or during a worker rollout. The
 storage direction leaves that process decision open.
 
+### Who owns an Action submitted through an MCP Connection?
+
+**Decision:** once Actions accepts a request from the MCP edge under an authenticated Identity,
+that Identity is the submitter. Disconnecting or revoking the Connection prevents further use
+of that connection but leaves the accepted request eligible for approval and execution under
+the same rules as other requests from that Identity. Retain the Identity UID on the request;
+the Connection can be recorded as its origin without looking it up again to approve the Action.
+
+**Recommendation under review:** keep the public MCP listener separate from the process that
+approves and executes Actions. The edge needs authority to submit as the authenticated caller;
+it does not need the executor's credentials. Keep the existing databases separate for now.
+If the edge disconnects before it receives a receipt, Actions can resolve a retry using the
+submission key in its own database. No Connection update has to commit alongside acceptance.
+Revisit storage placement if accepting a request must also consume a Connection-owned record,
+such as a one-use authorization.
+
 ### Which Identity dependencies justify sharing a database?
 
 Identity consumers already depend on PolicyService. A proxy checking whether an Identity is
