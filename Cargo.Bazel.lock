@@ -1,5 +1,5 @@
 {
-  "checksum": "5db686dba44f9f730dc3bc7f71470e0160332e5d1b753f5cb167de2fe40e2ca7",
+  "checksum": "36e7793c3027c6d17dfc6837966f3f6592038f7052f4b2a2f4094bec5adbc62e",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1357,47 +1357,47 @@
       ],
       "version": "0.7.6"
     },
-    "arrow 58.4.0": {
+    "arrow 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-arith 58.4.0",
+            "id": "arrow-arith 58.4.2",
             "target": "arrow_arith"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-row 58.4.0",
+            "id": "arrow-row 58.4.2",
             "target": "arrow_row"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
-            "id": "arrow-string 58.4.0",
+            "id": "arrow-string 58.4.2",
             "target": "arrow_string"
           }
         ],
@@ -1413,8 +1413,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "6cfdd0833e32a9874d2b55089333ad310c0be208aafa277385ce2461dec90be3",
-          "url": "https://static.crates.io/crates/arrow/58.4.0/download"
+          "sha256": "ce9b5f662ac9c10caf883ee54663d0f8352e629f8838c87c014f00b9411e18aa",
+          "url": "https://static.crates.io/crates/arrow/58.4.2/download"
         }
       },
       "targets": [
@@ -1425,25 +1425,25 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-arith 58.4.0": {
+    "arrow-arith 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -1467,8 +1467,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "0a41203398f0eaa6f7ec8e62c0da742a21abf282c148fc157f6c35c90e29981a",
-          "url": "https://static.crates.io/crates/arrow-arith/58.4.0/download"
+          "sha256": "e2c805022d08328df96cc40415710a48e92cf5c078c1cf80ede41e3ca935b6a6",
+          "url": "https://static.crates.io/crates/arrow-arith/58.4.2/download"
         }
       },
       "targets": [
@@ -1479,22 +1479,22 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-array 58.4.0": {
+    "arrow-array 58.4.2": {
       "common_attrs": {
         "deps": {
           "common": [
             {
-              "id": "arrow-buffer 58.4.0",
+              "id": "arrow-buffer 58.4.2",
               "target": "arrow_buffer"
             },
             {
-              "id": "arrow-data 58.4.0",
+              "id": "arrow-data 58.4.2",
               "target": "arrow_data"
             },
             {
-              "id": "arrow-schema 58.4.0",
+              "id": "arrow-schema 58.4.2",
               "target": "arrow_schema"
             },
             {
@@ -1550,8 +1550,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "ae33dad492b7df00a217563a7b0ef2874df68a0deea1b1a3acf628152f7f7a69",
-          "url": "https://static.crates.io/crates/arrow-array/58.4.0/download"
+          "sha256": "74304824ded12782d8977cf2bd6069644657e4af32ce27b91137cc3ec32be7e4",
+          "url": "https://static.crates.io/crates/arrow-array/58.4.2/download"
         }
       },
       "targets": [
@@ -1562,9 +1562,9 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-buffer 58.4.0": {
+    "arrow-buffer 58.4.2": {
       "common_attrs": {
         "deps": [
           {
@@ -1596,8 +1596,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "b9552f96391c005e6ab449fa941420935e7e062489b12b8b1b08879b2163f5b5",
-          "url": "https://static.crates.io/crates/arrow-buffer/58.4.0/download"
+          "sha256": "db1e172d319d6c06c36f6738c448c477202e88d2ee02bf9778391507060aa7f5",
+          "url": "https://static.crates.io/crates/arrow-buffer/58.4.2/download"
         }
       },
       "targets": [
@@ -1608,33 +1608,33 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-cast 58.4.0": {
+    "arrow-cast 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -1678,8 +1678,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "3a8a327c9649f30d8406995f27642b68df354713cca3baaaf100f076f18d5f34",
-          "url": "https://static.crates.io/crates/arrow-cast/58.4.0/download"
+          "sha256": "18586c2c7c16b3509f567bd9af260bc34db24a304829e14bcdaf5e96785e40f2",
+          "url": "https://static.crates.io/crates/arrow-cast/58.4.2/download"
         }
       },
       "targets": [
@@ -1690,21 +1690,21 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-csv 58.4.0": {
+    "arrow-csv 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -1736,8 +1736,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "af0dd6d90d1955e9f9a014c1e563ee8aeffc21909085d25623e1da44d96eca26",
-          "url": "https://static.crates.io/crates/arrow-csv/58.4.0/download"
+          "sha256": "98988aaea75f2c3903dc385318477a71a01e9f91aaa7d8b64e9bbe6897427f3c",
+          "url": "https://static.crates.io/crates/arrow-csv/58.4.2/download"
         }
       },
       "targets": [
@@ -1748,17 +1748,17 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-data 58.4.0": {
+    "arrow-data 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -1786,8 +1786,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "2b24852db04738907e06c04ea61e42fe7fda962a34513022dc0d0e754fb7976b",
-          "url": "https://static.crates.io/crates/arrow-data/58.4.0/download"
+          "sha256": "46e5e6926e8f3926795e49792034909be9e38cf16daf06e0754a598ddb65edf9",
+          "url": "https://static.crates.io/crates/arrow-data/58.4.2/download"
         }
       },
       "targets": [
@@ -1798,29 +1798,29 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-ipc 58.4.0": {
+    "arrow-ipc 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -1840,8 +1840,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "29a908a11fcfb3fb2f6730f4ac15e367bc644e419155e96238f68cf3adde572b",
-          "url": "https://static.crates.io/crates/arrow-ipc/58.4.0/download"
+          "sha256": "5f92a5b194d0d0d263e4f72f7ce3aed3749578a943efd954d7a1e2400987347b",
+          "url": "https://static.crates.io/crates/arrow-ipc/58.4.2/download"
         }
       },
       "targets": [
@@ -1852,33 +1852,33 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-json 58.4.0": {
+    "arrow-json 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -1938,8 +1938,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "b8a96aed3931c076adee39ec2a40d8219fc7f09e79bcdaca1df16272993e1e14",
-          "url": "https://static.crates.io/crates/arrow-json/58.4.0/download"
+          "sha256": "540c63c5ae9fbad75f90077b5f6bb8581713b9bfc1e19b906658b263ca742c96",
+          "url": "https://static.crates.io/crates/arrow-json/58.4.2/download"
         }
       },
       "targets": [
@@ -1950,29 +1950,29 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-ord 58.4.0": {
+    "arrow-ord 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           }
         ],
@@ -1988,8 +1988,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "63a083ec750f5c043f02946b4baf05fcdbb55f4560a3277055caca5cc99f3eb0",
-          "url": "https://static.crates.io/crates/arrow-ord/58.4.0/download"
+          "sha256": "37e905754972947fe8579e6e8fe50f49d55e0782b7934a585dad5f4f4266ec3b",
+          "url": "https://static.crates.io/crates/arrow-ord/58.4.2/download"
         }
       },
       "targets": [
@@ -2000,25 +2000,25 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-row 58.4.0": {
+    "arrow-row 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -2038,8 +2038,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "514ba0ef0d4c5896202dae736251ce415abb43a950bed570fb7981b8716c0e4c",
-          "url": "https://static.crates.io/crates/arrow-row/58.4.0/download"
+          "sha256": "5a3157fe4d0ed4395099d46b117186e07eaea8919c1bf81ba0d3ede38c03e0cc",
+          "url": "https://static.crates.io/crates/arrow-row/58.4.2/download"
         }
       },
       "targets": [
@@ -2050,9 +2050,9 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-schema 58.4.0": {
+    "arrow-schema 58.4.2": {
       "common_attrs": {
         "edition": "2024"
       },
@@ -2066,8 +2066,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "21ca356ad6425cecb6eb7b28e4f659f1ee7880fbb1a16127de7dd62901efee9e",
-          "url": "https://static.crates.io/crates/arrow-schema/58.4.0/download"
+          "sha256": "cd1edbca9214bc91c150c064aeb19f1600f807bdf6a1f90202fc8ef2bff452a5",
+          "url": "https://static.crates.io/crates/arrow-schema/58.4.2/download"
         }
       },
       "targets": [
@@ -2078,9 +2078,9 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-select 58.4.0": {
+    "arrow-select 58.4.2": {
       "common_attrs": {
         "deps": [
           {
@@ -2088,19 +2088,19 @@
             "target": "ahash"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -2120,8 +2120,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "c58da39eb3d8350ad4a549e5c2bc49284dac554016c69829310350f1731b0aad",
-          "url": "https://static.crates.io/crates/arrow-select/58.4.0/download"
+          "sha256": "7b8ec5029d5172a40e5a165f0d1bae144dcd68ce40807b29c80cc5216890049b",
+          "url": "https://static.crates.io/crates/arrow-select/58.4.2/download"
         }
       },
       "targets": [
@@ -2132,29 +2132,29 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
-    "arrow-string 58.4.0": {
+    "arrow-string 58.4.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -2186,8 +2186,8 @@
       "package_url": "https://github.com/apache/arrow-rs",
       "repository": {
         "Http": {
-          "sha256": "b6789b388467525e3271326b6b4915666ecfdf5142aef09779445c954b67543c",
-          "url": "https://static.crates.io/crates/arrow-string/58.4.0/download"
+          "sha256": "75e17965a914268a0466f92fd2dd313684b3ab30e1bdd0b2d8292f8aeb112456",
+          "url": "https://static.crates.io/crates/arrow-string/58.4.2/download"
         }
       },
       "targets": [
@@ -2198,7 +2198,7 @@
           }
         }
       ],
-      "version": "58.4.0"
+      "version": "58.4.2"
     },
     "as-slice 0.2.1": {
       "common_attrs": {
@@ -8219,11 +8219,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -8403,7 +8403,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -8503,7 +8503,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -8600,11 +8600,11 @@
               "target": "ahash"
             },
             {
-              "id": "arrow 58.4.0",
+              "id": "arrow 58.4.2",
               "target": "arrow"
             },
             {
-              "id": "arrow-ipc 58.4.0",
+              "id": "arrow-ipc 58.4.2",
               "target": "arrow_ipc"
             },
             {
@@ -8727,7 +8727,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -8843,11 +8843,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-ipc 58.4.0",
+            "id": "arrow-ipc 58.4.2",
             "target": "arrow_ipc"
           },
           {
@@ -8939,7 +8939,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9031,7 +9031,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9155,11 +9155,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
@@ -9247,7 +9247,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9331,7 +9331,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9383,11 +9383,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
@@ -9479,7 +9479,7 @@
             "target": "ahash"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9567,7 +9567,7 @@
             "target": "ahash"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9613,11 +9613,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
@@ -9713,7 +9713,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9777,7 +9777,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -9929,7 +9929,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -10007,7 +10007,7 @@
             "target": "ahash"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -10095,7 +10095,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -10157,7 +10157,7 @@
             "target": "ahash"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -10219,7 +10219,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -10293,15 +10293,15 @@
             "target": "ahash"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -10417,7 +10417,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -10539,7 +10539,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -14178,7 +14178,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
@@ -19637,43 +19637,43 @@
             "target": "arc_swap"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-arith 58.4.0",
+            "id": "arrow-arith 58.4.2",
             "target": "arrow_arith"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-ipc 58.4.0",
+            "id": "arrow-ipc 58.4.2",
             "target": "arrow_ipc"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-row 58.4.0",
+            "id": "arrow-row 58.4.2",
             "target": "arrow_row"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -19926,31 +19926,31 @@
         "deps": {
           "common": [
             {
-              "id": "arrow-array 58.4.0",
+              "id": "arrow-array 58.4.2",
               "target": "arrow_array"
             },
             {
-              "id": "arrow-buffer 58.4.0",
+              "id": "arrow-buffer 58.4.2",
               "target": "arrow_buffer"
             },
             {
-              "id": "arrow-data 58.4.0",
+              "id": "arrow-data 58.4.2",
               "target": "arrow_data"
             },
             {
-              "id": "arrow-ipc 58.4.0",
+              "id": "arrow-ipc 58.4.2",
               "target": "arrow_ipc"
             },
             {
-              "id": "arrow-ord 58.4.0",
+              "id": "arrow-ord 58.4.2",
               "target": "arrow_ord"
             },
             {
-              "id": "arrow-schema 58.4.0",
+              "id": "arrow-schema 58.4.2",
               "target": "arrow_schema"
             },
             {
-              "id": "arrow-select 58.4.0",
+              "id": "arrow-select 58.4.2",
               "target": "arrow_select"
             },
             {
@@ -20059,15 +20059,15 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -20206,31 +20206,31 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -20338,19 +20338,19 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -20423,31 +20423,31 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-arith 58.4.0",
+            "id": "arrow-arith 58.4.2",
             "target": "arrow_arith"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -20569,27 +20569,27 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-arith 58.4.0",
+            "id": "arrow-arith 58.4.2",
             "target": "arrow_arith"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -20717,27 +20717,27 @@
             "target": "arc_swap"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-arith 58.4.0",
+            "id": "arrow-arith 58.4.2",
             "target": "arrow_arith"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -20978,35 +20978,35 @@
         "deps": {
           "common": [
             {
-              "id": "arrow 58.4.0",
+              "id": "arrow 58.4.2",
               "target": "arrow"
             },
             {
-              "id": "arrow-arith 58.4.0",
+              "id": "arrow-arith 58.4.2",
               "target": "arrow_arith"
             },
             {
-              "id": "arrow-array 58.4.0",
+              "id": "arrow-array 58.4.2",
               "target": "arrow_array"
             },
             {
-              "id": "arrow-buffer 58.4.0",
+              "id": "arrow-buffer 58.4.2",
               "target": "arrow_buffer"
             },
             {
-              "id": "arrow-cast 58.4.0",
+              "id": "arrow-cast 58.4.2",
               "target": "arrow_cast"
             },
             {
-              "id": "arrow-data 58.4.0",
+              "id": "arrow-data 58.4.2",
               "target": "arrow_data"
             },
             {
-              "id": "arrow-schema 58.4.0",
+              "id": "arrow-schema 58.4.2",
               "target": "arrow_schema"
             },
             {
-              "id": "arrow-select 58.4.0",
+              "id": "arrow-select 58.4.2",
               "target": "arrow_select"
             },
             {
@@ -21150,15 +21150,15 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -21224,7 +21224,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
@@ -21279,15 +21279,15 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-ipc 58.4.0",
+            "id": "arrow-ipc 58.4.2",
             "target": "arrow_ipc"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -21448,23 +21448,23 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-buffer 58.4.0",
+            "id": "arrow-buffer 58.4.2",
             "target": "arrow_buffer"
           },
           {
-            "id": "arrow-ipc 58.4.0",
+            "id": "arrow-ipc 58.4.2",
             "target": "arrow_ipc"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -21608,11 +21608,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
@@ -21702,35 +21702,35 @@
             "target": "ahash"
           },
           {
-            "id": "arrow 58.4.0",
+            "id": "arrow 58.4.2",
             "target": "arrow"
           },
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-cast 58.4.0",
+            "id": "arrow-cast 58.4.2",
             "target": "arrow_cast"
           },
           {
-            "id": "arrow-data 58.4.0",
+            "id": "arrow-data 58.4.2",
             "target": "arrow_data"
           },
           {
-            "id": "arrow-ipc 58.4.0",
+            "id": "arrow-ipc 58.4.2",
             "target": "arrow_ipc"
           },
           {
-            "id": "arrow-ord 58.4.0",
+            "id": "arrow-ord 58.4.2",
             "target": "arrow_ord"
           },
           {
-            "id": "arrow-schema 58.4.0",
+            "id": "arrow-schema 58.4.2",
             "target": "arrow_schema"
           },
           {
-            "id": "arrow-select 58.4.0",
+            "id": "arrow-select 58.4.2",
             "target": "arrow_select"
           },
           {
@@ -33270,11 +33270,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arrow-array 58.4.0",
+            "id": "arrow-array 58.4.2",
             "target": "arrow_array"
           },
           {
-            "id": "arrow-json 58.4.0",
+            "id": "arrow-json 58.4.2",
             "target": "arrow_json"
           },
           {
