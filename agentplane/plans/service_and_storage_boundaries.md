@@ -106,9 +106,10 @@ against PostgreSQL without starting a Kubernetes API server.
 
 ### Who owns requests for Kubernetes accounts and access?
 
-The agreed direction is to store the intent expressed by `ManagedServiceAccount`,
-`ServiceAccountGrant` and `KubernetesRoleSet` in Agentplane's PostgreSQL database. Today all
-three are Kubernetes custom resources. They describe an account Agentplane should manage, the
+[The account and grant migration](https://github.com/agentydragon/ducktape/pull/21212) moved
+`ManagedServiceAccount`, `ServiceAccountGrant` and `KubernetesRoleSet` intent to PostgreSQL.
+Crossplane writes the Git declarations through PolicyService; staging retired the three native
+CRDs after verifying the replacement grants. The records describe an account Agentplane should manage, the
 roles to grant it and where those roles apply. For example, granting an agent log access in one
 namespace asks Agentplane to maintain a ServiceAccount and a RoleBinding in the target cluster.
 Kubernetes owns those native objects and enforces the resulting access.
