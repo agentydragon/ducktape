@@ -457,8 +457,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "github.com/prometheus/common",
-    sum = "h1:tAYsE+sPJxIncDAobm4H5aQjmox9ZxEIIqPbiffa8G4=",
-    version = "v0.72.0",
+    sum = "h1:6iYW8MsYvmEnXFD9zLGgF0qmReaRhs3OMONu1c/nrLI=",
+    version = "v0.74.0",
 )
 go_deps.module(
     path = "github.com/prometheus/procfs",
