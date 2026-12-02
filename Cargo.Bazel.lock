@@ -1,5 +1,5 @@
 {
-  "checksum": "89c2bc5e73202ddd5e45035587ca7372f31a6da43a921ec7581836f00df35bb3",
+  "checksum": "313486d08b1c6d1f88cdfa429d18252fc79a716315fbf2f3e91b69e09b856fd2",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -604,7 +604,7 @@
         ],
         "deps": [
           {
-            "id": "bumpalo 3.20.2",
+            "id": "bumpalo 3.20.4",
             "target": "bumpalo"
           },
           {
@@ -4666,7 +4666,7 @@
       ],
       "version": "0.8.1"
     },
-    "bumpalo 3.20.2": {
+    "bumpalo 3.20.4": {
       "common_attrs": {
         "crate_features": [
           "allocator-api2",
@@ -4691,8 +4691,8 @@
       "package_url": "https://github.com/fitzgen/bumpalo",
       "repository": {
         "Http": {
-          "sha256": "5d20789868f4b01b2f2caec9f5c4e0213b41e3e5702a50157d699ae31ced2fcb",
-          "url": "https://static.crates.io/crates/bumpalo/3.20.2/download"
+          "sha256": "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db",
+          "url": "https://static.crates.io/crates/bumpalo/3.20.4/download"
         }
       },
       "targets": [
@@ -4703,7 +4703,7 @@
           }
         }
       ],
-      "version": "3.20.2"
+      "version": "3.20.4"
     },
     "bytecheck 0.8.3": {
       "common_attrs": {
@@ -39438,7 +39438,7 @@
               "target": "blake3"
             },
             {
-              "id": "bumpalo 3.20.2",
+              "id": "bumpalo 3.20.4",
               "target": "bumpalo"
             },
             {
@@ -40499,7 +40499,7 @@
             "target": "allocator_api2"
           },
           {
-            "id": "bumpalo 3.20.2",
+            "id": "bumpalo 3.20.4",
             "target": "bumpalo"
           },
           {
@@ -46025,7 +46025,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "bumpalo 3.20.2",
+            "id": "bumpalo 3.20.4",
             "target": "bumpalo"
           },
           {
