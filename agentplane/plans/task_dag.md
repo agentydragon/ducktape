@@ -4034,13 +4034,14 @@ authenticated in that window was refused as `UNAVAILABLE: workload SVID authenti
 Ready. Both now call `identitycache.GateHealth(ctx, status, view.WaitCurrent)` (`policy/identitycache/health.go`,
 added in #20597).
 
-The other services that build the same view have not been checked: Action Service
-(`action_service/cmd/main.go`), Notification (`notification_service/cmd/identities.go`), LLM ingress
-(`llm_ingress/internal/server/runtime.go`), MCP edge (`mcp_edge/cmd/callers.go`), Environments
-(`environments/cmd/main.go`, `environments/internal/serving/server.go`) and egress (`egress/cmd/main.go`). For
-each: does its readiness probe pass before the view is current, and does a caller in that window fail as
-UNAVAILABLE? If so, gate its readiness the same way (`GateHealth` for a gRPC health server, `WaitCurrent` for
-another probe). Only the first snapshot gates readiness; a later PolicyService outage is still ridden out by the
+Notification waits for the first Identity snapshot before startup completes. MCP edge includes the
+view in its readiness check. LLM ingress starts the cache asynchronously and registers an immediately
+serving gRPC health server. Exercise its staging probe with the first snapshot withheld, then publish
+the snapshot and verify an Identity-authenticated call succeeds. Use the existing readiness gate if
+the probe reports ready early. [LLM ingress listener](../llm_ingress/internal/server/runtime.go)
+
+Check the remaining consumers in Actions, Environments and egress for the same startup window.
+Only the first snapshot gates readiness; a later PolicyService outage is still ridden out by the
 view's grace. Gating makes a new pod wait for the Policy Controller, so a rollout stalls rather than serving
 UNAVAILABLE; check that no service the Policy Controller itself depends on is gated on it.
 
