@@ -80,7 +80,7 @@ CONFIG_CLAIM = "home-assistant-config-piraeus"
 _METRICS_TOKEN = SecretRef(namespace=NAMESPACE, name="home-assistant-metrics-token").key("password")
 _BACKUP = "home-assistant-config-restic"
 _BACKUP_LABELS = {"app.kubernetes.io/name": _BACKUP}
-IMAGE = "ghcr.io/home-assistant/home-assistant:2026.11.3"
+IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.0"
 _ONBOARDING = "home-assistant-onboarding"
 _ONBOARDING_JOB = "onboarding"
 _TOKEN_PROVISIONER = "token-provisioner"
