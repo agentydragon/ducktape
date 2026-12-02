@@ -49,8 +49,8 @@
       "sha256": "s6OAJPBXyHX8sFJFWXrowgv/C8e5vi16NHEaABsERrA="
     },
     "claude-hook": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/claude-hook-01e54030fb8f/claude_hook",
-      "sha256": "AeVAMPuP28Qh9FV/VJr9qovCHK9rrOEMrW2Yzl4qCH0="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/claude-hook-de8bb9e1b91b/claude_hook",
+      "sha256": "3ou54bkbtX+lrBIKCrc4fFawcMnEQcaxNDDo7fPDMw4="
     },
     "aiquota-extension": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/aiquota-04e2a5c697c9/aiquota.zip",
@@ -209,8 +209,8 @@
       "sha256": "JO1oQlzdGS0Y/uQurGZvQks4E0h3wwve2kaBWwWbtY8="
     },
     "aw-importer": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/aw-importer-ed5f873d2919/aw_importer_bin",
-      "sha256": "7V+HPSkZRrSAVPnsGFmN679eMd/yzN5M6Y4oLSr4ygw="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/aw-importer-9f97d6fe0a5d/aw_importer_bin",
+      "sha256": "n5fW/gpdLkk8zGQ1M/gowEupNVGzFJWPCNbLywQt/gk="
     },
     "skill-semantic_branch_pruner": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/skill-semantic_branch_pruner-cdc68e38255f/semantic_branch_pruner.skill",
