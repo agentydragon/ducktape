@@ -110,7 +110,11 @@ def build_history_provider(settings: Settings) -> InMemoryHistoryProvider | Redi
 
     The same session id keys the same Redis list, so history survives pod restarts."""
     if settings.redis_url:
-        return RedisHistoryProvider(redis_url=settings.redis_url, max_messages=settings.redis_max_messages)
+        return RedisHistoryProvider(
+            redis_url=settings.redis_url,
+            max_messages=settings.redis_max_messages,
+            key_format="legacy",  # Continue reading existing session lists.
+        )
     return InMemoryHistoryProvider()
 
 
