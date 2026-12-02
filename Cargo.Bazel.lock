@@ -1,5 +1,5 @@
 {
-  "checksum": "6189163323955d43859f8100d846cd9111709974f705335fa6a84a5a9a026c7e",
+  "checksum": "3e48323b835cde1e4e7f8bf6d7ce0d8f3a9c43de6e94863f00d6d784fdd3d390",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1894,7 +1894,7 @@
             "target": "indexmap"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -3273,7 +3273,7 @@
             "target": "hyper_util"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -6035,7 +6035,7 @@
             "target": "cfg_if"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -6085,7 +6085,7 @@
             "target": "cfg_if"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -7416,7 +7416,7 @@
             "target": "dtoa_short"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -7473,7 +7473,7 @@
             "target": "dtoa_short"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -7601,7 +7601,7 @@
             "target": "csv_core"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -9639,7 +9639,7 @@
             "target": "itertools"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -16288,7 +16288,7 @@
             "target": "bytes"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           }
         ],
@@ -16607,7 +16607,7 @@
               "target": "httpdate"
             },
             {
-              "id": "itoa 1.0.18",
+              "id": "itoa 1.0.19",
               "target": "itoa"
             },
             {
@@ -18662,7 +18662,7 @@
       ],
       "version": "0.15.0"
     },
-    "itoa 1.0.18": {
+    "itoa 1.0.19": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -18677,8 +18677,8 @@
       "package_url": "https://github.com/dtolnay/itoa",
       "repository": {
         "Http": {
-          "sha256": "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682",
-          "url": "https://static.crates.io/crates/itoa/1.0.18/download"
+          "sha256": "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4",
+          "url": "https://static.crates.io/crates/itoa/1.0.19/download"
         }
       },
       "targets": [
@@ -18689,7 +18689,7 @@
           }
         }
       ],
-      "version": "1.0.18"
+      "version": "1.0.19"
     },
     "jieba-macros 0.9.0": {
       "common_attrs": {
@@ -19444,7 +19444,7 @@
             "target": "fast_float2"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -25345,7 +25345,7 @@
       ],
       "version": "0.4.6"
     },
-    "num-conv 0.2.1": {
+    "num-conv 0.2.2": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -25360,8 +25360,8 @@
       "package_url": "https://github.com/jhpratt/num-conv",
       "repository": {
         "Http": {
-          "sha256": "c6673768db2d862beb9b39a78fdcb1a69439615d5794a1be50caa9bc92c81967",
-          "url": "https://static.crates.io/crates/num-conv/0.2.1/download"
+          "sha256": "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441",
+          "url": "https://static.crates.io/crates/num-conv/0.2.2/download"
         }
       },
       "targets": [
@@ -25372,7 +25372,7 @@
           }
         }
       ],
-      "version": "0.2.1"
+      "version": "0.2.2"
     },
     "num-derive 0.4.2": {
       "common_attrs": {
@@ -36875,7 +36875,7 @@
         "deps": {
           "common": [
             {
-              "id": "itoa 1.0.18",
+              "id": "itoa 1.0.19",
               "target": "itoa"
             },
             {
@@ -36991,7 +36991,7 @@
         "deps": {
           "common": [
             {
-              "id": "itoa 1.0.18",
+              "id": "itoa 1.0.19",
               "target": "itoa"
             },
             {
@@ -37086,7 +37086,7 @@
             "target": "form_urlencoded"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -37215,7 +37215,7 @@
             "target": "indexmap"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -37266,7 +37266,7 @@
             "target": "indexmap"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
@@ -39136,7 +39136,7 @@
               "target": "hmac"
             },
             {
-              "id": "itoa 1.0.18",
+              "id": "itoa 1.0.19",
               "target": "itoa"
             },
             {
@@ -42354,11 +42354,11 @@
             "target": "deranged"
           },
           {
-            "id": "itoa 1.0.18",
+            "id": "itoa 1.0.19",
             "target": "itoa"
           },
           {
-            "id": "num-conv 0.2.1",
+            "id": "num-conv 0.2.2",
             "target": "num_conv"
           },
           {
@@ -42440,7 +42440,7 @@
         ],
         "deps": [
           {
-            "id": "num-conv 0.2.1",
+            "id": "num-conv 0.2.2",
             "target": "num_conv"
           },
           {
