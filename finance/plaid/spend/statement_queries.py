@@ -9,7 +9,7 @@ from sqlalchemy.sql import Select
 from finance.plaid.db.models import AccountRow, LiabilityCreditSnapshotRow, LinkRow, TransactionRow
 
 
-def select_card_accounts(account_ids: list[str]) -> Select[Any]:
+def select_card_accounts(account_ids: list[str]) -> Select[*tuple[Any, ...]]:
     """Select configured, active credit accounts as the statement view currently does."""
     return (
         select(
@@ -32,7 +32,7 @@ def select_card_accounts(account_ids: list[str]) -> Select[Any]:
     )
 
 
-def select_statement_snapshots(account_ids: list[str]) -> Select[Any]:
+def select_statement_snapshots(account_ids: list[str]) -> Select[*tuple[Any, ...]]:
     """Select only each account's newest captured credit-liability snapshot."""
     return (
         select(
@@ -59,7 +59,7 @@ def select_statement_snapshots(account_ids: list[str]) -> Select[Any]:
     )
 
 
-def select_first_card_transactions(account_ids: list[str], through: date) -> Select[Any]:
+def select_first_card_transactions(account_ids: list[str], through: date) -> Select[*tuple[Any, ...]]:
     """Find the first retained transaction through today for provisional periods."""
     return (
         select(TransactionRow.account_id, func.min(TransactionRow.date).label("first_date"))
@@ -80,7 +80,7 @@ def select_first_card_transactions(account_ids: list[str], through: date) -> Sel
 
 def select_card_transactions(
     account_ids: list[str], *, start_date: date, through: date, include_history: bool, include_raw_json: bool
-) -> Select[Any]:
+) -> Select[*tuple[Any, ...]]:
     """Select card transactions, including retained posted replacements when bounded."""
     posted_replacement = and_(TransactionRow.pending.is_(False), TransactionRow.pending_transaction_id.is_not(None))
     within_period_or_replacement = and_(

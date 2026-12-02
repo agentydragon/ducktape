@@ -12,7 +12,7 @@ import asyncpg
 import psycopg2
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 
 
 class DatabaseConfig(BaseSettings):
@@ -48,6 +48,11 @@ class DatabaseConfig(BaseSettings):
             port=self.port,
             database=self.database,
         ).render_as_string(hide_password=False)
+
+    @property
+    def sqlalchemy_url(self) -> URL:
+        """Use the psycopg2 driver required by the Props composite adapter."""
+        return make_url(self.url).set(drivername="postgresql+psycopg2")
 
     def to_env_dict(self) -> dict[str, str]:
         """Convert connection config to PostgreSQL environment variables."""
