@@ -43,6 +43,7 @@ type Index struct {
 	mu                sync.RWMutex
 	credentials       map[string]resources.Credential
 	credentialChanged chan struct{}
+	secretsChanged    chan struct{}
 	secrets           map[string]resources.Secret
 }
 
@@ -54,6 +55,7 @@ func NewIndex() *Index {
 		Health:            watchhealth.New(),
 		credentials:       map[string]resources.Credential{},
 		credentialChanged: make(chan struct{}),
+		secretsChanged:    make(chan struct{}),
 		secrets:           map[string]resources.Secret{},
 	}
 }
@@ -78,12 +80,23 @@ func (i *Index) PutSecret(secret resources.Secret) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.secrets[secret.Name] = secret
+	close(i.secretsChanged)
+	i.secretsChanged = make(chan struct{})
 }
 
 func (i *Index) DeleteSecret(name string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	delete(i.secrets, name)
+	close(i.secretsChanged)
+	i.secretsChanged = make(chan struct{})
+}
+
+// SecretsChanged closes after the next Secret mutation. Obtain it before evaluating policy.
+func (i *Index) SecretsChanged() <-chan struct{} {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.secretsChanged
 }
 
 // CredentialsChanged closes after the next credential mutation. Obtain it before Credentials.

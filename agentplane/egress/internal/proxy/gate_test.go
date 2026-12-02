@@ -890,6 +890,11 @@ func TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule(t *testing.T) {
 	first, second := l.identityCaller(t), l.identityCaller(t)
 	first.bind(l, "first-uses-diagnostics", "egress")
 	second.bind(l, "second-uses-diagnostics", "egress")
+	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
+		ObjectMeta: metav1.ObjectMeta{Name: "ready"},
+		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule("/ready", "")}},
+	})
+	first.bind(l, "first-ready", "ready") // Keep CONNECT authorized when the account use rule goes.
 	_, firstTunnel := l.tunnelWith(t, first.proxyTLS, portOf(upstream), true, "")
 	_, secondTunnel := l.tunnelWith(t, second.proxyTLS, portOf(upstream), true, "")
 	actsAsTheAccount := func(tunnel *http2.ClientConn) bool {

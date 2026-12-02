@@ -30,8 +30,10 @@ type Index[R any] struct {
 	expiries map[string]*time.Timer
 	// identities holds the UID of each live Identity in the policy namespace, by name.
 	identities map[string]types.UID
-	changed    chan struct{}
-	now        func() time.Time
+	// Keep the last observed identities through a watch outage for egress revocation checks.
+	identitiesStale bool
+	changed         chan struct{}
+	now             func() time.Time
 }
 
 // NewIndex returns an empty Index of the rules whose type is ruleType, each read by parse.
@@ -67,8 +69,30 @@ func (i *Index[R]) PutPolicySet(set *policyapi.PolicySet) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
+	i.putPolicySet(set.Name, parsed)
+}
+
+// putPolicySet is called with mu held.
+func (i *Index[R]) putPolicySet(name string, parsed resolution.ParsedSet[R]) {
 	if err := i.catalog.Replace(parsed); err != nil {
-		slog.Warn("PolicySet refused", "policySet", set.Name, "error", err)
+		slog.Warn("PolicySet refused", "policySet", name, "error", err)
+	}
+}
+
+// replacePolicySets publishes a complete watch snapshot as one change.
+func (i *Index[R]) replacePolicySets(sets []*policyapi.PolicySet, removed []string) {
+	parsed := make([]resolution.ParsedSet[R], len(sets))
+	for n, set := range sets {
+		parsed[n] = i.catalog.Parse(set)
+	}
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	defer i.notifyChanged()
+	for _, name := range removed {
+		i.catalog.Delete(name)
+	}
+	for n, set := range sets {
+		i.putPolicySet(set.Name, parsed[n])
 	}
 }
 
@@ -93,14 +117,40 @@ func (i *Index[R]) PutBinding(binding *policyapi.PolicyBinding) {
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
 	i.stopExpiry(binding.Name)
+	i.putBinding(binding)
+}
+
+// replaceBindings publishes a complete watch snapshot as one change.
+func (i *Index[R]) replaceBindings(bindings []*policyapi.PolicyBinding, removed []string) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	defer i.notifyChanged()
+	for _, name := range removed {
+		i.stopExpiry(name)
+		delete(i.bindings, name)
+	}
+	for _, binding := range bindings {
+		i.stopExpiry(binding.Name)
+		i.putBinding(binding)
+	}
+}
+
+// putBinding is called with mu held.
+func (i *Index[R]) putBinding(binding *policyapi.PolicyBinding) {
 	i.bindings[binding.Name] = *binding.DeepCopy()
+	name := binding.Name
 	if expiresAt := binding.Spec.ExpiresAt; expiresAt != nil {
 		if remaining := expiresAt.Sub(i.now()); remaining > 0 {
-			i.expiries[binding.Name] = time.AfterFunc(remaining, func() {
+			var timer *time.Timer
+			timer = time.AfterFunc(remaining, func() {
 				i.mu.Lock()
 				defer i.mu.Unlock()
-				i.notifyChanged()
+				if i.expiries[name] == timer {
+					delete(i.expiries, name)
+					i.notifyChanged()
+				}
 			})
+			i.expiries[name] = timer
 		}
 	}
 }
@@ -175,6 +225,33 @@ type Grant[R any] struct {
 func (i *Index[R]) Grants(caller Subject) []Grant[R] {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
+	if _, identity := caller.(Identity); identity && i.identitiesStale {
+		return nil
+	}
+	return i.knownGrants(caller)
+}
+
+// KnownGrants is for rechecking traffic already admitted. It applies locally known changes and
+// expiries during an outage using the last observed Identities. Admission must use Grants.
+func (i *Index[R]) KnownGrants(caller Subject) []Grant[R] {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.knownGrants(caller)
+}
+
+// KnowsIdentity reports whether the last observed view contains this Identity incarnation.
+func (i *Index[R]) KnowsIdentity(caller Identity) bool {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.knowsIdentity(caller)
+}
+
+func (i *Index[R]) knowsIdentity(caller Identity) bool {
+	live, ok := i.identities[caller.Name]
+	return ok && live == caller.UID
+}
+
+func (i *Index[R]) knownGrants(caller Subject) []Grant[R] {
 	var granted []Grant[R]
 	for _, name := range i.naming(caller) {
 		var sets []PolicySet[R]
@@ -201,6 +278,9 @@ type BindingResolution[R any] struct {
 func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
+	if _, identity := subject.(Identity); identity && i.identitiesStale {
+		return nil
+	}
 	var found []BindingResolution[R]
 	for _, name := range i.naming(subject) {
 		binding := i.bindings[name]
@@ -229,8 +309,7 @@ func (i *Index[R]) names(binding policyapi.PolicyBinding, subject Subject) bool 
 	case ServiceAccount:
 		return bound.Identity == nil && bound.Namespace == subject.Namespace && bound.Name == subject.Name
 	case Identity:
-		live, ok := i.identities[subject.Name]
-		if bound.Identity == nil || bound.Identity.Name != subject.Name || !ok || live != subject.UID {
+		if bound.Identity == nil || bound.Identity.Name != subject.Name || !i.knowsIdentity(subject) {
 			return false
 		}
 		// An Identity owner pins this binding to its incarnation until PolicyService's cascade or sweeper

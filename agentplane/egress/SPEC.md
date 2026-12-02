@@ -120,10 +120,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   a rule naming its credential, granted by a binding. Several Identities or ServiceAccounts may
   hold one, each by a binding of its own, and nothing else ties a subject to an account; the
   account's `ServiceAccountGrant`s decide what the account may do, not who acts as it. Revocation
-  is a subject's use rule going, enforced from its next request, including the next one inside an
-  established tunnel, and leaving every other holder acting as the account; the account's own roles
-  are revoked only when their RoleBindings go. The decision records the impersonated account beside
-  the subject, and the API server's audit log names the proxy as the original user.
+  of a subject's use rule also ends that subject's active requests that depend on it. Other holders
+  continue acting as the account. The account's own roles are revoked when their RoleBindings go.
+  The decision records the impersonated account beside the subject, and the API server's audit log
+  names the proxy as the original user.
 - A **target** is a header and a parse of that header's value: `wholeValue` (the value entire),
   `schemeToken` (`<scheme> <credential>`, the scheme declared and compared case-insensitively),
   `basicUsername` and `basicPassword` (the halves of a `Basic base64(username:password)` payload),
@@ -295,10 +295,44 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Replica scope
 
-Replicas enforce from independent bounded-fresh watch snapshots and drain independently.
+Replicas enforce from independent local watch views and drain independently.
 Committed diagnostic history is shared; informational rule/binding observations are not a
 cluster-wide acknowledgement. A source change is not deployed evidence: image publication,
 GitOps gates and live rollout acceptance remain separate operational requirements.
+
+### Live revocation
+
+Each replica rechecks admission after DNS and the durable history write. Before forwarding, it
+subscribes to local policy changes and checks again. An update concurrent with this last check
+either affects admission or wakes the check on the newly admitted traffic.
+
+Deletion or replacement of an observed Identity incarnation, loss of a granting rule, and a known
+binding's `expiresAt` trigger re-evaluation of active CONNECTs and requests. The proxy closes an
+intercepted CONNECT that loses its host grant. If the tunnel remains authorized, the proxy resets
+only the affected HTTP/2 streams. HTTP/1 requests and upgrades use a dedicated client connection
+while in flight, so the proxy closes that connection on revocation. Opaque first-party CONNECTs
+depend on the observed Identity and their configured authority. Their destinations authorize the
+traffic inside them.
+
+A surviving grant keeps the flow open if it permits the same forwarding, including the pinned
+address, credential substitution and impersonation. Binding name and rule position are immaterial
+to this check. Kubernetes RBAC changes inside the API server and changes to a WorkloadCredential
+registration or leaf certificate validity are outside the live policy watch. New requests still
+repeat the SVID checks.
+
+Rechecks run on watch notification and on local binding timers, including during a watch outage.
+An unavailable policy view still fails closed for admission under the existing watch-health rules.
+Active traffic uses the last observed policy during an outage, including any locally known
+expiries. The stale-policy cutoff for active traffic remains an operator decision.
+
+The serving test gives two replicas five seconds from the start of a policy write to observe the
+change and abort idle impersonated Kubernetes watches at both ends. It exercises the production
+watch readers with a Kubernetes-shaped upstream and checks that a watch with an equivalent grant
+keeps streaming on the same HTTP/2 tunnel. The expiry test requires an idle CONNECT to close
+within two seconds of its local expiry even with a failed watch. These are test bounds. Production
+latency depends on watch delivery, local clock accuracy and replica scheduling. The tests do not
+measure a deployed cluster's worst-case propagation time or establish a bound from commit during a
+partition. Notification bursts can coalesce to the latest observed view.
 
 ## What the proxy does not decide
 

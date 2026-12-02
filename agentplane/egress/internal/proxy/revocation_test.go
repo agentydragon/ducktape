@@ -1,0 +1,285 @@
+package proxy
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"slices"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/informer"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	"golang.org/x/net/http2"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing.T) {
+	l := newLab(t)
+	const account = "k8s-account"
+	const revokedPath = "/api/v1/namespaces/revoked/configmaps"
+	const retainedPath = "/api/v1/namespaces/retained/configmaps"
+	const event = "{\"type\":\"BOOKMARK\",\"object\":{\"metadata\":{\"resourceVersion\":\"1\"}}}\n"
+	const replicas = 2
+	if _, err := l.policy.Manager().CreateEgressCredential(t.Context(), &policypb.CreateEgressCredentialRequest{
+		Name: account,
+		Spec: &policypb.EgressCredentialSpec{
+			Description: "test Kubernetes account",
+			Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount_{
+				KubernetesServiceAccount: &policypb.EgressCredentialSpec_Source_KubernetesServiceAccount{Namespace: "accounts", Name: "diagnostics"},
+			}},
+			Targets: []*policypb.EgressCredentialSpec_Target{{Method: "schemeToken", Header: "Authorization", Scheme: "Bearer"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l.policy.SeedDatabasePolicySet(t, "revocable", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(revokedPath, account)}})
+	l.policy.SeedDatabasePolicySet(t, "retained", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(retainedPath, account)}})
+	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}}
+	for name, set := range map[string]string{"revocable": "revocable", "a-retained": "retained", "b-retained": "retained"} {
+		l.policy.SeedDatabasePolicyBinding(t, name, policyapi.PolicyBindingSpec{Subject: subject, PolicySets: []string{set}})
+	}
+
+	type watch struct {
+		reader   *bufio.Reader
+		canceled chan struct{}
+	}
+	var revoked, retained [replicas]watch
+	for n := range replicas {
+		revoked[n].canceled = make(chan struct{})
+		retained[n].canceled = make(chan struct{})
+	}
+	sendNext := make(chan struct{})
+	upstream, _ := l.upstream(t, fixtureHost, true, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		n, err := strconv.Atoi(req.URL.Query().Get("replica"))
+		if err != nil || n < 0 || n >= replicas || req.URL.Query().Get("watch") != "true" ||
+			req.Header.Get("Authorization") != "Bearer proxy-token" ||
+			req.Header.Get("Impersonate-User") != "system:serviceaccount:accounts:diagnostics" {
+			t.Error("upstream did not receive the expected impersonated watch")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		relayed := revoked[n].canceled
+		if req.URL.Path == retainedPath {
+			relayed = retained[n].canceled
+		}
+		defer close(relayed)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, event)
+		w.(http.Flusher).Flush()
+		select {
+		case <-req.Context().Done():
+			return
+		case <-sendNext:
+			_, _ = fmt.Fprint(w, event)
+			w.(http.Flusher).Flush()
+		}
+		<-req.Context().Done()
+	}))
+	port := portOf(upstream)
+	portNumber, err := strconv.Atoi(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var addresses [replicas]string
+	var clients [replicas]*http2.ClientConn
+	var indexes [replicas]*policy.Index
+	for n := range replicas {
+		index := policy.NewIndex()
+		indexes[n] = index
+		index.LocalAPIServer = &policy.APIServer{Host: fixtureHost, Port: portNumber, Token: func() (string, error) { return "proxy-token", nil }}
+		watcher, err := informer.New(kube.Config, informer.Config{
+			Index: index, RulesNamespace: policyNamespace, CredentialsNamespace: "test-revocation-secrets",
+			Identities: l.policy.View(), PolicyService: l.policy.Policy(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		kubeapiserver.RunUntilCleanup(t, watcher.Run)
+		options := l.options
+		options.Policy = index
+		_, addresses[n] = startProxy(t, options, l.proxyTLS)
+		eventually.Within(t, 5*time.Second, func() (bool, string) {
+			return index.Health.Available(), fmt.Sprintf("replica %d unavailable: %+v", n, index.Health.Status())
+		})
+		_, clients[n] = l.tunnelAt(t, addresses[n], l.proxyClientTLS, port, true, "")
+	}
+	watchRequest := func(ctx context.Context, path string, replica int) *http.Request {
+		req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("https://%s:%s%s?watch=true&replica=%d", fixtureHost, port, path, replica), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+resources.Placeholder(account))
+		return req
+	}
+	startWatch := func(n int, path string) *bufio.Reader {
+		t.Helper()
+		response, err := clients[n].RoundTrip(watchRequest(t.Context(), path, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { response.Body.Close() })
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("watch %s: %s", path, response.Status)
+		}
+		reader := bufio.NewReader(response.Body)
+		if line, err := readWatchLine(bounded(t), reader); line != event || err != nil {
+			t.Fatalf("first event: %q, %v", line, err)
+		}
+		return reader
+	}
+	for n := range replicas {
+		revoked[n].reader = startWatch(n, revokedPath)
+		retained[n].reader = startWatch(n, retainedPath)
+	}
+
+	assertAborted := func(ctx context.Context, watch watch) {
+		t.Helper()
+		if line, err := readWatchLine(ctx, watch.reader); line != "" || err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("watch did not abort: %q, %v", line, err)
+		}
+		select {
+		case <-watch.canceled:
+		case <-ctx.Done():
+			t.Fatal("upstream watch was not canceled")
+		}
+	}
+	l.policy.DeleteDatabasePolicyBinding(t, "a-retained")
+	caller := reader.Identity{Name: l.workload.Identity.Name, UID: l.workload.Identity.UID}
+	for n, index := range indexes {
+		eventually.Within(t, 5*time.Second, func() (bool, string) {
+			bindings := index.Rules.Bindings(caller)
+			removed := !slices.ContainsFunc(bindings, func(grant reader.BindingResolution[resources.Rule]) bool {
+				return grant.Binding.Name == "a-retained"
+			})
+			return index.Health.Available() && removed, fmt.Sprintf("replica %d did not observe deletion with healthy watches", n)
+		})
+	}
+	set := l.policy.DatabasePolicySet(t, "revocable")
+	set.Spec.Rules[0] = rule("/other", account)
+	revocation := bounded(t)
+	l.policy.UpdateDatabasePolicySet(t, set)
+	for n := range replicas {
+		assertAborted(revocation, revoked[n])
+		response, err := clients[n].RoundTrip(watchRequest(revocation, revokedPath, n))
+		if err != nil {
+			t.Fatalf("revocation closed replica %d's still-authorized CONNECT: %v", n, err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusForbidden {
+			t.Fatalf("replica %d admitted a new revoked watch: %s", n, response.Status)
+		}
+	}
+	close(sendNext)
+	for n := range replicas {
+		if line, err := readWatchLine(revocation, retained[n].reader); line != event || err != nil {
+			t.Fatalf("replica %d lost the watch still granted by b-retained: %q, %v", n, line, err)
+		}
+	}
+
+	identity := bounded(t)
+	l.policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)})
+	for n := range replicas {
+		assertAborted(identity, retained[n])
+		_, response := connectAt(t, addresses[n], l.proxyClientTLS, fixtureHost+":"+port, "")
+		if response.StatusCode != http.StatusForbidden {
+			t.Fatalf("replica %d admitted a new tunnel for the deleted Identity: %s", n, response.Status)
+		}
+	}
+}
+
+func readWatchLine(ctx context.Context, reader *bufio.Reader) (string, error) {
+	type result struct {
+		line string
+		err  error
+	}
+	read := make(chan result, 1)
+	go func() {
+		line, err := reader.ReadString('\n')
+		read <- result{line, err}
+	}()
+	select {
+	case got := <-read:
+		return got.line, got.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func TestKnownExpiryClosesIdleConnectDuringWatchOutage(t *testing.T) {
+	l := newLab(t)
+	socket, response := l.connect(t, fixtureHost+":443", "")
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT: %s", response.Status)
+	}
+	expires := time.Now().Add(500 * time.Millisecond)
+	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}},
+			PolicySets: []string{"egress"}, ExpiresAt: &metav1.Time{Time: expires},
+		},
+	})
+	failWatch(l, reader.PolicyBindings)
+	if err := socket.SetReadDeadline(expires.Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := socket.Read(make([]byte, 1))
+	var timeout net.Error
+	if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) || time.Now().Before(expires) {
+		t.Fatalf("expected the idle CONNECT to close at local expiry %v, got %v at %v", expires, err, time.Now())
+	}
+	// Restore watch health without any new policy and verify the expired binding still grants nothing.
+	l.index.Health.RecordSuccess(reader.PolicyBindings)
+	_, response = l.connect(t, fixtureHost+":443", "")
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatalf("expired binding admitted a new CONNECT: %s", response.Status)
+	}
+}
+
+func TestRevocationCheckObservesConcurrentChangeAndStopsWithHandler(t *testing.T) {
+	index := policy.NewIndex()
+	index.Health.MarkSynced()
+	proxy := &Proxy{options: Options{Policy: index}}
+	checked := 0
+	_, stop, ok := proxy.track(t.Context(), func(bool) bool {
+		checked++
+		if checked == 1 {
+			// An allow result based on an old read must not start forwarding.
+			index.Rules.DeleteBinding("revoked")
+			return true
+		}
+		return false
+	}, func() { t.Error("unadmitted flow was aborted") })
+	if ok || stop != nil || checked != 2 {
+		t.Fatalf("concurrent update: admitted=%v, checks=%d", ok, checked)
+	}
+
+	ctx, stop, ok := proxy.track(t.Context(), func(known bool) bool {
+		if known {
+			t.Error("a completed flow was checked after its handler returned")
+		}
+		return true
+	}, func() {
+		t.Error("a completed flow was interrupted")
+	})
+	if !ok {
+		t.Fatal("flow refused")
+	}
+	stop()
+	if ctx.Err() == nil {
+		t.Fatal("completed handler left its tracked context live")
+	}
+	index.Rules.DeleteBinding("revoked")
+}
