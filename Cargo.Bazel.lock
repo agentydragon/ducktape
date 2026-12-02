@@ -1,5 +1,5 @@
 {
-  "checksum": "32a35866f37bfd4074dc64b877a3a4d81f00f801a3fd281a61818804eeb2a068",
+  "checksum": "d40893dee9c541795e4f9a7687ed1f840d9893240034170e5c06ed250e8ce4b1",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -25963,7 +25963,7 @@
               "target": "reqwest"
             },
             {
-              "id": "rustls-pki-types 1.14.1",
+              "id": "rustls-pki-types 1.16.0",
               "target": "rustls_pki_types"
             },
             {
@@ -30188,7 +30188,7 @@
                 "target": "ring"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -31992,7 +31992,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32011,7 +32011,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32110,7 +32110,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32129,7 +32129,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32148,7 +32148,7 @@
                 "target": "native_tls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32282,7 +32282,7 @@
                 "target": "rustls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32333,7 +32333,7 @@
                 "target": "rustls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32454,7 +32454,7 @@
                 "target": "rustls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32505,7 +32505,7 @@
                 "target": "rustls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32556,7 +32556,7 @@
                 "target": "rustls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -32607,7 +32607,7 @@
                 "target": "rustls"
               },
               {
-                "id": "rustls-pki-types 1.14.1",
+                "id": "rustls-pki-types 1.16.0",
                 "target": "rustls_pki_types"
               },
               {
@@ -34404,7 +34404,7 @@
             },
             {
               "alias": "pki_types",
-              "id": "rustls-pki-types 1.14.1",
+              "id": "rustls-pki-types 1.16.0",
               "target": "rustls_pki_types"
             },
             {
@@ -34502,7 +34502,7 @@
           "common": [
             {
               "alias": "pki_types",
-              "id": "rustls-pki-types 1.14.1",
+              "id": "rustls-pki-types 1.16.0",
               "target": "rustls_pki_types"
             }
           ],
@@ -34555,7 +34555,7 @@
       ],
       "version": "0.8.5"
     },
-    "rustls-pki-types 1.14.1": {
+    "rustls-pki-types 1.16.0": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -34581,8 +34581,8 @@
       "package_url": "https://github.com/rustls/pki-types",
       "repository": {
         "Http": {
-          "sha256": "30a7197ae7eb376e574fe940d068c30fe0462554a3ddbe4eca7838e049c937a9",
-          "url": "https://static.crates.io/crates/rustls-pki-types/1.14.1/download"
+          "sha256": "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb",
+          "url": "https://static.crates.io/crates/rustls-pki-types/1.16.0/download"
         }
       },
       "targets": [
@@ -34593,7 +34593,7 @@
           }
         }
       ],
-      "version": "1.14.1"
+      "version": "1.16.0"
     },
     "rustls-platform-verifier 0.7.1": {
       "common_attrs": {
@@ -34765,7 +34765,7 @@
             },
             {
               "alias": "pki_types",
-              "id": "rustls-pki-types 1.14.1",
+              "id": "rustls-pki-types 1.16.0",
               "target": "rustls_pki_types"
             },
             {
@@ -46464,7 +46464,7 @@
         "deps": [
           {
             "alias": "pki_types",
-            "id": "rustls-pki-types 1.14.1",
+            "id": "rustls-pki-types 1.16.0",
             "target": "rustls_pki_types"
           }
         ],
@@ -46534,7 +46534,7 @@
         "deps": [
           {
             "alias": "pki_types",
-            "id": "rustls-pki-types 1.14.1",
+            "id": "rustls-pki-types 1.16.0",
             "target": "rustls_pki_types"
           }
         ],
