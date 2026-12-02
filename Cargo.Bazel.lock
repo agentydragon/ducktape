@@ -1,5 +1,5 @@
 {
-  "checksum": "047649382e441a7387c1cd9baba684325bf21639c57d8fd0e7a764e1e1405eeb",
+  "checksum": "145bd206623163794b56f286855444292a8e5f3f4db64f3f98559ca1dc405344",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4308,7 +4308,7 @@
               "target": "tokio"
             },
             {
-              "id": "tokio-util 0.7.18",
+              "id": "tokio-util 0.7.20",
               "target": "tokio_util"
             },
             {
@@ -9061,7 +9061,7 @@
             "target": "tokio"
           },
           {
-            "id": "tokio-stream 0.1.18",
+            "id": "tokio-stream 0.1.19",
             "target": "tokio_stream"
           }
         ],
@@ -15442,7 +15442,7 @@
             "target": "tokio"
           },
           {
-            "id": "tokio-util 0.7.18",
+            "id": "tokio-util 0.7.20",
             "target": "tokio_util"
           },
           {
@@ -19844,11 +19844,11 @@
             "target": "tokio"
           },
           {
-            "id": "tokio-stream 0.1.18",
+            "id": "tokio-stream 0.1.19",
             "target": "tokio_stream"
           },
           {
-            "id": "tokio-util 0.7.18",
+            "id": "tokio-util 0.7.20",
             "target": "tokio_util"
           },
           {
@@ -20134,11 +20134,11 @@
             "target": "tokio"
           },
           {
-            "id": "tokio-stream 0.1.18",
+            "id": "tokio-stream 0.1.19",
             "target": "tokio_stream"
           },
           {
-            "id": "tokio-util 0.7.18",
+            "id": "tokio-util 0.7.20",
             "target": "tokio_util"
           },
           {
@@ -32291,7 +32291,7 @@
                 "target": "tokio_rustls"
               },
               {
-                "id": "tokio-util 0.7.18",
+                "id": "tokio-util 0.7.20",
                 "target": "tokio_util"
               }
             ],
@@ -32342,7 +32342,7 @@
                 "target": "tokio_rustls"
               },
               {
-                "id": "tokio-util 0.7.18",
+                "id": "tokio-util 0.7.20",
                 "target": "tokio_util"
               }
             ],
@@ -32463,7 +32463,7 @@
                 "target": "tokio_rustls"
               },
               {
-                "id": "tokio-util 0.7.18",
+                "id": "tokio-util 0.7.20",
                 "target": "tokio_util"
               }
             ],
@@ -32514,7 +32514,7 @@
                 "target": "tokio_rustls"
               },
               {
-                "id": "tokio-util 0.7.18",
+                "id": "tokio-util 0.7.20",
                 "target": "tokio_util"
               }
             ],
@@ -32565,7 +32565,7 @@
                 "target": "tokio_rustls"
               },
               {
-                "id": "tokio-util 0.7.18",
+                "id": "tokio-util 0.7.20",
                 "target": "tokio_util"
               }
             ],
@@ -32616,7 +32616,7 @@
                 "target": "tokio_rustls"
               },
               {
-                "id": "tokio-util 0.7.18",
+                "id": "tokio-util 0.7.20",
                 "target": "tokio_util"
               }
             ]
@@ -38801,7 +38801,7 @@
             "target": "tokio"
           },
           {
-            "id": "tokio-stream 0.1.18",
+            "id": "tokio-stream 0.1.19",
             "target": "tokio_stream"
           },
           {
@@ -42876,7 +42876,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "tokio-macros 2.7.0",
+            "id": "tokio-macros 2.7.2",
             "target": "tokio_macros"
           }
         ]
@@ -42905,7 +42905,7 @@
       ],
       "version": "1.54.1"
     },
-    "tokio-macros 2.7.0": {
+    "tokio-macros 2.7.2": {
       "common_attrs": {
         "deps": [
           {
@@ -42917,7 +42917,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -42933,8 +42933,8 @@
       "package_url": "https://github.com/tokio-rs/tokio",
       "repository": {
         "Http": {
-          "sha256": "385a6cb71ab9ab790c5fe8d67f1645e6c450a7ce006a33de03daa956cf70a496",
-          "url": "https://static.crates.io/crates/tokio-macros/2.7.0/download"
+          "sha256": "78773a2a397f451582ce068015985c33193cf6dea8b74d2a639fe457b2f07b0e",
+          "url": "https://static.crates.io/crates/tokio-macros/2.7.2/download"
         }
       },
       "targets": [
@@ -42945,7 +42945,7 @@
           }
         }
       ],
-      "version": "2.7.0"
+      "version": "2.7.2"
     },
     "tokio-native-tls 0.3.1": {
       "common_attrs": {
@@ -43029,7 +43029,7 @@
       ],
       "version": "0.26.6"
     },
-    "tokio-stream 0.1.18": {
+    "tokio-stream 0.1.19": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -43062,8 +43062,8 @@
       "package_url": "https://github.com/tokio-rs/tokio",
       "repository": {
         "Http": {
-          "sha256": "32da49809aab5c3bc678af03902d4ccddea2a87d028d86392a4b1560c6906c70",
-          "url": "https://static.crates.io/crates/tokio-stream/0.1.18/download"
+          "sha256": "a3d06f0b082ba57c26b79407372e57cf2a1e28124f78e9479fe80322cf53420b",
+          "url": "https://static.crates.io/crates/tokio-stream/0.1.19/download"
         }
       },
       "targets": [
@@ -43074,7 +43074,7 @@
           }
         }
       ],
-      "version": "0.1.18"
+      "version": "0.1.19"
     },
     "tokio-tungstenite 0.29.0": {
       "common_attrs": {
@@ -43174,12 +43174,13 @@
       ],
       "version": "0.30.0"
     },
-    "tokio-util 0.7.18": {
+    "tokio-util 0.7.20": {
       "common_attrs": {
         "crate_features": {
           "common": [
             "codec",
-            "default"
+            "default",
+            "libc"
           ],
           "selects": {
             "aarch64-apple-darwin": [
@@ -43202,28 +43203,56 @@
             ]
           }
         },
-        "deps": [
-          {
-            "id": "bytes 1.12.2",
-            "target": "bytes"
-          },
-          {
-            "id": "futures-core 0.3.34",
-            "target": "futures_core"
-          },
-          {
-            "id": "futures-sink 0.3.34",
-            "target": "futures_sink"
-          },
-          {
-            "id": "pin-project-lite 0.2.17",
-            "target": "pin_project_lite"
-          },
-          {
-            "id": "tokio 1.54.1",
-            "target": "tokio"
+        "deps": {
+          "common": [
+            {
+              "id": "bytes 1.12.2",
+              "target": "bytes"
+            },
+            {
+              "id": "futures-core 0.3.34",
+              "target": "futures_core"
+            },
+            {
+              "id": "futures-sink 0.3.34",
+              "target": "futures_sink"
+            },
+            {
+              "id": "pin-project-lite 0.2.17",
+              "target": "pin_project_lite"
+            },
+            {
+              "id": "tokio 1.54.1",
+              "target": "tokio"
+            }
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "aarch64-unknown-linux-gnu": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "x86_64-unknown-linux-gnu": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ]
           }
-        ],
+        },
         "edition": "2021"
       },
       "library_target_name": "tokio_util",
@@ -43236,8 +43265,8 @@
       "package_url": "https://github.com/tokio-rs/tokio",
       "repository": {
         "Http": {
-          "sha256": "9ae9cec805b01e8fc3fd2fe289f89149a9b66dd16786abd8b19cfa7b48cb0098",
-          "url": "https://static.crates.io/crates/tokio-util/0.7.18/download"
+          "sha256": "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b",
+          "url": "https://static.crates.io/crates/tokio-util/0.7.20/download"
         }
       },
       "targets": [
@@ -43248,7 +43277,7 @@
           }
         }
       ],
-      "version": "0.7.18"
+      "version": "0.7.20"
     },
     "tokio-vsock 0.7.3": {
       "common_attrs": {
