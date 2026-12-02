@@ -1,5 +1,5 @@
 {
-  "checksum": "ab1df6dc059b25b70eb80e1685316670a7d142e923e6bfb82610211f7288b583",
+  "checksum": "047649382e441a7387c1cd9baba684325bf21639c57d8fd0e7a764e1e1405eeb",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -16979,7 +16979,7 @@
               "target": "pin_project_lite"
             },
             {
-              "id": "socket2 0.6.3",
+              "id": "socket2 0.6.5",
               "target": "socket2"
             },
             {
@@ -24217,7 +24217,7 @@
       ],
       "version": "0.9.1"
     },
-    "mio 1.2.0": {
+    "mio 1.2.5": {
       "common_attrs": {
         "crate_features": [
           "net",
@@ -24259,8 +24259,8 @@
       "package_url": "https://github.com/tokio-rs/mio",
       "repository": {
         "Http": {
-          "sha256": "50b7e5b27aa02a74bac8c3f23f448f8d87ff11f92d3aac1a6ed369ee08cc56c1",
-          "url": "https://static.crates.io/crates/mio/1.2.0/download"
+          "sha256": "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a",
+          "url": "https://static.crates.io/crates/mio/1.2.5/download"
         }
       },
       "targets": [
@@ -24271,7 +24271,7 @@
           }
         }
       ],
-      "version": "1.2.0"
+      "version": "1.2.5"
     },
     "moka 0.12.15": {
       "common_attrs": {
@@ -30091,7 +30091,7 @@
             ],
             "cfg(not(all(target_family = \"wasm\", target_os = \"unknown\")))": [
               {
-                "id": "socket2 0.6.3",
+                "id": "socket2 0.6.5",
                 "target": "socket2"
               }
             ]
@@ -30238,7 +30238,7 @@
           "selects": {
             "cfg(not(all(target_family = \"wasm\", target_os = \"unknown\")))": [
               {
-                "id": "socket2 0.6.3",
+                "id": "socket2 0.6.5",
                 "target": "socket2"
               }
             ],
@@ -38272,7 +38272,7 @@
       ],
       "version": "1.1.1"
     },
-    "socket2 0.6.3": {
+    "socket2 0.6.5": {
       "common_attrs": {
         "crate_features": [
           "all"
@@ -38307,8 +38307,8 @@
       "package_url": "https://github.com/rust-lang/socket2",
       "repository": {
         "Http": {
-          "sha256": "3a766e1110788c36f4fa1c2b71b387a7815aa65f88ce0229841826633d93723e",
-          "url": "https://static.crates.io/crates/socket2/0.6.3/download"
+          "sha256": "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4",
+          "url": "https://static.crates.io/crates/socket2/0.6.5/download"
         }
       },
       "targets": [
@@ -38319,7 +38319,7 @@
           }
         }
       ],
-      "version": "0.6.3"
+      "version": "0.6.5"
     },
     "socks 0.3.4": {
       "common_attrs": {
@@ -42790,7 +42790,7 @@
               "target": "bytes"
             },
             {
-              "id": "mio 1.2.0",
+              "id": "mio 1.2.5",
               "target": "mio"
             },
             {
@@ -42809,7 +42809,7 @@
                 "target": "signal_hook_registry"
               },
               {
-                "id": "socket2 0.6.3",
+                "id": "socket2 0.6.5",
                 "target": "socket2"
               }
             ],
@@ -42823,7 +42823,7 @@
                 "target": "signal_hook_registry"
               },
               {
-                "id": "socket2 0.6.3",
+                "id": "socket2 0.6.5",
                 "target": "socket2"
               }
             ],
@@ -42835,7 +42835,7 @@
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "socket2 0.6.3",
+                "id": "socket2 0.6.5",
                 "target": "socket2"
               },
               {
@@ -42853,7 +42853,7 @@
                 "target": "signal_hook_registry"
               },
               {
-                "id": "socket2 0.6.3",
+                "id": "socket2 0.6.5",
                 "target": "socket2"
               }
             ],
@@ -42867,7 +42867,7 @@
                 "target": "signal_hook_registry"
               },
               {
-                "id": "socket2 0.6.3",
+                "id": "socket2 0.6.5",
                 "target": "socket2"
               }
             ]
