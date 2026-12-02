@@ -28,7 +28,7 @@ require (
 )
 
 // Direct dependencies for agentplane/environments
-require kubevirt.io/api v1.8.2
+require kubevirt.io/api v1.10.0
 
 // Direct dependencies for agentplane/session_dispatcher
 require github.com/go-logr/logr v1.4.4
@@ -135,7 +135,7 @@ require (
 	github.com/goccy/go-yaml v1.19.2 // indirect
 	github.com/google/dotprompt/go v0.0.0-20260708220100-73beb993ac95 // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/k8snetworkplumbingwg/network-attachment-definition-client v0.0.0-20191119172530-79f836b90111 // indirect
+	github.com/k8snetworkplumbingwg/network-attachment-definition-client v1.7.7 // indirect
 	github.com/klauspost/compress v1.20.5
 	github.com/mbleigh/raymond v0.0.0-20250414171441-6b3a58ab9e0a // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
@@ -359,5 +359,5 @@ require (
 	github.com/moby/spdystream v0.5.1 // indirect
 	go.uber.org/mock v0.6.0
 	k8s.io/streaming v0.37.0 // indirect
-	kubevirt.io/client-go v1.8.2
+	kubevirt.io/client-go v1.10.0
 )
