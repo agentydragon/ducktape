@@ -759,6 +759,28 @@ async def delegated_action_wait_keeps_code_mode_live(
         assert_echoed_result(terminal.execution.result, message)
 
 
+async def _wait_for_action_policy_readiness(cluster: Cluster) -> None:
+    deployment = json.loads(await cluster.kubectl("get", "deployment/actions", "-o", "json"))
+    (actions,) = [
+        container
+        for container in deployment["spec"]["template"]["spec"]["containers"]
+        if container["name"] == "actions"
+    ]
+    probe = actions["readinessProbe"]["exec"]["command"]
+    last_error: RuntimeError | TimeoutError | None = None
+    try:
+        async with asyncio.timeout(20):
+            while True:
+                try:
+                    await cluster.exec("deployment/actions", *probe, container="actions", timeout_s=5)
+                    return
+                except (RuntimeError, TimeoutError) as error:
+                    last_error = error
+                    await asyncio.sleep(0.25)
+    except TimeoutError:
+        raise TimeoutError("Action Service policy watches did not recover after the Gateway crash") from last_error
+
+
 async def gateway_crash_settles_live_central_read_and_accepts_next_input(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor, crictl_command: tuple[str, ...]
 ) -> None:
@@ -809,6 +831,9 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
         else:
             assert "Script completed" in read_text, read_text
             await _assert_original_native_session_resumed(deployed, session_id, cursor, native_session_id)
+        # The marker cell separately needs the Action catalog. Probe its current policy view
+        # before sending that command because the Pod's Ready condition can lag a lost watch.
+        await _wait_for_action_policy_readiness(cluster)
         await model.reply(request, ShellCall("verify-crash-once", "cat gateway-crash-marker"))
         request = await asyncio.wait_for(model.request(), timeout=30)
         (marker_output,) = [output for output in request.tool_outputs if output.call_id == "verify-crash-once"]
