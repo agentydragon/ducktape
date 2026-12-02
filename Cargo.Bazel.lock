@@ -1,5 +1,5 @@
 {
-  "checksum": "6a502ce8a7ec156f2accaf3076f211bab0c48649913ef12bcbd4a8f72a689722",
+  "checksum": "2a73861167d12c4dd92a754f27509ddc31c436dbc60b9411f10eeaf9f42286d8",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -7485,7 +7485,7 @@
       ],
       "version": "0.36.0"
     },
-    "cssparser 0.37.0": {
+    "cssparser 0.38.0": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -7502,7 +7502,7 @@
             "target": "itoa"
           },
           {
-            "id": "phf 0.13.1",
+            "id": "phf 0.14.0",
             "target": "phf"
           },
           {
@@ -7510,7 +7510,7 @@
             "target": "smallvec"
           }
         ],
-        "edition": "2018",
+        "edition": "2024",
         "proc_macro_deps": [
           {
             "id": "cssparser-macros 0.7.1",
@@ -7528,8 +7528,8 @@
       "package_url": "https://github.com/servo/rust-cssparser",
       "repository": {
         "Http": {
-          "sha256": "8c9cdaae01d5ed7882b04d795e7f752f46ff52d2fa3b50a20d28c464510bba98",
-          "url": "https://static.crates.io/crates/cssparser/0.37.0/download"
+          "sha256": "11119743ad110e8c1bdccd930d7f5c30c99e5fc76a7b63ec9807e84eef0c5f59",
+          "url": "https://static.crates.io/crates/cssparser/0.38.0/download"
         }
       },
       "targets": [
@@ -7540,7 +7540,7 @@
           }
         }
       ],
-      "version": "0.37.0"
+      "version": "0.38.0"
     },
     "cssparser-macros 0.6.1": {
       "common_attrs": {
@@ -11840,7 +11840,7 @@
             "target": "rusty_leveldb"
           },
           {
-            "id": "rusty-money 0.5.0",
+            "id": "rusty-money 0.5.1",
             "target": "rusty_money"
           },
           {
@@ -11848,7 +11848,7 @@
             "target": "schemars"
           },
           {
-            "id": "scraper 0.27.0",
+            "id": "scraper 0.29.0",
             "target": "scraper"
           },
           {
@@ -16297,7 +16297,7 @@
       ],
       "version": "4.0.1"
     },
-    "html5ever 0.39.0": {
+    "html5ever 0.40.1": {
       "common_attrs": {
         "deps": [
           {
@@ -16305,8 +16305,12 @@
             "target": "log"
           },
           {
-            "id": "markup5ever 0.39.0",
+            "id": "markup5ever 0.40.0",
             "target": "markup5ever"
+          },
+          {
+            "id": "memchr 2.8.0",
+            "target": "memchr"
           }
         ],
         "edition": "2021"
@@ -16322,8 +16326,8 @@
       "package_url": "https://github.com/servo/html5ever",
       "repository": {
         "Http": {
-          "sha256": "46a1761807faccc9a19e86944bbf40610014066306f96edcdedc2fb714bcb7b8",
-          "url": "https://static.crates.io/crates/html5ever/0.39.0/download"
+          "sha256": "456a1a377e608e555d22ddab27ac0114bc7a7b4199078108e34c2aeae6c9b130",
+          "url": "https://static.crates.io/crates/html5ever/0.40.1/download"
         }
       },
       "targets": [
@@ -16334,7 +16338,7 @@
           }
         }
       ],
-      "version": "0.39.0"
+      "version": "0.40.1"
     },
     "http 1.6.0": {
       "common_attrs": {
@@ -23680,7 +23684,7 @@
       ],
       "version": "1.0.2"
     },
-    "markup5ever 0.39.0": {
+    "markup5ever 0.40.0": {
       "common_attrs": {
         "deps": [
           {
@@ -23692,7 +23696,7 @@
             "target": "tendril"
           },
           {
-            "id": "web_atoms 0.2.4",
+            "id": "web_atoms 0.3.0",
             "target": "web_atoms"
           }
         ],
@@ -23709,8 +23713,8 @@
       "package_url": "https://github.com/servo/html5ever",
       "repository": {
         "Http": {
-          "sha256": "7122d987ec5f704ee56f6e5b41a7d93722e9aae27ae07cafa4036c4d3f9757de",
-          "url": "https://static.crates.io/crates/markup5ever/0.39.0/download"
+          "sha256": "0ab3dc68ac4a0f5719e560136778c1ee716e296030d75dbd4484e37e39e3a842",
+          "url": "https://static.crates.io/crates/markup5ever/0.40.0/download"
         }
       },
       "targets": [
@@ -23721,7 +23725,7 @@
           }
         }
       ],
-      "version": "0.39.0"
+      "version": "0.40.0"
     },
     "matchers 0.2.0": {
       "common_attrs": {
@@ -27721,6 +27725,52 @@
       ],
       "version": "0.13.1"
     },
+    "phf 0.14.0": {
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "macros",
+          "phf_macros",
+          "std"
+        ],
+        "deps": [
+          {
+            "id": "phf_shared 0.14.0",
+            "target": "phf_shared"
+          }
+        ],
+        "edition": "2024",
+        "proc_macro_deps": [
+          {
+            "id": "phf_macros 0.14.0",
+            "target": "phf_macros"
+          }
+        ]
+      },
+      "library_target_name": "phf",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "phf",
+      "package_url": "https://github.com/rust-phf/rust-phf",
+      "repository": {
+        "Http": {
+          "sha256": "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6",
+          "url": "https://static.crates.io/crates/phf/0.14.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "phf",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.0"
+    },
     "phf_codegen 0.11.3": {
       "common_attrs": {
         "deps": [
@@ -27797,6 +27847,44 @@
       ],
       "version": "0.13.1"
     },
+    "phf_codegen 0.14.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "phf_generator 0.14.0",
+            "target": "phf_generator"
+          },
+          {
+            "id": "phf_shared 0.14.0",
+            "target": "phf_shared"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "phf_codegen",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "phf_codegen",
+      "package_url": "https://github.com/rust-phf/rust-phf",
+      "repository": {
+        "Http": {
+          "sha256": "41b585a510fb76fdebead6897982ef2a03a21d8e6cbcca904999742a4afc6ffe",
+          "url": "https://static.crates.io/crates/phf_codegen/0.14.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "phf_codegen",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.0"
+    },
     "phf_generator 0.11.3": {
       "common_attrs": {
         "deps": [
@@ -27872,6 +27960,44 @@
         }
       ],
       "version": "0.13.1"
+    },
+    "phf_generator 0.14.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "fastrand 2.4.1",
+            "target": "fastrand"
+          },
+          {
+            "id": "phf_shared 0.14.0",
+            "target": "phf_shared"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "phf_generator",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "phf_generator",
+      "package_url": "https://github.com/rust-phf/rust-phf",
+      "repository": {
+        "Http": {
+          "sha256": "aeb62e0959d5a1bebc965f4d15d9e2b7cea002b6b0f5ba8cde6cc26738467100",
+          "url": "https://static.crates.io/crates/phf_generator/0.14.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "phf_generator",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.0"
     },
     "phf_macros 0.11.3": {
       "common_attrs": {
@@ -27973,6 +28099,56 @@
       ],
       "version": "0.13.1"
     },
+    "phf_macros 0.14.0": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "phf_generator 0.14.0",
+            "target": "phf_generator"
+          },
+          {
+            "id": "phf_shared 0.14.0",
+            "target": "phf_shared"
+          },
+          {
+            "id": "proc-macro2 1.0.107",
+            "target": "proc_macro2"
+          },
+          {
+            "id": "quote 1.0.47",
+            "target": "quote"
+          },
+          {
+            "id": "syn 2.0.117",
+            "target": "syn"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "phf_macros",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "phf_macros",
+      "package_url": "https://github.com/rust-phf/rust-phf",
+      "repository": {
+        "Http": {
+          "sha256": "5fa8d0ca26d424d27630da600c6624696e7dec8bf7b3b492b383c5dc49e5e085",
+          "url": "https://static.crates.io/crates/phf_macros/0.14.0/download"
+        }
+      },
+      "targets": [
+        {
+          "ProcMacro": {
+            "crate_name": "phf_macros",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.0"
+    },
     "phf_shared 0.11.3": {
       "common_attrs": {
         "crate_features": {
@@ -28065,10 +28241,28 @@
     },
     "phf_shared 0.13.1": {
       "common_attrs": {
-        "crate_features": [
-          "default",
-          "std"
-        ],
+        "crate_features": {
+          "common": [
+            "std"
+          ],
+          "selects": {
+            "aarch64-apple-darwin": [
+              "default"
+            ],
+            "aarch64-unknown-linux-gnu": [
+              "default"
+            ],
+            "x86_64-pc-windows-msvc": [
+              "default"
+            ],
+            "x86_64-unknown-linux-gnu": [
+              "default"
+            ],
+            "x86_64-unknown-nixos-gnu": [
+              "default"
+            ]
+          }
+        },
         "deps": [
           {
             "id": "siphasher 1.0.3",
@@ -28100,6 +28294,44 @@
         }
       ],
       "version": "0.13.1"
+    },
+    "phf_shared 0.14.0": {
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "std"
+        ],
+        "deps": [
+          {
+            "id": "siphasher 1.0.3",
+            "target": "siphasher"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "phf_shared",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "phf_shared",
+      "package_url": "https://github.com/rust-phf/rust-phf",
+      "repository": {
+        "Http": {
+          "sha256": "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89",
+          "url": "https://static.crates.io/crates/phf_shared/0.14.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "phf_shared",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.14.0"
     },
     "pin-project 1.1.11": {
       "common_attrs": {
@@ -34265,13 +34497,17 @@
       ],
       "version": "4.0.2"
     },
-    "rusty-money 0.5.0": {
+    "rusty-money 0.5.1": {
       "common_attrs": {
         "crate_features": [
           "default",
           "iso"
         ],
         "deps": [
+          {
+            "id": "arrayvec 0.7.6",
+            "target": "arrayvec"
+          },
           {
             "id": "rust_decimal 1.43.0",
             "target": "rust_decimal"
@@ -34289,8 +34525,8 @@
       "package_url": "https://github.com/varunsrin/rusty_money",
       "repository": {
         "Http": {
-          "sha256": "e8ac0a3274868e5d2615e749ad3b944d93cf846deefd46ea918a225e5d53856d",
-          "url": "https://static.crates.io/crates/rusty-money/0.5.0/download"
+          "sha256": "e9826983e8a9a2f301a3810bb98618948ae7e7f2ba073eaaa16ab19104b33f2c",
+          "url": "https://static.crates.io/crates/rusty-money/0.5.1/download"
         }
       },
       "targets": [
@@ -34301,7 +34537,7 @@
           }
         }
       ],
-      "version": "0.5.0"
+      "version": "0.5.1"
     },
     "rustyline 14.0.0": {
       "common_attrs": {
@@ -34921,7 +35157,7 @@
       ],
       "version": "1.2.0"
     },
-    "scraper 0.27.0": {
+    "scraper 0.29.0": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -34930,7 +35166,7 @@
         ],
         "deps": [
           {
-            "id": "cssparser 0.37.0",
+            "id": "cssparser 0.38.0",
             "target": "cssparser"
           },
           {
@@ -34942,7 +35178,7 @@
             "target": "getopts"
           },
           {
-            "id": "html5ever 0.39.0",
+            "id": "html5ever 0.40.1",
             "target": "html5ever"
           },
           {
@@ -34950,12 +35186,8 @@
             "target": "precomputed_hash"
           },
           {
-            "id": "selectors 0.38.0",
+            "id": "selectors 0.41.0",
             "target": "selectors"
-          },
-          {
-            "id": "tendril 0.5.0",
-            "target": "tendril"
           }
         ],
         "edition": "2024"
@@ -34970,8 +35202,8 @@
       "package_url": "https://github.com/rust-scraper/scraper",
       "repository": {
         "Http": {
-          "sha256": "bdd0be4d296f048bfb06dd01bbc80ef789ddd2e55583e8d2e6b804942abfabc2",
-          "url": "https://static.crates.io/crates/scraper/0.27.0/download"
+          "sha256": "6844b5f49a5579f12ba4f89d9f7eec6d71889e4aa0bc7181821040ce66f08fff",
+          "url": "https://static.crates.io/crates/scraper/0.29.0/download"
         }
       },
       "targets": [
@@ -34982,7 +35214,7 @@
           }
         }
       ],
-      "version": "0.27.0"
+      "version": "0.29.0"
     },
     "sea-bae 0.2.1": {
       "common_attrs": {
@@ -35675,15 +35907,7 @@
       ],
       "version": "0.37.0"
     },
-    "selectors 0.38.0": {
-      "build_script_attrs": {
-        "deps": [
-          {
-            "id": "phf_codegen 0.13.1",
-            "target": "phf_codegen"
-          }
-        ]
-      },
+    "selectors 0.41.0": {
       "common_attrs": {
         "deps": [
           {
@@ -35691,7 +35915,7 @@
             "target": "bitflags"
           },
           {
-            "id": "cssparser 0.37.0",
+            "id": "cssparser 0.38.0",
             "target": "cssparser"
           },
           {
@@ -35707,10 +35931,6 @@
             "target": "debug_unreachable"
           },
           {
-            "id": "phf 0.13.1",
-            "target": "phf"
-          },
-          {
             "id": "precomputed-hash 0.1.1",
             "target": "precomputed_hash"
           },
@@ -35719,7 +35939,7 @@
             "target": "rustc_hash"
           },
           {
-            "id": "servo_arc 0.4.3",
+            "id": "servo_arc 0.5.0",
             "target": "servo_arc"
           },
           {
@@ -35727,10 +35947,7 @@
             "target": "smallvec"
           }
         ],
-        "edition": "2021",
-        "extra_deps": [
-          ":build_script_build"
-        ]
+        "edition": "2024"
       },
       "library_target_name": "selectors",
       "license": "MPL-2.0",
@@ -35741,8 +35958,8 @@
       "package_url": "https://github.com/servo/stylo",
       "repository": {
         "Http": {
-          "sha256": "8adfa1c298912827b8a28b223b3b874357397ae706e6190acd9bf28cee99114d",
-          "url": "https://static.crates.io/crates/selectors/0.38.0/download"
+          "sha256": "8322aebea94a6cc288ff884e8a49bdbceef60206c400c6c46d22e62fc4fd91a6",
+          "url": "https://static.crates.io/crates/selectors/0.41.0/download"
         }
       },
       "targets": [
@@ -35751,15 +35968,9 @@
             "crate_name": "selectors",
             "crate_root": "lib.rs"
           }
-        },
-        {
-          "BuildScript": {
-            "crate_name": "build_script_build",
-            "crate_root": "build.rs"
-          }
         }
       ],
-      "version": "0.38.0"
+      "version": "0.41.0"
     },
     "semver 1.0.28": {
       "common_attrs": {
@@ -36640,6 +36851,45 @@
         }
       ],
       "version": "0.4.3"
+    },
+    "servo_arc 0.5.0": {
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "track_alloc_size"
+        ],
+        "deps": [
+          {
+            "id": "stable_deref_trait 1.2.1",
+            "target": "stable_deref_trait"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "servo_arc",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "servo_arc",
+      "package_url": "https://github.com/servo/stylo",
+      "repository": {
+        "Http": {
+          "sha256": "b4eceb519ec34d8290aaf6e46f435102f2bfa63f22b05a144fb16ab266d3b198",
+          "url": "https://static.crates.io/crates/servo_arc/0.5.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "servo_arc",
+            "crate_root": "lib.rs"
+          }
+        }
+      ],
+      "version": "0.5.0"
     },
     "sha1 0.10.6": {
       "common_attrs": {
@@ -39276,7 +39526,7 @@
       ],
       "version": "0.1.9"
     },
-    "string_cache 0.9.0": {
+    "string_cache 0.11.0": {
       "common_attrs": {
         "deps": [
           {
@@ -39288,7 +39538,7 @@
             "target": "parking_lot"
           },
           {
-            "id": "phf_shared 0.13.1",
+            "id": "phf_shared 0.14.0",
             "target": "phf_shared"
           },
           {
@@ -39296,7 +39546,7 @@
             "target": "precomputed_hash"
           }
         ],
-        "edition": "2018"
+        "edition": "2024"
       },
       "library_target_name": "string_cache",
       "license": "MIT OR Apache-2.0",
@@ -39309,8 +39559,8 @@
       "package_url": "https://github.com/servo/string-cache",
       "repository": {
         "Http": {
-          "sha256": "a18596f8c785a729f2819c0f6a7eae6ebeebdfffbfe4214ae6b087f690e31901",
-          "url": "https://static.crates.io/crates/string_cache/0.9.0/download"
+          "sha256": "ffa8a5dbe8b3f0bbe29d4c3225daafaeead63afdc1b65fc4c01a1384166038e6",
+          "url": "https://static.crates.io/crates/string_cache/0.11.0/download"
         }
       },
       "targets": [
@@ -39321,17 +39571,17 @@
           }
         }
       ],
-      "version": "0.9.0"
+      "version": "0.11.0"
     },
-    "string_cache_codegen 0.6.1": {
+    "string_cache_codegen 0.11.2": {
       "common_attrs": {
         "deps": [
           {
-            "id": "phf_generator 0.13.1",
+            "id": "phf_generator 0.14.0",
             "target": "phf_generator"
           },
           {
-            "id": "phf_shared 0.13.1",
+            "id": "phf_shared 0.14.0",
             "target": "phf_shared"
           },
           {
@@ -39343,7 +39593,7 @@
             "target": "quote"
           }
         ],
-        "edition": "2018"
+        "edition": "2024"
       },
       "library_target_name": "string_cache_codegen",
       "license": "MIT OR Apache-2.0",
@@ -39356,8 +39606,8 @@
       "package_url": "https://github.com/servo/string-cache",
       "repository": {
         "Http": {
-          "sha256": "585635e46db231059f76c5849798146164652513eb9e8ab2685939dd90f29b69",
-          "url": "https://static.crates.io/crates/string_cache_codegen/0.6.1/download"
+          "sha256": "928dcdf75e47626b3617a976ec205d9f057584c371c1f23b782129268d0e6edc",
+          "url": "https://static.crates.io/crates/string_cache_codegen/0.11.2/download"
         }
       },
       "targets": [
@@ -39368,7 +39618,7 @@
           }
         }
       ],
-      "version": "0.6.1"
+      "version": "0.11.2"
     },
     "string_enum 1.0.2": {
       "common_attrs": {
@@ -45618,15 +45868,15 @@
       ],
       "version": "1.1.0"
     },
-    "web_atoms 0.2.4": {
+    "web_atoms 0.3.0": {
       "build_script_attrs": {
         "deps": [
           {
-            "id": "phf_codegen 0.13.1",
+            "id": "phf_codegen 0.14.0",
             "target": "phf_codegen"
           },
           {
-            "id": "string_cache_codegen 0.6.1",
+            "id": "string_cache_codegen 0.11.2",
             "target": "string_cache_codegen"
           }
         ]
@@ -45634,11 +45884,11 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "phf 0.13.1",
+            "id": "phf 0.14.0",
             "target": "phf"
           },
           {
-            "id": "string_cache 0.9.0",
+            "id": "string_cache 0.11.0",
             "target": "string_cache"
           }
         ],
@@ -45658,8 +45908,8 @@
       "package_url": "https://github.com/servo/html5ever",
       "repository": {
         "Http": {
-          "sha256": "d7cff6eef815df1834fd250e3a2ff436044d82a9f1bc1980ca1dbdf07effc538",
-          "url": "https://static.crates.io/crates/web_atoms/0.2.4/download"
+          "sha256": "7572660c8890448ba236b7376f27e389c6a7e1c70195622faced601f855c0ada",
+          "url": "https://static.crates.io/crates/web_atoms/0.3.0/download"
         }
       },
       "targets": [
@@ -45676,7 +45926,7 @@
           }
         }
       ],
-      "version": "0.2.4"
+      "version": "0.3.0"
     },
     "webpki-root-certs 1.0.9": {
       "common_attrs": {
@@ -49045,9 +49295,9 @@
     "rust_decimal_macros 1.40.0",
     "rustc-hash 2.1.3",
     "rusty-leveldb 4.0.2",
-    "rusty-money 0.5.0",
+    "rusty-money 0.5.1",
     "schemars 1.2.3",
-    "scraper 0.27.0",
+    "scraper 0.29.0",
     "sea-orm 2.0.4",
     "serde 1.0.229",
     "serde-xml-rs 0.8.2",
