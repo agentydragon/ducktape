@@ -115,7 +115,7 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
     return {
         "langfuse": {
             # Keep web and worker on the same release when it leads the chart's appVersion.
-            "image": {"tag": "4.67.0"},
+            "image": {"tag": "4.91.0"},
             "features": {
                 # SSO-only: email/password login is disabled below via
                 # AUTH_DISABLE_USERNAME_PASSWORD. Signup must stay enabled so the
