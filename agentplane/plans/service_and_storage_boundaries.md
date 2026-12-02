@@ -128,6 +128,21 @@ submission key in its own database. No Connection update has to commit alongside
 Revisit storage placement if accepting a request must also consume a Connection-owned record,
 such as a one-use authorization.
 
+### Could Connection bindings replace their Identity claims?
+
+A Connection's bound Identity UID and its claim in PolicyService describe the same relationship
+in two databases. Binding registers the claim before committing the Connection; unbinding
+releases it after commit. A periodic sync repairs discrepancies if the edge stops between
+writes. The Connection needs this protocol only while a binding must prevent Identity deletion.
+
+Consider keeping the authoritative Connection-to-Identity binding alongside the Identity.
+Binding and deletion could lock the same Identity row: a bind requires a live UID, and deletion
+checks for bindings before marking the Identity deleted. One operation then wins even when they
+race. The binding itself supplies the deletion check. This could retire claim registration,
+release and sync for the MCP edge. Before moving only that record, check how enrollment and
+rebind commit today so the move does not recreate a two-database protocol on the edge side.
+The public listener can remain a separate process with narrow API permissions.
+
 ### Which Identity dependencies justify sharing a database?
 
 Identity consumers already depend on PolicyService. A proxy checking whether an Identity is
