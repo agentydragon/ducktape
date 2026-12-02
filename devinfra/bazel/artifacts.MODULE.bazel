@@ -677,13 +677,13 @@ http_file(
     urls = ["https://raw.githubusercontent.com/backube/volsync/v0.16.0/config/crd/bases/volsync.backube_replicationsources.yaml"],
 )
 
-# The redis-operator chart's CRD bundle. Chart 0.26.1 (cluster/cdk8s/valkey.py) ships the same
-# crds.yaml as the operator repo's v0.26.0 tag, which is the raw URL this pins.
+# The redis-operator chart's CRD bundle. Chart 0.27.0 (cluster/cdk8s/valkey.py) ships the same
+# crds.yaml as the operator repo's v0.27.0 tag, which is the raw URL this pins.
 http_file(
     name = "redis_operator_crds",
     downloaded_file_path = "crds.yaml",
-    sha256 = "64b5dbd6eb96a1970e53e37e6b8f17195ea030ddbdc5789d26da2a4d2a7803e2",
-    urls = ["https://raw.githubusercontent.com/OT-CONTAINER-KIT/redis-operator/v0.26.0/charts/redis-operator/crds/crds.yaml"],
+    sha256 = "8ba064179cb2b5fa7d48aec2f46ac38bf0c957549dc6762617b6804d1cd50993",
+    urls = ["https://raw.githubusercontent.com/OT-CONTAINER-KIT/redis-operator/v0.27.0/charts/redis-operator/crds/crds.yaml"],
 )
 
 # The release assets cluster/cdk8s/kubevirt/operators.py installs; keep the URLs, and the
