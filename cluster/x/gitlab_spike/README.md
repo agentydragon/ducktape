@@ -119,7 +119,7 @@ Docker-in-Docker, or a staging tag. Jobs run as nonprivileged UID 1000 with Go c
 generated demo Deployment.
 
 The builder is pinned to the published GHCR image digest
-`ghcr.io/ko-build/ko@sha256:8cc63fb82d48708a20ec5055adc41b12bdfb5709f82a49c1b12f25e259760e7f`.
+`ghcr.io/ko-build/ko@sha256:522d203bb1b4dad8d2f10ea06541ae6acccb2182c02e272fd1211eff39678324`.
 That image contains Go 1.26.6; the fixture declares Go 1.26.0 in `go.mod`, and
 `GOTOOLCHAIN=local` prevents a toolchain download. CI logs `ko version` and `go version` so
 the toolchain and builder version are recorded with each run.
