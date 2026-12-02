@@ -4,4 +4,4 @@ configurations:
   - kustomizeconfig
 images:
   - name: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane
-    newTag: devel-20261202111210-d9f06a7 # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}
+    newTag: devel-20261202121121-75400e7 # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}
