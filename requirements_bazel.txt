@@ -2239,9 +2239,9 @@ interface-meta==2.0.1 \
     --hash=sha256:902bd9a95a12f195f15753a1080075d4eca7a2cb934fac7ac03c9e362b50796a \
     --hash=sha256:f38016bef9a4429b6d0792d809be7b65e9781820c674bf7f463999086b6e6323
     # via formulaic
-inventree==0.23.2 \
-    --hash=sha256:58f1840f0106e654b89197cde65311326f8ae60816483d95ee97ca651d1cb05e \
-    --hash=sha256:d44eefccee4c9fa14d93acd358ce3aefb36ebabdd5165d452489c26948830b90
+inventree==0.25.1 \
+    --hash=sha256:207217c646bf333b8de39727d40db34ad13d7f8d558cac9f88bce52113533803 \
+    --hash=sha256:ecf23e7f0f440c8a3f13be3031e09f9990c5654550dc1bed5d322e647bc7783c
     # via ducktape (pyproject.toml)
 invoke==3.0.3 \
     --hash=sha256:437b6a622223824380bfb4e64f612711a6b648c795f565efc8625af66fb57f0c \
