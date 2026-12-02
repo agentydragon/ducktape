@@ -137,10 +137,12 @@ storage direction leaves that process decision open.
 
 ### What is an Environment across backends?
 
-Prefer **Environment** for the execution environment a Session uses, whether it runs in a
-Kubernetes Pod, a Docker container or a local process. Keep `Sandbox` when referring to the
-existing Kubernetes kind. A useful design check is whether a Session could attach to a local
-process without anyone having to create a Kubernetes object for it.
+**Agreed model:** an **Environment** is the durable target a Session selects. The Environment
+registration holds its UID, name and acting Identity binding. A Session can select it before
+a runtime connects and keep targeting the same UID after the runtime disconnects or restarts.
+The runtime attachment reports readiness; a separate, optional provisioning request tells a
+backend to start or stop compute. Use `Sandbox` for the existing Kubernetes kind. A local
+process should be able to attach to its registered Environment without a Kubernetes object.
 
 **Open:** PostgreSQL could own an Environment record, and Crossplane could let GitOps operators
 declare one through the Agentplane API. Another option is to keep the Sandbox CR authoritative
