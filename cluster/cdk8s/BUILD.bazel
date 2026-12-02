@@ -7,7 +7,6 @@
 # gazelle:resolve py external_secrets_crds //cluster/cdk8s/providers/external_secrets:externalsecret
 # gazelle:resolve py flux_kustomize //cluster/cdk8s/providers/flux:kustomization
 # gazelle:resolve py source_watcher_crds //cluster/cdk8s/providers/source_watcher:artifactgenerator
-# gazelle:resolve py agentplane_egresscredential_crds //agentplane/crds:egresscredential
 # gazelle:resolve py agentplane_m_policybinding_crds //cluster/cdk8s/providers/crossplane:policy_binding
 # gazelle:resolve py agentplane_m_policyset_crds //cluster/cdk8s/providers/crossplane:policy_set
 # gazelle:resolve py agentplane_m_identity_crds //cluster/cdk8s/providers/crossplane:identity

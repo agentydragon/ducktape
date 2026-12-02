@@ -47,7 +47,6 @@ py_library(
 filegroup(
     name = "controller_gen_outputs",
     srcs = [
-        "//agentplane/egress/api/v1alpha1:generated_crds",
         "//agentplane/identity/credentials/api/v1alpha1:generated_crds",
         "//agentplane/sandboxes/api:generated_crds",
     ],
@@ -101,14 +100,6 @@ cdk8s_import(
     module_name = "agentplane_sandboxtemplate_crds",
     module_path = "works/allegedly/agentplane",
     visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
-)
-
-cdk8s_import(
-    name = "egresscredential",
-    crd = "manifests/crd-egresscredentials.yaml",
-    module_name = "agentplane_egresscredential_crds",
-    module_path = "works/allegedly/agentplane",
-    visibility = ["//visibility:public"],
 )
 
 cdk8s_import(

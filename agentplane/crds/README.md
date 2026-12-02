@@ -1,6 +1,6 @@
 # Agentplane CRDs
 
-`Sandbox`, `SandboxTemplate`, `EgressCredential`, and `WorkloadCredential` are installed from
+`Sandbox`, `SandboxTemplate`, and `WorkloadCredential` are installed from
 this directory. Bazel uses the pinned `controller-gen` to derive their schemas from Go API
 types and kubebuilder markers. `generate.py` keeps `PersistentVolumeClaimSpec` opaque while
 retaining its generated `volumeMode` property, which the workspace CEL rule must inspect.
@@ -15,6 +15,6 @@ cost budget: bound every list a rule iterates or sits under with `MaxItems`.
 Identity the Sandbox acts as into automatic wake of idle suspension, together with `wakeOnSend`; it
 grants no explicit resume ([lifecycle contract](../environments/lifecycle/SPEC.md#authority)).
 
-Identity, PolicySet, PolicyBinding, ManagedServiceAccount, ServiceAccountGrant, and KubernetesRoleSet
-are PostgreSQL records exposed through PolicyService. GitOps declares them through the
+Identity, PolicySet, PolicyBinding, ManagedServiceAccount, ServiceAccountGrant, KubernetesRoleSet,
+and EgressCredential are PostgreSQL records exposed through PolicyService. GitOps declares them through the
 [Agentplane Crossplane provider](../../cluster/providers/agentplane/README.md).

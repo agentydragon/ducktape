@@ -103,7 +103,6 @@ OPERATOR_CRDS: dict[str, set[str]] = {
         "VolumeUploadSource",
     },
     "agentplane-crds": {
-        "EgressCredential",
         "WorkloadCredential",
         "Sandbox.agentplane.allegedly.works",
         "SandboxTemplate.agentplane.allegedly.works",
