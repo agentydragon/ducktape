@@ -149,6 +149,19 @@ until references are released, or allow deletion and refuse further use of the d
 Owned grants can be removed with their owner; history can retain the old UID under either
 rule. Settle this contract across components before deciding which need shared storage.
 
+### When is a distributed Identity claim worth keeping?
+
+If deletion blocks, put the authoritative facts that block it within reach of one transaction
+where practical. For a Session that might be its Identity UID and whether the Session is open.
+Its transcript can retain the UID as attribution without participating in the delete check.
+One service can own bind, close and delete operations while other processes call it.
+
+Consider an external claim only for a consumer whose state needs a separate owner and whose
+live reference must prevent deletion. If release fails after an unbind commits, deletion stays
+blocked until repair; if registration fails, the consumer must decline the new binding. Compare
+that cost with moving the authoritative relationship or letting deletion revoke further use
+of the old UID. The review has not selected a deletion rule yet.
+
 ### Could Connection bindings replace their Identity claims?
 
 A Connection's bound Identity UID and its claim in PolicyService describe the same relationship
