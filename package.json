@@ -82,7 +82,7 @@
     "@hey-api/openapi-ts": "0.99.0",
     "json-schema-to-typescript": "^16.0.0",
     "openapi-typescript": "^7.10.1",
-    "prettier": "^3.9.10",
+    "prettier": "^3.10.1",
     "quicktype-core": "26.0.0",
     "roughjs": "4.6.4",
     "tailwindcss": "^4.3.3",
