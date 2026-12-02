@@ -1,5 +1,5 @@
 {
-  "checksum": "c77e3395e253ac444505a8fd9bbc71910ee2f620b4a7f55e1a5f5d9386fce028",
+  "checksum": "2b3cebc7059f108adf6a60df73315b4917d152b343ac03a59024f350054a7819",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -8387,7 +8387,7 @@
             "target": "url"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           }
         ],
@@ -19948,7 +19948,7 @@
             "target": "url"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           }
         ],
@@ -21000,7 +21000,7 @@
             "target": "twox_hash"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           }
         ],
@@ -21635,7 +21635,7 @@
             "target": "url"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           }
         ],
@@ -21981,7 +21981,7 @@
             "target": "url"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           }
         ],
@@ -24397,7 +24397,7 @@
             "target": "tagptr"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           }
         ],
@@ -32904,7 +32904,7 @@
             "target": "url"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           },
           {
@@ -33544,7 +33544,7 @@
             "target": "tracing"
           },
           {
-            "id": "uuid 1.26.1",
+            "id": "uuid 1.29.3",
             "target": "uuid"
           }
         ],
@@ -45244,7 +45244,7 @@
       ],
       "version": "1.0.0"
     },
-    "uuid 1.26.1": {
+    "uuid 1.29.3": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -45325,8 +45325,8 @@
       "package_url": "https://github.com/uuid-rs/uuid",
       "repository": {
         "Http": {
-          "sha256": "2ef6dac1e96601b4fb3acccccff2139741fcb757cb9a36089bf5be91cfb285ce",
-          "url": "https://static.crates.io/crates/uuid/1.26.1/download"
+          "sha256": "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64",
+          "url": "https://static.crates.io/crates/uuid/1.29.3/download"
         }
       },
       "targets": [
@@ -45337,7 +45337,7 @@
           }
         }
       ],
-      "version": "1.26.1"
+      "version": "1.29.3"
     },
     "v8_valueserializer 0.1.2": {
       "common_attrs": {
