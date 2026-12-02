@@ -462,8 +462,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "github.com/prometheus/procfs",
-    sum = "h1:GljZCt+zSTS+NZq88cyQ1LjZ+RCHp3uVuabBWA5+OJI=",
-    version = "v0.21.1",
+    sum = "h1:ad+S6FTkzwaMgacKLM5h6bNKExS+DMH0YiUwXItH/o4=",
+    version = "v0.23.0",
 )
 go_deps.module(
     path = "github.com/beorn7/perks",
