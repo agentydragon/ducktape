@@ -1,5 +1,5 @@
 {
-  "checksum": "2ff800e987bfbc22eee7e98ee2e9e7f0d5698fa5f571e86c6d0e723f8e98545c",
+  "checksum": "a979c2ed8e5ff82fbb01e3985f479a4b587ab7f1236026d13bbd88c85897fcd2",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -16800,7 +16800,7 @@
             "target": "tokio"
           },
           {
-            "id": "tokio-rustls 0.26.4",
+            "id": "tokio-rustls 0.26.6",
             "target": "tokio_rustls"
           },
           {
@@ -32294,7 +32294,7 @@
                 "target": "tokio_native_tls"
               },
               {
-                "id": "tokio-rustls 0.26.4",
+                "id": "tokio-rustls 0.26.6",
                 "target": "tokio_rustls"
               },
               {
@@ -32345,7 +32345,7 @@
                 "target": "tokio_native_tls"
               },
               {
-                "id": "tokio-rustls 0.26.4",
+                "id": "tokio-rustls 0.26.6",
                 "target": "tokio_rustls"
               },
               {
@@ -32466,7 +32466,7 @@
                 "target": "tokio_native_tls"
               },
               {
-                "id": "tokio-rustls 0.26.4",
+                "id": "tokio-rustls 0.26.6",
                 "target": "tokio_rustls"
               },
               {
@@ -32517,7 +32517,7 @@
                 "target": "tokio_native_tls"
               },
               {
-                "id": "tokio-rustls 0.26.4",
+                "id": "tokio-rustls 0.26.6",
                 "target": "tokio_rustls"
               },
               {
@@ -32568,7 +32568,7 @@
                 "target": "tokio_native_tls"
               },
               {
-                "id": "tokio-rustls 0.26.4",
+                "id": "tokio-rustls 0.26.6",
                 "target": "tokio_rustls"
               },
               {
@@ -32619,7 +32619,7 @@
                 "target": "tokio_native_tls"
               },
               {
-                "id": "tokio-rustls 0.26.4",
+                "id": "tokio-rustls 0.26.6",
                 "target": "tokio_rustls"
               },
               {
@@ -42996,7 +42996,7 @@
       ],
       "version": "0.3.1"
     },
-    "tokio-rustls 0.26.4": {
+    "tokio-rustls 0.26.6": {
       "common_attrs": {
         "crate_features": [
           "aws-lc-rs",
@@ -43026,8 +43026,8 @@
       "package_url": "https://github.com/rustls/tokio-rustls",
       "repository": {
         "Http": {
-          "sha256": "1729aa945f29d91ba541258c8df89027d5792d85a8841fb65e8bf0f4ede4ef61",
-          "url": "https://static.crates.io/crates/tokio-rustls/0.26.4/download"
+          "sha256": "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db",
+          "url": "https://static.crates.io/crates/tokio-rustls/0.26.6/download"
         }
       },
       "targets": [
@@ -43038,7 +43038,7 @@
           }
         }
       ],
-      "version": "0.26.4"
+      "version": "0.26.6"
     },
     "tokio-stream 0.1.18": {
       "common_attrs": {
