@@ -241,7 +241,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	}
 	egress, err := proxy.New(proxy.Options{
 		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
-		Upstream: upstream.NewResolver(c.ExemptNetworks), Record: decisions.Record,
+		Upstream: upstream.NewResolver(c.ExemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
 		TLSPassthroughTargets: c.TLSPassthroughTargets,
 		IdleTimeout:           time.Duration(c.IdleTimeoutSeconds) * time.Second,
 		ReadHeaderTimeout:     time.Duration(c.ReadHeaderTimeoutSeconds) * time.Second,
@@ -258,6 +258,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { watcher.Run(ctx); return nil })
+	group.Go(func() error { decisions.RunWriteProbes(ctx, store.ProbeWrite); return nil })
 	group.Go(func() error { return serving("proxy", egress.Serve(proxyListener)) })
 	// The admin listener is the readiness probe and readiness gates every Service this Pod backs, so
 	// it starts accepting last: the readiness check answering means the listeners above are serving.

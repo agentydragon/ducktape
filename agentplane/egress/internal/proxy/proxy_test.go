@@ -219,7 +219,11 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		t.Fatal(err)
 	}
 	l.options = Options{
-		CA: intercept, UpstreamRoots: upstreamRoot, Policy: l.index, Record: l.records.record,
+		CA: intercept, UpstreamRoots: upstreamRoot, Policy: l.index, RecordDenial: l.records.record,
+		CommitAdmission: func(_ context.Context, record decision.Record) error {
+			l.records.record(record)
+			return nil
+		},
 		Authentication: authentication, IdleTimeout: idleTimeout, ReadHeaderTimeout: readHeaderTimeout,
 		// Loopback addresses stand in for upstream hosts.
 		Upstream: upstream.NewResolver(
@@ -734,6 +738,33 @@ func TestRevocationDuringDNSAndMixedForbiddenAnswersNeverDial(t *testing.T) {
 			refusal := l.records.all()[0]
 			if response.StatusCode != want.status || *refusal.Reason != want.reason || counted.accepts.Load() != 0 {
 				t.Fatalf("denied after DNS: status=%d reason=%v TCP=%d", response.StatusCode, *refusal.Reason, counted.accepts.Load())
+			}
+		})
+	}
+}
+
+func TestUnknownCommitAndRevocationDuringCommitNeverDial(t *testing.T) {
+	for _, scenario := range []string{"lost-acknowledgement", "revoked-during-commit"} {
+		t.Run(scenario, func(t *testing.T) {
+			l := newLab(t)
+			upstream, counted := l.upstream(t, fixtureHost, false, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("refused admission reached upstream")
+			}))
+			l.proxy.options.CommitAdmission = func(_ context.Context, record decision.Record) error {
+				l.records.record(record)
+				if scenario == "lost-acknowledgement" {
+					return errors.New("test acknowledgement lost after commit")
+				}
+				l.index.Rules.DeleteBinding("runner")
+				return nil
+			}
+
+			response := l.send(t, "GET", portOf(upstream), "/allowed", nil, nil)
+			defer response.Body.Close()
+			records := l.records.all()
+			if response.StatusCode != http.StatusBadGateway || response.Header.Get(deniedHeader) != "denied; reason=unavailable" ||
+				counted.accepts.Load() != 0 || len(records) != 1 || records[0].Outcome != decision.Allow {
+				t.Fatalf("status=%d TCP accepts=%d history=%+v", response.StatusCode, counted.accepts.Load(), records)
 			}
 		})
 	}

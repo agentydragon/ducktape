@@ -54,10 +54,10 @@ func TestRecordNeverWaitsOnTheDatabaseAndShutdownCountsWhatWasNotWritten(t *test
 	}}
 	l := startLog(t, store, LogConfig{QueueSize: 1, BatchSize: 100, FlushTimeout: 10 * time.Millisecond})
 
-	l.Record(testRecord(time.Now()))
+	l.RecordDenial(testRecord(time.Now()))
 	<-entered // the writer holds the first record, blocked
-	l.Record(testRecord(time.Now()))
-	l.Record(testRecord(time.Now())) // the queue holds one
+	l.RecordDenial(testRecord(time.Now()))
+	l.RecordDenial(testRecord(time.Now())) // the queue holds one
 
 	health := l.Health()
 	if health.Accepted != 2 || health.DroppedOverflow != 1 || health.Queued != 1 || !health.WriterRunning {
@@ -69,7 +69,7 @@ func TestRecordNeverWaitsOnTheDatabaseAndShutdownCountsWhatWasNotWritten(t *test
 	if health.DroppedShutdown != 2 || health.Queued != 0 || health.WriterRunning {
 		t.Fatalf("after close, the in-flight and the queued record are dropped: %+v", health)
 	}
-	l.Record(testRecord(time.Now()))
+	l.RecordDenial(testRecord(time.Now()))
 	if after := l.Health(); after.Accepted != 2 || after.DroppedShutdown != 3 {
 		t.Fatalf("a record after close is dropped, not queued: %+v", after)
 	}
@@ -87,7 +87,7 @@ func TestADecisionIsLoggedByItsValues(t *testing.T) {
 	record.Outcome, record.Reason = decision.Deny, &reason
 	l := startLog(t, &fakeStore{appendFunc: func(context.Context, []decision.Record) error { return nil }}, testLogConfig())
 
-	l.Record(record)
+	l.RecordDenial(record)
 
 	var line struct {
 		Decision struct {
@@ -113,12 +113,12 @@ func TestWriteRetriesThenDropsWithinTheBudget(t *testing.T) {
 	store := &fakeStore{appendFunc: func(context.Context, []decision.Record) error { return errors.New("test unavailable") }}
 	l := startLog(t, store, testLogConfig())
 
-	l.Record(testRecord(time.Now()))
+	l.RecordDenial(testRecord(time.Now()))
 	flush(t, l)
 
 	health := l.Health()
 	if health.WriteFailures != writeAttempts || health.DroppedUnavailable != 1 || health.Acknowledged != 0 ||
-		health.Available == nil || *health.Available {
+		health.Available != nil {
 		t.Fatalf("exhausted retries: %+v", health)
 	}
 }
@@ -134,12 +134,12 @@ func TestWriteRecoversAfterAFailure(t *testing.T) {
 	}}
 	l := startLog(t, store, testLogConfig())
 
-	l.Record(testRecord(time.Now()))
+	l.RecordDenial(testRecord(time.Now()))
 	flush(t, l)
 
 	health := l.Health()
 	if health.WriteFailures != 1 || health.Acknowledged != 1 || health.DroppedUnavailable != 0 ||
-		health.Available == nil || !*health.Available {
+		health.Available != nil {
 		t.Fatalf("one retry succeeds: %+v", health)
 	}
 }
@@ -149,8 +149,8 @@ func TestRecordsOlderThanRetentionAreNotWritten(t *testing.T) {
 	l := startLog(t, store, testLogConfig())
 	current := testRecord(time.Now())
 
-	l.Record(testRecord(time.Now().Add(-retention - time.Hour)))
-	l.Record(current)
+	l.RecordDenial(testRecord(time.Now().Add(-retention - time.Hour)))
+	l.RecordDenial(current)
 	flush(t, l)
 
 	l.Close()
@@ -177,7 +177,7 @@ func TestBatchesAreBoundedAndKeepOrder(t *testing.T) {
 	for range 5 {
 		r := testRecord(time.Now())
 		recorded = append(recorded, r.EventID)
-		l.Record(r)
+		l.RecordDenial(r)
 		if len(recorded) == 1 {
 			<-entered // the first batch is in flight; the rest queue behind it
 		}
@@ -205,9 +205,9 @@ func TestCleanupFailureAfterABatchIsCounted(t *testing.T) {
 	l := startLog(t, store, testLogConfig())
 
 	// The writer collects the second record only after the first batch's cleanup has finished.
-	l.Record(testRecord(time.Now()))
+	l.RecordDenial(testRecord(time.Now()))
 	flush(t, l)
-	l.Record(testRecord(time.Now()))
+	l.RecordDenial(testRecord(time.Now()))
 	flush(t, l)
 
 	if health := l.Health(); health.CleanupFailures < 1 || health.Acknowledged != 2 {
