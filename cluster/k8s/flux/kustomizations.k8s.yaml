@@ -37,7 +37,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: kubernetes-sigs/agent-sandbox v0.5.5 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
+    description: kubernetes-sigs/agent-sandbox v0.5.6 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
   name: agent-sandbox-controller
   namespace: ducktape-flux
 spec:
