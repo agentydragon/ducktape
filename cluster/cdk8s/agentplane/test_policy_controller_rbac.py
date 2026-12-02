@@ -43,17 +43,9 @@ def test_service_account_writes_are_scoped_to_the_accounts_namespace(
     assert _allowed(controller_permissions, "", "serviceaccounts", "create", "delete") == {accounts_namespace}
 
 
-def test_managed_account_use_writes_are_scoped_to_the_policy_namespace(
-    settings: Settings, controller_permissions: set[Permission]
-) -> None:
-    policy_namespace = settings.policy_namespace
-    assert _allowed(controller_permissions, GROUP, "egresscredentials", "create", "patch", "delete") == {
-        policy_namespace
-    }
-    assert not _allowed(controller_permissions, GROUP, "egresscredentials", "deletecollection")
-
-
-@pytest.mark.parametrize("resource", ["serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets"])
+@pytest.mark.parametrize(
+    "resource", ["serviceaccountgrants", "managedserviceaccounts", "kubernetesrolesets", "egresscredentials"]
+)
 def test_controller_has_no_legacy_intent_access(controller_permissions: set[Permission], resource: str) -> None:
     assert not _allowed(controller_permissions, GROUP, resource, "get", "list", "watch", "create", "patch", "delete")
     assert not _allowed(controller_permissions, GROUP, f"{resource}/status", "patch", "update")

@@ -48,6 +48,13 @@ service PolicyService {
   rpc UpdatePolicyBinding(UpdatePolicyBindingRequest) returns (UpdatePolicyBindingResponse);
   rpc DeletePolicyBinding(DeletePolicyBindingRequest) returns (DeletePolicyBindingResponse);
   // These methods manage Kubernetes intent independently of target realization.
+  // Definitions identify sources and presentation only. This API never resolves values.
+  rpc WatchEgressCredentials(WatchEgressCredentialsRequest) returns (stream WatchEgressCredentialsResponse);
+  rpc GetEgressCredential(GetEgressCredentialRequest) returns (GetEgressCredentialResponse);
+  rpc CreateEgressCredential(CreateEgressCredentialRequest) returns (CreateEgressCredentialResponse);
+  rpc UpdateEgressCredential(UpdateEgressCredentialRequest) returns (UpdateEgressCredentialResponse);
+  rpc DeleteEgressCredential(DeleteEgressCredentialRequest) returns (DeleteEgressCredentialResponse);
+
   rpc GetManagedServiceAccount(GetManagedServiceAccountRequest) returns (GetManagedServiceAccountResponse);
   rpc CreateManagedServiceAccount(CreateManagedServiceAccountRequest) returns (CreateManagedServiceAccountResponse);
   rpc UpdateManagedServiceAccount(UpdateManagedServiceAccountRequest) returns (UpdateManagedServiceAccountResponse);
@@ -465,3 +472,69 @@ message DeleteKubernetesRoleSetRequest {
   string record_uid = 2;
 }
 message DeleteKubernetesRoleSetResponse {}
+
+message EgressCredentialSpec {
+  message Source {
+    message SecretKeyRef {
+      string name = 1;
+      string key = 2;
+    }
+    message KubernetesServiceAccount {
+      string namespace = 1;
+      string name = 2;
+    }
+    oneof source {
+      SecretKeyRef secret_ref = 1;
+      KubernetesServiceAccount kubernetes_service_account = 2;
+    }
+  }
+  message Target {
+    string method = 1;
+    string header = 2;
+    string field = 3;
+    string scheme = 4;
+  }
+  string description = 1;
+  Source source = 2;
+  repeated Target targets = 3;
+}
+
+message EgressCredential {
+  PolicyResourceIdentity identity = 1;
+  EgressCredentialSpec spec = 2;
+  int64 generation = 3;
+  string resource_version = 4;
+}
+
+message WatchEgressCredentialsRequest {}
+message EgressCredentialChunk { repeated EgressCredential credentials = 1; }
+message WatchEgressCredentialsResponse {
+  oneof frame {
+    EgressCredentialChunk snapshot = 1;
+    google.protobuf.Empty snapshot_complete = 2;
+    EgressCredential upsert = 3;
+    PolicyResourceIdentity removed = 4;
+  }
+}
+message GetEgressCredentialRequest {
+  string name = 1;
+  string create_idempotency_key = 2;
+}
+message GetEgressCredentialResponse { EgressCredential record = 1; }
+message CreateEgressCredentialRequest {
+  string name = 1;
+  EgressCredentialSpec spec = 2;
+  string idempotency_key = 3;
+}
+message CreateEgressCredentialResponse { EgressCredential record = 1; }
+message UpdateEgressCredentialRequest {
+  string name = 1;
+  string record_uid = 2;
+  EgressCredentialSpec spec = 3;
+}
+message UpdateEgressCredentialResponse { EgressCredential record = 1; }
+message DeleteEgressCredentialRequest {
+  string name = 1;
+  string record_uid = 2;
+}
+message DeleteEgressCredentialResponse {}

@@ -81,7 +81,7 @@ class Rbac:
             elif kind == "KubernetesRoleSet":
                 _add_unique(self.role_sets, metadata["name"], resource["spec"]["forProvider"]["rules"])
             elif kind == "EgressCredential":
-                _add_unique(self.credentials, metadata["name"], resource["spec"]["source"])
+                _add_unique(self.credentials, metadata["name"], resource["spec"]["forProvider"]["source"])
 
     def rules(self, kind: str, name: str, namespace: str | None) -> set[Permission]:
         assert kind in ("Role", "ClusterRole"), kind

@@ -11,12 +11,11 @@ methods and credentials. See cluster/docs/cilium_network_policy.md, "Egress thro
 
 from collections.abc import Sequence
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredential,
-    EgressCredentialSpec,
-    EgressCredentialSpecSource,
-    EgressCredentialSpecTargets,
-    EgressCredentialSpecTargetsMethod,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderSource,
+    EgressCredentialSpecForProviderTargets,
+    EgressCredentialSpecForProviderTargetsMethod,
 )
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
@@ -49,7 +48,7 @@ from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.plaid_mcp import pgweb as plaid_pgweb
 from cluster.cdk8s.platform_sessions import app as platform_sessions
-from cluster.cdk8s.providers.agentplane.egress_credential import Source
+from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.public_coder.egress import add_gateway_resources
@@ -150,11 +149,11 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
     )
 
 
-_BASIC_PASSWORD = EgressCredentialSpecTargets(
-    header="Authorization", method=EgressCredentialSpecTargetsMethod.BASIC_PASSWORD
+_BASIC_PASSWORD = EgressCredentialSpecForProviderTargets(
+    header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.BASIC_PASSWORD
 )
-_BEARER = EgressCredentialSpecTargets(
-    header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
+_BEARER = EgressCredentialSpecForProviderTargets(
+    header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
 )
 
 
@@ -168,7 +167,7 @@ def _copy_secret(
     source: str,
     key: str,
     target: str | None = None,
-) -> EgressCredentialSpecSource:
+) -> EgressCredentialSpecForProviderSource:
     """Copy one key through a single-Secret store and return its destination for the egress credential."""
     name = target or source
     credential_external_secret(
@@ -207,14 +206,14 @@ def _credential(
     namespace: str,
     credential: str,
     description: str,
-    source: EgressCredentialSpecSource,
-    target: EgressCredentialSpecTargets,
+    source: EgressCredentialSpecForProviderSource,
+    target: EgressCredentialSpecForProviderTargets,
 ) -> None:
     EgressCredential(
         scope,
         f"egresscredential-{id}",
         metadata=ApiObjectMetadata(name=credential, namespace=namespace),
-        spec=EgressCredentialSpec(description=description, source=source, targets=[target]),
+        definition=EgressCredentialSpecForProvider(description=description, source=source, targets=[target]),
     )
 
 
@@ -225,8 +224,8 @@ def _present(
     namespace: str,
     credential: str,
     description: str,
-    source: EgressCredentialSpecSource,
-    target: EgressCredentialSpecTargets,
+    source: EgressCredentialSpecForProviderSource,
+    target: EgressCredentialSpecForProviderTargets,
     rules: Sequence[PolicySetSpecForProviderRules],
 ) -> None:
     """The EgressCredential `credential`, read from `source`, and the egress PolicySet `policy`

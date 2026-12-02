@@ -25,6 +25,7 @@ var (
 
 // Managed kind metadata.
 var (
+	EgressCredentialGroupVersionKind      = SchemeGroupVersion.WithKind("EgressCredential")
 	ManagedServiceAccountGroupVersionKind = SchemeGroupVersion.WithKind("ManagedServiceAccount")
 	ServiceAccountGrantGroupVersionKind   = SchemeGroupVersion.WithKind("ServiceAccountGrant")
 	KubernetesRoleSetGroupVersionKind     = SchemeGroupVersion.WithKind("KubernetesRoleSet")

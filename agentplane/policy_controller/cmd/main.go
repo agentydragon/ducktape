@@ -27,7 +27,6 @@ import (
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
@@ -101,9 +100,6 @@ func run(c config) error {
 	if err := sandboxapi.AddToScheme(scheme); err != nil {
 		return err
 	}
-	if err := egressapi.AddToScheme(scheme); err != nil {
-		return err
-	}
 	ours := labels.SelectorFromSet(labels.Set{
 		policycontroller.ManagedByLabel:     policycontroller.FieldManager,
 		policycontroller.PolicyNamespaceLbl: c.PolicyNamespace,
@@ -118,10 +114,9 @@ func run(c config) error {
 	// The cache holds the Kubernetes account and credential inputs and the native bindings
 	// carrying this controller's label. PolicyService reads its policy records from PostgreSQL.
 	byObject := map[client.Object]cache.ByObject{
-		&egressapi.EgressCredential{}: {Namespaces: only(c.PolicyNamespace)},
-		&corev1.ServiceAccount{}:      {Namespaces: only(append(slices.Clone(c.SubjectNamespaces), c.AccountsNamespace)...)},
-		&rbacv1.RoleBinding{}:         {Label: ours},
-		&rbacv1.ClusterRoleBinding{}:  {Label: ours},
+		&corev1.ServiceAccount{}:     {Namespaces: only(append(slices.Clone(c.SubjectNamespaces), c.AccountsNamespace)...)},
+		&rbacv1.RoleBinding{}:        {Label: ours},
+		&rbacv1.ClusterRoleBinding{}: {Label: ours},
 	}
 	issuesWorkloadCredentials := c.WorkloadIssuer != ""
 	if issuesWorkloadCredentials {

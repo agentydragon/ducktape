@@ -11,16 +11,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrl "sigs.k8s.io/controller-runtime"
 )
 
-var (
-	errCleanupPending        = errors.New("target cleanup not yet confirmed")
-	databaseAccountOwnerKind = schema.GroupVersionKind{
-		Group: "policy.agentplane.allegedly.works", Version: "v1", Kind: "PostgresManagedServiceAccount",
-	}
-)
+var errCleanupPending = errors.New("target cleanup not yet confirmed")
 
 // The leader is the only process that materializes account intent. PostgreSQL records are the
 // durable work queue, including after a crash between sending a target delete and observing it.
@@ -121,6 +115,11 @@ func (k kubernetesIntentWorker) expire(ctx context.Context, now time.Time) (time
 				}
 				if sameRecord(current, entry.record) {
 					entry.object.SetDeletionTimestamp(&metav1.Time{Time: now})
+					if current.Kind == identitystore.Account {
+						if err := tx.RemoveAccountUse(entry.object); err != nil {
+							return err
+						}
+					}
 					if err := writeIntent(tx, &current, entry.object); err != nil {
 						return err
 					}
@@ -258,11 +257,13 @@ func (k kubernetesIntentWorker) account(ctx context.Context, record identitystor
 		return err
 	}
 	if account.DeletionTimestamp != nil {
-		// Stop publishing the use set even if cleanup of Kubernetes effects fails.
-		if err := k.removeUseSet(ctx, &account); err != nil {
+		// Also cover deletion markers committed by a pre-cutover controller.
+		if err := k.r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+			return tx.RemoveAccountUse(&account)
+		}); err != nil {
 			return err
 		}
-		if err := errors.Join(k.r.removeAccountUse(ctx, &account), k.r.removeServiceAccount(ctx, &account)); err != nil {
+		if err := k.r.removeServiceAccount(ctx, &account); err != nil {
 			return err
 		}
 		return k.confirmRemoval(ctx, record)
@@ -302,26 +303,4 @@ func (k kubernetesIntentWorker) account(ctx context.Context, record identitystor
 	return errors.Join(err, k.finish(ctx, record, func(tx *identitystore.PolicyTx, current identitystore.PolicyRecord) error {
 		return writeIntent(tx, &current, &account)
 	}))
-}
-
-func (k kubernetesIntentWorker) removeUseSet(ctx context.Context, account *policyapi.ManagedServiceAccount) error {
-	return k.r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
-		record, err := tx.Policy(identitystore.Set, AccountCredentialName(account.Name))
-		if errors.Is(err, identitystore.ErrPolicyNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var set policyapi.PolicySet
-		if err := record.Decode(&set); err != nil {
-			return err
-		}
-		ref := metav1.GetControllerOf(&set)
-		if ref != nil && ref.Kind == databaseAccountOwnerKind.Kind &&
-			ref.APIVersion == databaseAccountOwnerKind.GroupVersion().String() && ref.UID == account.UID {
-			return tx.Delete(record)
-		}
-		return nil
-	})
 }

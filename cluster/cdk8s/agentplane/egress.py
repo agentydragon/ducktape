@@ -7,11 +7,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from agentplane_egresscredential_crds.works.allegedly.agentplane import (
-    EgressCredential,
-    EgressCredentialSpec,
-    EgressCredentialSpecTargets,
-    EgressCredentialSpecTargetsMethod,
+from agentplane_m_egresscredential_crds.works.allegedly.m.agentplane import (
+    EgressCredentialSpecForProvider,
+    EgressCredentialSpecForProviderTargets,
+    EgressCredentialSpecForProviderTargetsMethod,
 )
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
     PolicySet,
@@ -84,7 +83,7 @@ from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY
 from cluster.cdk8s.ollama import app as ollama
 from cluster.cdk8s.probes import TlsGrpcHealth
-from cluster.cdk8s.providers.agentplane.egress_credential import Source
+from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -202,7 +201,7 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         scope,
         "egresscredential-github-pat",
         metadata=ApiObjectMetadata(name="github-pat", namespace=namespace),
-        spec=EgressCredentialSpec(
+        definition=EgressCredentialSpecForProvider(
             description=(
                 "A GitHub personal access token belonging to the bot account agentydragon-agent. "
                 "Requests carrying it act as that account and are attributable to it. The proxy does "
@@ -211,11 +210,13 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
             ),
             source=Source.secret_ref(name=GITHUB_PAT_SECRET, key="token"),
             targets=[
-                EgressCredentialSpecTargets(
-                    header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
+                EgressCredentialSpecForProviderTargets(
+                    header="Authorization",
+                    method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN,
+                    scheme="Bearer",
                 ),
-                EgressCredentialSpecTargets(
-                    header="Authorization", method=EgressCredentialSpecTargetsMethod.BASIC_PASSWORD
+                EgressCredentialSpecForProviderTargets(
+                    header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.BASIC_PASSWORD
                 ),
             ],
         ),
@@ -225,7 +226,7 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
         scope,
         "egresscredential-buildbuddy",
         metadata=ApiObjectMetadata(name=BUILDBUDDY_POLICY, namespace=namespace),
-        spec=EgressCredentialSpec(
+        definition=EgressCredentialSpecForProvider(
             description=(
                 "The shared BuildBuddy API key, copied into this environment's isolated egress-credentials "
                 "namespace by ESO. BuildBuddy uses this key for its JSON-over-HTTP API and gRPC services, "
@@ -234,8 +235,8 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
             ),
             source=Source.secret_ref(name=BUILDBUDDY_API_KEY_SECRET, key="api-key"),
             targets=[
-                EgressCredentialSpecTargets(
-                    header="x-buildbuddy-api-key", method=EgressCredentialSpecTargetsMethod.WHOLE_VALUE
+                EgressCredentialSpecForProviderTargets(
+                    header="x-buildbuddy-api-key", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
                 )
             ],
         ),
@@ -260,12 +261,14 @@ def _egress_credentials(scope: Construct, *, namespace: str) -> None:
             scope,
             f"egresscredential-{name}",
             metadata=ApiObjectMetadata(name=name, namespace=namespace),
-            spec=EgressCredentialSpec(
+            definition=EgressCredentialSpecForProvider(
                 description=description,
                 source=Source.secret_ref(name=source.secret.name, key=source.key),
                 targets=[
-                    EgressCredentialSpecTargets(
-                        header="Authorization", method=EgressCredentialSpecTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
+                    EgressCredentialSpecForProviderTargets(
+                        header="Authorization",
+                        method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN,
+                        scheme="Bearer",
                     )
                 ],
             ),
@@ -656,7 +659,6 @@ class Egress(Construct):
     def _add_rbac(self, service_account: ServiceAccount) -> None:
         # Credential declarations and the ServiceAccounts behind workload SVIDs are Kubernetes resources.
         role_rules = [
-            RolePolicyRule(resources=[custom_resource(GROUP, "egresscredentials")], verbs=["get", "list", "watch"]),
             RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch"]),
             RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
             RolePolicyRule(resources=[custom_resource("", "serviceaccounts")], verbs=["get"]),

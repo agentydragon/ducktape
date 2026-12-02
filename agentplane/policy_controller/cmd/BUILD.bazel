@@ -11,7 +11,6 @@ go_library(
     visibility = ["//visibility:private"],
     deps = [
         "//agentplane/configfile",
-        "//agentplane/egress/api/v1alpha1",
         "//agentplane/grpc/graceful",
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/api/v1alpha1",

@@ -50,6 +50,20 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
                 {"roleSets": ["read"], "serviceAccount": {"namespace": "test", "name": "reader"}},
                 {"roleSets": [], "serviceAccount": {"namespace": "test", "name": "reader"}},
             ),
+            (
+                "EgressCredential",
+                "egresscredentials",
+                {
+                    "description": "Test bearer",
+                    "source": {"secretRef": {"name": "test", "key": "token"}},
+                    "targets": [{"method": "schemeToken", "header": "Authorization", "scheme": "Bearer"}],
+                },
+                {
+                    "description": "Test bearer",
+                    "source": {"secretRef": {"name": "test", "key": "token"}},
+                    "targets": [{"method": "jsonField", "header": "Authorization"}],
+                },
+            ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
         ):

@@ -15,6 +15,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
     deps = [
+        ":egress_api",
         ":policy_api",
         "@agentplane_provider_controller_runtime//pkg/scheme",
         "@agentplane_provider_crossplane_apis//core/v2:core",
@@ -131,5 +132,25 @@ genrule(
     srcs = [":crds"],
     outs = ["kubernetesrolesets.agentplane.m.allegedly.works.yaml"],
     cmd = "cp $(location :crds)/agentplane.m.allegedly.works_kubernetesrolesets.yaml $@",
+    visibility = ["//cluster:__subpackages__"],
+)
+
+# The provider uses its own Kubernetes dependency versions, as it does for policy_api.
+go_library(
+    name = "egress_api",
+    srcs = ["//agentplane/egress/api/v1alpha1:provider_api_sources"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1",
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+    deps = [
+        "@agentplane_provider_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@agentplane_provider_k8s_apimachinery//pkg/runtime",
+    ],
+)
+
+genrule(
+    name = "egress_credential_crd",
+    srcs = [":crds"],
+    outs = ["egresscredentials.agentplane.m.allegedly.works.yaml"],
+    cmd = "cp $(location :crds)/agentplane.m.allegedly.works_egresscredentials.yaml $@",
     visibility = ["//cluster:__subpackages__"],
 )

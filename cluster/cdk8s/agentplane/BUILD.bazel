@@ -6,7 +6,7 @@
 # gazelle:resolve py kyverno_mutatingpolicy_crds //cluster/cdk8s/providers/kyverno:mutatingpolicy
 # gazelle:resolve py kyverno_validatingpolicy_crds //cluster/cdk8s/providers/kyverno:validatingpolicy
 # gazelle:resolve py trust_manager_crds //cluster/cdk8s/providers/cert_manager:bundle
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 package(default_visibility = [
     "//agentplane/system_tests/deployment:__pkg__",
@@ -160,7 +160,6 @@ py_library(
         ":service_workload",
         ":workload_tls",
         "//agentplane:crd_group",
-        "//agentplane/crds:egresscredential",
         "//agentplane/egress:settings",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:api_resource",
@@ -182,6 +181,7 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cert_manager:bundle",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -291,7 +291,6 @@ py_library(
     deps = [
         ":environment",
         ":kubernetes_grants",
-        ":managed_account_admission",
         ":policy_controller",
         "//agentplane:crd_group",
         "//agentplane:subjects",
@@ -1150,12 +1149,12 @@ py_library(
     deps = [
         ":egress",
         ":kubernetes_account_ref",
-        "//agentplane/crds:egresscredential",
         "//agentplane/egress:resources",
         "//cluster/cdk8s:api_resource",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:service_account_grant",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -1169,7 +1168,6 @@ py_library(
     deps = [
         ":egress",
         ":egress_credentials",
-        "//agentplane/crds:egresscredential",
         "//cluster/cdk8s:aiquota",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s/activitywatch:app",
@@ -1185,6 +1183,7 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/cilium:network_policy",
+        "//cluster/cdk8s/providers/crossplane:egress_credential",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/public_coder:egress",
         "@pypi//cdk8s",
@@ -1288,74 +1287,7 @@ py_test(
     ],
 )
 
-py_library(
-    name = "managed_account_admission",
-    srcs = ["managed_account_admission.py"],
-    deps = [
-        ":kubernetes_account_ref",
-        "//agentplane:crd_group",
-        "//agentplane:subjects",
-        "@pypi//cdk8s_plus_34",
-        "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "render_managed_account_admission",
-    testonly = True,
-    srcs = ["render_managed_account_admission.py"],
-    deps = [
-        ":managed_account_admission",
-        "//agentplane:subjects",
-        "@pypi//cdk8s",
-    ],
-)
-
-py_binary(
-    name = "render_managed_account_admission_bin",
-    testonly = True,
-    main_module = "cluster.cdk8s.agentplane.render_managed_account_admission",
-    deps = [":render_managed_account_admission"],
-)
-
 # The names are the Policy Controller envtest's (agentplane/policy_controller/internal/controller/controller_test.go).
-genrule(
-    name = "managed_account_admission_envtest",
-    testonly = True,
-    outs = ["managed_account_admission_envtest.json"],
-    cmd = "JSII_NODE=$(execpath @nodejs_linux_amd64//:bin/node) $(execpath :render_managed_account_admission_bin)" +
-          " --namespace=test-policies --controller=test-policy-controller --accounts-namespace=test-accounts $@",
-    tools = [
-        ":render_managed_account_admission_bin",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
-    visibility = ["//agentplane/policy_controller/internal/controller:__pkg__"],
-)
-
-py_test(
-    name = "test_managed_account_admission",
-    # Starts an API server and synthesizes a chart.
-    size = "medium",
-    srcs = ["test_managed_account_admission.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":conftest",
-        ":kubernetes_account_ref",
-        ":kubernetes_accounts",
-        ":managed_account_admission",
-        "//:conftest",
-        "//agentplane:crd_group",
-        "//agentplane:subjects",
-        "//agentplane/testing:kubernetes_apiserver",
-        "//cluster/cdk8s:conftest",
-        "@pypi//cdk8s",
-        "@pypi//kubernetes_asyncio",
-        "@pypi//more_itertools",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_test(
     name = "test_policy_controller_rbac",
     # Synthesizes the staging chart to check the controller's RBAC against its settings.

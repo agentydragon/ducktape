@@ -150,7 +150,6 @@ class App(Construct):
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],
                     verbs=["get"],
                 ),
-                RolePolicyRule(resources=[custom_resource(GROUP, "egresscredentials")], verbs=["get", "list", "watch"]),
             ],
         )
         RoleBinding(

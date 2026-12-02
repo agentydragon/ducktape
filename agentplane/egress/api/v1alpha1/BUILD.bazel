@@ -48,3 +48,12 @@ controller_crds(
     importpath = "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1",
     visibility = ["//agentplane/crds:__pkg__"],
 )
+
+filegroup(
+    name = "provider_api_sources",
+    srcs = [
+        "types.go",
+        ":deepcopy",
+    ],
+    visibility = ["//cluster/providers/agentplane:__subpackages__"],
+)

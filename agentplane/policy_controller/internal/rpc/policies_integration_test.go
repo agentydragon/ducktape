@@ -21,8 +21,8 @@ import (
 )
 
 type policyFixture struct {
-	operator, provider, actions policypb.PolicyServiceClient
-	store                       *identitystore.Store
+	operator, provider, actions, egress policypb.PolicyServiceClient
+	store                               *identitystore.Store
 }
 
 func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
@@ -35,7 +35,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 	if err := store.Listen(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	services := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI}
+	services := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
 	service, err := New(policyNS, nil, kube, services, services, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 	}
 	return policyFixture{
 		operator: newClient(peertls.AppURI), provider: newClient(peertls.CrossplaneProviderAgentplaneURI),
-		actions: newClient(peertls.ActionsURI), store: store,
+		actions: newClient(peertls.ActionsURI), egress: newClient(peertls.EgressProxyURI), store: store,
 	}
 }
 
@@ -301,4 +301,52 @@ func TestKubernetesIntentAPIUsesUIDsAndLeavesPendingRemovalVisible(t *testing.T)
 		Name: request.Name, RecordUid: uid, Spec: spec,
 	})
 	wantCode(t, "cannot resurrect a pending grant", err, codes.FailedPrecondition)
+}
+
+func TestCredentialCatalogPublishesDefinitionsAndFencesWrites(t *testing.T) {
+	f := openPolicyFixture(t, newKubeClient(t))
+	ctx := testContext(t)
+	stream, err := f.egress.WatchEgressCredentials(ctx, &policypb.WatchEgressCredentialsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); err != nil || frame.GetSnapshotComplete() == nil {
+		t.Fatalf("starting snapshot: %v, %v", frame, err)
+	}
+	spec := &policypb.EgressCredentialSpec{
+		Description: "test bearer",
+		Source: &policypb.EgressCredentialSpec_Source{Source: &policypb.EgressCredentialSpec_Source_SecretRef{
+			SecretRef: &policypb.EgressCredentialSpec_Source_SecretKeyRef{Name: "test", Key: "token"},
+		}},
+		Targets: []*policypb.EgressCredentialSpec_Target{{Header: "Authorization", Method: "schemeToken", Scheme: "Bearer"}},
+	}
+	invalid := proto.CloneOf(spec)
+	invalid.Targets[0].Method = "not-a-method"
+	_, err = f.provider.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: "example", Spec: invalid})
+	wantCode(t, "invalid presentation", err, codes.InvalidArgument)
+	req := &policypb.CreateEgressCredentialRequest{Name: "example", Spec: spec, IdempotencyKey: "declaration"}
+	_, err = f.egress.CreateEgressCredential(ctx, req)
+	wantCode(t, "proxy cannot write definitions", err, codes.PermissionDenied)
+	created, err := f.provider.CreateEgressCredential(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := created.GetRecord().GetIdentity().GetUid()
+	if frame, err := stream.Recv(); err != nil || !proto.Equal(frame.GetUpsert().GetSpec(), spec) {
+		t.Fatalf("definition stream did not publish the exact reference and presentation: %v", err)
+	}
+	got, err := f.provider.GetEgressCredential(ctx, &policypb.GetEgressCredentialRequest{Name: req.Name, CreateIdempotencyKey: req.IdempotencyKey})
+	if err != nil || got.GetRecord().GetIdentity().GetUid() != uid {
+		t.Fatalf("keyed Get did not recover the record: %v", err)
+	}
+	update := &policypb.UpdateEgressCredentialRequest{Name: req.Name, RecordUid: uuid.NewString(), Spec: spec}
+	_, err = f.provider.UpdateEgressCredential(ctx, update)
+	wantCode(t, "foreign UID update", err, codes.Aborted)
+	del := &policypb.DeleteEgressCredentialRequest{Name: req.Name, RecordUid: uid}
+	if _, err := f.provider.DeleteEgressCredential(ctx, del); err != nil {
+		t.Fatal(err)
+	}
+	if frame, err := stream.Recv(); err != nil || frame.GetRemoved().GetUid() != uid {
+		t.Fatalf("removal was not published: %v", err)
+	}
 }

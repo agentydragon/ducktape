@@ -183,19 +183,22 @@ See <../docs/grpc_services.md>.
 
 ## ServiceAccount permissions
 
-In the rules namespace (`rules_namespace`): `get`, `list`, `watch` on `egresscredentials`, `policysets`,
-`policybindings` and `identities`, and `patch` on `policybindings/status`; `get` on `workloadcredentials`
-there and in each standing-workload namespace, read live on every request (<SPEC.md> § Identity). The
-Role also grants `get`, `list`, `watch` on `sandboxes` and `get` on `serviceaccounts`, which the proxy
-does not read. In the credentials namespace (`credentials_namespace`): `get`, `list`, `watch` on
-`secrets`, and nothing else. The proxy has no `pods` or TokenReview grant. There is no leader election:
-every replica applies the same `EgressReady` under one field manager, and writes only when the condition
-it decides differs from the one the binding carries.
+The proxy reads policy, Identities and credential definitions through PolicyService over mTLS.
+It gets WorkloadCredentials in its configured workload namespaces on demand (see <SPEC.md> §
+Identity). In the credentials namespace (`credentials_namespace`) it can get, list and watch
+Secrets. It does not need Kubernetes access to the native EgressCredential kind or a connection
+to the policy database. There is no leader election: each replica independently watches policy
+and reports EgressReady through PolicyService.
 
 Substituted credentials live in a namespace of their own because RBAC cannot filter Secrets by
 label: a namespace-wide read where the sandboxes run would hand the proxy the model key and the
 database credential along with the ones it is meant to substitute. Staging uses
 `agentplane-staging-egress-credentials`.
+
+Credential definitions live in the policy database. The proxy's PolicyService watch supplies
+each source reference and exact presentation; the proxy alone reads Kubernetes Secret values
+and the local API bearer. The [credential definition cutover](docs/credential_definition_cutover.md)
+describes ownership and verification.
 
 ## Decision history
 

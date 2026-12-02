@@ -88,6 +88,11 @@ func removeKubernetesIntent[T any, O intentObject[T]](ctx context.Context, s *Se
 		if object.GetDeletionTimestamp() != nil {
 			return nil
 		}
+		if kind == identitystore.Account {
+			if err := tx.RemoveAccountUse(object); err != nil {
+				return err
+			}
+		}
 		now := metav1.Now()
 		object.SetDeletionTimestamp(&now)
 		record.Object, err = json.Marshal(object)

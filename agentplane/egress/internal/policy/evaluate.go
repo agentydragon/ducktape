@@ -84,6 +84,15 @@ func (i *Index) Evaluate(caller reader.Subject, request Request) Decision {
 	}
 	i.mu.RLock()
 	defer i.mu.RUnlock()
+	// The presentation cannot be interpreted without the definition. Do not forward
+	// a placeholder unchanged or infer weaker rules when a matching reference is missing.
+	for _, candidate := range matches {
+		if ref := candidate.rule.CredentialRef; ref != nil {
+			if _, available := i.credentials[*ref]; !available {
+				return Denied{decision.CredentialUnavailable}
+			}
+		}
+	}
 	// A CONNECT is decided on host alone: its headers belong to the tunnel, and the requests
 	// inside it are decided one by one, which is where a target applies.
 	var body *presentation.JSONObject

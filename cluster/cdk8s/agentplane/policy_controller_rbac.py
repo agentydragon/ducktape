@@ -10,10 +10,8 @@ from cdk8s_plus_34 import ApiResource, IApiResource, Role, RoleBinding, RolePoli
 from constructs import Construct
 
 from agentplane.crd_group import GROUP
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant, RoleBindingGrant
-from cluster.cdk8s.agentplane.managed_account_admission import add_managed_account_admission
 from cluster.cdk8s.agentplane.policy_controller import NAME
 from cluster.cdk8s.api_resource import custom_resource, named_resource
 
@@ -53,10 +51,6 @@ class PolicyControllerRbac(Construct):
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             rules=[
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, "egresscredentials")],
-                    verbs=["create", "update", "patch", "get", "delete"],
-                ),
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get"]),
                 RolePolicyRule(
                     resources=[cast(IApiResource, ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
@@ -77,13 +71,6 @@ class PolicyControllerRbac(Construct):
         RoleBinding(
             self, "role-binding", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), role=role
         ).add_subjects(account)
-        # Narrows credential writes to managed accounts' use.
-        add_managed_account_admission(
-            self,
-            namespace=namespace,
-            controller=ServiceAccountRef(namespace=namespace, name=account.name),
-            accounts_namespace=accounts_namespace,
-        )
         # ManagedServiceAccounts' ServiceAccounts, created and pruned only in the accounts namespace.
         accounts_role = Role(
             self,

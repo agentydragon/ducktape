@@ -23,6 +23,12 @@ class PolicyClient:
         )
         self._timeout_s = timeout_s
 
+    async def create_egress_credential(self, name: str, spec: Mapping[str, Any]) -> policy_service_pb2.EgressCredential:
+        request = policy_service_pb2.CreateEgressCredentialRequest(name=name)
+        ParseDict(dict(spec), request.spec)
+        response = await call_unary(self._service.CreateEgressCredential, request, timeout_s=self._timeout_s)
+        return response.record
+
     async def create_policy_set(
         self, name: str, spec: Mapping[str, Any], *, idempotency_key: str = ""
     ) -> policy_service_pb2.PolicySet:

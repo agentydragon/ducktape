@@ -19,6 +19,10 @@ func kubernetesReady(conditions []*resourcepb.Condition, generation int64) *reso
 }
 
 func setupKubernetesIntents(mgr ctrl.Manager, service policypb.PolicyServiceClient) error {
+	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-egress-credential").For(&v1alpha1.EgressCredential{}).
+		Complete(newReconciler(mgr, egressCredentialOperations(service))); err != nil {
+		return err
+	}
 	if err := ctrl.NewControllerManagedBy(mgr).Named("agentplane-managed-service-account").For(&v1alpha1.ManagedServiceAccount{}).
 		Complete(newReconciler(mgr, managedServiceAccountOperations(service))); err != nil {
 		return err
@@ -118,6 +122,34 @@ func kubernetesRoleSetOperations(service policypb.PolicyServiceClient) operation
 		},
 		delete: func(ctx context.Context, key recordKey) error {
 			_, err := service.DeleteKubernetesRoleSet(ctx, &policypb.DeleteKubernetesRoleSetRequest{Name: key.name, RecordUid: key.recordUID})
+			return err
+		},
+	}
+}
+
+func egressCredentialOperations(service policypb.PolicyServiceClient) operations[*v1alpha1.EgressCredential, *policypb.EgressCredentialSpec] {
+	return operations[*v1alpha1.EgressCredential, *policypb.EgressCredentialSpec]{
+		kind: v1alpha1.EgressCredentialGroupVersionKind,
+		desired: func(cr *v1alpha1.EgressCredential) (*policypb.EgressCredentialSpec, error) {
+			return toProto(cr.Spec.ForProvider, &policypb.EgressCredentialSpec{})
+		},
+		get: func(ctx context.Context, name, createKey string) (record[*policypb.EgressCredentialSpec], error) {
+			response, err := service.GetEgressCredential(ctx, &policypb.GetEgressCredentialRequest{Name: name, CreateIdempotencyKey: createKey})
+			got := response.GetRecord()
+			return record[*policypb.EgressCredentialSpec]{
+				identity: got.GetIdentity(), spec: got.GetSpec(),
+			}, err
+		},
+		create: func(ctx context.Context, name, key string, spec *policypb.EgressCredentialSpec) error {
+			_, err := service.CreateEgressCredential(ctx, &policypb.CreateEgressCredentialRequest{Name: name, IdempotencyKey: key, Spec: spec})
+			return err
+		},
+		update: func(ctx context.Context, key recordKey, spec *policypb.EgressCredentialSpec) error {
+			_, err := service.UpdateEgressCredential(ctx, &policypb.UpdateEgressCredentialRequest{Name: key.name, RecordUid: key.recordUID, Spec: spec})
+			return err
+		},
+		delete: func(ctx context.Context, key recordKey) error {
+			_, err := service.DeleteEgressCredential(ctx, &policypb.DeleteEgressCredentialRequest{Name: key.name, RecordUid: key.recordUID})
 			return err
 		},
 	}
