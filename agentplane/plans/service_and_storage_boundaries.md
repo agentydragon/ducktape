@@ -334,7 +334,10 @@ PostgreSQL. Crossplane writes static definitions through PolicyService; the mana
 controller creates and revokes each account's definition and PolicySet together. Kubernetes
 still holds the referenced Secrets. Staging serves requests through the upgraded proxy: an
 existing Sandbox used GitHub, BuildBuddy and its scoped Kubernetes access after rollout.
-Retiring the native CRD is a separate [cutover step](https://github.com/agentydragon/ducktape/blob/devel/agentplane/egress/docs/credential_definition_cutover.md).
+[#21474](https://github.com/agentydragon/ducktape/pull/21474) retired the native CRD from Git.
+Staging had all 26 declared Crossplane definitions Ready and Synced. After Flux reconciled,
+the native kind had no instances cluster-wide and its CRD was deleted. Kubernetes discovery
+then served only the Crossplane credential kind, and the same Sandbox retained credentialed access.
 
 Use the OpenClaw workload without a Kubernetes cluster as a design check: adding another
 source later should require no changes to workload grants or to how the workload uses the
