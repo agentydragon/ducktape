@@ -55,7 +55,7 @@ require (
 )
 
 // Direct dependencies for the generated HTTP facades of agentplane services
-require github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0
+require github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
 
 // Direct dependency for agentplane/history_service field sets over SessionSummary
 require github.com/mennanov/fmutils v0.4.1
@@ -354,7 +354,7 @@ require (
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/zitadel/schema v1.3.2 // indirect
-	golang.org/x/exp v0.0.0-20260824195058-e88cd73687aa // indirect
+	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
 )
 
 // Indirect dependencies of client-go's tools/remotecommand, which the Action Service's sandbox Actions exec into a box

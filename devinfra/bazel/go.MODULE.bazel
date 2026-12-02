@@ -665,8 +665,8 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "github.com/grpc-ecosystem/grpc-gateway/v2",
-    sum = "h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePCEX9iuS+cneUwncnw=",
-    version = "v2.30.0",
+    sum = "h1:vzlTzzi4tHLa/JQdIE5LeXw6SEX5EVVhq/VPqKHnKOk=",
+    version = "v2.34.0",
 )
 session_go_deps.module(
     path = "google.golang.org/genproto/googleapis/api",
