@@ -36,7 +36,7 @@ require github.com/go-logr/logr v1.4.4
 // Direct dependencies for agentplane/env runtime lifecycle orchestration
 require (
 	github.com/cosi-project/runtime v1.16.2
-	github.com/siderolabs/gen v0.8.6
+	github.com/siderolabs/gen v0.8.8
 	go.uber.org/zap v1.28.0
 )
 
