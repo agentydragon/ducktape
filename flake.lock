@@ -558,11 +558,11 @@
     "siderolabs-docs": {
       "flake": false,
       "locked": {
-        "lastModified": 1793963077,
-        "narHash": "sha256-kCPS39BhzgWLiraCoVijBAz68tcHHalPTik6qP9iP5U=",
+        "lastModified": 1796161710,
+        "narHash": "sha256-293zIlG9qdcm+R1yybuWCu+3XETYyv4PklkdoJ2o8q0=",
         "owner": "siderolabs",
         "repo": "docs",
-        "rev": "8aace55f31cac08b7d157ff3b66becf9b7cbf570",
+        "rev": "fbe9d5b0180640eaea25af5598e1c0a7aa3376f0",
         "type": "github"
       },
       "original": {
