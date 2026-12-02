@@ -1,5 +1,5 @@
 {
-  "checksum": "d1f3d1ea19de30f957e732528df250388d9b34486e0198b19642650e323f3265",
+  "checksum": "cf374e1155b2882563cde696d3c035170596ee19715e46cee99e6b079c0ecdfc",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -989,7 +989,7 @@
           "selects": {
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.60.2",
                 "target": "windows_sys"
               }
             ]
@@ -1038,7 +1038,7 @@
                 "target": "once_cell_polyfill"
               },
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.60.2",
                 "target": "windows_sys"
               }
             ]
@@ -3272,7 +3272,7 @@
             "target": "futures_util"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -3284,11 +3284,11 @@
             "target": "http_body_util"
           },
           {
-            "id": "hyper 1.11.1",
+            "id": "hyper 1.13.0",
             "target": "hyper"
           },
           {
-            "id": "hyper-util 0.1.20",
+            "id": "hyper-util 0.1.21",
             "target": "hyper_util"
           },
           {
@@ -3336,7 +3336,7 @@
             "target": "sync_wrapper"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -3397,7 +3397,7 @@
             "target": "futures_core"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -4209,7 +4209,7 @@
               "target": "hex"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -4217,11 +4217,11 @@
               "target": "http_body_util"
             },
             {
-              "id": "hyper 1.11.1",
+              "id": "hyper 1.13.0",
               "target": "hyper"
             },
             {
-              "id": "hyper-util 0.1.20",
+              "id": "hyper-util 0.1.21",
               "target": "hyper_util"
             },
             {
@@ -4249,7 +4249,7 @@
               "target": "thiserror"
             },
             {
-              "id": "tokio 1.53.1",
+              "id": "tokio 1.54.1",
               "target": "tokio"
             },
             {
@@ -8244,7 +8244,7 @@
             "target": "tempfile"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -8352,7 +8352,7 @@
             "target": "parking_lot"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -8525,7 +8525,7 @@
               "target": "log"
             },
             {
-              "id": "tokio 1.53.1",
+              "id": "tokio 1.54.1",
               "target": "tokio"
             }
           ],
@@ -8582,7 +8582,7 @@
             "target": "log"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -8688,7 +8688,7 @@
             "target": "rand"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -8788,7 +8788,7 @@
             "target": "object_store"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -8880,7 +8880,7 @@
             "target": "regex"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -8972,7 +8972,7 @@
             "target": "serde_json"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -9944,7 +9944,7 @@
             "target": "petgraph"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -10266,7 +10266,7 @@
             "target": "pin_project_lite"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -11286,7 +11286,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ]
@@ -11602,7 +11602,7 @@
             "target": "glob"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -11610,11 +11610,11 @@
             "target": "http_body_util"
           },
           {
-            "id": "hyper 1.11.1",
+            "id": "hyper 1.13.0",
             "target": "hyper"
           },
           {
-            "id": "hyper-util 0.1.20",
+            "id": "hyper-util 0.1.21",
             "target": "hyper_util"
           },
           {
@@ -11826,7 +11826,7 @@
             "target": "thiserror"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -11834,7 +11834,7 @@
             "target": "tokio_tungstenite"
           },
           {
-            "id": "tokio-vsock 0.7.2",
+            "id": "tokio-vsock 0.7.3",
             "target": "tokio_vsock"
           },
           {
@@ -12709,25 +12709,9 @@
     },
     "errno 0.3.14": {
       "common_attrs": {
-        "crate_features": {
-          "common": [
-            "std"
-          ],
-          "selects": {
-            "aarch64-apple-darwin": [
-              "default"
-            ],
-            "aarch64-unknown-linux-gnu": [
-              "default"
-            ],
-            "x86_64-unknown-linux-gnu": [
-              "default"
-            ],
-            "x86_64-unknown-nixos-gnu": [
-              "default"
-            ]
-          }
-        },
+        "crate_features": [
+          "std"
+        ],
         "deps": {
           "common": [],
           "selects": {
@@ -12751,7 +12735,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.52.0",
                 "target": "windows_sys"
               }
             ]
@@ -15317,7 +15301,7 @@
             "target": "futures_sink"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -15329,7 +15313,7 @@
             "target": "slab"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -16163,7 +16147,7 @@
       ],
       "version": "0.39.0"
     },
-    "http 1.5.0": {
+    "http 1.6.0": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -16192,8 +16176,8 @@
       "package_url": "https://github.com/hyperium/http",
       "repository": {
         "Http": {
-          "sha256": "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0",
-          "url": "https://static.crates.io/crates/http/1.5.0/download"
+          "sha256": "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05",
+          "url": "https://static.crates.io/crates/http/1.6.0/download"
         }
       },
       "targets": [
@@ -16204,7 +16188,7 @@
           }
         }
       ],
-      "version": "1.5.0"
+      "version": "1.6.0"
     },
     "http-body 1.0.1": {
       "common_attrs": {
@@ -16214,7 +16198,7 @@
             "target": "bytes"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           }
         ],
@@ -16259,7 +16243,7 @@
             "target": "futures_core"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -16433,7 +16417,7 @@
       ],
       "version": "0.4.12"
     },
-    "hyper 1.11.1": {
+    "hyper 1.13.0": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -16474,15 +16458,11 @@
               "target": "bytes"
             },
             {
-              "id": "futures-channel 0.3.34",
-              "target": "futures_channel"
-            },
-            {
               "id": "futures-core 0.3.34",
               "target": "futures_core"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -16510,16 +16490,20 @@
               "target": "smallvec"
             },
             {
-              "id": "tokio 1.53.1",
+              "id": "tokio 1.54.1",
               "target": "tokio"
             },
             {
-              "id": "want 0.3.1",
+              "id": "want 0.3.2",
               "target": "want"
             }
           ],
           "selects": {
             "aarch64-apple-darwin": [
+              {
+                "id": "futures-channel 0.3.34",
+                "target": "futures_channel"
+              },
               {
                 "id": "h2 0.4.14",
                 "target": "h2"
@@ -16527,11 +16511,19 @@
             ],
             "aarch64-unknown-linux-gnu": [
               {
+                "id": "futures-channel 0.3.34",
+                "target": "futures_channel"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               }
             ],
             "wasm32-wasip1": [
+              {
+                "id": "futures-channel 0.3.34",
+                "target": "futures_channel"
+              },
               {
                 "id": "h2 0.4.14",
                 "target": "h2"
@@ -16539,17 +16531,29 @@
             ],
             "x86_64-pc-windows-msvc": [
               {
+                "id": "futures-channel 0.3.34",
+                "target": "futures_channel"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
+                "id": "futures-channel 0.3.34",
+                "target": "futures_channel"
+              },
+              {
                 "id": "h2 0.4.14",
                 "target": "h2"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
+              {
+                "id": "futures-channel 0.3.34",
+                "target": "futures_channel"
+              },
               {
                 "id": "h2 0.4.14",
                 "target": "h2"
@@ -16569,8 +16573,8 @@
       "package_url": "https://github.com/hyperium/hyper",
       "repository": {
         "Http": {
-          "sha256": "27b501faa50e7a26c3d3560ca625132f4078a17771f4810baf70475ae48cbe43",
-          "url": "https://static.crates.io/crates/hyper/1.11.1/download"
+          "sha256": "229c6ff5584df4c6becbfe00567128bac768c8cd32ebc8a8366bd81ed072e8f3",
+          "url": "https://static.crates.io/crates/hyper/1.13.0/download"
         }
       },
       "targets": [
@@ -16581,7 +16585,7 @@
           }
         }
       ],
-      "version": "1.11.1"
+      "version": "1.13.0"
     },
     "hyper-named-pipe 0.1.0": {
       "common_attrs": {
@@ -16591,11 +16595,11 @@
             "target": "hex"
           },
           {
-            "id": "hyper 1.11.1",
+            "id": "hyper 1.13.0",
             "target": "hyper"
           },
           {
-            "id": "hyper-util 0.1.20",
+            "id": "hyper-util 0.1.21",
             "target": "hyper_util"
           },
           {
@@ -16603,7 +16607,7 @@
             "target": "pin_project_lite"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -16651,15 +16655,15 @@
         ],
         "deps": [
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
-            "id": "hyper 1.11.1",
+            "id": "hyper 1.13.0",
             "target": "hyper"
           },
           {
-            "id": "hyper-util 0.1.20",
+            "id": "hyper-util 0.1.21",
             "target": "hyper_util"
           },
           {
@@ -16667,7 +16671,7 @@
             "target": "rustls"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -16722,11 +16726,11 @@
             "target": "http_body_util"
           },
           {
-            "id": "hyper 1.11.1",
+            "id": "hyper 1.13.0",
             "target": "hyper"
           },
           {
-            "id": "hyper-util 0.1.20",
+            "id": "hyper-util 0.1.21",
             "target": "hyper_util"
           },
           {
@@ -16734,7 +16738,7 @@
             "target": "native_tls"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -16773,7 +16777,7 @@
       ],
       "version": "0.6.0"
     },
-    "hyper-util 0.1.20": {
+    "hyper-util 0.1.21": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -16827,7 +16831,7 @@
               "target": "futures_util"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -16835,7 +16839,11 @@
               "target": "http_body"
             },
             {
-              "id": "hyper 1.11.1",
+              "id": "httparse 1.10.1",
+              "target": "httparse"
+            },
+            {
+              "id": "hyper 1.13.0",
               "target": "hyper"
             },
             {
@@ -16851,7 +16859,7 @@
               "target": "socket2"
             },
             {
-              "id": "tokio 1.53.1",
+              "id": "tokio 1.54.1",
               "target": "tokio"
             },
             {
@@ -16866,7 +16874,7 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "base64 0.22.1",
+                "id": "base64 0.23.1",
                 "target": "base64"
               },
               {
@@ -16880,7 +16888,7 @@
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "base64 0.22.1",
+                "id": "base64 0.23.1",
                 "target": "base64"
               },
               {
@@ -16894,7 +16902,7 @@
             ],
             "wasm32-wasip1": [
               {
-                "id": "base64 0.22.1",
+                "id": "base64 0.23.1",
                 "target": "base64"
               },
               {
@@ -16908,7 +16916,7 @@
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "base64 0.22.1",
+                "id": "base64 0.23.1",
                 "target": "base64"
               },
               {
@@ -16922,7 +16930,7 @@
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "base64 0.22.1",
+                "id": "base64 0.23.1",
                 "target": "base64"
               },
               {
@@ -16936,7 +16944,7 @@
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "base64 0.22.1",
+                "id": "base64 0.23.1",
                 "target": "base64"
               },
               {
@@ -16950,7 +16958,7 @@
             ]
           }
         },
-        "edition": "2021"
+        "edition": "2024"
       },
       "library_target_name": "hyper_util",
       "license": "MIT",
@@ -16962,8 +16970,8 @@
       "package_url": "https://github.com/hyperium/hyper-util",
       "repository": {
         "Http": {
-          "sha256": "96547c2556ec9d12fb1578c4eaf448b04993e7fb79cbaad930a656880a6bdfa0",
-          "url": "https://static.crates.io/crates/hyper-util/0.1.20/download"
+          "sha256": "ddc03d96684f9226b8a787cdb71488417b53ab5ea8fdb1dac946cb9431cc8bff",
+          "url": "https://static.crates.io/crates/hyper-util/0.1.21/download"
         }
       },
       "targets": [
@@ -16974,7 +16982,7 @@
           }
         }
       ],
-      "version": "0.1.20"
+      "version": "0.1.21"
     },
     "hyperlocal 0.9.1": {
       "common_attrs": {
@@ -16996,11 +17004,11 @@
             "target": "http_body_util"
           },
           {
-            "id": "hyper 1.11.1",
+            "id": "hyper 1.13.0",
             "target": "hyper"
           },
           {
-            "id": "hyper-util 0.1.20",
+            "id": "hyper-util 0.1.21",
             "target": "hyper_util"
           },
           {
@@ -17008,7 +17016,7 @@
             "target": "pin_project_lite"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -19534,7 +19542,7 @@
             "target": "snafu"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -19824,7 +19832,7 @@
             "target": "tempfile"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -19967,7 +19975,7 @@
             "target": "prost"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -20192,7 +20200,7 @@
             "target": "strum"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -20330,7 +20338,7 @@
             "target": "prost_types"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -20594,7 +20602,7 @@
             "target": "tempfile"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -20711,7 +20719,7 @@
               "target": "futures"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -20763,7 +20771,7 @@
               "target": "tempfile"
             },
             {
-              "id": "tokio 1.53.1",
+              "id": "tokio 1.54.1",
               "target": "tokio"
             },
             {
@@ -21024,7 +21032,7 @@
             "target": "serde_json"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -21229,7 +21237,7 @@
             "target": "snafu"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -21579,7 +21587,7 @@
             "target": "tempfile"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -24819,7 +24827,7 @@
             "cfg(windows)": [
               {
                 "alias": "windows",
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.59.0",
                 "target": "windows_sys"
               }
             ]
@@ -25286,7 +25294,7 @@
               "target": "futures_util"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -25426,7 +25434,7 @@
               "target": "futures_util"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -25438,7 +25446,7 @@
               "target": "humantime"
             },
             {
-              "id": "hyper 1.11.1",
+              "id": "hyper 1.13.0",
               "target": "hyper"
             },
             {
@@ -25490,7 +25498,7 @@
               "target": "thiserror"
             },
             {
-              "id": "tokio 1.53.1",
+              "id": "tokio 1.54.1",
               "target": "tokio"
             },
             {
@@ -29250,7 +29258,7 @@
               "target": "thiserror"
             },
             {
-              "id": "tokio 1.53.1",
+              "id": "tokio 1.54.1",
               "target": "tokio"
             },
             {
@@ -31110,7 +31118,7 @@
               "target": "futures_core"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -31179,11 +31187,11 @@
                 "target": "http_body_util"
               },
               {
-                "id": "hyper 1.11.1",
+                "id": "hyper 1.13.0",
                 "target": "hyper"
               },
               {
-                "id": "hyper-util 0.1.20",
+                "id": "hyper-util 0.1.21",
                 "target": "hyper_util"
               },
               {
@@ -31199,7 +31207,7 @@
                 "target": "pin_project_lite"
               },
               {
-                "id": "tokio 1.53.1",
+                "id": "tokio 1.54.1",
                 "target": "tokio"
               },
               {
@@ -31370,7 +31378,7 @@
               "target": "futures_util"
             },
             {
-              "id": "http 1.5.0",
+              "id": "http 1.6.0",
               "target": "http"
             },
             {
@@ -31513,11 +31521,11 @@
                 "target": "http_body_util"
               },
               {
-                "id": "hyper 1.11.1",
+                "id": "hyper 1.13.0",
                 "target": "hyper"
               },
               {
-                "id": "hyper-util 0.1.20",
+                "id": "hyper-util 0.1.21",
                 "target": "hyper_util"
               },
               {
@@ -31533,7 +31541,7 @@
                 "target": "pin_project_lite"
               },
               {
-                "id": "tokio 1.53.1",
+                "id": "tokio 1.54.1",
                 "target": "tokio"
               },
               {
@@ -31852,7 +31860,7 @@
             "target": "futures"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -31880,7 +31888,7 @@
             "target": "thiserror"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -31967,7 +31975,7 @@
             "target": "glob"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -32015,7 +32023,7 @@
             "target": "thiserror"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -32894,7 +32902,7 @@
                 "target": "errno"
               },
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.52.0",
                 "target": "windows_sys"
               }
             ],
@@ -33305,7 +33313,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.52.0",
                 "target": "windows_sys"
               }
             ]
@@ -36308,7 +36316,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "errno 0.3.14",
+            "id": "errno 0.2.8",
             "target": "errno"
           },
           {
@@ -36925,7 +36933,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.60.2",
                 "target": "windows_sys"
               }
             ]
@@ -37434,7 +37442,7 @@
             "target": "thiserror"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -38011,13 +38019,13 @@
           "selects": {
             "arm64ec-pc-windows-msvc": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.60.2",
                 "target": "windows_sys"
               }
             ],
             "cfg(all(windows, not(target_arch = \"arm64ec\")))": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.60.2",
                 "target": "windows_sys"
               }
             ]
@@ -40468,7 +40476,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.52.0",
                 "target": "windows_sys"
               }
             ],
@@ -41394,7 +41402,7 @@
       ],
       "version": "0.21.4"
     },
-    "tokio 1.53.1": {
+    "tokio 1.54.1": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -41531,8 +41539,8 @@
       "package_url": "https://github.com/tokio-rs/tokio",
       "repository": {
         "Http": {
-          "sha256": "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed",
-          "url": "https://static.crates.io/crates/tokio/1.53.1/download"
+          "sha256": "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3",
+          "url": "https://static.crates.io/crates/tokio/1.54.1/download"
         }
       },
       "targets": [
@@ -41543,7 +41551,7 @@
           }
         }
       ],
-      "version": "1.53.1"
+      "version": "1.54.1"
     },
     "tokio-macros 2.7.0": {
       "common_attrs": {
@@ -41595,7 +41603,7 @@
             "target": "native_tls"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -41638,7 +41646,7 @@
             "target": "rustls"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -41686,7 +41694,7 @@
             "target": "pin_project_lite"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -41728,7 +41736,7 @@
             "target": "log"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -41780,7 +41788,7 @@
             "target": "log"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -41860,7 +41868,7 @@
             "target": "pin_project_lite"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           }
         ],
@@ -41890,7 +41898,7 @@
       ],
       "version": "0.7.18"
     },
-    "tokio-vsock 0.7.2": {
+    "tokio-vsock 0.7.3": {
       "common_attrs": {
         "deps": [
           {
@@ -41906,11 +41914,11 @@
             "target": "libc"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
-            "id": "vsock 0.5.4",
+            "id": "vsock 0.5.5",
             "target": "vsock"
           }
         ],
@@ -41926,8 +41934,8 @@
       "package_url": "https://github.com/rust-vsock/tokio-vsock",
       "repository": {
         "Http": {
-          "sha256": "8b319ef9394889dab2e1b4f0085b45ba11d0c79dc9d1a9d1afc057d009d0f1c7",
-          "url": "https://static.crates.io/crates/tokio-vsock/0.7.2/download"
+          "sha256": "676ade3d183052ca2703288b48f63a2e82633a24836ca279eb6724ab2a97b05d",
+          "url": "https://static.crates.io/crates/tokio-vsock/0.7.3/download"
         }
       },
       "targets": [
@@ -41938,7 +41946,7 @@
           }
         }
       ],
-      "version": "0.7.2"
+      "version": "0.7.3"
     },
     "toml_datetime 1.1.1+spec-1.1.0": {
       "common_attrs": {
@@ -42123,7 +42131,7 @@
             "target": "sync_wrapper"
           },
           {
-            "id": "tokio 1.53.1",
+            "id": "tokio 1.54.1",
             "target": "tokio"
           },
           {
@@ -42187,7 +42195,7 @@
             "target": "futures_util"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -42965,7 +42973,7 @@
             "target": "data_encoding"
           },
           {
-            "id": "http 1.5.0",
+            "id": "http 1.6.0",
             "target": "http"
           },
           {
@@ -44069,7 +44077,7 @@
       ],
       "version": "0.9.5"
     },
-    "vsock 0.5.4": {
+    "vsock 0.5.5": {
       "common_attrs": {
         "deps": [
           {
@@ -44093,8 +44101,8 @@
       "package_url": "https://github.com/rust-vsock/vsock-rs",
       "repository": {
         "Http": {
-          "sha256": "6ba782755fc073877e567c2253c0be48e4aa9a254c232d36d3985dfae0bd5205",
-          "url": "https://static.crates.io/crates/vsock/0.5.4/download"
+          "sha256": "9b7d4dba01e366e2ffbdf0700b1876f747c548db72dced534de41c54945c0148",
+          "url": "https://static.crates.io/crates/vsock/0.5.5/download"
         }
       },
       "targets": [
@@ -44105,7 +44113,7 @@
           }
         }
       ],
-      "version": "0.5.4"
+      "version": "0.5.5"
     },
     "wait-timeout 0.2.1": {
       "common_attrs": {
@@ -44192,7 +44200,7 @@
       ],
       "version": "2.5.0"
     },
-    "want 0.3.1": {
+    "want 0.3.2": {
       "common_attrs": {
         "deps": [
           {
@@ -44212,8 +44220,8 @@
       "package_url": "https://github.com/seanmonstar/want",
       "repository": {
         "Http": {
-          "sha256": "bfa7760aed19e106de2c7c0b581b509f2f25d3dacaf737cb82ac61bc6d760b0e",
-          "url": "https://static.crates.io/crates/want/0.3.1/download"
+          "sha256": "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b",
+          "url": "https://static.crates.io/crates/want/0.3.2/download"
         }
       },
       "targets": [
@@ -44224,7 +44232,7 @@
           }
         }
       ],
-      "version": "0.3.1"
+      "version": "0.3.2"
     },
     "wasi 0.11.1+wasi-snapshot-preview1": {
       "common_attrs": {
@@ -45409,7 +45417,7 @@
           "selects": {
             "cfg(windows)": [
               {
-                "id": "windows-sys 0.61.2",
+                "id": "windows-sys 0.52.0",
                 "target": "windows_sys"
               }
             ]
@@ -45767,8 +45775,12 @@
           "Win32",
           "Win32_Foundation",
           "Win32_Security",
+          "Win32_Security_Cryptography",
+          "Win32_Storage",
+          "Win32_Storage_FileSystem",
           "Win32_System",
           "Win32_System_Console",
+          "Win32_System_SystemInformation",
           "Win32_System_Threading",
           "Win32_UI",
           "Win32_UI_Input",
@@ -45813,10 +45825,14 @@
         "crate_features": [
           "Win32",
           "Win32_Foundation",
+          "Win32_Globalization",
           "Win32_Storage",
           "Win32_Storage_FileSystem",
           "Win32_System",
+          "Win32_System_Com",
           "Win32_System_IO",
+          "Win32_UI",
+          "Win32_UI_Shell",
           "default"
         ],
         "deps": [
@@ -45854,6 +45870,19 @@
     },
     "windows-sys 0.60.2": {
       "common_attrs": {
+        "crate_features": [
+          "Win32",
+          "Win32_Foundation",
+          "Win32_Networking",
+          "Win32_Networking_WinSock",
+          "Win32_System",
+          "Win32_System_Console",
+          "Win32_System_IO",
+          "Win32_System_Memory",
+          "Win32_System_Threading",
+          "Win32_System_WindowsProgramming",
+          "default"
+        ],
         "deps": [
           {
             "id": "windows-targets 0.53.5",
@@ -45898,7 +45927,6 @@
           "Wdk_System_IO",
           "Win32",
           "Win32_Foundation",
-          "Win32_Globalization",
           "Win32_Networking",
           "Win32_Networking_WinSock",
           "Win32_Security",
@@ -48249,10 +48277,10 @@
     "flate2 1.1.11",
     "futures 0.3.34",
     "glob 0.3.4",
-    "http 1.5.0",
+    "http 1.6.0",
     "http-body-util 0.1.5",
-    "hyper 1.11.1",
-    "hyper-util 0.1.20",
+    "hyper 1.13.0",
+    "hyper-util 0.1.21",
     "imbl 7.0.2",
     "jsonwebtoken 11.0.0",
     "libc 0.2.189",
@@ -48306,9 +48334,9 @@
     "tempfile 3.27.0",
     "term-table 1.4.0",
     "thiserror 2.0.20",
-    "tokio 1.53.1",
+    "tokio 1.54.1",
     "tokio-tungstenite 0.30.0",
-    "tokio-vsock 0.7.2",
+    "tokio-vsock 0.7.3",
     "tree-sitter 0.27.0",
     "tree-sitter-bash 0.25.1",
     "ts-rs 12.0.1",
