@@ -1,5 +1,5 @@
 {
-  "checksum": "cf133a95827a0f95cacc9e835b63a7a9ad050373789aa5a209863b35fb716d54",
+  "checksum": "32a35866f37bfd4074dc64b877a3a4d81f00f801a3fd281a61818804eeb2a068",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -32286,7 +32286,7 @@
                 "target": "rustls_pki_types"
               },
               {
-                "id": "rustls-platform-verifier 0.7.0",
+                "id": "rustls-platform-verifier 0.7.1",
                 "target": "rustls_platform_verifier"
               },
               {
@@ -32337,7 +32337,7 @@
                 "target": "rustls_pki_types"
               },
               {
-                "id": "rustls-platform-verifier 0.7.0",
+                "id": "rustls-platform-verifier 0.7.1",
                 "target": "rustls_platform_verifier"
               },
               {
@@ -32458,7 +32458,7 @@
                 "target": "rustls_pki_types"
               },
               {
-                "id": "rustls-platform-verifier 0.7.0",
+                "id": "rustls-platform-verifier 0.7.1",
                 "target": "rustls_platform_verifier"
               },
               {
@@ -32509,7 +32509,7 @@
                 "target": "rustls_pki_types"
               },
               {
-                "id": "rustls-platform-verifier 0.7.0",
+                "id": "rustls-platform-verifier 0.7.1",
                 "target": "rustls_platform_verifier"
               },
               {
@@ -32560,7 +32560,7 @@
                 "target": "rustls_pki_types"
               },
               {
-                "id": "rustls-platform-verifier 0.7.0",
+                "id": "rustls-platform-verifier 0.7.1",
                 "target": "rustls_platform_verifier"
               },
               {
@@ -32611,7 +32611,7 @@
                 "target": "rustls_pki_types"
               },
               {
-                "id": "rustls-platform-verifier 0.7.0",
+                "id": "rustls-platform-verifier 0.7.1",
                 "target": "rustls_platform_verifier"
               },
               {
@@ -34496,7 +34496,7 @@
       ],
       "version": "0.23.47"
     },
-    "rustls-native-certs 0.8.4": {
+    "rustls-native-certs 0.8.5": {
       "common_attrs": {
         "deps": {
           "common": [
@@ -34541,8 +34541,8 @@
       "package_url": "https://github.com/rustls/rustls-native-certs",
       "repository": {
         "Http": {
-          "sha256": "dab5152771c58876a2146916e53e35057e1a4dfa2b9df0f0305b07f611fdea4d",
-          "url": "https://static.crates.io/crates/rustls-native-certs/0.8.4/download"
+          "sha256": "4a073f5dc7469f984c52ad2752b63b0807745133b6de880b7b64c1ac4c48aec4",
+          "url": "https://static.crates.io/crates/rustls-native-certs/0.8.5/download"
         }
       },
       "targets": [
@@ -34553,7 +34553,7 @@
           }
         }
       ],
-      "version": "0.8.4"
+      "version": "0.8.5"
     },
     "rustls-pki-types 1.14.1": {
       "common_attrs": {
@@ -34595,7 +34595,7 @@
       ],
       "version": "1.14.1"
     },
-    "rustls-platform-verifier 0.7.0": {
+    "rustls-platform-verifier 0.7.1": {
       "common_attrs": {
         "deps": {
           "common": [
@@ -34611,7 +34611,7 @@
           "selects": {
             "cfg(all(unix, not(target_os = \"android\"), not(target_vendor = \"apple\"), not(target_arch = \"wasm32\")))": [
               {
-                "id": "rustls-native-certs 0.8.4",
+                "id": "rustls-native-certs 0.8.5",
                 "target": "rustls_native_certs"
               },
               {
@@ -34657,7 +34657,7 @@
                 "target": "once_cell"
               },
               {
-                "id": "rustls-platform-verifier-android 0.1.1",
+                "id": "rustls-platform-verifier-android 0.2.0",
                 "target": "rustls_platform_verifier_android"
               },
               {
@@ -34686,8 +34686,8 @@
       "package_url": "https://github.com/rustls/rustls-platform-verifier",
       "repository": {
         "Http": {
-          "sha256": "26d1e2536ce4f35f4846aa13bff16bd0ff40157cdb14cc056c7b14ba41233ba0",
-          "url": "https://static.crates.io/crates/rustls-platform-verifier/0.7.0/download"
+          "sha256": "1167586491e2b18b8bfbb293e8180ec17c201c4f076d7cb3070ca964e7598f98",
+          "url": "https://static.crates.io/crates/rustls-platform-verifier/0.7.1/download"
         }
       },
       "targets": [
@@ -34698,9 +34698,9 @@
           }
         }
       ],
-      "version": "0.7.0"
+      "version": "0.7.1"
     },
-    "rustls-platform-verifier-android 0.1.1": {
+    "rustls-platform-verifier-android 0.2.0": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -34714,8 +34714,8 @@
       "package_url": "https://github.com/rustls/rustls-platform-verifier",
       "repository": {
         "Http": {
-          "sha256": "f87165f0995f63a9fbeea62b64d10b4d9d8e78ec6d7d51fb2125fda7bb36788f",
-          "url": "https://static.crates.io/crates/rustls-platform-verifier-android/0.1.1/download"
+          "sha256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "url": "https://static.crates.io/crates/rustls-platform-verifier-android/0.2.0/download"
         }
       },
       "targets": [
@@ -34726,7 +34726,7 @@
           }
         }
       ],
-      "version": "0.1.1"
+      "version": "0.2.0"
     },
     "rustls-webpki 0.103.17": {
       "common_attrs": {
