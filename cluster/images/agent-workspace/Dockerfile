@@ -12,7 +12,7 @@ RUN apt-get update \
     git ca-certificates python3 curl jq ripgrep less procps openssh-client tmux \
     && rm -rf /var/lib/apt/lists/*
 
-RUN npm install -g @anthropic-ai/claude-code@2.1.198 @openai/codex@0.144.1 \
+RUN npm install -g @anthropic-ai/claude-code@2.1.334 @openai/codex@0.173.0 \
     && npm cache clean --force
 
 # node:*-slim already owns UID 1000 (user `node`); rename it rather than
