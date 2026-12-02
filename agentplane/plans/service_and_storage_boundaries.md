@@ -222,8 +222,9 @@ distinct observations regardless of backend.
 
 #### Sketch: two ways to start an Environment
 
-These names and fields illustrate a possible API. The operator registers an Environment once;
-Sessions target its UID even when there is no runtime connected.
+These names and fields illustrate a possible API. The operator registers an Environment once.
+Sessions target its UID even when there is no runtime connected. The task DAG tracks the storage
+decision and the evidence needed before implementation. [Environment design task](task_dag.md#sandbox_record_db--choose-where-environment-registration-and-provisioning-intent-live)
 
 | Record                          | Example fields                                                                                            | Source of truth                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |

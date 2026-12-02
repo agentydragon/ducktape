@@ -3751,9 +3751,8 @@ flowchart LR
     POLICYBINDING_DB[PolicyBinding moves into the database, with a provider kind]
     POLICYSET_DB[PolicySet moves into the database, with a provider kind]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
-    SANDBOX_RECORD_DB[Unscheduled direction: the Sandbox record lives in Agentplane's database; a reconciler realizes it in Kubernetes]
-    IDENTITY_DB_CUTOVER --> SANDBOX_RECORD_DB
-    SANDBOX_RECORD_DB -. Sandbox claim becomes a reference .-> IDENTITY_CLAIMS_RETIRE
+    SANDBOX_RECORD_DB[Open design: where Environment registration and provisioning intent live]
+    SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     IDENTITY_CLAIM_OWNERS --> IDENTITY_CLAIMS_RETIRE
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
@@ -3889,26 +3888,29 @@ per owner as each moves; the last owner's move removes the claims table, the thr
 the `identity_claims` settings and `agentplane/policy/identityclaims`. **Exit:** no claim table, RPC,
 client, setting or fixture remains, and `DeleteIdentity` still refuses while anything references the record.
 
-### `SANDBOX_RECORD_DB` — the Sandbox record lives in Agentplane's database
+### `SANDBOX_RECORD_DB` — choose where Environment registration and provisioning intent live
 
 **General direction (operator, 2026-11-30): most Agentplane CRs become database records**, each optionally with a
 Crossplane-managed CR in `agentplane.m.allegedly.works` as its declaration surface (intent only, never authority).
-The operator named `Sandbox` and maybe `WorkloadCredential` as the two possible exceptions, then said Sandbox is
-more likely than not to move too; `WorkloadCredential` follows the Sandbox. Kinds that name no Identity
-(`EgressCredential`, `KubernetesRoleSet`, `ManagedServiceAccount`, `ServiceAccountGrant`) and `SandboxTemplate` are
-not yet placed; their consumers are unread.
+PolicyService now stores `EgressCredential` definitions and Kubernetes account and grant intent in
+PostgreSQL. `Sandbox`, `SandboxTemplate` and `WorkloadCredential` still use native CRs.
 
-**Unscheduled direction, operator 2026-11-30.** Eventually the Sandbox (environment) record lives in
-Agentplane's database, and Agentplane realizes it by creating the Kubernetes objects it needs (Pods, KubeVirt
-VMs and so on) itself. The `Sandbox` CRD goes away; what the Sandbox Controller reconciles today becomes a
-database record plus a reconciler, the same Crossplane-style shape as `Identity` for anyone who wants to
-declare one from Kubernetes. Effects to design for: `Sandbox.spec.identity` becomes a reference in the shared
-database and the Sandbox claim goes with it (`IDENTITY_CLAIMS_RETIRE`); `WorkloadCredential` issuance follows the
-Sandbox; the controller, the Runner Gateway's `EnvironmentService`, `status` conditions, suspend and resume, and
-anything reading Sandbox objects (the app, the history readers, `agent-sandbox` interop, PVC ownership and
-garbage collection) change their source of truth. Not scheduled: this reverses the earlier "`Sandbox.spec.identity`
-stays in Kubernetes for now" for the long run only. Needs a trace of one Sandbox from create to teardown and an
-inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECOUPLING_DESIGN`.
+**Design open. Implementation unscheduled.** A Session addresses a stable Environment UID.
+A runtime can attach after Session creation and reconnect after a roll. Provisioning is optional.
+A Kubernetes controller may start a Pod, or an operator may start a process on a machine without
+Kubernetes. The Environment registration, credential binding, current runtime attachment, optional
+provisioning request and concrete backend object can have different lifetimes within one service.
+[Environment sketch](service_and_storage_boundaries.md#sketch-two-ways-to-start-an-environment)
+
+On November 30 the operator favored moving the Environment record into a database with an optional
+Crossplane declaration. PostgreSQL is the candidate under review. The alternative keeps the Sandbox
+CR authoritative for Kubernetes-managed compute and provides registration for other backends.
+Trace a managed Pod and an externally started runtime through registration, credential rotation,
+disconnect and teardown. Identify who can replace the runtime and what survives suspend and resume.
+Inventory current Sandbox readers and owners of dependent resources, including EnvironmentService,
+the app, History, PVCs and their garbage collection. Use the traces to choose ownership and storage.
+If registration shares a database with Identity, a reference can replace the Sandbox claim
+(`IDENTITY_CLAIMS_RETIRE`).
 
 ### `GRANT_OBJECTS_DB_DESIGN` — which Identity-naming objects move into Agentplane's database
 
