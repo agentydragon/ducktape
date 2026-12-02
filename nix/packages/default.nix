@@ -200,6 +200,10 @@ let
         httpx2 = pkgs.callPackage ./httpx2.nix {
           python3Packages = pyfinal;
         };
+        openapi-pydantic = pkgs.callPackage ./openapi-pydantic.nix {
+          python3Packages = pyfinal;
+        };
+
         mcp-types = pkgs.callPackage ./mcp-types.nix {
           python3Packages = pyfinal;
         };
