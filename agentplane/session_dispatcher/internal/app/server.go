@@ -220,9 +220,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if err != nil {
 		return fmt.Errorf("configure Dispatcher policy watches: %w", err)
 	}
-	reader.WatchRules(policyWatches, dispatchEnvironmentRules, access.Ready)
+	reader.WatchRulesAndReport(policyWatches, dispatchEnvironmentRules, access.Ready)
 	dispatchSendRules := inboxaccess.NewRules()
-	reader.WatchRules(policyWatches, dispatchSendRules, sendRulesReady)
+	reader.WatchRulesAndReport(policyWatches, dispatchSendRules, sendRulesReady)
 	go dispatchPolicyWatches.Run(ctx)
 	defer dispatchPolicyHealth.MarkDraining()
 	dispatchPolicyReady := func() error {

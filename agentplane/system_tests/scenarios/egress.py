@@ -47,6 +47,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     UNLISTED_HOST,
     create_kubernetes_probe,
     decision_for,
+    wait_for_kubernetes_probe,
 )
 from agentplane.testing.scripted_model import Text
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
@@ -100,6 +101,13 @@ async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
     the same Sandbox reaches a named public host and is refused elsewhere."""
     view = await sandbox(f"systest-probe-{harness}", policies=[GITHUB_CLONE])
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected_value, account, policy_set):
+
+        async def from_runner(*command: str) -> str:
+            return await cluster.exec(view.kubernetes_diagnostics.pod.name, *command, container="environment-runtime")
+
+        await wait_for_kubernetes_probe(
+            from_runner, configmap=configmap, namespace=namespace, value=expected_value, credential=policy_set
+        )
         agent = await Agent.create(
             client,
             dispatcher,

@@ -211,7 +211,7 @@
                 "observedGeneration": 3,
                 "reason": "Enforced",
                 "status": "True",
-                "type": "EgressReady"
+                "type": "KubernetesReady"
               },
               {
                 "lastTransitionTime": "2026-10-01T11:00:00Z",

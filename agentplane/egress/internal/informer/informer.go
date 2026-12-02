@@ -1,5 +1,4 @@
-// Package informer follows PolicyService rules and Kubernetes credentials, and reports the
-// EgressReady condition the proxy keeps on each PolicyBinding through PolicyService.
+// Package informer follows PolicyService rules and Kubernetes credentials.
 package informer
 
 import (
@@ -22,9 +21,6 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-// EgressReady is the condition this proxy keeps on each PolicyBinding.
-var EgressReady = reader.Condition{Type: "EgressReady", Rules: "egress rules", Reason: "Enforced"}
-
 // Config says what to watch.
 type Config struct {
 	Index         *policy.Index
@@ -37,7 +33,7 @@ type Config struct {
 	Identities *identitycache.Cache
 }
 
-// Informer fills the Index from PolicyService and the API server, and reports EgressReady.
+// Informer fills the Index from PolicyService and the API server.
 type Informer struct {
 	index   *policy.Index
 	watches *reader.Watches
@@ -60,7 +56,7 @@ func New(base *rest.Config, config Config) (*Informer, error) {
 	if err != nil {
 		return nil, err
 	}
-	reader.WatchRules(policyWatches, config.Index.Rules, EgressReady)
+	reader.WatchRules(policyWatches, config.Index.Rules)
 	if err := errors.Join(
 		reader.Watch(watches, policy.Credentials, egressinformers.NewTypedFilteredEgressCredentialInformer(credentials, config.RulesNamespace, 0, nil, nil), i.putCredential, i.index.DeleteCredential),
 		reader.Watch(watches, policy.Secrets, coreinformers.NewTypedFilteredSecretInformer(core, config.CredentialsNamespace, 0, nil, nil), i.putSecret, i.index.DeleteSecret),

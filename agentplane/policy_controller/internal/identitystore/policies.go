@@ -65,7 +65,15 @@ func (s *Store) Policy(ctx context.Context, kind PolicyKind, name string) (Polic
 }
 
 func (s *Store) Policies(ctx context.Context, kind PolicyKind) ([]PolicyRecord, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 ORDER BY name`, kind)
+	return policies(ctx, s.db, kind)
+}
+
+type policyQueryer interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func policies(ctx context.Context, db policyQueryer, kind PolicyKind) ([]PolicyRecord, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+policyColumns+` FROM policy_object WHERE kind = $1 ORDER BY name`, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -79,6 +87,22 @@ func (s *Store) Policies(ctx context.Context, kind PolicyKind) ([]PolicyRecord, 
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// BindingCatalog reads the revision, bindings and sets as one snapshot, without blocking writers.
+func (s *Store) BindingCatalog(ctx context.Context) (revision int64, bindings, sets []PolicyRecord, err error) {
+	err = postgres.Transaction(ctx, s.db, sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `SELECT revision FROM policy_revision`).Scan(&revision); err != nil {
+			return err
+		}
+		bindings, err = policies(ctx, tx, Binding)
+		if err != nil {
+			return err
+		}
+		sets, err = policies(ctx, tx, Set)
+		return err
+	})
+	return
 }
 
 // PolicyBindingExpiryOverdue reports the maximum age past the deadline among stored bindings.

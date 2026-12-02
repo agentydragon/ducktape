@@ -557,6 +557,7 @@ py_library(
     deps = [
         "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
+        "//agentplane/egress:resources",
         "//agentplane/egress/api/admin:egress_admin_pb2",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/system_tests/driver:cluster",

@@ -76,7 +76,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 		return nil, err
 	}
 	rules := access.NewIndex()
-	reader.WatchRules(policyWatches, rules, access.Ready)
+	reader.WatchRulesAndReport(policyWatches, rules, access.Ready)
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities, EnvironmentRules: rules,
 		PolicyReady: func() error {

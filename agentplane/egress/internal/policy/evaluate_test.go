@@ -475,6 +475,9 @@ func TestARefusedPolicySetGrantsNothing(t *testing.T) {
 	index.Rules.PutPolicySet(broken)
 
 	assertDecision(t, index.Evaluate(caller, outbound()), Denied{decision.NoBinding})
+
+	partial := standardIndex([]*policyapi.PolicySet{broken, policySet("valid", githubRule)}, binding("b", "github", "missing", "valid"))
+	assertDecision(t, partial.Evaluate(caller, outbound()), Allowed{Binding: "b", Policy: "valid"})
 }
 
 // The dial needs to know whether the rule that decided declared its hosts cluster-internal, so the
