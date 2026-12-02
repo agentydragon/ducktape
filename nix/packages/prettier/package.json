@@ -1,8 +1,8 @@
 {
   "name": "prettier-with-plugins",
-  "version": "3.9.10",
+  "version": "3.10.1",
   "private": true,
   "dependencies": {
-    "prettier": "3.9.10"
+    "prettier": "3.10.1"
   }
 }
