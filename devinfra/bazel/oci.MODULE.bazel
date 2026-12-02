@@ -184,10 +184,10 @@ oci.pull(
 #   crane digest --platform linux/amd64 docker.io/stalwartlabs/stalwart:<tag>
 oci.pull(
     name = "stalwart",
-    digest = "sha256:388dcb75a70727c5b551249a6d34b1f1321294852489e4fa3a4e6be698b7c4f0",
+    digest = "sha256:2c9af6bfccb361b9f286d6cd0bb50acb2aaeffc06f5257354c0ce4dff9f02b58",
     image = "mirror.gcr.io/stalwartlabs/stalwart",
     platforms = ["linux/amd64"],
-    tag = "v0.16.22",
+    tag = "v0.16.27",
 )
 use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "dex", "dex_linux_amd64", "distroless_cc_debian12", "distroless_cc_debian12_linux_amd64", "distroless_static_debian13", "distroless_static_debian13_linux_amd64", "grocy", "grocy_linux_amd64", "inventree_stable", "inventree_stable_linux_amd64", "litellm_upstream", "litellm_upstream_linux_amd64", "mcp_everything", "mcp_everything_linux_amd64", "pgvector_pg18", "pgvector_pg18_linux_amd64", "postgres_18_minimal", "postgres_18_minimal_linux_amd64", "python_3_14_slim", "python_3_14_slim_linux_amd64", "stalwart", "stalwart_linux_amd64", "tf_runner", "tf_runner_linux_amd64")
 
