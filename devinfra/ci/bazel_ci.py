@@ -166,8 +166,8 @@ def _package_features_reason(packages: set[Path]) -> str | None:
                 return f"could not evaluate package metadata for {source['name']}"
             if source.get("feature"):
                 return f"{source['name']} declares package features"
-    except OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError:
-        return "could not read package metadata for changed BUILD files"
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as exc:
+        return f"could not read package metadata for changed BUILD files ({type(exc).__name__})"
     return None
 
 
