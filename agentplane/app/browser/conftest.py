@@ -4,6 +4,8 @@
 plugin, so the browser suites' Sandbox is the `ReplicationSource`'s and History reads Electric's
 database."""
 
+import pytest
+
 from agentplane.app.testing.gateway_fixtures import (
     dispatcher_database_url,
     gateway_service,
@@ -40,13 +42,14 @@ from agentplane.app.testing.thread_browser import (
     viewport,
 )
 from agentplane.app.testing.thread_browser_backends import review_view, sandbox, service_history_db_url
+from agentplane.history_service.testing.electric_service import BrowserPostgres
 from agentplane.history_service.testing.fixtures import history_on, history_service, service_database_template
 from agentplane.policy_controller.testing.fixtures import policy_controllers
 from agentplane.testing.kubernetes_apiserver_fixtures import api_server, kubeconfig
-from testing.postgres_fixtures import (
-    database_clones,
-    database_names,
-    postgres_admin_url,
-    postgres_container,
-    postgres_image,
-)
+from testing.postgres_fixtures import database_clones, database_names
+
+
+@pytest.fixture(scope="session")
+def postgres_admin_url(thread_browser_postgres: BrowserPostgres) -> str:
+    """Use the shard's logical-WAL PostgreSQL for the separate app and Dispatcher databases."""
+    return thread_browser_postgres.admin_url
