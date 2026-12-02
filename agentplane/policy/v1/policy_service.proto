@@ -216,6 +216,9 @@ message WatchPolicyBindingsRequest {
     // All bindings, including ServiceAccount subjects; only true is valid.
     bool every_binding = 4;
   }
+  // Include catalog resolution for each binding. Set changes can produce binding upserts
+  // without changing the binding itself. This is not a proxy observation.
+  bool include_egress_diagnostics = 5;
 }
 message WatchPolicySetsRequest {}
 message ListPolicySetNamesRequest {}
@@ -303,7 +306,31 @@ message PolicyBinding {
   agentplane.policy.resource.v1.PolicyBindingSpec spec = 5;
   agentplane.policy.resource.v1.Status status = 6;
   string resource_version = 7;
+  // Present only in binding watches that request egress diagnostics.
+  EgressBindingDiagnostics egress_diagnostics = 8;
 }
+
+// PolicyService resolves the referenced sets as an egress reader does. A set with any
+// invalid egress rule contributes none; valid sibling sets still contribute their rules.
+// This does not check credentials, subject liveness, expiry, or propagation to a proxy.
+message EgressBindingDiagnostics {
+  repeated string missing_sets = 1;
+  repeated InvalidSet invalid_sets = 2;
+  repeated ResolvedSet resolved_sets = 3;
+
+  message InvalidSet {
+    PolicyResourceIdentity identity = 1;
+    int64 generation = 2;
+    string reason = 3;
+  }
+  message ResolvedSet {
+    PolicyResourceIdentity identity = 1;
+    int64 generation = 2;
+    // Zero-based positions in the full PolicySet spec. Empty when it has no egress rules.
+    repeated uint32 rule_indices = 3;
+  }
+}
+
 message PolicySet {
   PolicyResourceIdentity identity = 1;
   int64 generation = 2;

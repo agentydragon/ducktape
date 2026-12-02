@@ -33,8 +33,8 @@ The Go implementation is split into public boundary packages and `internal/` run
 - `internal/upstream`: the admitted host resolved by the proxy, refused when it points anywhere not globally
   reachable, and pinned so the dial goes to the address checked.
 - `internal/informer`: list-and-watch of those kinds into each replica's `Index`. `../policy/reader` watches
-  the PolicySets, PolicyBindings and Identities, keeps the `EgressReady` condition on each binding, and bounds
-  watch periods for every kind; this package adds EgressCredentials and Secrets through
+  the PolicySets, PolicyBindings and Identities through PolicyService and bounds watch periods
+  for every kind; this package adds EgressCredentials and Secrets through
   Kubernetes-generated clients and shared informers from `client/`.
 - `internal/rules`: the `EgressRules` gRPC service, which projects the authenticated workload's effective rules.
 - `internal/decision` and `internal/history`: admission records, and their bounded best-effort write to the shared
@@ -183,14 +183,11 @@ See <../docs/grpc_services.md>.
 
 ## ServiceAccount permissions
 
-In the rules namespace (`rules_namespace`): `get`, `list`, `watch` on `egresscredentials`, `policysets`,
-`policybindings` and `identities`, and `patch` on `policybindings/status`; `get` on `workloadcredentials`
-there and in each standing-workload namespace, read live on every request (<SPEC.md> § Identity). The
-Role also grants `get`, `list`, `watch` on `sandboxes` and `get` on `serviceaccounts`, which the proxy
-does not read. In the credentials namespace (`credentials_namespace`): `get`, `list`, `watch` on
-`secrets`, and nothing else. The proxy has no `pods` or TokenReview grant. There is no leader election:
-every replica applies the same `EgressReady` under one field manager, and writes only when the condition
-it decides differs from the one the binding carries.
+The proxy's SVID can read the policy catalog through PolicyService, including watching all bindings.
+It cannot report binding conditions. Kubernetes permissions cover EgressCredentials in the rules
+namespace, Secrets in the credentials namespace, and the existing workload identity and credential
+substitution paths (see <SPEC.md> § Identity). No Kubernetes permissions changed when egress stopped
+reporting binding conditions.
 
 Substituted credentials live in a namespace of their own because RBAC cannot filter Secrets by
 label: a namespace-wide read where the sandboxes run would hand the proxy the model key and the

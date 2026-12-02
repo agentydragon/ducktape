@@ -32,6 +32,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     UNLISTED_HOST,
     create_kubernetes_probe,
     decision_for,
+    wait_for_kubernetes_probe,
 )
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
@@ -256,7 +257,7 @@ async def a_command_box_presents_its_own_svid(
     """A box the sandbox Actions create for a Sandbox presents its own WorkloadCredential's SVID,
     subject the caller: rules, Kubernetes substitution and refusals as the caller, no credential in
     the workload container, and nothing once its record is revoked."""
-    async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, _policy_set):
+    async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, policy_set):
         assert view.identity_name
         caller = view.identity_name
         await policy_objects.bind(view, "box", [{"type": "exact_actions", "actions": {_SANDBOX_GROUP: ["create"]}}])
@@ -291,6 +292,9 @@ async def a_command_box_presents_its_own_svid(
             assert box_identity["uid"]
             assert record["spec"]["pod"]["name"] == pod
 
+            await wait_for_kubernetes_probe(
+                in_box, configmap=configmap, namespace=namespace, value=expected, credential=policy_set
+            )
             rules = json.loads(await in_box(CLI, "egress", "rules", "--json"))
             assert rules["identity"] == {"name": caller, "uid": box_identity["uid"]}
             credential = one(

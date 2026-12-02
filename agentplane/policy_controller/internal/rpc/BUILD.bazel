@@ -4,6 +4,7 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 _SRCS = [
     "claims.go",
     "conditions.go",
+    "egress_diagnostics.go",
     "identities.go",
     "identity_backend.go",
     "identity_database.go",
@@ -17,12 +18,14 @@ _SRCS = [
 ]
 
 _DEPS = [
+    "//agentplane/egress/resources",
     "//agentplane/grpc/streaming",
     "//agentplane/identity/auth",
     "//agentplane/identity/credentials/api/v1alpha1",
     "//agentplane/net/peertls",
     "//agentplane/policy/api/v1alpha1",
     "//agentplane/policy/api/v1alpha1:policy_types_go_proto",
+    "//agentplane/policy/resolution",
     "//agentplane/policy/v1:policy_service_go_proto",
     "//agentplane/policy_controller/internal/identitystore",
     "//agentplane/proto:identity_go_proto",

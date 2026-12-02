@@ -70,9 +70,9 @@ Name your own subject from `kubectl auth whoami`. Use a binding name distinct fr
 standing binding: replacing that binding would replace its existing grants. State the requested
 set and duration in the Action title; durations are usually under a few hours.
 
-Approval is not a live grant. After execution succeeds, inspect the new binding with
-`kubectl get policybinding <name> -n <namespace> -o yaml` or a `resources_get` Action. Wait for the
-relevant `ActionsReady`, `EgressReady`, or `KubernetesReady` condition to be `True`, then confirm
-effective access through `agentplane actions policy`, `agentplane egress rules`, or the exact
-`kubectl auth can-i` check. Reconciliation can take a moment. The Policy Controller deletes the binding at `expiresAt`;
-if the task finishes sooner, delete only that temporary binding with `resources_delete`.
+Approval is not a live grant. After execution succeeds, confirm effective access with
+`agentplane actions policy`, `agentplane egress rules`, or the exact `kubectl auth can-i` check.
+For egress, use the rules output to make a harmless request through your own proxy before
+depending on the grant. Policy changes can take a moment to reach the proxy. An operator can
+inspect missing or invalid sets in the app's Policies view. The Policy Controller deletes the
+binding at `expiresAt`; if the task finishes sooner, revoke only that temporary binding.

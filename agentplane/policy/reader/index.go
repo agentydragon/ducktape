@@ -8,34 +8,23 @@ import (
 	"time"
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// NumberedRule is one of a set's rules of the reader's type, numbered by its position among all of
-// the set's rules, so a rule keeps its number whatever other readers' rules sit beside it.
-type NumberedRule[R any] struct {
-	Number int
-	Rule   R
-}
-
-// PolicySet is a set as one reader sees it: only the rules of its type.
-type PolicySet[R any] struct {
-	Name       string
-	Generation int64
-	Rules      []NumberedRule[R]
-}
+type (
+	NumberedRule[R any] = resolution.NumberedRule[R]
+	PolicySet[R any]    = resolution.PolicySet[R]
+	Refusal             = resolution.Refusal
+	Resolution[R any]   = resolution.Resolution[R]
+)
 
 // Index holds one reader's rules and the bindings that grant them, keyed by name. The policy
 // watches update it, and each lookup reads its state under one lock.
 type Index[R any] struct {
-	ruleType string
-	parse    func(policyapi.Rule) (R, error)
-
-	mu   sync.RWMutex
-	sets map[string]PolicySet[R]
-	// refused holds each set with a rule of this type that does not parse, which grants nothing.
-	refused  map[string]Refusal
+	mu       sync.RWMutex
+	catalog  *resolution.Catalog[R]
 	bindings map[string]policyapi.PolicyBinding
 	// expiries fire a change at each binding's expiresAt, when it stops granting with no event.
 	expiries map[string]*time.Timer
@@ -48,10 +37,7 @@ type Index[R any] struct {
 // NewIndex returns an empty Index of the rules whose type is ruleType, each read by parse.
 func NewIndex[R any](ruleType string, parse func(policyapi.Rule) (R, error)) *Index[R] {
 	return &Index[R]{
-		ruleType:   ruleType,
-		parse:      parse,
-		sets:       map[string]PolicySet[R]{},
-		refused:    map[string]Refusal{},
+		catalog:    resolution.New(ruleType, parse),
 		bindings:   map[string]policyapi.PolicyBinding{},
 		expiries:   map[string]*time.Timer{},
 		identities: map[string]types.UID{},
@@ -77,87 +63,27 @@ func (i *Index[R]) notifyChanged() {
 // refused whole: it grants nothing rather than part of what its author meant. Other readers' rule
 // types are ignored.
 func (i *Index[R]) PutPolicySet(set *policyapi.PolicySet) {
-	parsed, err := i.parseSet(set)
+	parsed := i.catalog.Parse(set)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	if err != nil {
+	if err := i.catalog.Replace(parsed); err != nil {
 		slog.Warn("PolicySet refused", "policySet", set.Name, "error", err)
-		delete(i.sets, set.Name)
-		i.refused[set.Name] = Refusal{Set: set.Name, Generation: set.Generation, Reason: err.Error()}
-		return
 	}
-	delete(i.refused, set.Name)
-	i.sets[set.Name] = parsed
 }
 
 func (i *Index[R]) DeletePolicySet(name string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	delete(i.sets, name)
-	delete(i.refused, name)
-}
-
-func (i *Index[R]) parseSet(set *policyapi.PolicySet) (PolicySet[R], error) {
-	parsed := PolicySet[R]{Name: set.Name, Generation: set.Generation}
-	for number, raw := range set.Spec.Rules {
-		if raw.Type != i.ruleType {
-			continue
-		}
-		rule, err := i.parse(raw)
-		if err != nil {
-			return PolicySet[R]{}, fmt.Errorf("rules[%d]: %w", number, err)
-		}
-		parsed.Rules = append(parsed.Rules, NumberedRule[R]{Number: number, Rule: rule})
-	}
-	return parsed, nil
-}
-
-// Refusal is a set with a rule of this type that does not parse, and why.
-type Refusal struct {
-	Set        string
-	Generation int64
-	Reason     string
-}
-
-// Resolution is how the sets a binding names stand for this reader, each list in the order named. A
-// missing or refused set takes nothing from the others.
-type Resolution[R any] struct {
-	// Sets are the named sets that parse, those with no rules of this type included.
-	Sets    []PolicySet[R]
-	Missing []string
-	Refused []Refusal
-}
-
-// Rules is how many rules of this type the sets that parse hold.
-func (r Resolution[R]) Rules() int {
-	rules := 0
-	for _, set := range r.Sets {
-		rules += len(set.Rules)
-	}
-	return rules
+	i.catalog.Delete(name)
 }
 
 // Resolve reports how the named sets stand.
 func (i *Index[R]) Resolve(names []string) Resolution[R] {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
-	return i.resolve(names)
-}
-
-func (i *Index[R]) resolve(names []string) Resolution[R] {
-	var resolution Resolution[R]
-	for _, name := range names {
-		if set, ok := i.sets[name]; ok {
-			resolution.Sets = append(resolution.Sets, set)
-		} else if refusal, ok := i.refused[name]; ok {
-			resolution.Refused = append(resolution.Refused, refusal)
-		} else {
-			resolution.Missing = append(resolution.Missing, name)
-		}
-	}
-	return resolution
+	return i.catalog.Resolve(names)
 }
 
 // PutBinding adds or replaces a binding. A binding grants while it exists and is live: the Policy
@@ -253,7 +179,7 @@ func (i *Index[R]) Grants(caller Subject) []Grant[R] {
 	for _, name := range i.naming(caller) {
 		var sets []PolicySet[R]
 		for _, setName := range i.bindings[name].Spec.PolicySets {
-			if set, ok := i.sets[setName]; ok && len(set.Rules) > 0 {
+			if set, ok := i.catalog.Get(setName); ok && len(set.Rules) > 0 {
 				sets = append(sets, set)
 			}
 		}
@@ -278,7 +204,7 @@ func (i *Index[R]) Bindings(subject Subject) []BindingResolution[R] {
 	var found []BindingResolution[R]
 	for _, name := range i.naming(subject) {
 		binding := i.bindings[name]
-		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.resolve(binding.Spec.PolicySets)})
+		found = append(found, BindingResolution[R]{Binding: *binding.DeepCopy(), Resolution: i.catalog.Resolve(binding.Spec.PolicySets)})
 	}
 	return found
 }

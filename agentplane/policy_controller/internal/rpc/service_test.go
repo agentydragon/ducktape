@@ -269,7 +269,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName, time.Second); (err == nil) != (id == peertls.ActionsURI) {
 			t.Errorf("launcher grant admission of %s: %v", id, err)
 		}
-		canReport := id != peertls.AppURI && id != peertls.CrossplaneProviderAgentplaneURI
+		canReport := id != peertls.AppURI && id != peertls.CrossplaneProviderAgentplaneURI && id != peertls.EgressProxyURI
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName, time.Second); (err == nil) != canReport {
 			t.Errorf("condition report admission of %s: %v", id, err)
 		}
