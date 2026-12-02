@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
@@ -304,9 +303,6 @@ func startPolicyAPIServerAs(t *testing.T, controller bool, user string) (client.
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	if err := egressapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
 	api, err := client.New(config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
@@ -326,10 +322,9 @@ func startPolicyAPIServerAs(t *testing.T, controller bool, user string) (client.
 		HealthProbeBindAddress: "0",
 		WebhookServer:          webhook.NewServer(webhook.Options{Port: 0}),
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
-			&egressapi.EgressCredential{}: {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&corev1.ServiceAccount{}:      {Namespaces: map[string]cache.Config{subjectNamespace: {}, accountsNamespace: {}}},
-			&rbacv1.RoleBinding{}:         {Label: managed},
-			&rbacv1.ClusterRoleBinding{}:  {Label: managed},
+			&corev1.ServiceAccount{}:     {Namespaces: map[string]cache.Config{subjectNamespace: {}, accountsNamespace: {}}},
+			&rbacv1.RoleBinding{}:        {Label: managed},
+			&rbacv1.ClusterRoleBinding{}: {Label: managed},
 		}},
 	})
 	if err != nil {

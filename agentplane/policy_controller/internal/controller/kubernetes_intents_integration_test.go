@@ -56,9 +56,6 @@ func TestKubernetesIntentsRetryRevocationAndExpiry(t *testing.T) {
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	if err := egressapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
 	api, err := client.New(kube.Config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
