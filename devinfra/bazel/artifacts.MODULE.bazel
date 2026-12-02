@@ -539,8 +539,8 @@ http_file(
 http_file(
     name = "trust_manager_bundle_crd",
     downloaded_file_path = "trust.cert-manager.io_bundles.yaml",
-    sha256 = "7e6165e8b9a1cb42c622aa39ff2a11c87f98c2b7087ef0ceb9281af826c5a120",
-    urls = ["https://raw.githubusercontent.com/cert-manager/trust-manager/v0.25.0/deploy/crds/trust.cert-manager.io_bundles.yaml"],
+    sha256 = "2d3ac4f4a8202c32c6beb100843ed44fd6717384c5e492af1fb3469998023c1f",
+    urls = ["https://raw.githubusercontent.com/cert-manager/trust-manager/v0.26.0/deploy/crds/trust.cert-manager.io_bundles.yaml"],
 )
 
 # Match the seaweedfs-operator chart version in cluster/cdk8s/seaweedfs/operator_release.py;
