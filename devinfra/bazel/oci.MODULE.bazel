@@ -20,10 +20,10 @@ oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 # Isolated Grafana dashboard visual tests; Grafana matches the deployed version.
 oci.pull(
     name = "grafana_visual",
-    digest = "sha256:e932bd6ed0e026595b08483cd0141e5103e1ab7ff8604839ff899b8dc54cabcb",
+    digest = "sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7",
     image = "mirror.gcr.io/grafana/grafana",
     platforms = ["linux/amd64"],
-    tag = "12.4.1",
+    tag = "12.4.16",
 )
 oci.pull(
     name = "prometheus_visual",

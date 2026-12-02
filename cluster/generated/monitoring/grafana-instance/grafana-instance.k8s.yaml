@@ -207,6 +207,7 @@ spec:
                       key: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
                       name: grafana-oidc-config
               name: grafana
+  version: docker.io/grafana/grafana:12.4.16@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
