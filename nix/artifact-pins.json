@@ -9,8 +9,8 @@
       "sha256": "1uQ+M8opxjwNFr1Cv+1txA3IP1SqFJtBvIeTvbUZKjw="
     },
     "bbapi": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-711831e22927/bbapi",
-      "sha256": "cRgx4iknvOmPIJVRZJZTQDKwyxG73x+PjRlRNAgBMt8="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-267425e5367c/bbapi",
+      "sha256": "JnQl5TZ8zRoZHPqldjtssOqAbTS6ezUkn5QTatEG7Mk="
     },
     "claude-statusline": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/claude-statusline-40ad2bd647a8/claude_statusline-0.1.0-py3-none-any.whl",
@@ -49,8 +49,8 @@
       "sha256": "s6OAJPBXyHX8sFJFWXrowgv/C8e5vi16NHEaABsERrA="
     },
     "claude-hook": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/claude-hook-89a796d94278/claude_hook",
-      "sha256": "iaeW2UJ4vVrqKkFz8H5qBmDmThukBlEOCTX6Rud+gjI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/claude-hook-87ecad9311f5/claude_hook",
+      "sha256": "h+ytkxH1QaKBtjDK3NLRfpFirjcRAYpNOG+y8LgB8pA="
     },
     "aiquota-extension": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/aiquota-04e2a5c697c9/aiquota.zip",
