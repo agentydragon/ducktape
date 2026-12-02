@@ -192,6 +192,13 @@ Authorize the request using that Identity's current policy. For example, the run
 On rebind, refuse credentials from the previous binding; an old runtime must not acquire the
 new Identity's grants merely because the Environment UID stayed the same.
 
+A replacement process qualifies as a successor when it proves possession of the private key
+for a valid SVID authorized by the Environment's current credential registration. Certificate
+renewal need not preserve the old certificate serial number. Two processes can both satisfy
+this check; authentication alone does not choose a command destination. One option is to
+make the most recently accepted attachment current and fence its predecessor by generation.
+A command already delivered to the old attachment can still have an unknown outcome.
+
 - **Managed Pod:** register `build-box` (UID `env-17`) and authorize its runtime credential.
   A provisioning request for `env-17` asks Kubernetes to run the build image. The provisioner
   reports Pod `pod-81` running. Availability is still `AwaitingRuntime` until authenticated
