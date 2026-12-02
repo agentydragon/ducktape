@@ -1,5 +1,5 @@
 {
-  "checksum": "78151b570966815355c7a62f38a549b91551606695432bea839561c888e75b1d",
+  "checksum": "001798a3044f8a4f1c060dc64a2fffcee8a132fce22c92ace85d7d28483c1609",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -18506,7 +18506,7 @@
       ],
       "version": "0.7.12"
     },
-    "is-macro 0.3.7": {
+    "is-macro 0.3.8": {
       "common_attrs": {
         "deps": [
           {
@@ -18538,8 +18538,8 @@
       "package_url": "https://github.com/dudykr/ddbase.git",
       "repository": {
         "Http": {
-          "sha256": "1d57a3e447e24c22647738e4607f1df1e0ec6f72e16182c4cd199f647cdfb0e4",
-          "url": "https://static.crates.io/crates/is-macro/0.3.7/download"
+          "sha256": "8267aa6001e25494f3015f9663bbd88a18240c74483afa5f0934a1b3e4c388e9",
+          "url": "https://static.crates.io/crates/is-macro/0.3.8/download"
         }
       },
       "targets": [
@@ -18550,7 +18550,7 @@
           }
         }
       ],
-      "version": "0.3.7"
+      "version": "0.3.8"
     },
     "is_terminal_polyfill 1.70.2": {
       "common_attrs": {
@@ -40731,7 +40731,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "is-macro 0.3.7",
+            "id": "is-macro 0.3.8",
             "target": "is_macro"
           },
           {
