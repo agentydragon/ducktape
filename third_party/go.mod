@@ -83,7 +83,7 @@ require (
 )
 
 // Direct dependencies for agentplane/mcp_edge
-require github.com/modelcontextprotocol/go-sdk v1.8.0
+require github.com/modelcontextprotocol/go-sdk v1.9.0
 
 // Direct dependencies for agentplane/action_service/api (operator OIDC tokens)
 require (
