@@ -1,4 +1,4 @@
-"""Own PolicySets and PolicyBindings created by a system-test case."""
+"""Own PolicyService records created by a system-test case."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ from agentplane.system_tests.driver.tracing import tracer
 # Allow the reader to reconnect and report readiness from a new snapshot.
 POLICY_READY_SECONDS = 120.0
 
+type PolicyKind = Literal["set", "binding", "credential", "account"]
+
 
 class PolicyObjectNotReadyError(Exception):
     """The Action Service has not yet judged the binding's current generation."""
@@ -33,7 +35,7 @@ class PolicyBindingPresentError(Exception):
 
 @dataclass
 class _CreatedPolicy:
-    kind: Literal["set", "binding"]
+    kind: PolicyKind
     name: str
     key: str = field(default_factory=lambda: str(uuid4()))
     uid: str | None = None
@@ -57,20 +59,36 @@ class PolicyObjects:
             (await finish_cleanup(self._delete_all())).propagate(exc, note="Policy resource cleanup also failed")
         return False
 
-    async def _create(self, kind: Literal["set", "binding"], name: str, spec: dict[str, Any]) -> str:
+    async def _create(self, kind: PolicyKind, name: str, spec: dict[str, Any]) -> str:
         owned = _CreatedPolicy(kind, name)
         async with policy_manager_client(self.cluster) as manager:
             self.created.append(owned)
-            created: policy_service_pb2.PolicySet | policy_service_pb2.PolicyBinding
-            if kind == "set":
-                created = await manager.create_policy_set(name, spec, idempotency_key=owned.key)
-            else:
-                created = await manager.create_policy_binding(name, spec, idempotency_key=owned.key)
+            created: (
+                policy_service_pb2.PolicySet
+                | policy_service_pb2.PolicyBinding
+                | policy_service_pb2.EgressCredential
+                | policy_service_pb2.ManagedServiceAccount
+            )
+            match kind:
+                case "set":
+                    created = await manager.create_policy_set(name, spec, idempotency_key=owned.key)
+                case "binding":
+                    created = await manager.create_policy_binding(name, spec, idempotency_key=owned.key)
+                case "credential":
+                    created = await manager.create_egress_credential(name, spec, idempotency_key=owned.key)
+                case "account":
+                    created = await manager.create_managed_service_account(name, spec, idempotency_key=owned.key)
             owned.uid = created.identity.uid
         return name
 
     async def create_set(self, name: str, rules: list[dict[str, Any]]) -> str:
         return await self._create("set", name, {"rules": rules})
+
+    async def create_egress_credential(self, name: str, spec: dict[str, Any]) -> str:
+        return await self._create("credential", name, spec)
+
+    async def create_managed_service_account(self, name: str) -> str:
+        return await self._create("account", name, {})
 
     async def create_policy_set(self, name: str, auto_approve: list[dict[str, Any]]) -> str:
         return await self.create_set(name, [{"type": ACTION_RULE_TYPE, "policy": policy} for policy in auto_approve])
@@ -184,18 +202,38 @@ class PolicyObjects:
                 try:
                     uid = owned.uid
                     if uid is None:
-                        record: policy_service_pb2.PolicySet | policy_service_pb2.PolicyBinding | None
-                        if owned.kind == "set":
-                            record = await manager.get_policy_set(owned.name, create_idempotency_key=owned.key)
-                        else:
-                            record = await manager.get_policy_binding(owned.name, create_idempotency_key=owned.key)
+                        record: (
+                            policy_service_pb2.PolicySet
+                            | policy_service_pb2.PolicyBinding
+                            | policy_service_pb2.EgressCredential
+                            | policy_service_pb2.ManagedServiceAccount
+                            | None
+                        )
+                        match owned.kind:
+                            case "set":
+                                record = await manager.get_policy_set(owned.name, create_idempotency_key=owned.key)
+                            case "binding":
+                                record = await manager.get_policy_binding(owned.name, create_idempotency_key=owned.key)
+                            case "credential":
+                                record = await manager.get_egress_credential(
+                                    owned.name, create_idempotency_key=owned.key
+                                )
+                            case "account":
+                                record = await manager.get_managed_service_account(
+                                    owned.name, create_idempotency_key=owned.key
+                                )
                         if record is None:
                             continue
                         uid = record.identity.uid
-                    if owned.kind == "set":
-                        await manager.delete_policy_set(owned.name, record_uid=uid)
-                    else:
-                        await manager.delete_policy_binding(owned.name, record_uid=uid)
+                    match owned.kind:
+                        case "set":
+                            await manager.delete_policy_set(owned.name, record_uid=uid)
+                        case "binding":
+                            await manager.delete_policy_binding(owned.name, record_uid=uid)
+                        case "credential":
+                            await manager.delete_egress_credential(owned.name, record_uid=uid)
+                        case "account":
+                            await manager.delete_managed_service_account(owned.name, record_uid=uid)
                 except BaseException as error:
                     failures.append(error)
         if failures:
