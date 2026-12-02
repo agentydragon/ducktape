@@ -1,5 +1,5 @@
 {
-  "checksum": "d40893dee9c541795e4f9a7687ed1f840d9893240034170e5c06ed250e8ce4b1",
+  "checksum": "be03a525c70e83f9024c045fa71f5a88150e9de12925e4a6b8db169dc1575a47",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -34643,7 +34643,7 @@
                 "target": "webpki"
               },
               {
-                "id": "webpki-root-certs 1.0.9",
+                "id": "webpki-root-certs 1.0.12",
                 "target": "webpki_root_certs"
               }
             ],
@@ -38820,7 +38820,7 @@
             "target": "url"
           },
           {
-            "id": "webpki-roots 1.0.7",
+            "id": "webpki-roots 1.0.12",
             "target": "webpki_roots"
           }
         ],
@@ -46459,7 +46459,7 @@
       ],
       "version": "0.3.0"
     },
-    "webpki-root-certs 1.0.9": {
+    "webpki-root-certs 1.0.12": {
       "common_attrs": {
         "deps": [
           {
@@ -46480,8 +46480,8 @@
       "package_url": "https://github.com/rustls/webpki-roots",
       "repository": {
         "Http": {
-          "sha256": "b96554aa2acc8ccdb7e1c9a58a7a68dd5d13bccc69cd124cb09406db612a1c9b",
-          "url": "https://static.crates.io/crates/webpki-root-certs/1.0.9/download"
+          "sha256": "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585",
+          "url": "https://static.crates.io/crates/webpki-root-certs/1.0.12/download"
         }
       },
       "targets": [
@@ -46492,14 +46492,14 @@
           }
         }
       ],
-      "version": "1.0.9"
+      "version": "1.0.12"
     },
     "webpki-roots 0.26.11": {
       "common_attrs": {
         "deps": [
           {
             "alias": "parent",
-            "id": "webpki-roots 1.0.7",
+            "id": "webpki-roots 1.0.12",
             "target": "webpki_roots"
           }
         ],
@@ -46529,7 +46529,7 @@
       ],
       "version": "0.26.11"
     },
-    "webpki-roots 1.0.7": {
+    "webpki-roots 1.0.12": {
       "common_attrs": {
         "deps": [
           {
@@ -46550,8 +46550,8 @@
       "package_url": "https://github.com/rustls/webpki-roots",
       "repository": {
         "Http": {
-          "sha256": "52f5ee44c96cf55f1b349600768e3ece3a8f26010c05265ab73f945bb1a2eb9d",
-          "url": "https://static.crates.io/crates/webpki-roots/1.0.7/download"
+          "sha256": "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297",
+          "url": "https://static.crates.io/crates/webpki-roots/1.0.12/download"
         }
       },
       "targets": [
@@ -46562,7 +46562,7 @@
           }
         }
       ],
-      "version": "1.0.7"
+      "version": "1.0.12"
     },
     "weezl 0.1.12": {
       "common_attrs": {
