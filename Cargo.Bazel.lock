@@ -1,5 +1,5 @@
 {
-  "checksum": "7d6038dfefc85961d9622daa170fa69d8744cba89208ac73d0cffced325cf790",
+  "checksum": "cd20e4378b133ee3bd02cadecb8947b7531421efb5d30c6db03d71536d3641e8",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4880,7 +4880,7 @@
       ],
       "version": "1.11.0"
     },
-    "byteorder 1.5.0": {
+    "byteorder 1.5.1": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -4899,8 +4899,8 @@
       "package_url": "https://github.com/BurntSushi/byteorder",
       "repository": {
         "Http": {
-          "sha256": "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b",
-          "url": "https://static.crates.io/crates/byteorder/1.5.0/download"
+          "sha256": "34fb07aac3b9f547c7af8dc897dfe73c10847b6c71130c364bdd7891d979c816",
+          "url": "https://static.crates.io/crates/byteorder/1.5.1/download"
         }
       },
       "targets": [
@@ -4911,7 +4911,7 @@
           }
         }
       ],
-      "version": "1.5.0"
+      "version": "1.5.1"
     },
     "byteorder-lite 0.1.0": {
       "common_attrs": {
@@ -14834,7 +14834,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           }
         ],
@@ -15568,7 +15568,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           }
         ],
@@ -19512,7 +19512,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -19759,7 +19759,7 @@
             "target": "bitpacking"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -20145,7 +20145,7 @@
             "target": "arrow_schema"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -20529,7 +20529,7 @@
             "target": "bytemuck"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -20667,7 +20667,7 @@
             "target": "arrow_select"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -21084,7 +21084,7 @@
               "target": "arrow_select"
             },
             {
-              "id": "byteorder 1.5.0",
+              "id": "byteorder 1.5.1",
               "target": "byteorder"
             },
             {
@@ -21542,7 +21542,7 @@
             "target": "arrow_schema"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -22575,7 +22575,7 @@
             "target": "anyhow"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -22682,7 +22682,7 @@
             "target": "anyhow"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -33930,7 +33930,7 @@
             "target": "bytemuck"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -38325,7 +38325,7 @@
         "deps": {
           "common": [
             {
-              "id": "byteorder 1.5.0",
+              "id": "byteorder 1.5.1",
               "target": "byteorder"
             }
           ],
@@ -38988,7 +38988,7 @@
             "target": "bitflags"
           },
           {
-            "id": "byteorder 1.5.0",
+            "id": "byteorder 1.5.1",
             "target": "byteorder"
           },
           {
@@ -39096,7 +39096,7 @@
               "target": "bitflags"
             },
             {
-              "id": "byteorder 1.5.0",
+              "id": "byteorder 1.5.1",
               "target": "byteorder"
             },
             {
