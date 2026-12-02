@@ -83,7 +83,7 @@ ducktapePkgs
       pkgs.tea
     ];
   };
-  # home-manager CLI, pinned to our flake input (release-26.05). Used by
+  # home-manager CLI, pinned to our flake input. Used by
   # web_setup.sh's home-manager install mode so activation does not pull
   # an unpinned home-manager from the registry:
   #   nix run .#home-manager -- switch --impure --flake .#claude-web
