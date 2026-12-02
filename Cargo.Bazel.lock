@@ -1,5 +1,5 @@
 {
-  "checksum": "ebc86e0525803821741caa3bc1f89667e8ec1d4f3dc56685d4d9f7b8d23f48d5",
+  "checksum": "d7cf92e38b4e5c76af616a86b4606e8a0d1b7ffbd0809e1e20ca8e20790b5f19",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -608,7 +608,7 @@
             "target": "bumpalo"
           },
           {
-            "id": "ctor 1.0.8",
+            "id": "ctor 1.0.14",
             "target": "ctor"
           },
           {
@@ -7727,7 +7727,7 @@
       ],
       "version": "0.1.13"
     },
-    "ctor 1.0.8": {
+    "ctor 1.0.14": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -7737,14 +7737,14 @@
         ],
         "deps": [
           {
-            "id": "link-section 0.19.0",
+            "id": "link-section 0.19.4",
             "target": "link_section"
           }
         ],
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "linktime-proc-macro 0.2.0",
+            "id": "linktime-proc-macro 0.2.3",
             "target": "linktime_proc_macro"
           }
         ]
@@ -7760,8 +7760,8 @@
       "package_url": "https://github.com/mmastrac/linktime",
       "repository": {
         "Http": {
-          "sha256": "fb22e947478ccf9dc44d8922042c677a63fbb88f2cb468521d1145816e5087cb",
-          "url": "https://static.crates.io/crates/ctor/1.0.8/download"
+          "sha256": "ea691ed9f36489d087419b8b2ba3ef27d89621380b4178c73e2445a379e4e0f4",
+          "url": "https://static.crates.io/crates/ctor/1.0.14/download"
         }
       },
       "targets": [
@@ -7772,7 +7772,7 @@
           }
         }
       ],
-      "version": "1.0.8"
+      "version": "1.0.14"
     },
     "ctutils 0.4.2": {
       "common_attrs": {
@@ -22776,7 +22776,7 @@
       ],
       "version": "3.0.7"
     },
-    "link-section 0.19.0": {
+    "link-section 0.19.4": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -22791,8 +22791,8 @@
       "package_url": "https://github.com/mmastrac/linktime",
       "repository": {
         "Http": {
-          "sha256": "e333fe507b738576d6da5bb3f1a7d7a1c80307ed9ef31624c057d844c19c93e9",
-          "url": "https://static.crates.io/crates/link-section/0.19.0/download"
+          "sha256": "4d9aae57673c1a235149777a74d152f3210ebd3e3b13346d2cdb6809e566bd3c",
+          "url": "https://static.crates.io/crates/link-section/0.19.4/download"
         }
       },
       "targets": [
@@ -22803,9 +22803,9 @@
           }
         }
       ],
-      "version": "0.19.0"
+      "version": "0.19.4"
     },
-    "linktime-proc-macro 0.2.0": {
+    "linktime-proc-macro 0.2.3": {
       "common_attrs": {
         "crate_features": [
           "ctor",
@@ -22824,8 +22824,8 @@
       "package_url": "https://github.com/mmastrac/linktime",
       "repository": {
         "Http": {
-          "sha256": "8c7b0a3383c2a1002d11349c92c85a666a5fb679e96c79d782cf0dbe557fd6ee",
-          "url": "https://static.crates.io/crates/linktime-proc-macro/0.2.0/download"
+          "sha256": "7e57c38c1e860fd37c604281cdfb1dd2216977fd76a50f85ba2f388ef3219616",
+          "url": "https://static.crates.io/crates/linktime-proc-macro/0.2.3/download"
         }
       },
       "targets": [
@@ -22836,7 +22836,7 @@
           }
         }
       ],
-      "version": "0.2.0"
+      "version": "0.2.3"
     },
     "linux-raw-sys 0.12.1": {
       "common_attrs": {
