@@ -52,7 +52,7 @@ def chart(app: App) -> Chart:
         namespace,
         repository=https_helm_repository(chart, NAME, namespace, url="https://charts.gitlab.io"),
         chart="gitlab-runner",
-        version="0.94.1",
+        version="0.95.1",
         interval="15m",
         timeout="10m",
         values={
