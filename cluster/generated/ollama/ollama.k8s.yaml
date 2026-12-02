@@ -1002,7 +1002,7 @@ spec:
         - env:
             - name: CUDA_DEVICE_ORDER
               value: PCI_BUS_ID
-          image: ghcr.io/theroyallab/tabbyapi@sha256:6daf422856272925b8fa0db0e697b9cc7b68e5c557b2789fcf84d6e54139dfd6
+          image: ghcr.io/theroyallab/tabbyapi@sha256:d75555f74cb62d02284df00b5c82c72e5e18673623dc4da3f712ac334748ea9b
           name: tabbyapi
           ports:
             - containerPort: 5000
