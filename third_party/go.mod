@@ -80,6 +80,7 @@ require github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
 require (
 	github.com/bradleyfalzon/ghinstallation/v2 v2.19.0
 	github.com/google/go-github/v88 v88.0.0
+	github.com/google/go-github/v93 v93.0.0
 )
 
 // Direct dependencies for agentplane/mcp_edge

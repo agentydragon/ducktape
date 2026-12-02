@@ -10,7 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
-	"github.com/google/go-github/v88/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // webhookPRState turns complete review and pull request webhook facts into the same current-state observations
