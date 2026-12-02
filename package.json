@@ -86,7 +86,7 @@
     "quicktype-core": "26.0.0",
     "roughjs": "4.6.4",
     "tailwindcss": "^4.3.5",
-    "typescript": "~5.9.0",
+    "typescript": "~6.0.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   }
