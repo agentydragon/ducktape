@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "cf46ddea8cc6fa0ebbe81287baf86bbf16138cdddf4c51f5a8b1b13b9f175e1e",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -273,7 +273,7 @@
         ],
         "deps": [
           {
-            "id": "lazy_static 1.5.0",
+            "id": "lazy_static 1.5.1",
             "target": "lazy_static"
           },
           {
@@ -349,7 +349,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -2813,7 +2813,7 @@
       ],
       "version": "1.1.2"
     },
-    "autocfg 1.5.0": {
+    "autocfg 1.5.1": {
       "common_attrs": {
         "edition": "2015"
       },
@@ -2828,8 +2828,8 @@
       "package_url": "https://github.com/cuviper/autocfg",
       "repository": {
         "Http": {
-          "sha256": "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8",
-          "url": "https://static.crates.io/crates/autocfg/1.5.0/download"
+          "sha256": "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53",
+          "url": "https://static.crates.io/crates/autocfg/1.5.1/download"
         }
       },
       "targets": [
@@ -2840,7 +2840,7 @@
           }
         }
       ],
-      "version": "1.5.0"
+      "version": "1.5.1"
     },
     "av-scenechange 0.14.1": {
       "build_script_attrs": {},
@@ -3626,7 +3626,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "autocfg 1.5.0",
+            "id": "autocfg 1.5.1",
             "target": "autocfg"
           }
         ]
@@ -4120,7 +4120,7 @@
             "target": "arrayvec"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -5169,7 +5169,7 @@
       ],
       "version": "0.4.6"
     },
-    "cfg-if 1.0.4": {
+    "cfg-if 1.0.5": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -5184,8 +5184,8 @@
       "package_url": "https://github.com/rust-lang/cfg-if",
       "repository": {
         "Http": {
-          "sha256": "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801",
-          "url": "https://static.crates.io/crates/cfg-if/1.0.4/download"
+          "sha256": "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600",
+          "url": "https://static.crates.io/crates/cfg-if/1.0.5/download"
         }
       },
       "targets": [
@@ -5196,7 +5196,7 @@
           }
         }
       ],
-      "version": "1.0.4"
+      "version": "1.0.5"
     },
     "cfg_aliases 0.1.1": {
       "common_attrs": {
@@ -5262,7 +5262,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -6049,7 +6049,7 @@
             "target": "castaway"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -6099,7 +6099,7 @@
             "target": "castaway"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -6311,7 +6311,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             }
           ],
@@ -6998,7 +6998,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           }
         ],
@@ -8123,7 +8123,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -8173,7 +8173,7 @@
       ],
       "version": "6.2.1"
     },
-    "data-encoding 2.11.0": {
+    "data-encoding 2.11.1": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -8192,8 +8192,8 @@
       "package_url": "https://github.com/ia0/data-encoding",
       "repository": {
         "Http": {
-          "sha256": "a4ae5f15dda3c708c0ade84bfee31ccab44a3da4f88015ed22f63732abe300c8",
-          "url": "https://static.crates.io/crates/data-encoding/2.11.0/download"
+          "sha256": "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06",
+          "url": "https://static.crates.io/crates/data-encoding/2.11.1/download"
         }
       },
       "targets": [
@@ -8204,7 +8204,7 @@
           }
         }
       ],
-      "version": "2.11.0"
+      "version": "2.11.1"
     },
     "datafusion 53.1.0": {
       "common_attrs": {
@@ -12337,7 +12337,7 @@
         ],
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           }
         ],
@@ -12609,7 +12609,7 @@
       ],
       "version": "0.4.2"
     },
-    "equivalent 1.0.2": {
+    "equivalent 1.0.3": {
       "common_attrs": {
         "edition": "2015"
       },
@@ -12624,8 +12624,8 @@
       "package_url": "https://github.com/indexmap-rs/equivalent",
       "repository": {
         "Http": {
-          "sha256": "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f",
-          "url": "https://static.crates.io/crates/equivalent/1.0.2/download"
+          "sha256": "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826",
+          "url": "https://static.crates.io/crates/equivalent/1.0.3/download"
         }
       },
       "targets": [
@@ -12636,7 +12636,7 @@
           }
         }
       ],
-      "version": "1.0.2"
+      "version": "1.0.3"
     },
     "erased-serde 0.3.31": {
       "common_attrs": {
@@ -13020,7 +13020,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             }
           ],
@@ -13520,7 +13520,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             }
           ],
@@ -14818,7 +14818,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -14982,7 +14982,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             }
           ],
@@ -15034,7 +15034,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             }
           ],
@@ -15147,7 +15147,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -15455,7 +15455,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -15664,7 +15664,7 @@
             "target": "allocator_api2"
           },
           {
-            "id": "equivalent 1.0.2",
+            "id": "equivalent 1.0.3",
             "target": "equivalent"
           },
           {
@@ -15715,7 +15715,7 @@
             "target": "allocator_api2"
           },
           {
-            "id": "equivalent 1.0.2",
+            "id": "equivalent 1.0.3",
             "target": "equivalent"
           },
           {
@@ -17910,7 +17910,7 @@
             "target": "archery"
           },
           {
-            "id": "equivalent 1.0.2",
+            "id": "equivalent 1.0.3",
             "target": "equivalent"
           },
           {
@@ -18051,7 +18051,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "autocfg 1.5.0",
+            "id": "autocfg 1.5.1",
             "target": "autocfg"
           }
         ]
@@ -18108,7 +18108,7 @@
         ],
         "deps": [
           {
-            "id": "equivalent 1.0.2",
+            "id": "equivalent 1.0.3",
             "target": "equivalent"
           },
           {
@@ -18318,7 +18318,7 @@
             "target": "bitflags"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -19080,7 +19080,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -19345,7 +19345,7 @@
         ],
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -21796,7 +21796,7 @@
             "target": "lance_testing"
           },
           {
-            "id": "lazy_static 1.5.0",
+            "id": "lazy_static 1.5.1",
             "target": "lazy_static"
           },
           {
@@ -21895,7 +21895,7 @@
       ],
       "version": "0.30.0"
     },
-    "lazy_static 1.5.0": {
+    "lazy_static 1.5.1": {
       "common_attrs": {
         "edition": "2015"
       },
@@ -21910,8 +21910,8 @@
       "package_url": "https://github.com/rust-lang-nursery/lazy-static.rs",
       "repository": {
         "Http": {
-          "sha256": "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe",
-          "url": "https://static.crates.io/crates/lazy_static/1.5.0/download"
+          "sha256": "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb",
+          "url": "https://static.crates.io/crates/lazy_static/1.5.1/download"
         }
       },
       "targets": [
@@ -21922,7 +21922,7 @@
           }
         }
       ],
-      "version": "1.5.0"
+      "version": "1.5.1"
     },
     "leb128fmt 0.1.0": {
       "common_attrs": {
@@ -22954,7 +22954,7 @@
             "target": "fnv"
           },
           {
-            "id": "lazy_static 1.5.0",
+            "id": "lazy_static 1.5.1",
             "target": "lazy_static"
           },
           {
@@ -23053,7 +23053,7 @@
             "target": "bitflags"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -23123,7 +23123,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -23660,7 +23660,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "autocfg 1.5.0",
+            "id": "autocfg 1.5.1",
             "target": "autocfg"
           }
         ]
@@ -23712,7 +23712,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           }
         ],
@@ -23746,7 +23746,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -23785,7 +23785,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -23898,7 +23898,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "autocfg 1.5.0",
+            "id": "autocfg 1.5.1",
             "target": "autocfg"
           }
         ]
@@ -24216,7 +24216,7 @@
             "target": "crossbeam_utils"
           },
           {
-            "id": "equivalent 1.0.2",
+            "id": "equivalent 1.0.3",
             "target": "equivalent"
           },
           {
@@ -24771,7 +24771,7 @@
             "target": "bitflags"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -24830,7 +24830,7 @@
             "target": "bitflags"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -24898,7 +24898,7 @@
             "target": "bitflags"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -25361,7 +25361,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "autocfg 1.5.0",
+            "id": "autocfg 1.5.1",
             "target": "autocfg"
           }
         ]
@@ -26048,7 +26048,7 @@
             "target": "bitflags"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -26884,7 +26884,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -27699,7 +27699,7 @@
         },
         "deps": [
           {
-            "id": "siphasher 1.0.3",
+            "id": "siphasher 1.0.4",
             "target": "siphasher"
           }
         ],
@@ -27733,7 +27733,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "siphasher 1.0.3",
+            "id": "siphasher 1.0.4",
             "target": "siphasher"
           }
         ],
@@ -27771,7 +27771,7 @@
         ],
         "deps": [
           {
-            "id": "siphasher 1.0.3",
+            "id": "siphasher 1.0.4",
             "target": "siphasher"
           }
         ],
@@ -28602,7 +28602,7 @@
         ],
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -28610,7 +28610,7 @@
             "target": "fnv"
           },
           {
-            "id": "lazy_static 1.5.0",
+            "id": "lazy_static 1.5.1",
             "target": "lazy_static"
           },
           {
@@ -29175,7 +29175,7 @@
               "target": "bytemuck"
             },
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -30538,7 +30538,7 @@
               "target": "bitstream_io"
             },
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -32597,7 +32597,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -33948,7 +33948,7 @@
               "target": "bitflags"
             },
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -36253,7 +36253,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -36307,7 +36307,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -36360,7 +36360,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -36414,7 +36414,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -36462,7 +36462,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "lazy_static 1.5.0",
+            "id": "lazy_static 1.5.1",
             "target": "lazy_static"
           }
         ],
@@ -36848,7 +36848,7 @@
       ],
       "version": "0.3.11"
     },
-    "siphasher 1.0.3": {
+    "siphasher 1.0.4": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -36857,7 +36857,8 @@
         "edition": "2018"
       },
       "library_target_name": "siphasher",
-      "license": "MIT/Apache-2.0",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
       "license_ids": [
         "Apache-2.0",
         "MIT"
@@ -36866,8 +36867,8 @@
       "package_url": "https://github.com/jedisct1/rust-siphash",
       "repository": {
         "Http": {
-          "sha256": "8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649",
-          "url": "https://static.crates.io/crates/siphasher/1.0.3/download"
+          "sha256": "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256",
+          "url": "https://static.crates.io/crates/siphasher/1.0.4/download"
         }
       },
       "targets": [
@@ -36878,7 +36879,7 @@
           }
         }
       ],
-      "version": "1.0.3"
+      "version": "1.0.4"
     },
     "slab 0.4.12": {
       "common_attrs": {
@@ -37612,7 +37613,7 @@
             "target": "bytes"
           },
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -37801,7 +37802,7 @@
         ],
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
@@ -38258,7 +38259,7 @@
         "deps": {
           "common": [
             {
-              "id": "cfg-if 1.0.4",
+              "id": "cfg-if 1.0.5",
               "target": "cfg_if"
             },
             {
@@ -38578,7 +38579,7 @@
             "target": "dupe"
           },
           {
-            "id": "equivalent 1.0.2",
+            "id": "equivalent 1.0.3",
             "target": "equivalent"
           },
           {
@@ -38763,7 +38764,7 @@
         ],
         "deps": [
           {
-            "id": "equivalent 1.0.2",
+            "id": "equivalent 1.0.3",
             "target": "equivalent"
           },
           {
@@ -40831,7 +40832,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "lazy_static 1.5.0",
+            "id": "lazy_static 1.5.1",
             "target": "lazy_static"
           },
           {
@@ -41162,7 +41163,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           }
         ],
@@ -43224,7 +43225,7 @@
             "target": "bytes"
           },
           {
-            "id": "data-encoding 2.11.0",
+            "id": "data-encoding 2.11.1",
             "target": "data_encoding"
           },
           {
@@ -44614,7 +44615,7 @@
         ],
         "deps": [
           {
-            "id": "cfg-if 1.0.4",
+            "id": "cfg-if 1.0.5",
             "target": "cfg_if"
           },
           {
