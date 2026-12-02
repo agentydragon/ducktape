@@ -1683,6 +1683,13 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 				}
 				wake := &scriptedWake{}
 				worker.Wake = wake
+				if test.openingState == store.SessionWaitingState {
+					// Make the retry eligible without depending on how long the database calls take.
+					if retry := worker.retryFor(sessionID); retry.workID != "session:"+sessionID {
+						t.Fatalf("retry scheduled for %q, want opening %s", retry.workID, sessionID)
+					}
+					worker.clearRetry(sessionID)
+				}
 				if err := worker.processSession(ctx, sessionID); err != nil {
 					t.Fatal(err)
 				}
@@ -1706,7 +1713,14 @@ func TestSessionOutcomesFenceQueuedWork(t *testing.T) {
 					if len(runtime.calls) != 1 || <-runtime.calls != commandID || row.Admission == nil {
 						t.Fatal("admitted opening did not release its command")
 					}
-				} else if len(runtime.calls) != 0 || row.Admission != nil {
+					return
+				}
+				if test.openingState == store.SessionWaitingState {
+					if len(runtime.calls) != 1 || <-runtime.calls != "opening:"+sessionID {
+						t.Fatal("retry did not send the same opening exactly once")
+					}
+				}
+				if len(runtime.calls) != 0 || row.Admission != nil {
 					t.Fatal("unconfirmed opening delivered or replayed work")
 				}
 			})
