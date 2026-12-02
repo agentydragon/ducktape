@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "48f5e552a3bb2e0b596ed6ef3b13cc8dcc4f9f4e444fadf9efac1c7a3627da7e",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1182,7 +1182,7 @@
         "edition": "2018",
         "proc_macro_deps": [
           {
-            "id": "rustversion 1.0.22",
+            "id": "rustversion 1.0.23",
             "target": "rustversion"
           }
         ]
@@ -5032,7 +5032,7 @@
         "edition": "2018",
         "proc_macro_deps": [
           {
-            "id": "rustversion 1.0.22",
+            "id": "rustversion 1.0.23",
             "target": "rustversion"
           }
         ]
@@ -5632,7 +5632,7 @@
             "target": "anstyle"
           },
           {
-            "id": "clap_lex 1.1.0",
+            "id": "clap_lex 1.1.2",
             "target": "clap_lex"
           },
           {
@@ -5717,7 +5717,7 @@
       ],
       "version": "4.6.9"
     },
-    "clap_lex 1.1.0": {
+    "clap_lex 1.1.2": {
       "common_attrs": {
         "edition": "2024"
       },
@@ -5732,8 +5732,8 @@
       "package_url": "https://github.com/clap-rs/clap",
       "repository": {
         "Http": {
-          "sha256": "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9",
-          "url": "https://static.crates.io/crates/clap_lex/1.1.0/download"
+          "sha256": "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79",
+          "url": "https://static.crates.io/crates/clap_lex/1.1.2/download"
         }
       },
       "targets": [
@@ -5744,7 +5744,7 @@
           }
         }
       ],
-      "version": "1.1.0"
+      "version": "1.1.2"
     },
     "clipboard-win 5.4.1": {
       "common_attrs": {
@@ -6118,7 +6118,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "rustversion 1.0.22",
+            "id": "rustversion 1.0.23",
             "target": "rustversion"
           }
         ]
@@ -14809,7 +14809,7 @@
         ],
         "proc_macro_deps": [
           {
-            "id": "rustversion 1.0.22",
+            "id": "rustversion 1.0.23",
             "target": "rustversion"
           }
         ]
@@ -18277,7 +18277,7 @@
           "selects": {
             "cfg(target_family = \"wasm\")": [
               {
-                "id": "rustversion 1.0.22",
+                "id": "rustversion 1.0.23",
                 "target": "rustversion"
               }
             ]
@@ -33738,7 +33738,7 @@
       ],
       "version": "0.103.13"
     },
-    "rustversion 1.0.22": {
+    "rustversion 1.0.23": {
       "build_script_attrs": {},
       "common_attrs": {
         "edition": "2018",
@@ -33757,8 +33757,8 @@
       "package_url": "https://github.com/dtolnay/rustversion",
       "repository": {
         "Http": {
-          "sha256": "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d",
-          "url": "https://static.crates.io/crates/rustversion/1.0.22/download"
+          "sha256": "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f",
+          "url": "https://static.crates.io/crates/rustversion/1.0.23/download"
         }
       },
       "targets": [
@@ -33775,7 +33775,7 @@
           }
         }
       ],
-      "version": "1.0.22"
+      "version": "1.0.23"
     },
     "rusty-fork 0.3.1": {
       "common_attrs": {
@@ -39286,7 +39286,7 @@
         "edition": "2018",
         "proc_macro_deps": [
           {
-            "id": "rustversion 1.0.22",
+            "id": "rustversion 1.0.23",
             "target": "rustversion"
           }
         ]
@@ -44602,7 +44602,7 @@
         "proc_macro_deps": [
           {
             "alias": "rustversion_compat",
-            "id": "rustversion 1.0.22",
+            "id": "rustversion 1.0.23",
             "target": "rustversion"
           }
         ]
