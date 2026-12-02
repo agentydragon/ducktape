@@ -278,7 +278,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
                         model="test-model",
                     ).events
                 )
-            async with await endpoint.next() as exchange:
+            async with await endpoint.next_after_cold_tool() as exchange:
                 outputs = [
                     item
                     for item in exchange.request.body["input"]
@@ -395,7 +395,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
                 await exchange.send(
                     *response_stream([CustomToolCall("read-recovery", "exec", source)], model="test-model").events
                 )
-            async with await endpoint.next() as exchange:
+            async with await endpoint.next_after_cold_tool() as exchange:
                 assert output in json.dumps(exchange.request.body["input"])
                 await exchange.send(*response_stream([Message("completed after reconnect")], model="test-model").events)
             assert (
