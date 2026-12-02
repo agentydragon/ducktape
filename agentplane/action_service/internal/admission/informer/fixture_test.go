@@ -8,13 +8,12 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -23,33 +22,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 )
 
-var (
-	fixtures atomic.Int32
+var fixtures atomic.Int32
 
-	server    *kubeapiserver.Server
-	apiClient client.WithWatch
-	apiScheme = runtime.NewScheme()
-)
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
-// TestMain runs one API server for every test; each test works in namespaces of its own.
-func TestMain(m *testing.M) {
-	os.Exit(policyservicetesting.RunTests(func() int {
-		return kubeapiserver.Run(m, func(started *kubeapiserver.Server) (err error) {
-			server = started
-			for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme} {
-				if err := add(apiScheme); err != nil {
-					return err
-				}
-			}
-			apiClient, err = client.NewWithWatch(server.Config, client.Options{Scheme: apiScheme})
-			return err
-		})
-	}))
-}
-
-// fixture is one test's namespaces, its Index, and an Informer against the shared API server.
+// fixture is one test's policy namespaces, its Index, and an Informer backed by PolicyService.
 type fixture struct {
-	kubeapiserver.TestClient
 	t     *testing.T
 	index *Index
 	// policy holds the PolicySets and PolicyBindings, callers the accounts they name, and elsewhere is a namespace
@@ -62,15 +40,17 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	prefix := fmt.Sprintf("test-%d", fixtures.Add(1))
+	scheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
 	f := &fixture{
-		t: t, TestClient: kubeapiserver.NewTestClient(t, apiClient),
+		t:      t,
 		policy: prefix + "-policy", callers: prefix + "-callers", elsewhere: prefix + "-elsewhere",
 	}
-	for _, namespace := range []string{f.policy, f.callers, f.elsewhere} {
-		f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}})
-	}
-	f.identities = policyservicetesting.New(t, apiClient, f.policy, peertls.ActionsURI)
-	f.otherPolicies = policyservicetesting.New(t, apiClient, f.elsewhere, peertls.ActionsURI)
+	f.identities = policyservicetesting.New(t, objects, f.policy, peertls.ActionsURI)
+	f.otherPolicies = policyservicetesting.New(t, objects, f.elsewhere, peertls.ActionsURI)
 	return f
 }
 
