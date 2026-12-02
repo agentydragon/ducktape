@@ -8,7 +8,7 @@ tf_providers_versions(
         "kubernetes": "hashicorp/kubernetes:~>3.2.0",
         "routeros": "terraform-routeros/routeros:~>1.99.0",
     },
-    tf_version = "1.12.6",
+    tf_version = "1.13.11",
 )
 
 tf_module(
