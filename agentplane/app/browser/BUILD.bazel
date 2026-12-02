@@ -94,6 +94,7 @@ py_test(
     srcs = ["test_thread_window_browser.py"],
     exec_properties = _BROWSER_IMAGE_EXEC_PROPERTIES,
     requires_docker = True,
+    shard_count = 2,
     deps = [
         ":conftest",
         "//:conftest",
