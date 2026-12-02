@@ -34,8 +34,9 @@ Service count, which listeners and workers share a binary or deployment, and whi
 a schema or database are design choices. So is the way operators declare configuration. Kubernetes
 custom resources were once assumed to be the authoritative store for Agentplane objects. Today
 PolicyService owns Identities, policy sets and bindings in PostgreSQL, and Crossplane reconciles
-Git-authored declarations through its API. The placement of Sandbox and workload credential
-registrations is still open. [Current storage decisions](#boundaries-discussed-so-far)
+Git-authored declarations through its API. The agreed direction for the durable Sandbox record
+is an Agentplane database. Its successor objects, their database allocation and the home for
+workload credential registrations are open. [Environment model](#what-is-an-environment-across-backends)
 
 Each extra deployment has startup, configuration, migration or service-identity costs. A shared
 process also shares its privileges and failures. An Identity and its grants can share a transaction
@@ -188,17 +189,24 @@ storage direction leaves that process decision open.
 
 ### What is an Environment across backends?
 
-**Agreed model:** an **Environment** is the durable target a Session selects. The Environment
-registration holds its UID, name and acting Identity binding. A Session can select it before
-a runtime connects and keep targeting the same UID after the runtime disconnects or restarts.
-The runtime attachment reports readiness; a separate, optional provisioning request tells a
-backend to start or stop compute. Use `Sandbox` for the existing Kubernetes kind. A local
-process should be able to attach to its registered Environment without a Kubernetes object.
+An **Environment** is the durable target a Session selects. Its registration holds its UID,
+name and acting Identity binding. A Session can select it before a runtime connects and keep
+targeting the same UID after the runtime disconnects or restarts.
+The runtime reports readiness when it attaches. A request to start or stop compute is optional.
+A locally started process should be able to attach without a Kubernetes object.
 
-**Open:** PostgreSQL could own an Environment record, and Crossplane could let GitOps operators
-declare one through the Agentplane API. Another option is to keep the Sandbox CR authoritative
-for the Kubernetes backend and give other backends their own way to register an Environment.
-Compare what the common API needs to remember across a backend restart before choosing.
+**Storage direction agreed, December 2.** Today the Kubernetes `Sandbox` CR is authoritative.
+The durable record that replaces it will live in an Agentplane database, including for Environments
+whose compute runs on Kubernetes. Kubernetes will still own the concrete Pods or VMs and report
+their state. A Crossplane declaration could let GitOps operators manage an Environment through
+the Agentplane API.
+
+**Open design question.** Which parts need their own records? For example, an optional field on
+the Environment could express the desire to run managed compute. Giving a provisioning request
+its own ID would let a caller refer to an earlier request after a new one supersedes it. Do we
+need that operation? Similarly, readiness can be learned from a reconnecting runtime. Which
+attachment facts must a replacement replica remember to avoid routing commands to a stale runtime?
+The answers inform the API, table layout and owning service.
 
 Consider two ways the same Environment could become available. In one, Agentplane is asked
 to keep it running; a provisioner creates the Pod or container. In the other, an operator
@@ -222,11 +230,11 @@ distinct observations regardless of backend.
 
 #### Sketch: two ways to start an Environment
 
-These names and fields illustrate a possible API. The operator registers an Environment once.
-Sessions target its UID even when there is no runtime connected. The task DAG tracks the storage
-decision and the evidence needed before implementation. [Environment design task](task_dag.md#sandbox_record_db--choose-where-environment-registration-and-provisioning-intent-live)
+The rows illustrate responsibilities in two example workflows. They can share API objects,
+tables and services. The operator registers an Environment once. Sessions target its UID even
+when there is no runtime connected. [Environment design task](task_dag.md#sandbox_record_db--design-the-database-records-that-replace-the-durable-sandbox-record)
 
-| Record                          | Example fields                                                                                            | Source of truth                                                                |
+| Concept                         | Example fields                                                                                            | Source of truth                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Environment                     | UID, display name, acting Identity UID; derived availability and current attachment                       | Operator chooses the binding; availability follows the attachment.             |
 | Runtime credential registration | Environment UID, authorized SPIFFE subject, trust domain, revoked state                                   | Agentplane authorizes attachment; an issuer issues and renews the certificate. |

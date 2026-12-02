@@ -5,7 +5,8 @@ workflow, its dependencies and the scope of that configuration is open. The
 [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) records the
 requirements and a candidate test migration. The comparison below describes the earlier
 Kubernetes-backed implementation. Since then, Identities, policy sets and bindings have moved
-to PostgreSQL.
+to PostgreSQL. The durable record now held in the Sandbox CR will also move to an Agentplane
+database. The review is deciding its shape. [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
 ## Kubernetes dependencies in the original comparison
 
@@ -116,7 +117,7 @@ than tofu-controller or an importer.
 - **Kinds that fit:** `Identity`, `PolicySet`, `PolicyBinding`. The Identity `launch_sandbox` makes
   for each Sandbox would be a row only, never a CR, which also keeps per-Session records out of
   etcd; Flux-declared ones arrive through the reconciler.
-- **Kinds that stay Kubernetes objects:** those whose output is Kubernetes (`KubernetesRoleSet`,
+- **Kinds the November proposal left in Kubernetes:** those whose output is Kubernetes (`KubernetesRoleSet`,
   `ServiceAccountGrant`, `ManagedServiceAccount`), `WorkloadCredential`, which is bound to a Pod and
   feeds cert-manager, and `Sandbox` and `SandboxTemplate`, which the Sandbox Controller turns into
   Pods.

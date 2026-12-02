@@ -496,8 +496,9 @@ Reasons given: no apiserver load from Agentplane's traffic, indexing and queries
 no hard Kubernetes dependency. The operator's bar: move first where today's straddling ownership is
 "obviously wrong", suspecting Identity, WorkloadCredentials and Sandboxes; Identity they called "a
 pretty clear case" ([Identity ownership](identity_ownership.md)). The [principles](../docs/principles.md) now
-require a useful installation without Kubernetes.
-D4 remains one possible implementation.
+require a useful installation without Kubernetes. On December 2 the operator selected an Agentplane
+database for the durable Sandbox record. The object boundaries and database allocation are open.
+[Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
 ## Assumed by a lane and never confirmed
 
