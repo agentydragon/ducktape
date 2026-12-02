@@ -53,6 +53,7 @@ pid1_go_test(
     srcs = glob(["*_test.go"]),
     embed = [":session"],
     race = "on",
+    shard_count = 2,
     deps = [
         "//agentplane/env/runtime/codexappserver",
         "//agentplane/env/runtime/harness",
