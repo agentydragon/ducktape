@@ -158,7 +158,7 @@ def _database(scope: Construct) -> Cluster:
         image_name=None,
         profile=cluster.OVH_PIRAEUS_SSD,
         # Leave room for the old and replacement cache databases to coexist during migration.
-        size="16Gi",
+        size="24Gi",
         resize_in_use_volumes=True,
         instances=2,
         initdb=cluster.same_owner_initdb("attic"),
