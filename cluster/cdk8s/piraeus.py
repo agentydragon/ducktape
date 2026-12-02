@@ -218,7 +218,7 @@ def operator_chart(app: App) -> Chart:
         NAMESPACE,
         repository=repository,
         chart="piraeus",
-        version="2.12.0",
+        version="2.12.1",
         interval="30m",
         timeout="10m",
         install=RETRY_FAILED_INSTALL,

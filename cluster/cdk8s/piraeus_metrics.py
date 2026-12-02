@@ -100,7 +100,7 @@ def add_thin_pool_monitoring(
                     containers=[
                         k8s.Container(
                             name="lvm-collector",
-                            image="quay.io/piraeusdatastore/piraeus-server:v1.35.2",
+                            image="quay.io/piraeusdatastore/piraeus-server:v1.35.3",
                             image_pull_policy="IfNotPresent",
                             command=["/bin/sh", "/collector/collect.sh"],
                             env=[
