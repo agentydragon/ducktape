@@ -64,7 +64,7 @@ spec:
         kind: HelmRepository
         name: external-dns
         namespace: external-dns
-      version: 1.22.0
+      version: 1.24.0
   install:
     remediation:
       retries: 3
