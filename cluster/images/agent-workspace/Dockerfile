@@ -5,7 +5,7 @@
 #
 # The image holds NO credentials: the LiteLLM virtual key arrives via the
 # SandboxTemplate's env (reflected Secret).
-FROM node:24.21.0-bookworm-slim@sha256:713cfbf4a0ac19f40e1bb9919893e126b74a5c8cf5d0623c9f89515c8f74c6fa
+FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
