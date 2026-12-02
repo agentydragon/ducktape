@@ -3728,8 +3728,8 @@ flowchart LR
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
     IDENTITY_DB_CLEANUP[Remove obsolete Identity types and settings]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
-    SANDBOX_RECORD_DB[Unscheduled direction: the Sandbox record lives in Agentplane's database; a reconciler realizes it in Kubernetes]
-    SANDBOX_RECORD_DB -. Sandbox claim becomes a reference .-> IDENTITY_CLAIMS_RETIRE
+    SANDBOX_RECORD_DB[Open design: where Environment registration and provisioning intent live]
+    SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
