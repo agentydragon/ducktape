@@ -95,7 +95,7 @@ def _ollama_container() -> k8s.Container:
     probe_action = k8s.HttpGetAction(path="/", port=k8s.IntOrString.from_string("ollama"))
     return k8s.Container(
         name="ollama",
-        image="ollama/ollama:0.34.4",
+        image="ollama/ollama:0.40.19",
         ports=[k8s.ContainerPort(name="ollama", container_port=SERVICE.pod_port, protocol="TCP")],
         env=[
             k8s.EnvVar(name="OLLAMA_MODELS", value=_MODELS_DIR),
@@ -141,7 +141,7 @@ def _ollama_container() -> k8s.Container:
 def _link_ssd_models_container() -> k8s.Container:
     return k8s.Container(
         name="link-ssd-models",
-        image="ollama/ollama:0.34.4",
+        image="ollama/ollama:0.40.19",
         command=["/bin/sh", f"{_SCRIPTS_DIR}/{_LINK_SCRIPT}"],
         resources=container_resources(cpu="10m", memory="16Mi", memory_limit="64Mi"),
         volume_mounts=[
@@ -307,7 +307,7 @@ def _setup_job(scope: Construct, scripts: ConfigMap) -> None:
                         # serving Deployment keeps its SSD mount read-only.
                         k8s.Container(
                             name="registration-api",
-                            image="ollama/ollama:0.34.4",
+                            image="ollama/ollama:0.40.19",
                             args=["serve"],
                             restart_policy="Always",
                             env=[
