@@ -1,5 +1,5 @@
 {
-  "checksum": "001798a3044f8a4f1c060dc64a2fffcee8a132fce22c92ace85d7d28483c1609",
+  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -16234,7 +16234,7 @@
             "target": "serde"
           },
           {
-            "id": "triomphe 0.1.15",
+            "id": "triomphe 0.1.17",
             "target": "triomphe"
           }
         ],
@@ -27087,7 +27087,7 @@
             "target": "take_mut"
           },
           {
-            "id": "triomphe 0.1.15",
+            "id": "triomphe 0.1.17",
             "target": "triomphe"
           }
         ],
@@ -44161,7 +44161,7 @@
       ],
       "version": "0.1.9"
     },
-    "triomphe 0.1.15": {
+    "triomphe 0.1.17": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -44192,8 +44192,8 @@
       "package_url": "https://github.com/Manishearth/triomphe",
       "repository": {
         "Http": {
-          "sha256": "dd69c5aa8f924c7519d6372789a74eac5b94fb0f8fcf0d4a97eb0bfc3e785f39",
-          "url": "https://static.crates.io/crates/triomphe/0.1.15/download"
+          "sha256": "0d15f4f5898bcfc5d8a8e45ed30b2f108d710c1a2e5489dbf80e078f707181bc",
+          "url": "https://static.crates.io/crates/triomphe/0.1.17/download"
         }
       },
       "targets": [
@@ -44204,7 +44204,7 @@
           }
         }
       ],
-      "version": "0.1.15"
+      "version": "0.1.17"
     },
     "try-lock 0.2.5": {
       "common_attrs": {
