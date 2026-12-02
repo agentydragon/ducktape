@@ -372,7 +372,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -758,7 +758,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1144,7 +1144,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1530,7 +1530,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -1916,7 +1916,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -2302,7 +2302,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -2688,7 +2688,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3074,7 +3074,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3460,7 +3460,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
@@ -3846,7 +3846,7 @@ spec:
             - --collector.textfile
             - --collector.textfile.directory=/textfiles
             - --web.listen-address=:9100
-          image: quay.io/prometheus/node-exporter:v1.12.1
+          image: quay.io/prometheus/node-exporter:v1.13.1
           imagePullPolicy: IfNotPresent
           name: node-exporter
           ports:
