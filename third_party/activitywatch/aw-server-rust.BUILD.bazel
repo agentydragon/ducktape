@@ -259,5 +259,6 @@ rust_binary(
         "@aw_server_crates//:rocket",
         # Linux-only deps (select() not used here; on non-Linux these are just unused)
         "@aw_server_crates//:sd-notify",
+        "@aw_server_crates//:serde_json",
     ],
 )
