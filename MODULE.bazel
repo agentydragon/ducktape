@@ -80,7 +80,7 @@ single_version_override(
 )
 
 bazel_dep(name = "rules_shell", version = "0.8.0")
-bazel_dep(name = "aspect_rules_lint", version = "2.9.0")
+bazel_dep(name = "aspect_rules_lint", version = "2.9.1")
 bazel_dep(name = "rules_multirun", version = "0.14.0")  # Required by format_multirun
 bazel_dep(name = "rules_multitool", version = "1.11.1")
 bazel_dep(name = "package_metadata", version = "0.0.15")  # Required by image_pins extension (oci_pull repos reference it)
