@@ -1,5 +1,5 @@
 {
-  "checksum": "b79820f3e22df069978a518f846efc3e5627cdbe4d833b86af06b0772dae822d",
+  "checksum": "438306120aa1b61ed6c8114e5f0e06ef96d6dcca6f0dae9a977dd395f24a6e34",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -65,6 +65,7 @@
     "cfg(all(target_family = \"wasm\", target_os = \"unknown\"))": [
       "wasm32-unknown-unknown"
     ],
+    "cfg(all(target_os = \"emscripten\", wasm_bindgen_unstable_tokio))": [],
     "cfg(all(target_os = \"uefi\", getrandom_backend = \"efi_rng\"))": [],
     "cfg(all(unix, not(target_os = \"android\"), not(target_vendor = \"apple\"), not(target_arch = \"wasm32\")))": [
       "aarch64-unknown-linux-gnu",
@@ -5339,11 +5340,11 @@
             ],
             "wasm32-unknown-unknown": [
               {
-                "id": "js-sys 0.3.97",
+                "id": "js-sys 0.3.107",
                 "target": "js_sys"
               },
               {
-                "id": "wasm-bindgen 0.2.120",
+                "id": "wasm-bindgen 0.2.130",
                 "target": "wasm_bindgen"
               }
             ],
@@ -15405,11 +15406,11 @@
             "target": "futures_core"
           },
           {
-            "id": "js-sys 0.3.97",
+            "id": "js-sys 0.3.107",
             "target": "js_sys"
           },
           {
-            "id": "wasm-bindgen 0.2.120",
+            "id": "wasm-bindgen 0.2.130",
             "target": "wasm_bindgen"
           }
         ],
@@ -17263,7 +17264,7 @@
           "selects": {
             "cfg(all(target_arch = \"wasm32\", target_os = \"unknown\"))": [
               {
-                "id": "js-sys 0.3.97",
+                "id": "js-sys 0.3.107",
                 "target": "js_sys"
               },
               {
@@ -17271,7 +17272,7 @@
                 "target": "log"
               },
               {
-                "id": "wasm-bindgen 0.2.120",
+                "id": "wasm-bindgen 0.2.130",
                 "target": "wasm_bindgen"
               }
             ],
@@ -19458,7 +19459,7 @@
       ],
       "version": "0.1.35"
     },
-    "js-sys 0.3.97": {
+    "js-sys 0.3.107": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -19475,11 +19476,7 @@
             "target": "futures_util"
           },
           {
-            "id": "once_cell 1.21.4",
-            "target": "once_cell"
-          },
-          {
-            "id": "wasm-bindgen 0.2.120",
+            "id": "wasm-bindgen 0.2.130",
             "target": "wasm_bindgen"
           }
         ],
@@ -19496,8 +19493,8 @@
       "package_url": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys",
       "repository": {
         "Http": {
-          "sha256": "a1840c94c045fbcf8ba2812c95db44499f7c64910a912551aaaa541decebcacf",
-          "url": "https://static.crates.io/crates/js-sys/0.3.97/download"
+          "sha256": "8dc09d2154098bbf4ef54eab6b117a3c24cbbffe94046b16ee6d6d4510584d3a",
+          "url": "https://static.crates.io/crates/js-sys/0.3.107/download"
         }
       },
       "targets": [
@@ -19508,7 +19505,7 @@
           }
         }
       ],
-      "version": "0.3.97"
+      "version": "0.3.107"
     },
     "jsonb 0.5.6": {
       "common_attrs": {
@@ -19632,7 +19629,7 @@
                 "target": "getrandom"
               },
               {
-                "id": "js-sys 0.3.97",
+                "id": "js-sys 0.3.107",
                 "target": "js_sys"
               }
             ]
@@ -25990,7 +25987,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "wasm-bindgen-futures 0.4.70",
+                "id": "wasm-bindgen-futures 0.4.80",
                 "target": "wasm_bindgen_futures"
               },
               {
@@ -26194,7 +26191,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "wasm-bindgen-futures 0.4.70",
+                "id": "wasm-bindgen-futures 0.4.80",
                 "target": "wasm_bindgen_futures"
               },
               {
@@ -26643,7 +26640,7 @@
           "selects": {
             "cfg(all(target_arch = \"wasm32\", not(target_os = \"wasi\")))": [
               {
-                "id": "js-sys 0.3.97",
+                "id": "js-sys 0.3.107",
                 "target": "js_sys"
               }
             ]
@@ -32061,7 +32058,7 @@
             ],
             "cfg(target_arch = \"wasm32\")": [
               {
-                "id": "js-sys 0.3.97",
+                "id": "js-sys 0.3.107",
                 "target": "js_sys"
               },
               {
@@ -32069,15 +32066,15 @@
                 "target": "serde_json"
               },
               {
-                "id": "wasm-bindgen 0.2.120",
+                "id": "wasm-bindgen 0.2.130",
                 "target": "wasm_bindgen"
               },
               {
-                "id": "wasm-bindgen-futures 0.4.70",
+                "id": "wasm-bindgen-futures 0.4.80",
                 "target": "wasm_bindgen_futures"
               },
               {
-                "id": "web-sys 0.3.97",
+                "id": "web-sys 0.3.107",
                 "target": "web_sys"
               }
             ],
@@ -32349,19 +32346,19 @@
             ],
             "cfg(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\")))": [
               {
-                "id": "js-sys 0.3.97",
+                "id": "js-sys 0.3.107",
                 "target": "js_sys"
               },
               {
-                "id": "wasm-bindgen 0.2.120",
+                "id": "wasm-bindgen 0.2.130",
                 "target": "wasm_bindgen"
               },
               {
-                "id": "wasm-bindgen-futures 0.4.70",
+                "id": "wasm-bindgen-futures 0.4.80",
                 "target": "wasm_bindgen_futures"
               },
               {
-                "id": "web-sys 0.3.97",
+                "id": "web-sys 0.3.107",
                 "target": "web_sys"
               }
             ],
@@ -45388,7 +45385,7 @@
             ],
             "wasm32-unknown-unknown": [
               {
-                "id": "wasm-bindgen 0.2.120",
+                "id": "wasm-bindgen 0.2.130",
                 "target": "wasm_bindgen"
               }
             ],
@@ -45519,7 +45516,7 @@
           "selects": {
             "wasm32-unknown-unknown": [
               {
-                "id": "wasm-bindgen 0.2.120",
+                "id": "wasm-bindgen 0.2.130",
                 "target": "wasm_bindgen"
               }
             ]
@@ -45905,11 +45902,11 @@
       ],
       "version": "0.4.0+wasi-0.3.0-rc-2026-01-06"
     },
-    "wasm-bindgen 0.2.120": {
+    "wasm-bindgen 0.2.130": {
       "build_script_attrs": {
         "link_deps": [
           {
-            "id": "wasm-bindgen-shared 0.2.120",
+            "id": "wasm-bindgen-shared 0.2.130",
             "target": "wasm_bindgen_shared"
           }
         ],
@@ -45932,11 +45929,7 @@
             "target": "cfg_if"
           },
           {
-            "id": "once_cell 1.21.4",
-            "target": "once_cell"
-          },
-          {
-            "id": "wasm-bindgen-shared 0.2.120",
+            "id": "wasm-bindgen-shared 0.2.130",
             "target": "wasm_bindgen_shared"
           }
         ],
@@ -45946,7 +45939,7 @@
         ],
         "proc_macro_deps": [
           {
-            "id": "wasm-bindgen-macro 0.2.120",
+            "id": "wasm-bindgen-macro 0.2.130",
             "target": "wasm_bindgen_macro"
           }
         ]
@@ -45962,8 +45955,8 @@
       "package_url": "https://github.com/wasm-bindgen/wasm-bindgen",
       "repository": {
         "Http": {
-          "sha256": "df52b6d9b87e0c74c9edfa1eb2d9bf85e5d63515474513aa50fa181b3c4f5db1",
-          "url": "https://static.crates.io/crates/wasm-bindgen/0.2.120/download"
+          "sha256": "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c",
+          "url": "https://static.crates.io/crates/wasm-bindgen/0.2.130/download"
         }
       },
       "targets": [
@@ -45980,24 +45973,34 @@
           }
         }
       ],
-      "version": "0.2.120"
+      "version": "0.2.130"
     },
-    "wasm-bindgen-futures 0.4.70": {
+    "wasm-bindgen-futures 0.4.80": {
       "common_attrs": {
         "crate_features": [
           "default",
           "std"
         ],
-        "deps": [
-          {
-            "id": "js-sys 0.3.97",
-            "target": "js_sys"
-          },
-          {
-            "id": "wasm-bindgen 0.2.120",
-            "target": "wasm_bindgen"
+        "deps": {
+          "common": [
+            {
+              "id": "js-sys 0.3.107",
+              "target": "js_sys"
+            },
+            {
+              "id": "wasm-bindgen 0.2.130",
+              "target": "wasm_bindgen"
+            }
+          ],
+          "selects": {
+            "cfg(all(target_os = \"emscripten\", wasm_bindgen_unstable_tokio))": [
+              {
+                "id": "tokio 1.54.1",
+                "target": "tokio"
+              }
+            ]
           }
-        ],
+        },
         "edition": "2021"
       },
       "library_target_name": "wasm_bindgen_futures",
@@ -46011,8 +46014,8 @@
       "package_url": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures",
       "repository": {
         "Http": {
-          "sha256": "af934872acec734c2d80e6617bbb5ff4f12b052dd8e6332b0817bce889516084",
-          "url": "https://static.crates.io/crates/wasm-bindgen-futures/0.4.70/download"
+          "sha256": "5e14e0327cb5368ad60ccb22d04a9827a693c95a926d8d125e9fa39e0baec501",
+          "url": "https://static.crates.io/crates/wasm-bindgen-futures/0.4.80/download"
         }
       },
       "targets": [
@@ -46023,9 +46026,9 @@
           }
         }
       ],
-      "version": "0.4.70"
+      "version": "0.4.80"
     },
-    "wasm-bindgen-macro 0.2.120": {
+    "wasm-bindgen-macro 0.2.130": {
       "common_attrs": {
         "deps": [
           {
@@ -46033,7 +46036,7 @@
             "target": "quote"
           },
           {
-            "id": "wasm-bindgen-macro-support 0.2.120",
+            "id": "wasm-bindgen-macro-support 0.2.130",
             "target": "wasm_bindgen_macro_support"
           }
         ],
@@ -46050,8 +46053,8 @@
       "package_url": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro",
       "repository": {
         "Http": {
-          "sha256": "78b1041f495fb322e64aca85f5756b2172e35cd459376e67f2a6c9dffcedb103",
-          "url": "https://static.crates.io/crates/wasm-bindgen-macro/0.2.120/download"
+          "sha256": "6e931a02a39abdbf66966fc35902b5ed58344750a70885bed4ebb3d8eaf28ed9",
+          "url": "https://static.crates.io/crates/wasm-bindgen-macro/0.2.130/download"
         }
       },
       "targets": [
@@ -46062,9 +46065,9 @@
           }
         }
       ],
-      "version": "0.2.120"
+      "version": "0.2.130"
     },
-    "wasm-bindgen-macro-support 0.2.120": {
+    "wasm-bindgen-macro-support 0.2.130": {
       "common_attrs": {
         "deps": [
           {
@@ -46080,11 +46083,11 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           },
           {
-            "id": "wasm-bindgen-shared 0.2.120",
+            "id": "wasm-bindgen-shared 0.2.130",
             "target": "wasm_bindgen_shared"
           }
         ],
@@ -46098,11 +46101,11 @@
         "MIT"
       ],
       "name": "wasm-bindgen-macro-support",
-      "package_url": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro-support",
+      "package_url": "https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support",
       "repository": {
         "Http": {
-          "sha256": "9dcd0ff20416988a18ac686d4d4d0f6aae9ebf08a389ff5d29012b05af2a1b41",
-          "url": "https://static.crates.io/crates/wasm-bindgen-macro-support/0.2.120/download"
+          "sha256": "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a",
+          "url": "https://static.crates.io/crates/wasm-bindgen-macro-support/0.2.130/download"
         }
       },
       "targets": [
@@ -46113,9 +46116,9 @@
           }
         }
       ],
-      "version": "0.2.120"
+      "version": "0.2.130"
     },
-    "wasm-bindgen-shared 0.2.120": {
+    "wasm-bindgen-shared 0.2.130": {
       "build_script_attrs": {
         "links": "wasm_bindgen"
       },
@@ -46142,8 +46145,8 @@
       "package_url": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared",
       "repository": {
         "Http": {
-          "sha256": "49757b3c82ebf16c57d69365a142940b384176c24df52a087fb748e2085359ea",
-          "url": "https://static.crates.io/crates/wasm-bindgen-shared/0.2.120/download"
+          "sha256": "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e",
+          "url": "https://static.crates.io/crates/wasm-bindgen-shared/0.2.130/download"
         }
       },
       "targets": [
@@ -46160,7 +46163,7 @@
           }
         }
       ],
-      "version": "0.2.120"
+      "version": "0.2.130"
     },
     "wasm-encoder 0.244.0": {
       "common_attrs": {
@@ -46259,19 +46262,19 @@
             "target": "futures_util"
           },
           {
-            "id": "js-sys 0.3.97",
+            "id": "js-sys 0.3.107",
             "target": "js_sys"
           },
           {
-            "id": "wasm-bindgen 0.2.120",
+            "id": "wasm-bindgen 0.2.130",
             "target": "wasm_bindgen"
           },
           {
-            "id": "wasm-bindgen-futures 0.4.70",
+            "id": "wasm-bindgen-futures 0.4.80",
             "target": "wasm_bindgen_futures"
           },
           {
-            "id": "web-sys 0.3.97",
+            "id": "web-sys 0.3.107",
             "target": "web_sys"
           }
         ],
@@ -46310,19 +46313,19 @@
             "target": "futures_util"
           },
           {
-            "id": "js-sys 0.3.97",
+            "id": "js-sys 0.3.107",
             "target": "js_sys"
           },
           {
-            "id": "wasm-bindgen 0.2.120",
+            "id": "wasm-bindgen 0.2.130",
             "target": "wasm_bindgen"
           },
           {
-            "id": "wasm-bindgen-futures 0.4.70",
+            "id": "wasm-bindgen-futures 0.4.80",
             "target": "wasm_bindgen_futures"
           },
           {
-            "id": "web-sys 0.3.97",
+            "id": "web-sys 0.3.107",
             "target": "web_sys"
           }
         ],
@@ -46407,7 +46410,7 @@
       ],
       "version": "0.244.0"
     },
-    "web-sys 0.3.97": {
+    "web-sys 0.3.107": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -46460,11 +46463,11 @@
         },
         "deps": [
           {
-            "id": "js-sys 0.3.97",
+            "id": "js-sys 0.3.107",
             "target": "js_sys"
           },
           {
-            "id": "wasm-bindgen 0.2.120",
+            "id": "wasm-bindgen 0.2.130",
             "target": "wasm_bindgen"
           }
         ],
@@ -46481,8 +46484,8 @@
       "package_url": "https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys",
       "repository": {
         "Http": {
-          "sha256": "2eadbac71025cd7b0834f20d1fe8472e8495821b4e9801eb0a60bd1f19827602",
-          "url": "https://static.crates.io/crates/web-sys/0.3.97/download"
+          "sha256": "d7d179596ff5ec0f6de4db64d54011bde6289cc49603d3a6e4ce3f329207ab88",
+          "url": "https://static.crates.io/crates/web-sys/0.3.107/download"
         }
       },
       "targets": [
@@ -46493,7 +46496,7 @@
           }
         }
       ],
-      "version": "0.3.97"
+      "version": "0.3.107"
     },
     "web-time 1.1.0": {
       "common_attrs": {
@@ -46502,11 +46505,11 @@
           "selects": {
             "cfg(all(target_family = \"wasm\", target_os = \"unknown\"))": [
               {
-                "id": "js-sys 0.3.97",
+                "id": "js-sys 0.3.107",
                 "target": "js_sys"
               },
               {
-                "id": "wasm-bindgen 0.2.120",
+                "id": "wasm-bindgen 0.2.130",
                 "target": "wasm_bindgen"
               }
             ]
