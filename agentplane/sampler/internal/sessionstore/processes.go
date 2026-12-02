@@ -199,7 +199,7 @@ func (s *Store) AbandonProcess(ctx context.Context, owner Owner, processID strin
 		if afterSequence != nil {
 			sequence = *afterSequence
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status='abandoned',buffered_output=$4,omitted_bytes=$5 WHERE id=$1 AND conversation_id=$2`,
+		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status='abandoned',buffered_output=COALESCE($4,''::bytea),omitted_bytes=$5 WHERE id=$1 AND conversation_id=$2`,
 			processID, owner.ConversationID, sequence, buffered, omitted); err != nil {
 			return err
 		}

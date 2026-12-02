@@ -1331,6 +1331,9 @@ func TestStoreEmptyProcessOutputRemainsNonNull(t *testing.T) {
 	if err := store.ProcessResult(t.Context(), owner, "empty-output", nil, executionstate.ProcessRunning, nil, false); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.AbandonProcess(t.Context(), owner, "empty-output", nil, outputbuffer.New(outputbuffer.MaxBytes), NestedUnknown, ""); err != nil {
+		t.Fatal(err)
+	}
 	var length int
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT octet_length(buffered_output) FROM sampler_process WHERE id=$1`, "empty-output").Scan(&length); err != nil {
 		t.Fatal(err)
