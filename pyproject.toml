@@ -253,7 +253,7 @@ dependencies = [
     "syrupy>=6.1.1",
     "pypdf>=6.18.1",
     "PyHamcrest>=2.1",
-    "mypy==2.3.1",
+    "mypy==2.4.1",
 
     # Protobuf and gRPC code generation for //agentplane/env/runtime/control: grpcio-tools bundles protoc
     # and the gRPC Python plugin; mypy-protobuf adds the .pyi stubs mypy reads.
