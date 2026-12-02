@@ -196,6 +196,11 @@ let
           python3Packages = pyfinal;
         };
         inherit (fastmcpPackages) fastmcp fastmcp-slim;
+        inherit (pkgs.callPackage ./opentelemetry.nix { python314Packages = pyfinal; })
+          opentelemetry-api
+          opentelemetry-sdk
+          opentelemetry-semantic-conventions
+          ;
       };
   };
   python314Packages = python314.pkgs;
