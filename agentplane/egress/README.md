@@ -196,15 +196,24 @@ database credential along with the ones it is meant to substitute. Staging uses
 
 ## Decision history
 
-`history.Log.Record` puts an immutable `decision.Record` on a bounded queue (2,000 by default,
-`decision_queue_size`) and returns; admission never waits for the database, and a record that does
-not fit is counted and dropped. One writer drains up to 100 records per batch (`decision_batch_size`),
-waking at least once a minute when idle, over a pool of two connections whose operations, connection
-waits and connects are each bounded to two seconds. A batch gets three attempts with exponential
-backoff from one second; a retry reuses the batch's event IDs and decision timestamps, and the insert
-is `ON CONFLICT (event_id) DO NOTHING`. Records already past the retention window are dropped before
-the write and counted as expired. Shutdown flushes for five seconds and counts what remains as
-shutdown loss. `GetHealth` reports the counters as `decision_history`.
+The proxy commits one redacted admission record to PostgreSQL before forwarding HTTP or opening
+a CONNECT tunnel. An intercepted CONNECT has its own commit before the proxy acknowledges it;
+each inner request commits separately before it can use an upstream connection. For opaque CONNECT
+the commit comes before the upstream TCP dial. PostgreSQL acknowledges only after flushing WAL,
+with synchronous replication according to the server configuration.
+
+The admission write has a two-second budget including time waiting for a connection from the shared
+two-connection pool. An error, deadline or lost commit acknowledgement returns `502` with
+`x-agentplane-egress: denied; reason=unavailable`; the proxy does not send that attempt upstream or
+retry it. The record may still exist if the commit succeeded but its acknowledgement was lost, or
+if the proxy stopped after the commit. A record describes admission and is not proof of forwarding.
+
+Policy and authentication denials still use a bounded, asynchronous queue (2,000 by default,
+`decision_queue_size`). One writer drains up to 100 denials per batch (`decision_batch_size`).
+A batch gets three attempts with exponential backoff from one second; a retry reuses the batch's
+event IDs and decision timestamps, and the insert is idempotent on event ID. Records already past
+retention and records lost to overflow, an unavailable database, or a five-second shutdown flush
+are counted in `GetHealth` under `decision_history`.
 
 After every batch or idle wake the writer deletes at most 1,000 expired rows, selected `FOR UPDATE
 SKIP LOCKED` on the `(decided_at, event_id)` index so concurrent replicas neither block nor
@@ -233,15 +242,27 @@ listeners or workers, so a failed migration keeps that Pod unready while previou
 
 ## Replica lifecycle
 
-Readiness (the empty health service and `GetHealth`'s `ready`) and every CONNECT/HTTP admission share `Index` availability: all five watched kinds (policy sets, policy bindings, identities, egress
-credentials, Secrets) must be initially synced, and none may be failing. A kind fails when one of its list or watch requests fails
-or client-go's watch error handler reports an abnormal end, and recovers on its next successful list
-or watch; `GetHealth` names each failing kind with its error and since when. client-go owns the
-watch timeouts, resumes and relists, and its HTTP/2 health checks turn a dead connection into a
-failed request. DB health does not participate. The `livez` health service only proves the admin listener answers; a recoverable watch outage does not
-cause a restart loop. Every request on an existing TLS/HTTP2 connection is gated again. After DNS I/O,
-a changed egress-policy decision denies that admission without forwarding or replay.
-Revocation is eventually observed independently by each watch, not globally linearizable.
+Readiness (the empty gRPC health service and `GetHealth.ready`) requires both a healthy policy
+index and working admission writes. The policy index's watched kinds must have synced and none may
+be failing. `GetHealth` names each failed watch; `decision_history.available` reports admission
+write health. The proxy checks this write path at startup and every five seconds with a committed
+insert and delete in one transaction, leaving no visible history row. A failed admission write
+also marks it unready immediately. A subsequent successful write or probe restores readiness, even
+if traffic stopped reaching the replica. `livez` still only checks that the admin listener answers.
+
+Each request on an existing connection still needs a fresh policy decision and its own commit.
+The proxy checks policy again after DNS and after the admission commit. How quickly each replica
+observes a revocation still depends on its watches. Established opaque streams have no per-request
+inspection, and an outage does not interrupt already admitted response streams.
+
+A healthy request now pays for the database round trips and WAL flush. A saturated pool, slow
+storage, or a history primary outage can refuse new traffic across otherwise healthy proxy replicas.
+Before rollout, compare proxy tail latency and history database connection, commit and WAL load
+under representative concurrency. Monitor readiness, `decision_history.available`, write failures,
+and `502 unavailable` responses during rollout and database failover. There is no schema change.
+If the rollout needs to be backed out, revert the proxy image; the old binary can still read the
+same history and will return to best-effort logging. The durable guarantee applies to all traffic
+only after the last old replica is gone.
 
 SIGTERM/SIGINT marks the index draining, so readiness fails and the listener closes at once.
 Admitted requests (HTTP responses, WebSockets, gRPC streams) drain for up to 20 seconds, then

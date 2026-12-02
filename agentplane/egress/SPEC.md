@@ -219,7 +219,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Resources and status
 
-- The proxy depends on the API server and nothing else. The integration app is a viewer of the
+- The proxy depends on policy/watch sources and the decision history database. The integration app is a viewer of the
   same resources, never a participant: no part of a decision passes through it, so an app that is
   down or broken changes nothing about what a sandbox may reach.
 - The proxy watches policy sets, policy bindings, identities and egress credentials in its one configured rules namespace, and
@@ -232,12 +232,13 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   rule parser and set resolution as the proxy. Missing or invalid sets contribute no egress rules;
   valid sibling sets still contribute theirs. The diagnostics represent the catalog. Only the
   proxy can verify credential substitution and access for a particular request.
-- Admission and readiness fail closed until all watched kinds are initially synced and remain
-  within the configured freshness bound. Existing CONNECT/HTTP2 connections do not bypass this
-  check. API/watch changes are independently observed; this is not linearizable revocation.
+- Admission requires a synced, healthy policy index and a confirmed history commit. Readiness
+  requires both the index and admission writes to be available. Existing inspected CONNECT and
+  HTTP/2 connections do not bypass per-request admission. API/watch changes are independently
+  observed; this is not linearizable revocation.
 - Termination refuses new connections and requests/streams while already admitted responses drain
   for a bounded period. Unfinished streams can be interrupted; requests are never replayed and
-  TCP connections are never migrated. Diagnostic database outages do not gate enforcement.
+  TCP connections are never migrated.
 
 ## Decisions
 
@@ -267,28 +268,30 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   readiness (the empty service) and liveness (`livez`) to any caller.
 - Responses contain at most 200 recent records by default, ordered by decision time then event
   ID, oldest first within that window. This is not a global causal or insertion order.
-- Logging is diagnostic and best effort, not a mandatory lossless audit. A bounded asynchronous
-  queue, finite retry budget, and bounded shutdown flush keep database failures off the admission
-  path. Queue overflow, expired events, exhausted retries and shutdown loss are counted explicitly.
-  A retried batch reuses its event IDs and insertion is idempotent on event ID, so an
-  acknowledgement lost after commit can count as a failure but never inserts a duplicate. The
-  counters describe producer knowledge: an event counted lost may still have been committed.
+- Before forwarding HTTP or accepting CONNECT, the proxy waits for PostgreSQL to confirm commit of
+  the redacted admission record. Opaque CONNECT waits before dialing upstream; intercepted CONNECT
+  waits before acknowledging the client, then each inner request needs its own commit. The write
+  budget includes pool wait. A failure, timeout or unknown outcome refuses the attempt without
+  contacting the upstream. The proxy does not retry the admission or bypass history. A committed
+  record may remain even when the upstream never receives the request.
+- Denial records still use a bounded asynchronous queue with finite retry and shutdown budgets.
+  Retries reuse event IDs and insertion is idempotent on event ID. The counters describe producer
+  knowledge: an event without a commit acknowledgement may still have been committed.
 - History is not tamper-evident auditing: the database owner can insert and delete records.
-- `GetHealth` reports `decision_history`: accepted and acknowledged events (acknowledged counts
-  producer events, not newly inserted rows), loss by overflow, unavailability, expiry and shutdown,
-  write and cleanup failures, queue depth, whether the writer is running, and `available`, the
-  outcome of the last write attempt (`null` before one). Counters are per process and reset on
-  restart; none of it changes the enforcement verdict `ready` reports. A failed history
-  read fails `UNAVAILABLE`, never an empty success or a local fallback. A successful read may lag queued
-  admissions.
+- `GetHealth` reports `decision_history`: accepted and acknowledged events, losses by overflow,
+  unavailability, expiry and shutdown, write and cleanup failures, queue depth, whether the denial
+  writer is running, and admission write health (`available`, absent before first result).
+  A failed admission write promptly marks the replica unready. Periodic committed write probes
+  leave no visible history entry and allow a replica to detect or recover from an outage without
+  traffic. Liveness remains independent. History reads fail `UNAVAILABLE` rather than returning
+  empty success or falling back locally; successful reads may still lag queued denials.
 - Retention defaults to seven days and is a visibility bound: queries exclude expired records, and
   bounded indexed cleanup deletes them eventually. Database outages delay physical cleanup, not
   the visible time window.
 - Schema changes are Goose-managed in the serving binary and run before it opens listeners. The
   embedded migrations preserve existing history when taking over the verified Alembic baseline;
   Goose serializes concurrent startup migrations. A startup probe gates readiness, while old
-  replicas may continue enforcing, so every migration must support writer overlap. Request admission
-  remains independent of diagnostic DB availability.
+  replicas may continue enforcing, so every migration must support writer overlap.
 
 ## Replica scope
 

@@ -2,9 +2,11 @@
 import argparse
 import asyncio
 import json
+import logging
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -19,11 +21,16 @@ from telethon.tl.custom import Message
 from telethon.tl.types import Channel, Chat, User
 from tqdm import tqdm
 from tqdm.asyncio import tqdm as atqdm
+from tqdm.contrib.logging import logging_redirect_tqdm
 
 # Concrete entity types `client.get_entity()` / `dialog.entity` may return.
 type Entity = User | Chat | Channel
 
+logger = logging.getLogger(__name__)
+
 _MEDIA_PARALLELISM = 5
+# A download running longer than this is logged, then again every interval.
+_SLOW_DOWNLOAD_LOG_INTERVAL_S = 15
 
 
 def _load_credentials(secret: str) -> tuple[int, str]:
@@ -78,11 +85,42 @@ def _filename_for(msg: Message) -> str:
     return f"{msg.id}{f.ext or ''}"
 
 
+def _expected_size(msg: Message) -> int | None:
+    """Byte count Telegram reports for the media `download_media` fetches, or `None` if unknown."""
+    if msg.document is not None:
+        return int(msg.document.size)
+    if msg.photo is None:
+        return None
+    # `download_media` takes the largest size; a progressive size lists cumulative byte counts.
+    sizes = [
+        s.size if isinstance(s, types.PhotoSize) else s.sizes[-1]
+        for s in msg.photo.sizes
+        if isinstance(s, (types.PhotoSize, types.PhotoSizeProgressive))
+    ]
+    return max(sizes, default=None)
+
+
+def _is_downloaded(dest: Path, expected_size: int | None) -> bool:
+    # Telethon writes straight to `dest`, so an interrupted download leaves a truncated file there.
+    return expected_size is not None and dest.is_file() and dest.stat().st_size == expected_size
+
+
 async def _download_one(client: TelegramClient, msg: Message, dest: Path, sem: asyncio.Semaphore) -> None:
     async with sem:
+        started = last_logged = time.monotonic()
+
+        def log_slow_progress(received: int, total: int) -> None:
+            nonlocal last_logged
+            now = time.monotonic()
+            if now - last_logged >= _SLOW_DOWNLOAD_LOG_INTERVAL_S:
+                last_logged = now
+                logger.info("%s: %d of %d MiB after %ds", dest.name, received >> 20, total >> 20, now - started)
+
         # Telethon's stub types `download_media` as taking `types.Message`; `iter_messages` yields
         # `custom.Message`, which it accepts at runtime.
-        await client.download_media(cast(types.Message, msg), file=str(dest))
+        await client.download_media(cast(types.Message, msg), file=str(dest), progress_callback=log_slow_progress)
+        if (elapsed := time.monotonic() - started) >= _SLOW_DOWNLOAD_LOG_INTERVAL_S:
+            logger.info("%s: done after %ds", dest.name, elapsed)
 
 
 def _prepare_export_dir(out_dir: Path, entity: Entity) -> Path:
@@ -113,22 +151,25 @@ async def _export(takeout: TelegramClient, client: TelegramClient, entity: Entit
 
     async for msg in atqdm(takeout.iter_messages(entity, wait_time=0), total=total, desc=desc, unit="msg"):
         msg_data = msg.to_dict()
-        if msg.file is not None:
+        # Link-preview media is not backed up; the preview's URL and text stay in `messages.json`.
+        if msg.file is not None and msg.web_preview is None:
             fname = _filename_for(msg)
             msg_data["_media_file"] = fname
-            media_tasks.append(asyncio.create_task(_download_one(client, msg, media_dir / fname, sem)))
+            if not _is_downloaded(media_dir / fname, _expected_size(msg)):
+                media_tasks.append(asyncio.create_task(_download_one(client, msg, media_dir / fname, sem)))
         messages.append(msg_data)
+
+    # Before the media downloads, so a stuck download cannot cost the messages.
+    await asyncio.to_thread(
+        (out_dir / "messages.json").write_text,
+        json.dumps(messages, default=_json_default, indent=2, ensure_ascii=False),
+    )
 
     if media_tasks:
         with tqdm(total=len(media_tasks), desc=f"{desc} media", unit="file") as bar:
             for task in asyncio.as_completed(media_tasks):
                 await task
                 bar.update(1)
-
-    await asyncio.to_thread(
-        (out_dir / "messages.json").write_text,
-        json.dumps(messages, default=_json_default, indent=2, ensure_ascii=False),
-    )
 
 
 async def _abort_dangling_takeout(client: TelegramClient) -> None:
@@ -170,7 +211,10 @@ def main() -> None:
         nargs="+",
         help="@usernames, numeric IDs, t.me/... links, or exact dialog titles (groups/channels/users)",
     )
-    asyncio.run(async_main(parser.parse_args()))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("telethon").setLevel(logging.WARNING)
+    with logging_redirect_tqdm():
+        asyncio.run(async_main(parser.parse_args()))
 
 
 if __name__ == "__main__":
