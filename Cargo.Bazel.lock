@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "3ea16a804f2b3458f2d4c88b31df8c2f2c27a7f1e5cd58c78100b0d7540b3eeb",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -20839,7 +20839,7 @@
             "target": "rand_distr"
           },
           {
-            "id": "rangemap 1.8.0",
+            "id": "rangemap 1.9.0",
             "target": "rangemap"
           },
           {
@@ -21478,7 +21478,7 @@
             "target": "rand"
           },
           {
-            "id": "rangemap 1.8.0",
+            "id": "rangemap 1.9.0",
             "target": "rangemap"
           },
           {
@@ -30476,7 +30476,7 @@
       ],
       "version": "0.5.2"
     },
-    "rangemap 1.8.0": {
+    "rangemap 1.9.0": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -30491,8 +30491,8 @@
       "package_url": "https://github.com/jeffparsons/rangemap",
       "repository": {
         "Http": {
-          "sha256": "a611d15b50743feb4c76b7d03edcb0e64f399c26961e4efe6975bc398be6aa3d",
-          "url": "https://static.crates.io/crates/rangemap/1.8.0/download"
+          "sha256": "f2d43a8c8c74056248124068fde0df374d1ddf9039e747d190f01c36faeaab08",
+          "url": "https://static.crates.io/crates/rangemap/1.9.0/download"
         }
       },
       "targets": [
@@ -30503,7 +30503,7 @@
           }
         }
       ],
-      "version": "1.8.0"
+      "version": "1.9.0"
     },
     "rav1e 0.8.1": {
       "build_script_attrs": {
