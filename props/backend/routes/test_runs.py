@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import pytest_bazel
@@ -31,15 +31,16 @@ FAKE_RESOLVED = ResolvedImage(digest=FAKE_CRITIC_DIGEST, oci_ref=f"localhost:500
 @pytest.fixture
 def parent_run(synced_db: Database) -> UUID:
     """Create a parent agent run with $2.00 budget, return its ID."""
+    run_id = uuid4()
     with synced_db.session() as session:
         run = make_fake_critic_run(
             session=session,
             example=TRAIN_EXAMPLE,
             model=BUDGET_TEST_MODEL,
             status=AgentRunStatus.IN_PROGRESS,
+            agent_run_id=run_id,
             budget_usd=2.0,
         )
-        run_id = run.agent_run_id
         session.add(run)
         session.commit()
     return run_id
