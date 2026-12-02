@@ -47,9 +47,9 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	l.policy.SeedDatabasePolicySet(t, "revocable", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(revokedPath, account)}})
 	l.policy.SeedDatabasePolicySet(t, "retained", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(retainedPath, account)}})
 	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}}
-	for name, set := range map[string]string{"revocable": "revocable", "a-retained": "retained", "b-retained": "retained"} {
-		l.policy.SeedDatabasePolicyBinding(t, name, policyapi.PolicyBindingSpec{Subject: subject, PolicySets: []string{set}})
-	}
+	identity := auth.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}
+	l.policy.SeedDatabasePolicyBinding(t, "a-retained", policyapi.PolicyBindingSpec{Subject: subject, PolicySets: []string{"retained"}})
+	l.policy.GrantIdentityPolicy(t, identity, "retained", "revocable")
 
 	type watch struct {
 		reader   *bufio.Reader
@@ -95,6 +95,8 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	var addresses [replicas]string
 	var clients [replicas]*http2.ClientConn
 	var indexes [replicas]*policy.Index
+	var opaque [replicas]net.Conn
+	opaqueAuthority := "opaque.test:" + port
 	for n := range replicas {
 		index := policy.NewIndex()
 		indexes[n] = index
@@ -109,11 +111,17 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		kubeapiserver.RunUntilCleanup(t, watcher.Run)
 		options := l.options
 		options.Policy = index
+		options.TLSPassthroughTargets = []string{opaqueAuthority}
 		_, addresses[n] = startProxy(t, options, l.proxyTLS)
 		eventually.Within(t, 5*time.Second, func() (bool, string) {
 			return index.Health.Available(), fmt.Sprintf("replica %d unavailable: %+v", n, index.Health.Status())
 		})
 		_, clients[n] = l.tunnelAt(t, addresses[n], l.proxyClientTLS, port, true, "")
+		socket, response := connectAt(t, addresses[n], l.proxyClientTLS, opaqueAuthority, "")
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("opaque CONNECT: %s", response.Status)
+		}
+		opaque[n] = socket
 	}
 	watchRequest := func(ctx context.Context, path string, replica int) *http.Request {
 		req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("https://%s:%s%s?watch=true&replica=%d", fixtureHost, port, path, replica), nil)
@@ -184,14 +192,24 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	close(sendNext)
 	for n := range replicas {
 		if line, err := readWatchLine(revocation, retained[n].reader); line != event || err != nil {
-			t.Fatalf("replica %d lost the watch still granted by b-retained: %q, %v", n, line, err)
+			t.Fatalf("replica %d lost the watch still granted by the Identity-owned binding: %q, %v", n, line, err)
 		}
 	}
 
-	identity := bounded(t)
-	l.policy.DeleteOutOfBandAndWait(t, auth.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)})
+	identityRevocation := bounded(t)
+	l.policy.DeleteOutOfBandAndWait(t, identity)
 	for n := range replicas {
-		assertAborted(identity, retained[n])
+		assertAborted(identityRevocation, retained[n])
+		// This CONNECT never used the bindings that were removed with the Identity.
+		deadline, _ := identityRevocation.Deadline()
+		if err := opaque[n].SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+		_, err := opaque[n].Read(make([]byte, 1))
+		var timeout net.Error
+		if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) {
+			t.Fatalf("replica %d kept the opaque CONNECT after Identity removal: %v", n, err)
+		}
 		_, response := connectAt(t, addresses[n], l.proxyClientTLS, fixtureHost+":"+port, "")
 		if response.StatusCode != http.StatusForbidden {
 			t.Fatalf("replica %d admitted a new tunnel for the deleted Identity: %s", n, response.Status)
