@@ -35,7 +35,7 @@ def chart(app: App) -> Chart:
             chart, NAME, _REPOSITORY_NAMESPACE, url="https://seaweedfs.github.io/seaweedfs-operator/"
         ),
         chart=NAME,
-        version="0.1.42",  # operator v1.0.39 (latest stable as of 2026-09-14)
+        version="0.1.49",  # operator v1.0.46
         interval="30m",
         chart_interval="12h",
         install=HelmReleaseSpecInstall(
