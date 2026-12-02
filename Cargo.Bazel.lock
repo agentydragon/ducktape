@@ -1,5 +1,5 @@
 {
-  "checksum": "be03a525c70e83f9024c045fa71f5a88150e9de12925e4a6b8db169dc1575a47",
+  "checksum": "2ff800e987bfbc22eee7e98ee2e9e7f0d5698fa5f571e86c6d0e723f8e98545c",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -3257,7 +3257,7 @@
             "target": "http"
           },
           {
-            "id": "http-body 1.0.1",
+            "id": "http-body 1.1.0",
             "target": "http_body"
           },
           {
@@ -3382,7 +3382,7 @@
             "target": "http"
           },
           {
-            "id": "http-body 1.0.1",
+            "id": "http-body 1.1.0",
             "target": "http_body"
           },
           {
@@ -15409,7 +15409,7 @@
       ],
       "version": "0.2.6"
     },
-    "h2 0.4.14": {
+    "h2 0.4.21": {
       "common_attrs": {
         "deps": [
           {
@@ -15469,8 +15469,8 @@
       "package_url": "https://github.com/hyperium/h2",
       "repository": {
         "Http": {
-          "sha256": "171fefbc92fe4a4de27e0698d6a5b392d6a0e333506bc49133760b3bcf948733",
-          "url": "https://static.crates.io/crates/h2/0.4.14/download"
+          "sha256": "b634322c4924093fe6a6e05ecbe5717cd3c6014934455f4ae8e5cf14ba3264a8",
+          "url": "https://static.crates.io/crates/h2/0.4.21/download"
         }
       },
       "targets": [
@@ -15481,7 +15481,7 @@
           }
         }
       ],
-      "version": "0.4.14"
+      "version": "0.4.21"
     },
     "half 2.7.1": {
       "common_attrs": {
@@ -16319,7 +16319,7 @@
       ],
       "version": "1.6.0"
     },
-    "http-body 1.0.1": {
+    "http-body 1.1.0": {
       "common_attrs": {
         "deps": [
           {
@@ -16343,8 +16343,8 @@
       "package_url": "https://github.com/hyperium/http-body",
       "repository": {
         "Http": {
-          "sha256": "1efedce1fb8e6913f23e0c92de8e62cd5b772a67e7b3946df930a62566c93184",
-          "url": "https://static.crates.io/crates/http-body/1.0.1/download"
+          "sha256": "ca2a8f2913ee65f60facd6a5905613afaa448497a0230cc41ce022d93290bc2c",
+          "url": "https://static.crates.io/crates/http-body/1.1.0/download"
         }
       },
       "targets": [
@@ -16355,7 +16355,7 @@
           }
         }
       ],
-      "version": "1.0.1"
+      "version": "1.1.0"
     },
     "http-body-util 0.1.5": {
       "common_attrs": {
@@ -16376,7 +16376,7 @@
             "target": "http"
           },
           {
-            "id": "http-body 1.0.1",
+            "id": "http-body 1.1.0",
             "target": "http_body"
           },
           {
@@ -16595,7 +16595,7 @@
               "target": "http"
             },
             {
-              "id": "http-body 1.0.1",
+              "id": "http-body 1.1.0",
               "target": "http_body"
             },
             {
@@ -16634,7 +16634,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               }
             ],
@@ -16644,7 +16644,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               }
             ],
@@ -16654,7 +16654,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               }
             ],
@@ -16664,7 +16664,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               }
             ],
@@ -16674,7 +16674,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               }
             ],
@@ -16684,7 +16684,7 @@
                 "target": "futures_channel"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               }
             ]
@@ -16770,7 +16770,7 @@
       ],
       "version": "0.1.1"
     },
-    "hyper-rustls 0.27.9": {
+    "hyper-rustls 0.27.10": {
       "common_attrs": {
         "crate_features": [
           "aws-lc-rs",
@@ -16822,8 +16822,8 @@
       "package_url": "https://github.com/rustls/hyper-rustls",
       "repository": {
         "Http": {
-          "sha256": "33ca68d021ef39cf6463ab54c1d0f5daf03377b70561305bb89a8f83aab66e0f",
-          "url": "https://static.crates.io/crates/hyper-rustls/0.27.9/download"
+          "sha256": "dfa8e654703247911e29c23fbeaa261834bd9bb74efba2f9acddc37bfb127f53",
+          "url": "https://static.crates.io/crates/hyper-rustls/0.27.10/download"
         }
       },
       "targets": [
@@ -16834,7 +16834,7 @@
           }
         }
       ],
-      "version": "0.27.9"
+      "version": "0.27.10"
     },
     "hyper-tls 0.6.0": {
       "common_attrs": {
@@ -16966,7 +16966,7 @@
               "target": "http"
             },
             {
-              "id": "http-body 1.0.1",
+              "id": "http-body 1.1.0",
               "target": "http_body"
             },
             {
@@ -32021,7 +32021,7 @@
             ],
             "cfg(not(target_arch = \"wasm32\"))": [
               {
-                "id": "http-body 1.0.1",
+                "id": "http-body 1.1.0",
                 "target": "http_body"
               },
               {
@@ -32257,11 +32257,11 @@
                 "target": "encoding_rs"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               },
               {
-                "id": "hyper-rustls 0.27.9",
+                "id": "hyper-rustls 0.27.10",
                 "target": "hyper_rustls"
               },
               {
@@ -32308,11 +32308,11 @@
                 "target": "encoding_rs"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               },
               {
-                "id": "hyper-rustls 0.27.9",
+                "id": "hyper-rustls 0.27.10",
                 "target": "hyper_rustls"
               },
               {
@@ -32373,7 +32373,7 @@
             ],
             "cfg(not(all(target_arch = \"wasm32\", any(target_os = \"unknown\", target_os = \"none\"))))": [
               {
-                "id": "http-body 1.0.1",
+                "id": "http-body 1.1.0",
                 "target": "http_body"
               },
               {
@@ -32429,11 +32429,11 @@
                 "target": "encoding_rs"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               },
               {
-                "id": "hyper-rustls 0.27.9",
+                "id": "hyper-rustls 0.27.10",
                 "target": "hyper_rustls"
               },
               {
@@ -32480,11 +32480,11 @@
                 "target": "encoding_rs"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               },
               {
-                "id": "hyper-rustls 0.27.9",
+                "id": "hyper-rustls 0.27.10",
                 "target": "hyper_rustls"
               },
               {
@@ -32531,11 +32531,11 @@
                 "target": "encoding_rs"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               },
               {
-                "id": "hyper-rustls 0.27.9",
+                "id": "hyper-rustls 0.27.10",
                 "target": "hyper_rustls"
               },
               {
@@ -32582,11 +32582,11 @@
                 "target": "encoding_rs"
               },
               {
-                "id": "h2 0.4.14",
+                "id": "h2 0.4.21",
                 "target": "h2"
               },
               {
-                "id": "hyper-rustls 0.27.9",
+                "id": "hyper-rustls 0.27.10",
                 "target": "hyper_rustls"
               },
               {
@@ -43562,7 +43562,7 @@
             "target": "http"
           },
           {
-            "id": "http-body 1.0.1",
+            "id": "http-body 1.1.0",
             "target": "http_body"
           },
           {
