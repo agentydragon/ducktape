@@ -385,22 +385,22 @@ http_file(
 http_file(
     name = "prometheus_operator_servicemonitor_crd",
     downloaded_file_path = "monitoring.coreos.com_servicemonitors.yaml",
-    sha256 = "31bdff398b54ac2bc993a33f5dcb0472792a77104a6a609d264c8f1f17829769",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.94.1/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"],
+    sha256 = "373fabaf6f5b68c5a155fa94486d4e8a2863c4aa6478b066a62d0767cd86ab1f",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_servicemonitors.yaml"],
 )
 
 http_file(
     name = "prometheus_operator_prometheusrule_crd",
     downloaded_file_path = "monitoring.coreos.com_prometheusrules.yaml",
-    sha256 = "8e29b30e9353d593821ba4e61dc189ed7b3c4cf50a665e95d8c3d3aad3c4d484",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.94.1/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml"],
+    sha256 = "76c6ed5e3e4fb1fd500506e21d33c6753e912e4380aef8f29960702d59ec81eb",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_prometheusrules.yaml"],
 )
 
 http_file(
     name = "prometheus_operator_podmonitor_crd",
     downloaded_file_path = "monitoring.coreos.com_podmonitors.yaml",
-    sha256 = "62a3dd743ae8ea13f6817be3e8ab74e97e22fd59effc0704e1524dff8869fb43",
-    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.94.1/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
+    sha256 = "29d555a01b8559d560376ecefc1bf84a15eca3066bf97020f81d87c552709cf6",
+    urls = ["https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/v0.95.2/example/prometheus-operator-crd/monitoring.coreos.com_podmonitors.yaml"],
 )
 
 # Match gateway_api_version in cluster/terraform/main/cilium.tf. Cilium 1.19 requires
