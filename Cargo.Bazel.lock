@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "30648048b22ae95039787060efbf7f6933873910a4250e60cf5025190c1217f3",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -55,7 +55,6 @@
       "wasm32-unknown-unknown"
     ],
     "cfg(all(target_arch = \"wasm32\", target_os = \"wasi\", target_env = \"p2\"))": [],
-    "cfg(all(target_arch = \"wasm32\", target_os = \"wasi\", target_env = \"p3\"))": [],
     "cfg(all(target_arch = \"x86\", target_env = \"gnu\", not(target_abi = \"llvm\"), not(windows_raw_dylib)))": [],
     "cfg(all(target_arch = \"x86\", target_env = \"msvc\", not(windows_raw_dylib)))": [],
     "cfg(all(target_arch = \"x86_64\", target_env = \"gnu\", not(target_abi = \"llvm\"), not(windows_raw_dylib)))": [
@@ -15137,7 +15136,7 @@
       ],
       "version": "0.3.4"
     },
-    "getrandom 0.4.2": {
+    "getrandom 0.4.3": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -15160,18 +15159,6 @@
               {
                 "id": "libc 0.2.191",
                 "target": "libc"
-              }
-            ],
-            "cfg(all(target_arch = \"wasm32\", target_os = \"wasi\", target_env = \"p2\"))": [
-              {
-                "id": "wasip2 1.0.3+wasi-0.2.9",
-                "target": "wasip2"
-              }
-            ],
-            "cfg(all(target_arch = \"wasm32\", target_os = \"wasi\", target_env = \"p3\"))": [
-              {
-                "id": "wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06",
-                "target": "wasip3"
               }
             ],
             "cfg(all(target_os = \"uefi\", getrandom_backend = \"efi_rng\"))": [
@@ -15240,8 +15227,8 @@
       "package_url": "https://github.com/rust-random/getrandom",
       "repository": {
         "Http": {
-          "sha256": "0de51e6874e94e7bf76d726fc5d13ba782deca734ff60d5bb2fb2607c7406555",
-          "url": "https://static.crates.io/crates/getrandom/0.4.2/download"
+          "sha256": "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099",
+          "url": "https://static.crates.io/crates/getrandom/0.4.3/download"
         }
       },
       "targets": [
@@ -15258,7 +15245,7 @@
           }
         }
       ],
-      "version": "0.4.2"
+      "version": "0.4.3"
     },
     "gif 0.14.2": {
       "common_attrs": {
@@ -17664,39 +17651,6 @@
       ],
       "version": "2.2.0"
     },
-    "id-arena 2.3.0": {
-      "common_attrs": {
-        "crate_features": [
-          "default",
-          "std"
-        ],
-        "edition": "2021"
-      },
-      "library_target_name": "id_arena",
-      "license": "MIT/Apache-2.0",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "id-arena",
-      "package_url": "https://github.com/fitzgen/id-arena",
-      "repository": {
-        "Http": {
-          "sha256": "3d3067d79b975e8844ca9eb072e16b31c3c1c36928edf9c6789548c524d0d954",
-          "url": "https://static.crates.io/crates/id-arena/2.3.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "id_arena",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "2.3.0"
-    },
     "ident_case 1.0.1": {
       "common_attrs": {
         "edition": "2015"
@@ -19303,7 +19257,7 @@
             ],
             "cfg(windows)": [
               {
-                "id": "getrandom 0.4.2",
+                "id": "getrandom 0.4.3",
                 "target": "getrandom"
               }
             ]
@@ -21923,35 +21877,6 @@
         }
       ],
       "version": "1.5.0"
-    },
-    "leb128fmt 0.1.0": {
-      "common_attrs": {
-        "edition": "2021"
-      },
-      "library_target_name": "leb128fmt",
-      "license": "MIT OR Apache-2.0",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "leb128fmt",
-      "package_url": "https://github.com/bluk/leb128fmt",
-      "repository": {
-        "Http": {
-          "sha256": "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2",
-          "url": "https://static.crates.io/crates/leb128fmt/0.1.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "leb128fmt",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.1.0"
     },
     "lebe 0.5.3": {
       "common_attrs": {
@@ -29976,7 +29901,7 @@
             "target": "chacha20"
           },
           {
-            "id": "getrandom 0.4.2",
+            "id": "getrandom 0.4.3",
             "target": "getrandom"
           },
           {
@@ -44557,40 +44482,6 @@
       ],
       "version": "1.0.3+wasi-0.2.9"
     },
-    "wasip3 0.4.0+wasi-0.3.0-rc-2026-01-06": {
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "wit-bindgen 0.51.0",
-            "target": "wit_bindgen"
-          }
-        ],
-        "edition": "2021"
-      },
-      "library_target_name": "wasip3",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wasip3",
-      "package_url": "https://github.com/bytecodealliance/wasi-rs",
-      "repository": {
-        "Http": {
-          "sha256": "5428f8bf88ea5ddc08faddef2ac4a67e390b88186c703ce6dbd955e1c145aca5",
-          "url": "https://static.crates.io/crates/wasip3/0.4.0+wasi-0.3.0-rc-2026-01-06/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wasip3",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.4.0+wasi-0.3.0-rc-2026-01-06"
-    },
     "wasm-bindgen 0.2.120": {
       "build_script_attrs": {
         "link_deps": [
@@ -44848,95 +44739,6 @@
       ],
       "version": "0.2.120"
     },
-    "wasm-encoder 0.244.0": {
-      "common_attrs": {
-        "crate_features": [
-          "component-model",
-          "std",
-          "wasmparser"
-        ],
-        "deps": [
-          {
-            "id": "leb128fmt 0.1.0",
-            "target": "leb128fmt"
-          },
-          {
-            "id": "wasmparser 0.244.0",
-            "target": "wasmparser"
-          }
-        ],
-        "edition": "2021"
-      },
-      "library_target_name": "wasm_encoder",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wasm-encoder",
-      "package_url": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-encoder",
-      "repository": {
-        "Http": {
-          "sha256": "990065f2fe63003fe337b932cfb5e3b80e0b4d0f5ff650e6985b1048f62c8319",
-          "url": "https://static.crates.io/crates/wasm-encoder/0.244.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wasm_encoder",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.244.0"
-    },
-    "wasm-metadata 0.244.0": {
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "anyhow 1.0.105",
-            "target": "anyhow"
-          },
-          {
-            "id": "indexmap 2.14.0",
-            "target": "indexmap"
-          },
-          {
-            "id": "wasm-encoder 0.244.0",
-            "target": "wasm_encoder"
-          },
-          {
-            "id": "wasmparser 0.244.0",
-            "target": "wasmparser"
-          }
-        ],
-        "edition": "2021"
-      },
-      "library_target_name": "wasm_metadata",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wasm-metadata",
-      "package_url": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasm-metadata",
-      "repository": {
-        "Http": {
-          "sha256": "bb0e353e6a2fbdc176932bbaab493762eb1255a7900fe0fea1a2f96c296cc909",
-          "url": "https://static.crates.io/crates/wasm-metadata/0.244.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wasm_metadata",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.244.0"
-    },
     "wasm-streams 0.4.2": {
       "common_attrs": {
         "deps": [
@@ -45038,60 +44840,6 @@
         }
       ],
       "version": "0.5.0"
-    },
-    "wasmparser 0.244.0": {
-      "common_attrs": {
-        "crate_features": [
-          "component-model",
-          "features",
-          "hash-collections",
-          "simd",
-          "std",
-          "validate"
-        ],
-        "deps": [
-          {
-            "id": "bitflags 2.11.1",
-            "target": "bitflags"
-          },
-          {
-            "id": "hashbrown 0.15.5",
-            "target": "hashbrown"
-          },
-          {
-            "id": "indexmap 2.14.0",
-            "target": "indexmap"
-          },
-          {
-            "id": "semver 1.0.28",
-            "target": "semver"
-          }
-        ],
-        "edition": "2021"
-      },
-      "library_target_name": "wasmparser",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wasmparser",
-      "package_url": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wasmparser",
-      "repository": {
-        "Http": {
-          "sha256": "47b807c72e1bac69382b3a6fb3dbe8ea4c0ed87ff5629b8685ae6b9a611028fe",
-          "url": "https://static.crates.io/crates/wasmparser/0.244.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wasmparser",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.244.0"
     },
     "web-sys 0.3.97": {
       "common_attrs": {
@@ -47069,45 +46817,6 @@
       ],
       "version": "1.0.2"
     },
-    "wit-bindgen 0.51.0": {
-      "build_script_attrs": {},
-      "common_attrs": {
-        "edition": "2024",
-        "extra_deps": [
-          ":build_script_build"
-        ]
-      },
-      "library_target_name": "wit_bindgen",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wit-bindgen",
-      "package_url": "https://github.com/bytecodealliance/wit-bindgen",
-      "repository": {
-        "Http": {
-          "sha256": "d7249219f66ced02969388cf2bb044a09756a083d0fab1e566056b04d9fbcaa5",
-          "url": "https://static.crates.io/crates/wit-bindgen/0.51.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wit_bindgen",
-            "crate_root": "src/lib.rs"
-          }
-        },
-        {
-          "BuildScript": {
-            "crate_name": "build_script_build",
-            "crate_root": "build.rs"
-          }
-        }
-      ],
-      "version": "0.51.0"
-    },
     "wit-bindgen 0.57.1": {
       "build_script_attrs": {},
       "common_attrs": {
@@ -47146,359 +46855,6 @@
         }
       ],
       "version": "0.57.1"
-    },
-    "wit-bindgen-core 0.51.0": {
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "anyhow 1.0.105",
-            "target": "anyhow"
-          },
-          {
-            "id": "heck 0.5.0",
-            "target": "heck"
-          },
-          {
-            "id": "wit-parser 0.244.0",
-            "target": "wit_parser"
-          }
-        ],
-        "edition": "2024"
-      },
-      "library_target_name": "wit_bindgen_core",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wit-bindgen-core",
-      "package_url": "https://github.com/bytecodealliance/wit-bindgen",
-      "repository": {
-        "Http": {
-          "sha256": "ea61de684c3ea68cb082b7a88508a8b27fcc8b797d738bfc99a82facf1d752dc",
-          "url": "https://static.crates.io/crates/wit-bindgen-core/0.51.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wit_bindgen_core",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.51.0"
-    },
-    "wit-bindgen-rust 0.51.0": {
-      "build_script_attrs": {
-        "link_deps": [
-          {
-            "id": "prettyplease 0.2.37",
-            "target": "prettyplease"
-          }
-        ]
-      },
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "anyhow 1.0.105",
-            "target": "anyhow"
-          },
-          {
-            "id": "heck 0.5.0",
-            "target": "heck"
-          },
-          {
-            "id": "indexmap 2.14.0",
-            "target": "indexmap"
-          },
-          {
-            "id": "prettyplease 0.2.37",
-            "target": "prettyplease"
-          },
-          {
-            "id": "syn 2.0.117",
-            "target": "syn"
-          },
-          {
-            "id": "wasm-metadata 0.244.0",
-            "target": "wasm_metadata"
-          },
-          {
-            "id": "wit-bindgen-core 0.51.0",
-            "target": "wit_bindgen_core"
-          },
-          {
-            "id": "wit-component 0.244.0",
-            "target": "wit_component"
-          }
-        ],
-        "edition": "2024",
-        "extra_deps": [
-          ":build_script_build"
-        ]
-      },
-      "library_target_name": "wit_bindgen_rust",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wit-bindgen-rust",
-      "package_url": "https://github.com/bytecodealliance/wit-bindgen",
-      "repository": {
-        "Http": {
-          "sha256": "b7c566e0f4b284dd6561c786d9cb0142da491f46a9fbed79ea69cdad5db17f21",
-          "url": "https://static.crates.io/crates/wit-bindgen-rust/0.51.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wit_bindgen_rust",
-            "crate_root": "src/lib.rs"
-          }
-        },
-        {
-          "BuildScript": {
-            "crate_name": "build_script_build",
-            "crate_root": "build.rs"
-          }
-        }
-      ],
-      "version": "0.51.0"
-    },
-    "wit-bindgen-rust-macro 0.51.0": {
-      "build_script_attrs": {
-        "link_deps": [
-          {
-            "id": "prettyplease 0.2.37",
-            "target": "prettyplease"
-          }
-        ]
-      },
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "anyhow 1.0.105",
-            "target": "anyhow"
-          },
-          {
-            "id": "prettyplease 0.2.37",
-            "target": "prettyplease"
-          },
-          {
-            "id": "proc-macro2 1.0.107",
-            "target": "proc_macro2"
-          },
-          {
-            "id": "quote 1.0.47",
-            "target": "quote"
-          },
-          {
-            "id": "syn 2.0.117",
-            "target": "syn"
-          },
-          {
-            "id": "wit-bindgen-core 0.51.0",
-            "target": "wit_bindgen_core"
-          },
-          {
-            "id": "wit-bindgen-rust 0.51.0",
-            "target": "wit_bindgen_rust"
-          }
-        ],
-        "edition": "2024",
-        "extra_deps": [
-          ":build_script_build"
-        ]
-      },
-      "library_target_name": "wit_bindgen_rust_macro",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_file": "LICENSE-APACHE",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wit-bindgen-rust-macro",
-      "package_url": "https://github.com/bytecodealliance/wit-bindgen",
-      "repository": {
-        "Http": {
-          "sha256": "0c0f9bfd77e6a48eccf51359e3ae77140a7f50b1e2ebfe62422d8afdaffab17a",
-          "url": "https://static.crates.io/crates/wit-bindgen-rust-macro/0.51.0/download"
-        }
-      },
-      "targets": [
-        {
-          "ProcMacro": {
-            "crate_name": "wit_bindgen_rust_macro",
-            "crate_root": "src/lib.rs"
-          }
-        },
-        {
-          "BuildScript": {
-            "crate_name": "build_script_build",
-            "crate_root": "build.rs"
-          }
-        }
-      ],
-      "version": "0.51.0"
-    },
-    "wit-component 0.244.0": {
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "anyhow 1.0.105",
-            "target": "anyhow"
-          },
-          {
-            "id": "bitflags 2.11.1",
-            "target": "bitflags"
-          },
-          {
-            "id": "indexmap 2.14.0",
-            "target": "indexmap"
-          },
-          {
-            "id": "log 0.4.35",
-            "target": "log"
-          },
-          {
-            "id": "serde 1.0.229",
-            "target": "serde"
-          },
-          {
-            "id": "serde_json 1.0.151",
-            "target": "serde_json"
-          },
-          {
-            "id": "wasm-encoder 0.244.0",
-            "target": "wasm_encoder"
-          },
-          {
-            "id": "wasm-metadata 0.244.0",
-            "target": "wasm_metadata"
-          },
-          {
-            "id": "wasmparser 0.244.0",
-            "target": "wasmparser"
-          },
-          {
-            "id": "wit-parser 0.244.0",
-            "target": "wit_parser"
-          }
-        ],
-        "edition": "2021",
-        "proc_macro_deps": [
-          {
-            "id": "serde_derive 1.0.229",
-            "target": "serde_derive"
-          }
-        ]
-      },
-      "library_target_name": "wit_component",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wit-component",
-      "package_url": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-component",
-      "repository": {
-        "Http": {
-          "sha256": "9d66ea20e9553b30172b5e831994e35fbde2d165325bec84fc43dbf6f4eb9cb2",
-          "url": "https://static.crates.io/crates/wit-component/0.244.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wit_component",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.244.0"
-    },
-    "wit-parser 0.244.0": {
-      "common_attrs": {
-        "crate_features": [
-          "decoding",
-          "default",
-          "serde",
-          "serde_json"
-        ],
-        "deps": [
-          {
-            "id": "anyhow 1.0.105",
-            "target": "anyhow"
-          },
-          {
-            "id": "id-arena 2.3.0",
-            "target": "id_arena"
-          },
-          {
-            "id": "indexmap 2.14.0",
-            "target": "indexmap"
-          },
-          {
-            "id": "log 0.4.35",
-            "target": "log"
-          },
-          {
-            "id": "semver 1.0.28",
-            "target": "semver"
-          },
-          {
-            "id": "serde 1.0.229",
-            "target": "serde"
-          },
-          {
-            "id": "serde_json 1.0.151",
-            "target": "serde_json"
-          },
-          {
-            "id": "unicode-xid 0.2.6",
-            "target": "unicode_xid"
-          },
-          {
-            "id": "wasmparser 0.244.0",
-            "target": "wasmparser"
-          }
-        ],
-        "edition": "2021",
-        "proc_macro_deps": [
-          {
-            "id": "serde_derive 1.0.229",
-            "target": "serde_derive"
-          }
-        ]
-      },
-      "library_target_name": "wit_parser",
-      "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "wit-parser",
-      "package_url": "https://github.com/bytecodealliance/wasm-tools/tree/main/crates/wit-parser",
-      "repository": {
-        "Http": {
-          "sha256": "ecc8ac4bc1dc3381b7f59c34f00b67e18f910c2c0f50015669dde7def656a736",
-          "url": "https://static.crates.io/crates/wit-parser/0.244.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "wit_parser",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.244.0"
     },
     "writeable 0.6.3": {
       "common_attrs": {
