@@ -437,8 +437,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "k8s.io/code-generator",
-    sum = "h1:AC915wukzlVHHODAQYxvQ25WKibPh95faJ2kxf8dzuo=",
-    version = "v0.37.0",
+    sum = "h1:aMwkdIF08QAY4ySYVi4dvzHo+2yumVEEVrkvgzPLzoo=",
+    version = "v0.37.3",
 )
 go_deps.module(
     path = "golang.org/x/time",
