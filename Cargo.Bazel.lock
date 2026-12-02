@@ -1,5 +1,5 @@
 {
-  "checksum": "d405e9d3dbd32ea15adb416960af2dbcf0ace0c5fb13f4ac8a54e8572877eed0",
+  "checksum": "9237447ea4214e590d84a4016c9ee0ebec354d81b2ab4847f92adc569a7b64ce",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -19877,7 +19877,7 @@
             "target": "log"
           },
           {
-            "id": "moka 0.12.15",
+            "id": "moka 0.12.16",
             "target": "moka"
           },
           {
@@ -20179,7 +20179,7 @@
             "target": "log"
           },
           {
-            "id": "moka 0.12.15",
+            "id": "moka 0.12.16",
             "target": "moka"
           },
           {
@@ -21126,7 +21126,7 @@
               "target": "log"
             },
             {
-              "id": "moka 0.12.15",
+              "id": "moka 0.12.16",
               "target": "moka"
             },
             {
@@ -21926,7 +21926,7 @@
             "target": "log"
           },
           {
-            "id": "moka 0.12.15",
+            "id": "moka 0.12.16",
             "target": "moka"
           },
           {
@@ -24362,7 +24362,7 @@
       ],
       "version": "1.2.5"
     },
-    "moka 0.12.15": {
+    "moka 0.12.16": {
       "common_attrs": {
         "deps": [
           {
@@ -24415,8 +24415,8 @@
       "package_url": "https://github.com/moka-rs/moka",
       "repository": {
         "Http": {
-          "sha256": "957228ad12042ee839f93c8f257b62b4c0ab5eaae1d4fa60de53b27c9d7c5046",
-          "url": "https://static.crates.io/crates/moka/0.12.15/download"
+          "sha256": "4293f18e7567a1caf3c584855554377025c65e0aa445344d04171f5ad63d19b9",
+          "url": "https://static.crates.io/crates/moka/0.12.16/download"
         }
       },
       "targets": [
@@ -24427,7 +24427,7 @@
           }
         }
       ],
-      "version": "0.12.15"
+      "version": "0.12.16"
     },
     "monostate 0.1.18": {
       "common_attrs": {
