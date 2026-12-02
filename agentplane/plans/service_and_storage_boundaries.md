@@ -22,6 +22,9 @@ requirements to judge a proposed split or consolidation. Extend them as further 
   Revoking the grant must withdraw the access it conferred. For egress this includes affected
   open streams. The bound during a loss of contact with policy is still under review.
   [Proxy revocation](#proxy-revocation-requirement) · [Kubernetes grants](#who-owns-requests-for-kubernetes-accounts-and-access)
+- **An Identity can run any command in its own Environments.** When an Environment is bound
+  to Identity X, a caller acting as X can execute there without per-command operator approval.
+  [Command authorization](#who-can-run-commands-in-an-environment)
 - **A useful installation can run with no Kubernetes cluster at all.** This is a design requirement.
   Staging runs on Kubernetes today. A candidate workflow must work with the API server absent
   from the Agentplane side as well as the agent side. Which workflow to support first and how
@@ -312,12 +315,24 @@ Environment interface. It could keep boxes lightweight while preserving bounded 
 output limits, disposal and uncertain outcomes.
 [Launch Action](../action_service/orchestration_v1/README.md#the-contract) · [Box tool surface](../action_service/sandbox/README.md#tool-surface)
 
-The existing Environment rules give an Identity authority to execute in a workload bound to it.
-Under that model, check the effective caller against the target's **current** acting Identity when
-admitting a command. Reject shell access through a former binding or a same-named replacement Identity. Creation, resume, deletion, rebind and hosted Session placement each have their own
-authorization. A create approval covers the reviewed launch. If a deployment relies on a decision
-for each script through Actions, a direct exec path needs to preserve that restriction. Which
-callers should reach exec directly, and which command approvals do we want to preserve?
+#### Who can run commands in an Environment?
+
+**Decision.** Command approval follows the Environment's current acting Identity. If an MCP
+client acts as X and requests a shell command in a build Environment bound to X, the command
+is automatically approved, whatever the script contains. A hosted or centrally sampled agent
+acting as X gets the same authority. The command runs with the Environment's existing OS
+permissions and X's current grants for egress, external credentials and Kubernetes access.
+
+Match the effective caller's Identity UID to the Environment's current binding when admitting
+execution, including when dispatching a queued Action. If the operator rebinds that same
+Environment to Y, X loses same-Identity exec access and Y gains it. Refuse a queued command
+from X in that case. Recreating an Identity under the same name also gives it a new UID.
+Creating an Environment can still require operator approval. Resume, deletion, rebind and Session placement each have
+their own authorization.
+
+Today command-box Actions use Action auto-approval policy. The shared design could expose exec
+through Actions or directly through Environments. Either route must implement the same binding
+check without a per-script prompt.
 [Environment authority](../docs/adr_environment_rules.md#decisions) · [Launch and delegation policy](task_dag.md#agent_launch_policy_design--sandbox-launch-and-delegation-policy)
 
 ### Who owns an Action submitted through an MCP Connection?
