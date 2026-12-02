@@ -11,7 +11,7 @@ terraform {
     proxmox = { source = "bpg/proxmox", version = ">= 0.113.1, <= 0.125.0" }
 
     talos      = { source = "siderolabs/talos", version = ">= 0.11.0, <= 0.12.0" }
-    kubernetes = { source = "hashicorp/kubernetes", version = "~> 3.2.0" }
+    kubernetes = { source = "hashicorp/kubernetes", version = "~> 3.6.0" }
     helm       = { source = "hashicorp/helm", version = "~> 3.3.0" }
 
     local = { source = "hashicorp/local", version = "~> 2.9.0" }
