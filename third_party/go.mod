@@ -92,7 +92,7 @@ require (
 )
 
 // Direct dependencies for agentplane/action_service/internal/mcpexec (bearer tokens sent to MCP servers)
-require golang.org/x/oauth2 v0.37.0
+require golang.org/x/oauth2 v0.38.0
 
 // Direct dependencies for agentplane/action_service/internal/push (VAPID and RFC 8291 payload encryption)
 require (
