@@ -59,7 +59,7 @@ bazel_dep(name = "rules_proto", version = "7.1.0")
 # Only for `//bazel:python_rules.bzl`'s py_grpc_library (//devinfra/python:grpc.bzl); the
 # pinned grpcio/grpcio-tools wheels stay the runtime and are the same 1.84.0.
 bazel_dep(name = "grpc", version = "1.84.0")
-bazel_dep(name = "rules_cc", version = "0.2.22")
+bazel_dep(name = "rules_cc", version = "0.2.29")
 bazel_dep(name = "or-tools", version = "9.15")
 
 # OR-Tools 9.15 still selects bzip2 1.0.8.bcr.2, whose native cc_binary
