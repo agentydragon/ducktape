@@ -9,10 +9,11 @@ private corpora.
 
 `:bundle` is an esbuild production build (`minify`, ESM, code splitting,
 `NODE_ENV=production`) of `app/main.js`, which mounts `<Excalidraw/>` with
-React 19 as an embedding application would. Everything comes from the npm
-registry through `rules_js`: `@excalidraw/excalidraw` is pinned exactly in the
-root `package.json` and by integrity in `pnpm-lock.yaml`; React, roughjs,
-jotai, radix and the other dependencies resolve through the same lockfile.
+React 19 as an embedding application would. The corpus [package.json](package.json)
+pins Excalidraw, React, React DOM, clsx and Rough.js independently of the
+application workspaces. Bazel resolves these packages and their dependencies
+through `pnpm-lock.yaml`. The workspace records the React peer used by
+`tunnel-rat@0.1.2` so Bazel can resolve that published package’s React import.
 The `app/vendor/` entry points each reach one package but not the editor, so
 esbuild splits that package into its own shared chunk, as an application's
 vendor entries would.
@@ -99,7 +100,7 @@ text-to-diagram dialog loads, so that dialog cannot load in this build.
 
 ## Bumping the pin
 
-1. Change the exact `@excalidraw/excalidraw` version in the root `package.json`.
+1. Change the exact `@excalidraw/excalidraw` version in the corpus [package.json](package.json).
 2. Build `//devinfra/js/debundle/excalidraw:bundle` once; it fails after the
    managed lockfile update, then build again and commit `pnpm-lock.yaml`
    (<../../../docs/lockfiles.md>). Never run `pnpm install`.

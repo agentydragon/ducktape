@@ -1,11 +1,14 @@
 load("@aspect_bazel_lib//lib:run_binary.bzl", "run_binary")
 load("@aspect_rules_esbuild//esbuild:defs.bzl", "esbuild")
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm_ducktape//:defs.bzl", "npm_link_all_packages")
 load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//devinfra/js/debundle:pipeline.bzl", "debundle_analysis", "debundle_apply", "debundle_resolve_placements")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 package(default_testonly = True)
+
+npm_link_all_packages(name = "node_modules")
 
 _ENTRY_POINTS = [
     "app/main.js",
@@ -14,19 +17,19 @@ _ENTRY_POINTS = [
 ]
 
 _PACKAGE_ROOTS = {
-    "//:node_modules/clsx/dir": "clsx",
-    "//:node_modules/roughjs/dir": "roughjs",
+    ":node_modules/clsx/dir": "clsx",
+    ":node_modules/roughjs/dir": "roughjs",
 }
 
 js_library(
     name = "app",
     srcs = _ENTRY_POINTS,
     deps = [
-        "//:node_modules/@excalidraw/excalidraw",
-        "//:node_modules/clsx",
-        "//:node_modules/react",
-        "//:node_modules/react-dom",
-        "//:node_modules/roughjs",
+        ":node_modules/@excalidraw/excalidraw",
+        ":node_modules/clsx",
+        ":node_modules/react",
+        ":node_modules/react-dom",
+        ":node_modules/roughjs",
     ],
 )
 
@@ -308,11 +311,11 @@ py_test(
     srcs = ["test_smoke.py"],
     data = [
         ":debundle",
-        "//:node_modules/@excalidraw/excalidraw/dir",
+        ":node_modules/@excalidraw/excalidraw/dir",
     ] + _PACKAGE_ROOTS.keys(),
     env = {
         "DEBUNDLE_OUT": "$(rlocationpath :debundle)",
-        "EXCALIDRAW_PACKAGE": "$(rlocationpath //:node_modules/@excalidraw/excalidraw/dir)",
+        "EXCALIDRAW_PACKAGE": "$(rlocationpath :node_modules/@excalidraw/excalidraw/dir)",
         "PACKAGE_ROOTS": json.encode({
             package: "$(rlocationpath {})".format(label)
             for label, package in _PACKAGE_ROOTS.items()
