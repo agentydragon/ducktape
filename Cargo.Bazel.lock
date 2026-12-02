@@ -1,5 +1,5 @@
 {
-  "checksum": "ef12bb2399c6f1ee91484864e9779c08efeb5269d786a97fbbba322c180d67f4",
+  "checksum": "70f898b1a37156d5965d9244626d0dd8b37c99d8557e343a9a3c2a4a9ea6eb9e",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11740,7 +11740,7 @@
             "target": "log"
           },
           {
-            "id": "lol_html 3.0.1",
+            "id": "lol_html 3.0.3",
             "target": "lol_html"
           },
           {
@@ -23045,7 +23045,7 @@
       ],
       "version": "0.15.1"
     },
-    "lol_html 3.0.1": {
+    "lol_html 3.0.3": {
       "common_attrs": {
         "deps": [
           {
@@ -23105,8 +23105,8 @@
       "package_url": "https://github.com/cloudflare/lol-html",
       "repository": {
         "Http": {
-          "sha256": "5adbb62638edf7e6bc88835cd3ea388bdd53382af42045da0e414ea78aa0c91a",
-          "url": "https://static.crates.io/crates/lol_html/3.0.1/download"
+          "sha256": "691b898297b684292c8808d0285769fc05fb721a36ee5b62c75c8da83e60d350",
+          "url": "https://static.crates.io/crates/lol_html/3.0.3/download"
         }
       },
       "targets": [
@@ -23117,7 +23117,7 @@
           }
         }
       ],
-      "version": "3.0.1"
+      "version": "3.0.3"
     },
     "loom 0.7.2": {
       "common_attrs": {
@@ -48541,7 +48541,7 @@
     "libc 0.2.191",
     "libtest-mimic 0.8.2",
     "log 0.4.35",
-    "lol_html 3.0.1",
+    "lol_html 3.0.3",
     "multimap 0.10.1",
     "nix 0.31.3",
     "object_store 0.14.2",
