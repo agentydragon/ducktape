@@ -128,6 +128,27 @@ submission key in its own database. No Connection update has to commit alongside
 Revisit storage placement if accepting a request must also consume a Connection-owned record,
 such as a one-use authorization.
 
+### What does an Identity reference mean after deletion and recreation?
+
+Today [PolicyService](../policy/v1/policy_service.proto) looks up an Identity by name but asks
+for its UID on delete and grant. [ConnectionService](../mcp_edge/api/connection/connection_service.proto)
+gets a Connection by UUID; rebinding checks both the Connection version and the target Identity.
+These checks protect different things: a UID distinguishes successive holders of a name, and
+a version distinguishes edits to the same object.
+
+Proposed convention: use a name for discovery, pin an immutable UID when recording consent,
+granting authority or attributing past work, and make any reference intended to follow a
+reusable name explicit. For example, if an operator deletes and recreates an Identity named
+`builder`, an old Connection should never start acting as the new Identity without a rebind.
+A stale delete issued for the old UID must leave the new record alone.
+
+Name reuse and deletion policy are separate decisions. For each reference in the
+[ownership inventory](identity_ownership.md), distinguish live authority, owned state and
+historical attribution. Compare two consistent rules for live authority: refuse deletion
+until references are released, or allow deletion and refuse further use of the deleted UID.
+Owned grants can be removed with their owner; history can retain the old UID under either
+rule. Settle this contract across components before deciding which need shared storage.
+
 ### Could Connection bindings replace their Identity claims?
 
 A Connection's bound Identity UID and its claim in PolicyService describe the same relationship
