@@ -27,8 +27,8 @@ The operator listed these directions without ranking them. There is also a curre
   creation, attachment and lifetime proposal against current Identity, setup and delivery behavior.
   The first implementation slice is a central Session that can continue with zero attachments.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-  PolicyService stores Identities, policy sets and bindings in PostgreSQL. Sandbox and workload
-  credential registration are still open.
+  PolicyService stores Identities, policy sets and bindings in PostgreSQL. The durable Sandbox
+  record will also move to an Agentplane database. Its shape and workload credential storage are open.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Settings parity and test selection have concrete experiments.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -1878,7 +1878,7 @@ there is no API server. A lighter test fixture can proceed independently.
 [Deployment options](kubernetes_decoupling.md#options)
 
 PolicyService owns Identities, policy sets and bindings in PostgreSQL. `SANDBOX_RECORD_DB` tracks
-the remaining Sandbox storage question.
+the shape and ownership of the future database-backed Environment records.
 
 ### `BUILD_BOX_BAZEL` — build Sandboxes can run Bazel
 
@@ -3728,7 +3728,7 @@ flowchart LR
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
     IDENTITY_DB_CLEANUP[Remove obsolete Identity types and settings]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
-    SANDBOX_RECORD_DB[Open design: where Environment registration and provisioning intent live]
+    SANDBOX_RECORD_DB[Design the database records that replace the durable Sandbox record]
     SANDBOX_RECORD_DB -. if registration and Identity share a database .-> IDENTITY_CLAIMS_RETIRE
     KUBERNETES_DECOUPLING_DESIGN -. same direction .-> SANDBOX_RECORD_DB
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
@@ -3801,23 +3801,24 @@ which owner can enforce that rule. Retire each owner's claim and repair loop onc
 works under concurrent binding and deletion. After the last owner moves, remove the claims table,
 RPCs, clients, settings and fixtures.
 
-### `SANDBOX_RECORD_DB` — the Sandbox record lives in Agentplane's database
+### `SANDBOX_RECORD_DB` — design the database records that replace the durable Sandbox record
 
-**General direction (operator, 2026-11-30): most Agentplane CRs become database records**, each optionally with a
-Crossplane-managed CR in `agentplane.m.allegedly.works` as its declaration surface (intent only, never authority).
-PolicyService now stores `EgressCredential` definitions and Kubernetes account and grant intent in
-PostgreSQL. `Sandbox`, `SandboxTemplate` and `WorkloadCredential` still use native CRs.
+**Storage direction agreed, December 2. Implementation unscheduled.** Today the Sandbox CR
+holds the Environment UID, acting Identity binding and desired state. Move the durable record,
+in whatever shape the review selects, into an Agentplane database. Kubernetes continues to own
+the Pods, VMs and volumes that its provisioner manages. A Crossplane declaration could
+express Git-authored intent through the Agentplane API.
 
-**Unscheduled direction, operator 2026-11-30.** Eventually the Sandbox (environment) record lives in
-Agentplane's database, and Agentplane realizes it by creating the Kubernetes objects it needs (Pods, KubeVirt
-VMs and so on) itself. The `Sandbox` CRD goes away; what the Sandbox Controller reconciles today becomes a
-database record plus a reconciler, the same Crossplane-style shape as `Identity` for anyone who wants to
-declare one from Kubernetes. Effects to design for: `Sandbox.spec.identity` becomes a reference in the shared
-database and the Sandbox claim goes with it (`IDENTITY_CLAIMS_RETIRE`); `WorkloadCredential` issuance follows the
-Sandbox; the controller, the Runner Gateway's `EnvironmentService`, `status` conditions, suspend and resume, and
-anything reading Sandbox objects (the app, the history readers, `agent-sandbox` interop, PVC ownership and
-garbage collection) change their source of truth. Not scheduled: this reverses the earlier "`Sandbox.spec.identity`
-stays in Kubernetes for now" for the long run only. Needs a trace of one Sandbox from create to teardown and an
+The open decision is which facts belong together. Trace a managed Pod and an externally
+started runtime through registration, credential rotation, disconnect and teardown. Identify
+what Sessions must still be able to address after a roll, which observations can be rebuilt
+and who can replace the runtime. Compare keeping optional provisioning intent on the Environment
+with giving it its own record. Choose the API objects, their writers and database allocation
+from those use cases. If registration shares a database with Identity, a reference could
+replace the Sandbox claim (`IDENTITY_CLAIMS_RETIRE`).
+[Architecture review and Environment sketch](https://github.com/agentydragon/ducktape/pull/21162)
+
+Check EnvironmentService, the app, History, PVC ownership and garbage collection. Complete the
 inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECOUPLING_DESIGN`.
 
 ### `POLICY_SUBJECTS_IDENTITY_ONLY` — retire Sandbox-scoped grants and ServiceAccount subjects
