@@ -1,5 +1,5 @@
 {
-  "checksum": "313486d08b1c6d1f88cdfa429d18252fc79a716315fbf2f3e91b69e09b856fd2",
+  "checksum": "27175e42727daf333f037ab039be9772c2f5116a80b4cf32da66be5563682714",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -701,7 +701,7 @@
       ],
       "version": "0.3.6"
     },
-    "allocator-api2 0.2.21": {
+    "allocator-api2 0.2.22": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -721,8 +721,8 @@
       "package_url": "https://github.com/zakarumych/allocator-api2",
       "repository": {
         "Http": {
-          "sha256": "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923",
-          "url": "https://static.crates.io/crates/allocator-api2/0.2.21/download"
+          "sha256": "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014",
+          "url": "https://static.crates.io/crates/allocator-api2/0.2.22/download"
         }
       },
       "targets": [
@@ -733,7 +733,7 @@
           }
         }
       ],
-      "version": "0.2.21"
+      "version": "0.2.22"
     },
     "alphavantage 0.7.1": {
       "common_attrs": {
@@ -4674,7 +4674,7 @@
         ],
         "deps": [
           {
-            "id": "allocator-api2 0.2.21",
+            "id": "allocator-api2 0.2.22",
             "target": "allocator_api2"
           }
         ],
@@ -15635,7 +15635,7 @@
         ],
         "deps": [
           {
-            "id": "allocator-api2 0.2.21",
+            "id": "allocator-api2 0.2.22",
             "target": "allocator_api2"
           }
         ],
@@ -15717,7 +15717,7 @@
         ],
         "deps": [
           {
-            "id": "allocator-api2 0.2.21",
+            "id": "allocator-api2 0.2.22",
             "target": "allocator_api2"
           },
           {
@@ -15768,7 +15768,7 @@
         ],
         "deps": [
           {
-            "id": "allocator-api2 0.2.21",
+            "id": "allocator-api2 0.2.22",
             "target": "allocator_api2"
           },
           {
@@ -40495,7 +40495,7 @@
         ],
         "deps": [
           {
-            "id": "allocator-api2 0.2.21",
+            "id": "allocator-api2 0.2.22",
             "target": "allocator_api2"
           },
           {
