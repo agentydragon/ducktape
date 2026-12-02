@@ -442,8 +442,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "golang.org/x/time",
-    sum = "h1:bbrp8t3bGUeFOx08pvsMYRTCVSMk89u4tKbNOZbp88U=",
-    version = "v0.15.0",
+    sum = "h1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=",
+    version = "v0.16.0",
 )
 go_deps.module(
     path = "github.com/prometheus/client_golang",
