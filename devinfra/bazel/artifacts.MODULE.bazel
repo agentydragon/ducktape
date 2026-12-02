@@ -497,13 +497,13 @@ http_file(
     urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.0/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml"],
 )
 
-# Match the plugin-barman-cloud chart 0.8.0 (appVersion v0.15.0) in cluster/cdk8s/cnpg/operator.py;
+# Match the plugin-barman-cloud chart 0.9.0 (appVersion v0.16.0) in cluster/cdk8s/cnpg/operator.py;
 # the chart ships this CRD unchanged.
 http_file(
     name = "barman_cloud_objectstore_crd",
     downloaded_file_path = "barmancloud.cnpg.io_objectstores.yaml",
-    sha256 = "2d8be9265b99571a560e80f2a54dbbcc19cbfb2254575ff2e7bba9dc4429e99e",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/v0.15.0/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml"],
+    sha256 = "5845c9b599553e6c36082e47701ab7f72b189b36283583c1421bbbfc932280ed",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/plugin-barman-cloud/v0.16.0/config/crd/bases/barmancloud.cnpg.io_objectstores.yaml"],
 )
 
 # Match the deployed version in cluster/cdk8s/cert_manager/app.py.
