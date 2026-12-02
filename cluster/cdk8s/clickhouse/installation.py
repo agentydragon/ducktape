@@ -202,8 +202,8 @@ def _keeper_pod_template(
                 {
                     "name": "clickhouse-keeper",
                     "image": (
-                        "clickhouse/clickhouse-keeper:26.11.5.8"
-                        "@sha256:daa150ed49c137a3c4f4f4d1ae07b2ad4cbb2679f8f593b715e20cd328b98989"
+                        "clickhouse/clickhouse-keeper:26.11.8.18"
+                        "@sha256:58c3998460477a59de0f6c8ff0ae50d9191ce53bdbde3704ef446bf9f22ee877"
                     ),
                     "imagePullPolicy": "IfNotPresent",
                     "resources": {
