@@ -10,6 +10,29 @@ maintain. Grouping everything together risks making a small installation depend 
 never uses. For each proposed boundary, ask what must change atomically, what can be omitted,
 and which privileges or failures need isolation.
 
+## How to choose a boundary
+
+Moving Agentplane-owned configuration out of Kubernetes does not require choosing a final
+service count. For a proposed change, name the operation it improves and compare it with
+leaving the current boundary in place.
+
+- **Privileges:** assume the workload-facing process is compromised and name an operation
+  its credentials must still forbid. The proxy can present an upstream credential but should
+  not be able to grant its use on a new host. Check the same distinction for the MCP listener:
+  submitting as an Identity should not confer approval or executor authority.
+- **Integrity:** identify two operations that must not both succeed. If binding a Connection
+  and deleting its Identity must exclude each other, putting the authoritative records in one
+  transaction can replace a claim and its repair protocol. Separate processes can use that
+  database with different roles.
+- **Availability:** name an operation that must keep working through a specific failure. Replicas
+  can cover a normal rolling restart if versions interoperate, schema changes are compatible
+  and in-flight work can drain or resume. They do not isolate a bad release on every replica
+  or a shared dependency that is down. A separate deployment helps only if the surviving
+  operation can actually proceed without the failed component.
+- **Optional features:** try running with the feature disabled, without its credentials,
+  listeners or startup dependencies. If that works in the same binary, optionality alone
+  calls for no additional deployment.
+
 ## Which capabilities can run on their own?
 
 | Use case                                                                                                                           | What the operator needs                                                                     | What they should be able to omit                                                          |
