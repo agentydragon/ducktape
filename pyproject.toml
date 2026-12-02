@@ -207,7 +207,7 @@ dependencies = [
     # haku/runtime/x/agent_framework — durable session history (RedisHistoryProvider) over Valkey. Pinned to
     # Keep Redis aligned with the framework beta family; these releases require
     # the newer core floor and are updated together above.
-    "agent-framework-redis==1.0.0b260910",
+    "agent-framework-redis==1.0.0b261112",
     "pydantic-ai-slim[openai,anthropic,fastmcp]>=1.107.5,<2",
     "openai-agents>=0.22.2",
     # crewai and the langgraph/langchain-* group backed the x/crewai and x/langgraph eval
