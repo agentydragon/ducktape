@@ -10,7 +10,7 @@ terraform {
     # bpg/proxmox 0.91.0 (not rechecked on 0.113): adding `pool_id` to a VM already in the pool fails; use `proxmox_virtual_environment_pool_membership`.
     proxmox = { source = "bpg/proxmox", version = "~> 0.113.0" }
 
-    talos      = { source = "siderolabs/talos", version = "~> 0.11.0" }
+    talos      = { source = "siderolabs/talos", version = ">= 0.11.0, <= 0.12.0" }
     kubernetes = { source = "hashicorp/kubernetes", version = "~> 3.2.0" }
     helm       = { source = "hashicorp/helm", version = "~> 3.3.0" }
 
