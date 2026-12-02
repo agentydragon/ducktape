@@ -250,9 +250,8 @@ node.toolchain(node_version = "22.22.2")  # LTS 'Jod'
 # the workspace's pinned typescript so the checker and the editor agree.
 typescript = use_extension("@aspect_rules_ts//ts:extensions.bzl", "typescript")
 
-# Exact, not `ts_version_from`: package.json pins the range `~5.8.3`, and rules_ts mirrors
-# exact versions only. Keep in step with pnpm-lock.yaml's resolved typescript.
-typescript.deps(version = "5.8.3")
+# rules_ts requires an exact version. Keep it in step with pnpm-lock.yaml's resolved TypeScript.
+typescript.deps(version = "5.9.3")
 use_repo(typescript, "npm_typescript")
 
 # Pin pnpm v9 to match the lockfile format instead of relying on the rules_js
