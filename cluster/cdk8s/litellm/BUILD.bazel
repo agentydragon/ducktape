@@ -184,7 +184,11 @@ py_test(
     name = "test_config",
     srcs = ["test_config.py"],
     data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    env = {
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
+        # These configuration tests use the pinned, bundled map; avoid a network fetch at import.
+        "LITELLM_LOCAL_MODEL_COST_MAP": "True",
+    },
     deps = [
         ":config",
         ":proxy",
