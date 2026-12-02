@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "fef5afe30b4f9455b71c968f5e89a462359479fa8381dd5fe955e082432fa090",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -736,7 +736,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -1903,7 +1903,7 @@
             "target": "serde_core"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -3320,7 +3320,7 @@
             "target": "serde_core"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -4307,7 +4307,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.151",
+              "id": "serde_json 1.0.154",
               "target": "serde_json"
             },
             {
@@ -4414,7 +4414,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -9070,7 +9070,7 @@
             "target": "object_store"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -9278,7 +9278,7 @@
             "target": "itertools"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -10604,7 +10604,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -11836,7 +11836,7 @@
             "target": "rusty_money"
           },
           {
-            "id": "schemars 1.2.2",
+            "id": "schemars 1.2.3",
             "target": "schemars"
           },
           {
@@ -11856,7 +11856,7 @@
             "target": "serde_xml_rs"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -13419,7 +13419,7 @@
             "target": "rayon"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -19432,7 +19432,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -19487,7 +19487,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.151",
+              "id": "serde_json 1.0.154",
               "target": "serde_json"
             },
             {
@@ -19799,7 +19799,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -20085,7 +20085,7 @@
             "target": "roaring"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -20855,7 +20855,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -21293,7 +21293,7 @@
             "target": "rand"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -21348,7 +21348,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -21494,7 +21494,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -21836,7 +21836,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -22491,7 +22491,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -22610,7 +22610,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -23252,7 +23252,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -25751,7 +25751,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.151",
+              "id": "serde_json 1.0.154",
               "target": "serde_json"
             },
             {
@@ -26666,7 +26666,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -31483,7 +31483,7 @@
                 "target": "js_sys"
               },
               {
-                "id": "serde_json 1.0.151",
+                "id": "serde_json 1.0.154",
                 "target": "serde_json"
               },
               {
@@ -31501,13 +31501,13 @@
             ],
             "wasm32-unknown-unknown": [
               {
-                "id": "serde_json 1.0.151",
+                "id": "serde_json 1.0.154",
                 "target": "serde_json"
               }
             ],
             "wasm32-wasip1": [
               {
-                "id": "serde_json 1.0.151",
+                "id": "serde_json 1.0.154",
                 "target": "serde_json"
               }
             ],
@@ -31644,7 +31644,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.151",
+              "id": "serde_json 1.0.154",
               "target": "serde_json"
             },
             {
@@ -32126,7 +32126,7 @@
             "target": "rig_core"
           },
           {
-            "id": "schemars 1.2.2",
+            "id": "schemars 1.2.3",
             "target": "schemars"
           },
           {
@@ -32134,7 +32134,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -32257,7 +32257,7 @@
             "target": "reqwest"
           },
           {
-            "id": "schemars 1.2.2",
+            "id": "schemars 1.2.3",
             "target": "schemars"
           },
           {
@@ -32265,7 +32265,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -32386,7 +32386,7 @@
             "target": "rig_core"
           },
           {
-            "id": "schemars 1.2.2",
+            "id": "schemars 1.2.3",
             "target": "schemars"
           },
           {
@@ -32394,7 +32394,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -32443,7 +32443,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -32500,7 +32500,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -32546,7 +32546,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -32946,7 +32946,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -34196,7 +34196,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -34248,7 +34248,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -34301,7 +34301,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -34356,7 +34356,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -34386,7 +34386,7 @@
       ],
       "version": "0.9.0"
     },
-    "schemars 1.2.2": {
+    "schemars 1.2.3": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -34408,14 +34408,14 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "schemars_derive 1.2.2",
+            "id": "schemars_derive 1.2.3",
             "target": "schemars_derive"
           }
         ]
@@ -34430,8 +34430,8 @@
       "package_url": "https://github.com/GREsau/schemars",
       "repository": {
         "Http": {
-          "sha256": "687274d293b6cdc6e73e0fee520bf2049650090d7164f87672d212a3c530cf4a",
-          "url": "https://static.crates.io/crates/schemars/1.2.2/download"
+          "sha256": "ab508826f74a77ca9d5aba6ff19b522583ee3eaf28a19384ff3d0e5835fadf6e",
+          "url": "https://static.crates.io/crates/schemars/1.2.3/download"
         }
       },
       "targets": [
@@ -34442,9 +34442,9 @@
           }
         }
       ],
-      "version": "1.2.2"
+      "version": "1.2.3"
     },
-    "schemars_derive 1.2.2": {
+    "schemars_derive 1.2.3": {
       "common_attrs": {
         "deps": [
           {
@@ -34476,8 +34476,8 @@
       "package_url": "https://github.com/GREsau/schemars",
       "repository": {
         "Http": {
-          "sha256": "d98c67716b46af2f0b8cf752abc930f6f9aecfbf671ecfb531db8a31dbe4e2ba",
-          "url": "https://static.crates.io/crates/schemars_derive/1.2.2/download"
+          "sha256": "e1c3a92094fa7d61aa124645844facb6b554dfc797136d0f5fd1f890e2bffc69",
+          "url": "https://static.crates.io/crates/schemars_derive/1.2.3/download"
         }
       },
       "targets": [
@@ -34488,7 +34488,7 @@
           }
         }
       ],
-      "version": "1.2.2"
+      "version": "1.2.3"
     },
     "scoped-tls 1.0.1": {
       "common_attrs": {
@@ -34710,7 +34710,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.151",
+              "id": "serde_json 1.0.154",
               "target": "serde_json"
             },
             {
@@ -34883,7 +34883,7 @@
             "target": "ordered_float"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -35759,7 +35759,7 @@
       ],
       "version": "0.30.0"
     },
-    "serde_json 1.0.151": {
+    "serde_json 1.0.154": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": {
@@ -35815,11 +35815,19 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
+                "id": "foldhash 0.2.0",
+                "target": "foldhash"
+              },
+              {
                 "id": "indexmap 2.14.0",
                 "target": "indexmap"
               }
             ],
             "aarch64-unknown-linux-gnu": [
+              {
+                "id": "foldhash 0.2.0",
+                "target": "foldhash"
+              },
               {
                 "id": "indexmap 2.14.0",
                 "target": "indexmap"
@@ -35833,17 +35841,29 @@
             ],
             "x86_64-pc-windows-msvc": [
               {
+                "id": "foldhash 0.2.0",
+                "target": "foldhash"
+              },
+              {
                 "id": "indexmap 2.14.0",
                 "target": "indexmap"
               }
             ],
             "x86_64-unknown-linux-gnu": [
               {
+                "id": "foldhash 0.2.0",
+                "target": "foldhash"
+              },
+              {
                 "id": "indexmap 2.14.0",
                 "target": "indexmap"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
+              {
+                "id": "foldhash 0.2.0",
+                "target": "foldhash"
+              },
               {
                 "id": "indexmap 2.14.0",
                 "target": "indexmap"
@@ -35867,8 +35887,8 @@
       "package_url": "https://github.com/serde-rs/json",
       "repository": {
         "Http": {
-          "sha256": "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14",
-          "url": "https://static.crates.io/crates/serde_json/1.0.151/download"
+          "sha256": "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6",
+          "url": "https://static.crates.io/crates/serde_json/1.0.154/download"
         }
       },
       "targets": [
@@ -35885,7 +35905,7 @@
           }
         }
       ],
-      "version": "1.0.151"
+      "version": "1.0.154"
     },
     "serde_path_to_error 0.1.20": {
       "common_attrs": {
@@ -37680,7 +37700,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -37833,7 +37853,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -38052,7 +38072,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.151",
+              "id": "serde_json 1.0.154",
               "target": "serde_json"
             },
             {
@@ -38427,7 +38447,7 @@
               "target": "serde"
             },
             {
-              "id": "serde_json 1.0.151",
+              "id": "serde_json 1.0.154",
               "target": "serde_json"
             },
             {
@@ -41601,7 +41621,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -42834,7 +42854,7 @@
             "target": "cc"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           }
         ],
@@ -47370,7 +47390,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -47456,7 +47476,7 @@
             "target": "serde"
           },
           {
-            "id": "serde_json 1.0.151",
+            "id": "serde_json 1.0.154",
             "target": "serde_json"
           },
           {
@@ -48653,12 +48673,12 @@
     "rustc-hash 2.1.3",
     "rusty-leveldb 4.0.2",
     "rusty-money 0.5.0",
-    "schemars 1.2.2",
+    "schemars 1.2.3",
     "scraper 0.27.0",
     "sea-orm 2.0.4",
     "serde 1.0.229",
     "serde-xml-rs 0.8.2",
-    "serde_json 1.0.151",
+    "serde_json 1.0.154",
     "serde_yaml 0.9.34+deprecated",
     "sha2 0.11.3",
     "shellexpand 3.1.2",
