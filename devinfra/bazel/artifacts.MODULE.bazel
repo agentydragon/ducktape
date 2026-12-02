@@ -258,28 +258,28 @@ http_file(
     name = "flux_kustomization_crd",
     downloaded_file_path = "kustomize.toolkit.fluxcd.io_kustomizations.yaml",
     sha256 = "da23ca0e6b4c80d3d26a91583137491e147ef4ef1e2208aece0d0af4ef851974",
-    urls = ["https://raw.githubusercontent.com/fluxcd/kustomize-controller/v1.9.5/config/crd/bases/kustomize.toolkit.fluxcd.io_kustomizations.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/kustomize-controller/v1.9.6/config/crd/bases/kustomize.toolkit.fluxcd.io_kustomizations.yaml"],
 )
 
 http_file(
     name = "flux_helmrelease_crd",
     downloaded_file_path = "helm.toolkit.fluxcd.io_helmreleases.yaml",
     sha256 = "aa8638ac68465ceac1f93a617baf5be833c589c51fd78a7384a4a274c252becc",
-    urls = ["https://raw.githubusercontent.com/fluxcd/helm-controller/v1.6.4/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/helm-controller/v1.6.5/config/crd/bases/helm.toolkit.fluxcd.io_helmreleases.yaml"],
 )
 
 http_file(
     name = "flux_helmrepository_crd",
     downloaded_file_path = "source.toolkit.fluxcd.io_helmrepositories.yaml",
     sha256 = "0f3c34df4a25c88c7ad7825ada26d696aa53d92ec2c0ca540e1f9a05db247fa9",
-    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.5/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.6/config/crd/bases/source.toolkit.fluxcd.io_helmrepositories.yaml"],
 )
 
 http_file(
     name = "flux_gitrepository_crd",
     downloaded_file_path = "source.toolkit.fluxcd.io_gitrepositories.yaml",
     sha256 = "bd0c08183287b2eea0d885751fc686bc4b2b583e919de6bd57859170b8d1727f",
-    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.5/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml"],
+    urls = ["https://raw.githubusercontent.com/fluxcd/source-controller/v1.9.6/config/crd/bases/source.toolkit.fluxcd.io_gitrepositories.yaml"],
 )
 
 http_file(
