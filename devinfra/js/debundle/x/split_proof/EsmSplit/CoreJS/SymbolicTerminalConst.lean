@@ -60,21 +60,15 @@ def constructedLink (name : String) (value : Float) (w : World) :
     CheckedLink (construct name value) w :=
   ⟨[(provider name value, scope name), (entry name, scope name)], ready w, by cbv⟩
 
+-- Decide a symbolic self-key before `cbv` expands the tree map's byte-wise comparison.
+@[local cbv_eval] private theorem compare_string_self (name : String) :
+    compare name name = .eq :=
+  Std.compare_self
+
 /-- The ordinary planner creates the requested candidate for any binding name. -/
 theorem planned_eq_construct (name : String) (value : Float) :
     planned name value = construct name value := by
-  -- Simplifying a symbolic self-key exposes further concrete tree-map branches.
-  -- Alternate reduction and simplification until the resulting plan is explicit.
   cbv
-  all_goals simp
-  all_goals cbv
-  all_goals simp
-  all_goals cbv
-  all_goals simp
-  all_goals cbv
-  all_goals simp
-  all_goals cbv
-  all_goals simp
 
 /-- Both public names resolve to the same original binding cell. -/
 theorem exact_cell (name : String) (value : Float) (w : World) :

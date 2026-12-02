@@ -211,7 +211,7 @@ units of one module share as one object, so the comparison is by pointer. -/
 private def ScopeIndex.of (vars : List (Name × Addr)) :
     Option ScopeIndex → {i : ScopeIndex // i.vars = vars}
   | some i =>
-    match withPtrEqDecEq i.vars vars (fun _ => inferInstance) with
+    match withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) i.vars vars (fun _ => inferInstance) with
     | isTrue h => ⟨{ i with vars, exact := h ▸ i.exact }, rfl⟩
     | isFalse _ => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩
   | none => ⟨⟨vars, bindingMap vars, bindingMap_lookup vars⟩, rfl⟩

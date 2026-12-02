@@ -14,6 +14,7 @@ archive_override(
     patches = [
         "//patches:martianoff_rules_lean_proof_gates.patch",
         "//patches:martianoff_rules_lean_module_system.patch",
+        "//patches:martianoff_rules_lean_436.patch",
     ],
     strip_prefix = "rules_lean-44fc4e4b299a32fd278865a45df24e0d05eb96a8",
     urls = ["https://github.com/martianoff/rules_lean/archive/44fc4e4b299a32fd278865a45df24e0d05eb96a8.tar.gz"],
@@ -22,7 +23,7 @@ archive_override(
 lean = use_extension("@rules_lean//lean:extensions.bzl", "lean")
 
 # TODO: Read split_proof/lean-toolchain here when the upstream extension accepts a version file.
-lean.toolchain(version = "4.35.0")
+lean.toolchain(version = "4.36.0")
 use_repo(lean, "lean_toolchains")
 
 register_toolchains("@lean_toolchains//:all")
