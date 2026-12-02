@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "714f2eaecccc974a0ca97bd6501d4c2b0b2fc097570d9b57e35e049e870205e5",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -31021,7 +31021,7 @@
       ],
       "version": "0.5.2"
     },
-    "ref-cast 1.0.25": {
+    "ref-cast 1.0.27": {
       "build_script_attrs": {},
       "common_attrs": {
         "edition": "2021",
@@ -31030,7 +31030,7 @@
         ],
         "proc_macro_deps": [
           {
-            "id": "ref-cast-impl 1.0.25",
+            "id": "ref-cast-impl 1.0.27",
             "target": "ref_cast_impl"
           }
         ]
@@ -31046,8 +31046,8 @@
       "package_url": "https://github.com/dtolnay/ref-cast",
       "repository": {
         "Http": {
-          "sha256": "f354300ae66f76f1c85c5f84693f0ce81d747e2c3f21a45fef496d89c960bf7d",
-          "url": "https://static.crates.io/crates/ref-cast/1.0.25/download"
+          "sha256": "7e440fb4e4b4147295338efb76001ab9e4efc0e5839df2c47fc5ac2381d365c3",
+          "url": "https://static.crates.io/crates/ref-cast/1.0.27/download"
         }
       },
       "targets": [
@@ -31064,9 +31064,9 @@
           }
         }
       ],
-      "version": "1.0.25"
+      "version": "1.0.27"
     },
-    "ref-cast-impl 1.0.25": {
+    "ref-cast-impl 1.0.27": {
       "common_attrs": {
         "deps": [
           {
@@ -31078,7 +31078,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -31095,8 +31095,8 @@
       "package_url": "https://github.com/dtolnay/ref-cast",
       "repository": {
         "Http": {
-          "sha256": "b7186006dcb21920990093f30e3dea63b7d6e977bf1256be20c3563a5db070da",
-          "url": "https://static.crates.io/crates/ref-cast-impl/1.0.25/download"
+          "sha256": "92ecd8964f8453721699a1ed72037b0db49ce2f5a5138486ee89bed6f67cdf3a",
+          "url": "https://static.crates.io/crates/ref-cast-impl/1.0.27/download"
         }
       },
       "targets": [
@@ -31107,7 +31107,7 @@
           }
         }
       ],
-      "version": "1.0.25"
+      "version": "1.0.27"
     },
     "regex 1.13.2": {
       "common_attrs": {
@@ -34348,7 +34348,7 @@
             "target": "dyn_clone"
           },
           {
-            "id": "ref-cast 1.0.25",
+            "id": "ref-cast 1.0.27",
             "target": "ref_cast"
           },
           {
@@ -34400,7 +34400,7 @@
             "target": "dyn_clone"
           },
           {
-            "id": "ref-cast 1.0.25",
+            "id": "ref-cast 1.0.27",
             "target": "ref_cast"
           },
           {
@@ -38415,7 +38415,7 @@
               "target": "pagable"
             },
             {
-              "id": "ref-cast 1.0.25",
+              "id": "ref-cast 1.0.27",
               "target": "ref_cast"
             },
             {
@@ -39065,7 +39065,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "ref-cast 1.0.25",
+            "id": "ref-cast 1.0.27",
             "target": "ref_cast"
           }
         ],
