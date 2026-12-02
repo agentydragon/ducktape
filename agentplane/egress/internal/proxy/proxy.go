@@ -50,8 +50,10 @@ type Options struct {
 	Authentication *identity.Authenticator
 	Policy         *policy.Index
 	Upstream       *upstream.Resolver
-	// Record receives every decision. It must not block.
-	Record func(decision.Record)
+	// RecordDenial queues a refusal without blocking.
+	RecordDenial func(decision.Record)
+	// CommitAdmission must acknowledge a durable admission record before a request or tunnel proceeds.
+	CommitAdmission func(context.Context, decision.Record) error
 }
 
 // Proxy serves egress requests until Drain.
@@ -69,8 +71,9 @@ type Proxy struct {
 // New returns a Proxy. The interception CA must be able to sign.
 func New(options Options) (*Proxy, error) {
 	if len(options.CA.Certificate) == 0 || options.CA.PrivateKey == nil || options.UpstreamRoots == nil ||
-		options.Authentication == nil || options.Policy == nil || options.Upstream == nil || options.Record == nil {
-		return nil, errors.New("interception CA, upstream roots, identity, policy, upstream resolver and record are required")
+		options.Authentication == nil || options.Policy == nil || options.Upstream == nil ||
+		options.RecordDenial == nil || options.CommitAdmission == nil {
+		return nil, errors.New("interception CA, upstream roots, identity, policy, upstream resolver and decision history are required")
 	}
 	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
 		return nil, errors.New("idle and read header timeouts must be positive")

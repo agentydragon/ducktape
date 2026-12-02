@@ -134,7 +134,7 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		read int
-	}{{"initial", 1}, {"post-dial", 2}} {
+	}{{"initial", 1}, {"post-dial", 3}} {
 		for _, failure := range []struct {
 			name   string
 			err    error
@@ -159,6 +159,12 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 					t.Errorf("CONNECT returned %s, %s", response.Status, got)
 				}
 				records := lab.records.all()
+				if phase.name == "post-dial" {
+					if len(records) != 2 || records[0].Outcome != decision.Allow {
+						t.Fatalf("commit before dialing = %+v", records)
+					}
+					records = records[1:]
+				}
 				if len(records) != 1 || records[0].Outcome != decision.Deny || records[0].Reason == nil ||
 					*records[0].Reason != failure.reason || records[0].Subject != nil {
 					t.Fatalf("refusal audit = %+v", records)

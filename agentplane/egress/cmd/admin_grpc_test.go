@@ -115,7 +115,10 @@ func (readyIndex) Status() watchhealth.Status {
 
 type idleHistory struct{}
 
-func (idleHistory) Health() history.Health { return history.Health{} }
+func (idleHistory) Health() history.Health {
+	available := true
+	return history.Health{Available: &available}
+}
 
 // testRulesAuth authenticates Rules callers by SVID; a plaintext admin listener carries none.
 func testRulesAuth(t *testing.T) (*identity.Authenticator, *policy.Index) {
@@ -558,7 +561,7 @@ func testResolver(t *testing.T) (*resolver.Resolver, *policyapi.Identity) {
 // API is configured.
 func TestAdminListenerServesHealthWithoutTheAdminGRPCAPI(t *testing.T) {
 	authentication, index := testRulesAuth(t)
-	server, err := newAdminServer(config{}, admin.ServiceOptions{Index: readyIndex{}}, authentication, index)
+	server, err := newAdminServer(config{}, admin.ServiceOptions{Index: readyIndex{}, HistoryHealth: idleHistory{}}, authentication, index)
 	if err != nil {
 		t.Fatal(err)
 	}

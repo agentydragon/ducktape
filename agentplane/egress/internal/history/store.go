@@ -1,5 +1,5 @@
 // Package history is the egress proxy's shared decision history: rows every replica appends and every
-// replica's admin port reads, a bounded best-effort writer in front of them, and the change stream
+// replica's admin port reads, a bounded writer for denials, durable admissions, and the change stream
 // that tells a reader when to read again. Schema changes run only through the migrations package.
 package history
 
@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // decisionsChannel is notified with every committed batch, to every replica listening.
@@ -39,19 +41,60 @@ const columns = "event_id, decided_at, producer_id, subject_namespace, subject_n
 
 const columnCount = 21
 
-// Open opens the history database with the connection bounds every operation relies on: a small pool
-// and a connect timeout, either of which the URL may override.
+// Open opens the history database with a small pool and bounded connects and socket I/O.
 func Open(databaseURL string) (*sql.DB, error) {
 	dsn, err := connectionString(databaseURL, "agentplane-egress-decision-history")
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("postgres", dsn)
+	connector, err := pq.NewConnector(dsn)
 	if err != nil {
 		return nil, err
 	}
+	connector.Dialer(historyDialer{})
+	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(maxConnections)
 	return db, nil
+}
+
+// lib/pq normally handles a context deadline by sending PostgreSQL a separate cancel
+// request. When the network drops packets that cancel cannot reach the server, so also
+// bound reads and writes on the original socket. In particular a lost COMMIT reply must
+// fail closed and free the connection rather than stall a pool slot indefinitely.
+type historyDialer struct{ net.Dialer }
+
+func (d historyDialer) Dial(network, address string) (net.Conn, error) {
+	return d.DialContext(context.Background(), network, address)
+}
+
+func (d historyDialer) DialTimeout(network, address string, timeout time.Duration) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return d.DialContext(ctx, network, address)
+}
+
+func (d historyDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := d.Dialer.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	return boundedConn{Conn: conn}, nil
+}
+
+type boundedConn struct{ net.Conn }
+
+func (c boundedConn) Read(buf []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(operationTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(buf)
+}
+
+func (c boundedConn) Write(buf []byte) (int, error) {
+	if err := c.SetWriteDeadline(time.Now().Add(operationTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(buf)
 }
 
 // connectionString adds the connect timeout and application name to a postgres URL unless it sets
@@ -111,6 +154,40 @@ func (s *Store) Append(ctx context.Context, records []decision.Record) error {
 	if len(records) == 0 {
 		return nil
 	}
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		for chunk := range slices.Chunk(records, appendChunk) {
+			query, args := insertStatement(chunk)
+			if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+				return err
+			}
+		}
+		for _, payload := range notificationPayloads(records) {
+			if err := postgres.Notify(ctx, tx, decisionsChannel, payload); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ProbeWrite commits a write to the actual decision table. The probe row is removed within the
+// same transaction, so readers never see it and it produces no decision notification.
+func (s *Store) ProbeWrite(ctx context.Context) error {
+	record := decision.Record{
+		EventID: uuid.New(), At: time.Now(), Phase: decision.HTTPRequest,
+		Method: "GET", Host: "history-probe.invalid", Port: 80, Outcome: decision.Allow,
+	}
+	return s.write(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		query, args := insertStatement([]decision.Record{record})
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM egress_decision WHERE event_id = $1", record.EventID)
+		return err
+	})
+}
+
+func (s *Store) write(ctx context.Context, write func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -118,18 +195,18 @@ func (s *Store) Append(ctx context.Context, records []decision.Record) error {
 		return err
 	}
 	defer tx.Rollback()
-	for chunk := range slices.Chunk(records, appendChunk) {
-		query, args := insertStatement(chunk)
-		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
-			return err
-		}
+	// Require PostgreSQL to flush WAL before acknowledging the commit, even with a session
+	// default of synchronous_commit=off. Replication durability follows the server configuration.
+	if _, err := tx.ExecContext(ctx, "SET LOCAL synchronous_commit = on"); err != nil {
+		return err
 	}
-	for _, payload := range notificationPayloads(records) {
-		if err := postgres.Notify(ctx, tx, decisionsChannel, payload); err != nil {
-			return err
-		}
+	if err := write(ctx, tx); err != nil {
+		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func insertStatement(records []decision.Record) (string, []any) {

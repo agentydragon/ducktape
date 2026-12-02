@@ -39,6 +39,8 @@ type outcome struct {
 	pin      upstream.Pin
 	// caller is nil on a refusal that never authenticated.
 	caller *authenticated
+	// current rechecks policy after asynchronous work on an allowed decision.
+	current func() bool
 }
 
 // gate decides one request or CONNECT and records the decision. The hop headers are this proxy's
@@ -48,7 +50,11 @@ func (p *Proxy) gate(req *http.Request, client *connection, body []byte, host st
 	req.Header.Del(proxyAuthorization)
 	req.Header.Del(identity.UntrustedWorkloadTokenHeader)
 	result := p.decide(req, client, supplied, body, host, port)
-	p.record(req, client, host, port, result)
+	if denied, ok := result.decision.(policy.Denied); ok {
+		p.recordDenial(req, client, host, port, denied.Reason, result.caller)
+	} else if !p.commitAdmission(req, client, host, port, result) {
+		return policy.Denied{Reason: decision.Unavailable}, upstream.Pin{}
+	}
 	return result.decision, result.pin
 }
 
@@ -95,13 +101,15 @@ func (p *Proxy) decide(
 		slog.Warn("address check failed; refusing", "method", req.Method, "host", host, "port", port, "error", err)
 		return refused(decision.Unavailable)
 	}
-	// Identity and DNS awaited I/O. Reading policy and readiness again after the last await is what
-	// keeps a revocation, expiry or watch failure during admission from authorizing the dial.
-	if !p.options.Policy.Health.Available() ||
-		!reflect.DeepEqual(p.options.Policy.Evaluate(caller, request), first) {
+	// DNS and the admission commit both await I/O. Recheck after each wait so a policy
+	// revocation, expiry or watch failure during admission cannot authorize the dial.
+	current := func() bool {
+		return p.options.Policy.Health.Available() && reflect.DeepEqual(p.options.Policy.Evaluate(caller, request), first)
+	}
+	if !current() {
 		return refused(decision.Unavailable)
 	}
-	return outcome{decision: admitted, pin: pin, caller: who}
+	return outcome{decision: admitted, pin: pin, caller: who, current: current}
 }
 
 func authenticationFailure(req *http.Request, host string, port int, err error) decision.Reason {
@@ -150,11 +158,35 @@ func decisionSubject(subject auth.IdentityPrincipal) decision.Subject {
 // proves none.
 func podUID(subject auth.IdentityPrincipal) string { return subject.PodUID }
 
-func (p *Proxy) record(req *http.Request, client *connection, host string, port int, result outcome) {
+func (p *Proxy) recordDenial(req *http.Request, client *connection, host string, port int, reason decision.Reason, caller *authenticated) {
+	p.options.RecordDenial(decisionRecord(p.producer, req, client, host, port, outcome{
+		decision: policy.Denied{Reason: reason}, caller: caller,
+	}))
+}
+
+func (p *Proxy) commitAdmission(req *http.Request, client *connection, host string, port int, result outcome) bool {
+	if err := p.options.CommitAdmission(req.Context(), decisionRecord(p.producer, req, client, host, port, result)); err != nil {
+		// An error may mean we lost the commit acknowledgement. Do not forward or rewrite the
+		// admission into a denial: the admission record may already be durable.
+		return false
+	}
+	if req.Context().Err() != nil {
+		return false
+	}
+	// The caller can expire or be revoked during the commit wait, even on an existing
+	// client connection. Re-resolve it, then check policy after that last potential await.
+	if _, err := p.authenticate(req.Context(), client, false); err != nil {
+		// The redacted admission already exists. Refuse without a second admission.
+		return false
+	}
+	return result.current()
+}
+
+func decisionRecord(producer uuid.UUID, req *http.Request, client *connection, host string, port int, result outcome) decision.Record {
 	record := decision.Record{
 		EventID:      uuid.New(),
 		At:           time.Now(),
-		ProducerID:   p.producer,
+		ProducerID:   producer,
 		ConnectionID: client.id,
 		Phase:        decision.HTTPRequest,
 		Method:       truncate(req.Method, 32),
@@ -183,7 +215,7 @@ func (p *Proxy) record(req *http.Request, client *connection, host string, port 
 	case policy.Denied:
 		record.Outcome, record.Reason = decision.Deny, &d.Reason
 	}
-	p.options.Record(record)
+	return record
 }
 
 // truncate keeps what fits the history columns, by characters.

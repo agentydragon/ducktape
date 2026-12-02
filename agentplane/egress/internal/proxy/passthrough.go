@@ -23,7 +23,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	request.Header.Del(proxyAuthorization)
 	request.Header.Del(identity.UntrustedWorkloadTokenHeader)
 	refuse := func(reason decision.Reason, caller *authenticated) {
-		p.record(request, client, host, port, outcome{decision: policy.Denied{Reason: reason}, caller: caller})
+		p.recordDenial(request, client, host, port, reason, caller)
 		deny(w, reason)
 	}
 	caller, err := p.authenticate(request.Context(), client, supplied)
@@ -45,6 +45,17 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		return
 	case err != nil:
 		refuse(decision.Unavailable, caller)
+		return
+	}
+	if !p.options.Policy.Health.Available() {
+		refuse(decision.Unavailable, caller)
+		return
+	}
+	if !p.commitAdmission(request, client, host, port, outcome{
+		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
+		current: p.options.Policy.Health.Available,
+	}) {
+		deny(w, decision.Unavailable)
 		return
 	}
 	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(request.Context(), "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
@@ -71,9 +82,6 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		return
 	}
 	defer p.tunnels.remove(incoming)
-	p.record(request, client, host, port, outcome{
-		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
-	})
 	if _, err := io.WriteString(incoming, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 		return
 	}
