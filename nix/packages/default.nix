@@ -6,8 +6,8 @@
   artifacts,
 }:
 let
-  # The MCP tools are built against `fastmcp==4.0.3` /
-  # `mcp==2.2.0` (see requirements_bazel.txt). The pinned nixpkgs revision predates
+  # The Nix MCP CLI uses `fastmcp==4.2.6` and `mcp==2.3.0`.
+  # The pinned nixpkgs revision predates
   # both mcp-sdk v2 (nixpkgs still ships mcp 1.26.0) and mcp v2's new transitive
   # deps (mcp-types, httpx2/httpcore2 -- all three postdate the pin entirely), and
   # py-key-value-aio is older than FastMCP's floor. Package those deltas against
