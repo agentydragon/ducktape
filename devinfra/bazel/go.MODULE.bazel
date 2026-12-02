@@ -492,8 +492,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "go.opentelemetry.io/proto/otlp",
-    sum = "h1:5rrYs0Ykyj50sdU/JU0x8etU+LubXWb+gED6TbEdMIk=",
-    version = "v1.11.0",
+    sum = "h1:SCrPqH9NE5CmBrOqpjNCiT0X5mGwMyGERXdogfR7Yjw=",
+    version = "v1.11.1",
 )
 go_deps.module(
     path = "go.opentelemetry.io/auto/sdk",
