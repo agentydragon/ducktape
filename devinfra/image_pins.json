@@ -34,10 +34,10 @@
     "digest": "sha256:ea1c7aa3ef3f307cd03e85f34abb604478ccb90b567fc690da0cd9776da76b13",
     "platforms": ["linux/amd64"]
   },
-  "mitmproxy_12_2_3": {
+  "mitmproxy_12_3_1": {
     "image": "mirror.gcr.io/mitmproxy/mitmproxy",
-    "digest": "sha256:68afa70d7b6ac9d269b88f88534f9ffceb363b4ce31703a78702341fba82e831",
-    "tag": "12.2.3",
+    "digest": "sha256:2711066c855659b5af8b1dbb84494ed3eff69b42ece439c60b4fe09a2db829d4",
+    "tag": "12.3.1",
     "platforms": ["linux/amd64"]
   },
   "registry_3": {
