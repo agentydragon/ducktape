@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: git.allegedly.works/ducktape-ci/aiquota-api
-    newTag: devel-20261202081337-95de2a9 # {"$imagepolicy": "flux-system:aiquota-api:tag"}
+    newTag: devel-20261202093211-81ce228 # {"$imagepolicy": "flux-system:aiquota-api:tag"}
