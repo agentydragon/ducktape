@@ -1,5 +1,5 @@
 {
-  "checksum": "b18b014974dfee7cc2b9b7e3b0372b71b0e440d32475d11fa4cfe943512363f7",
+  "checksum": "c77e3395e253ac444505a8fd9bbc71910ee2f620b4a7f55e1a5f5d9386fce028",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -2329,7 +2329,7 @@
             "target": "futures_core"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           }
         ],
@@ -2411,7 +2411,7 @@
             "target": "event_listener_strategy"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           }
         ],
@@ -2493,7 +2493,7 @@
             "target": "futures_core"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           }
         ],
@@ -3297,7 +3297,7 @@
             "target": "percent_encoding"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -3398,7 +3398,7 @@
             "target": "mime"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -4294,7 +4294,7 @@
               "target": "percent_encoding"
             },
             {
-              "id": "pin-project-lite 0.2.17",
+              "id": "pin-project-lite 0.2.18",
               "target": "pin_project_lite"
             },
             {
@@ -10397,7 +10397,7 @@
             "target": "parking_lot"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -13130,7 +13130,7 @@
               "target": "concurrent_queue"
             },
             {
-              "id": "pin-project-lite 0.2.17",
+              "id": "pin-project-lite 0.2.18",
               "target": "pin_project_lite"
             }
           ],
@@ -13202,7 +13202,7 @@
             "target": "event_listener"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           }
         ],
@@ -14789,7 +14789,7 @@
             "target": "memchr"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -16412,7 +16412,7 @@
             "target": "http_body"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           }
         ],
@@ -16643,7 +16643,7 @@
               "target": "itoa"
             },
             {
-              "id": "pin-project-lite 0.2.17",
+              "id": "pin-project-lite 0.2.18",
               "target": "pin_project_lite"
             },
             {
@@ -16764,7 +16764,7 @@
             "target": "hyper_util"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -17014,7 +17014,7 @@
               "target": "libc"
             },
             {
-              "id": "pin-project-lite 0.2.17",
+              "id": "pin-project-lite 0.2.18",
               "target": "pin_project_lite"
             },
             {
@@ -17183,7 +17183,7 @@
             "target": "hyper_util"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -28549,7 +28549,7 @@
       ],
       "version": "1.1.11"
     },
-    "pin-project-lite 0.2.17": {
+    "pin-project-lite 0.2.18": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -28564,8 +28564,8 @@
       "package_url": "https://github.com/taiki-e/pin-project-lite",
       "repository": {
         "Http": {
-          "sha256": "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd",
-          "url": "https://static.crates.io/crates/pin-project-lite/0.2.17/download"
+          "sha256": "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752",
+          "url": "https://static.crates.io/crates/pin-project-lite/0.2.18/download"
         }
       },
       "targets": [
@@ -28576,7 +28576,7 @@
           }
         }
       ],
-      "version": "0.2.17"
+      "version": "0.2.18"
     },
     "pkg-config 0.3.33": {
       "common_attrs": {
@@ -30061,7 +30061,7 @@
               "target": "bytes"
             },
             {
-              "id": "pin-project-lite 0.2.17",
+              "id": "pin-project-lite 0.2.18",
               "target": "pin_project_lite"
             },
             {
@@ -31979,7 +31979,7 @@
                 "target": "percent_encoding"
               },
               {
-                "id": "pin-project-lite 0.2.17",
+                "id": "pin-project-lite 0.2.18",
                 "target": "pin_project_lite"
               },
               {
@@ -32331,7 +32331,7 @@
                 "target": "percent_encoding"
               },
               {
-                "id": "pin-project-lite 0.2.17",
+                "id": "pin-project-lite 0.2.18",
                 "target": "pin_project_lite"
               },
               {
@@ -42775,7 +42775,7 @@
               "target": "mio"
             },
             {
-              "id": "pin-project-lite 0.2.17",
+              "id": "pin-project-lite 0.2.18",
               "target": "pin_project_lite"
             }
           ],
@@ -43023,7 +43023,7 @@
             "target": "futures_core"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -43199,7 +43199,7 @@
               "target": "futures_sink"
             },
             {
-              "id": "pin-project-lite 0.2.17",
+              "id": "pin-project-lite 0.2.18",
               "target": "pin_project_lite"
             },
             {
@@ -43485,7 +43485,7 @@
             "target": "futures_util"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -43569,7 +43569,7 @@
             "target": "iri_string"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
@@ -43682,7 +43682,7 @@
             "target": "log"
           },
           {
-            "id": "pin-project-lite 0.2.17",
+            "id": "pin-project-lite 0.2.18",
             "target": "pin_project_lite"
           },
           {
