@@ -97,7 +97,10 @@ class LlmIngress(Construct):
             )
         )
         health = TlsGrpcHealth(
-            port=self.service.pod_port, ca_file=workload_tls.TRUST_BUNDLE_FILE, server_uri=LLM_INGRESS_URI
+            port=self.service.pod_port,
+            ca_file=workload_tls.TRUST_BUNDLE_FILE,
+            server_uri=LLM_INGRESS_URI,
+            liveness_service="liveness",
         )
         workload = add_service_workload(
             self,

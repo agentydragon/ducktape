@@ -196,6 +196,15 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert llm_settings["central_sampler_identity_callers"] is True
 
+    pod = find_resource(staging_manifests, "Deployment", "llm-ingress")["spec"]["template"]["spec"]
+    ingress = one(container for container in pod["containers"] if container["name"] == "ingress")
+    readiness_command = ingress["readinessProbe"]["exec"]["command"]
+    liveness = ingress["livenessProbe"]
+    liveness_command = liveness["exec"]["command"]
+    assert "--service" not in readiness_command
+    assert liveness_command[liveness_command.index("--service") + 1] == "liveness"
+    assert liveness["initialDelaySeconds"] == 20
+
     certificate = find_resource(staging_manifests, "Certificate", "llm-ingress-workload")
     assert certificate["spec"]["uris"] == [LLM_INGRESS_URI]
     assert "server auth" in certificate["spec"]["usages"]

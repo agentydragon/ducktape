@@ -26,6 +26,9 @@ import (
 	"k8s.io/client-go/rest"
 )
 
+// livenessHealthService stays serving while readiness waits for the initial Identity snapshot.
+const livenessHealthService = "liveness"
+
 func Run() int {
 	c, err := loadConfig()
 	if err != nil {
@@ -94,7 +97,9 @@ func serve(ctx context.Context, c config, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	grpcServer := newModelConfigServer(modelRule, &modelConfigService{models: models})
+	grpcServer, healthStatus := newModelConfigServerWithHealth(modelRule, &modelConfigService{models: models})
+	stopHealthGate := identitycache.GateHealth(ctx, healthStatus, identities.WaitCurrent)
+	defer stopHealthGate()
 	server := &http.Server{
 		Handler:           observability.HTTPHandler(rpcHandler(grpcServer, handler)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -105,6 +110,9 @@ func serve(ctx context.Context, c config, logger *slog.Logger) error {
 	go func() { stopped <- server.ServeTLS(listener, "", "") }()
 	logger.Info("serving authenticated model inference and configuration", "address", c.RPC.ListenAddress)
 	shutdown := func() error {
+		stopHealthGate()
+		healthStatus.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
+		healthStatus.SetServingStatus(livenessHealthService, healthpb.HealthCheckResponse_NOT_SERVING)
 		shutdownContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		err := server.Shutdown(shutdownContext)
@@ -145,12 +153,22 @@ func rpcHandler(grpcServer *grpc.Server, httpHandler http.Handler) http.Handler 
 // newModelConfigServer serves budgets to any caller the resolver authenticates; the handler never
 // reads the caller, so an Identity caller is served as a ServiceAccount one is.
 func newModelConfigServer(rule auth.Rule, service modelconfigpb.ModelConfigServiceServer) *grpc.Server {
+	server, _ := newModelConfigServerWithHealth(rule, service)
+	return server
+}
+
+func newModelConfigServerWithHealth(
+	rule auth.Rule,
+	service modelconfigpb.ModelConfigServiceServer,
+) (*grpc.Server, *health.Server) {
 	methods := auth.HealthMethods()
 	methods[modelconfigpb.ModelConfigService_GetModelConfig_FullMethodName] = rule
 	server := grpc.NewServer(append(methods.ServerOptions(10*time.Second), observability.GRPCServerOption())...)
 	modelconfigpb.RegisterModelConfigServiceServer(server, service)
-	healthpb.RegisterHealthServer(server, health.NewServer())
-	return server
+	healthStatus := health.NewServer()
+	healthStatus.SetServingStatus(livenessHealthService, healthpb.HealthCheckResponse_SERVING)
+	healthpb.RegisterHealthServer(server, healthStatus)
+	return server, healthStatus
 }
 
 func kubernetesConfig(c config) (*rest.Config, error) {
