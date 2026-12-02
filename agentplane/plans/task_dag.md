@@ -27,9 +27,8 @@ The operator listed these directions without ranking them. There is also a curre
   creation, attachment and lifetime proposal against current Identity, setup and delivery behavior.
   The first implementation slice is a central Session that can continue with zero attachments.
 - [Kubernetes decoupling](#kubernetes_decoupling_design--how-far-to-decouple-from-kubernetes).
-  Identity now lives in PostgreSQL. Two follow-ups can proceed independently:
-  [revoke live proxy traffic](#egress_live_revocation--abort-traffic-when-authorization-lapses) and
-  [move policy bindings and sets behind PolicyService](#grant_objects_db_design--plan-the-policybinding-and-policyset-cutovers).
+  PolicyService stores Identities, policy sets and bindings in PostgreSQL. Sandbox and workload
+  credential registration are still open.
 - [Organization work on GitHub Pages](#17-two-binaries-and-the-go-layout). The Go plan has no
   selected file moves left. Settings parity and test selection have concrete experiments.
 - [Authored Thread and diagnostic History](#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
@@ -1890,8 +1889,8 @@ spans it and database-held state; keep it in Kubernetes when it is mainly desire
 something Kubernetes runs. Sandboxes are unproven under that test; the trace should check whether
 a Sandbox's Identity binding can move while the rest of the CR stays. `docs/principles.md`'s
 "Kubernetes is a shared baseline" predates this and needs revisiting with the chosen direction.
-The Identity move to PostgreSQL is complete. The operator also selected `PolicyBinding` and
-`PolicySet` for that store. `SANDBOX_RECORD_DB` tracks the Sandbox store separately.
+PolicyService owns Identities, policy sets and bindings in PostgreSQL. `SANDBOX_RECORD_DB` tracks
+the remaining Sandbox storage question.
 
 ### `BUILD_BOX_BAZEL` — build Sandboxes can run Bazel
 
@@ -3725,6 +3724,7 @@ Cross-Identity inbox target semantics and Identity `CreateSession` remain separa
 ```mermaid
 flowchart LR
     STANDING_WORKLOAD_IDENTITY[Standing workloads run as Identities; proxy observation remains]
+    EGRESS_LIVE_REVOCATION[Abort live proxy traffic when its authorization lapses]
     APP_IDENTITIES_UI[Paused: remaining identity slices in the app]
     IDENTITY_OWNERSHIP_DESIGN[Decision: Identity database owner, binding model details and agent teardown]
     RECORD_COLOCATION_DESIGN[Unscheduled: which records share a database or service]
@@ -3759,8 +3759,7 @@ flowchart LR
     IDENTITY_CLAIM_OWNERS --> IDENTITY_DB_CUTOVER
     IDENTITY_DB_TEST_FIXTURES --> IDENTITY_DB_CUTOVER
     IDENTITY_DB_CUTOVER --> IDENTITY_DB_CLEANUP
-    EGRESS_LIVE_REVOCATION[Abort live proxy traffic when its authorization lapses]
-    GRANT_OBJECTS_DB_DESIGN[Plan the PolicyBinding and PolicySet cutovers]
+    GRANT_OBJECTS_DB_DESIGN[Decision: which Identity-naming objects move into the database, and in what order]
     POLICYBINDING_DB[PolicyBinding moves into the database, with a provider kind]
     POLICYSET_DB[PolicySet moves into the database, with a provider kind]
     IDENTITY_CLAIMS_RETIRE[Unscheduled: retire the Identity claims mechanism]
@@ -3771,9 +3770,10 @@ flowchart LR
     IDENTITY_CLAIM_OWNERS --> IDENTITY_CLAIMS_RETIRE
     RECORD_COLOCATION_DESIGN -. owners' records in one database .-> IDENTITY_CLAIMS_RETIRE
     POLICYBINDING_DB -. grant references .-> IDENTITY_CLAIMS_RETIRE
-    GRANT_OBJECTS_DB_DESIGN -->|binding cutover plan| POLICYBINDING_DB
-    GRANT_OBJECTS_DB_DESIGN -->|set cutover plan| POLICYSET_DB
-    POLICY_SUBJECTS_IDENTITY_ONLY -. if changing subject semantics during the move .-> POLICYBINDING_DB
+    IDENTITY_DB_CUTOVER --> GRANT_OBJECTS_DB_DESIGN
+    GRANT_OBJECTS_DB_DESIGN --> POLICYBINDING_DB
+    GRANT_OBJECTS_DB_DESIGN --> POLICYSET_DB
+    POLICY_SUBJECTS_IDENTITY_ONLY -. binding subject shape .-> POLICYBINDING_DB
     SESSION_SUBAGENT_DELEGATION[Design: a Session creates and messages a sub-Session]
     SESSION_ACCESS_GROUPING_DESIGN --> SESSION_IDENTITY_AUTHZ[Cross-Identity inbox target, grant and migration]
     SESSION_IDENTITY_AUTHZ --> SESSION_CROSS_IDENTITY_AUTHORITY[Deferred: acting on another Identity's Sessions]
@@ -3782,6 +3782,17 @@ flowchart LR
     IDENTITY_SYSTEM_TESTS[Remaining automated identity-boundary acceptance]
     SANDBOX_IDENTITY_CHANGE_CHECKPOINT[Deferred: restart after Identity change]
 ```
+
+### `EGRESS_LIVE_REVOCATION` — abort traffic when authorization lapses
+
+Enforce known expiries locally. With healthy watches, measure the time from revoking an Identity
+or grant until every replica refuses new traffic and closes affected streams, including an idle
+watch. Verify the short bound while an unrelated authorized stream stays open. These cases can proceed with the existing
+proxy and PolicyService.
+
+The guarantee during a policy partition remains open. Decide how long a replica may keep traffic
+open without fresh authorization before setting and testing that bound.
+[Proxy revocation requirement](service_and_storage_boundaries.md#proxy-revocation-requirement)
 
 ### `STANDING_WORKLOAD_IDENTITY` — standing workloads run as Identities
 
@@ -3911,24 +3922,16 @@ garbage collection) change their source of truth. Not scheduled: this reverses t
 stays in Kubernetes for now" for the long run only. Needs a trace of one Sandbox from create to teardown and an
 inventory of every reader of the CRD before any slice. Related: `KUBERNETES_DECOUPLING_DESIGN`.
 
-### `EGRESS_LIVE_REVOCATION` — abort traffic when authorization lapses
+### `GRANT_OBJECTS_DB_DESIGN` — which Identity-naming objects move into Agentplane's database
 
-**Selected, ready.** Enforce the [proxy revocation requirement](service_and_storage_boundaries.md#proxy-revocation-requirement)
-with the current Identity and policy sources. On Identity deletion, loss of a granting rule or binding,
-or expiry, each replica must refuse affected new requests and abort affected open connections and
-streams within a short bound. Choose and document the bound, including how a replica enforces it
-after it loses its watch. This can proceed alongside the policy database move.
-
-**Exit:** demonstrate the bound for new traffic and an already-open idle stream on revocation or
-expiry, including a stale authorization view. Unrelated authorized traffic stays usable on a
-replica with a current view.
-
-### `GRANT_OBJECTS_DB_DESIGN` — plan the PolicyBinding and PolicySet cutovers
-
-**Merged to `devel` on 2026-12-01. Staging cutover unverified.** The operator selected PolicyService's PostgreSQL database as the
-authoritative store for both `PolicyBinding` and `PolicySet`. Crossplane uses ordinary policy CRUD
-to reconcile the managed resources rendered by cdk8s. The Kubernetes object and its reconciliation
-status belong to Crossplane. Agentplane stores the policy record.
+**Unscheduled, raised by the operator 2026-11-30; follows the Identity move.** Once the Identity record is
+in Agentplane's database ([Identity ownership](identity_ownership.md#2-where-the-identity-record-lives)),
+the next objects to pull in are the ones that name it, starting with the grant objects. Operator direction:
+the same pattern as Identity: the record lives in Agentplane's database behind PolicyService, a Kubernetes
+declaration of it is an optional Crossplane-style managed resource in the `agentplane.m.allegedly.works`
+group, reconciled by `crossplane-provider-agentplane` (one provider, one package per kind, as that
+provider was structured to grow). Where an object moves, its claim on an Identity becomes an ordinary
+reference in one transaction and the claims table shrinks.
 
 Agentplane CRDs that name an Identity today (read from the CRD schemas on staging, 2026-11-30):
 `PolicyBinding` (`spec.subject.identity`), `PolicySet` (`spec.rules[].environments[].boundIdentity`),
@@ -3937,38 +3940,39 @@ stays in Kubernetes for now (operator, 2026-11-30). `EgressCredential`, `Kuberne
 `ManagedServiceAccount`, `SandboxTemplate` and `ServiceAccountGrant` name no Identity and are not in
 this node's scope; they could follow the same pattern later.
 
-- **Order.** Verify that each binding resolves its referenced sets before switching consumers.
-  Track workload credential registrations as a possible later move. Inventory standing credentials
-  such as OpenClaw's as well as Sandbox-issued ones when deciding their ownership.
+Questions for the operator, with a recommendation:
+
+- **Order.** Recommend `PolicyBinding` first (it is the grant itself, it carries the expiry job, and it
+  replaces the Identity-ownership label and cascade with a reference) and `PolicySet` second (bindings
+  name PolicySets by name, so a moved binding can keep naming a Kubernetes PolicySet in between).
+  `WorkloadCredential` is issued per Sandbox incarnation by the Sandbox Controller and follows the
+  Sandbox; leave it with the Sandbox decision.
 - **What stays in Kubernetes.** The Policy Controller expires `PolicyBinding`s and keeps the
   `RoleBinding`s they grant (README). Recommend RoleBindings stay Kubernetes objects, derived from the
   database record by the same controller.
-- **GitOps.** Render the sets and bindings that cdk8s defines as managed resources in
-  `agentplane.m.allegedly.works`. Crossplane creates and reconciles them using the standard API.
-- **Cutover (decided).** Start with an empty policy catalog. Only the sets and bindings defined
-  by cdk8s are wanted in the new store. Kubernetes-only records and their UIDs can be discarded.
-  Order the provider, GitOps resources and readers so the desired grants are in place when needed.
-  This decision applies to these two kinds. Identity records keep their UIDs.
+- **Declaration.** Recommend the same managed-resource shape as `Identity` (name is the external name,
+  record UID in status, Crossplane's `Delete` honored). The cdk8s charts declare bindings and sets
+  today; the cutover for each kind needs an inventory of the declared objects first (not counted here).
+- **Cutover.** Identity's cutover starts anew; whether bindings and sets may start anew too depends on
+  how many are created through the app or `orchestration_v1` and not declared. UNVERIFIED.
 
-The merged runbook gives the rollout order. Verify the 59 GitOps sets, 6 bindings and effective
-grants on staging before retiring the two old live CRDs.
-[Migration and rollout](https://github.com/agentydragon/ducktape/pull/21170)
+**Exit:** a decided order and per-kind shape, and the PRs it implies. Drafting the inventory can start
+now; implementation waits for `IDENTITY_DB_CUTOVER`, because the new kinds need the Identity database
+and the provider already serving.
 
 ### `POLICYBINDING_DB` — PolicyBinding moves into the database, with a provider kind
 
-**Implemented on `devel`.** Staging verification follows the rollout in `GRANT_OBJECTS_DB_DESIGN`.
-PolicyService stores and serves `PolicyBinding` (and its watch) from its database; the
-Identity-ownership label and the sweeper from slice 4.3 become a foreign
+**Blocked on `GRANT_OBJECTS_DB_DESIGN`.** PolicyService stores and serves `PolicyBinding` (and its
+watch) from its database; the Identity-ownership label and the sweeper from slice 4.3 become a foreign
 key; `crossplane-provider-agentplane` gains a `PolicyBinding` kind; the Policy Controller derives
-RoleBindings and expires bindings from the database record. Creating an Identity-bound grant checks
-the live Identity UID and writes the binding in one transaction. **Exit:** bindings created through the app,
-`orchestration_v1` and Crossplane are database records; deleting an Identity with bindings is one
-transaction. PostgreSQL is the sole authoritative store for policy bindings.
+RoleBindings and expires bindings from the database record. **Exit:** bindings created through the app,
+`orchestration_v1` and declarations are database records; deleting an Identity with bindings is one
+transaction; the Kubernetes `PolicyBinding` backend is removed or reduced to the provider's declaration
+kind.
 
 ### `POLICYSET_DB` — PolicySet moves into the database, with a provider kind
 
-**Implemented on `devel`.** Staging verification follows the rollout in `GRANT_OBJECTS_DB_DESIGN`.
-Same pattern for `PolicySet`, including the
+**Blocked on `GRANT_OBJECTS_DB_DESIGN`.** Same pattern for `PolicySet`, including the
 `boundIdentity` references in its environment rules. **Exit:** policy sets are database records with a
 provider kind; the readers behind PolicyService (the Action Service, egress proxy, Environments and the
 app) read them through PolicyService only.
