@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 from pathlib import Path
 
-import httpx
+import httpx2
 from agent_framework import (
     Agent,
     AgentSession,
@@ -79,14 +79,12 @@ def _instructions(settings: Settings) -> str:
 def build_mcp_tools(settings: Settings) -> list[MCPStreamableHTTPTool]:
     tools: list[MCPStreamableHTTPTool] = []
     if settings.console_token:
-        # Bearer auth rides a pre-built http_client; the `headers=` kwarg is ignored in
-        # later releases. Verify http_client against the pinned 1.0.0 before relying on the
-        # console tools — in-repo MCPStreamableHTTPTool usage so far is name+url only.
+        # Propagate bearer authentication through the MCP transport client.
         tools.append(
             MCPStreamableHTTPTool(
                 name="haku_console",
                 url="https://haku.allegedly.works/mcp",
-                http_client=httpx.AsyncClient(
+                http_client=httpx2.AsyncClient(
                     headers={"Authorization": f"Bearer {settings.console_token}"}, follow_redirects=True
                 ),
             )
