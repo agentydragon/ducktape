@@ -272,45 +272,51 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
             assert start_parts[0].startswith("Script completed")
             process = json.loads(start_parts[1])["session_id"]
             assert isinstance(process, int)
-            await exchange.send(
-                *response_stream(
-                    [
-                        CustomToolCall(
-                            "stdin",
-                            "exec",
-                            "yield_control(); text(await tools.write_stdin("
-                            + json.dumps({"session_id": process, "chars": "hello\n", "yield_time_ms": 1000})
-                            + "));",
+            arguments = json.dumps({"session_id": process, "chars": "hello\n", "yield_time_ms": 1000})
+            # An exit code can arrive before the PTY closes. Empty writes drain
+            # the remaining output and release the model-facing handle.
+            drain = textwrap.dedent(f"""
+                yield_control();
+                let result = await tools.write_stdin({arguments});
+                for (let polls = 0; polls < 3 && result.session_id !== undefined; polls++) {{
+                    const next = await tools.write_stdin({{session_id: result.session_id, chars: "", yield_time_ms: 5000}});
+                    result = {{...next, output: result.output + next.output}};
+                }}
+                text(result);
+                """)
+            await exchange.send(*response_stream([CustomToolCall("stdin", "exec", drain)], model="test-model").events)
+        expected_call = "stdin"
+        async with asyncio.timeout(20):
+            while True:
+                async with await endpoint.next() as exchange:
+                    record_input(exchange.request.body)
+                    call, parts = tool_outputs(exchange.request.body)[-1]
+                    assert call == expected_call
+                    if expected_call != "stdin" and parts[0].startswith("Script completed"):
+                        completed = json.loads(parts[1])
+                        assert "received:hello" in completed["output"]
+                        assert completed["exit_code"] == 0
+                        assert "session_id" not in completed, completed
+                        # Input admitted while the provider is held steers the running turn.
+                        queued = await submit_input(
+                            stub,
+                            session_id=SESSION_ID,
+                            command_id="queued",
+                            text="Also mention the steering input.",
+                            timeout_s=10,
                         )
-                    ],
-                    model="test-model",
-                ).events
-            )
-        async with await endpoint.next() as exchange:
-            record_input(exchange.request.body)
-            stdin_call, stdin_parts = tool_outputs(exchange.request.body)[-1]
-            assert stdin_call == "stdin"
-            match = re.match(r"Script running with cell ID (\S+)\n", stdin_parts[0])
-            assert match is not None, stdin_parts
-            await exchange.send(
-                *response_stream(
-                    [FunctionCall("wait", "wait", {"cell_id": match[1], "yield_time_ms": 10000})], model="test-model"
-                ).events
-            )
-        async with await endpoint.next() as exchange:
-            record_input(exchange.request.body)
-            wait_call, wait_parts = tool_outputs(exchange.request.body)[-1]
-            assert wait_call == "wait"
-            assert wait_parts[0].startswith("Script completed")
-            completed = json.loads(wait_parts[1])
-            assert "received:hello" in completed["output"]
-            assert completed["exit_code"] == 0
-            # Input admitted while the provider is held steers the running turn.
-            queued = await submit_input(
-                stub, session_id=SESSION_ID, command_id="queued", text="Also mention the steering input.", timeout_s=10
-            )
-            assert queued.admission.cursor > first.admission.cursor
-            await exchange.send(*response_stream([Message("first answer")], model="test-model").events)
+                        assert queued.admission.cursor > first.admission.cursor
+                        await exchange.send(*response_stream([Message("first answer")], model="test-model").events)
+                        break
+                    match = re.match(r"Script running with cell ID (\S+)\n", parts[0])
+                    assert match is not None, parts
+                    expected_call = f"wait-{len(sampled_inputs)}"
+                    await exchange.send(
+                        *response_stream(
+                            [FunctionCall(expected_call, "wait", {"cell_id": match[1], "yield_time_ms": 1000})],
+                            model="test-model",
+                        ).events
+                    )
         async with await endpoint.next() as exchange:
             record_input(exchange.request.body)
             # Pending input keeps a turn whose model already answered; it follows that answer once.
@@ -331,7 +337,8 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
         assert (await turn_completed(stub, SESSION_ID, "first")).status == event_pb2.TURN_STATUS_COMPLETED
         # Cumulative counts in the actual requests, including the first and post-wait samples.
         snapshot_counts = [json.dumps(items).count("Active execution handles: ") for items in sampled_inputs]
-        assert snapshot_counts == [0, 0, 0, 0, 0]
+        assert len(snapshot_counts) >= 5
+        assert snapshot_counts == [0] * len(sampled_inputs)
         steered = await stub.admin.GetCommand(
             sampler_admin_pb2.GetCommandRequest(session_id=SESSION_ID, command_id="queued"), timeout=10
         )
