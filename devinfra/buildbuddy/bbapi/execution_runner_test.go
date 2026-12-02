@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -83,10 +84,14 @@ func TestExecutionRunnerFullMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"lastExecutedTask"`, `"savedLocalSnapshot": true`, `"executorHostname"`, `"runnerMetadata"`} {
+	for _, want := range []string{`"lastExecutedTask"`, `"executorHostname"`, `"runnerMetadata"`} {
 		if !strings.Contains(string(output), want) {
 			t.Errorf("--runner output lacks %s", want)
 		}
+	}
+	// protojson deliberately varies whitespace after a colon across builds.
+	if !regexp.MustCompile(`"savedLocalSnapshot"\s*:\s*true`).Match(output) {
+		t.Errorf("--runner output lacks savedLocalSnapshot=true:\n%s", output)
 	}
 }
 
