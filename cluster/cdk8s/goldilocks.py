@@ -26,7 +26,7 @@ def chart(app: App) -> Chart:
         # Declared by the vpa directory.
         repository=vpa.REPOSITORY_SOURCE_REF,
         chart=NAME,
-        version="11.1.0",
+        version="11.3.1",
         interval="30m",
         chart_interval="12h",
         install=RETRY_FAILED_INSTALL,
