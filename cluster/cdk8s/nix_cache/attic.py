@@ -38,6 +38,7 @@ from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSec
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
+from cluster.cdk8s.vpa_policy import VPA_RESOURCE_POLICY_ANNOTATION, ContainerPolicy, resource_policy_annotation
 from cluster.rotators.attic_jwt_rotation.config import (
     Config,
     KubernetesDestination,
@@ -250,7 +251,20 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
     k8s.KubeDeployment(
         scope,
         "candidate-deployment",
-        metadata=k8s.ObjectMeta(name=_NEXT, namespace=NAMESPACE),
+        metadata=k8s.ObjectMeta(
+            name=_NEXT,
+            namespace=NAMESPACE,
+            annotations={
+                # GC can inflate VPA's recommendation beyond every eligible HDD node's
+                # free reservation, leaving the single-replica cache unschedulable.
+                # Keep the existing memory reservation while VPA continues sizing CPU.
+                VPA_RESOURCE_POLICY_ANNOTATION: resource_policy_annotation(
+                    ContainerPolicy.cpu_and_memory_requests_only(
+                        "attic", memory_floor="1280Mi", memory_ceiling="1280Mi"
+                    )
+                )
+            },
+        ),
         spec=k8s.DeploymentSpec(
             replicas=1,
             strategy=k8s.DeploymentStrategy(type="Recreate"),
