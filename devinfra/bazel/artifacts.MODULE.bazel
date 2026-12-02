@@ -971,8 +971,8 @@ http_archive(
 http_archive(
     name = "crane",
     build_file_content = 'exports_files(["crane"], visibility = ["//visibility:public"])\n',
-    sha256 = "cdf4d426d965d9a8ba613d7ebf3addf93101aa2e853a3f08fbfdaed2823918f3",
-    urls = ["https://github.com/google/go-containerregistry/releases/download/v0.18.0/go-containerregistry_Linux_x86_64.tar.gz"],
+    sha256 = "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0",
+    urls = ["https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz"],
 )
 
 # ─ Specimen code archives (remote-VCS specimens) ─────────────────────────────
