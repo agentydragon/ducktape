@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "3cc75cbd5d01a560357348177f83f66dec2f1087cd3a458f79a01d06903975a9",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -6948,7 +6948,7 @@
       ],
       "version": "1.10.0"
     },
-    "crc32c 0.6.8": {
+    "crc32c 0.6.9": {
       "build_script_attrs": {
         "deps": [
           {
@@ -6964,7 +6964,8 @@
         ]
       },
       "library_target_name": "crc32c",
-      "license": "Apache-2.0/MIT",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
       "license_ids": [
         "Apache-2.0",
         "MIT"
@@ -6973,8 +6974,8 @@
       "package_url": "https://github.com/zowens/crc32c",
       "repository": {
         "Http": {
-          "sha256": "3a47af21622d091a8f0fb295b88bc886ac74efcc613efc19f5d0b21de5c89e47",
-          "url": "https://static.crates.io/crates/crc32c/0.6.8/download"
+          "sha256": "7f132a176423ee852e8f0a35d43088d1850966b50745be818a88b76f64b1c6cb",
+          "url": "https://static.crates.io/crates/crc32c/0.6.9/download"
         }
       },
       "targets": [
@@ -6991,9 +6992,9 @@
           }
         }
       ],
-      "version": "0.6.8"
+      "version": "0.6.9"
     },
-    "crc32fast 1.5.2": {
+    "crc32fast 1.5.6": {
       "build_script_attrs": {},
       "common_attrs": {
         "deps": [
@@ -7018,8 +7019,8 @@
       "package_url": "https://github.com/srijs/rust-crc32fast",
       "repository": {
         "Http": {
-          "sha256": "01a7799fd6b852db0e61728dde9a204c423b44d689dbd432522543614b490e78",
-          "url": "https://static.crates.io/crates/crc32fast/1.5.2/download"
+          "sha256": "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945",
+          "url": "https://static.crates.io/crates/crc32fast/1.5.6/download"
         }
       },
       "targets": [
@@ -7036,7 +7037,7 @@
           }
         }
       ],
-      "version": "1.5.2"
+      "version": "1.5.6"
     },
     "critical-section 1.2.0": {
       "common_attrs": {
@@ -13718,7 +13719,7 @@
         ],
         "deps": [
           {
-            "id": "crc32fast 1.5.2",
+            "id": "crc32fast 1.5.6",
             "target": "crc32fast"
           },
           {
@@ -27984,7 +27985,7 @@
             "target": "bitflags"
           },
           {
-            "id": "crc32fast 1.5.2",
+            "id": "crc32fast 1.5.6",
             "target": "crc32fast"
           },
           {
@@ -33842,7 +33843,7 @@
             "target": "bytes"
           },
           {
-            "id": "crc32c 0.6.8",
+            "id": "crc32c 0.6.9",
             "target": "crc32c"
           },
           {
