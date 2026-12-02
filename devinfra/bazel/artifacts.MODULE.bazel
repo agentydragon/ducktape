@@ -864,13 +864,14 @@ http_archive(
     urls = ["https://github.com/stalwartlabs/stalwart/releases/download/v0.16.27/stalwart-x86_64-unknown-linux-musl.tar.gz"],
 )
 
-# kubectl v1.32.3 — packaged into cluster maintenance images.
+# Match the production Kubernetes 1.35 minor. The client also supports the
+# bare-cluster system test's Kubernetes 1.34 API server.
 http_file(
     name = "kubectl_linux_amd64",
     downloaded_file_path = "kubectl",
     executable = True,
-    sha256 = "ab209d0c5134b61486a0486585604a616a5bb2fc07df46d304b3c95817b2d79f",
-    urls = ["https://dl.k8s.io/release/v1.32.3/bin/linux/amd64/kubectl"],
+    sha256 = "eeddea383a302f9a633a292af1d886054c7cf152fb407f827f12bfe286dc46d6",
+    urls = ["https://dl.k8s.io/release/v1.35.11/bin/linux/amd64/kubectl"],
 )
 
 # K3s v1.34.12+k3s1 for the Agentplane bare-cluster lifecycle fixture: its containerd (v2.2) mounts
