@@ -56,7 +56,9 @@ PUBLIC_CODER_CREDENTIALS = "clickhouse-public-coder-credentials"
 AIQUOTA_HISTORY_USER = "aiquota_history_reader"
 AIQUOTA_HISTORY_CREDENTIALS = "clickhouse-aiquota-history-credentials"
 
-IMAGE = "clickhouse/clickhouse-server:26.11.5.8@sha256:32c69c954eaaf66b5a37522f9883b918131f126209caa913af97b81f705d2da9"
+IMAGE = (
+    "clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f"
+)
 _SCHEMA_DIR = "/schema"
 _TMP_DIR = "/tmp"
 
