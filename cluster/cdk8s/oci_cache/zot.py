@@ -87,7 +87,7 @@ def _deployment(chart: Chart) -> None:
                     containers=[
                         k8s.Container(
                             name=_NAME,
-                            image="ghcr.io/project-zot/zot-linux-amd64:v2.1.21",
+                            image="ghcr.io/project-zot/zot-linux-amd64:v2.1.23",
                             image_pull_policy="IfNotPresent",
                             args=["serve", "/etc/zot/config.json"],
                             ports=[HTTP.k8s_container_port()],
