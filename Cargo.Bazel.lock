@@ -1,5 +1,5 @@
 {
-  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
+  "checksum": "b10a317b472b7de9884a674744b216aa46c9ef50c8e9a4c2654a656c3f5baac0",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -49504,7 +49504,7 @@
       ],
       "version": "0.11.7"
     },
-    "zlib-rs 0.6.7": {
+    "zlib-rs 0.6.9": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -49518,8 +49518,8 @@
       "package_url": "https://github.com/trifectatechfoundation/zlib-rs",
       "repository": {
         "Http": {
-          "sha256": "34b31d188d9d685a4f9c7b46d6e36631b07058d2cfe190267adce54dc230bf12",
-          "url": "https://static.crates.io/crates/zlib-rs/0.6.7/download"
+          "sha256": "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac",
+          "url": "https://static.crates.io/crates/zlib-rs/0.6.9/download"
         }
       },
       "targets": [
@@ -49530,7 +49530,7 @@
           }
         }
       ],
-      "version": "0.6.7"
+      "version": "0.6.9"
     },
     "zmij 1.0.21": {
       "build_script_attrs": {},
