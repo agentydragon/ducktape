@@ -246,6 +246,7 @@ anyio[trio]==4.15.1 \
     #   ducktape (pyproject.toml)
     #   anthropic
     #   claude-agent-sdk
+    #   fastapi
     #   httpx
     #   httpx2
     #   inspect-ai
@@ -1402,9 +1403,9 @@ farama-notifications==0.0.6 \
     --hash=sha256:b19acac4bb41d76e59e03394b5dd165f4761c86fa327f56307a35cbee3b60158 \
     --hash=sha256:f84839188efa1ce5bb361c2a84881b2dc2c0d0d7fb661ff00421820170930935
     # via gymnasium
-fastapi==0.141.1 \
-    --hash=sha256:bfb91aa2d334c61cb35ba9a116fc123b3d3df31640b801cf57a7a78ec3f603b3 \
-    --hash=sha256:e8822fc40db1e1858054d7a949a888695bc9bdce70139178e33bd2871a453ca1
+fastapi==0.165.0 \
+    --hash=sha256:896f48462042bb4f162147eb8fac7e858753dc1f486765709baf105d70e4fc5b \
+    --hash=sha256:dd94d4128319c1e1d50535ab023ab698f850a4d2822f0e181747b46f4ff3c0ab
     # via
     #   ducktape (pyproject.toml)
     #   inspect-ai
@@ -3773,6 +3774,7 @@ opentelemetry-api==1.44.0 \
     # via
     #   ducktape (pyproject.toml)
     #   agent-framework-core
+    #   fastapi
     #   fastmcp-slim
     #   google-api-core
     #   mcp
