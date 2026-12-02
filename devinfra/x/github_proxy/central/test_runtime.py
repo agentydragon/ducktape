@@ -98,7 +98,7 @@ class Harness:
 
 @pytest.fixture
 async def proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Harness]:
-    async def resolve(self: PublicOrigins, host: str, port: int) -> Sequence[str]:
+    async def resolve(self: PublicOrigins, host: str, port: int) -> list[str]:
         match host:
             case "api.github.com" | "claude.ai":
                 return ["93.184.216.34"]
