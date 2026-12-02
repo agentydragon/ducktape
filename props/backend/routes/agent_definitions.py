@@ -42,7 +42,7 @@ def list_definitions(caller_db: CallerDb, agent_type: AgentType | None = None) -
                 DefinitionInfo(
                     image_digest=d.digest,
                     display_name=d.display_name,
-                    agent_type=AgentType(d.agent_type),
+                    agent_type=d.agent_type,
                     created_at=d.created_at,
                 )
                 for d in definitions
