@@ -1,5 +1,5 @@
 {
-  "checksum": "748a1125ac178cb3eef4d85b6420e06b730b5dbc15d96beac5e6cc6408ee7040",
+  "checksum": "748d6b96911661f78e21a28bef22f621cb6c2596269173b3ede80513b3df17b2",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -3805,12 +3805,12 @@
       ],
       "version": "0.8.0"
     },
-    "bit_field 0.10.3": {
+    "bit_field 0.10.4": {
       "common_attrs": {
         "edition": "2015"
       },
       "library_target_name": "bit_field",
-      "license": "Apache-2.0/MIT",
+      "license": "MIT OR Apache-2.0",
       "license_file": "LICENSE-APACHE",
       "license_ids": [
         "Apache-2.0",
@@ -3820,8 +3820,8 @@
       "package_url": "https://github.com/phil-opp/rust-bit-field",
       "repository": {
         "Http": {
-          "sha256": "1e4b40c7323adcfc0a41c4b88143ed58346ff65a288fc144329c5c45e05d70c6",
-          "url": "https://static.crates.io/crates/bit_field/0.10.3/download"
+          "sha256": "cb2907cc03d08cdb1c6724ad0670ce67c4a71e1c45a6d7635224011714cfc4b1",
+          "url": "https://static.crates.io/crates/bit_field/0.10.4/download"
         }
       },
       "targets": [
@@ -3832,7 +3832,7 @@
           }
         }
       ],
-      "version": "0.10.3"
+      "version": "0.10.4"
     },
     "bitflags 1.3.2": {
       "common_attrs": {
@@ -13205,42 +13205,44 @@
       ],
       "version": "0.5.4"
     },
-    "exr 1.74.2": {
+    "exr 1.74.3": {
       "common_attrs": {
-        "deps": [
-          {
-            "id": "bit_field 0.10.3",
-            "target": "bit_field"
-          },
-          {
-            "id": "half 2.7.1",
-            "target": "half"
-          },
-          {
-            "id": "lebe 0.5.3",
-            "target": "lebe"
-          },
-          {
-            "id": "miniz_oxide 0.8.9",
-            "target": "miniz_oxide"
-          },
-          {
-            "id": "num-complex 0.4.6",
-            "target": "num_complex"
-          },
-          {
-            "id": "pulp 0.22.3",
-            "target": "pulp"
-          },
-          {
-            "id": "smallvec 1.16.6",
-            "target": "smallvec"
-          },
-          {
-            "id": "zune-inflate 0.2.54",
-            "target": "zune_inflate"
+        "deps": {
+          "common": [
+            {
+              "id": "bit_field 0.10.4",
+              "target": "bit_field"
+            },
+            {
+              "id": "half 2.7.1",
+              "target": "half"
+            },
+            {
+              "id": "lebe 0.5.3",
+              "target": "lebe"
+            },
+            {
+              "id": "miniz_oxide 0.8.9",
+              "target": "miniz_oxide"
+            },
+            {
+              "id": "smallvec 1.16.6",
+              "target": "smallvec"
+            },
+            {
+              "id": "zune-inflate 0.2.54",
+              "target": "zune_inflate"
+            }
+          ],
+          "selects": {
+            "cfg(any(target_arch = \"x86\", target_arch = \"x86_64\"))": [
+              {
+                "id": "multiversion 0.8.1",
+                "target": "multiversion"
+              }
+            ]
           }
-        ],
+        },
         "edition": "2018"
       },
       "library_target_name": "exr",
@@ -13253,8 +13255,8 @@
       "package_url": "https://github.com/johannesvollmer/exrs",
       "repository": {
         "Http": {
-          "sha256": "711fe42c9964295e01ee3fba3f9fe0e1d24b98886950d68efe81b1c76e21adf3",
-          "url": "https://static.crates.io/crates/exr/1.74.2/download"
+          "sha256": "cb29d0be702adf92c645d9b2f93472906ba83d400e59f98adb3770ce5c18c2f6",
+          "url": "https://static.crates.io/crates/exr/1.74.3/download"
         }
       },
       "targets": [
@@ -13265,7 +13267,7 @@
           }
         }
       ],
-      "version": "1.74.2"
+      "version": "1.74.3"
     },
     "fancy-regex 0.16.2": {
       "common_attrs": {
@@ -17911,7 +17913,7 @@
       ],
       "version": "0.25.10"
     },
-    "image-webp 0.2.4": {
+    "image-webp 0.2.5": {
       "common_attrs": {
         "deps": [
           {
@@ -17936,8 +17938,8 @@
       "package_url": "https://github.com/image-rs/image-webp",
       "repository": {
         "Http": {
-          "sha256": "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3",
-          "url": "https://static.crates.io/crates/image-webp/0.2.4/download"
+          "sha256": "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f",
+          "url": "https://static.crates.io/crates/image-webp/0.2.5/download"
         }
       },
       "targets": [
@@ -17948,7 +17950,7 @@
           }
         }
       ],
-      "version": "0.2.4"
+      "version": "0.2.5"
     },
     "imbl 7.0.2": {
       "common_attrs": {
@@ -24574,6 +24576,100 @@
       ],
       "version": "0.10.1"
     },
+    "multiversion 0.8.1": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "target-features 0.1.6",
+            "target": "target_features"
+          }
+        ],
+        "edition": "2021",
+        "proc_macro_deps": [
+          {
+            "id": "multiversion-macros 0.8.1",
+            "target": "multiversion_macros"
+          }
+        ]
+      },
+      "library_target_name": "multiversion",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "multiversion",
+      "package_url": "https://github.com/calebzulawski/multiversion",
+      "repository": {
+        "Http": {
+          "sha256": "eb8a68be21d0755f83bfe47e79b896cc732687cf1903f0e50585e8d6ecc53076",
+          "url": "https://static.crates.io/crates/multiversion/0.8.1/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "multiversion",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.8.1"
+    },
+    "multiversion-macros 0.8.1": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "proc-macro2 1.0.107",
+            "target": "proc_macro2"
+          },
+          {
+            "id": "quote 1.0.47",
+            "target": "quote"
+          },
+          {
+            "id": "syn 2.0.117",
+            "target": "syn"
+          },
+          {
+            "id": "target-features 0.1.6",
+            "target": "target_features"
+          }
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "multiversion_macros",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "multiversion-macros",
+      "package_url": "https://github.com/calebzulawski/multiversion",
+      "repository": {
+        "Http": {
+          "patch_args": [
+            "-p1"
+          ],
+          "patches": [
+            "@@//patches:multiversion_macros_0_8_1_deterministic_cfg.patch"
+          ],
+          "sha256": "a05e0c3c3e4edaa21d87c645852ed0b0c3663752bcc6ec43353bd6189dce35e1",
+          "url": "https://static.crates.io/crates/multiversion-macros/0.8.1/download"
+        }
+      },
+      "targets": [
+        {
+          "ProcMacro": {
+            "crate_name": "multiversion_macros",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.8.1"
+    },
     "munge 0.4.7": {
       "common_attrs": {
         "edition": "2021",
@@ -29766,120 +29862,6 @@
       ],
       "version": "0.3.2"
     },
-    "pulp 0.22.3": {
-      "build_script_attrs": {
-        "deps": [
-          {
-            "id": "version_check 0.9.5",
-            "target": "version_check"
-          }
-        ]
-      },
-      "common_attrs": {
-        "deps": {
-          "common": [
-            {
-              "id": "bytemuck 1.25.2",
-              "target": "bytemuck"
-            },
-            {
-              "id": "cfg-if 1.0.4",
-              "target": "cfg_if"
-            },
-            {
-              "id": "libm 0.2.16",
-              "target": "libm"
-            },
-            {
-              "id": "num-complex 0.4.6",
-              "target": "num_complex"
-            },
-            {
-              "id": "pulp-wasm-simd-flag 0.1.1",
-              "target": "pulp_wasm_simd_flag"
-            },
-            {
-              "id": "reborrow 0.5.5",
-              "target": "reborrow"
-            }
-          ],
-          "selects": {
-            "cfg(any(target_arch = \"x86\", target_arch = \"x86_64\"))": [
-              {
-                "id": "raw-cpuid 11.6.0",
-                "target": "raw_cpuid"
-              }
-            ]
-          }
-        },
-        "edition": "2021",
-        "extra_deps": [
-          ":build_script_build"
-        ],
-        "proc_macro_deps": [
-          {
-            "id": "paste 1.0.15",
-            "target": "paste"
-          }
-        ]
-      },
-      "library_target_name": "pulp",
-      "license": "MIT",
-      "license_file": "LICENSE",
-      "license_ids": [
-        "MIT"
-      ],
-      "name": "pulp",
-      "package_url": "https://github.com/sarah-quinones/pulp/",
-      "repository": {
-        "Http": {
-          "sha256": "046aa45b989642ec2e4717c8e72d677b13edd831a4d3b6cf37d9a3e54912496a",
-          "url": "https://static.crates.io/crates/pulp/0.22.3/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "pulp",
-            "crate_root": "src/lib.rs"
-          }
-        },
-        {
-          "BuildScript": {
-            "crate_name": "build_script_build",
-            "crate_root": "build.rs"
-          }
-        }
-      ],
-      "version": "0.22.3"
-    },
-    "pulp-wasm-simd-flag 0.1.1": {
-      "common_attrs": {
-        "edition": "2021"
-      },
-      "library_target_name": "pulp_wasm_simd_flag",
-      "license": "MIT",
-      "license_ids": [
-        "MIT"
-      ],
-      "name": "pulp-wasm-simd-flag",
-      "package_url": "https://github.com/sarah-quinones/pulp/",
-      "repository": {
-        "Http": {
-          "sha256": "1d8f70e07b9c3962945a74e59ca1c511bba65b6419468acc217c457d93f3c740",
-          "url": "https://static.crates.io/crates/pulp-wasm-simd-flag/0.1.1/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "pulp_wasm_simd_flag",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.1.1"
-    },
     "pxfm 0.1.30": {
       "common_attrs": {
         "edition": "2024"
@@ -31323,40 +31305,6 @@
       ],
       "version": "0.13.0"
     },
-    "raw-cpuid 11.6.0": {
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "bitflags 2.11.1",
-            "target": "bitflags"
-          }
-        ],
-        "edition": "2018"
-      },
-      "library_target_name": "raw_cpuid",
-      "license": "MIT",
-      "license_file": "LICENSE.md",
-      "license_ids": [
-        "MIT"
-      ],
-      "name": "raw-cpuid",
-      "package_url": "https://github.com/gz/rust-cpuid",
-      "repository": {
-        "Http": {
-          "sha256": "498cd0dc59d73224351ee52a95fee0f1a617a2eae0e7d9d720cc622c73a54186",
-          "url": "https://static.crates.io/crates/raw-cpuid/11.6.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "raw_cpuid",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "11.6.0"
-    },
     "rawpointer 0.2.1": {
       "common_attrs": {
         "edition": "2015"
@@ -31518,34 +31466,6 @@
         }
       ],
       "version": "1.13.0"
-    },
-    "reborrow 0.5.5": {
-      "common_attrs": {
-        "edition": "2021"
-      },
-      "library_target_name": "reborrow",
-      "license": "MIT",
-      "license_file": "LICENSE",
-      "license_ids": [
-        "MIT"
-      ],
-      "name": "reborrow",
-      "package_url": "https://github.com/sarah-ek/reborrow/",
-      "repository": {
-        "Http": {
-          "sha256": "03251193000f4bd3b042892be858ee50e8b3719f2b08e5833ac4353724632430",
-          "url": "https://static.crates.io/crates/reborrow/0.5.5/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "reborrow",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.5.5"
     },
     "redox_syscall 0.5.18": {
       "common_attrs": {
@@ -41896,6 +41816,45 @@
       ],
       "version": "1.0.1"
     },
+    "target-features 0.1.6": {
+      "build_script_attrs": {},
+      "common_attrs": {
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "target_features",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "target-features",
+      "package_url": "https://github.com/calebzulawski/target-features",
+      "repository": {
+        "Http": {
+          "sha256": "c1bbb9f3c5c463a01705937a24fdabc5047929ac764b2d5b9cf681c1f5041ed5",
+          "url": "https://static.crates.io/crates/target-features/0.1.6/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "target_features",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
+        }
+      ],
+      "version": "0.1.6"
+    },
     "tempfile 3.27.0": {
       "common_attrs": {
         "crate_features": [
@@ -49832,7 +49791,7 @@
       ],
       "version": "2.2.0+zstd.1.6.0"
     },
-    "zune-core 0.5.3": {
+    "zune-core 0.5.4": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -49848,8 +49807,8 @@
       "package_url": "https://github.com/etemesi254/zune-image",
       "repository": {
         "Http": {
-          "sha256": "d56377fd46368984a170bc5aac5567e52ca5da874caa60bea39fcbca78fb658b",
-          "url": "https://static.crates.io/crates/zune-core/0.5.3/download"
+          "sha256": "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18",
+          "url": "https://static.crates.io/crates/zune-core/0.5.4/download"
         }
       },
       "targets": [
@@ -49860,7 +49819,7 @@
           }
         }
       ],
-      "version": "0.5.3"
+      "version": "0.5.4"
     },
     "zune-inflate 0.2.54": {
       "common_attrs": {
@@ -49895,7 +49854,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "zune-core 0.5.3",
+            "id": "zune-core 0.5.4",
             "target": "zune_core"
           }
         ],
