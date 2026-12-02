@@ -43,7 +43,7 @@ def chart(app: App) -> Chart:
         chart,
         "prometheus-operator-source",
         url="https://github.com/prometheus-operator/prometheus-operator.git",
-        tag="v0.94.0",
+        tag="v0.94.1",
         description="Prometheus Operator CRDs, split out of the kube-prometheus-stack HelmRelease so a "
         "ServiceMonitor's dependency is the CRD and not Prometheus being healthy. The tag tracks "
         "kube-prometheus-stack's appVersion - bump both together.",
