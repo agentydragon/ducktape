@@ -19,8 +19,8 @@ importers:
         specifier: 9.1.2
         version: 9.1.2
       globals:
-        specifier: 17.14.0
-        version: 17.14.0
+        specifier: 17.15.0
+        version: 17.15.0
       shift-codegen:
         specifier: 8.1.0
         version: 8.1.0
@@ -88,9 +88,9 @@ packages:
       { integrity: sha512-kVscqXk4OCp68SZ0dkgEKVi6/8ij300KBWTJq32P/dYeWTSwK41WyTxalN1eRmA5Z9UU/LX9D7FWSmV9SAYx6g== }
     engines: { node: ">=0.10.0" }
 
-  globals@17.14.0:
+  globals@17.15.0:
     resolution:
-      { integrity: sha512-UtdkTVyAJePQv0J2M9Xe4L0ruNSDV314XiIJsADI2Zf40bcdAonE/D/OhAU8AT99oij9mhLByb+NvA3QWZYgCg== }
+      { integrity: sha512-OyBOdPnzu9B2lFpums9/4wcyNHx4haAxY2X5PgO9LqCvXJgKYMMr/1y4TU7om/vTy4eYqRsVes1ZTJEJYKap8Q== }
     engines: { node: ">=18" }
 
   multimap@1.1.0:
@@ -181,7 +181,7 @@ snapshots:
 
   esutils@2.0.3: {}
 
-  globals@17.14.0: {}
+  globals@17.15.0: {}
 
   multimap@1.1.0: {}
 
