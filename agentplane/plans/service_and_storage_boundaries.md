@@ -134,7 +134,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
 - [ ] **Kubernetes credentials and grants.** The agreed home for account requests, grants and role sets is [PostgreSQL](#who-owns-requests-for-kubernetes-accounts-and-access). Review `WorkloadCredential` and `EgressCredential` separately: who owns registrations, secret material and expiry? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
-- [ ] **LLM ingress.** Inference forwarding and ModelConfig share a listener. Model settings and upstream key material come from deployment configuration and Secrets. [Should inference run in the central egress proxy?](#should-llm-ingress-run-in-the-central-egress-proxy)
+- [ ] **LLM ingress.** The central egress proxy may hold the LiteLLM virtual key. Review whether the inference handler should share the proxy process and which Identities may spend through it. [Inference proposal](#should-llm-ingress-run-in-the-central-egress-proxy)
 
 ### UI, replication and optional components
 
@@ -503,6 +503,9 @@ credentials for its role.
 
 ### Should LLM ingress run in the central egress proxy?
 
+**Agreed on the key.** The central egress proxy may hold the LiteLLM virtual key for
+Agentplane-funded inference and present it to the configured LiteLLM upstream on a caller's behalf.
+
 **Proposed direction.** Make Agentplane-funded inference a route on the central proxy. Run one
 gateway deployment where both features are enabled. An egress-only installation should start
 without a model key or catalog. A central sampler that needs only inference should be able to
@@ -511,13 +514,15 @@ charge of provider routing and budgets. Keep ModelConfig and the Codex catalog b
 inference handler for now. Both can answer from local configuration during a LiteLLM outage.
 [LLM ingress](../llm_ingress/README.md) · [ModelConfig](../llm_ingress/v1/model_config.proto)
 
-**Who may spend.** Today any live workload Identity may use the ingress's LiteLLM key. Give
+**Proposed grant.** Today any live workload Identity may use the ingress's LiteLLM key. Give
 Identities the right to use funded inference through the existing PolicySet and PolicyBinding
 mechanism. For example, an external agent can bring its own model and submit an Action over
 MCP. An Identity with that permission alone should have no right to spend the operator's model
 budget. The operator could later grant funded inference to the same Identity, then withdraw it
-while the agent runs. Check the effective Identity on each model request. When the gateway
-observes revocation of the last applicable grant or reaches its expiry, refuse new calls and
+while the agent runs. Include this grant in the usual PolicySets bound to Identities that run
+hosted or centrally sampled agents, so the first model call needs no separate approval. Check
+the effective Identity on each model request. When the gateway observes revocation of the last
+applicable grant or reaches its expiry, refuse new calls and
 cancel active streams. The provider may already have billed for work when cancellation reaches it.
 Staging's `litellm-cheap-experiments` credential already illustrates a grant to a budgeted,
 model-limited key. Reuse policy storage and leave the rule's wire shape open.
@@ -541,12 +546,10 @@ During a normal gateway roll, verify that an interrupted model stream leaves the
 to accept its next input without duplicating a model call whose outcome is unknown.
 [Egress admission](#what-happens-if-the-proxy-cannot-record-a-decision) · [Session resilience](../docs/principles.md#components-roll-and-fail-independently)
 
-The strongest reason for separate processes is credential isolation. Today the inference
-process holds a LiteLLM key and has narrow network access. Code execution there after a merge
-would also expose the interception CA key and the external credentials the proxy can present.
-If keeping those credentials out of the inference process is a requirement, keep the two
-deployments and apply the same funded-inference grant at ingress. Neither layout needs a new
-inference policy service or database. [Ingress network policy](../../cluster/cdk8s/agentplane/llm_ingress.py)
+**Process boundary.** Today the inference process has narrow network access. Moving its handler
+into the proxy also gives that code access to the proxy's interception CA key and other upstream
+credentials. A separate process preserves that isolation. Either deployment can use the existing
+policy store for inference grants. [Ingress network policy](../../cluster/cdk8s/agentplane/llm_ingress.py)
 
 ### How should the proxy read policy?
 
