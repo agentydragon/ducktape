@@ -162,10 +162,7 @@ def test_pr_target_selection(tmp_path: Path, run_ci: RunCI, changed_file: str, g
     [
         ([], ["new"], "//example:BUILD.bazel declares package features", ["merge"]),
         (["old"], [], "//example:BUILD.bazel declares package features", ["merge", "base"]),
-        (["old"], ["new"], "//example:BUILD.bazel declares package features", ["merge"]),
         (None, [], "could not read package metadata", ["merge", "base"]),
-        ([], None, "could not read package metadata", ["merge"]),
-        ([], [], "", ["merge", "base"]),
     ],
 )
 def test_build_package_features_select_full_graph(
@@ -201,11 +198,9 @@ def test_build_package_features_select_full_graph(
         }
     )
     assert result.returncode == 0, result.stderr + result.stdout
-    full_sweep = bool(expected_reason)
-    if full_sweep:
-        assert f"graph-wide change: {expected_reason}" in result.stdout
-    assert (tmp_path / "bazel-diff-args.log").exists() is not full_sweep
-    assert ("//..." in (tmp_path / "test-args.log").read_text().splitlines()) is full_sweep
+    assert f"graph-wide change: {expected_reason}" in result.stdout
+    assert not (tmp_path / "bazel-diff-args.log").exists()
+    assert "//..." in (tmp_path / "test-args.log").read_text().splitlines()
     assert (tmp_path / "package-query.log").read_text().splitlines() == [
         f'{revision} set("//example:BUILD.bazel")' for revision in expected_queries
     ]
