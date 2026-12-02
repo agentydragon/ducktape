@@ -146,7 +146,7 @@ func (s *Store) ProcessResult(ctx context.Context, owner Owner, processID string
 		if consumeOutput {
 			output, omitted = []byte{}, 0
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status=$4,exit_code=$5,buffered_output=$6,omitted_bytes=$7 WHERE id=$1 AND conversation_id=$2`,
+		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status=$4,exit_code=$5,buffered_output=COALESCE($6,''::bytea),omitted_bytes=$7 WHERE id=$1 AND conversation_id=$2`,
 			processID, owner.ConversationID, sequence, processStatus(status), code, output, omitted); err != nil {
 			return err
 		}
@@ -239,7 +239,7 @@ func (s *Store) RetainProcessOutput(ctx context.Context, owner Owner, processID 
 		if exited {
 			status = executionstate.ProcessExitedUnread
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status=$4,exit_code=$5,buffered_output=$6,omitted_bytes=$7 WHERE id=$1 AND conversation_id=$2`,
+		if _, err := tx.ExecContext(ctx, `UPDATE sampler_process SET after_seq=$3,status=$4,exit_code=$5,buffered_output=COALESCE($6,''::bytea),omitted_bytes=$7 WHERE id=$1 AND conversation_id=$2`,
 			processID, owner.ConversationID, afterSequence, processStatus(status), code, buffered, buffer.OmittedBytes()); err != nil {
 			return err
 		}
