@@ -357,7 +357,7 @@ require (
 require (
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674 // indirect
 	github.com/moby/spdystream v0.5.1 // indirect
-	go.uber.org/mock v0.5.1
+	go.uber.org/mock v0.6.0
 	k8s.io/streaming v0.37.0 // indirect
 	kubevirt.io/client-go v1.8.2
 )
