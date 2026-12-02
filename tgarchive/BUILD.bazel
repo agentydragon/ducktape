@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_binary", "py_library")
+load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 py_binary(
     name = "tg_backup_bin",
@@ -16,5 +16,16 @@ py_library(
         "@pypi//telethon",
         "@pypi//tqdm",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_tg_backup",
+    srcs = ["test_tg_backup.py"],
+    deps = [
+        ":tg_backup",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
