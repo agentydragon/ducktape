@@ -1,5 +1,5 @@
 {
-  "checksum": "e24b060ce14c5f2c52429730309d36b3aa6d876318966a2ee2eefcfce07c940a",
+  "checksum": "b267c44f33d7c9d3d69c50e7584270aee7397015c268dc1acfb54a3f7306d786",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4245,7 +4245,7 @@
       ],
       "version": "0.12.1"
     },
-    "bollard 0.21.1": {
+    "bollard 0.22.0": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -4258,11 +4258,11 @@
         "deps": {
           "common": [
             {
-              "id": "base64 0.22.1",
+              "id": "base64 0.23.1",
               "target": "base64"
             },
             {
-              "id": "bollard-stubs 1.53.1-rc.29.3.1",
+              "id": "bollard-stubs 1.57.0-rc.29.10.0",
               "target": "bollard_stubs"
             },
             {
@@ -4300,6 +4300,10 @@
             {
               "id": "log 0.4.35",
               "target": "log"
+            },
+            {
+              "id": "percent-encoding 2.3.2",
+              "target": "percent_encoding"
             },
             {
               "id": "pin-project-lite 0.2.17",
@@ -4351,15 +4355,11 @@
               {
                 "id": "tower-service 0.3.3",
                 "target": "tower_service"
-              },
-              {
-                "id": "winapi 0.3.9",
-                "target": "winapi"
               }
             ],
             "x86_64-pc-windows-msvc": [
               {
-                "id": "hyper-named-pipe 0.1.0",
+                "id": "hyper-named-pipe 0.1.1",
                 "target": "hyper_named_pipe"
               }
             ],
@@ -4395,8 +4395,8 @@
       "package_url": "https://github.com/fussybeaver/bollard",
       "repository": {
         "Http": {
-          "sha256": "dbe8358268799ebb3e4df23cb9d47f4c72bbc4f5247e2fa6a1bf7b6c0baea220",
-          "url": "https://static.crates.io/crates/bollard/0.21.1/download"
+          "sha256": "15e55379e4474f36e3dae9b8521923f1ccdb14c54c473d373d8232bff36b4e55",
+          "url": "https://static.crates.io/crates/bollard/0.22.0/download"
         }
       },
       "targets": [
@@ -4407,9 +4407,9 @@
           }
         }
       ],
-      "version": "0.21.1"
+      "version": "0.22.0"
     },
-    "bollard-stubs 1.53.1-rc.29.3.1": {
+    "bollard-stubs 1.57.0-rc.29.10.0": {
       "common_attrs": {
         "deps": [
           {
@@ -4435,10 +4435,11 @@
         "Apache-2.0"
       ],
       "name": "bollard-stubs",
+      "package_url": "https://github.com/fussybeaver/bollard",
       "repository": {
         "Http": {
-          "sha256": "ce412eb6f7096743011dc3cb5c674caeb24ced61d8c498fe07cf7998a4fea889",
-          "url": "https://static.crates.io/crates/bollard-stubs/1.53.1-rc.29.3.1/download"
+          "sha256": "4edd6528266409ad65492caf727ef923b58159296bbae0d95907a978d418b102",
+          "url": "https://static.crates.io/crates/bollard-stubs/1.57.0-rc.29.10.0/download"
         }
       },
       "targets": [
@@ -4449,7 +4450,7 @@
           }
         }
       ],
-      "version": "1.53.1-rc.29.3.1"
+      "version": "1.57.0-rc.29.10.0"
     },
     "borsh 1.8.1": {
       "build_script_attrs": {
@@ -11658,7 +11659,7 @@
             "target": "base64"
           },
           {
-            "id": "bollard 0.21.1",
+            "id": "bollard 0.22.0",
             "target": "bollard"
           },
           {
@@ -16783,7 +16784,7 @@
       ],
       "version": "1.13.0"
     },
-    "hyper-named-pipe 0.1.0": {
+    "hyper-named-pipe 0.1.1": {
       "common_attrs": {
         "deps": [
           {
@@ -16809,10 +16810,6 @@
           {
             "id": "tower-service 0.3.3",
             "target": "tower_service"
-          },
-          {
-            "id": "winapi 0.3.9",
-            "target": "winapi"
           }
         ],
         "edition": "2021"
@@ -16827,8 +16824,8 @@
       "package_url": "https://github.com/fussybeaver/hyper-named-pipe",
       "repository": {
         "Http": {
-          "sha256": "73b7d8abf35697b81a825e386fc151e0d503e8cb5fcb93cc8669c376dfd6f278",
-          "url": "https://static.crates.io/crates/hyper-named-pipe/0.1.0/download"
+          "sha256": "fab3637d6b04a8037af8a266fdf6cf92ea957e8c53981a2bf6136572531025bf",
+          "url": "https://static.crates.io/crates/hyper-named-pipe/0.1.1/download"
         }
       },
       "targets": [
@@ -16839,7 +16836,7 @@
           }
         }
       ],
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     "hyper-rustls 0.27.9": {
       "common_attrs": {
@@ -49333,7 +49330,7 @@
     "async-trait 0.1.92",
     "axum 0.8.9",
     "base64 0.23.1",
-    "bollard 0.21.1",
+    "bollard 0.22.0",
     "bytes 1.12.2",
     "chrono 0.4.45",
     "chrono-tz 0.10.4",
