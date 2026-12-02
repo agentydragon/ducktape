@@ -58,6 +58,7 @@ dependencies = [
     # Async
     "anyio>=4.15.1",
     "aiodocker>=0.22.0",
+    "aiofiles>=25.1.0",
     "asyncpg>=0.29.0",
 
     # LLM/AI
@@ -279,7 +280,7 @@ dependencies = [
     "types-unidiff",
     "types-protobuf",
     "types-grpcio",
-    "types-boto3-s3==1.40.61",
+    "types-boto3-s3==1.43.106",
     "asyncpg-stubs",
     "pandas-stubs>=3.0.5.260914",
     "sqlalchemy>=2.0.32",

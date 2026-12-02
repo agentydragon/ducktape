@@ -33,15 +33,11 @@ agent-framework-redis==1.0.0b261112 \
     --hash=sha256:2099e7b8289b2ef08533ad58b2054466e5de6c8337060c3cc080fe937e1ad1c8 \
     --hash=sha256:ded386ee293ec0c42666041c76a733445210b308d342f7853674c67e1d0e6262
     # via ducktape (pyproject.toml)
-aioboto3==15.5.0 \
-    --hash=sha256:cc880c4d6a8481dd7e05da89f41c384dbd841454fc1998ae25ca9c39201437a6 \
-    --hash=sha256:ea8d8787d315594842fbfcf2c4dce3bac2ad61be275bc8584b2ce9a3402a6979
-    # via inspect-ai
-aiobotocore[boto3]==2.25.1 \
-    --hash=sha256:ea9be739bfd7ece8864f072ec99bb9ed5c7e78ebb2b0b15f29781fbe02daedbc \
-    --hash=sha256:eb6daebe3cbef5b39a0bb2a97cffbe9c7cb46b2fcc399ad141f369f3c2134b1f
+aiobotocore==3.9.2 \
+    --hash=sha256:363b4892423b272eb84afbb58000da0be6ccd0cf8a68b98438c957d05b841efc \
+    --hash=sha256:8e32238c5bd77717ab1ac90077ff51ab141d025528115ccc7cc9b50b2d176e5f
     # via
-    #   aioboto3
+    #   inspect-ai
     #   s3fs
 aiodocker==0.27.0 \
     --hash=sha256:74586f4929aee4563ee7db50996a1a39ac35e06c80701daad31f94aadb6551c7 \
@@ -54,7 +50,7 @@ aiofile==3.12.3 \
 aiofiles==25.1.0 \
     --hash=sha256:a8d728f0a29de45dc521f18f07297428d56992a742f0cd2701ba86e44d23d5b2 \
     --hash=sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695
-    # via aioboto3
+    # via ducktape (pyproject.toml)
 aiohappyeyeballs==2.7.1 \
     --hash=sha256:065665c041c42a5938ed220bdcd7230f22527fbec085e1853d2402c8a3615d9d \
     --hash=sha256:9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472
@@ -599,15 +595,13 @@ blinker==1.9.0 \
     --hash=sha256:b4ce2265a7abece45e7cc896e98dbebe6cead56bcf805a3d23136d145f5445bf \
     --hash=sha256:ba0efaa9080b619ff2f3459d1d500c57bddea4a6b424b60a91141db6fd2f08bc
     # via flask
-boto3==1.40.61 \
-    --hash=sha256:6b9c57b2a922b5d8c17766e29ed792586a818098efe84def27c8f582b33f898c \
-    --hash=sha256:d6c56277251adf6c2bdd25249feae625abe4966831676689ff23b4694dea5b12
-    # via
-    #   aiobotocore
-    #   inspect-ai
-botocore==1.40.61 \
-    --hash=sha256:17ebae412692fd4824f99cde0f08d50126dc97954008e5ba2b522eb049238aa7 \
-    --hash=sha256:a2487ad69b090f9cccd64cf07c7021cd80ee9c0655ad974f87045b02f3ef52cd
+boto3==1.43.106 \
+    --hash=sha256:c11ad4c429a983493ba10014c7af9831a455c2c0eea91c1cefff74530e480277 \
+    --hash=sha256:fdf2e304f9e8864b8613591b18b36ee995560c9666033622eda1cb9057866880
+    # via inspect-ai
+botocore==1.43.106 \
+    --hash=sha256:006870b3b4e40547232ad12c3bb4faec91bbbe0659aafaa3b7fa48a112c4ee97 \
+    --hash=sha256:c1fb8818f9957cb5037f73db34ac1a12ba43562e31d6e7f9cb7e5fc64e1dba78
     # via
     #   aiobotocore
     #   boto3
@@ -2231,9 +2225,9 @@ iniconfig==2.3.1 \
     --hash=sha256:67f4b9c50da0dedf52af349e7749a80a9057a5031199791b906c3bb3ae878960 \
     --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
     # via pytest
-inspect-ai==0.3.263 \
-    --hash=sha256:503e7ff509d77fcdf65989027a19fea966fb668deb88a234468c3290964fd86a \
-    --hash=sha256:54553ca8bfe711853414b49d962e492a60fd4cac8df935be47287a4b719f92b1
+inspect-ai==0.3.294 \
+    --hash=sha256:454e07c82eeccbad26012c6e76bd11f0f88556825afb3bc3a8b5393204c9dfaf \
+    --hash=sha256:bb9793ffd1677d1dd929cba37b43b5143a02800ec380f15ced6fa26db842d592
     # via ducktape (pyproject.toml)
 interface-meta==2.0.1 \
     --hash=sha256:902bd9a95a12f195f15753a1080075d4eca7a2cb934fac7ac03c9e362b50796a \
@@ -5283,9 +5277,9 @@ s3fs==2026.6.0 \
     --hash=sha256:60576e31bb31193c1f643f32b4c6439548720ea6918ac702e21cd757c80b5db8 \
     --hash=sha256:b28de7082d0a4f72392884bdc497e34a4a1582f675d214c7da0acf6e950a0083
     # via inspect-ai
-s3transfer==0.14.0 \
-    --hash=sha256:ea3b790c7077558ed1f02a3072fb3cb992bbbd253392f4b6e9e8976941c7d456 \
-    --hash=sha256:eff12264e7c8b4985074ccce27a3b38a485bb7f7422cc8046fee9be4983e4125
+s3transfer==0.19.3 \
+    --hash=sha256:24eb7535804306355e31c952a90022bf5b2f9d760f9a11062c7493a217c08553 \
+    --hash=sha256:8326acc3d056d7f7b8a37110c7d2aea41f67e83f6ae79cd3b5fbcca34c726406
     # via boto3
 scipy==1.18.1 \
     --hash=sha256:011413b7426b75012840e35649e00fe0a2c3bae89fed433876e3a99251572efc \
@@ -5702,9 +5696,9 @@ types-aiofiles==25.1.0.20260518 \
     --hash=sha256:c0c95eb78755d4fa7b397d4f0332c632714dd7cd0d17f49b96e31d4d7a8d8c76 \
     --hash=sha256:f776bdfb4bec17f743d9ef042e61edf03bdcc7821fc08556fba9b63d873fdea9
     # via ducktape (pyproject.toml)
-types-boto3-s3==1.40.61 \
-    --hash=sha256:2263a878a1c29ba7b886bc71fc771b9b5dbfb85de15564595a77b33aa9f1aca4 \
-    --hash=sha256:8692242b1b2855b2b96b93268c921344c65c66250ec1f870b50bdef2009cfd67
+types-boto3-s3==1.43.106 \
+    --hash=sha256:a08d18cacdbe77ae8a8e6ed79bbec0b3deaae9eda35d55def30ce72f41440950 \
+    --hash=sha256:aaf25465555efcb54586b141834cd108b2bd0a6f3229e46e72e20675fcd79f35
     # via ducktape (pyproject.toml)
 types-colorama==0.4.15.20260508 \
     --hash=sha256:3a8916039e57452bd21f57e674e1f221ca9e4f319893c5e3bbd37b845c27d8e6 \
