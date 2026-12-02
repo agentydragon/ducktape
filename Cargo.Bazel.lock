@@ -1,5 +1,5 @@
 {
-  "checksum": "4f563371d9799f1791a6b9da9a5f07b87dd61830ef12d78768934fabfedcc929",
+  "checksum": "b18b014974dfee7cc2b9b7e3b0372b71b0e440d32475d11fa4cfe943512363f7",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -24018,7 +24018,7 @@
       ],
       "version": "2.8.3"
     },
-    "memmap2 0.9.11": {
+    "memmap2 0.9.12": {
       "common_attrs": {
         "deps": {
           "common": [],
@@ -24044,8 +24044,8 @@
       "package_url": "https://github.com/RazrFalcon/memmap2-rs",
       "repository": {
         "Http": {
-          "sha256": "d1219ed1b7f229ee7104d281dd01d6802fe28bb6e95d292942c4daacdeb798c0",
-          "url": "https://static.crates.io/crates/memmap2/0.9.11/download"
+          "sha256": "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157",
+          "url": "https://static.crates.io/crates/memmap2/0.9.12/download"
         }
       },
       "targets": [
@@ -24056,7 +24056,7 @@
           }
         }
       ],
-      "version": "0.9.11"
+      "version": "0.9.12"
     },
     "memoffset 0.9.1": {
       "build_script_attrs": {
