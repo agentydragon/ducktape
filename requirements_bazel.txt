@@ -757,15 +757,15 @@ cattrs==26.2.0 \
     --hash=sha256:3cf49f69df8326bcf17a3cb3d3d3ec4a856858fe3a7473746c9044c317d3ba55 \
     --hash=sha256:c680f17cd1df3a1c038ad1db8d90a9c595568cc54c4e8098e7ceb8d7b9bd826b
     # via jsii
-cdk8s==2.70.103 \
-    --hash=sha256:4e7350fed34529656092c4955fce63409378817c0685ceb966f10e5357432990 \
-    --hash=sha256:e528640cc294110b73f704043e84f834729853f6bbefcfcb9530b893669fac89
+cdk8s==2.70.130 \
+    --hash=sha256:1ccbe2fa15baf226e77085d00dbbc092f060aeba5fecc528b1901fdcc79859fb \
+    --hash=sha256:254b55e01d1f06e14d4e81e5701ce1c6afeef34aba060e6768ba65a97f6d98a8
     # via
     #   ducktape (pyproject.toml)
     #   cdk8s-plus-34
-cdk8s-plus-34==2.0.57 \
-    --hash=sha256:754569c241cb28343e8c4ed39bcd27c2d9a5bcd5b43dc963c8e8786e8e3130f8 \
-    --hash=sha256:ab9781a8fc5b3194f70bd10c800491f1bb102a6bf2d4b3f9cf346fb617755730
+cdk8s-plus-34==2.0.66 \
+    --hash=sha256:33c168e86a204232c2eb273f13229af506d87269d6c861211a5d6ff942e532ab \
+    --hash=sha256:942a87d9bc1f4b700cc0dce7e1cbba73d16f2fdbd8359ef3f6cd511b94fe0c62
     # via ducktape (pyproject.toml)
 certifi==2026.7.22 \
     --hash=sha256:62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775 \
@@ -2447,9 +2447,9 @@ joserfc==1.7.5 \
     # via
     #   authlib
     #   fastmcp-slim
-jsii==1.140.0 \
-    --hash=sha256:454c874d963a862f6b90bc013c45a720e51292659f57249d9cae7cb2a189ec0e \
-    --hash=sha256:aa24f27d15d8d7db1ff32a9c56074bc87e728b30330ead97fb149419a3721a50
+jsii==1.143.0 \
+    --hash=sha256:63ecd5bbec13e7ac4edd962b6ec834dc70def79c186a973f7c60edd57b7c3849 \
+    --hash=sha256:9d006ebf44ef171595a339bb691e86b4008a45ed454b65b2826a8122d2087278
     # via
     #   cdk8s
     #   cdk8s-plus-34
