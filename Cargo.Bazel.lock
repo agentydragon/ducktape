@@ -1,5 +1,5 @@
 {
-  "checksum": "08ba7113ec3f68ffde2f8042f5a6f8cdee990407abdcdc2d61b8bb495b34b56a",
+  "checksum": "748a1125ac178cb3eef4d85b6420e06b730b5dbc15d96beac5e6cc6408ee7040",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -18783,10 +18783,16 @@
       ],
       "version": "0.9.0"
     },
-    "jiff 0.2.24": {
+    "jiff 0.2.46": {
       "common_attrs": {
         "deps": {
-          "common": [],
+          "common": [
+            {
+              "alias": "jcore",
+              "id": "jiff-core 0.1.8",
+              "target": "jiff_core"
+            }
+          ],
           "selects": {
             "cfg(not(target_has_atomic = \"ptr\"))": [
               {
@@ -18806,7 +18812,7 @@
           "selects": {
             "cfg(any())": [
               {
-                "id": "jiff-static 0.2.24",
+                "id": "jiff-static 0.2.46",
                 "target": "jiff_static"
               }
             ]
@@ -18824,8 +18830,8 @@
       "package_url": "https://github.com/BurntSushi/jiff",
       "repository": {
         "Http": {
-          "sha256": "f00b5dbd620d61dfdcb6007c9c1f6054ebd75319f163d886a9055cec1155073d",
-          "url": "https://static.crates.io/crates/jiff/0.2.24/download"
+          "sha256": "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f",
+          "url": "https://static.crates.io/crates/jiff/0.2.46/download"
         }
       },
       "targets": [
@@ -18836,7 +18842,7 @@
           }
         }
       ],
-      "version": "0.2.24"
+      "version": "0.2.46"
     },
     "jiff 1.1.0": {
       "common_attrs": {
@@ -18903,6 +18909,41 @@
       ],
       "version": "1.1.0"
     },
+    "jiff-core 0.1.8": {
+      "common_attrs": {
+        "crate_features": [
+          "alloc",
+          "default",
+          "std",
+          "tz-fat"
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "jiff_core",
+      "license": "Unlicense OR MIT",
+      "license_file": "LICENSE-MIT",
+      "license_ids": [
+        "MIT",
+        "Unlicense"
+      ],
+      "name": "jiff-core",
+      "package_url": "https://github.com/BurntSushi/jiff",
+      "repository": {
+        "Http": {
+          "sha256": "e599b80292e597019b8b3e392de3f4bea2959ddfb8c7dff60e035e9e311a2c1b",
+          "url": "https://static.crates.io/crates/jiff-core/0.1.8/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "jiff_core",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.1.8"
+    },
     "jiff-core 1.1.0": {
       "common_attrs": {
         "crate_features": {
@@ -18960,9 +19001,14 @@
       ],
       "version": "1.1.0"
     },
-    "jiff-static 0.2.24": {
+    "jiff-static 0.2.46": {
       "common_attrs": {
         "deps": [
+          {
+            "alias": "jcore",
+            "id": "jiff-core 0.1.8",
+            "target": "jiff_core"
+          },
           {
             "id": "proc-macro2 1.0.107",
             "target": "proc_macro2"
@@ -18989,8 +19035,8 @@
       "package_url": "https://github.com/BurntSushi/jiff",
       "repository": {
         "Http": {
-          "sha256": "e000de030ff8022ea1da3f466fbb0f3a809f5e51ed31f6dd931c35181ad8e6d7",
-          "url": "https://static.crates.io/crates/jiff-static/0.2.24/download"
+          "sha256": "c7b1af7547d47354bc438d797e3854601bde8f8d185780c5ba4ab27afa54f1ba",
+          "url": "https://static.crates.io/crates/jiff-static/0.2.46/download"
         }
       },
       "targets": [
@@ -19001,7 +19047,7 @@
           }
         }
       ],
-      "version": "0.2.24"
+      "version": "0.2.46"
     },
     "jiff-static 1.1.0": {
       "common_attrs": {
@@ -19051,7 +19097,7 @@
       ],
       "version": "1.1.0"
     },
-    "jiff-tzdb 0.1.8": {
+    "jiff-tzdb 0.1.10": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -19066,8 +19112,8 @@
       "package_url": "https://github.com/BurntSushi/jiff",
       "repository": {
         "Http": {
-          "sha256": "142bd39932ad231f10513df9ab62661fead8719872150b7ad02a2df79f4e141e",
-          "url": "https://static.crates.io/crates/jiff-tzdb/0.1.8/download"
+          "sha256": "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2",
+          "url": "https://static.crates.io/crates/jiff-tzdb/0.1.10/download"
         }
       },
       "targets": [
@@ -19078,13 +19124,13 @@
           }
         }
       ],
-      "version": "0.1.8"
+      "version": "0.1.10"
     },
     "jiff-tzdb-platform 0.1.3": {
       "common_attrs": {
         "deps": [
           {
-            "id": "jiff-tzdb 0.1.8",
+            "id": "jiff-tzdb 0.1.10",
             "target": "jiff_tzdb"
           }
         ],
@@ -19456,7 +19502,7 @@
             "target": "itoa"
           },
           {
-            "id": "jiff 0.2.24",
+            "id": "jiff 0.2.46",
             "target": "jiff"
           },
           {
