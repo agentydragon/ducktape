@@ -1871,24 +1871,12 @@ per supported test tier.
 
 ### `KUBERNETES_DECOUPLING_DESIGN` — how far to decouple from Kubernetes
 
-**Decision, unscheduled; operator request, 2026-11-14 UTC.** The operator asked for a plan on making
-Agentplane more decoupleable from Kubernetes, for example for lighter integration tests, with Flux
-still configuring it through something like Crossplane, and with environments that execute commands
-without Kubernetes; he is unsure it is a good idea. [The plan](kubernetes_decoupling.md) inventories
-the coupling and compares an API-server-only test tier (O1), removing incidental coupling behind
-existing service APIs (O2), an environment backend without Kubernetes (O3) and moving the record
-store ([D4](architecture_overview.md#four-directions), O4).
+**Open decision.** Which useful workflow should run first with no Kubernetes cluster? Candidates
+include Actions over an external MCP Connection and standalone egress for an external workload.
+For the selected workflow, identify what must start, authenticate callers and enforce grants when
+there is no API server. A lighter test fixture can proceed independently.
+[Deployment options](kubernetes_decoupling.md#options)
 
-**Decision.** Which payoff warrants investment: cheaper tests, environments outside Kubernetes,
-or owning the Identity lifecycle through an Agentplane API? The operator named Identity again on
-Nov 22 as a candidate if the track is selected. On Nov 26, working through
-[Identity ownership](#identity_ownership_design--who-owns-an-identity-and-what-binds-to-it), the operator called
-Identity "a pretty clear case": its delete and Session-Sandbox invariants span Sessions, which
-must stay in a database. A proposed test for other kinds, not yet confirmed by the operator: move one when an invariant
-spans it and database-held state; keep it in Kubernetes when it is mainly desired state for
-something Kubernetes runs. Sandboxes are unproven under that test; the trace should check whether
-a Sandbox's Identity binding can move while the rest of the CR stays. `docs/principles.md`'s
-"Kubernetes is a shared baseline" predates this and needs revisiting with the chosen direction.
 PolicyService owns Identities, policy sets and bindings in PostgreSQL. `SANDBOX_RECORD_DB` tracks
 the remaining Sandbox storage question.
 
