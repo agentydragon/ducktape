@@ -1,5 +1,5 @@
 {
-  "checksum": "87492f913dcdfeffa9774f7a2d9d34840c7fb78cb7d2e997b14d216262d78851",
+  "checksum": "5db686dba44f9f730dc3bc7f71470e0160332e5d1b753f5cb167de2fe40e2ca7",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -4069,7 +4069,7 @@
       ],
       "version": "0.10.6"
     },
-    "blake3 1.8.2": {
+    "blake3 1.8.9": {
       "build_script_attrs": {
         "deps": [
           {
@@ -4091,33 +4091,39 @@
           "std",
           "traits-preview"
         ],
-        "deps": [
-          {
-            "id": "arrayref 0.3.9",
-            "target": "arrayref"
-          },
-          {
-            "id": "arrayvec 0.7.6",
-            "target": "arrayvec"
-          },
-          {
-            "id": "cfg-if 1.0.4",
-            "target": "cfg_if"
-          },
-          {
-            "id": "constant_time_eq 0.3.1",
-            "target": "constant_time_eq"
-          },
-          {
-            "id": "digest 0.10.7",
-            "target": "digest"
-          },
-          {
-            "id": "rayon-core 1.13.0",
-            "target": "rayon_core"
+        "deps": {
+          "common": [
+            {
+              "id": "arrayvec 0.7.6",
+              "target": "arrayvec"
+            },
+            {
+              "id": "cfg-if 1.0.4",
+              "target": "cfg_if"
+            },
+            {
+              "id": "constant_time_eq 0.6.2",
+              "target": "constant_time_eq"
+            },
+            {
+              "id": "digest 0.11.3",
+              "target": "digest"
+            },
+            {
+              "id": "rayon-core 1.13.0",
+              "target": "rayon_core"
+            }
+          ],
+          "selects": {
+            "cfg(any(target_arch = \"x86\", target_arch = \"x86_64\"))": [
+              {
+                "id": "cpufeatures 0.3.0",
+                "target": "cpufeatures"
+              }
+            ]
           }
-        ],
-        "edition": "2021",
+        },
+        "edition": "2024",
         "extra_deps": [
           ":build_script_build"
         ]
@@ -4133,8 +4139,8 @@
       "package_url": "https://github.com/BLAKE3-team/BLAKE3",
       "repository": {
         "Http": {
-          "sha256": "3888aaa89e4b2a40fca9848e400f6a658a5a3978de7be858e209cafa8be9a4a0",
-          "url": "https://static.crates.io/crates/blake3/1.8.2/download"
+          "sha256": "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6",
+          "url": "https://static.crates.io/crates/blake3/1.8.9/download"
         }
       },
       "targets": [
@@ -4151,7 +4157,7 @@
           }
         }
       ],
-      "version": "1.8.2"
+      "version": "1.8.9"
     },
     "block-buffer 0.10.4": {
       "common_attrs": {
@@ -6440,9 +6446,23 @@
       ],
       "version": "0.1.16"
     },
-    "constant_time_eq 0.3.1": {
+    "constant_time_eq 0.6.2": {
+      "build_script_attrs": {
+        "proc_macro_deps": [
+          {
+            "id": "rustversion 1.0.22",
+            "target": "rustversion"
+          }
+        ]
+      },
       "common_attrs": {
-        "edition": "2021"
+        "crate_features": [
+          "std"
+        ],
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
       },
       "library_target_name": "constant_time_eq",
       "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
@@ -6453,11 +6473,11 @@
         "MIT-0"
       ],
       "name": "constant_time_eq",
-      "package_url": "https://github.com/cesarb/constant_time_eq",
+      "package_url": "https://codeberg.org/cesarb/constant_time_eq",
       "repository": {
         "Http": {
-          "sha256": "7c74b8349d32d297c9134b8c88677813a227df8f779daa29bfc29c183fe3dca6",
-          "url": "https://static.crates.io/crates/constant_time_eq/0.3.1/download"
+          "sha256": "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7",
+          "url": "https://static.crates.io/crates/constant_time_eq/0.6.2/download"
         }
       },
       "targets": [
@@ -6466,9 +6486,15 @@
             "crate_name": "constant_time_eq",
             "crate_root": "src/lib.rs"
           }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
         }
       ],
-      "version": "0.3.1"
+      "version": "0.6.2"
     },
     "convert_case 0.11.0": {
       "common_attrs": {
@@ -11166,25 +11192,12 @@
     "digest 0.10.7": {
       "common_attrs": {
         "crate_features": [
-          "alloc",
-          "block-buffer",
-          "core-api",
-          "default",
-          "mac",
-          "subtle"
+          "alloc"
         ],
         "deps": [
           {
-            "id": "block-buffer 0.10.4",
-            "target": "block_buffer"
-          },
-          {
             "id": "crypto-common 0.1.7",
             "target": "crypto_common"
-          },
-          {
-            "id": "subtle 2.6.1",
-            "target": "subtle"
           }
         ],
         "edition": "2018"
@@ -26815,7 +26828,7 @@
             "target": "anyhow"
           },
           {
-            "id": "blake3 1.8.2",
+            "id": "blake3 1.8.9",
             "target": "blake3"
           },
           {
@@ -39436,7 +39449,7 @@
               "target": "anyhow"
             },
             {
-              "id": "blake3 1.8.2",
+              "id": "blake3 1.8.9",
               "target": "blake3"
             },
             {
