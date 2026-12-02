@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "d12424f5c8f91e0f4633d0e839445ae52bd680141895c642198c666da1608d5d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -18395,40 +18395,6 @@
       ],
       "version": "2.12.0"
     },
-    "iri-string 0.7.12": {
-      "common_attrs": {
-        "crate_features": [
-          "alloc",
-          "default",
-          "std"
-        ],
-        "edition": "2021"
-      },
-      "library_target_name": "iri_string",
-      "license": "MIT OR Apache-2.0",
-      "license_file": "LICENSE-APACHE.txt",
-      "license_ids": [
-        "Apache-2.0",
-        "MIT"
-      ],
-      "name": "iri-string",
-      "package_url": "https://github.com/lo48576/iri-string",
-      "repository": {
-        "Http": {
-          "sha256": "25e659a4bb38e810ebc252e53b5814ff908a8c58c2a9ce2fae1bbec24cbf4e20",
-          "url": "https://static.crates.io/crates/iri-string/0.7.12/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "iri_string",
-            "crate_root": "src/lib.rs"
-          }
-        }
-      ],
-      "version": "0.7.12"
-    },
     "is-macro 0.3.7": {
       "common_attrs": {
         "deps": [
@@ -31469,7 +31435,7 @@
                 "target": "tower"
               },
               {
-                "id": "tower-http 0.6.8",
+                "id": "tower-http 0.6.11",
                 "target": "tower_http"
               },
               {
@@ -31803,7 +31769,7 @@
                 "target": "tower"
               },
               {
-                "id": "tower-http 0.6.8",
+                "id": "tower-http 0.6.11",
                 "target": "tower_http"
               },
               {
@@ -42428,12 +42394,11 @@
       ],
       "version": "0.5.3"
     },
-    "tower-http 0.6.8": {
+    "tower-http 0.6.11": {
       "common_attrs": {
         "crate_features": [
           "follow-redirect",
           "futures-util",
-          "iri-string",
           "tower"
         ],
         "deps": [
@@ -42458,10 +42423,6 @@
             "target": "http_body"
           },
           {
-            "id": "iri-string 0.7.12",
-            "target": "iri_string"
-          },
-          {
             "id": "pin-project-lite 0.2.17",
             "target": "pin_project_lite"
           },
@@ -42476,6 +42437,10 @@
           {
             "id": "tower-service 0.3.3",
             "target": "tower_service"
+          },
+          {
+            "id": "url 2.5.9",
+            "target": "url"
           }
         ],
         "edition": "2018"
@@ -42490,8 +42455,8 @@
       "package_url": "https://github.com/tower-rs/tower-http",
       "repository": {
         "Http": {
-          "sha256": "d4e6559d53cc268e5031cd8429d05415bc4cb4aefc4aa5d6cc35fbf5b924a1f8",
-          "url": "https://static.crates.io/crates/tower-http/0.6.8/download"
+          "sha256": "4cfcf7e2740e6fc6d4d688b4ef00650406bb94adf4731e43c096c3a19fe40840",
+          "url": "https://static.crates.io/crates/tower-http/0.6.11/download"
         }
       },
       "targets": [
@@ -42502,7 +42467,7 @@
           }
         }
       ],
-      "version": "0.6.8"
+      "version": "0.6.11"
     },
     "tower-layer 0.3.3": {
       "common_attrs": {
