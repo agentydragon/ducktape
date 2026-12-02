@@ -48,5 +48,5 @@ spec:
     !/plugin/kubernetes/crd.yaml
   interval: 1h
   ref:
-    tag: v1.6.1
+    tag: v1.6.2
   url: https://github.com/tg123/sshpiper.git
