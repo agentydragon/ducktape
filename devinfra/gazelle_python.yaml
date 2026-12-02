@@ -336,7 +336,6 @@ manifest:
     pydantic_core: pydantic_core
     pydantic_graph: pydantic_graph
     pydantic_settings: pydantic_settings
-    pyee: pyee
     pygit2: pygit2
     pygments: pygments
     pygohcl: pygohcl
