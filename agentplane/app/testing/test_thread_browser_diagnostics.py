@@ -64,13 +64,18 @@ def test_watchdog_cleanup_preserves_startup_error(tmp_path: Path, monkeypatch: p
 def test_browser_startup_preserves_the_pytest_faulthandler_timer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def unexpected_timer_change(*args: object, **kwargs: object) -> None:
-        pytest.fail("startup diagnostics replaced the pytest faulthandler timer")
+    timer_changes = []
 
-    monkeypatch.setattr(thread_browser.faulthandler, "dump_traceback_later", unexpected_timer_change)
-    monkeypatch.setattr(thread_browser.faulthandler, "cancel_dump_traceback_later", unexpected_timer_change)
-    with thread_browser._startup_diagnostics(tmp_path / "browser-open.jsonl"):
-        pass
+    def record_timer_change(*args: object, **kwargs: object) -> None:
+        timer_changes.append("changed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(thread_browser.faulthandler, "dump_traceback_later", record_timer_change)
+        patch.setattr(thread_browser.faulthandler, "cancel_dump_traceback_later", record_timer_change)
+        with thread_browser._startup_diagnostics(tmp_path / "browser-open.jsonl"):
+            pass
+
+    assert not timer_changes, "startup diagnostics modified the pytest faulthandler timer"
 
 
 if __name__ == "__main__":
