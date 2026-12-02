@@ -102,7 +102,7 @@ def chart(app: App) -> Chart:
     )
     job.add_container(
         name="bootstrap",
-        image="registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.5.1",
+        image="registry.gitlab.com/gitlab-org/build/cng/kubectl:v19.6.2",
         command=["/bin/sh", "/scripts/bootstrap.sh"],
         env_variables={"HOME": EnvValue.from_value("/tmp")},
         volume_mounts=[
