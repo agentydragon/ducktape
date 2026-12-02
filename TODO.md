@@ -110,6 +110,13 @@ Not covered — need custom regex managers or restructuring:
 
 - [ ] Add a scheduled GitHub Action that collects open Renovate PRs / dashboard state and produces an LLM-generated summary of breaking changes, notable features, and update recommendations. Options: `actions/ai-inference` (free, single LLM call, action must pre-fetch changelogs) or Copilot coding agent (assign `@copilot` to issue, agent can browse, costs premium requests). Consider storing verbose LLM-facing context on a branch to enable incremental analysis across runs.
 
+## Telegram export
+
+- [ ] Make `tgarchive/tg_backup.py` incremental. Today every run re-reads each chat's whole history and
+      rewrites `messages.json`. Fetch only messages newer than the highest saved ID (`min_id`) and merge
+      them into the existing file. Edits and deletions to old messages are not seen by this approach;
+      decide whether that matters before building it.
+
 ## Repository
 
 - [ ] Add an AGPL-3.0 `LICENSE` file at the repo root and standardize AGPL-3.0 license headers across source files (`README.md` declares AGPL 3.0, but there is no `LICENSE` file and headers are inconsistent)
