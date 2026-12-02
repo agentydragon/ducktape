@@ -1,5 +1,5 @@
 {
-  "checksum": "70d64894f38f7e6cf59f5ea1057ababdd1e5e8952595f4a3b65a06ea6b8d7df7",
+  "checksum": "b79820f3e22df069978a518f846efc3e5627cdbe4d833b86af06b0772dae822d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -14689,7 +14689,7 @@
       ],
       "version": "0.3.34"
     },
-    "futures-timer 3.0.3": {
+    "futures-timer 3.0.4": {
       "common_attrs": {
         "crate_features": {
           "common": [],
@@ -14706,11 +14706,11 @@
           "selects": {
             "wasm32-unknown-unknown": [
               {
-                "id": "gloo-timers 0.2.6",
+                "id": "gloo-timers 0.4.1",
                 "target": "gloo_timers"
               },
               {
-                "id": "send_wrapper 0.4.0",
+                "id": "send_wrapper 0.6.0",
                 "target": "send_wrapper"
               }
             ]
@@ -14729,8 +14729,8 @@
       "package_url": "https://github.com/async-rs/futures-timer",
       "repository": {
         "Http": {
-          "sha256": "f288b0a4f20f9a56b5d1da57e2227c661b7b16168e2f72365f57b63326e29b24",
-          "url": "https://static.crates.io/crates/futures-timer/3.0.3/download"
+          "sha256": "af43fadb8a98512d547e37b4e92e0ced13e205c061b87b4623eff01d918d6968",
+          "url": "https://static.crates.io/crates/futures-timer/3.0.4/download"
         }
       },
       "targets": [
@@ -14741,7 +14741,7 @@
           }
         }
       ],
-      "version": "3.0.3"
+      "version": "3.0.4"
     },
     "futures-util 0.3.34": {
       "common_attrs": {
@@ -15387,7 +15387,7 @@
       ],
       "version": "0.3.4"
     },
-    "gloo-timers 0.2.6": {
+    "gloo-timers 0.4.1": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -15413,10 +15413,10 @@
             "target": "wasm_bindgen"
           }
         ],
-        "edition": "2018"
+        "edition": "2024"
       },
       "library_target_name": "gloo_timers",
-      "license": "MIT/Apache-2.0",
+      "license": "MIT OR Apache-2.0",
       "license_ids": [
         "Apache-2.0",
         "MIT"
@@ -15425,8 +15425,8 @@
       "package_url": "https://github.com/rustwasm/gloo/tree/master/crates/timers",
       "repository": {
         "Http": {
-          "sha256": "9b995a66bb87bebce9a0f4a95aed01daca4872c050bfcb21653361c03bc35e5c",
-          "url": "https://static.crates.io/crates/gloo-timers/0.2.6/download"
+          "sha256": "a4460540da666acdb5722b2a62ac47d18f627fcfc0c728d04dc7226b3f6d40a7",
+          "url": "https://static.crates.io/crates/gloo-timers/0.4.1/download"
         }
       },
       "targets": [
@@ -15437,7 +15437,7 @@
           }
         }
       ],
-      "version": "0.2.6"
+      "version": "0.4.1"
     },
     "h2 0.4.21": {
       "common_attrs": {
@@ -33176,7 +33176,7 @@
               "target": "futures"
             },
             {
-              "id": "futures-timer 3.0.3",
+              "id": "futures-timer 3.0.4",
               "target": "futures_timer"
             },
             {
@@ -36494,9 +36494,9 @@
       ],
       "version": "1.0.28"
     },
-    "send_wrapper 0.4.0": {
+    "send_wrapper 0.6.0": {
       "common_attrs": {
-        "edition": "2015"
+        "edition": "2018"
       },
       "library_target_name": "send_wrapper",
       "license": "MIT/Apache-2.0",
@@ -36509,8 +36509,8 @@
       "package_url": "https://github.com/thk1/send_wrapper",
       "repository": {
         "Http": {
-          "sha256": "f638d531eccd6e23b980caf34876660d38e265409d8e99b397ab71eb3612fad0",
-          "url": "https://static.crates.io/crates/send_wrapper/0.4.0/download"
+          "sha256": "cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73",
+          "url": "https://static.crates.io/crates/send_wrapper/0.6.0/download"
         }
       },
       "targets": [
@@ -36521,7 +36521,7 @@
           }
         }
       ],
-      "version": "0.4.0"
+      "version": "0.6.0"
     },
     "seq-macro 0.3.6": {
       "common_attrs": {
