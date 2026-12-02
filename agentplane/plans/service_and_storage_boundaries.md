@@ -75,7 +75,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 
 ### Environment execution, networking and provisioning
 
-- [ ] **Environments and Sandbox Controller.** One binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Review desired Sandbox state, templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
+- [ ] **Environments and Sandbox Controller.** One binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Store [Sandbox intent in PostgreSQL](#who-owns-a-sandbox). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
 - [ ] **Environment Runtime and native harnesses.** The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
@@ -134,6 +134,24 @@ RoleBinding still allows access. The worker needs to retry removing it and disti
 cleanup from confirmed removal. Keeping the worker with PolicyService saves a deployment;
 separating it would let the API run without Kubernetes RBAC or during a worker rollout. The
 storage direction leaves that process decision open.
+
+### Who owns a Sandbox?
+
+Use Agentplane's PostgreSQL database (CloudNativePG in staging) as the authority for Sandbox
+records. A Kubernetes operator can declare a Sandbox through a Crossplane managed resource:
+the provider calls the same Agentplane API as other clients and records the resulting Sandbox
+UID in status. The Kubernetes provisioner reconciles the requested state with the Pods and
+volumes it manages.
+
+For example, accepting a resume request records intent for a specific Sandbox UID. The
+runtime can still be unavailable while a Pod starts or a volume attaches. Report the request
+as accepted and report readiness from observations of that incarnation. A worker restart can
+then resume reconciliation from the stored request.
+
+Decide separately which lifecycle fields Crossplane keeps enforcing. If Git declares the
+Sandbox and an operator suspends it through Agentplane, a subsequent reconciliation should
+not accidentally undo the suspension. This storage direction leaves the logical database,
+deployment boundary and ownership of SandboxTemplates open.
 
 ### Who owns an Action submitted through an MCP Connection?
 
