@@ -23,7 +23,7 @@ ts_library(
         "//:node_modules/@opentelemetry/instrumentation",
         "//:node_modules/@opentelemetry/instrumentation-fetch",
         "//:node_modules/@opentelemetry/resources",
-        "//:node_modules/@opentelemetry/sdk-trace-web",
+        "//:node_modules/@opentelemetry/sdk-trace",
     ],
 )
 
