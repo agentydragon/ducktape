@@ -18,7 +18,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy
 
 OUTPUT_DIR = f"{config.OUTPUT_DIR}/app"
 IMAGE = (
-    "ghcr.io/cdviz-dev/cdviz-collector:0.53.1@sha256:7d69848b44d608e56db67b8af6b28885071ae593bcda35bf23cdb220ae45dab8"
+    "ghcr.io/cdviz-dev/cdviz-collector:0.54.0@sha256:8d0cf38c2fa7e2743d945f69ceae46b2787e46d13acc4dc567d83970c90e85d4"
 )
 MIGRATION_IMAGE = (
     "ghcr.io/cdviz-dev/cdviz-db-migration:1.5.0@sha256:6bbc4e2b9e3bfbe283571e80eff2d59ca2e9ecb5d50d51f174535af073b2fb1d"
