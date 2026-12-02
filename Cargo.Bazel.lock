@@ -1,5 +1,5 @@
 {
-  "checksum": "9237447ea4214e590d84a4016c9ee0ebec354d81b2ab4847f92adc569a7b64ce",
+  "checksum": "70d64894f38f7e6cf59f5ea1057ababdd1e5e8952595f4a3b65a06ea6b8d7df7",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11469,7 +11469,7 @@
       ],
       "version": "0.9.0"
     },
-    "displaydoc 0.2.5": {
+    "displaydoc 0.2.7": {
       "common_attrs": {
         "deps": [
           {
@@ -11481,7 +11481,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -11498,8 +11498,8 @@
       "package_url": "https://github.com/yaahc/displaydoc",
       "repository": {
         "Http": {
-          "sha256": "97369cbbc041bc366949bc74d34658d6cda5621039731c6310521892a3a20ae0",
-          "url": "https://static.crates.io/crates/displaydoc/0.2.5/download"
+          "sha256": "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8",
+          "url": "https://static.crates.io/crates/displaydoc/0.2.7/download"
         }
       },
       "targets": [
@@ -11510,7 +11510,7 @@
           }
         }
       ],
-      "version": "0.2.5"
+      "version": "0.2.7"
     },
     "dotenvy 0.15.7": {
       "common_attrs": {
@@ -17401,7 +17401,7 @@
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "displaydoc 0.2.5",
+            "id": "displaydoc 0.2.7",
             "target": "displaydoc"
           }
         ]
@@ -17456,7 +17456,7 @@
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "displaydoc 0.2.5",
+            "id": "displaydoc 0.2.7",
             "target": "displaydoc"
           }
         ]
@@ -17610,7 +17610,7 @@
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "displaydoc 0.2.5",
+            "id": "displaydoc 0.2.7",
             "target": "displaydoc"
           }
         ]
@@ -17711,7 +17711,7 @@
         "edition": "2024",
         "proc_macro_deps": [
           {
-            "id": "displaydoc 0.2.5",
+            "id": "displaydoc 0.2.7",
             "target": "displaydoc"
           }
         ]
@@ -42613,7 +42613,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "displaydoc 0.2.5",
+            "id": "displaydoc 0.2.7",
             "target": "displaydoc"
           }
         ]
@@ -49428,7 +49428,7 @@
         "edition": "2021",
         "proc_macro_deps": [
           {
-            "id": "displaydoc 0.2.5",
+            "id": "displaydoc 0.2.7",
             "target": "displaydoc"
           }
         ]
