@@ -79,7 +79,7 @@ single_version_override(
     version = "0.0.0-20260825-d10ac924",
 )
 
-bazel_dep(name = "rules_shell", version = "0.8.0")
+bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "aspect_rules_lint", version = "2.9.1")
 bazel_dep(name = "rules_multirun", version = "0.14.0")  # Required by format_multirun
 bazel_dep(name = "rules_multitool", version = "1.11.1")
