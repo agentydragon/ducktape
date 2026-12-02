@@ -69,9 +69,9 @@ def chart(app: App, *, importer: Pods) -> Chart:
     )
     deployment.add_container(
         name="rest-server",
-        # Upstream's multi-architecture 0.14.0 manifest-list digest; keep this critical
+        # Upstream's multi-architecture 0.15.0 manifest-list digest; keep this critical
         # backup endpoint independent of our Forgejo registry during a Forgejo outage.
-        image="docker.io/restic/rest-server:0.14.0@sha256:d2aff06f47eb38637dff580c3e6bce4af98f386c396a25d32eb6727ec96214a5",
+        image="docker.io/restic/rest-server:0.15.0@sha256:5922067eb6f1ed8a632bc56101677ab4968a3b88a28806423e95ebb5eeecdebb",
         image_pull_policy=ImagePullPolicy.IF_NOT_PRESENT,
         env_variables={
             "DATA_DIRECTORY": EnvValue.from_value("/data"),
