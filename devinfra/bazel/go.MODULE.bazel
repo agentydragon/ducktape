@@ -298,11 +298,6 @@ go_deps.module(
     version = "v1.4.0",
 )
 go_deps.module(
-    path = "github.com/coder/websocket",
-    sum = "h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=",
-    version = "v1.8.14",
-)
-go_deps.module(
     path = "github.com/pb33f/ordered-map/v2",
     sum = "h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=",
     version = "v2.3.1",
@@ -530,7 +525,6 @@ use_repo(
     "com_github_bradleyfalzon_ghinstallation_v2",
     "com_github_cespare_xxhash_v2",
     "com_github_cheynewallace_tabby",
-    "com_github_coder_websocket",
     "com_github_coreos_go_iptables",
     "com_github_coreos_go_systemd_v22",
     "com_github_cosi_project_runtime",
@@ -639,6 +633,11 @@ use_repo(
 # The remaining first-party Go dependencies stay root-only for RE-only consumers.
 session_go_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps")
 session_go_deps.module(
+    path = "github.com/coder/websocket",
+    sum = "h1:9L0p0iKiNOibykf283eHkKUHHrpG7f65OE3BhhO7v9g=",
+    version = "v1.8.14",
+)
+session_go_deps.module(
     path = "github.com/coreos/go-oidc/v3",
     sum = "h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=",
     version = "v3.21.0",
@@ -715,6 +714,7 @@ session_go_deps.module(
 )
 use_repo(
     session_go_deps,
+    "com_github_coder_websocket",
     "com_github_coreos_go_oidc_v3",
     "com_github_go_jose_go_jose_v4",
     "com_github_gorilla_securecookie",
