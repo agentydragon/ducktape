@@ -1,5 +1,5 @@
 {
-  "checksum": "391e8e5d42fccd53d1f67b6227533ea6febf698ffa1d53ab16e69d7a55aeeedf",
+  "checksum": "8189507e6bf583a3f51b6c7f21dd407e15585c68c5db2705793c5975c4784187",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -17041,7 +17041,7 @@
                 "target": "base64"
               },
               {
-                "id": "ipnet 2.12.0",
+                "id": "ipnet 2.12.3",
                 "target": "ipnet"
               },
               {
@@ -17059,7 +17059,7 @@
                 "target": "base64"
               },
               {
-                "id": "ipnet 2.12.0",
+                "id": "ipnet 2.12.3",
                 "target": "ipnet"
               },
               {
@@ -17073,7 +17073,7 @@
                 "target": "base64"
               },
               {
-                "id": "ipnet 2.12.0",
+                "id": "ipnet 2.12.3",
                 "target": "ipnet"
               },
               {
@@ -17087,7 +17087,7 @@
                 "target": "base64"
               },
               {
-                "id": "ipnet 2.12.0",
+                "id": "ipnet 2.12.3",
                 "target": "ipnet"
               },
               {
@@ -17105,7 +17105,7 @@
                 "target": "base64"
               },
               {
-                "id": "ipnet 2.12.0",
+                "id": "ipnet 2.12.3",
                 "target": "ipnet"
               },
               {
@@ -17119,7 +17119,7 @@
                 "target": "base64"
               },
               {
-                "id": "ipnet 2.12.0",
+                "id": "ipnet 2.12.3",
                 "target": "ipnet"
               },
               {
@@ -18440,9 +18440,10 @@
       ],
       "version": "0.7.15"
     },
-    "ipnet 2.12.0": {
+    "ipnet 2.12.3": {
       "common_attrs": {
         "crate_features": [
+          "alloc",
           "default",
           "std"
         ],
@@ -18459,8 +18460,8 @@
       "package_url": "https://github.com/krisprice/ipnet",
       "repository": {
         "Http": {
-          "sha256": "d98f6fed1fde3f8c21bc40a1abb88dd75e67924f9cffc3ef95607bad8017f8e2",
-          "url": "https://static.crates.io/crates/ipnet/2.12.0/download"
+          "sha256": "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433",
+          "url": "https://static.crates.io/crates/ipnet/2.12.3/download"
         }
       },
       "targets": [
@@ -18471,7 +18472,7 @@
           }
         }
       ],
-      "version": "2.12.0"
+      "version": "2.12.3"
     },
     "iri-string 0.7.12": {
       "common_attrs": {
