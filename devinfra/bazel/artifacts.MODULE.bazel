@@ -955,14 +955,14 @@ http_file(
     ],
 )
 
-# Node.js v22.22.2 LTS linux-x64 — provides the hermetic Node runtime used by
+# Node.js v22.23.5 LTS linux-x64 — provides the hermetic Node runtime used by
 # development tooling and JavaScript tests.
 http_archive(
     name = "nodejs_linux_amd64",
     build_file_content = 'exports_files(["bin/node"], visibility = ["//visibility:public"])\n',
-    sha256 = "978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3",
-    strip_prefix = "node-v22.22.2-linux-x64",
-    urls = ["https://nodejs.org/dist/v22.22.2/node-v22.22.2-linux-x64.tar.gz"],
+    sha256 = "c54118104acc524633b5abe106bbf44a53126ec8b4e5fa105cb92b5d7de8a1a1",
+    strip_prefix = "node-v22.23.5-linux-x64",
+    urls = ["https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.gz"],
 )
 
 # Crane binary for OCI image push/pull in agent containers and tests.
