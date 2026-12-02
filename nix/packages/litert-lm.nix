@@ -9,7 +9,7 @@
 let
   litert-lm-api = python314Packages.buildPythonPackage rec {
     pname = "litert-lm-api";
-    version = "0.19.1";
+    version = "0.20.0";
     format = "wheel";
 
     src = fetchPypi {
@@ -19,7 +19,7 @@ let
       python = "py3";
       abi = "none";
       platform = "manylinux_2_27_x86_64";
-      hash = "sha256-k9tDCFQBsgiBWmNhUK6HV2u36Crbranwg+wWEU3/iJg=";
+      hash = "sha256-3x9X24OCWQEGhEUQs4pqbDCILOxVIjJmzNBBDN4HMKE=";
     };
 
     nativeBuildInputs = [ autoPatchelfHook ];
@@ -40,7 +40,7 @@ let
 
   litert-lm-builder = python314Packages.buildPythonPackage rec {
     pname = "litert-lm-builder";
-    version = "0.19.1";
+    version = "0.20.0";
     format = "wheel";
 
     src = fetchPypi {
@@ -50,12 +50,13 @@ let
       python = "py3";
       abi = "none";
       platform = "any";
-      hash = "sha256-hp5++wJsljlgftF8K8eBsphwMv6u3sWa+PIMVXTRwUc=";
+      hash = "sha256-zDmoF4/ogESThjdBVh+b8UNd6GLyiQIFlnWl4OIFWV4=";
     };
 
     propagatedBuildInputs = with python314Packages; [
       absl-py
       flatbuffers
+      numpy
       protobuf
       tomli
     ];
@@ -71,7 +72,7 @@ let
 in
 python314Packages.buildPythonApplication rec {
   pname = "litert-lm";
-  version = "0.19.1";
+  version = "0.20.0";
   format = "wheel";
 
   src = fetchPypi {
@@ -81,7 +82,7 @@ python314Packages.buildPythonApplication rec {
     python = "py3";
     abi = "none";
     platform = "any";
-    hash = "sha256-xTULrPVjOe2qSZdG6DMUOvYM8rlwT7V3EjK/xpXHbe4=";
+    hash = "sha256-k9cd7N/BJZBiZD5uvoi4wHMpSmIzYTlxufq2ACvn4kw=";
   };
 
   postInstall = ''
