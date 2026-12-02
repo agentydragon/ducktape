@@ -16,9 +16,9 @@ agent-framework-claude==1.0.0b260910 \
     --hash=sha256:a36bfb49e724f30e8fe9601d3c03dbb48ad665f8265ef1c88e9c39bead542b02 \
     --hash=sha256:ed69a4390e95cbb446197cf7eb6fe3f1504bd3bef63961356687abc8261d1a4e
     # via ducktape (pyproject.toml)
-agent-framework-core==1.18.0 \
-    --hash=sha256:75f2fac5eed229c62f0665630cf1478eb45204bde41200a4c94dab57d441cc84 \
-    --hash=sha256:ef84e1ec570036b81a93a9e924bc4281380f6240ab9bddb8a2db7669282032b0
+agent-framework-core==1.26.0 \
+    --hash=sha256:175b75f07e15d1bb7b6cea9cb35b965ac2528cd96e3eae8f791c85c48c7232b3 \
+    --hash=sha256:7ecd792184c8e706220ea3994fba71aa422a3e8be396a510ec2c4dd014289bca
     # via
     #   ducktape (pyproject.toml)
     #   agent-framework-anthropic
@@ -29,9 +29,9 @@ agent-framework-openai==1.14.3 \
     --hash=sha256:187587bb1026f0989bbfcbb1f94e058103cbfc5066006d4b82d4c00f94469a53 \
     --hash=sha256:b24b19b641531ef09e5cf52d5e5d20ba1be7299477d721e3516fc2da55e7f1ef
     # via ducktape (pyproject.toml)
-agent-framework-redis==1.0.0b260910 \
-    --hash=sha256:9144a99c040eabcf3ea63972a45dbdeffcc3c05b1375d6568d72eb733e7a5a53 \
-    --hash=sha256:c7d026b7322ac58a2a4733d2dd0ed1efeeeb9b8cf822307ac88e7136b5096889
+agent-framework-redis==1.0.0b261112 \
+    --hash=sha256:2099e7b8289b2ef08533ad58b2054466e5de6c8337060c3cc080fe937e1ad1c8 \
+    --hash=sha256:ded386ee293ec0c42666041c76a733445210b308d342f7853674c67e1d0e6262
     # via ducktape (pyproject.toml)
 aioboto3==15.5.0 \
     --hash=sha256:cc880c4d6a8481dd7e05da89f41c384dbd841454fc1998ae25ca9c39201437a6 \
@@ -4806,6 +4806,7 @@ pyyaml==6.0.3 \
     --hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0
     # via
     #   ducktape (pyproject.toml)
+    #   agent-framework-core
     #   fastmcp-slim
     #   inspect-ai
     #   jsonschema-path
@@ -4975,6 +4976,7 @@ regex==2026.9.10 \
     --hash=sha256:ff6b3267318661dfddf6b3628663e00e5946bd0a5c8fa678537a1401f0388f91 \
     --hash=sha256:ffc2da104e43db716ce30cef9f28049a1faa6aca385dd8771b033268d0730b07
     # via
+    #   agent-framework-core
     #   beancount
     #   nltk
     #   tiktoken
