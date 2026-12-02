@@ -2,9 +2,11 @@
 import argparse
 import asyncio
 import json
+import logging
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -19,11 +21,16 @@ from telethon.tl.custom import Message
 from telethon.tl.types import Channel, Chat, User
 from tqdm import tqdm
 from tqdm.asyncio import tqdm as atqdm
+from tqdm.contrib.logging import logging_redirect_tqdm
 
 # Concrete entity types `client.get_entity()` / `dialog.entity` may return.
 type Entity = User | Chat | Channel
 
+logger = logging.getLogger(__name__)
+
 _MEDIA_PARALLELISM = 5
+# A download running longer than this is logged, then again every interval.
+_SLOW_DOWNLOAD_LOG_INTERVAL_S = 15
 
 
 def _load_credentials(secret: str) -> tuple[int, str]:
@@ -100,9 +107,20 @@ def _is_downloaded(dest: Path, expected_size: int | None) -> bool:
 
 async def _download_one(client: TelegramClient, msg: Message, dest: Path, sem: asyncio.Semaphore) -> None:
     async with sem:
+        started = last_logged = time.monotonic()
+
+        def log_slow_progress(received: int, total: int) -> None:
+            nonlocal last_logged
+            now = time.monotonic()
+            if now - last_logged >= _SLOW_DOWNLOAD_LOG_INTERVAL_S:
+                last_logged = now
+                logger.info("%s: %d of %d MiB after %ds", dest.name, received >> 20, total >> 20, now - started)
+
         # Telethon's stub types `download_media` as taking `types.Message`; `iter_messages` yields
         # `custom.Message`, which it accepts at runtime.
-        await client.download_media(cast(types.Message, msg), file=str(dest))
+        await client.download_media(cast(types.Message, msg), file=str(dest), progress_callback=log_slow_progress)
+        if (elapsed := time.monotonic() - started) >= _SLOW_DOWNLOAD_LOG_INTERVAL_S:
+            logger.info("%s: done after %ds", dest.name, elapsed)
 
 
 def _prepare_export_dir(out_dir: Path, entity: Entity) -> Path:
@@ -193,7 +211,10 @@ def main() -> None:
         nargs="+",
         help="@usernames, numeric IDs, t.me/... links, or exact dialog titles (groups/channels/users)",
     )
-    asyncio.run(async_main(parser.parse_args()))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("telethon").setLevel(logging.WARNING)
+    with logging_redirect_tqdm():
+        asyncio.run(async_main(parser.parse_args()))
 
 
 if __name__ == "__main__":

@@ -22,6 +22,9 @@ Saved: full message history (`messages.json`) and each message's photo or docume
 `messages.json`; its thumbnail or video, which can be hundreds of MB, is skipped), profile
 pictures, deleted messages, edit history, secret chats.
 
+A download running over 15 s is logged every 15 s (`<file>: <received> of <total> MiB after <n>s`), next to
+Telethon's warnings such as `Server closed the connection`.
+
 Rerunning skips media already on disk with the size Telegram reports and re-downloads
 truncated ones. `messages.json` is rewritten before media downloads start.
 
