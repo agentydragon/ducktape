@@ -1,5 +1,5 @@
 {
-  "checksum": "efac97f54e76707b895f45ec715b3a6b2e8ce19ed3ae6bad2308261a06b4144f",
+  "checksum": "4bf40c89659682245236f860ec84e65a0551bf3baa7eaa971a4dde36c57e441e",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -10790,7 +10790,7 @@
       ],
       "version": "2.2.0"
     },
-    "derive-where 1.6.1": {
+    "derive-where 1.7.0": {
       "common_attrs": {
         "deps": [
           {
@@ -10802,7 +10802,7 @@
             "target": "quote"
           },
           {
-            "id": "syn 2.0.117",
+            "id": "syn 3.0.10",
             "target": "syn"
           }
         ],
@@ -10819,8 +10819,8 @@
       "package_url": "https://github.com/ModProg/derive-where",
       "repository": {
         "Http": {
-          "sha256": "d08b3a0bcc0d079199cd476b2cae8435016ec11d1c0986c6901c5ac223041534",
-          "url": "https://static.crates.io/crates/derive-where/1.6.1/download"
+          "sha256": "2e2b94854e8576378ccda7c8de8a66ed8b4e8acbd2c50ec3418ea6c8aaf4b567",
+          "url": "https://static.crates.io/crates/derive-where/1.7.0/download"
         }
       },
       "targets": [
@@ -10831,7 +10831,7 @@
           }
         }
       ],
-      "version": "1.6.1"
+      "version": "1.7.0"
     },
     "derive_builder 0.20.2": {
       "common_attrs": {
@@ -34754,7 +34754,7 @@
             "target": "async_trait"
           },
           {
-            "id": "derive-where 1.6.1",
+            "id": "derive-where 1.7.0",
             "target": "derive_where"
           },
           {
