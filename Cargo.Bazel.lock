@@ -1,5 +1,5 @@
 {
-  "checksum": "9f7a1eda5dd25ff74418d68ba1f98f50ec1a47dba4b0cde64611277fe204f41d",
+  "checksum": "6a502ce8a7ec156f2accaf3076f211bab0c48649913ef12bcbd4a8f72a689722",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -80,6 +80,13 @@
       "x86_64-pc-windows-msvc"
     ],
     "cfg(any())": [],
+    "cfg(any(all(unix, not(target_os = \"aix\")), target_os = \"wasi\"))": [
+      "aarch64-apple-darwin",
+      "aarch64-unknown-linux-gnu",
+      "wasm32-wasip1",
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-nixos-gnu"
+    ],
     "cfg(any(target_arch = \"aarch64\", target_arch = \"x86\", target_arch = \"x86_64\"))": [
       "aarch64-apple-darwin",
       "aarch64-unknown-linux-gnu",
@@ -203,6 +210,7 @@
       "wasm32-unknown-unknown",
       "wasm32-wasip1"
     ],
+    "cfg(target_os = \"aix\")": [],
     "cfg(target_os = \"android\")": [],
     "cfg(target_os = \"dragonfly\")": [],
     "cfg(target_os = \"haiku\")": [],
@@ -4452,7 +4460,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "cfg_aliases 0.2.1",
+            "id": "cfg_aliases 0.2.2",
             "target": "cfg_aliases"
           }
         ]
@@ -5139,7 +5147,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           }
         ],
@@ -5226,7 +5234,7 @@
       ],
       "version": "0.1.1"
     },
-    "cfg_aliases 0.2.1": {
+    "cfg_aliases 0.2.2": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -5240,8 +5248,8 @@
       "package_url": "https://github.com/katharostech/cfg_aliases",
       "repository": {
         "Http": {
-          "sha256": "613afe47fcd5fac7ccf1db93babcb082c5994d996f20b8b159f2ad1658eb5724",
-          "url": "https://static.crates.io/crates/cfg_aliases/0.2.1/download"
+          "sha256": "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527",
+          "url": "https://static.crates.io/crates/cfg_aliases/0.2.2/download"
         }
       },
       "targets": [
@@ -5252,7 +5260,7 @@
           }
         }
       ],
-      "version": "0.2.1"
+      "version": "0.2.2"
     },
     "chacha20 0.10.0": {
       "common_attrs": {
@@ -7441,7 +7449,7 @@
             "target": "phf"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           }
         ],
@@ -7498,7 +7506,7 @@
             "target": "phf"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           }
         ],
@@ -11748,7 +11756,7 @@
             "target": "multimap"
           },
           {
-            "id": "nix 0.31.3",
+            "id": "nix 0.32.0",
             "target": "nix"
           },
           {
@@ -11772,7 +11780,7 @@
             "target": "opentelemetry_sdk"
           },
           {
-            "id": "parking_lot 0.12.5",
+            "id": "parking_lot 0.13.0",
             "target": "parking_lot"
           },
           {
@@ -13280,7 +13288,7 @@
             "target": "pulp"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           },
           {
@@ -16667,7 +16675,7 @@
               "target": "pin_project_lite"
             },
             {
-              "id": "smallvec 1.15.1",
+              "id": "smallvec 1.16.6",
               "target": "smallvec"
             },
             {
@@ -17516,7 +17524,7 @@
             "target": "icu_provider"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           },
           {
@@ -17821,7 +17829,7 @@
             "target": "idna_adapter"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           },
           {
@@ -20941,7 +20949,7 @@
             "target": "serde_json"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           },
           {
@@ -22905,6 +22913,45 @@
       ],
       "version": "0.4.14"
     },
+    "lock_api 0.5.0": {
+      "common_attrs": {
+        "crate_features": [
+          "atomic_usize",
+          "default"
+        ],
+        "deps": [
+          {
+            "id": "scopeguard 1.2.0",
+            "target": "scopeguard"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "lock_api",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "lock_api",
+      "package_url": "https://github.com/Amanieu/parking_lot",
+      "repository": {
+        "Http": {
+          "sha256": "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af",
+          "url": "https://static.crates.io/crates/lock_api/0.5.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "lock_api",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.5.0"
+    },
     "lock_free_hashtable 0.1.4": {
       "common_attrs": {
         "crate_features": [
@@ -24314,7 +24361,7 @@
             "target": "portable_atomic"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           },
           {
@@ -24803,7 +24850,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           }
         ],
@@ -24904,7 +24951,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "cfg_aliases 0.2.1",
+            "id": "cfg_aliases 0.2.2",
             "target": "cfg_aliases"
           }
         ]
@@ -24959,11 +25006,11 @@
       ],
       "version": "0.29.0"
     },
-    "nix 0.31.3": {
+    "nix 0.31.4": {
       "build_script_attrs": {
         "deps": [
           {
-            "id": "cfg_aliases 0.2.1",
+            "id": "cfg_aliases 0.2.2",
             "target": "cfg_aliases"
           }
         ]
@@ -24971,11 +25018,8 @@
       "common_attrs": {
         "crate_features": [
           "default",
-          "fs",
           "ioctl",
           "memoffset",
-          "process",
-          "signal",
           "socket"
         ],
         "deps": [
@@ -25011,8 +25055,8 @@
       "package_url": "https://github.com/nix-rust/nix",
       "repository": {
         "Http": {
-          "sha256": "cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d",
-          "url": "https://static.crates.io/crates/nix/0.31.3/download"
+          "sha256": "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7",
+          "url": "https://static.crates.io/crates/nix/0.31.4/download"
         }
       },
       "targets": [
@@ -25029,7 +25073,72 @@
           }
         }
       ],
-      "version": "0.31.3"
+      "version": "0.31.4"
+    },
+    "nix 0.32.0": {
+      "build_script_attrs": {
+        "deps": [
+          {
+            "id": "cfg_aliases 0.2.2",
+            "target": "cfg_aliases"
+          }
+        ]
+      },
+      "common_attrs": {
+        "crate_features": [
+          "default",
+          "fs",
+          "process",
+          "signal"
+        ],
+        "deps": [
+          {
+            "id": "bitflags 2.11.1",
+            "target": "bitflags"
+          },
+          {
+            "id": "cfg-if 1.0.4",
+            "target": "cfg_if"
+          },
+          {
+            "id": "libc 0.2.191",
+            "target": "libc"
+          }
+        ],
+        "edition": "2021",
+        "extra_deps": [
+          ":build_script_build"
+        ]
+      },
+      "library_target_name": "nix",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "nix",
+      "package_url": "https://github.com/nix-rust/nix",
+      "repository": {
+        "Http": {
+          "sha256": "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc",
+          "url": "https://static.crates.io/crates/nix/0.32.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "nix",
+            "crate_root": "src/lib.rs"
+          }
+        },
+        {
+          "BuildScript": {
+            "crate_name": "build_script_build",
+            "crate_root": "build.rs"
+          }
+        }
+      ],
+      "version": "0.32.0"
     },
     "no_std_io2 0.9.4": {
       "common_attrs": {
@@ -25868,13 +25977,13 @@
           "selects": {
             "aarch64-apple-darwin": [
               {
-                "id": "nix 0.31.3",
+                "id": "nix 0.31.4",
                 "target": "nix"
               }
             ],
             "aarch64-unknown-linux-gnu": [
               {
-                "id": "nix 0.31.3",
+                "id": "nix 0.31.4",
                 "target": "nix"
               }
             ],
@@ -25900,13 +26009,13 @@
             ],
             "x86_64-unknown-linux-gnu": [
               {
-                "id": "nix 0.31.3",
+                "id": "nix 0.31.4",
                 "target": "nix"
               }
             ],
             "x86_64-unknown-nixos-gnu": [
               {
-                "id": "nix 0.31.3",
+                "id": "nix 0.31.4",
                 "target": "nix"
               }
             ]
@@ -26756,7 +26865,7 @@
             "target": "serde_json"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           },
           {
@@ -26964,6 +27073,111 @@
       ],
       "version": "0.12.5"
     },
+    "parking_lot 0.13.0": {
+      "common_attrs": {
+        "crate_features": [
+          "default"
+        ],
+        "deps": [
+          {
+            "id": "lock_api 0.5.0",
+            "target": "lock_api"
+          },
+          {
+            "id": "parking_lot_core 0.10.0",
+            "target": "parking_lot_core"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "parking_lot",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "parking_lot",
+      "package_url": "https://github.com/Amanieu/parking_lot",
+      "repository": {
+        "Http": {
+          "sha256": "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226",
+          "url": "https://static.crates.io/crates/parking_lot/0.13.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "parking_lot",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.13.0"
+    },
+    "parking_lot_core 0.10.0": {
+      "common_attrs": {
+        "deps": {
+          "common": [
+            {
+              "id": "smallvec 1.16.6",
+              "target": "smallvec"
+            }
+          ],
+          "selects": {
+            "cfg(any(all(unix, not(target_os = \"aix\")), target_os = \"wasi\"))": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "cfg(target_os = \"aix\")": [
+              {
+                "id": "libc 0.2.191",
+                "target": "libc"
+              }
+            ],
+            "cfg(target_os = \"redox\")": [
+              {
+                "id": "redox_syscall 0.9.5",
+                "target": "syscall"
+              }
+            ],
+            "cfg(windows)": [
+              {
+                "id": "windows-link 0.2.1",
+                "target": "windows_link"
+              }
+            ]
+          }
+        },
+        "edition": "2024"
+      },
+      "library_target_name": "parking_lot_core",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "parking_lot_core",
+      "package_url": "https://github.com/Amanieu/parking_lot",
+      "repository": {
+        "Http": {
+          "sha256": "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826",
+          "url": "https://static.crates.io/crates/parking_lot_core/0.10.0/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "parking_lot_core",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.10.0"
+    },
     "parking_lot_core 0.9.12": {
       "build_script_attrs": {},
       "common_attrs": {
@@ -26974,7 +27188,7 @@
               "target": "cfg_if"
             },
             {
-              "id": "smallvec 1.15.1",
+              "id": "smallvec 1.16.6",
               "target": "smallvec"
             }
           ],
@@ -29578,7 +29792,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "cfg_aliases 0.2.1",
+            "id": "cfg_aliases 0.2.2",
             "target": "cfg_aliases"
           }
         ]
@@ -29761,7 +29975,7 @@
       "build_script_attrs": {
         "deps": [
           {
-            "id": "cfg_aliases 0.2.1",
+            "id": "cfg_aliases 0.2.2",
             "target": "cfg_aliases"
           }
         ]
@@ -31064,6 +31278,40 @@
         }
       ],
       "version": "0.5.18"
+    },
+    "redox_syscall 0.9.5": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "bitflags 2.11.1",
+            "target": "bitflags"
+          }
+        ],
+        "edition": "2021"
+      },
+      "library_target_name": "syscall",
+      "license": "MIT",
+      "license_file": "LICENSE",
+      "license_ids": [
+        "MIT"
+      ],
+      "name": "redox_syscall",
+      "package_url": "https://gitlab.redox-os.org/redox-os/kernel",
+      "repository": {
+        "Http": {
+          "sha256": "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd",
+          "url": "https://static.crates.io/crates/redox_syscall/0.9.5/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "syscall",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.9.5"
     },
     "redox_users 0.5.2": {
       "common_attrs": {
@@ -35389,7 +35637,7 @@
             "target": "servo_arc"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           }
         ],
@@ -35475,7 +35723,7 @@
             "target": "servo_arc"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           }
         ],
@@ -37078,7 +37326,7 @@
       ],
       "version": "0.4.12"
     },
-    "smallvec 1.15.1": {
+    "smallvec 1.16.6": {
       "common_attrs": {
         "crate_features": [
           "const_generics",
@@ -37098,11 +37346,11 @@
         "MIT"
       ],
       "name": "smallvec",
-      "package_url": "https://github.com/servo/rust-smallvec",
+      "package_url": "https://github.com/smallvec/smallvec",
       "repository": {
         "Http": {
-          "sha256": "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03",
-          "url": "https://static.crates.io/crates/smallvec/1.15.1/download"
+          "sha256": "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59",
+          "url": "https://static.crates.io/crates/smallvec/1.16.6/download"
         }
       },
       "targets": [
@@ -37113,7 +37361,7 @@
           }
         }
       ],
-      "version": "1.15.1"
+      "version": "1.16.6"
     },
     "snafu 0.8.9": {
       "common_attrs": {
@@ -37833,7 +38081,7 @@
             "target": "sha2"
           },
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           },
           {
@@ -38205,7 +38453,7 @@
               "target": "sha2"
             },
             {
-              "id": "smallvec 1.15.1",
+              "id": "smallvec 1.16.6",
               "target": "smallvec"
             },
             {
@@ -43746,7 +43994,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "smallvec 1.15.1",
+            "id": "smallvec 1.16.6",
             "target": "smallvec"
           }
         ],
@@ -44485,7 +44733,7 @@
             "target": "libc"
           },
           {
-            "id": "nix 0.31.3",
+            "id": "nix 0.31.4",
             "target": "nix"
           }
         ],
@@ -48775,13 +49023,13 @@
     "log 0.4.35",
     "lol_html 3.0.3",
     "multimap 0.10.1",
-    "nix 0.31.3",
+    "nix 0.32.0",
     "object_store 0.14.2",
     "once_cell 1.21.4",
     "opentelemetry 0.33.1",
     "opentelemetry-proto 0.33.1",
     "opentelemetry_sdk 0.33.1",
-    "parking_lot 0.12.5",
+    "parking_lot 0.13.0",
     "petgraph 0.8.3",
     "prometheus 0.14.0",
     "proptest 1.12.0",
