@@ -322,8 +322,10 @@ async def test_returning_to_a_thread_lays_its_rows_out_at_the_heights_they_had(
 
 def _older_page_bound(request: Request) -> int | None:
     """The `entity_index` a read of the page before the oldest row held is bounded by; None for any other request."""
+    if request.method != "POST" or not urlsplit(request.url).path.endswith("/sync/entities"):
+        return None
     body = request.post_data or ""
-    if request.method != "POST" or "entity_index < $1" not in body:
+    if "entity_index < $1" not in body:
         return None
     return int(json.loads(body)["params"]["1"])
 
