@@ -74,6 +74,8 @@ def workspace_chart(app: App) -> Chart:
         provider_config_name=WORKSPACE_NAME,
         management_policies=["Observe", "Create", "Update"],
         kubernetes_identity=KUBERNETES_IDENTITY,
+        # Refresh the cached provider lock that still selects REST API 2.0.1.
+        init_args=["-upgrade"],
         variables=ForgejoImagesVars(
             webhook_host=WEBHOOK_HOST,
             receiver_name=RECEIVER_NAME,
