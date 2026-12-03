@@ -120,7 +120,7 @@ func run(c config) error {
 	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
 		return err
 	}
-	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderServices); err != nil {
+	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderServices, c.WorkloadReaderNamespaces); err != nil {
 		return err
 	}
 	methods, err := api.Methods()

@@ -147,6 +147,42 @@ func TestWorkloadReaderServicesRequireClientTrust(t *testing.T) {
 	}
 }
 
+func TestScopedWorkloadReaderSettings(t *testing.T) {
+	const scopedCaller = "spiffe://agentplane/llm-ingress"
+	for _, tc := range []struct {
+		name, caller  string
+		namespaces    []string
+		trust, accept bool
+	}{
+		{"valid scope", scopedCaller, []string{"agents"}, true, true},
+		{"missing client CA", scopedCaller, []string{"agents"}, false, false},
+		{"empty scope", scopedCaller, nil, true, false},
+		{"unknown namespace", scopedCaller, []string{"other"}, true, false},
+		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []string{"agents"}, true, false},
+		{"overlapping flat and scoped grant", "spiffe://agentplane/egress-proxy", []string{"agents"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["workload_issuer"] = "test-issuer"
+			settings["workload_namespaces"] = []string{"agents", "tools"}
+			settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
+			settings["workload_reader_namespaces"] = map[string][]string{tc.caller: tc.namespaces}
+			if tc.trust {
+				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+			}
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if tc.accept {
+				if err != nil || !slices.Equal(c.WorkloadReaderNamespaces[tc.caller], tc.namespaces) {
+					t.Fatalf("scoped readers = %v, %v", c.WorkloadReaderNamespaces, err)
+				}
+			} else if err == nil {
+				t.Fatal("accepted an invalid workload reader scope")
+			}
+		})
+	}
+}
+
 func TestIdentityRecordCallerSettings(t *testing.T) {
 	tls := map[string]any{
 		"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",

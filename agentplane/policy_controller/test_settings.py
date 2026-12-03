@@ -5,7 +5,7 @@ import pytest
 import pytest_bazel
 from pydantic import ValidationError
 
-from agentplane.net.peertls.config import ServerTLSListener
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, LLM_INGRESS_URI, ServerTLSListener
 from agentplane.policy_controller.settings import Settings
 
 
@@ -25,6 +25,25 @@ def test_database_settings_render() -> None:
     assert "identity_store" not in dumped
     assert dumped["database_max_connections"] == 8
     assert "kubernetes_enabled" not in dumped
+    assert "workload_reader_namespaces" not in dumped
+
+
+def test_workload_reader_namespaces_are_sorted_and_scoped() -> None:
+    settings = values(workload_issuer="test-issuer", workload_namespaces={"tools", "agents"})
+    settings["grpc_tls"] = settings["grpc_tls"].model_copy(update={"client_ca_file": Path("/test/client-ca.crt")})
+    settings["workload_reader_services"] = {EGRESS_PROXY_URI}
+    settings["workload_reader_namespaces"] = {LLM_INGRESS_URI: {"tools", "agents"}}
+    dumped = Settings(**settings).model_dump(mode="json")
+    assert dumped["workload_reader_namespaces"] == {LLM_INGRESS_URI: ["agents", "tools"]}
+
+    invalid_scopes: tuple[dict[str, set[str]], ...] = (
+        {EGRESS_PROXY_URI: {"agents"}},
+        {LLM_INGRESS_URI: {"outside"}},
+        {LLM_INGRESS_URI: set()},
+    )
+    for invalid_scope in invalid_scopes:
+        with pytest.raises(ValidationError):
+            Settings(**(settings | {"workload_reader_namespaces": invalid_scope}))
 
 
 def test_api_only_settings_render_without_kubernetes_namespaces() -> None:
