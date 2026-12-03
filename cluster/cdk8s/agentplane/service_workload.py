@@ -8,6 +8,7 @@ its construct path (`cdk8s.io/metadata.addr`), and a selector cannot change on a
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata, Duration
@@ -64,6 +65,7 @@ def add_service_workload(
     placement: node_scheduling.Placement | None = None,
     telemetry_enabled: bool = False,
     registry_secret_name: str | None = None,
+    additional_pod_labels: Mapping[str, str] | None = None,
     automount_service_account_token: bool = True,
     read_only_root_filesystem: bool = False,
     run_as: int = 1000,
@@ -89,7 +91,11 @@ def add_service_workload(
         "deployment",
         metadata=ApiObjectMetadata(name=name, namespace=env.namespace, labels=labels),
         pod_metadata=ApiObjectMetadata(
-            labels={**labels, **(telemetry.EMITTER_SERVICE_CLASS_LABELS if telemetry_enabled else {})}
+            labels={
+                **labels,
+                **(additional_pod_labels or {}),
+                **(telemetry.EMITTER_SERVICE_CLASS_LABELS if telemetry_enabled else {}),
+            }
         ),
         replicas=replicas.count,
         strategy=replicas.strategy,

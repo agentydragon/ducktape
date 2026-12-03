@@ -120,6 +120,10 @@ func (idleHistory) Health() history.Health {
 	return history.Health{Available: &available}
 }
 
+type unavailableHistory struct{}
+
+func (unavailableHistory) Health() history.Health { return history.Health{} }
+
 // testRulesAuth authenticates Rules callers by SVID; a plaintext admin listener carries none.
 func testRulesAuth(t *testing.T) (*identity.Authenticator, *policy.Index) {
 	t.Helper()
@@ -585,4 +589,45 @@ func TestAdminListenerServesHealthWithoutTheAdminGRPCAPI(t *testing.T) {
 	if status.Code(err) != codes.Unimplemented {
 		t.Fatalf("GetHealth without the admin gRPC API configured: %v, want Unimplemented", err)
 	}
+}
+
+func TestInferenceReadinessRemainsHealthyDuringEgressHistoryOutage(t *testing.T) {
+	authentication, index := testRulesAuth(t)
+	inferenceReady := true
+	server, err := newAdminServer(
+		config{},
+		admin.ServiceOptions{Index: readyIndex{}, HistoryHealth: unavailableHistory{}},
+		authentication,
+		index,
+		func() bool { return inferenceReady },
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(listener) }()
+	defer func() { _ = server.Shutdown(context.Background()) }()
+
+	connection, err := grpc.NewClient(listener.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	check := func(service string, want healthpb.HealthCheckResponse_ServingStatus) {
+		t.Helper()
+		response, err := healthpb.NewHealthClient(connection).Check(
+			context.Background(), &healthpb.HealthCheckRequest{Service: service},
+		)
+		if err != nil || response.GetStatus() != want {
+			t.Fatalf("health service %q = %v, %v; want %v", service, response.GetStatus(), err, want)
+		}
+	}
+	check("", healthpb.HealthCheckResponse_NOT_SERVING)
+	check(admin.InferenceReadinessService, healthpb.HealthCheckResponse_SERVING)
+
+	inferenceReady = false
+	check(admin.InferenceReadinessService, healthpb.HealthCheckResponse_NOT_SERVING)
 }

@@ -35,6 +35,7 @@ from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
     database,
+    egress as egress_workload,
     environment_service,
     history_service,
     llm_ingress,
@@ -199,6 +200,8 @@ class CentralSampler(Construct):
             history_service.service(namespace).egress(),
             llm_ingress.service(namespace).egress(),
         ]
+        if "egress-inference" in props.connections:
+            egress.append(egress_workload.inference_service(namespace).egress())
         if props.actions is not None:
             egress.append(actions.service(namespace).egress())
         anthropic_connection = props.connections.get("anthropic-api")

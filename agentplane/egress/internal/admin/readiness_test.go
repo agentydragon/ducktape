@@ -28,3 +28,22 @@ func TestReadinessNeedsLivePolicyAndAcknowledgedWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestInferenceReadinessDoesNotDependOnDecisionHistory(t *testing.T) {
+	ready := true
+	inference := InferenceReadiness(healthyIndex(), func() bool { return ready })
+	if !inference(context.Background()) {
+		t.Fatal("inference is unready while policy and its endpoint are ready")
+	}
+	if Readiness(healthyIndex(), fakeHistory{Available: proto.Bool(false)})(context.Background()) {
+		t.Fatal("ordinary egress is ready while decision history is unavailable")
+	}
+
+	ready = false
+	if inference(context.Background()) {
+		t.Fatal("inference is ready while its endpoint is unready")
+	}
+	if InferenceReadiness(failingIndex(), func() bool { return true })(context.Background()) {
+		t.Fatal("inference is ready while policy is unavailable")
+	}
+}

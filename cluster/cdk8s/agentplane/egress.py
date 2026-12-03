@@ -39,6 +39,7 @@ from cdk8s_plus_34 import (
     ServiceAccount,
     TaintEffect,
     Volume,
+    k8s,
 )
 from constructs import Construct
 from trust_manager_crds.io.cert_manager.trust import (
@@ -57,10 +58,17 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 from agentplane.crd_group import GROUP
 from agentplane.egress.settings import APIServer, Settings
-from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from agentplane.net.peertls.config import (
+    APP_URI,
+    EGRESS_PROXY_URI,
+    LLM_INGRESS_URI,
+    POLICY_CONTROLLER_URI,
+    PolicyServicePeer,
+)
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
+    central_sampler,
     database,
     environment_service,
     llm_ingress,
@@ -86,6 +94,7 @@ from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, IngressRule, NetworkPolicy
+from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
@@ -103,6 +112,7 @@ PROXY_MTLS_SECRET = "agentplane-egress-proxy-tls"
 # The health service whose verdict is "the process answers", whatever the index says; keep equal to
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
+_INFERENCE_READINESS_HEALTH_SERVICE = "inference"
 # Where a sandbox's kubectl sends everything. Cluster-internal by definition, hence the rule below.
 # Must equal localAPIServerHost in agentplane/policy_controller/internal/controller/account_use.go; the managed account
 # admission policy refuses that controller's use sets naming any other host, which the controller's
@@ -169,6 +179,20 @@ def proxy(namespace: str) -> ServiceRef:
 def admin(namespace: str) -> ServiceRef:
     """The admin API the app calls, on a Service of its own."""
     return ServiceRef(name=f"{NAME}-admin", port=Port(name="admin", number=8081), pods=_pods(namespace))
+
+
+_INFERENCE_SERVICE_NAME = "egress-inference"
+_INFERENCE_LABEL = {"agentplane.allegedly.works/inference": "enabled"}
+
+
+def inference_service(namespace: str) -> ServiceRef:
+    """The independently routed inference listener on central egress Pods."""
+    labels = {**_LABELS, **_INFERENCE_LABEL}
+    return ServiceRef(
+        name=_INFERENCE_SERVICE_NAME,
+        port=Port(name="inference", number=llm_ingress.RPC_PORT),
+        pods=Pods(namespace=namespace, labels=tuple(labels.items())),
+    )
 
 
 def add_runner_egress_network_policy(scope: Construct, *, policy: str, endpoint: ServiceRef) -> None:
@@ -573,6 +597,8 @@ class Egress(Construct):
         runners: Pods,
         litellm_host: str | None = None,
         litellm_cluster_internal: bool = True,
+        inference_enabled: bool = False,
+        inference_litellm_url: str = litellm.API_BASE,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         container_env: Mapping[str, EnvValue] | None = None,
@@ -592,6 +618,9 @@ class Egress(Construct):
         self.container_env = container_env or {}
         self.memory_request = memory_request
         self.memory_limit = memory_limit
+        self.inference_enabled = inference_enabled
+        if inference_enabled and env.llm_ingress.litellm_key_secret_name is None:
+            raise ValueError("embedded inference requires the configured LiteLLM key Secret")
 
         workload_tls.certificate(
             self,
@@ -615,7 +644,14 @@ class Egress(Construct):
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
             # it may impersonate there is kubernetes_accounts.py's Role, not this.
             local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=Path(_API_SERVER_TOKEN_FILE)),
-            tls_passthrough_targets=[service.authority for service in (self.admin, *tls_passthrough_services)],
+            tls_passthrough_targets=[
+                service.authority
+                for service in (
+                    self.admin,
+                    *tls_passthrough_services,
+                    *((inference_service(env.namespace),) if inference_enabled else ()),
+                )
+            ],
             forward=_SVID.spiffe_listener(self.proxy.pod_port),
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
@@ -634,6 +670,52 @@ class Egress(Construct):
             path="/etc/agentplane-egress/settings/settings.yaml",
         )
         workload = self._add_workload(settings_file)
+        inference_settings = None
+        if inference_enabled:
+            inference_tls = workload_tls.service_certificate(
+                self,
+                env,
+                container=workload.container,
+                name=_INFERENCE_SERVICE_NAME,
+                uri=LLM_INGRESS_URI,
+                mount_path="/run/agentplane/egress-inference-tls",
+            )
+            inference_static_settings = llm_ingress.settings_for(
+                env,
+                inference_tls,
+                litellm_url=inference_litellm_url,
+            )
+            inference_settings = SettingsFile(
+                self,
+                "inference-settings",
+                metadata=ApiObjectMetadata(name=f"{_INFERENCE_SERVICE_NAME}-settings", namespace=env.namespace),
+                content=yaml_config(inference_static_settings),
+                path="/etc/agentplane-egress/inference/settings.yaml",
+            )
+            inference_settings.mount_into(workload.container, env=inference_static_settings.config_file_env)
+            catalog_enabled = inference_static_settings.codex_model_catalog_file is not None
+            if catalog_enabled:
+                catalog = Volume.from_config_map(
+                    self,
+                    "inference-codex-models-volume",
+                    ConfigMap.from_config_map_name(
+                        self, "inference-codex-models", llm_ingress.CODEX_CATALOG_CONFIG_MAP
+                    ),
+                    name="inference-codex-models",
+                )
+                workload.container.mount(str(llm_ingress.CODEX_CATALOG_PATH.parent), catalog, read_only=True)
+            inference_ref = inference_service(env.namespace)
+            k8s.KubeService(
+                self,
+                "service-inference",
+                metadata=k8s.ObjectMeta(name=_INFERENCE_SERVICE_NAME, namespace=env.namespace),
+                spec=k8s.ServiceSpec(
+                    selector=inference_ref.pods.selector,
+                    ports=[inference_ref.k8s_service_port()],
+                    type="ClusterIP",
+                    external_i_ps=[],
+                ),
+            )
         self._add_rbac(workload.account)
         Service(
             self,
@@ -751,23 +833,36 @@ class Egress(Construct):
 
         zones = self.env.egress.zones
         extra_ports = [self.admin.container_port()]
+        if self.inference_enabled:
+            extra_ports.append(llm_ingress.service(self.env.namespace).container_port())
         health = TlsGrpcHealth(
             port=self.admin.pod_port,
             ca_file=_SVID_CA_FILE,
             server_uri=EGRESS_PROXY_URI,
             liveness_service=_LIVENESS_HEALTH_SERVICE,
+            readiness_service=_INFERENCE_READINESS_HEALTH_SERVICE if self.inference_enabled else None,
         )
+        env_variables = {
+            Settings.database_url_env: self.database_url,
+            "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
+            **self.container_env,
+        }
+        if self.inference_enabled:
+            key_secret_name = self.env.llm_ingress.litellm_key_secret_name
+            if key_secret_name is None:
+                raise ValueError("embedded inference requires the configured LiteLLM key Secret")
+            env_variables[llm_ingress.Settings.litellm_key_env] = (
+                SecretRef(namespace=self.env.namespace, name=key_secret_name)
+                .key("api-key")
+                .env_value(self, "inference-litellm-key")
+            )
         workload = add_service_workload(
             self,
             self.env,
             serves=[self.proxy],
             container="proxy",
             image=f"{_PROXY_IMAGE}:{_PLACEHOLDER_TAG}",
-            env_variables={
-                Settings.database_url_env: self.database_url,
-                "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
-                **self.container_env,
-            },
+            env_variables=env_variables,
             extra_ports=extra_ports,
             readiness=health.readiness(),
             liveness=health.liveness(initial_delay_seconds=30),
@@ -783,6 +878,7 @@ class Egress(Construct):
             traffic_distribution=self.env.egress.traffic_distribution,
             telemetry_enabled=True,
             registry_secret_name=self.registry_secret_name,
+            additional_pod_labels=_INFERENCE_LABEL if self.inference_enabled else None,
         )
         if zones is not None:
             workload.deployment.scheduling.attract(
@@ -817,12 +913,21 @@ class Egress(Construct):
                 ),
                 IngressRule.from_endpoints(cilium.endpoint_labels(namespace, "app"), ports=[self.admin.pod_port]),
                 IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[self.admin.pod_port]),
+                *(
+                    [
+                        central_sampler.pods(namespace).admit(llm_ingress.RPC_PORT),
+                        IngressRule.from_endpoints(self.proxy.pods.cilium, ports=[llm_ingress.RPC_PORT]),
+                    ]
+                    if self.inference_enabled
+                    else []
+                ),
             ],
             egress=[
                 database.egress(namespace),
                 self.admin.egress(),
                 EgressRule.to_entities(Entity.KUBE_APISERVER),
                 llm_ingress.service(namespace).egress(),
+                *([inference_service(namespace).egress()] if self.inference_enabled else []),
                 actions.service(namespace).egress(),
                 runner_gateway.sessions_service(namespace).egress(),
                 environment_service.environments_service(namespace).egress(),

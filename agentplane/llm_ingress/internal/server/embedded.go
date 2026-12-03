@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
@@ -27,6 +29,7 @@ type EmbeddedService struct {
 	config         config
 	healthStatus   *health.Server
 	stopHealthGate func()
+	listenerReady  atomic.Bool
 }
 
 // LoadEmbeddedIfConfigured loads the standalone ingress settings for an embedding process. An
@@ -49,6 +52,16 @@ func (s *EmbeddedService) PolicyService() identitycache.Peer { return s.config.P
 // ListenAddress is the existing ingress listener address from its settings file.
 func (s *EmbeddedService) ListenAddress() string { return s.config.RPC.ListenAddress }
 
+// Ready is the combined listener's readiness verdict. The inference listener is independent of
+// egress decision-history storage, but still waits for its own live Identity snapshot and for the
+// HTTP server to enter its accept loop.
+func (s *EmbeddedService) Ready() bool {
+	if s == nil || s.healthStatus == nil || !s.listenerReady.Load() {
+		return false
+	}
+	response, err := s.healthStatus.Check(context.Background(), &healthpb.HealthCheckRequest{})
+	return err == nil && response.GetStatus() == healthpb.HealthCheckResponse_SERVING
+}
 // NewHTTPServer builds the same mTLS HTTP/2 and gRPC surface used by the standalone process, with
 // the caller's live Identity view. It leaves readiness behavior to the caller, so standalone and
 // embedded listeners can share the server while choosing whether to wait for the first snapshot.
@@ -147,7 +160,7 @@ func (s *EmbeddedService) serve(
 		}
 	}
 	stopped := make(chan error, 1)
-	go func() { stopped <- server.ServeTLS(listener, "", "") }()
+	go func() { stopped <- s.ServeHTTPServer(server, listener) }()
 	loggerFor(s.config.LogLevels).Info("serving authenticated model inference and configuration", "address", listener.Addr().String())
 	shutdown := func() error {
 		shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -172,9 +185,30 @@ func (s *EmbeddedService) serve(
 	}
 }
 
+// ServeHTTPServer shares the standalone and embedded HTTPS lifecycle and marks the listener ready
+// only once net/http is accepting connections. The combined proxy uses Ready as its Pod readiness
+// signal, so egress-history availability cannot withdraw a healthy direct inference endpoint.
+func (s *EmbeddedService) ServeHTTPServer(server *http.Server, listener net.Listener) error {
+	if server == nil || listener == nil {
+		return errors.New("LLM ingress HTTP server and listener are required")
+	}
+	return server.ServeTLS(&readyListener{Listener: listener, ready: func() { s.listenerReady.Store(true) }}, "", "")
+}
+
+type readyListener struct {
+	net.Listener
+	ready func()
+	once  sync.Once
+}
+
+func (l *readyListener) Accept() (net.Conn, error) {
+	l.once.Do(l.ready)
+	return l.Listener.Accept()
+}
+
 // GateIdentityReadiness makes this listener report NOT_SERVING until its caller's live Identity
-// view has completed the first snapshot. Standalone ingress and the central proxy call this through
-// Serve so readiness stays closed while the listener starts.
+// view has completed the first snapshot. Standalone ingress calls this through Serve, and a combined
+// Egress process uses the same gate before starting the embedded listener.
 func (s *EmbeddedService) GateIdentityReadiness(ctx context.Context, current func(context.Context) error) error {
 	if s.healthStatus == nil {
 		return errors.New("create the LLM ingress HTTP server before gating readiness")
@@ -182,6 +216,7 @@ func (s *EmbeddedService) GateIdentityReadiness(ctx context.Context, current fun
 	if s.stopHealthGate != nil {
 		return errors.New("LLM ingress identity readiness is already gated")
 	}
+	s.listenerReady.Store(false)
 	s.stopHealthGate = identitycache.GateHealth(ctx, s.healthStatus, current)
 	return nil
 }
@@ -191,6 +226,7 @@ func (s *EmbeddedService) Shutdown(ctx context.Context, server *http.Server, grp
 	if server == nil || grpcServer == nil {
 		return errors.New("LLM ingress HTTP and gRPC servers are required")
 	}
+	s.listenerReady.Store(false)
 	if s.stopHealthGate != nil {
 		s.stopHealthGate()
 		s.stopHealthGate = nil

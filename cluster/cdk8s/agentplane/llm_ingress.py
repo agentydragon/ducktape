@@ -30,8 +30,10 @@ _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _NAME = "llm-ingress"
 _IMAGE_NAME = "git.allegedly.works/ducktape-ci/agentplane-llm-ingress"
 _LABELS = {"app.kubernetes.io/name": _NAME}
+RPC_PORT = 8080
 # The Codex catalog is its own ConfigMap, so a catalog edit does not change the settings file.
-_CODEX_CATALOG_PATH = PurePosixPath("/etc/agentplane-llm-ingress-codex/codex_models.json")
+CODEX_CATALOG_PATH = PurePosixPath("/etc/agentplane-llm-ingress-codex/codex_models.json")
+CODEX_CATALOG_CONFIG_MAP = f"{_NAME}-codex-models"
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
@@ -41,7 +43,9 @@ _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
 def service(namespace: str) -> ServiceRef:
     """The LLM ingress in one environment's namespace."""
     return ServiceRef(
-        name=_NAME, port=Port(name="rpc", number=8080), pods=Pods(namespace=namespace, labels=tuple(_LABELS.items()))
+        name=_NAME,
+        port=Port(name="rpc", number=RPC_PORT),
+        pods=Pods(namespace=namespace, labels=tuple(_LABELS.items())),
     )
 
 
@@ -50,6 +54,32 @@ def proxied_url(namespace: str) -> str:
     exact string its policy names."""
     llm = service(namespace)
     return f"http://{llm.authority}"
+
+
+def settings_for(
+    env: Environment,
+    serving_tls: workload_tls.MountedCertificate,
+    *,
+    litellm_url: str = litellm.API_BASE,
+) -> Settings:
+    """Build the same authenticated serving settings for the standalone and embedded handlers."""
+    catalog_enabled = codex_catalog(env.llm_ingress.codex_routes) is not None
+    return Settings(
+        allowed_service_account_namespaces=frozenset({env.namespace}),
+        policy_service=PolicyServicePeer(
+            target=policy_controller.tls_service(env.namespace).authority,
+            tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=LLM_INGRESS_URI),
+        ),
+        central_sampler_services=([CENTRAL_SAMPLER_URI] if env.central_sampler is not None else []),
+        central_sampler_identity_callers=env.central_sampler is not None,
+        log_llm_requests=env.llm_ingress.log_llm_requests,
+        models=list(env.llm_ingress.models),
+        attribution=env.llm_ingress.attribution,
+        codex_model_catalog_file=Path(str(CODEX_CATALOG_PATH)) if catalog_enabled else None,
+        litellm_url=AnyHttpUrl(litellm_url),
+        log_levels={},
+        rpc=serving_tls.spiffe_listener(RPC_PORT),
+    )
 
 
 class LlmIngress(Construct):
@@ -80,7 +110,7 @@ class LlmIngress(Construct):
                 self,
                 "codex-models",
                 metadata=ApiObjectMetadata(name=f"{_NAME}-codex-models", namespace=env.namespace),
-                data={_CODEX_CATALOG_PATH.name: catalog},
+                data={CODEX_CATALOG_PATH.name: catalog},
             )
         )
         health = TlsGrpcHealth(
@@ -123,28 +153,17 @@ class LlmIngress(Construct):
         public_web_pki.mount(self, workload.container)
         if catalog_map is not None:
             workload.container.mount(
-                str(_CODEX_CATALOG_PATH.parent),
+                str(CODEX_CATALOG_PATH.parent),
                 Volume.from_config_map(self, "codex-models-volume", catalog_map),
                 read_only=True,
             )
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=_NAME, uri=LLM_INGRESS_URI
         )
-        static_settings = Settings(
-            allowed_service_account_namespaces=frozenset({env.namespace}),
-            policy_service=PolicyServicePeer(
-                target=policy_controller.tls_service(env.namespace).authority,
-                tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=LLM_INGRESS_URI),
-            ),
-            central_sampler_services=([CENTRAL_SAMPLER_URI] if env.central_sampler is not None else []),
-            central_sampler_identity_callers=env.central_sampler is not None,
-            log_llm_requests=env.llm_ingress.log_llm_requests,
-            models=list(env.llm_ingress.models),
-            attribution=env.llm_ingress.attribution,
-            codex_model_catalog_file=None if catalog_map is None else Path(str(_CODEX_CATALOG_PATH)),
-            litellm_url=AnyHttpUrl(litellm_url),
-            log_levels={},
-            rpc=serving_tls.spiffe_listener(self.service.pod_port),
+        static_settings = settings_for(
+            env,
+            serving_tls,
+            litellm_url=litellm_url,
         )
         settings = SettingsFile(
             self,

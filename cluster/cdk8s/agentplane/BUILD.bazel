@@ -148,6 +148,7 @@ py_library(
     ],
     deps = [
         ":actions",
+        ":central_sampler",
         ":database",
         ":egress_credentials",
         ":environment",
@@ -168,6 +169,7 @@ py_library(
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:probes",
         "//cluster/cdk8s:public_web_pki",
+        "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/cert_manager:cluster_ca",
@@ -204,6 +206,7 @@ py_library(
         ":actions",
         ":central_sampler",
         ":database",
+        ":egress",
         ":environment",
         ":environment_service",
         ":history_service",

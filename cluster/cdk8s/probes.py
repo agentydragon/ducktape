@@ -48,9 +48,10 @@ class TlsGrpcHealth:
     server_uri: str
     # Servers that distinguish process health from readiness register a separate service.
     liveness_service: str | None = None
+    readiness_service: str | None = None
 
     def readiness(self) -> Probe:
-        return self._probe(initial_delay_seconds=3, period_seconds=10)
+        return self._probe(service=self.readiness_service, initial_delay_seconds=3, period_seconds=10)
 
     def liveness(self, *, initial_delay_seconds: int = 20) -> Probe:
         return self._probe(

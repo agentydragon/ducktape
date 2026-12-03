@@ -3,13 +3,14 @@
 load("//agentplane/system_tests/k3s:defs.bzl", "K3S_BINARY", "K3S_BINARY_RLOCATION", "K3S_EXEC_PROPERTIES", "K3S_PERSISTENCE_PROPERTIES", "K3S_TAGS", "k3s_recycling_key")
 load("//devinfra/python:defs.bzl", "py_test")
 
-def mcp_recovery_test(name, fixture_manifest, image_manifest):
+def mcp_recovery_test(name, fixture_manifest, image_manifest, extra_deps = []):
     """Declare one K3s test action for a disruptive recovery scenario.
 
     Args:
         name: Test target and Python source basename.
         fixture_manifest: Rendered Kubernetes fixture label.
         image_manifest: Label for the image list that fixture needs.
+        extra_deps: Additional Python targets used by the scenario.
     """
     cert_manager = "@cert_manager_v1_21_3_release//file"
     trust_manager = "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml"
@@ -49,5 +50,5 @@ def mcp_recovery_test(name, fixture_manifest, image_manifest):
             "//agentplane/system_tests/scenarios:central_sampler",
             "@pypi//pytest",
             "@pypi//pytest_bazel",
-        ],
+        ] + extra_deps,
     )

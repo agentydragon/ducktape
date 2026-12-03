@@ -49,6 +49,7 @@ func newAdminServer(
 	options admin.ServiceOptions,
 	authentication *identity.Authenticator,
 	index *policy.Index,
+	inferenceReadiness ...func() bool,
 ) (*adminServer, error) {
 	if err := c.validateAdminGRPC(); err != nil {
 		return nil, err
@@ -88,7 +89,24 @@ func newAdminServer(
 	serverOptions = append(serverOptions, observability.GRPCServerOption())
 	server := grpc.NewServer(serverOptions...)
 	// Readiness is live policy and acknowledged admission writes; liveness is the process answering.
-	healthpb.RegisterHealthServer(server, probes.NewReadiness(admin.Readiness(options.Index, options.HistoryHealth)))
+	health := probes.NewReadiness(admin.Readiness(options.Index, options.HistoryHealth))
+	if len(inferenceReadiness) > 0 {
+		allReady := func() bool {
+			for _, ready := range inferenceReadiness {
+				if !ready() {
+					return false
+				}
+			}
+			return true
+		}
+		if err := health.AddReadinessService(probes.ReadinessService{
+			Name:  admin.InferenceReadinessService,
+			Ready: admin.InferenceReadiness(options.Index, allReady),
+		}); err != nil {
+			return nil, fmt.Errorf("register inference readiness: %w", err)
+		}
+	}
+	healthpb.RegisterHealthServer(server, health)
 	egressrulespb.RegisterEgressRulesServer(server, rules.NewService(index))
 	if service != nil {
 		egressadminpb.RegisterEgressAdminServer(server, service)

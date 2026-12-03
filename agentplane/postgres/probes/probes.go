@@ -5,6 +5,7 @@ package probes
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync/atomic"
@@ -31,6 +32,14 @@ type Dependency struct {
 	Facts func() []any
 }
 
+// ReadinessService names an additional independently ready endpoint on the same health service.
+// It has its own verdict and dependencies; it does not change the empty service's readiness.
+type ReadinessService struct {
+	Name         string
+	Ready        func(context.Context) bool
+	Dependencies []Dependency
+}
+
 // Probes admits every caller, because the kubelet sends no bearer.
 //
 // The empty service is readiness: the base verdict of New or NewReadiness together with every Dependency.
@@ -42,6 +51,7 @@ type Probes struct {
 	hub       *wakeups.Hub
 	readiness func(context.Context) bool
 	deps      []Dependency
+	services  map[string]ReadinessService
 	draining  atomic.Bool
 }
 
@@ -56,6 +66,25 @@ func NewReadiness(ready func(context.Context) bool, dependencies ...Dependency) 
 	return &Probes{readiness: ready, deps: dependencies}
 }
 
+// AddReadinessService adds an independently reported readiness service. Register it before the server starts.
+// The named service observes Drain and the empty service's readiness is unaffected by it.
+func (p *Probes) AddReadinessService(service ReadinessService) error {
+	if service.Name == "" || service.Name == LivenessService {
+		return errors.New("readiness service requires a non-reserved name")
+	}
+	if service.Ready == nil {
+		return errors.New("readiness service requires a verdict")
+	}
+	if p.services == nil {
+		p.services = make(map[string]ReadinessService)
+	}
+	if _, exists := p.services[service.Name]; exists {
+		return fmt.Errorf("readiness service %q is already registered", service.Name)
+	}
+	p.services[service.Name] = service
+	return nil
+}
+
 // Drain makes readiness NOT_SERVING from now on, so that the service gets no new callers while it stops.
 func (p *Probes) Drain() { p.draining.Store(true) }
 
@@ -63,11 +92,15 @@ func (p *Probes) Check(ctx context.Context, request *healthpb.HealthCheckRequest
 	var serving bool
 	switch request.GetService() {
 	case "":
-		serving = p.ready(ctx) && p.dependenciesReady(ctx)
+		serving = p.checkReadiness(ctx, p.readiness, p.deps)
 	case LivenessService:
 		serving = true
 	default:
-		return nil, status.Error(codes.NotFound, "unknown service")
+		service, ok := p.services[request.GetService()]
+		if !ok {
+			return nil, status.Error(codes.NotFound, "unknown service")
+		}
+		serving = p.checkReadiness(ctx, service.Ready, service.Dependencies)
 	}
 	if serving {
 		return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_SERVING}, nil
@@ -75,13 +108,21 @@ func (p *Probes) Check(ctx context.Context, request *healthpb.HealthCheckRequest
 	return &healthpb.HealthCheckResponse{Status: healthpb.HealthCheckResponse_NOT_SERVING}, nil
 }
 
-func (p *Probes) ready(ctx context.Context) bool {
+func (p *Probes) checkReadiness(ctx context.Context, ready func(context.Context) bool, dependencies []Dependency) bool {
 	if p.draining.Load() {
 		return false
 	}
-	if p.readiness != nil {
-		return p.readiness(ctx)
+	if ready != nil {
+		if !ready(ctx) {
+			return false
+		}
+	} else if !p.postgresReady(ctx) {
+		return false
 	}
+	return p.dependenciesReady(ctx, dependencies)
+}
+
+func (p *Probes) postgresReady(ctx context.Context) bool {
 	// The error text can carry the connection string; the type names the failure.
 	if err := p.hub.Ping(); err != nil {
 		slog.WarnContext(ctx, "PostgreSQL wakeups unavailable", "error_type", fmt.Sprintf("%T", err))
@@ -97,8 +138,8 @@ func (p *Probes) ready(ctx context.Context) bool {
 }
 
 // dependenciesReady logs the first dependency that refuses, with what it says about itself, if any.
-func (p *Probes) dependenciesReady(ctx context.Context) bool {
-	for _, dependency := range p.deps {
+func (p *Probes) dependenciesReady(ctx context.Context, dependencies []Dependency) bool {
+	for _, dependency := range dependencies {
 		if dependency.Ready() {
 			continue
 		}

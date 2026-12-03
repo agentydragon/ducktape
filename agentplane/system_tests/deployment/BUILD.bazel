@@ -126,6 +126,7 @@ py_test(
     data = [
         "//agentplane/system_tests/suites:firecracker_manifests.json",
         "//agentplane/system_tests/suites:history_manifests.json",
+        "//agentplane/system_tests/suites:inference_endpoint_manifests.json",
         "//agentplane/system_tests/suites:mcp_manifests.json",
         "//agentplane/system_tests/suites:mcp_services_manifests.json",
         "//agentplane/system_tests/suites:pod_manifests.json",
@@ -142,6 +143,7 @@ py_test(
         "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
         "K3S_CENTRAL_NATIVE_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:recovery_manifests.json)",
         "K3S_CENTRAL_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:history_manifests.json)",
+        "K3S_INFERENCE_ENDPOINT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:inference_endpoint_manifests.json)",
         "K3S_DEFAULT_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:probe_manifests.json)",
         "K3S_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:mcp_manifests.json)",
         "K3S_FIRECRACKER_FIXTURE_RLOCATION": "$(rlocationpath //agentplane/system_tests/suites:firecracker_manifests.json)",
