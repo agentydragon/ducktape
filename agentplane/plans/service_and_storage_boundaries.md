@@ -59,6 +59,9 @@ leaving the current boundary in place.
 - **Identity delegation.** Other things being equal, prefer fewer components that can speak for
   an Identity. Trace an operation from the caller to the service that performs it. At each hop,
   ask who can choose the effective Identity and what evidence the receiver can verify.
+- **Consistent policy enforcement.** When several components need the same grant decision,
+  that weighs in favor of sharing code and can also favor running them together. Ask what
+  disagreement each choice would prevent. [Revocation across services](#how-should-capability-revocation-work-across-services)
 - **Integrity:** identify two operations that must not both succeed. If binding a Connection
   and deleting its Identity must exclude each other, putting the authoritative records in one
   transaction can replace a claim and its repair protocol. Separate processes can use that
@@ -739,6 +742,14 @@ An operator should be able to revoke a binding once. Each consumer should evalua
 remaining grants for the same Identity UID and apply the same policy for known expiry,
 propagation lag and loss of contact with PolicyService. Put the timing policy in configuration
 so the operator can set it once. How consumers receive and enforce it is open.
+
+Egress, Actions and the relevant controller operations could use the same code to decide
+whether a grant is still effective. Shipping that code in one binary lets the roles use the
+same implementation while running with separate credentials. Running the checks in one
+process could also give them one policy watch and one view of its freshness per replica.
+On that replica, a single binding update would reach both the egress and Action matchers.
+Other replicas still have to receive the change. Weigh that benefit against the credentials
+available to code handling sandbox traffic if it shares a process with a policy writer.
 
 For example, suppose a binding permits egress to a host and auto-approves an Action. Revoke
 it while a stream is open. Once the change takes effect, the proxy closes the stream if no
