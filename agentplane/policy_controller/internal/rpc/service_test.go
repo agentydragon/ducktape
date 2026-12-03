@@ -1070,7 +1070,7 @@ func (c *workloadLookupCountingClient) Get(ctx context.Context, key client.Objec
 
 func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 	namespaces := []string{"policies", "standing-workloads", "runner-workloads"}
-	subject := &identitySeed{Name: "agent"}
+	subject := &identitySeed{Identity: auth.Identity{Name: "agent"}}
 	makeRecord := func(namespace, name, identityName string) *workloadapi.WorkloadCredential {
 		const id = "0123456789abcdef0123456789abcdef"
 		return &workloadapi.WorkloadCredential{
@@ -1138,7 +1138,7 @@ func TestWorkloadReaderNamespacesFenceRegistrationLookup(t *testing.T) {
 			resolve(peertls.LLMIngressURI, uri, codes.OK, true)
 			resolve(peertls.ActionsURI, uri, codes.PermissionDenied, false)
 			resolve(peertls.AppURI, uri, codes.PermissionDenied, false)
-			resolve(uri, uri, codes.PermissionDenied, false)
+			resolve(uri, uri, codes.Unauthenticated, false)
 			resolve(peertls.LLMIngressURI, missingIdentity.Status.URI, codes.NotFound, true)
 			resolve(peertls.LLMIngressURI, makeRecord("unknown", "standing", subject.Name).Status.URI, codes.NotFound, false)
 			for _, record := range records {
