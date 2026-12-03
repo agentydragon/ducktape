@@ -74,7 +74,7 @@ async def playwright_trace(
     retain_raw_trace = False
     try:
         await context.tracing.start(
-            name=f"visual capture: {outputs.case_id}", screenshots=True, snapshots=True, sources=False
+            title=f"visual capture: {outputs.case_id}", screenshots=True, snapshots=True, sources=False
         )
         try:
             yield
