@@ -1,5 +1,5 @@
 {
-  "checksum": "49b083af4ac462e29846ce8d26716f8a88fe92143ba22b03c63af95f5accd537",
+  "checksum": "1db553e5642926130848cbd2a5f2cddddd25a627495e9aa27843416123b8aeb7",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -5960,7 +5960,7 @@
       ],
       "version": "1.0.5"
     },
-    "combine 4.6.8": {
+    "combine 4.6.9": {
       "common_attrs": {
         "deps": [
           {
@@ -5980,8 +5980,8 @@
       "package_url": "https://github.com/Marwes/combine",
       "repository": {
         "Http": {
-          "sha256": "cfc320937d09e6de266b31b9afb480f197d7a861be86be7cb2ea7e5d1bfffc5e",
-          "url": "https://static.crates.io/crates/combine/4.6.8/download"
+          "sha256": "4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92",
+          "url": "https://static.crates.io/crates/combine/4.6.9/download"
         }
       },
       "targets": [
@@ -5992,7 +5992,7 @@
           }
         }
       ],
-      "version": "4.6.8"
+      "version": "4.6.9"
     },
     "comfy-table 7.2.2": {
       "common_attrs": {
@@ -19207,7 +19207,7 @@
               "target": "cfg_if"
             },
             {
-              "id": "combine 4.6.8",
+              "id": "combine 4.6.9",
               "target": "combine"
             },
             {
