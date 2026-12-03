@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
@@ -37,7 +38,7 @@ func TestEmbeddingDoesNotRequireInferenceConfigOrModelKeyWhenDisabled(t *testing
 }
 
 func TestIdentityReadinessGateIsExplicitAndTracksTheSnapshot(t *testing.T) {
-	_, status := newModelConfigServerWithHealth(nil, &modelConfigService{})
+	_, status := newModelConfigServerWithHealth(auth.Public(), &modelConfigService{})
 	service := &EmbeddedService{healthStatus: status}
 	check := func(want healthpb.HealthCheckResponse_ServingStatus) {
 		t.Helper()
@@ -67,7 +68,7 @@ func TestIdentityReadinessGateIsExplicitAndTracksTheSnapshot(t *testing.T) {
 }
 
 func TestShutdownDoesNotChangeStandaloneHealthContract(t *testing.T) {
-	grpcServer, status := newModelConfigServerWithHealth(nil, &modelConfigService{})
+	grpcServer, status := newModelConfigServerWithHealth(auth.Public(), &modelConfigService{})
 	service := &EmbeddedService{healthStatus: status}
 	if err := service.Shutdown(t.Context(), &http.Server{}, grpcServer); err != nil {
 		t.Fatal(err)
