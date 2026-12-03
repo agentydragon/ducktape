@@ -15,10 +15,14 @@ import (
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 )
 
@@ -49,6 +53,179 @@ func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
 	}
 	if got := service.calls.Load(); got != 1 {
 		t.Fatalf("ModelConfig handler calls = %d, want one after actual TLS peer admission", got)
+	}
+}
+
+func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
+	policy := policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI)
+	workload := workloadauthtesting.NewIdentityWorkload(t, api, policy, testNamespace, "llm-model-config-delayed-snapshot").Workload
+	releaseSnapshot := make(chan struct{})
+	watchStarted := make(chan struct{}, 1)
+	delayedPolicy := &delayedIdentitySnapshotPolicy{
+		PolicyServiceClient: policy.Policy(),
+		release:             releaseSnapshot,
+		started:             watchStarted,
+	}
+	identities, err := identitycache.New(delayedPolicy, identitycache.StandardGrace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheContext, cancelCache := context.WithCancel(t.Context())
+	cacheDone := make(chan struct{})
+	go func() {
+		defer close(cacheDone)
+		_ = identities.Run(cacheContext)
+	}()
+	t.Cleanup(func() {
+		cancelCache()
+		<-cacheDone
+	})
+	select {
+	case <-watchStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Identity watch did not start")
+	}
+
+	resolver, err := auth.NewKubernetesSVIDResolver(api.Config, []string{testNamespace}, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &countedModelConfigService{delegate: &modelConfigService{
+		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
+	}}
+	grpcServer, healthStatus := newModelConfigServerWithHealth(auth.AnySubject(resolver), service)
+	serviceServer := &EmbeddedService{healthStatus: healthStatus}
+	if err := serviceServer.GateIdentityReadiness(t.Context(), identities.WaitCurrent); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(serviceServer.stopHealthGate)
+
+	ca := transporttesting.NewCA(t)
+	address := serveWorkloadModelConfigHTTP2(t, grpcServer, ca.Issue(t, peertls.LLMIngressURI))
+	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
+	client := newWorkloadModelConfigGRPCClient(t, address, clientCredentials, clientCredentials)
+	healthClient := healthpb.NewHealthClient(client)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	checkHealth := func(service string) healthpb.HealthCheckResponse_ServingStatus {
+		t.Helper()
+		response, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{Service: service})
+		if err != nil {
+			t.Fatalf("health check for %q: %v", service, err)
+		}
+		return response.GetStatus()
+	}
+	if got := checkHealth(""); got != healthpb.HealthCheckResponse_NOT_SERVING {
+		t.Fatalf("readiness before Identity snapshot = %v, want NOT_SERVING", got)
+	}
+	assertTCPProbePasses(t, address)
+	modelConfig := modelconfigpb.NewModelConfigServiceClient(client)
+	request := &modelconfigpb.GetModelConfigRequest{Model: "configured"}
+	if _, err := modelConfig.GetModelConfig(ctx, request); status.Code(err) != codes.Unavailable {
+		t.Fatalf("Identity-authenticated call before snapshot = %v, want unavailable", err)
+	}
+	if got := service.calls.Load(); got != 0 {
+		t.Fatalf("ModelConfig handler calls before snapshot = %d, want zero", got)
+	}
+
+	close(releaseSnapshot)
+	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_SERVING)
+	response, err := modelConfig.GetModelConfig(ctx, request)
+	if err != nil || response.GetTotalContextBudgetTokens() != 8192 {
+		t.Fatalf("Identity-authenticated model config after snapshot = %v, %v; want configured budget", response, err)
+	}
+	if got := service.calls.Load(); got != 1 {
+		t.Fatalf("ModelConfig handler calls after snapshot = %d, want one", got)
+	}
+}
+
+func TestLegacyHealthServerRemainsCompatibleWithTCPProbe(t *testing.T) {
+	ca := transporttesting.NewCA(t)
+	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
+	clientCredentials := ca.IssueWithUsage(t, peertls.AppURI, x509.ExtKeyUsageClientAuth)
+	healthStatus := health.NewServer()
+	grpcServer := grpc.NewServer()
+	healthpb.RegisterHealthServer(grpcServer, healthStatus)
+	address := serveWorkloadModelConfigHTTP2(t, grpcServer, serverCredentials)
+	client := newWorkloadModelConfigGRPCClient(t, address, clientCredentials, clientCredentials)
+	healthClient := healthpb.NewHealthClient(client)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	response, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{})
+	if err != nil || response.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+		t.Fatalf("legacy overall health = %v, %v; want SERVING", response, err)
+	}
+	if _, err := healthClient.Check(ctx, &healthpb.HealthCheckRequest{Service: "liveness"}); status.Code(err) != codes.NotFound {
+		t.Fatalf("legacy named liveness health = %v, want unknown service", err)
+	}
+	assertTCPProbePasses(t, address)
+}
+
+type delayedIdentitySnapshotPolicy struct {
+	policypb.PolicyServiceClient
+	release <-chan struct{}
+	started chan<- struct{}
+}
+
+func (p *delayedIdentitySnapshotPolicy) WatchIdentities(
+	ctx context.Context,
+	request *policypb.WatchIdentitiesRequest,
+	options ...grpc.CallOption,
+) (grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse], error) {
+	stream, err := p.PolicyServiceClient.WatchIdentities(ctx, request, options...)
+	if err != nil {
+		return nil, err
+	}
+	p.started <- struct{}{}
+	return &delayedIdentitySnapshotStream{ServerStreamingClient: stream, release: p.release}, nil
+}
+
+type delayedIdentitySnapshotStream struct {
+	grpc.ServerStreamingClient[policypb.WatchIdentitiesResponse]
+	release <-chan struct{}
+}
+
+func (s *delayedIdentitySnapshotStream) Recv() (*policypb.WatchIdentitiesResponse, error) {
+	select {
+	case <-s.release:
+		return s.ServerStreamingClient.Recv()
+	case <-s.Context().Done():
+		return nil, s.Context().Err()
+	}
+}
+
+func waitForModelConfigHealth(
+	t *testing.T,
+	client healthpb.HealthClient,
+	service string,
+	want healthpb.HealthCheckResponse_ServingStatus,
+) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	for {
+		response, err := client.Check(ctx, &healthpb.HealthCheckRequest{Service: service})
+		if err == nil && response.GetStatus() == want {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("health status for %q did not become %v: last response %v, error %v", service, want, response, err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+func assertTCPProbePasses(t *testing.T, address string) {
+	t.Helper()
+	connection, err := net.DialTimeout("tcp", address, 5*time.Second)
+	if err != nil {
+		t.Fatalf("TCP liveness probe to %s: %v", address, err)
+	}
+	if err := connection.Close(); err != nil {
+		t.Fatalf("close TCP liveness probe connection: %v", err)
 	}
 }
 

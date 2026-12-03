@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
 
-from cdk8s import ApiObjectMetadata, Size
+from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import (
     ConfigMap,
     ContainerResources,
@@ -14,6 +14,7 @@ from cdk8s_plus_34 import (
     CpuResources,
     EnvValue,
     MemoryResources,
+    Probe,
     Role,
     RoleBinding,
     RolePolicyRule,
@@ -115,7 +116,14 @@ class LlmIngress(Construct):
                 .env_value(self, "litellm-key-secret"),
             },
             readiness=health.readiness(),
-            liveness=health.liveness(),
+            # The independently pinned previous image does not know a named gRPC health service.
+            # TCP liveness keeps both versions alive while the new readiness gate waits for Identity.
+            liveness=Probe.from_tcp_socket(
+                port=self.service.pod_port,
+                initial_delay_seconds=Duration.seconds(20),
+                period_seconds=Duration.seconds(30),
+                timeout_seconds=Duration.seconds(5),
+            ),
             resources=ContainerResources(
                 cpu=CpuResources(request=Cpu.millis(50)),
                 memory=MemoryResources(request=memory_request, limit=memory_limit),

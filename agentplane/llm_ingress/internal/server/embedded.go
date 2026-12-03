@@ -54,9 +54,10 @@ func (s *EmbeddedService) ListenAddress() string { return s.config.RPC.ListenAdd
 func (s *EmbeddedService) Kubeconfig() string { return s.config.Kubeconfig }
 
 // NewHTTPServer builds the same mTLS HTTP/2 and gRPC surface used by the standalone process, with
-// the caller's live Identity view. It leaves health behavior to its caller so embedding the
-// handler does not change the standalone process's readiness contract. The returned cleanup closes
-// only the provider transport's idle connections; Server.Shutdown owns active requests.
+// the caller's live Identity view. It leaves readiness behavior to the caller, so standalone and
+// embedded listeners can share the server while choosing whether to wait for the first snapshot.
+// The returned cleanup closes only the provider transport's idle connections; Server.Shutdown owns
+// active requests.
 func (s *EmbeddedService) NewHTTPServer(
 	base *rest.Config,
 	identities *identitycache.Cache,
@@ -107,9 +108,9 @@ func (s *EmbeddedService) NewHTTPServer(
 	return server, grpcServer, handler.transport.CloseIdleConnections, nil
 }
 
-// Serve owns the existing HTTP/2 and gRPC listener lifecycle. waitForIdentity is nil for the
-// standalone ingress, whose readiness contract remains unchanged; an embedding process passes its
-// live Identity view's WaitCurrent to gate readiness before admitting requests.
+// Serve owns the existing HTTP/2 and gRPC listener lifecycle. When waitForIdentity is non-nil, it
+// gates readiness on the initial Identity snapshot without blocking listener startup. Both the
+// standalone ingress and embedding process use this gate.
 func (s *EmbeddedService) Serve(
 	ctx context.Context,
 	base *rest.Config,
@@ -161,9 +162,9 @@ func (s *EmbeddedService) Serve(
 	}
 }
 
-// GateIdentityReadiness makes the embedded listener report NOT_SERVING until its caller's live
-// Identity view has completed the first snapshot. Standalone ingress keeps its existing health
-// behavior; the central proxy calls this before serving the embedded listener.
+// GateIdentityReadiness makes this listener report NOT_SERVING until its caller's live Identity
+// view has completed the first snapshot. Standalone ingress and the central proxy call this through
+// Serve so readiness stays closed while the listener starts.
 func (s *EmbeddedService) GateIdentityReadiness(ctx context.Context, current func(context.Context) error) error {
 	if s.healthStatus == nil {
 		return errors.New("create the LLM ingress HTTP server before gating readiness")

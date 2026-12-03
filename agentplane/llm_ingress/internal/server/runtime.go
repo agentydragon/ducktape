@@ -55,7 +55,7 @@ func serve(ctx context.Context, c config) error {
 	}
 	defer stopIdentities()
 	service := &EmbeddedService{config: c}
-	return service.Serve(ctx, kubeConfig, identities, nil, 5*time.Second)
+	return service.Serve(ctx, kubeConfig, identities, identities.WaitCurrent, 5*time.Second)
 }
 
 // newModelConfigServer serves budgets to any caller the resolver authenticates; the handler never

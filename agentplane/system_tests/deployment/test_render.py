@@ -320,6 +320,12 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
             ("readinessProbe", "livenessProbe") if workload == "llm-ingress" else ("readinessProbe", "startupProbe")
         )
         for probe in probes:
+            if workload == "llm-ingress" and probe == "livenessProbe":
+                assert container[probe]["tcpSocket"]["port"] == llm_ingress.service(NAMESPACE).pod_port
+                assert container[probe]["initialDelaySeconds"] == 20
+                assert container[probe]["periodSeconds"] == 30
+                assert container[probe]["timeoutSeconds"] == 5
+                continue
             command = container[probe]["exec"]["command"]
             assert command[:2] == ["/healthprobe", "--target"]
             assert "--ca-file" in command
