@@ -73,6 +73,7 @@ async def live_workload_session(
                 await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
             )
 
+        rules: object
         if after_roll and reconnect_egress:
             # Retry only a transient read failure while the existing sidecar reconnects.
             async with asyncio.timeout(_EGRESS_RECONNECT_TIMEOUT):
