@@ -1,7 +1,7 @@
 ---
 name: update_deps
 description: >
-  Audit Ducktape's dependency pins, group compatible updates, and maintain
+  Audit Ducktape's dependency pins, batch routine upgrades into one CI run, and maintain
   tested, mergeable PRs. Use for scheduled updates or a repository-wide
   renovation, including conflict resolution and CI follow-through.
 ---
@@ -34,25 +34,31 @@ Read the release notes or commit range for each proposed bump. Review changes
 against the features, configuration and deployment this repo actually uses.
 Record the release link and relevant fixes, deprecations or changed behavior.
 
-- **Compatible bumps:** start one PR for ordinary pin and generated-file changes
-  that can be reviewed together. Group compatible updates sharing a lockfile
-  before regenerating it. The combined PR's CI tests the proposed merge.
-- **Compatibility groups:** move components that must agree (runtime and
-  generated code, plugin and provider, ABI peers) together. Verify the contract
-  in each consuming environment.
-- **Migrations:** isolate changes that need a separate decision about source
-  APIs, defaults, authentication, storage, rollout or toolchain compatibility.
-  For charts and operators, inspect CRDs, Kubernetes minimums, bundled stores,
-  PVC identities and install/upgrade ordering. Describe any data migration or
-  rollback constraint even when CI passes.
-- **Probes:** open a separate probe when it resolves a specific uncertainty or
-  isolates a failing batch. Once it passes, fold compatible changes into the
-  review PR. Link the probe's tested commit and evidence, then close it when
-  the combined PR passes and contains the change.
+Start with the largest plausible batch of routine upgrades, potentially the
+entire eligible inventory. For example, update compatible Rust crates and Go
+modules together, regenerate each affected lockfile once, and open one PR for
+the first full CI run. A passing batch is the review unit. Keep a runtime and
+its generated code, ABI peers, and other coupled updates together throughout.
 
-Use the changelog and observed behavior to choose the boundary. A major version
-alone cannot establish a migration or a blocker. If a batch fails, narrow the
-failure to the affected update and let the rest proceed.
+If the batch fails, read the failing job first. Reproduce the failing target
+on the base when attribution is uncertain. For a dependency regression, use
+the failure to select the likely updates and rerun that target on subsets in a
+scratch worktree. Bisect by compatibility group if the culprit is unclear,
+including testing combinations when upgrades pass separately. Reserve full CI
+for the proposed merge. Remove the implicated group from the batch, regenerate
+the locks, and run required CI on the remaining upgrades together. Use the
+green batch as the first mergeable PR and stack the harder upgrades above it
+as their fixes become ready.
+
+Separate a migration up front when it needs an independent decision about
+APIs, authentication, storage, rollout or toolchains. For charts and operators,
+inspect CRDs, Kubernetes minimums, bundled stores, PVC identities and upgrade
+ordering. Describe data migrations and rollback constraints even when CI passes.
+
+On resumption, look for an existing batch PR before rebasing individual bumps.
+Compare its actual resolved versions and consumer changes with the smaller PRs.
+When the batch passes and covers a smaller PR, link the evidence and close the
+superseded PR. Carry any missing changes into the batch or a focused follow-up.
 
 ### Cross-ecosystem version compatibility
 
