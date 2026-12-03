@@ -39,7 +39,6 @@ py_library(
     name = "policy_service",
     srcs = ["policy_service.py"],
     deps = [
-        "//agentplane/policy_controller:settings",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",

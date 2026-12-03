@@ -25,7 +25,6 @@ grpc_tls:
 reader_services: [spiffe://agentplane/app, spiffe://agentplane/crossplane-provider-agentplane]
 writer_services: [spiffe://agentplane/app]
 policy_manager_services: [spiffe://agentplane/crossplane-provider-agentplane]
-identity_store: database
 database_max_connections: 8
 binding_sweep_interval_seconds: 60
 ```

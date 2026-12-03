@@ -26,7 +26,7 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
     ServiceSPIFFEID,
 )
-from agentplane.policy_controller.settings import ClaimOwnerKind, IdentityStore, Settings
+from agentplane.policy_controller.settings import ClaimOwnerKind, Settings
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -84,7 +84,6 @@ class PolicyController(Construct):
         accounts_namespace: str,
         workload_namespaces: Set[str],
         database_url: EnvValue,
-        identity_store: IdentityStore,
         policy_manager_services: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
         workload_reader_services: Set[ServiceSPIFFEID] = frozenset(),
@@ -141,7 +140,6 @@ class PolicyController(Construct):
                 GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
                 MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
             },
-            identity_store=identity_store,
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
         )

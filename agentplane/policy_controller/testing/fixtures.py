@@ -9,7 +9,6 @@ from pathlib import Path
 
 import pytest
 
-from agentplane.policy_controller.settings import IdentityStore
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseNames, create_temporary_database
@@ -20,7 +19,7 @@ from util.db_url import render_postgresql_url
 async def policy_controllers(
     api_server: KubernetesApiServer, tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
 ) -> AsyncIterator[PolicyControllers]:
-    """Controllers with `identity_store: database`: every Identity in the suite is created through PolicyService.
+    """PostgreSQL-backed controllers: every Identity in the suite is created through PolicyService.
 
     Needs the suite's `postgres_admin_url` and `database_names` fixtures: each controller migrates the test's own database.
     """
@@ -31,5 +30,4 @@ async def policy_controllers(
             tmp_path,
             stack,
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
-            identity_store=IdentityStore.DATABASE,
         )

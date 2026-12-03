@@ -1,7 +1,7 @@
 """The PostgreSQL Policy Controller the egress proxy reads Identities, rules and grants from.
 
-The proxy reads Identities only through PolicyService, so its tests run the real controller (the Component tier,
-docs/test_tiers.md) with `identity_store: database`. A test creates Identities through
+The proxy reads Identities only through PolicyService, so its tests run the real PostgreSQL-backed controller (the
+Component tier, docs/test_tiers.md). A test creates Identities through
 `PolicyController.create_identity` and supplies policy through the manager. The controller authenticates to
 Kubernetes with the admin kubeconfig, so cutting one proxy replica's Kubernetes access leaves its PolicyService
 views current.
@@ -13,7 +13,6 @@ from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
-from agentplane.policy_controller.settings import IdentityStore
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseNames, create_temporary_database
@@ -36,6 +35,5 @@ async def egress_policy_controller(
             directory,
             stack,
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
-            identity_store=IdentityStore.DATABASE,
         )
         yield await controllers.serving(namespace)
