@@ -29,7 +29,7 @@ import (
 const testRuleType = "egress"
 
 // testCondition is the condition the reader under test keeps on each binding.
-var testCondition = Condition{Type: "ActionsReady", Rules: "test rules", Reason: "TestEnforced"}
+var testCondition = Condition{Type: "SessionMailboxAccessReady", Rules: "test rules", Reason: "TestEnforced"}
 
 var (
 	subject        = ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
@@ -134,7 +134,7 @@ func newFixture(t *testing.T) *fixture {
 	const namespace = "test-policy"
 	return &fixture{
 		t: t, faults: &faults{reports: map[string][]string{}}, namespace: namespace,
-		policy: policyservicetesting.New(t, fake.NewClientBuilder().WithScheme(scheme).Build(), namespace, peertls.ActionsURI),
+		policy: policyservicetesting.New(t, fake.NewClientBuilder().WithScheme(scheme).Build(), namespace, peertls.SessionsURI),
 	}
 }
 

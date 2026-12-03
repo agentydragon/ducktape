@@ -220,11 +220,12 @@ A `PolicySet` holds typed policies as `action_auto_approve` rules; a `PolicyBind
 an Identity or a namespaced ServiceAccount subject to sets by name, optionally until `expiresAt`.
 Both are namespaced Kubernetes objects the service watches in its configured policy namespace.
 Every caller is an Identity: workload and MCP Connection bindings name Identities, and a
-ServiceAccount subject admits no caller. The service reads `spec` only. A set with a rule that does
+ServiceAccount subject admits no caller. The rule parser reads `PolicySet.spec`. A set with a rule that does
 not parse contributes nothing; a set a binding names that is missing or refused does not stop its other sets
-from granting. The service reports which in the binding's `ActionsReady` condition, beside the other
-readers' conditions, and never judges a binding's `expiresAt`: the Policy Controller deletes an
-expired binding.
+from granting. The operator's Action policy view reports the missing and refused sets beside the
+resolved sets and effective rules. These diagnostics come from the same current resolution as
+admission; the Action Service does not persist a readiness condition. It never judges a binding's
+`expiresAt`: the Policy Controller deletes an expired binding.
 
 Five policy kinds exist. `exact_actions` matches a listed Action by name alone; `argument_schema`
 also requires the arguments to satisfy a JSON Schema with plain JSON Schema semantics, so

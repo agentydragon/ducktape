@@ -139,7 +139,7 @@ flowchart LR
     notif -->|live workload credentials and Sandboxes| k8s
     notif -->|watch Identities: Notifications SVID mTLS| policy
     actions -->|Action Pods and launched Sandboxes| k8s
-    actions -->|policy watches, ActionsReady and launcher grants: Actions SVID mTLS| policy
+    actions -->|policy watches and launcher grants: Actions SVID mTLS| policy
     egress -->|policy and credential definition watches: Egress Proxy SVID mTLS| policy
     gw -->|policy watches and mailbox / environment readiness: Sessions SVID mTLS| policy
     sandboxctl -->|policy watches and EnvironmentReady: Sandbox Controller SVID mTLS| policy
@@ -756,7 +756,7 @@ flowchart LR
     nonSandbox[Action boxes] -->|mTLS box SVID :8888| egress
     standing[Haku UI and Anki sidecars] -->|mTLS standing SVID :8888| egress
     app -->|EgressAdmin mTLS gRPC :8081; App SVID| egress
-    actions -->|policy watches, ActionsReady and launcher grants: Actions SVID mTLS| policy[PolicyService]
+    actions -->|policy watches and launcher grants: Actions SVID mTLS| policy[PolicyService]
     egress -->|policy and credential definition watches: Egress Proxy SVID mTLS| policy
     egress -->|Secret watches and live SVID credential lookup| k8s
     egress -->|policy-approved requests| other

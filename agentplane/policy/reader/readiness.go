@@ -20,7 +20,7 @@ const messageLimit = 32768
 
 // Condition is the condition a reader keeps on each PolicyBinding through PolicyService.
 type Condition struct {
-	// Type is the condition type, such as ActionsReady.
+	// Type is the condition type, such as EnvironmentReady.
 	Type string
 	// Rules names the reader's rules in a ready condition's message, such as "action policies".
 	Rules string

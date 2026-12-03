@@ -15,17 +15,17 @@ func TestPrepareConditionApply(t *testing.T) {
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "rules", Name: "grant", Generation: 3},
 		Status: policyapi.Status{Conditions: []metav1.Condition{
-			{Type: "KubernetesReady", Status: metav1.ConditionTrue, Reason: "Applied", ObservedGeneration: 3, LastTransitionTime: transitioned},
-			{Type: "ActionsReady", Status: metav1.ConditionTrue, Reason: "Enforced", Message: "action policies: 1", ObservedGeneration: 3, LastTransitionTime: transitioned},
+			{Type: "EnvironmentReady", Status: metav1.ConditionTrue, Reason: "Applied", ObservedGeneration: 3, LastTransitionTime: transitioned},
+			{Type: "KubernetesReady", Status: metav1.ConditionTrue, Reason: "Applied", Message: "kubernetes rules: 1", ObservedGeneration: 3, LastTransitionTime: transitioned},
 		}},
 	}
 	before := binding.DeepCopy()
 
-	if configuration := PrepareConditionApply(binding, metav1.Condition{Type: "ActionsReady", Status: metav1.ConditionTrue, Reason: "Enforced", Message: "action policies: 1"}); configuration != nil {
+	if configuration := PrepareConditionApply(binding, metav1.Condition{Type: "KubernetesReady", Status: metav1.ConditionTrue, Reason: "Applied", Message: "kubernetes rules: 1"}); configuration != nil {
 		t.Errorf("a condition the binding already carries was applied again: %+v", configuration)
 	}
 
-	configuration := PrepareConditionApply(binding, metav1.Condition{Type: "ActionsReady", Status: metav1.ConditionTrue, Reason: "Enforced", Message: "action policies: 2"})
+	configuration := PrepareConditionApply(binding, metav1.Condition{Type: "KubernetesReady", Status: metav1.ConditionTrue, Reason: "Applied", Message: "kubernetes rules: 2"})
 	if configuration == nil {
 		t.Fatal("changed condition was not returned")
 	}
@@ -53,14 +53,14 @@ func TestPrepareConditionApply(t *testing.T) {
 		t.Errorf("condition apply unexpectedly owns expiresAt: %s", got.Status.ExpiresAt)
 	}
 	if len(got.Status.Conditions) != 1 {
-		t.Fatalf("condition apply owns %d conditions, want only ActionsReady: %+v", len(got.Status.Conditions), got.Status.Conditions)
+		t.Fatalf("condition apply owns %d conditions, want only KubernetesReady: %+v", len(got.Status.Conditions), got.Status.Conditions)
 	}
 	condition := got.Status.Conditions[0]
-	if condition.Type != "ActionsReady" || condition.Message != "action policies: 2" || condition.ObservedGeneration != binding.Generation || !condition.LastTransitionTime.Equal(&transitioned) {
+	if condition.Type != "KubernetesReady" || condition.Message != "kubernetes rules: 2" || condition.ObservedGeneration != binding.Generation || !condition.LastTransitionTime.Equal(&transitioned) {
 		t.Errorf("changed message moved the transition time or mapped the condition incorrectly: %+v", condition)
 	}
 
-	configuration = PrepareConditionApply(binding, metav1.Condition{Type: "ActionsReady", Status: metav1.ConditionFalse, Reason: policyapi.PolicySetUnavailable, Message: "missing PolicySets: late"})
+	configuration = PrepareConditionApply(binding, metav1.Condition{Type: "KubernetesReady", Status: metav1.ConditionFalse, Reason: policyapi.PolicySetUnavailable, Message: "missing PolicySets: late"})
 	if configuration == nil {
 		t.Fatal("changed status was not returned")
 	}
@@ -76,7 +76,7 @@ func TestPrepareConditionApply(t *testing.T) {
 		t.Fatalf("status transition has %d conditions, want one: %+v", len(got.Status.Conditions), got.Status.Conditions)
 	}
 	condition = got.Status.Conditions[0]
-	if condition.Status != metav1.ConditionFalse || condition.LastTransitionTime.Equal(&transitioned) || condition.ObservedGeneration != binding.Generation {
+	if condition.Type != "KubernetesReady" || condition.Status != metav1.ConditionFalse || condition.LastTransitionTime.Equal(&transitioned) || condition.ObservedGeneration != binding.Generation {
 		t.Errorf("changed status kept the old transition time or mapped the condition incorrectly: %+v", condition)
 	}
 

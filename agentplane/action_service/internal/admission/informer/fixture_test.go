@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -49,8 +48,8 @@ func newFixture(t *testing.T) *fixture {
 		t:      t,
 		policy: prefix + "-policy", callers: prefix + "-callers", elsewhere: prefix + "-elsewhere",
 	}
-	f.identities = policyservicetesting.New(t, objects, f.policy, peertls.ActionsURI)
-	f.otherPolicies = policyservicetesting.New(t, objects, f.elsewhere, peertls.ActionsURI)
+	f.identities = policyservicetesting.New(t, objects, f.policy, peertls.SessionsURI)
+	f.otherPolicies = policyservicetesting.New(t, objects, f.elsewhere, peertls.SessionsURI)
 	return f
 }
 
@@ -124,16 +123,4 @@ func (f *fixture) binding(namespace, name string) *policyapi.PolicyBinding {
 		service = f.otherPolicies
 	}
 	return service.DatabasePolicyBinding(f.t, name)
-}
-
-// eventuallyActionsReady waits for the policy namespace's binding to carry an ActionsReady that satisfies accept, and
-// returns it.
-func (f *fixture) eventuallyActionsReady(name string, accept func(*metav1.Condition) bool) *metav1.Condition {
-	f.t.Helper()
-	var condition *metav1.Condition
-	f.eventually(ActionsReady.Type+" of "+name, func() bool {
-		condition = meta.FindStatusCondition(f.binding(f.policy, name).Status.Conditions, ActionsReady.Type)
-		return condition != nil && accept(condition)
-	})
-	return condition
 }

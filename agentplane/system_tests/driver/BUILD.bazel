@@ -657,6 +657,7 @@ py_library(
         ":cluster",
         ":policy_service",
         ":tracing",
+        "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/policies:resources",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/policy/v1:policy_service_pb2",

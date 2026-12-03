@@ -74,8 +74,10 @@ caller-authority checks (an active grant, an eligible ServiceAccount) and adds n
 re-evaluation; stopping approved-but-unclaimed work is an operator cancel, not a policy concern.
 The Decision records binding names and `resourceVersion`s, set generations, and the leaf policy
 that matched, so it explains itself after the objects change. Until the informer has synced, every
-caller is human-only; a set with a rule that fails validation contributes nothing, and the binding naming it reports
-`ActionsReady=False` with the message in its status, so a bad runtime edit is visible in `kubectl get`.
+caller is human-only; a set with a rule that fails validation contributes nothing, and valid sibling
+sets can still grant. The operator's `agentplane actions policy` view shows current missing, refused
+and resolved sets from the same index admission uses; these diagnostics are not stored on the
+PolicyBinding.
 
 Evaluation finishes before the request is persisted, and an auto-decision commits in the same
 transaction as the insert. A request is therefore never observable as `decision_pending` unless it

@@ -216,7 +216,6 @@ var policyMutationMethods = []string{
 var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI)
 
 var conditionTypes = map[string][]string{
-	peertls.ActionsURI:           {"ActionsReady"},
 	peertls.SandboxControllerURI: {"EnvironmentReady"},
 	peertls.SessionsURI:          {"EnvironmentReady", "SessionMailboxAccessReady"},
 }

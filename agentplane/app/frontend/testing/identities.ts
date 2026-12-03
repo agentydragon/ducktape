@@ -65,7 +65,7 @@ export let identityBindings: PolicyBinding[] = [
     },
     status: {
       conditions: [
-        { type: "ActionsReady", status: "True", reason: "Valid", message: "spec accepted", observedGeneration: 1n },
+        { type: "KubernetesReady", status: "True", reason: "Valid", message: "spec accepted", observedGeneration: 1n },
       ],
     },
   })

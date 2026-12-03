@@ -190,6 +190,10 @@ A reader's refusal applies only to the binding generation it observed. A conditi
 generation keeps the binding "Not yet judged" until readers catch up. A current refusal or a
 missing selected PolicySet still shows "Refused".
 
+The Policies table ignores persisted `ActionsReady` and `EgressReady` reports. Action rule details
+come from the Action Service's current effective-policy view; egress catalog details come from
+PolicyService diagnostics. The table continues to show current conditions owned by other readers.
+
 ## Tool calls
 
 A lone tool call renders its compact tool summary directly. Only runs of multiple steps have an

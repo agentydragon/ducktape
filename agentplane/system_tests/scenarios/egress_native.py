@@ -213,7 +213,21 @@ async def a_command_box_presents_its_own_svid(
     async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, policy_set):
         assert view.identity_name
         caller = view.identity_name
-        await policy_objects.bind(view, "box", [{"type": "exact_actions", "actions": {_SANDBOX_GROUP: ["create"]}}])
+        set_name, binding_name = await policy_objects.bind(
+            view, "box", [{"type": "exact_actions", "actions": {_SANDBOX_GROUP: ["create"]}}]
+        )
+
+        async def read_action_policy() -> action_service_pb2.CallerActionPolicy:
+            printed = await cluster.exec(
+                view.kubernetes_diagnostics.pod.name, CLI, "--json", "actions", "policy", container=_RUNNER_CONTAINER
+            )
+            policy = action_service_pb2.CallerActionPolicy()
+            json_format.Parse(one(line for line in printed.splitlines() if line.startswith("{")), policy)
+            return policy
+
+        await policy_objects.wait_for_effective_policy(
+            read_action_policy, identity_name=caller, binding_sets={binding_name: {set_name}}
+        )
         box = "svid-" + secrets.token_hex(4)
         pod = f"{caller}-{box}"
 
