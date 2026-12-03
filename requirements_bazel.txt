@@ -4109,8 +4109,8 @@ pint==0.26.1 \
     --hash=sha256:1bbde36eae57a5a289cd05081c6405618a5899814940752064ce351cd0204f71 \
     --hash=sha256:e982b129415c09c63308f314ae44697d83e5c96f253bcc0d5b833fc3329eb6d4
     # via ducktape (pyproject.toml)
-plaid-python==44.0.0 \
-    --hash=sha256:cf303e67820d9e4bd9b4d779f97e442c5cd3a94d8a2c054f5fb30938f294e162
+plaid-python==47.0.0 \
+    --hash=sha256:7e4b373ae0babc742e673f29fa0e6206efcc7103f4b113dcf6f1ebe0cc252e69
     # via ducktape (pyproject.toml)
 platformdirs==4.14.9 \
     --hash=sha256:c6b188e03ffd4dfe1bf8c4bcb47cd94711af244a9852dbff60297bd753684d5d \
