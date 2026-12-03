@@ -5,6 +5,13 @@
     # NixOS 26.11 stable release
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
+    # The newer Checkov pulls in python-ecdsa (CVE-2024-23342).
+    # Keep the existing scanner until its dependency can be removed upstream.
+    checkov-nixpkgs = {
+      url = "github:NixOS/nixpkgs/9aa1957a97793db1ac0df0b9f6a9d1da286a24f9";
+      flake = false;
+    };
+
     fenix = {
       url = "github:nix-community/fenix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -413,6 +420,7 @@
           ducktapePkgs
           ruffLatest
           ;
+        inherit (import inputs.checkov-nixpkgs { inherit system; }) checkov;
         rustToolchain = fenix.packages.${system}.stable;
       };
       inherit (devTools)
