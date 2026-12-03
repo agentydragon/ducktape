@@ -1,5 +1,5 @@
 {
-  "checksum": "6a2bcd6717e00dfb71e7624661f1874c8a13991ea4cdecced8fdaaf9bcc2a6ed",
+  "checksum": "ba10b7360ef2bdb7583f0054a97125f243079f1d80434f4ae94384d11392eb94",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -20593,7 +20593,7 @@
             "target": "tracing"
           },
           {
-            "id": "xxhash-rust 0.8.18",
+            "id": "xxhash-rust 0.8.21",
             "target": "xxhash_rust"
           }
         ],
@@ -48952,7 +48952,7 @@
       ],
       "version": "1.4.0"
     },
-    "xxhash-rust 0.8.18": {
+    "xxhash-rust 0.8.21": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -48966,8 +48966,8 @@
       "package_url": "https://github.com/DoumanAsh/xxhash-rust",
       "repository": {
         "Http": {
-          "sha256": "aee1b19627c7c60102ab80d3a9cbe18de90bfe03bfa6c3715447681f0e8c8af6",
-          "url": "https://static.crates.io/crates/xxhash-rust/0.8.18/download"
+          "sha256": "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5",
+          "url": "https://static.crates.io/crates/xxhash-rust/0.8.21/download"
         }
       },
       "targets": [
@@ -48978,7 +48978,7 @@
           }
         }
       ],
-      "version": "0.8.18"
+      "version": "0.8.21"
     },
     "y4m 0.8.0": {
       "common_attrs": {
