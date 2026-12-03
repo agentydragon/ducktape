@@ -809,6 +809,11 @@ backend services still use their service credentials.
    An existing Session should be able to make its next call with its original certificate.
    Retire the native CRD after checking issuance, rotation and revocation against the new store.
 
+If a migration PR is expected to interrupt a running Sandbox or Session, flag that in its
+title and at the top of its description. Identify the affected calls, the step that triggers
+the interruption (merge, reconciliation or image rollout), and how to recover. Notify the
+operator directly before that step while the Session can still communicate.
+
 Two independent possibilities are desirable for later. Docker or a local client program could
 run an Agentplane environment and deliver its credential. An installation could also accept
 certificates from an operator-configured issuer that handles renewal without cert-manager.
