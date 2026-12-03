@@ -142,9 +142,14 @@ func TestAStaleIdentityViewMakesTheRulesUnavailableAndGrantsNoIdentity(t *testin
 	if got := f.index.Grants(agent); len(got) != 0 {
 		t.Errorf("a stale view granted %v", grantedBindings(got))
 	}
+	if got := f.index.KnownGrants(agent); len(got) != 1 || !f.index.KnowsIdentity(agent) {
+		t.Errorf("a watch outage lost the last observation: %v", grantedBindings(got))
+	}
 
-	sendFrames(fake.open(), snapshotOf(viewed(agent.Name, string(agent.UID)))...)
-	f.eventually("the resynced view to grant again", func() bool { return f.health.Available() && len(f.index.Grants(agent)) == 1 })
+	sendFrames(fake.open(), snapshotOf()...)
+	f.eventually("the resynced view to observe the deletion", func() bool {
+		return f.health.Available() && !f.index.KnowsIdentity(agent) && len(f.index.KnownGrants(agent)) == 0
+	})
 }
 
 // Many updates between the feed's reads must not be lost: the index ends at the view's final state.

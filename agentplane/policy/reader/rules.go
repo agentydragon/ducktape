@@ -15,14 +15,15 @@ import (
 type PolicyWatches struct {
 	watches    *Watches
 	policy     policypb.PolicyServiceClient
-	identities []func([]auth.Identity)
+	identities []func([]auth.Identity, bool)
 	sets       []changes[*policyapi.PolicySet]
 	bindings   []changes[*policyapi.PolicyBinding]
 }
 
 type changes[T any] struct {
-	put    func(T)
-	remove func(string)
+	put      func(T)
+	remove   func(string)
+	snapshot func(upserts []T, removed []string)
 }
 
 // WatchPolicy starts following the policy namespace when w runs. Each registered rule index
@@ -40,8 +41,8 @@ func WatchPolicy(w *Watches, policy policypb.PolicyServiceClient, namespace stri
 
 // WatchRules keeps index equal to the PolicyService view without reporting a condition.
 func WatchRules[R any](w *PolicyWatches, index *Index[R]) {
-	w.sets = append(w.sets, changes[*policyapi.PolicySet]{put: index.PutPolicySet, remove: index.DeletePolicySet})
-	w.bindings = append(w.bindings, changes[*policyapi.PolicyBinding]{put: index.PutBinding, remove: index.DeleteBinding})
+	w.sets = append(w.sets, changes[*policyapi.PolicySet]{put: index.PutPolicySet, remove: index.DeletePolicySet, snapshot: index.replacePolicySets})
+	w.bindings = append(w.bindings, changes[*policyapi.PolicyBinding]{put: index.PutBinding, remove: index.DeleteBinding, snapshot: index.replaceBindings})
 	w.identities = append(w.identities, index.replaceIdentities)
 }
 

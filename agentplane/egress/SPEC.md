@@ -120,10 +120,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   a rule naming its credential, granted by a binding. Several Identities or ServiceAccounts may
   hold one, each by a binding of its own, and nothing else ties a subject to an account; the
   account's `ServiceAccountGrant`s decide what the account may do, not who acts as it. Revocation
-  is a subject's use rule going, enforced from its next request, including the next one inside an
-  established tunnel, and leaving every other holder acting as the account; the account's own roles
-  are revoked only when their RoleBindings go. The decision records the impersonated account beside
-  the subject, and the API server's audit log names the proxy as the original user.
+  of a subject's use rule also ends that subject's active requests that depend on it. Other holders
+  continue acting as the account. The account's own roles are revoked when their RoleBindings go.
+  The decision records the impersonated account beside the subject, and the API server's audit log
+  names the proxy as the original user.
 - A **target** is a header and a parse of that header's value: `wholeValue` (the value entire),
   `schemeToken` (`<scheme> <credential>`, the scheme declared and compared case-insensitively),
   `basicUsername` and `basicPassword` (the halves of a `Basic base64(username:password)` payload),
@@ -295,10 +295,60 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 
 ## Replica scope
 
-Replicas enforce from independent bounded-fresh watch snapshots and drain independently.
+Replicas enforce from independent local watch views and drain independently.
 Committed diagnostic history is shared; informational rule/binding observations are not a
 cluster-wide acknowledgement. A source change is not deployed evidence: image publication,
 GitOps gates and live rollout acceptance remain separate operational requirements.
+
+### Live revocation
+
+Each replica rechecks admission after DNS and the durable history write. Before forwarding, it
+subscribes to local policy changes and checks again. An update concurrent with this last check
+either affects admission or wakes the check on the newly admitted traffic.
+
+Deletion or replacement of an observed Identity incarnation, loss of a granting rule, and a known
+binding's `expiresAt` trigger re-evaluation of active CONNECTs and requests. The proxy closes an
+intercepted CONNECT that loses its host grant. If the tunnel remains authorized, the proxy resets
+only the affected HTTP/2 streams. HTTP/1 requests and upgrades use a dedicated client connection
+while in flight, so the proxy closes that connection on revocation. Opaque first-party CONNECTs
+depend on the observed Identity and their configured authority. Their destinations authorize the
+traffic inside them.
+
+A surviving grant keeps the flow open if it permits the same forwarding, including the pinned
+address, credential substitution and impersonation. Binding name and rule position are immaterial
+to this check. Kubernetes RBAC changes inside the API server and changes to a WorkloadCredential
+registration or leaf certificate validity are outside the live policy watch. New requests still
+repeat the SVID checks.
+
+Rechecks run on watch notification and on local binding timers, including during a watch outage.
+An unavailable policy view still fails closed for admission under the existing watch-health rules.
+Active traffic uses the last observed policy during an outage, including any locally known
+expiries. The stale-policy cutoff for active traffic remains an operator decision.
+
+PolicyService currently rechecks open watches every five seconds to recover from missed database
+notifications. A delivered notification triggers an immediate re-read. The proxy re-evaluates
+when its local policy view updates and schedules local expiry from the binding's `expiresAt`.
+Operators set that expiration when granting the binding. The shared production freshness policy
+for capability use across services remains an architecture decision.
+
+The [revocation test settings](internal/proxy/testdata/revocation.yaml) specify these test
+budgets. To override the file, set `AGENTPLANE_EGRESS_REVOCATION_TEST_CONFIG_FILE` for the test
+to a readable path in its execution environment.
+
+- `policy_change_bound` defaults to five seconds. Two independently watched replicas share
+  one deadline starting before the rule update, and a separate deadline starting before the Identity
+  deletion. The test requires the idle impersonated Kubernetes watches to end at both ends and
+  the replicas to refuse new traffic within each deadline. It checks that an equivalent grant
+  keeps a watch streaming on the same HTTP/2 tunnel and that Identity deletion closes opaque CONNECTs.
+- `known_expiry_bound` defaults to two seconds after the fixture binding's `expiresAt`. An idle
+  CONNECT must close within that window during a watch failure. `binding_lifetime` sets the
+  expiry the test puts on that binding, and `setup_timeout` bounds fixture readiness and the
+  initial watch response.
+
+The serving test runs the production watch readers with a Kubernetes-shaped upstream. Production
+latency depends on watch delivery, local clock accuracy and replica scheduling. These tests
+establish fixture bounds. Deployed worst-case latency and any partition cutoff remain open.
+Notification bursts can coalesce to the latest observed view.
 
 ## What the proxy does not decide
 
