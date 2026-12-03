@@ -29,6 +29,7 @@ go_library(
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/credentials/resolver",
         "//agentplane/kubeclient",
+        "//agentplane/llm_ingress/embed",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
         "//agentplane/observability",
