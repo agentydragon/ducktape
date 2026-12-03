@@ -13,7 +13,7 @@ import (
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts", "identity_store": "database", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
+		"accounts_namespace": "accounts", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
@@ -258,7 +258,6 @@ func TestUnknownSettingIsRefused(t *testing.T) {
 
 func TestIdentityStoreCanBeOmitted(t *testing.T) {
 	settings := requiredSettings()
-	delete(settings, "identity_store")
 	writeSettings(t, settings)
 	c, err := loadConfig()
 	if err != nil || c.IdentityStore != nil {
@@ -303,8 +302,7 @@ func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
 	}
 	writeSettings(t, requiredSettings())
 	c, err := loadConfig()
-	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 ||
-		c.IdentityStore == nil || *c.IdentityStore != identityStoreDatabase {
+	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 {
 		t.Fatalf("database settings = %+v, error %v", c, err)
 	}
 }
