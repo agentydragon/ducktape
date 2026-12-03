@@ -219,6 +219,7 @@ manifest:
     jsii: jsii
     jsonlines: jsonlines
     jsonpatch: jsonpatch
+    jsonpatch_cli: jsonpatch
     jsonpath_ng: jsonpath_ng
     jsonpointer: jsonpointer
     jsonref: jsonref
