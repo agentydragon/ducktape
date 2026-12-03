@@ -46,6 +46,31 @@ moves with the authority.
    and after replacing every remaining native read, watch, status update, identity guard and GC
    dependency. Run the session, revocation and issuance tests again after retirement.
 
+## Evidence required before activation
+
+- Run a disposable deployment with the same serving binaries and one persistent Session. Admit and
+  finish a turn before import. After importing the fenced snapshot, retain the Pod and Session IDs,
+  the original credential ID and URI, and the history prefix. Admit and finish the next turn,
+  and confirm that the previous command and its side effect were not replayed. Exercise a fresh
+  connection with unchanged trust settings. A fixture command that only queues the input is not
+  evidence that the turn completes.
+- Independently trigger cert-manager renewal after the handoff. The Certificate and Secret UIDs,
+  credential ID and URI must remain the same; the certificate revision and leaf must change.
+  Confirm the running workload observes the new leaf and authenticates on a new connection.
+  Renewal while its Certificate still has a native owner does not validate CRD retirement.
+- Deploy a PolicyService-backed issuer event driver and validate new issue, rotation and
+  orphan cleanup. Any detached Certificate retained across CRD retirement needs a verified
+  registration owner before it may be adopted or deleted. Do not delete a Secret while its
+  Certificate can still reissue it.
+- Replace the KubeVirt launcher admission check that reads native registration spec and status.
+  It needs an authoritative proof of the exact accepted VMI and its credential before the
+  database cutover. The sealed native snapshot cannot authorize new VMIs. Do not maintain a
+  mutable copy of registration in Kubernetes to satisfy this check.
+- Move the standing declarations with an explicit transfer of the existing registration
+  incarnation. Test that stale Flux and Kubernetes writers cannot rotate, prune or replace it.
+  Hand off Action Pod ownership before CRD retirement and prove a late revoke cannot remove a
+  replacement box.
+
 ## Rollback
 
 Before authority moves, restore Kubernetes writers only after confirming that Kubernetes remains

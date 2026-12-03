@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 
@@ -703,4 +704,100 @@ func TestRevokingDeletesTheRecordAndItsSecret(t *testing.T) {
 		err := objects.Get(ctx, types.NamespacedName{Namespace: testNamespace, Name: accepted.SecretName}, &corev1.Secret{})
 		return apierrors.IsNotFound(err), fmt.Sprint(err)
 	})
+}
+
+func TestCertificateOwnerHandoffPreservesCertificateAndSecret(t *testing.T) {
+	const uid = "00000000-0000-0000-0000-000000000023"
+	const id = "0123456789abcdef0123456789abcdef"
+	const name = "registration-handoff"
+	record := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name, UID: uid, Generation: 1},
+		Status: workloadapi.WorkloadCredentialStatus{
+			URI:          "spiffe://agentplane/" + testNamespace + "/" + name + "/" + id,
+			CredentialID: id, SecretName: "svid-registration-handoff",
+		},
+	}
+	certificate := certificateObject(record, testIssuer, record.Status.SecretName, record.Status.URI, id)
+	certificate.SetUID("00000000-0000-0000-0000-000000000024")
+	if err := unstructured.SetNestedSlice(certificate.Object, []any{map[string]any{"type": "Ready", "status": "True"}}, "status", "conditions"); err != nil {
+		t.Fatal(err)
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Namespace: record.Namespace, Name: record.Status.SecretName},
+		Type:       corev1.SecretTypeTLS,
+		Data:       map[string][]byte{corev1.TLSCertKey: []byte("cert"), corev1.TLSPrivateKeyKey: []byte("key")},
+	}
+	secret.Labels = map[string]string{RecordUIDLabel: uid, CredentialIDLabel: id}
+	secret.Annotations = map[string]string{certificateNameAnnotation: secret.Name}
+	scheme := runtime.NewScheme()
+	if err := corev1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := workloadapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	objects := clientfake.NewClientBuilder().WithScheme(scheme).WithObjects(certificate, secret, record).Build()
+	key := client.ObjectKeyFromObject(certificate)
+	before := NewCertificate()
+	if err := objects.Get(t.Context(), key, before); err != nil {
+		t.Fatal(err)
+	}
+	wrong := record.DeepCopy()
+	wrong.UID = "00000000-0000-0000-0000-000000000025"
+	if err := HandoffCertificateOwner(t.Context(), objects, wrong, testIssuer); err == nil {
+		t.Fatal("the wrong registration detached the live Certificate")
+	}
+	for range 2 {
+		if err := HandoffCertificateOwner(t.Context(), objects, record, testIssuer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	after := NewCertificate()
+	if err := objects.Get(t.Context(), key, after); err != nil {
+		t.Fatal(err)
+	}
+	if after.GetUID() != before.GetUID() || len(after.GetOwnerReferences()) != 0 || after.GetAnnotations()[RegistrationOwnerAnnotation] != uid ||
+		!reflect.DeepEqual(before.Object["spec"], after.Object["spec"]) || !reflect.DeepEqual(before.Object["status"], after.Object["status"]) {
+		t.Fatal("handoff changed Certificate identity or provisioning data")
+	}
+	replacement := &Reconciler{
+		Registrations: nativeRegistrations{objects}, Client: objects, APIReader: objects,
+		Issuer: testIssuer, AllowDetachedCertificates: true,
+	}
+	issued, err := replacement.ensureCertificate(t.Context(), record, record.Status)
+	if err != nil || !issued.ready {
+		t.Fatalf("replacement issuer did not keep the ready Certificate: %+v, %v", issued, err)
+	}
+	if replacement.ownsCertificate(after, wrong) {
+		t.Fatal("replacement issuer accepted a different registration's certificate")
+	}
+	tampered := after.DeepCopy()
+	if err := unstructured.SetNestedStringSlice(tampered.Object, []string{"spiffe://agentplane/other"}, "spec", "uris"); err != nil {
+		t.Fatal(err)
+	}
+	if replacement.ownsCertificate(tampered, record) {
+		t.Fatal("replacement issuer trusted a provenance mark without matching the URI")
+	}
+	var got corev1.Secret
+	if err := objects.Get(t.Context(), client.ObjectKeyFromObject(secret), &got); err != nil || !reflect.DeepEqual(got.Data, secret.Data) {
+		t.Fatalf("handoff changed Secret data: %v", err)
+	}
+	if err := replacement.SweepDetachedCertificates(t.Context(), record.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.Get(t.Context(), key, NewCertificate()); err != nil {
+		t.Fatalf("cleanup removed a live Certificate: %v", err)
+	}
+	if err := objects.Delete(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	if err := replacement.SweepDetachedCertificates(t.Context(), record.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if err := objects.Get(t.Context(), key, NewCertificate()); !apierrors.IsNotFound(err) {
+		t.Fatalf("orphaned Certificate remains: %v", err)
+	}
+	if err := objects.Get(t.Context(), key, &corev1.Secret{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("orphaned Secret remains: %v", err)
+	}
 }

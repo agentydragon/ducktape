@@ -198,7 +198,7 @@ func sandboxExecutors(
 	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
-	var records client.Client
+	var records client.Reader
 	for key, group := range groups.Groups() {
 		binding, isSandbox := group.Executor.(catalog.PodBinding)
 		if !isSandbox {
@@ -213,16 +213,18 @@ func sandboxExecutors(
 				return nil, err
 			}
 			exec = sandbox.KubernetesExec(kube, kubeClient)
-			scheme := runtime.NewScheme()
-			if err := workloadapi.AddToScheme(scheme); err != nil {
-				return nil, err
-			}
-			// Uncached: a box's credential is read back as the API server holds it.
-			if records, err = client.New(kube, client.Options{Scheme: scheme}); err != nil {
-				return nil, err
-			}
 			if credentials == nil {
-				if credentials, err = requester.New(records, records); err != nil {
+				scheme := runtime.NewScheme()
+				if err := workloadapi.AddToScheme(scheme); err != nil {
+					return nil, err
+				}
+				// A native credential is read from the API server, without a cache.
+				native, err := client.New(kube, client.Options{Scheme: scheme})
+				if err != nil {
+					return nil, err
+				}
+				records = native
+				if credentials, err = requester.New(native, native); err != nil {
 					return nil, err
 				}
 			}

@@ -44,7 +44,7 @@ func TestAcceptPodLeavesSnapshotsUnchanged(t *testing.T) {
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: sandbox.Name, UID: "pod-uid", ResourceVersion: "11", Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: id}}}
 	beforeSandbox, beforePod, beforeRecord := sandbox.DeepCopy(), pod.DeepCopy(), record.DeepCopy()
 	credentials := &recordingRequester{issued: requester.Issued{ID: id, Accepted: true}}
-	requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: identity}, Record: record}
+	requests := Requests{Requester: credentials, Identity: LiveIdentity{Identity: identity}, Record: requester.InspectRecord(record, Owner(sandbox))}
 	outcome, err := requests.Decide(context.Background(), sandbox, Workload{Pod: pod}, true, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	}, Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: oldIdentity.Name, UID: oldIdentity.UID}}}}
 	t.Run("running keeps deleted identity", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: MissingIdentity{}, Record: record}
+		requests := Requests{Requester: credentials, Identity: MissingIdentity{}, Record: requester.InspectRecord(record, Owner(sandbox))}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
 		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != oldIdentity.UID {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
@@ -85,7 +85,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	})
 	t.Run("running rejects same-name recreated identity", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: record}
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(record, Owner(sandbox))}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
 		if err != nil || !changed || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 			t.Fatalf("changed=%v, err=%v, requester=%+v", changed, err, credentials)
@@ -93,7 +93,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 	})
 	t.Run("next start revokes before changing subject", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: record}
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(record, Owner(sandbox))}
 		_, gate, err := requests.RequestStart(context.Background(), sandbox)
 		if err != nil || gate == nil || gate.Reason != "IdentityChanged" || len(credentials.requests) != 0 || len(credentials.revoked) != 1 {
 			t.Fatalf("gate=%v, err=%v, requester=%+v", gate, err, credentials)
@@ -106,7 +106,7 @@ func TestSubjectSnapshotsPreserveIdentityAndOwnerUIDFences(t *testing.T) {
 		predecessor := record.DeepCopy()
 		predecessor.OwnerReferences[0].UID = "predecessor-sandbox-uid"
 		credentials := &recordingRequester{}
-		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: predecessor}
+		requests := Requests{Requester: credentials, Identity: recreatedIdentity, Record: requester.InspectRecord(predecessor, Owner(sandbox))}
 		_, changed, _, err := requests.RequestIncarnation(context.Background(), sandbox, requester.Pod{Name: sandbox.Name, UID: "pod-uid"})
 		if err != nil || changed || len(credentials.requests) != 1 || credentials.requests[0].Subject.UID != recreatedIdentity.Identity.UID {
 			t.Fatalf("changed=%v, err=%v, requests=%+v", changed, err, credentials.requests)
@@ -130,7 +130,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 
 	t.Run("running incarnation with its record keeps the recorded subject", func(t *testing.T) {
 		credentials := &recordingRequester{}
-		_, changed, pending, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: record}.RequestIncarnation(context.Background(), sandbox, pod)
+		_, changed, pending, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: requester.InspectRecord(record, Owner(sandbox))}.RequestIncarnation(context.Background(), sandbox, pod)
 		if err != nil || changed || pending != nil || len(credentials.requests) != 1 || credentials.requests[0].Subject != recorded || len(credentials.revoked) != 0 {
 			t.Fatalf("changed=%v pending=%v err=%v requester=%+v", changed, pending, err, credentials)
 		}
@@ -145,7 +145,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	t.Run("a record naming no Identity is replaced whatever the view says, since it cannot authenticate", func(t *testing.T) {
 		legacy := record.DeepCopy()
 		legacy.Spec.Subject = workloadapi.Subject{}
-		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: UnknownIdentity{}, Record: legacy}.RequestIncarnation(context.Background(), sandbox, pod)
+		_, changed, _, err := Requests{Requester: &recordingRequester{}, Identity: UnknownIdentity{}, Record: requester.InspectRecord(legacy, Owner(sandbox))}.RequestIncarnation(context.Background(), sandbox, pod)
 		if err != nil || !changed {
 			t.Fatalf("changed=%v err=%v, want the legacy-subject record replaced", changed, err)
 		}
@@ -159,7 +159,7 @@ func TestUnknownIdentityNeverReplacesOrRevokesButBlocksAStart(t *testing.T) {
 	for name, record := range map[string]*workloadapi.WorkloadCredential{"with a record": record, "without a record": nil} {
 		t.Run("start "+name+" is refused without requesting or revoking", func(t *testing.T) {
 			credentials := &recordingRequester{}
-			_, gate, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: record}.RequestStart(context.Background(), sandbox)
+			_, gate, err := Requests{Requester: credentials, Identity: UnknownIdentity{}, Record: requester.InspectRecord(record, Owner(sandbox))}.RequestStart(context.Background(), sandbox)
 			if err != nil || gate == nil || gate.Reason != ReasonIdentityUnknown || len(credentials.requests) != 0 || len(credentials.revoked) != 0 {
 				t.Fatalf("gate=%v err=%v requester=%+v", gate, err, credentials)
 			}

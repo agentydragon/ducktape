@@ -188,7 +188,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	startReplica := func() *replica {
 		t.Helper()
 		identities := policyFixture.View()
-		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled())
+		server, err := New(c, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

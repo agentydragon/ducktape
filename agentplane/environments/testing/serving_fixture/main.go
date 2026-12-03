@@ -90,7 +90,7 @@ func run() error {
 		},
 		ServiceReaders: callers, ServiceManagers: callers, ServiceOperators: callers,
 		RuntimeProxy: runtimeProxy,
-	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled())
+	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), nil)
 	if err != nil {
 		return err
 	}

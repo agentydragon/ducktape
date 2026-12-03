@@ -22,7 +22,7 @@ func (s *Service) ConfigureWorkloadResolution(readers []string) error {
 		return nil
 	}
 	var err error
-	s.workloadResolver, err = resolver.New(s.objects, s.workloadNamespaces, s.identities)
+	s.workloadResolver, err = resolver.New(workloadRecordReader{service: s}, s.workloadNamespaces, s.identities)
 	return err
 }
 

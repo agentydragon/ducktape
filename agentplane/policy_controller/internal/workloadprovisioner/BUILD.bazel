@@ -1,0 +1,13 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "workloadprovisioner",
+    srcs = ["driver.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/workloadprovisioner",
+    visibility = ["//agentplane/policy_controller:__subpackages__"],
+    deps = [
+        "//agentplane/identity/credentials/issuer",
+        "@io_k8s_sigs_controller_runtime//:controller-runtime",
+        "@io_k8s_sigs_controller_runtime//pkg/client",
+    ],
+)

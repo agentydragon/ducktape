@@ -125,7 +125,7 @@ type Inventory struct {
 	client      kubernetes.Interface
 	exec        Exec
 	credentials requester.Requester
-	// records reads WorkloadCredentials from the API server, uncached, to decide whether a box may be bound.
+	// records is the native reader. An opted-in provisioner inspects through PolicyService instead.
 	records client.Reader
 	// execGrace is how long an exec may run past its script's timeout, which `timeout` enforces in the container,
 	// before this side stops waiting and reports that the script timed out.
@@ -324,17 +324,32 @@ func (i *Inventory) issue(ctx context.Context, caller Identity, request requeste
 	return issued, !appeared, err
 }
 
+func (i *Inventory) inspect(ctx context.Context, owner requester.Owner) (*requester.Snapshot, error) {
+	if inspector, ok := i.credentials.(requester.Inspector); ok {
+		return inspector.Inspect(ctx, owner)
+	}
+	var record workloadapi.WorkloadCredential
+	err := i.records.Get(ctx, types.NamespacedName{Namespace: owner.Namespace, Name: owner.Name}, &record)
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return requester.InspectRecord(&record, owner), nil
+}
+
 func (i *Inventory) stamp(ctx context.Context, caller Identity, name, templateName string, template *corev1.PodTemplateSpec) error {
 	request := credentialOwner(i.binding.Namespace, caller, name)
 	issued, fresh, err := i.issue(ctx, caller, request, name)
 	if err != nil || !fresh {
 		return err
 	}
-	var record workloadapi.WorkloadCredential
-	if err := i.records.Get(ctx, types.NamespacedName{Namespace: request.Owner.Namespace, Name: request.Owner.Name}, &record); err != nil {
+	record, err := i.inspect(ctx, request.Owner)
+	if err != nil {
 		return err
 	}
-	if record.Status.CredentialID != issued.ID {
+	if record == nil || record.Deleting || record.CredentialID != issued.ID {
 		return &UnavailableError{fmt.Sprintf("the credential of sandbox %q changed as it was created; create it again", name)}
 	}
 	spec := *template.Spec.DeepCopy()
@@ -355,7 +370,7 @@ func (i *Inventory) stamp(ctx context.Context, caller Identity, name, templateNa
 			// owner reference to the Pod: the Pod must name the record's Secret when it is created.
 			OwnerReferences: []metav1.OwnerReference{{
 				APIVersion: workloadapi.SchemeGroupVersion.String(), Kind: workloadapi.Kind,
-				Name: record.Name, UID: record.UID, Controller: new(true),
+				Name: request.Owner.Name, UID: record.UID, Controller: new(true),
 			}},
 		},
 		// TODO(sandbox-lifetime): a forgotten box keeps its share of the namespace's quota until someone disposes of
@@ -411,21 +426,22 @@ func withCredential(spec *corev1.PodSpec, secretName string) {
 // is bound; binding one that has since rotated would accept an ID the Pod does not hold.
 func (i *Inventory) bind(ctx context.Context, caller Identity, pod *corev1.Pod) error {
 	request := credentialOwner(i.binding.Namespace, caller, pod.Labels[nameLabel])
-	var record workloadapi.WorkloadCredential
-	if err := i.records.Get(ctx, types.NamespacedName{Namespace: request.Owner.Namespace, Name: request.Owner.Name}, &record); apierrors.IsNotFound(err) {
+	pin := boxRecordUID(pod)
+	if pin == "" {
 		return nil
-	} else if err != nil {
+	}
+	request.Owner.ExpectedUID = pin
+	record, err := i.inspect(ctx, request.Owner)
+	if err != nil {
 		return err
 	}
-	owner := metav1.GetControllerOfNoCopy(pod)
-	if owner == nil || owner.UID != record.UID || record.Status.CredentialID != pod.Labels[credentialLabel] ||
-		(record.Spec.Binding != nil && record.Spec.Binding.PodUID != pod.UID) {
+	if record == nil || record.Deleting || record.CredentialID != pod.Labels[credentialLabel] ||
+		(record.RequestedPodUID != "" && record.RequestedPodUID != pod.UID) {
 		return nil
 	}
 	request.Binding = requester.Pod{Name: pod.Name, UID: pod.UID}
-	request.Owner.ExpectedUID = record.UID
 	request.ExpectedCredentialID = pod.Labels[credentialLabel]
-	_, err := i.credentials.Ensure(ctx, request)
+	_, err = i.credentials.Ensure(ctx, request)
 	if errors.Is(err, requester.ErrRecordChanged) {
 		return nil
 	}
@@ -484,17 +500,22 @@ func (i *Inventory) Dispose(ctx context.Context, caller Identity, name string) (
 // revoke deletes the record pod runs under, if it still does: a record of the name that does not own pod is another
 // box's.
 func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod) error {
-	var record workloadapi.WorkloadCredential
-	if err := i.records.Get(ctx, types.NamespacedName{Namespace: pod.Namespace, Name: pod.Name}, &record); apierrors.IsNotFound(err) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if box := metav1.GetControllerOfNoCopy(pod); box == nil || box.UID != record.UID {
+	pin := boxRecordUID(pod)
+	if pin == "" {
 		return nil
 	}
-	owner := requester.Owner{Namespace: record.Namespace, Name: record.Name, ExpectedUID: record.UID, Holder: requester.Unowned{Labels: callerLabels(caller)}}
+	owner := requester.Owner{Namespace: pod.Namespace, Name: pod.Name, ExpectedUID: pin, Holder: requester.Unowned{Labels: callerLabels(caller)}}
 	return i.credentials.Revoke(ctx, owner)
+}
+
+// The native Pod controller reference pins its registration. Do not replace this with an
+// unverified Pod label when the Kubernetes owner reference is eventually retired.
+func boxRecordUID(pod *corev1.Pod) types.UID {
+	owner := metav1.GetControllerOfNoCopy(pod)
+	if owner == nil || owner.APIVersion != workloadapi.SchemeGroupVersion.String() || owner.Kind != workloadapi.Kind || owner.Name != pod.Name {
+		return ""
+	}
+	return owner.UID
 }
 
 // Run runs script in the caller's box, which must be ready. The caps are this group's at most: submission already

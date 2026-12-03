@@ -8,6 +8,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // policyServiceRequester sends the same request through the provisioner's service SVID. A
@@ -16,7 +17,7 @@ type policyServiceRequester struct {
 	policy policypb.PolicyServiceClient
 }
 
-func NewPolicyService(policy policypb.PolicyServiceClient) (Requester, error) {
+func NewPolicyService(policy policypb.PolicyServiceClient) (Lifecycle, error) {
 	if policy == nil {
 		return nil, errors.New("PolicyService client is required")
 	}
@@ -39,6 +40,29 @@ func policyOwner(owner Owner) *policypb.WorkloadRegistrationOwner {
 		}
 	}
 	return msg
+}
+
+func (r *policyServiceRequester) Inspect(ctx context.Context, owner Owner) (*Snapshot, error) {
+	if err := checkOwner(owner); err != nil {
+		return nil, err
+	}
+	response, err := r.policy.InspectWorkloadRegistration(ctx, &policypb.InspectWorkloadRegistrationRequest{
+		Owner: policyOwner(owner), ExpectedRecordUid: string(owner.ExpectedUID),
+	})
+	if status.Code(err) == codes.NotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if response.GetRecordUid() == "" {
+		return nil, errors.New("PolicyService returned a registration without its UID")
+	}
+	return &Snapshot{
+		UID: types.UID(response.GetRecordUid()), CredentialID: response.GetCredentialId(),
+		Subject:         Identity{Name: response.GetSubject().GetName(), UID: types.UID(response.GetSubject().GetUid())},
+		RequestedPodUID: types.UID(response.GetRequestedPodUid()), Deleting: response.GetDeleting(),
+	}, nil
 }
 
 func (r *policyServiceRequester) Ensure(ctx context.Context, request Request) (Credential, error) {
