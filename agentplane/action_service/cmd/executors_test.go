@@ -62,7 +62,7 @@ func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) 
 }
 
 func TestKubernetesBackedExecutorsRequireKubernetes(t *testing.T) {
-	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `null`), nil, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `null`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
 	}
 
