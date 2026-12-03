@@ -619,23 +619,38 @@ the destination. The chart already derives addresses from service references. Th
 reads its routes at startup.
 [HTTP routes](../../cluster/cdk8s/agentplane/workload_routes.py) · [gRPC routes](../../cluster/cdk8s/agentplane/platform_routes.py) · [Tunnel targets](../../cluster/cdk8s/agentplane/chart.py) · [Tunnel admission](https://github.com/agentydragon/ducktape/blob/e4e6fb9440ab0d439b7795129041d2d605482cbb/agentplane/egress/internal/proxy/passthrough.go)
 
-**Recommendation for review.** Let a sidecar dial a configured workload-facing service
-directly over mutual TLS when it can reach that service and the service enforces the
-required authority. In staging, inference is a candidate once its spending and revocation
-contract is settled. This would let a hosted harness open a model stream during an outage
-confined to egress admission history. Central would no longer record the tunnel opening.
-That record describes a connection, which can carry several requests. Decide whether that
-evidence is needed and where to record it. Opening a
-direct network path also makes the listener reachable from other processes sharing the
-sandbox network. Check which methods and authentication modes the listener exposes there.
+**Recommendation for review.** Give workload-facing services stable logical names and let
+central own the mapping to deployment addresses. A sandbox outside the cluster can reach one
+gateway, and moving a backend behind its logical name requires no sandbox update. Two
+implementations differ in who can speak for a sandbox:
 
-A remote Environment that can reach only one Agentplane address has a reason to keep the
-tunnel. The sidecar still needs a stable service name and expected peer identity. Only the
-gateway needs to resolve that name on the private network. In either layout, stable service
-names let replicas move without a sidecar rollout. Use deployment configuration and the
-existing service references to generate the routes and network rules each installation needs.
-Compare the two paths on inference before migrating other services. The current rollout
-preserves the hosted CONNECT path.
+- **End-to-end mTLS through central.** Central looks up the logical name and opens a tunnel.
+  The sidecar can verify the destination with one naming rule if service certificates carry
+  the corresponding identity. Today the short name `sessions` maps to
+  `spiffe://agentplane/session-dispatcher`. A common convention would require choosing
+  canonical names or adding the logical DNS names to server certificates. The Dispatcher still
+  sees the sandbox certificate. If a route points to the wrong service, the handshake fails.
+- **Gateway terminates the workload request.** The sidecar authenticates central. Central
+  authenticates the sandbox, looks up the logical name, verifies the backend certificate and
+  originates the backend request. This is a reverse proxy for first-party calls. A successful
+  CONNECT from today's opaque tunnel only confirms tunnel admission. On a new gateway-to-Sessions
+  connection, the Dispatcher sees the gateway certificate. To authorize `SubmitInput` as the
+  sandbox, it would need to accept the gateway as an actor for that method and verify the
+  effective Identity and its current authority. A compromised gateway with that delegation could
+  submit input as a sandbox on the methods granted to it. The current Dispatcher delegation
+  profile requires Action provenance. A gateway forwarding ordinary sandbox traffic has no
+  Action receipt.
+  [Dispatcher caller proof](../session_dispatcher/dispatcher/SPEC.md#caller-proof) · [Delegated authorization](../docs/delegated_authorization.md)
+
+Inference is the first candidate for gateway termination: the combined process owns the handler
+and can pass it the Identity authenticated on the sidecar connection. Keep its inference-specific
+authorization and attribution. For separately deployed services such as Sessions, prefer a tunnel
+with end-to-end workload proof unless there is a reason to grant central delegation. Direct mTLS
+from a managed sandbox remains an option where connectivity and independence from the egress
+admission database matter more. A direct route also changes network reachability and which
+connection openings central records. The local gRPC listener has a separate method-prefix routing
+table. Moving HTTP routes alone would leave that table in the sidecar. The current staged
+rollout preserves the hosted CONNECT path while these alternatives are under review.
 
 ### How should the proxy read policy?
 
