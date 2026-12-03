@@ -196,6 +196,9 @@ func serveConfigured(
 	}
 	serviceURIs := append(slices.Clone(readers), writers...)
 	serviceURIs = append(serviceURIs, managers...)
+	if lookup.reader != "" {
+		serviceURIs = append(serviceURIs, lookup.reader)
+	}
 	for uri := range claimOwners {
 		serviceURIs = append(serviceURIs, uri)
 	}
