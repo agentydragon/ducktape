@@ -1,5 +1,5 @@
 {
-  "checksum": "9ee917a938ef4a203416eec84f89d73c776965ff94acf33aae447948c32af23d",
+  "checksum": "391e8e5d42fccd53d1f67b6227533ea6febf698ffa1d53ab16e69d7a55aeeedf",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -23565,21 +23565,21 @@
       ],
       "version": "0.13.1"
     },
-    "mac_address 1.1.8": {
+    "mac_address 1.2.1": {
       "common_attrs": {
         "deps": {
           "common": [],
           "selects": {
             "cfg(any(target_os = \"linux\", target_os = \"macos\", target_os = \"freebsd\", target_os = \"netbsd\", target_os = \"openbsd\", target_os = \"android\", target_os = \"illumos\"))": [
               {
-                "id": "nix 0.29.0",
+                "id": "nix 0.31.4",
                 "target": "nix"
               }
             ],
             "cfg(windows)": [
               {
-                "id": "winapi 0.3.9",
-                "target": "winapi"
+                "id": "windows-sys 0.61.2",
+                "target": "windows_sys"
               }
             ]
           }
@@ -23594,11 +23594,11 @@
         "MIT"
       ],
       "name": "mac_address",
-      "package_url": "https://github.com/rep-nop/mac_address",
+      "package_url": "https://github.com/repnop/mac_address",
       "repository": {
         "Http": {
-          "sha256": "c0aeb26bf5e836cc1c341c8106051b573f1766dfa05aa87f0b98be5e51b02303",
-          "url": "https://static.crates.io/crates/mac_address/1.1.8/download"
+          "sha256": "f3d0581a75c45969c63afd2bb87b1d8b25cfcc556c7a918cf9bb13b0fe8d2381",
+          "url": "https://static.crates.io/crates/mac_address/1.2.1/download"
         }
       },
       "targets": [
@@ -23609,7 +23609,7 @@
           }
         }
       ],
-      "version": "1.1.8"
+      "version": "1.2.1"
     },
     "macro_rules_attribute 0.2.3": {
       "common_attrs": {
@@ -25067,65 +25067,6 @@
         }
       ],
       "version": "0.28.0"
-    },
-    "nix 0.29.0": {
-      "build_script_attrs": {
-        "deps": [
-          {
-            "id": "cfg_aliases 0.2.2",
-            "target": "cfg_aliases"
-          }
-        ]
-      },
-      "common_attrs": {
-        "deps": [
-          {
-            "id": "bitflags 2.11.1",
-            "target": "bitflags"
-          },
-          {
-            "id": "cfg-if 1.0.4",
-            "target": "cfg_if"
-          },
-          {
-            "id": "libc 0.2.191",
-            "target": "libc"
-          }
-        ],
-        "edition": "2021",
-        "extra_deps": [
-          ":build_script_build"
-        ]
-      },
-      "library_target_name": "nix",
-      "license": "MIT",
-      "license_file": "LICENSE",
-      "license_ids": [
-        "MIT"
-      ],
-      "name": "nix",
-      "package_url": "https://github.com/nix-rust/nix",
-      "repository": {
-        "Http": {
-          "sha256": "71e2746dc3a24dd78b3cfcb7be93368c6de9963d30f43a6a73998a9cf4b17b46",
-          "url": "https://static.crates.io/crates/nix/0.29.0/download"
-        }
-      },
-      "targets": [
-        {
-          "Library": {
-            "crate_name": "nix",
-            "crate_root": "src/lib.rs"
-          }
-        },
-        {
-          "BuildScript": {
-            "crate_name": "build_script_build",
-            "crate_root": "build.rs"
-          }
-        }
-      ],
-      "version": "0.29.0"
     },
     "nix 0.31.4": {
       "build_script_attrs": {
