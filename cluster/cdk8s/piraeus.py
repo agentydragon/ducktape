@@ -62,7 +62,7 @@ _RUNFILES_ROOT = Runfiles.CreateOrRaise().root()
 _REACTOR_CONFIG_PATCH = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-reactor-patch.yaml").read_text()
 _DRBD_ALLOY_CONFIG = (_RUNFILES_ROOT / "ducktape/cluster/cdk8s/piraeus-drbd-metrics.alloy").read_text()
 _DRBD_ALLOY_CONFIG_MAP = "piraeus-drbd-alloy"
-_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.21.1"
+_DRBD_ALLOY_IMAGE = "docker.io/grafana/alloy:v1.22.0"
 _DRBD_ALLOY_LABELS = {"app.kubernetes.io/name": "piraeus-drbd-metrics"}
 # Online discard hands blocks freed by deletes back to the overcommitted LVM-thin pools.
 # The CSI driver copies mountOpts into each volume's context at creation, so existing PVs

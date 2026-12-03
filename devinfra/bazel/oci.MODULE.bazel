@@ -37,10 +37,10 @@ use_repo(oci, "grafana_visual", "grafana_visual_linux_amd64", "prometheus_visual
 # Validate the log-collector configuration with Alloy's real parser and components.
 oci.pull(
     name = "alloy_config",
-    digest = "sha256:4039c971193053a84e53dd9ed3e7d4561c069256b024631cd3498a353ed7ece8",
+    digest = "sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
     image = "mirror.gcr.io/grafana/alloy",
     platforms = ["linux/amd64"],
-    tag = "v1.21.1",
+    tag = "v1.22.0",
 )
 use_repo(oci, "alloy_config", "alloy_config_linux_amd64")
 
