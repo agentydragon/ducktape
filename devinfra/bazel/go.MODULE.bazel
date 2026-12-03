@@ -397,8 +397,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "golang.org/x/sync",
-    sum = "h1:KameEIfc1IkluZyXWLn39Wd4tURc6GbCiISGiZm2bQk=",
-    version = "v0.23.0",
+    sum = "h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=",
+    version = "v0.25.0",
 )
 go_deps.module(
     path = "k8s.io/gengo/v2",
@@ -705,8 +705,8 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "golang.org/x/sync",
-    sum = "h1:iqiDrGoDgyuvAKrhLQthUEzU/R378N78gXbBjxed7oA=",
-    version = "v0.24.0",
+    sum = "h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=",
+    version = "v0.25.0",
 )
 session_go_deps.module(
     path = "google.golang.org/genproto/googleapis/rpc",
