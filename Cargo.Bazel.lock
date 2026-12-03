@@ -1,5 +1,5 @@
 {
-  "checksum": "7d21abd08e8c38abe6018eb1ead8ab40aa3e7efe68e8686826f3d72e1202de2e",
+  "checksum": "4f563371d9799f1791a6b9da9a5f07b87dd61830ef12d78768934fabfedcc929",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -13436,7 +13436,7 @@
       ],
       "version": "4.9.1"
     },
-    "fastrand 2.4.1": {
+    "fastrand 2.5.0": {
       "common_attrs": {
         "crate_features": [
           "alloc",
@@ -13456,8 +13456,8 @@
       "package_url": "https://github.com/smol-rs/fastrand",
       "repository": {
         "Http": {
-          "sha256": "9f1f227452a390804cdb637b74a86990f2a7d7ba4b7d5693aac9b4dd6defd8d6",
-          "url": "https://static.crates.io/crates/fastrand/2.4.1/download"
+          "sha256": "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223",
+          "url": "https://static.crates.io/crates/fastrand/2.5.0/download"
         }
       },
       "targets": [
@@ -13468,7 +13468,7 @@
           }
         }
       ],
-      "version": "2.4.1"
+      "version": "2.5.0"
     },
     "fax 0.2.7": {
       "common_attrs": {
@@ -28062,7 +28062,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "fastrand 2.4.1",
+            "id": "fastrand 2.5.0",
             "target": "fastrand"
           },
           {
@@ -28100,7 +28100,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "fastrand 2.4.1",
+            "id": "fastrand 2.5.0",
             "target": "fastrand"
           },
           {
@@ -32828,7 +32828,7 @@
             "target": "bytes"
           },
           {
-            "id": "fastrand 2.4.1",
+            "id": "fastrand 2.5.0",
             "target": "fastrand"
           },
           {
@@ -41784,7 +41784,7 @@
         "deps": {
           "common": [
             {
-              "id": "fastrand 2.4.1",
+              "id": "fastrand 2.5.0",
               "target": "fastrand"
             },
             {
