@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +16,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/informer"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -25,7 +25,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -307,14 +306,6 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	binding = namespace.identities.DatabasePolicyBinding(t, binding.Name)
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	// The informer judges the binding once it has listed every kind, so its first ActionsReady is its last.
-	var ready *metav1.Condition
-	eventually.Eventually(t, "the binding's ActionsReady", func() bool {
-		stored := namespace.identities.DatabasePolicyBinding(t, binding.Name)
-		ready = meta.FindStatusCondition(stored.Status.Conditions, informer.ActionsReady.Type)
-		return ready != nil
-	})
-
 	workloadView := &action_servicepb.CallerActionPolicy{
 		Subject: accountView(callerAccount), Synced: true,
 		Bindings: []*action_servicepb.CallerBinding{{
@@ -338,11 +329,6 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 		},
 		MissingPolicySets: []string{"test-missing-set"},
 		Generation:        &binding.Generation,
-		// A binding with a set refused or missing is not ready.
-		Ready: &action_servicepb.ReadyCondition{
-			Status: action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE, Reason: ready.Reason, Message: ready.Message,
-			ObservedGeneration: &ready.ObservedGeneration,
-		},
 	}
 	subject := accountView(callerAccount)
 	for name, tc := range map[string]struct {
@@ -355,7 +341,7 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 
 		"an operator naming the subject": {s.operatorToken, subject, operatorView},
 	} {
-		// The index learns of the condition from its watch, after the API server holds it.
+		// The view follows the same current resolution that admission uses; persisted status is not part of it.
 		var got *action_servicepb.CallerActionPolicy
 		err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 			var err error
@@ -365,6 +351,24 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 					if set.Refused != nil {
 						set.Refused = proto.String("")
 					}
+				}
+			}
+			if name == "an operator naming the subject" {
+				if len(got.GetBindings()) != 1 {
+					return false, err
+				}
+				ready := got.GetBindings()[0].GetReady()
+				if ready == nil || ready.GetStatus() != action_servicepb.ConditionStatus_CONDITION_STATUS_FALSE ||
+					ready.GetReason() != policyapi.PolicySetUnavailable ||
+					ready.GetObservedGeneration() != binding.Generation ||
+					!strings.Contains(ready.GetMessage(), "test-missing-set") ||
+					!strings.Contains(ready.GetMessage(), "test-refused-set") {
+					return false, err
+				}
+			}
+			for _, view := range []*action_servicepb.CallerActionPolicy{got, tc.want} {
+				for _, binding := range view.GetBindings() {
+					binding.Ready = nil
 				}
 			}
 			return proto.Equal(got, tc.want), err

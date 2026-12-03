@@ -45,7 +45,7 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 			Subject: policyapi.Subject{Namespace: namespace, Name: "bound"}, PolicySets: []string{"set"},
 		},
 		Status: policyapi.Status{Conditions: []metav1.Condition{{
-			Type: "ActionsReady", Status: metav1.ConditionTrue, Reason: "Applied", LastTransitionTime: metav1.Now(),
+			Type: "EnvironmentReady", Status: metav1.ConditionTrue, Reason: "Applied", LastTransitionTime: metav1.Now(),
 		}}},
 	}
 	set := &policyapi.PolicySet{
@@ -97,7 +97,7 @@ func TestDatabaseBindingKeepsNativeGrantIdentityAndExpires(t *testing.T) {
 	if err := r.readBinding(ctx, req.NamespacedName, binding); err != nil {
 		t.Fatal(err)
 	}
-	if !meta.IsStatusConditionTrue(binding.Status.Conditions, KubernetesReady) || !meta.IsStatusConditionTrue(binding.Status.Conditions, "ActionsReady") {
+	if !meta.IsStatusConditionTrue(binding.Status.Conditions, KubernetesReady) || !meta.IsStatusConditionTrue(binding.Status.Conditions, "EnvironmentReady") {
 		t.Fatalf("binding conditions = %+v", binding.Status.Conditions)
 	}
 	expires := metav1.NewTime(time.Now().Add(-time.Minute))

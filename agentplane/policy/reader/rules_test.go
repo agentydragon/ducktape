@@ -68,7 +68,7 @@ func TestTheConditionFollowsTheSetsABindingNames(t *testing.T) {
 	f.create(f.policyBinding("test-grant", "test-early", "test-late"))
 	// Another reader's condition, which this one must leave alone.
 	f.policy.ReportBindingCondition(t, "test-grant", &resourcepb.Condition{
-		Type: "ActionsReady", Status: "True", Reason: "Applied", Message: "previous reader report",
+		Type: "EnvironmentReady", Status: "True", Reason: "Applied", Message: "another service report",
 	})
 	f.start()
 

@@ -140,7 +140,15 @@ export const BINDINGS: PolicyBinding[] = [
     },
     status: {
       conditions: state
-        ? [{ type: "ActionsReady", status: state, reason: "Valid", message: "spec accepted", observedGeneration: 1n }]
+        ? [
+            {
+              type: "KubernetesReady",
+              status: state,
+              reason: "Valid",
+              message: "spec accepted",
+              observedGeneration: 1n,
+            },
+          ]
         : [],
     },
   })

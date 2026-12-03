@@ -157,7 +157,7 @@ func TestRetireEgressReadyMigration(t *testing.T) {
 	insert("PolicyBinding", "mixed", firstUID, legacy)
 	insert("PolicyBinding", "untouched", secondUID, noConditions)
 	insert("PolicySet", "mixed", "00000000-0000-0000-0000-000000000003", legacy)
-	if err := Up(t.Context(), db); err != nil {
+	if _, err := provider.UpTo(t.Context(), 6); err != nil {
 		t.Fatal(err)
 	}
 	check := func(kind, name, object string, revision int) {
@@ -176,6 +176,56 @@ func TestRetireEgressReadyMigration(t *testing.T) {
 	const update = `UPDATE policy_object SET object=$1 WHERE kind='PolicyBinding' AND name='mixed'`
 	constraintViolation(t, exec(t, db, update, legacy), "23514")
 	if err := exec(t, db, update, `{"status":{"conditions":[{"type":"ActionsReady","status":"False"}]}}`); err != nil {
-		t.Fatalf("remaining condition writers still work: %v", err)
+		t.Fatalf("ActionsReady remains available until the Action writer cutover: %v", err)
+	}
+}
+
+func TestRetireActionsReadyMigration(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	provider, err := schema.Provider(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(t.Context(), 7); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		legacy       = `{"spec":{"policySets":["base"]},"status":{"expiresAt":"2026-12-01T00:00:00Z","conditions":[{"type":"ActionsReady","status":"True"},{"type":"EnvironmentReady","status":"False"},{"type":"KubernetesReady","status":"False"}]}}`
+		clean        = `{"spec":{"policySets":["base"]},"status":{"expiresAt":"2026-12-01T00:00:00Z","conditions":[{"type":"EnvironmentReady","status":"False"},{"type":"KubernetesReady","status":"False"}]}}`
+		noConditions = `{"status":{"conditions":null}}`
+	)
+	insert := func(kind, name, uid, object string) {
+		t.Helper()
+		if err := exec(t, db, `INSERT INTO policy_object (kind, name, uid, revision, object) VALUES ($1, $2, $3, 7, $4)`,
+			kind, name, uid, object); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := exec(t, db, `UPDATE policy_revision SET revision = 7`); err != nil {
+		t.Fatal(err)
+	}
+	insert("PolicyBinding", "mixed", firstUID, legacy)
+	insert("PolicyBinding", "untouched", secondUID, noConditions)
+	insert("PolicySet", "mixed", "00000000-0000-0000-0000-000000000003", legacy)
+	if _, err := provider.UpTo(t.Context(), 8); err != nil {
+		t.Fatal(err)
+	}
+	check := func(kind, name, object string, revision int) {
+		t.Helper()
+		var equal bool
+		var got int
+		err := db.QueryRowContext(t.Context(), `SELECT object = $3::jsonb, revision FROM policy_object WHERE kind=$1 AND name=$2`, kind, name, object).Scan(&equal, &got)
+		if err != nil || !equal || got != revision {
+			t.Fatalf("%s %s: object matched=%t, revision=%d, error=%v", kind, name, equal, got, err)
+		}
+	}
+	check("PolicyBinding", "mixed", clean, 8)
+	check("PolicyBinding", "untouched", noConditions, 7)
+	check("PolicySet", "mixed", legacy, 7)
+
+	const update = `UPDATE policy_object SET object=$1 WHERE kind='PolicyBinding' AND name='mixed'`
+	constraintViolation(t, exec(t, db, update, legacy), "23514")
+	if err := exec(t, db, update, `{"status":{"conditions":[{"type":"EnvironmentReady","status":"True"}]}}`); err != nil {
+		t.Fatalf("remaining service condition writers still work: %v", err)
 	}
 }

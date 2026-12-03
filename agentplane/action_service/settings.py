@@ -91,7 +91,7 @@ class Settings(BaseModel):
     )
     policy_namespace: str = Field(
         description="Kubernetes namespace whose PolicySets and PolicyBindings this service watches; "
-        "it writes `ActionsReady` conditions only on those bindings."
+        "it keeps a local policy index and derives its diagnostics from the rules used for admission."
     )
     policy_service: PolicyServicePeer = Field(
         description="PolicyService, the one source of every Identity this service reads outside orchestration_v1."

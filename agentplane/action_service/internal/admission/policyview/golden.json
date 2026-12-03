@@ -20,7 +20,13 @@
                 "name": "test-refused",
                 "refused": "rules[0]: 1 validation error for AutoApproveRule\npolicy.argument_schema.schema\n  Value error, schema is not a valid JSON Schema: 5 is not valid under any of the given schemas [type=value_error, input_value={'type': 5}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
               }
-            ]
+            ],
+            "ready": {
+              "message": "missing PolicySets: test-gone; PolicySet test-refused refused: <refused>",
+              "observedGeneration": 1,
+              "reason": "PolicySetUnavailable",
+              "status": "CONDITION_STATUS_FALSE"
+            }
           }
         ],
         "subject": {
@@ -171,8 +177,8 @@
               }
             ],
             "ready": {
-              "message": "missing PolicySets: test-missing",
-              "observedGeneration": 2,
+              "message": "missing PolicySets: test-missing; PolicySet test-refused refused: <refused>",
+              "observedGeneration": 3,
               "reason": "PolicySetUnavailable",
               "status": "CONDITION_STATUS_FALSE"
             }
@@ -347,7 +353,7 @@
         "synced": true
       }
     },
-    "a set named twice, and an ActionsReady of unknown status naming no generation": {
+    "a set named twice ignores a stale Action report naming no generation": {
       "operator": {
         "autoApprovable": [
           {
@@ -410,9 +416,10 @@
               }
             ],
             "ready": {
-              "message": "test-unjudged",
-              "reason": "TestUnjudged",
-              "status": "CONDITION_STATUS_UNKNOWN"
+              "message": "Action rules: 2",
+              "observedGeneration": 1,
+              "reason": "Applied",
+              "status": "CONDITION_STATUS_TRUE"
             }
           }
         ],
@@ -873,7 +880,13 @@
                 "generation": 1,
                 "name": "test-reads"
               }
-            ]
+            ],
+            "ready": {
+              "message": "Action rules: 1",
+              "observedGeneration": 1,
+              "reason": "Applied",
+              "status": "CONDITION_STATUS_TRUE"
+            }
           },
           {
             "generation": 1,
@@ -887,8 +900,8 @@
               }
             ],
             "ready": {
-              "message": "Action rules: 1",
-              "observedGeneration": 2,
+              "message": "Action rules: 5",
+              "observedGeneration": 1,
               "reason": "Applied",
               "status": "CONDITION_STATUS_TRUE"
             }
@@ -1421,7 +1434,13 @@
                 "generation": 4,
                 "name": "test-every-kind"
               }
-            ]
+            ],
+            "ready": {
+              "message": "Action rules: 5",
+              "observedGeneration": 1,
+              "reason": "Applied",
+              "status": "CONDITION_STATUS_TRUE"
+            }
           }
         ],
         "subject": {
