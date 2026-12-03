@@ -807,6 +807,12 @@ three namespaces. Actions can read `agentplane-staging` and `haku-sandbox`, but 
 Standalone inference, History, Notifications, Sessions and Environments can read only `agentplane-staging`.
 Egress was able to switch with its existing namespace scope.
 
+Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of
+the SPIFFE URI on issued certificates and of the live registration name in the prepared
+PostgreSQL schema. Existing certificates must keep resolving across the handoff.
+Whether Agentplane needs a grouping for new registrations independent of Kubernetes
+remains open. This migration requires no namespace object for Identities, Sessions or Environments.
+
 For the remaining receivers, prefer checking the workload URI's namespace against the namespaces
 granted to the authenticated service SVID before resolving it. That preserves today's read boundaries
 with one configuration mapping. A shared lookup scope is simpler if we explicitly want those
