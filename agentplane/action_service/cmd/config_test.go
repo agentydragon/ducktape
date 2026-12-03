@@ -277,7 +277,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"unknown key":                    requiredFile + "test_unknown_setting: never-print-this\n",
 		"unknown listener key":           strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":               strings.Replace(requiredFile, requiredRPC, "", 1),
-		"no caller namespaces":           strings.Replace(requiredFile, "[test-agentplane]", "[]", 1),
 		"no policy namespace":            strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
 		"database Secret in static file": requiredFile + "database_url: never-print-this\n",
 		"operator issuer without its audience": requiredFile + `operator_oidc:

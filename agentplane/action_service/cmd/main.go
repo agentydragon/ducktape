@@ -265,6 +265,20 @@ func orchestrationExecutors(
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
+	byGroup := map[string]worker.Executor{}
+	var configuredGroup string
+	for key, group := range groups.Groups() {
+		if _, isOrchestration := group.Executor.(catalog.OrchestrationBinding); isOrchestration {
+			configuredGroup = key
+			break
+		}
+	}
+	if configuredGroup == "" {
+		return byGroup, nil
+	}
+	if kube == nil {
+		return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", configuredGroup)
+	}
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
 		if err := add(scheme); err != nil {
@@ -275,7 +289,6 @@ func orchestrationExecutors(
 	if err != nil {
 		return nil, err
 	}
-	byGroup := map[string]worker.Executor{}
 	for key, group := range groups.Groups() {
 		binding, isOrchestration := group.Executor.(catalog.OrchestrationBinding)
 		if !isOrchestration {
