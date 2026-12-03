@@ -117,10 +117,9 @@ async def live_session_continues_after_the_reader_roll(
 ) -> None:
     async with (
         _overlapping_policy_replicas(cluster) as restore_policy_replicas,
-        live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-workload-reader") as (
-            sandbox_name,
-            check_next_turn,
-        ),
+        live_workload_session(
+            cluster, platform, create, scripted, sandbox_prefix="systest-workload-reader", reconnect_egress=True
+        ) as (sandbox_name, check_next_turn),
     ):
 
         async def credential_id() -> str:

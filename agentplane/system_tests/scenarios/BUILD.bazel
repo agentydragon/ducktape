@@ -666,5 +666,6 @@ py_library(
         "//agentplane/system_tests/driver:session",
         "//agentplane/system_tests/driver:session_spec",
         "@pypi//protobuf",
+        "@pypi//tenacity",
     ],
 )
