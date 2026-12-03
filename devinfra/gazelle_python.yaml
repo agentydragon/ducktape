@@ -24,6 +24,7 @@ manifest:
     aiofiles: aiofiles
     aiohappyeyeballs: aiohappyeyeballs
     aiohttp: aiohttp
+    aiohttp_retry: aiohttp_retry
     aioitertools: aioitertools
     aioquic: aioquic
     aiosignal: aiosignal

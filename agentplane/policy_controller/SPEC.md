@@ -102,9 +102,11 @@ create after a lost response. Update and Delete take the named record's UID. A s
 a same-named successor. Policy mutations require the separate `policy_manager_services` role.
 
 **Identity record store.** Identities live in the Policy Controller's PostgreSQL database for policy writes and
-transactional deletion. The required `identity_store` setting is retained in rendered configuration; `database` is
-its only accepted value, so it no longer selects between backends. Retiring this field requires a staged settings
-change after code accepts omission, followed by manifest removal and then field removal. An Identity's
+transactional deletion. The `identity_store` setting no longer selects between backends. During staged retirement,
+the controller accepts the setting omitted or set to `database`, and rejects every other value; the chart and test
+fixtures continue to emit `database` until this compatible controller has rolled out to every replica. Then remove
+the setting from rendered config, fixtures and authoring code. Remove the parser field only after the old config has
+been replaced everywhere. An Identity's
 UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
 transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
 revision of its last change as `Identity.revision`, `CreateIdentityResponse`

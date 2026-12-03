@@ -953,7 +953,12 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	policyServer := grpc.NewServer(grpc.Creds(policyCredentials))
-	policypb.RegisterPolicyServiceServer(policyServer, &fakePolicy{namespace: testPolicyNamespace, identity: caller.Identity})
+	releaseIdentitySnapshot := make(chan struct{})
+	policypb.RegisterPolicyServiceServer(policyServer, &fakePolicy{
+		namespace:               testPolicyNamespace,
+		identity:                caller.Identity,
+		releaseIdentitySnapshot: releaseIdentitySnapshot,
+	})
 	policyAddress := grpcserver.Serve(t, policyServer)
 	settingsYAML := "allowed_service_account_namespaces: [" + testNamespace + "]\n" +
 		fmt.Sprintf("policy_service: {target: %q, tls: {ca_file: %q, server_uri: %s, cert_file: %q, key_file: %q, client_uri: %s}}\n",
@@ -1051,12 +1056,13 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer anonymousConn.Close()
+	healthClient := healthpb.NewHealthClient(anonymousConn)
+	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_NOT_SERVING)
+	close(releaseIdentitySnapshot)
+	waitForModelConfigHealth(t, healthClient, "", healthpb.HealthCheckResponse_SERVING)
+
 	probeCtx, cancelProbe := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancelProbe()
-	healthResponse, err := healthpb.NewHealthClient(anonymousConn).Check(probeCtx, &healthpb.HealthCheckRequest{})
-	if err != nil || healthResponse.GetStatus() != healthpb.HealthCheckResponse_SERVING {
-		t.Fatalf("certificate-free health probe: %v, %v", healthResponse, err)
-	}
 	_, err = modelconfigpb.NewModelConfigServiceClient(anonymousConn).GetModelConfig(probeCtx, &modelconfigpb.GetModelConfigRequest{Model: "configured/model"})
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("anonymous model config: %v, want Unauthenticated", err)
@@ -1274,11 +1280,19 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 // fakePolicy serves one Identity through PolicyService.WatchIdentities, standing in for the Policy Controller.
 type fakePolicy struct {
 	policypb.UnimplementedPolicyServiceServer
-	namespace string
-	identity  auth.Identity
+	namespace               string
+	identity                auth.Identity
+	releaseIdentitySnapshot <-chan struct{}
 }
 
 func (f *fakePolicy) WatchIdentities(_ *policypb.WatchIdentitiesRequest, stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error {
+	if f.releaseIdentitySnapshot != nil {
+		select {
+		case <-f.releaseIdentitySnapshot:
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		}
+	}
 	resource := &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: f.namespace, Name: f.identity.Name, Uid: f.identity.UID}}
 	for _, frame := range []*policypb.WatchIdentitiesResponse{
 		{Frame: &policypb.WatchIdentitiesResponse_Snapshot{Snapshot: &policypb.IdentityChunk{Identities: []*policypb.Identity{resource}}}},

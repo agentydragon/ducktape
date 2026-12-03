@@ -6,8 +6,8 @@
   artifacts,
 }:
 let
-  # The MCP tools are built against `fastmcp==4.0.3` /
-  # `mcp==2.2.0` (see requirements_bazel.txt). The pinned nixpkgs revision predates
+  # The Nix MCP CLI uses `fastmcp==4.2.6` and `mcp==2.3.0`.
+  # The pinned nixpkgs revision predates
   # both mcp-sdk v2 (nixpkgs still ships mcp 1.26.0) and mcp v2's new transitive
   # deps (mcp-types, httpx2/httpcore2 -- all three postdate the pin entirely), and
   # py-key-value-aio is older than FastMCP's floor. Package those deltas against
@@ -46,6 +46,16 @@ let
         # Keep builds and import hooks enabled when their test suites are flaky.
         # Upstream thread-count and Trio exception assertions race under load.
         anyio = pyprev.anyio.overridePythonAttrs { doCheck = false; };
+        joserfc = pyprev.joserfc.overridePythonAttrs {
+          version = "1.8.0";
+          src = pkgs.fetchFromGitHub {
+            owner = "authlib";
+            repo = "joserfc";
+            tag = "1.8.0";
+            hash = "sha256-50eY5YReOFkRaf/6yPJ+wI8QaPY75Nhu9af/3AjtZww=";
+          };
+        };
+
         # The upstream overflow assertion races shared singleton state.
         python-ulid = pyprev.python-ulid.overridePythonAttrs { doCheck = false; };
         # The upstream CLI broken-pipe test depends on pipe-reader scheduling.
