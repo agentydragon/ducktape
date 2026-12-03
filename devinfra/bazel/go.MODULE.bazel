@@ -377,8 +377,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "google.golang.org/grpc",
-    sum = "h1:HIO0+BEtBP6soyqvqC8sNUjZ7bTs+0hFQuFF+RAy++Y=",
-    version = "v1.83.1",
+    sum = "h1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=",
+    version = "v1.85.0",
 )
 go_deps.module(
     path = "google.golang.org/protobuf",
@@ -675,8 +675,8 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "google.golang.org/grpc",
-    sum = "h1:EManeRomTObA0BU7I8vXgg/78uE5MJ9M8B39EX2WscU=",
-    version = "v1.83.2",
+    sum = "h1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=",
+    version = "v1.85.0",
 )
 session_go_deps.module(
     path = "google.golang.org/protobuf",
