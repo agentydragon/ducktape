@@ -87,7 +87,6 @@ def gitops_workspace(
     kubernetes_identity: str | None = None,
     variables: BaseModel | None = None,
     env: Sequence[WorkspaceSpecForProviderEnv] = (),
-    init_args: Sequence[str] | None = None,
 ) -> Workspace:
     """Use PostgreSQL state; callers choose the workspace, lifecycle and Kubernetes identity."""
     if schema is None:
@@ -117,7 +116,6 @@ def gitops_workspace(
             for_provider=WorkspaceSpecForProvider(
                 source="Inline",
                 module=inline_module(f"tf/gitops/{name}"),
-                init_args=init_args,
                 plan_args=["-lock-timeout=5m"],
                 vars=[
                     WorkspaceSpecForProviderVars(key=key, value=value if isinstance(value, str) else json.dumps(value))
