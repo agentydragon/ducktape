@@ -393,12 +393,18 @@ func (l *lab) connectWithTLS(t *testing.T, tlsConfig *tls.Config, authority, hea
 
 func connectAt(t *testing.T, addr string, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
 	t.Helper()
-	connection, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", addr, tlsConfig)
+	return connectAtWithin(t, bounded(t), addr, tlsConfig, authority, headers)
+}
+
+func connectAtWithin(t *testing.T, ctx context.Context, addr string, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
+	t.Helper()
+	connection, err := (&tls.Dialer{Config: tlsConfig}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { connection.Close() })
-	if err := connection.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	deadline, _ := ctx.Deadline()
+	if err := connection.SetDeadline(deadline); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fmt.Fprintf(connection, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s\r\n", authority, authority, headers); err != nil {

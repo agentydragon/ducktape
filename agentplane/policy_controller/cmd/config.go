@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -24,6 +25,7 @@ const (
 
 	minBindingSweepIntervalSeconds = 1
 	maxBindingSweepIntervalSeconds = 3600
+	maxWatchRecheckIntervalSeconds = 3600
 )
 
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
@@ -41,18 +43,23 @@ type config struct {
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
-	// IdentityStore selects the existing PostgreSQL Identity database. Required.
+	// IdentityStore is retained in rendered config; database is the only accepted value.
 	IdentityStore string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
 	// BindingSweepIntervalSeconds is the leader's retry interval for checking policy owners. Required.
 	BindingSweepIntervalSeconds int `yaml:"binding_sweep_interval_seconds"`
+	// A missing field retains the previous watch cadence while old configs roll forward.
+	WatchRecheckIntervalSeconds int `yaml:"watch_recheck_interval_seconds"`
 	// DatabaseURL is the runtime Secret input; it is never in the settings file.
 	DatabaseURL string `yaml:"-"`
 }
 
 func defaultConfig() config {
-	return config{MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081"}
+	return config{
+		MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081",
+		WatchRecheckIntervalSeconds: int(policyrpc.DefaultWatchRecheckInterval / time.Second),
+	}
 }
 
 func loadConfig() (config, error) {
@@ -88,6 +95,9 @@ func (c config) validate() error {
 	}
 	if c.BindingSweepIntervalSeconds < minBindingSweepIntervalSeconds || c.BindingSweepIntervalSeconds > maxBindingSweepIntervalSeconds {
 		return fmt.Errorf("binding_sweep_interval_seconds must be between %d and %d", minBindingSweepIntervalSeconds, maxBindingSweepIntervalSeconds)
+	}
+	if c.WatchRecheckIntervalSeconds < 1 || c.WatchRecheckIntervalSeconds > maxWatchRecheckIntervalSeconds {
+		return fmt.Errorf("watch_recheck_interval_seconds must be between 1 and %d", maxWatchRecheckIntervalSeconds)
 	}
 	if c.GRPCTLS == nil {
 		return errors.New("grpc_tls is required")

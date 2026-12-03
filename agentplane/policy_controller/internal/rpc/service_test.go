@@ -60,17 +60,22 @@ func (c *serviceTestClient) bindingNames(t *testing.T) []string {
 
 type policyClients map[string]policypb.PolicyServiceClient
 
-func fixture(t *testing.T, objects ...client.Object) (policyClients, *serviceTestClient) {
+type identitySeed struct {
+	auth.Identity
+	Description string
+}
+
+func fixture(t *testing.T, objects ...any) (policyClients, *serviceTestClient) {
 	return fixtureWithWriters(t, []string{peertls.AppURI}, objects...)
 }
 
 // newTestService is the PolicyService over a fake cluster holding objects, with its per-method admission rules.
-func newTestService(t *testing.T, readers, writers []string, objects ...client.Object) (*Service, auth.Methods, *serviceTestClient) {
+func newTestService(t *testing.T, readers, writers []string, objects ...any) (*Service, auth.Methods, *serviceTestClient) {
 	t.Helper()
 	return newTestServiceWithRoles(t, readers, writers, nil, objects...)
 }
 
-func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwners map[string]ClaimOwnerKind, objects ...client.Object) (*Service, auth.Methods, *serviceTestClient) {
+func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwners map[string]ClaimOwnerKind, objects ...any) (*Service, auth.Methods, *serviceTestClient) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, policyapi.AddToScheme, sandboxapi.AddToScheme, workloadapi.AddToScheme} {
@@ -88,35 +93,41 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	}
 	// Create Identities first so standing bindings can pin the UID.
 	seeded := map[string]types.UID{}
-	for _, object := range objects {
-		if identity, ok := object.(*policyapi.Identity); ok {
-			row, err := store.Create(t.Context(), identity.Name, identity.Spec.Description, nil)
+	for _, value := range objects {
+		if identity, ok := value.(*identitySeed); ok {
+			row, err := store.Create(t.Context(), identity.Name, identity.Description, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			identity.UID = types.UID(row.UID.String())
-			seeded[identity.Name] = identity.UID
+			identity.UID = row.UID.String()
+			seeded[identity.Name] = types.UID(identity.UID)
 		}
 	}
 	var liveObjects []client.Object
-	for _, object := range objects {
-		switch object := object.(type) {
-		case *policyapi.Identity:
-		case *policyapi.PolicySet, *policyapi.PolicyBinding:
-			if object.GetNamespace() == "policies" {
-				seedPolicy(t, store, object)
+	for _, value := range objects {
+		switch object := value.(type) {
+		case *identitySeed:
+			// Identities are seeded in PostgreSQL, not represented as Kubernetes objects.
+		case client.Object:
+			switch object := object.(type) {
+			case *policyapi.PolicySet, *policyapi.PolicyBinding:
+				if object.GetNamespace() == "policies" {
+					seedPolicy(t, store, object)
+				}
+			case *workloadapi.WorkloadCredential:
+				if ref := object.Spec.Subject.Identity; ref != nil && ref.UID == types.UID("uid-"+ref.Name) && seeded[ref.Name] != "" {
+					ref.UID = seeded[ref.Name]
+				}
+				liveObjects = append(liveObjects, object)
+			default:
+				liveObjects = append(liveObjects, object)
 			}
-		case *workloadapi.WorkloadCredential:
-			if ref := object.Spec.Subject.Identity; ref != nil && ref.UID == types.UID("uid-"+ref.Name) && seeded[ref.Name] != "" {
-				ref.UID = seeded[ref.Name]
-			}
-			liveObjects = append(liveObjects, object)
 		default:
-			liveObjects = append(liveObjects, object)
+			t.Fatalf("unsupported fixture seed %T", value)
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(liveObjects...).Build(), policies: store}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, nil, claimOwners, store)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, nil, claimOwners, store, DefaultWatchRecheckInterval)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,14 +139,14 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 	return service, methods, kube
 }
 
-func fixtureWithWriters(t *testing.T, writers []string, objects ...client.Object) (policyClients, *serviceTestClient) {
+func fixtureWithWriters(t *testing.T, writers []string, objects ...any) (policyClients, *serviceTestClient) {
 	t.Helper()
 	clients, _, kube := serveFixture(t, writers, objects...)
 	return clients, kube
 }
 
 // serveFixture is fixtureWithWriters that also returns the Service, for what no RPC reaches (the sweeper).
-func serveFixture(t *testing.T, writers []string, objects ...client.Object) (policyClients, *Service, *serviceTestClient) {
+func serveFixture(t *testing.T, writers []string, objects ...any) (policyClients, *Service, *serviceTestClient) {
 	t.Helper()
 	service, methods, kube := newTestService(t, []string{peertls.AppURI}, writers, objects...)
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, methods, func(server *grpc.Server) {
@@ -313,7 +324,7 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			api, _ := fixtureWithWriters(
 				t, tc.writers,
-				testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker", nil), policySet("base"),
+				testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
 			)
 			grant := &policypb.GrantSandboxPolicyBindingRequest{SandboxNamespace: "policies", SandboxName: "worker", SandboxUid: "sandbox-uid", PolicySets: []string{"base"}}
 			if _, err := api[tc.caller].GrantSandboxPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
@@ -330,7 +341,7 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 func TestGrantCreatesBindingForExactSandboxIncarnation(t *testing.T) {
 	api, kube := fixture(
 		t,
-		testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker", nil), policySet("base"),
+		testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), policySet("base"),
 	)
 	expiresAt := timestamppb.New(time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC))
 	created, err := api["app"].GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
@@ -362,7 +373,7 @@ func TestGrantCreatesBindingForExactSandboxIncarnation(t *testing.T) {
 func TestGrantRejectsStaleSandboxAndInvalidPolicySets(t *testing.T) {
 	api, kube := fixture(
 		t,
-		testSandbox("worker", "sandbox-current"), testIdentity("agent-worker", nil), policySet("base"),
+		testSandbox("worker", "sandbox-current"), testIdentity("agent-worker"), policySet("base"),
 	)
 	call := func(uid string, sets ...string) error {
 		_, err := api["app"].GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
@@ -436,7 +447,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			seed := test.binding()
-			api, kube := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker", nil), seed)
+			api, kube := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), seed)
 			bindingUID := test.bindingUID
 			if bindingUID == "uid-operator-grant" {
 				bindingUID = string(seed.UID)
@@ -622,33 +633,27 @@ func TestListPolicySetNamesReturnsOneSortedCallerVisibleSnapshot(t *testing.T) {
 	}
 }
 
-func testIdentity(name string, labels map[string]string) *policyapi.Identity {
-	return &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: name, UID: types.UID("uid-" + name), ResourceVersion: "1", Generation: 1, Labels: labels},
-		Spec:       policyapi.IdentitySpec{Description: "Fake agent " + name},
-	}
+func testIdentity(name string) *identitySeed {
+	return &identitySeed{Identity: auth.Identity{Name: name, UID: "uid-" + name}, Description: "Fake agent " + name}
 }
 
-func identityBinding(name, identity string, owner *policyapi.Identity) *policyapi.PolicyBinding {
+func identityBinding(name, identity string) *policyapi.PolicyBinding {
 	bound := binding(name, "", "base")
 	bound.Spec.Subject = policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity}}
-	if owner != nil {
-		bound.OwnerReferences = []metav1.OwnerReference{{APIVersion: policyapi.SchemeGroupVersion.String(), Kind: "Identity", Name: owner.Name, UID: owner.UID}}
-	}
 	return bound
 }
 
-func identityCredential(namespace, name string, identity *policyapi.Identity) *workloadapi.WorkloadCredential {
+func identityCredential(namespace, name string, identity *identitySeed) *workloadapi.WorkloadCredential {
 	return &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: name},
 		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: identity.UID}},
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)}},
 		},
 	}
 }
 
 func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
-	api, _ := fixture(t, identityBinding("names-agent", "fake-agent", nil), identityBinding("names-other", "other-agent", nil), binding("account", "fake-agent", "base"))
+	api, _ := fixture(t, identityBinding("names-agent", "fake-agent"), identityBinding("names-other", "other-agent"), binding("account", "fake-agent", "base"))
 	byName := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_Identity{Identity: "fake-agent"}}
 	every := &policypb.WatchPolicyBindingsRequest{Selector: &policypb.WatchPolicyBindingsRequest_EveryIdentity{EveryIdentity: true}}
 	for _, tc := range []struct {
@@ -696,12 +701,12 @@ func TestIdentityBindingWatchesSelectOnlyIdentitySubjects(t *testing.T) {
 }
 
 func TestDeleteIdentityIgnoresCredentialsActingAsAnotherIdentity(t *testing.T) {
-	identity := testIdentity("unreferenced-identity", nil)
-	previous := testIdentity("unreferenced-identity", nil)
+	identity := testIdentity("unreferenced-identity")
+	previous := testIdentity("unreferenced-identity")
 	previous.UID = "uid-previous-incarnation"
 	api, kube := fixture(
 		t, identity,
-		identityCredential("fake-workloads", "other-agent", testIdentity("other-identity", nil)),
+		identityCredential("fake-workloads", "other-agent", testIdentity("other-identity")),
 		identityCredential("fake-workloads", "previous-agent", previous),
 		&workloadapi.WorkloadCredential{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "account-agent"},
@@ -717,17 +722,17 @@ func TestDeleteIdentityIgnoresCredentialsActingAsAnotherIdentity(t *testing.T) {
 }
 
 func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {
-	credentialed := testIdentity("credentialed-identity", nil)
-	both := testIdentity("doubly-referenced-identity", nil)
+	credentialed := testIdentity("credentialed-identity")
+	both := testIdentity("doubly-referenced-identity")
 	api, kube := fixture(
 		t, credentialed, both,
 		identityCredential("fake-workloads", "standing-agent", credentialed),
 		identityCredential("policies", "sandbox-agent", credentialed),
 		identityCredential("fake-workloads", "standing-agent-2", both),
-		identityBinding("standing-grant", "doubly-referenced-identity", nil),
+		identityBinding("standing-grant", "doubly-referenced-identity"),
 	)
 	for _, tc := range []struct {
-		identity *policyapi.Identity
+		identity *identitySeed
 		want     []string
 	}{
 		{credentialed, []string{"WorkloadCredential/fake-workloads/standing-agent", "WorkloadCredential/policies/sandbox-agent"}},
@@ -741,7 +746,7 @@ func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {
 			t.Errorf("%s refusal names %v, want %v", tc.identity.Name, got, tc.want)
 		}
 	}
-	for _, identity := range []*policyapi.Identity{credentialed, both} {
+	for _, identity := range []*identitySeed{credentialed, both} {
 		if _, err := kube.policies.Get(t.Context(), identity.Name); err != nil {
 			t.Fatalf("refused delete removed %s: %v", identity.Name, err)
 		}
@@ -749,11 +754,11 @@ func TestDeleteIdentityRefusesWhileAWorkloadCredentialActsAsIt(t *testing.T) {
 }
 
 func TestDeleteIdentityRefusesNameOnlyCredentialUntilRemoved(t *testing.T) {
-	identity := testIdentity("credentialed-identity", nil)
+	identity := testIdentity("credentialed-identity")
 	credential := identityCredential("fake-workloads", "standing-agent", identity)
 	credential.Spec.Subject.Identity.UID = ""
 	api, kube := fixture(t, identity, credential)
-	request := &policypb.DeleteIdentityRequest{Namespace: identity.Namespace, Name: identity.Name, Uid: string(identity.UID)}
+	request := &policypb.DeleteIdentityRequest{Namespace: "policies", Name: identity.Name, Uid: string(identity.UID)}
 	_, err := api["app"].DeleteIdentity(testContext(t), request)
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("delete with name-only credential: %v, want FailedPrecondition", err)
@@ -776,11 +781,11 @@ func TestDeleteIdentityRefusesNameOnlyCredentialUntilRemoved(t *testing.T) {
 }
 
 func TestDeleteIdentityValidateOnlyChecksWithoutDeleting(t *testing.T) {
-	unreferenced := testIdentity("unreferenced-identity", nil)
-	credentialed := testIdentity("credentialed-identity", nil)
+	unreferenced := testIdentity("unreferenced-identity")
+	credentialed := testIdentity("credentialed-identity")
 	api, kube := fixture(t, unreferenced, credentialed, identityCredential("fake-workloads", "standing-agent", credentialed))
 	for _, tc := range []struct {
-		identity *policyapi.Identity
+		identity *identitySeed
 		want     []string
 	}{
 		{unreferenced, nil},
@@ -796,7 +801,7 @@ func TestDeleteIdentityValidateOnlyChecksWithoutDeleting(t *testing.T) {
 			t.Errorf("%s: validate-only = %v naming %v, want FailedPrecondition naming %v", tc.identity.Name, err, refusalViolations(err), tc.want)
 		}
 	}
-	for _, identity := range []*policyapi.Identity{unreferenced, credentialed} {
+	for _, identity := range []*identitySeed{unreferenced, credentialed} {
 		if _, err := kube.policies.Get(t.Context(), identity.Name); err != nil {
 			t.Fatalf("validate-only removed %s: %v", identity.Name, err)
 		}
@@ -804,7 +809,7 @@ func TestDeleteIdentityValidateOnlyChecksWithoutDeleting(t *testing.T) {
 }
 
 func TestGrantIdentityPolicyBindingRefusesAnotherIncarnationAndUnknownSets(t *testing.T) {
-	identity := testIdentity("launch-a", nil)
+	identity := testIdentity("launch-a")
 	api, _ := fixture(t, identity, policySet("base"))
 	for name, request := range map[string]*policypb.GrantIdentityPolicyBindingRequest{
 		"stale UID":   {IdentityName: "launch-a", IdentityUid: "uid-previous", PolicySets: []string{"base"}},
@@ -865,7 +870,7 @@ func TestPolicyWatchRevalidatesServiceCertificateBeforeEachFrame(t *testing.T) {
 
 // Characters, not bytes; proto3 already refuses a string that is not UTF-8.
 func TestIdempotencyKeyMustBeAtMostTwoHundredCharacters(t *testing.T) {
-	identity := testIdentity("launch-a", nil)
+	identity := testIdentity("launch-a")
 	api, _ := fixture(t, identity, policySet("base"))
 	tooLong := strings.Repeat("é", 201)
 	if _, err := api["app"].CreateIdentity(testContext(t), &policypb.CreateIdentityRequest{Name: "launch-b", Description: "x", IdempotencyKey: tooLong}); status.Code(err) != codes.InvalidArgument {
@@ -881,7 +886,7 @@ func TestIdempotencyKeyMustBeAtMostTwoHundredCharacters(t *testing.T) {
 	}
 }
 
-func identityGrants(t *testing.T, kube *serviceTestClient, identity *policyapi.Identity) []string {
+func identityGrants(t *testing.T, kube *serviceTestClient, identity *identitySeed) []string {
 	t.Helper()
 	items, err := kube.policies.Policies(t.Context(), identitystore.Binding)
 	if err != nil {
@@ -897,7 +902,7 @@ func identityGrants(t *testing.T, kube *serviceTestClient, identity *policyapi.I
 }
 
 func TestGrantIdentityPolicyBindingIdempotencyKeyAnswersRetriesWithTheFirstBinding(t *testing.T) {
-	identity := testIdentity("launch-a", nil)
+	identity := testIdentity("launch-a")
 	api, kube := fixture(t, identity, policySet("base"), policySet("extra"))
 	keyed := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "launch-a", IdentityUid: string(identity.UID), PolicySets: []string{"base"}, IdempotencyKey: "test-grant"}
 	first, err := api["app"].GrantIdentityPolicyBinding(testContext(t), keyed)
@@ -922,7 +927,7 @@ func TestGrantIdentityPolicyBindingIdempotencyKeyAnswersRetriesWithTheFirstBindi
 }
 
 func TestGrantIdentityPolicyBindingWithoutAKeyCreatesABindingPerCall(t *testing.T) {
-	identity := testIdentity("launch-a", nil)
+	identity := testIdentity("launch-a")
 	api, kube := fixture(t, identity, policySet("base"))
 	request := &policypb.GrantIdentityPolicyBindingRequest{IdentityName: "launch-a", IdentityUid: string(identity.UID), PolicySets: []string{"base"}}
 	for range 2 {

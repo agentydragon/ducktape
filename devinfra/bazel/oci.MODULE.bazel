@@ -37,10 +37,10 @@ use_repo(oci, "grafana_visual", "grafana_visual_linux_amd64", "prometheus_visual
 # Validate the log-collector configuration with Alloy's real parser and components.
 oci.pull(
     name = "alloy_config",
-    digest = "sha256:4039c971193053a84e53dd9ed3e7d4561c069256b024631cd3498a353ed7ece8",
+    digest = "sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
     image = "mirror.gcr.io/grafana/alloy",
     platforms = ["linux/amd64"],
-    tag = "v1.21.1",
+    tag = "v1.22.0",
 )
 use_repo(oci, "alloy_config", "alloy_config_linux_amd64")
 
@@ -79,10 +79,10 @@ oci.pull(
 # rebuilding that runtime from the Python wheel alone.
 oci.pull(
     name = "litellm_upstream",
-    digest = "sha256:7e26f198655a9c3f5e920a3de3f99cb6a12d8e9ace2fa6259a95909f1f208dcd",
+    digest = "sha256:2a7674629d3fe9307c7906a2d72488de6a875e27228fbe0332756753ec4d24b2",
     image = "mirror.gcr.io/litellm/litellm",
     platforms = ["linux/amd64"],
-    tag = "1.112.0",
+    tag = "1.112.1",
 )
 
 # Base of //cluster/tf_runner:image. Before deploying a new runner, publish this build and pair
@@ -198,7 +198,7 @@ use_repo(oci, "debian_trixie_slim", "debian_trixie_slim_linux_amd64", "dex", "de
 image_pins = use_extension("//devinfra:image_pins.bzl", "image_pins")
 image_pins.from_file(lockfile = "//devinfra:image_pins.json")
 use_repo(image_pins, "blackbox_exporter", "blackbox_exporter_linux_amd64", "cert_manager_cainjector", "cert_manager_cainjector_linux_amd64", "cert_manager_controller", "cert_manager_controller_linux_amd64", "cert_manager_webhook", "cert_manager_webhook_linux_amd64", "electric_1_8_1", "electric_1_8_1_linux_amd64", "excalidraw", "excalidraw_linux_amd64", "freecad_test", "freecad_test_linux_amd64", "image_pins", "k3s_test_node", "k3s_test_node_linux_amd64", "kubevirt_virt_api", "kubevirt_virt_api_linux_amd64", "kubevirt_virt_controller", "kubevirt_virt_controller_linux_amd64", "kubevirt_virt_handler", "kubevirt_virt_handler_linux_amd64", "kubevirt_virt_launcher", "kubevirt_virt_launcher_linux_amd64", "kubevirt_virt_operator", "kubevirt_virt_operator_linux_amd64", "kyverno_kyverno", "kyverno_kyverno_linux_amd64", "kyverno_kyvernopre", "kyverno_kyvernopre_linux_amd64", "nginx_unprivileged", "nginx_unprivileged_linux_amd64", "postgres_18", "postgres_18_linux_amd64", "registry_3", "registry_3_linux_amd64", "ryuk", "ryuk_linux_amd64", "trust_manager", "trust_manager_linux_amd64")
-use_repo(image_pins, "busybox_1_38", "busybox_1_38_linux_amd64", "mitmproxy_12_2_3", "mitmproxy_12_2_3_linux_amd64")
+use_repo(image_pins, "busybox_1_38", "busybox_1_38_linux_amd64", "mitmproxy_12_3_1", "mitmproxy_12_3_1_linux_amd64")
 
 # Hermetic deb packages for container images (rules_distroless).
 # Replaces Dockerfile apt-get with snapshot-pinned deb extraction.

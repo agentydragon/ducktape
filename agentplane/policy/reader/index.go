@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/resolution"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -173,11 +174,11 @@ func (i *Index[R]) stopExpiry(name string) {
 
 // PutIdentity records the UID of a live Identity. A binding names an Identity lookup only while the
 // Identity of its name has the lookup's UID.
-func (i *Index[R]) PutIdentity(identity *policyapi.Identity) {
+func (i *Index[R]) PutIdentity(identity auth.Identity) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.notifyChanged()
-	i.identities[identity.Name] = identity.UID
+	i.identities[identity.Name] = types.UID(identity.UID)
 }
 
 func (i *Index[R]) DeleteIdentity(name string) {

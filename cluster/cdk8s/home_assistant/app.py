@@ -110,9 +110,9 @@ _COMPONENTS = (
         manifest_domain="dreo",
     ),
     components.ComponentConfig(
-        version="1.1.1",
-        url="https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.1.1/hass-oidc-auth.zip",
-        sha256="9ce9e6153f80c781e360b93e097ff7d87d09235430fc48e7a67d97dda5fc3322",
+        version="1.4.0",
+        url="https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.4.0/hass-oidc-auth.zip",
+        sha256="b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb",
         archive_path=".",
         install_dir="auth_oidc",
         config_files=("automations.yaml", "scripts.yaml", "scenes.yaml"),
@@ -250,7 +250,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                         ),
                         k8s.Container(
                             name="caddy",
-                            image="caddy:2.11.4-alpine",
+                            image="caddy:2.11.9-alpine",
                             env=[_METRICS_TOKEN.env_var("METRICS_TOKEN")],
                             ports=[SERVICE.port.k8s_container_port()],
                             readiness_probe=k8s.Probe(

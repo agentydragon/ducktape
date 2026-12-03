@@ -21,7 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 
-	githubapi "github.com/google/go-github/v88/github"
+	githubapi "github.com/google/go-github/v93/github"
 	"github.com/google/uuid"
 )
 

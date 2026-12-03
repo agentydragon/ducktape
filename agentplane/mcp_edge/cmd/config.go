@@ -42,8 +42,7 @@ type config struct {
 }
 
 // identityClaims is whether Connections claim the Identity incarnation they are bound to with PolicyService, so it
-// refuses to delete that Identity. `off` makes no claim call at all (PolicyService answers them UNIMPLEMENTED until its
-// Identity store is the database). Every field is required, whatever the mode.
+// refuses to delete that Identity. `off` makes no claim call at all. Every field is required, whatever the mode.
 type identityClaims struct {
 	Mode string `yaml:"mode"`
 	// CallTimeoutSeconds ends each claim call, and a whole sync, so an unresponsive PolicyService fails a bind closed.

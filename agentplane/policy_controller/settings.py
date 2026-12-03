@@ -80,7 +80,7 @@ class Settings(BaseModel):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
-    identity_store: IdentityStore = Field(description="Selects the Policy Controller's existing Identity database.")
+    identity_store: IdentityStore = Field(description="Retained required setting; database is the only accepted value.")
     database_max_connections: int = Field(
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
@@ -90,6 +90,14 @@ class Settings(BaseModel):
         description=(
             "How often the reconciliation leader checks whether database policies' Kubernetes owners still exist."
         ),
+    )
+    watch_recheck_interval_seconds: int | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        strict=True,
+        ge=1,
+        le=3600,
+        description="Fallback interval for rechecking policy watches after a missed database notification.",
     )
 
     @field_serializer(

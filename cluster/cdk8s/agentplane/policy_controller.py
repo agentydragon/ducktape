@@ -134,7 +134,6 @@ class PolicyController(Construct):
             writer_services=frozenset({ACTIONS_URI, APP_URI, *provider}),
             policy_manager_services=policy_manager_services,
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
-            # The methods answer UNIMPLEMENTED until identity_store is database.
             claim_owners={
                 SANDBOX_CONTROLLER_URI: ClaimOwnerKind.SANDBOX,
                 GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,

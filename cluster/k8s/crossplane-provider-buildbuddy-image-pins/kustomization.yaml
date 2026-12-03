@@ -4,4 +4,4 @@ configurations:
   - kustomizeconfig
 images:
   - name: git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy
-    newTag: devel-20261202120934-75400e7 # {"$imagepolicy": "flux-system:crossplane-provider-buildbuddy:tag"}
+    newTag: devel-20261203032255-ce8365d # {"$imagepolicy": "flux-system:crossplane-provider-buildbuddy:tag"}

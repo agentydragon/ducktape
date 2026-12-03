@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net/netip"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +48,46 @@ log_levels:
 exempt_networks: [127.0.0.0/8]
 ` + policyServiceSettings
 
+const inferenceSettings = `allowed_service_account_namespaces: [file-namespace]
+litellm_url: http://127.0.0.1:8100
+policy_service:
+  target: policy-controller:8443
+  tls:
+    ca_file: /tls/ca
+    server_uri: spiffe://agentplane/policy-controller
+    cert_file: /tls/tls.crt
+    key_file: /tls/tls.key
+    client_uri: spiffe://agentplane/llm-ingress
+rpc:
+  listen_address: 127.0.0.1:6060
+  tls:
+    cert_file: /tls/tls.crt
+    key_file: /tls/tls.key
+  auth:
+    - mode: spiffe
+      ca_file: /tls/ca
+`
+
+func clearRuntimeEnvironment(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		configFileEnv, databaseURLEnv,
+		"AGENTPLANE_LLM_INGRESS_CONFIG_FILE", "AGENTPLANE_LLM_INGRESS_LITELLM_KEY",
+	} {
+		value, set := os.LookupEnv(name)
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if set {
+				_ = os.Setenv(name, value)
+			} else {
+				_ = os.Unsetenv(name)
+			}
+		})
+	}
+}
+
 func environment(t *testing.T, contents string, extra ...string) []string {
 	t.Helper()
 	return append([]string{
@@ -83,6 +124,43 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 		!slices.Equal(c.AllowedServiceAccountNamespaces, []string{"file-namespace"}) ||
 		!slices.Equal(c.ExemptNetworks, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}) {
 		t.Fatalf("unexpected config: %+v", c)
+	}
+}
+
+func TestRuntimeSettingsSelectTheConfiguredListeners(t *testing.T) {
+	for _, test := range []struct {
+		name              string
+		egress, inference bool
+	}{
+		{name: "egress only", egress: true},
+		{name: "inference only", inference: true},
+		{name: "combined", egress: true, inference: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			clearRuntimeEnvironment(t)
+			if test.egress {
+				t.Setenv(configFileEnv, configtest.WriteSettings(t, validSettings))
+				t.Setenv(databaseURLEnv, databaseURL)
+			}
+			if test.inference {
+				t.Setenv("AGENTPLANE_LLM_INGRESS_CONFIG_FILE", configtest.WriteSettings(t, inferenceSettings))
+				t.Setenv("AGENTPLANE_LLM_INGRESS_LITELLM_KEY", "test-provider-key")
+			}
+			c, inference, err := loadRuntimeSettings()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (c != nil) != test.egress || (inference != nil) != test.inference {
+				t.Fatalf("loaded egress=%t inference=%t; want egress=%t inference=%t", c != nil, inference != nil, test.egress, test.inference)
+			}
+		})
+	}
+}
+
+func TestRuntimeSettingsRequireAtLeastOneSettingsFile(t *testing.T) {
+	clearRuntimeEnvironment(t)
+	if _, _, err := loadRuntimeSettings(); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_EGRESS_CONFIG_FILE") {
+		t.Fatalf("expected a clear settings-file error, got %v", err)
 	}
 }
 

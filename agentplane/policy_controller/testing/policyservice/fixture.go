@@ -2,7 +2,6 @@ package policyservice
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -15,19 +14,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 // waitTimeout bounds a wait for a view to observe a write; a view that has not caught up by then is wedged.
 const waitTimeout = 30 * time.Second
 
-// Fixture is the production PolicyService over a test API server, plus every Identity view tests read through it.
-// Once a view runs, tests change Identities only through its helpers, which write and then wait until every view
-// the Fixture handed out has observed the write; a direct Identity write through Client fails the test.
-//
-// The Identity backend follows the test package's TestMain. With RunTests it is the database (`identity_store:
-// database`, one PostgreSQL clone per Fixture) and Identities exist only through PolicyService, so any Identity
-// write through Client fails the test; without it, Kubernetes.
+// Fixture is the production PolicyService over PostgreSQL, plus every Identity view tests read through it. Once a
+// view runs, tests change Identities only through its helpers, which write and then wait until every view the Fixture
+// handed out has observed the write.
 type Fixture struct {
 	t         *testing.T
 	namespace string
@@ -36,17 +30,11 @@ type Fixture struct {
 	manager   policypb.PolicyServiceClient
 	// records holds the policy records of this fixture.
 	records *identitystore.Store
-	// guarded refuses attempts to write native Identity objects.
-	guarded client.WithWatch
-	// fail reports a refused direct write; it is t.Error except in the Fixture's own tests.
-	fail func(message string)
+	objects client.WithWatch
 
 	mu    sync.Mutex
 	views []*identitycache.Cache
 }
-
-var errDirectIdentityWrite = errors.New("direct Identity write after an Identity view started: use the policyservice Fixture's " +
-	"CreateIdentityAndWait, DeleteIdentityAndWait, ReplaceIdentityAndWait or DeleteOutOfBandAndWait, which wait until every view observes it")
 
 // New serves PolicyService from PostgreSQL, using objects for live Kubernetes APIs.
 // Use CreateIdentityAndWait and the policy helpers for policy records.
@@ -60,8 +48,7 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	f := &Fixture{
-		t: t, namespace: namespace, peer: peer, policy: policypb.NewPolicyServiceClient(connection), records: records,
-		fail: func(message string) { t.Error(message) },
+		t: t, namespace: namespace, peer: peer, policy: policypb.NewPolicyServiceClient(connection), records: records, objects: objects,
 	}
 	{
 		manager, err := managerPeer.Dial()
@@ -71,38 +58,6 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 		t.Cleanup(func() { _ = manager.Close() })
 		f.manager = policypb.NewPolicyServiceClient(manager)
 	}
-	f.guarded = interceptor.NewClient(objects, interceptor.Funcs{
-		Create: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.CreateOption) error {
-			if err := f.refuseIdentityWrite(object); err != nil {
-				return err
-			}
-			return source.Create(ctx, object, options...)
-		},
-		Update: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.UpdateOption) error {
-			if err := f.refuseIdentityWrite(object); err != nil {
-				return err
-			}
-			return source.Update(ctx, object, options...)
-		},
-		Patch: func(ctx context.Context, source client.WithWatch, object client.Object, patch client.Patch, options ...client.PatchOption) error {
-			if err := f.refuseIdentityWrite(object); err != nil {
-				return err
-			}
-			return source.Patch(ctx, object, patch, options...)
-		},
-		Delete: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.DeleteOption) error {
-			if err := f.refuseIdentityWrite(object); err != nil {
-				return err
-			}
-			return source.Delete(ctx, object, options...)
-		},
-		DeleteAllOf: func(ctx context.Context, source client.WithWatch, object client.Object, options ...client.DeleteAllOfOption) error {
-			if err := f.refuseIdentityWrite(object); err != nil {
-				return err
-			}
-			return source.DeleteAllOf(ctx, object, options...)
-		},
-	})
 	return f
 }
 
@@ -119,16 +74,8 @@ func (f *Fixture) Policy() policypb.PolicyServiceClient { return f.policy }
 // Manager is the fixture's authenticated policy manager.
 func (f *Fixture) Manager() policypb.PolicyServiceClient { return f.manager }
 
-// Client is the Kubernetes client; writing a native Identity through it fails the test.
-func (f *Fixture) Client() client.WithWatch { return f.guarded }
-
-func (f *Fixture) refuseIdentityWrite(object client.Object) error {
-	if _, ok := object.(*policyapi.Identity); !ok {
-		return nil
-	}
-	f.fail(errDirectIdentityWrite.Error())
-	return errDirectIdentityWrite
-}
+// Client is the Kubernetes client for live resources and policy objects.
+func (f *Fixture) Client() client.WithWatch { return f.objects }
 
 // View starts an Identity view of PolicyService, current on return, and tracks it: every write helper waits for it.
 func (f *Fixture) View() *identitycache.Cache {

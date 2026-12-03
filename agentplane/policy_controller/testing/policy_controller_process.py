@@ -158,7 +158,7 @@ async def policy_controller(
     It serves Identities and policy objects in `policy_namespace`. Each service has a certificate
     from the controller's own CA, including the manager used to seed policy for tests. `directory` is created here
     and holds the certificates and config. `database_url` is the controller's own PostgreSQL database (lib/pq
-    syntax), which it migrates at startup. `identity_store` is where the Identity record lives. Start it through `PolicyControllers`, which keeps it to one per namespace.
+    syntax), which it migrates at startup. Identity records live in PostgreSQL. Start it through `PolicyControllers`, which keeps it to one per namespace.
     """
     await _ensure_namespace(kubeconfig, policy_namespace)
     ca = make_ca("policy controller test services")

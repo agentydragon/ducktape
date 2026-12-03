@@ -232,7 +232,7 @@ func selfResumeRules(caller auth.Identity, expiresAt *metav1.Time) *reader.Index
 
 func identityResumeRules(identity auth.Identity, selectors []policyapi.EnvironmentSelector, expiresAt *metav1.Time) *reader.Index[access.Rule] {
 	rules := access.NewIndex()
-	rules.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: identity.Name, UID: types.UID(identity.UID)}})
+	rules.PutIdentity(identity)
 	rules.PutPolicySet(&policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "resume-targets"},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{

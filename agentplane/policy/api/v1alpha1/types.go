@@ -264,33 +264,6 @@ type PolicyBindingList struct {
 	Items           []PolicyBinding `json:"items"`
 }
 
-type IdentitySpec struct {
-	// Description says who this agent is, for the operator. An identity is a subject only; it holds no harness,
-	// model or environment configuration.
-	// +kubebuilder:validation:MinLength=1
-	Description string `json:"description" proto:"1"`
-}
-
-// Identity is who an agent is: the subject of PolicyBindings, independent of any environment it runs in.
-// Nothing in Kubernetes owns an identity; its creator deletes it.
-// +genclient
-// +kubebuilder:object:root=true
-// +kubebuilder:resource:scope=Namespaced,path=identities,singular=identity
-// +kubebuilder:printcolumn:name="Description",type=string,JSONPath=".spec.description"
-// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
-type Identity struct {
-	metav1.TypeMeta   `json:",inline"`
-	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec              IdentitySpec `json:"spec"`
-}
-
-// +kubebuilder:object:root=true
-type IdentityList struct {
-	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []Identity `json:"items"`
-}
-
 // KubernetesRule is one native RBAC binding the Policy Controller provisions for a granted account.
 // +kubebuilder:validation:XValidation:rule="self.type == 'role_binding' ? (has(self.role) && has(self.namespaces) && !has(self.clusterRole)) : (has(self.clusterRole) && !has(self.role) && !has(self.namespaces))",message="Rule fields must match type."
 type KubernetesRule struct {

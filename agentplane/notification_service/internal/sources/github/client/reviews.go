@@ -6,7 +6,7 @@ import (
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
-	"github.com/google/go-github/v88/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // PullRequestReviews reads submitted and dismissed reviews for one pull request. Pending reviews are not events

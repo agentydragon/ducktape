@@ -18,7 +18,6 @@ manifest:
     agent_framework_openai: agent_framework_openai
     agent_framework_redis: agent_framework_redis
     agents: openai_agents
-    aioboto3: aioboto3
     aiobotocore: aiobotocore
     aiodocker: aiodocker
     aiofile: aiofile

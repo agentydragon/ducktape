@@ -484,7 +484,7 @@ const (
 )
 
 // identityRulesIndex grants testAgent one policy and the runner's ServiceAccount none.
-func identityRulesIndex(testAgent *policyapi.Identity) *policy.Index {
+func identityRulesIndex(testAgent auth.Identity) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(testAgent)
 	index.Rules.PutPolicySet(&policyapi.PolicySet{
@@ -506,7 +506,7 @@ func identityRulesIndex(testAgent *policyapi.Identity) *policy.Index {
 // testResolver holds the record the Sandbox Controller and the issuer would write for an accepted
 // runner Pod, and its subject, and returns the Identity test-agent that PolicyService created and the standing
 // credential names.
-func testResolver(t *testing.T) (*resolver.Resolver, *policyapi.Identity) {
+func testResolver(t *testing.T) (*resolver.Resolver, auth.Identity) {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, workloadapi.AddToScheme, policyapi.AddToScheme} {
@@ -521,14 +521,14 @@ func testResolver(t *testing.T) (*resolver.Resolver, *policyapi.Identity) {
 	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
 	policies := policyservice.New(t, objects, testPolicyNS, peertls.SessionsURI)
 	created := policies.CreateIdentityAndWait(t, "test-agent")
-	testAgent := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNS, Name: created.Name, UID: types.UID(created.UID)}}
+	testAgent := created
 	pod := &workloadapi.Binding{PodUID: "00000000-0000-4000-8000-000000000001"}
 	record := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-sandbox", OwnerReferences: []metav1.OwnerReference{{
 			APIVersion: "agentplane.allegedly.works/v1alpha1", Kind: "Sandbox", Name: "test-sandbox", UID: "00000000-0000-4000-8000-000000000002", Controller: new(true),
 		}}},
 		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: testAgent.UID}}, Binding: pod,
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}}, Binding: pod,
 			Pod: &workloadapi.PodRef{Name: "runner", UID: pod.PodUID},
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: runnerCredentialID, URI: uri, AcceptedBinding: pod},
@@ -541,7 +541,7 @@ func testResolver(t *testing.T) (*resolver.Resolver, *policyapi.Identity) {
 	standing := &workloadapi.WorkloadCredential{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-ns", Name: "test-agent"},
 		Spec: workloadapi.WorkloadCredentialSpec{
-			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: testAgent.UID}},
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: testAgent.Name, UID: types.UID(testAgent.UID)}},
 		},
 		Status: workloadapi.WorkloadCredentialStatus{CredentialID: agentCredentialID, URI: agentURI},
 	}

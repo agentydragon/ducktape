@@ -11,7 +11,7 @@
     };
 
     nix-fast-build = {
-      url = "github:Mic92/nix-fast-build/1.6.0";
+      url = "github:Mic92/nix-fast-build/2.1.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
 

@@ -27,6 +27,18 @@ def test_database_settings_render() -> None:
     assert dumped["database_max_connections"] == 8
 
 
+def test_watch_recheck_interval_renders_only_if_explicitly_configured() -> None:
+    assert "watch_recheck_interval_seconds" not in Settings(**values()).model_dump(mode="json")
+    configured = Settings(**values(watch_recheck_interval_seconds=2)).model_dump(mode="json")
+    assert configured["watch_recheck_interval_seconds"] == 2
+
+
+@pytest.mark.parametrize("seconds", [0, 3601])
+def test_watch_recheck_interval_is_bounded(seconds: int) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**values(watch_recheck_interval_seconds=seconds))
+
+
 @pytest.mark.parametrize("omitted", ["identity_store", "database_max_connections", "binding_sweep_interval_seconds"])
 def test_required_setting_is_required(omitted: str) -> None:
     settings = values()

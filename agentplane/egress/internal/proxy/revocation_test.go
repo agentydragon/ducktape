@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/informer"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -26,6 +25,7 @@ import (
 )
 
 func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing.T) {
+	settings := revocationSettings(t)
 	l := newLab(t)
 	const account = "k8s-account"
 	const revokedPath = "/api/v1/namespaces/revoked/configmaps"
@@ -46,8 +46,8 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	}
 	l.policy.SeedDatabasePolicySet(t, "revocable", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(revokedPath, account)}})
 	l.policy.SeedDatabasePolicySet(t, "retained", policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(retainedPath, account)}})
-	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}}
-	identity := auth.Identity{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}
+	identity := l.workload.Subject.Identity
+	subject := policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identity.Name}}
 	l.policy.SeedDatabasePolicyBinding(t, "a-retained", policyapi.PolicyBindingSpec{Subject: subject, PolicySets: []string{"retained"}})
 	l.policy.GrantIdentityPolicy(t, identity, "retained", "revocable")
 
@@ -113,7 +113,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		options.Policy = index
 		options.TLSPassthroughTargets = []string{opaqueAuthority}
 		_, addresses[n] = startProxy(t, options, l.proxyTLS)
-		eventually.Within(t, 5*time.Second, func() (bool, string) {
+		eventually.Within(t, settings.SetupTimeout, func() (bool, string) {
 			return index.Health.Available(), fmt.Sprintf("replica %d unavailable: %+v", n, index.Health.Status())
 		})
 		_, clients[n] = l.tunnelAt(t, addresses[n], l.proxyClientTLS, port, true, "")
@@ -142,7 +142,9 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 			t.Fatalf("watch %s: %s", path, response.Status)
 		}
 		reader := bufio.NewReader(response.Body)
-		if line, err := readWatchLine(bounded(t), reader); line != event || err != nil {
+		setup, cancel := context.WithTimeout(t.Context(), settings.SetupTimeout)
+		defer cancel()
+		if line, err := readWatchLine(setup, reader); line != event || err != nil {
 			t.Fatalf("first event: %q, %v", line, err)
 		}
 		return reader
@@ -164,9 +166,9 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		}
 	}
 	l.policy.DeleteDatabasePolicyBinding(t, "a-retained")
-	caller := reader.Identity{Name: l.workload.Identity.Name, UID: l.workload.Identity.UID}
+	caller := policySubject(l.workload.Subject)
 	for n, index := range indexes {
-		eventually.Within(t, 5*time.Second, func() (bool, string) {
+		eventually.Within(t, settings.PolicyChangeBound, func() (bool, string) {
 			bindings := index.Rules.Bindings(caller)
 			removed := !slices.ContainsFunc(bindings, func(grant reader.BindingResolution[resources.Rule]) bool {
 				return grant.Binding.Name == "a-retained"
@@ -176,7 +178,8 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 	}
 	set := l.policy.DatabasePolicySet(t, "revocable")
 	set.Spec.Rules[0] = rule("/other", account)
-	revocation := bounded(t)
+	revocation, stopRevocation := context.WithTimeout(t.Context(), settings.PolicyChangeBound)
+	defer stopRevocation()
 	l.policy.UpdateDatabasePolicySet(t, set)
 	for n := range replicas {
 		assertAborted(revocation, revoked[n])
@@ -195,8 +198,12 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 			t.Fatalf("replica %d lost the watch still granted by the Identity-owned binding: %q, %v", n, line, err)
 		}
 	}
+	if err := revocation.Err(); err != nil {
+		t.Fatalf("rule revocation exceeded %s: %v", settings.PolicyChangeBound, err)
+	}
 
-	identityRevocation := bounded(t)
+	identityRevocation, stopIdentityRevocation := context.WithTimeout(t.Context(), settings.PolicyChangeBound)
+	defer stopIdentityRevocation()
 	l.policy.DeleteOutOfBandAndWait(t, identity)
 	for n := range replicas {
 		assertAborted(identityRevocation, retained[n])
@@ -210,10 +217,13 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) {
 			t.Fatalf("replica %d kept the opaque CONNECT after Identity removal: %v", n, err)
 		}
-		_, response := connectAt(t, addresses[n], l.proxyClientTLS, fixtureHost+":"+port, "")
+		_, response := connectAtWithin(t, identityRevocation, addresses[n], l.proxyClientTLS, fixtureHost+":"+port, "")
 		if response.StatusCode != http.StatusForbidden {
 			t.Fatalf("replica %d admitted a new tunnel for the deleted Identity: %s", n, response.Status)
 		}
+	}
+	if err := identityRevocation.Err(); err != nil {
+		t.Fatalf("Identity revocation exceeded %s: %v", settings.PolicyChangeBound, err)
 	}
 }
 
@@ -236,12 +246,13 @@ func readWatchLine(ctx context.Context, reader *bufio.Reader) (string, error) {
 }
 
 func TestKnownExpiryClosesIdleConnectDuringWatchOutage(t *testing.T) {
+	settings := revocationSettings(t)
 	l := newLab(t)
 	socket, response := l.connect(t, fixtureHost+":443", "")
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("CONNECT: %s", response.Status)
 	}
-	expires := time.Now().Add(500 * time.Millisecond)
+	expires := time.Now().Add(settings.BindingLifetime)
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
@@ -250,13 +261,15 @@ func TestKnownExpiryClosesIdleConnectDuringWatchOutage(t *testing.T) {
 		},
 	})
 	failWatch(l, reader.PolicyBindings)
-	if err := socket.SetReadDeadline(expires.Add(2 * time.Second)); err != nil {
+	latest := expires.Add(settings.KnownExpiryBound)
+	if err := socket.SetReadDeadline(latest); err != nil {
 		t.Fatal(err)
 	}
 	_, err := socket.Read(make([]byte, 1))
 	var timeout net.Error
-	if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) || time.Now().Before(expires) {
-		t.Fatalf("expected the idle CONNECT to close at local expiry %v, got %v at %v", expires, err, time.Now())
+	observed := time.Now()
+	if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) || observed.Before(expires) || observed.After(latest) {
+		t.Fatalf("expected the idle CONNECT to close between %v and %v, got %v at %v", expires, latest, err, observed)
 	}
 	// Restore watch health without any new policy and verify the expired binding still grants nothing.
 	l.index.Health.RecordSuccess(reader.PolicyBindings)

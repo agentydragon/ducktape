@@ -21,7 +21,7 @@ spec:
         kind: HelmRepository
         name: prometheus-community
         namespace: flux-system
-      version: 94.2.0
+      version: 94.4.1
   install:
     crds: CreateReplace
     remediation:

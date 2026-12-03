@@ -118,7 +118,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 
 func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
-	fixture := serveGRPC(t, workload, githubIndex(workload.Identity))
+	fixture := serveGRPC(t, workload, githubIndex(workload.Identity, workload.policy.Namespace()))
 
 	got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
 	if err != nil {
@@ -157,8 +157,8 @@ func TestGetRulesNamesEachTargetByItsOwnFields(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.Identity.Namespace, "all-targets", githubRule))
-	index.Rules.PutBinding(binding(workload.Identity.Namespace, "sb", "b", "all-targets"))
+	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "all-targets", githubRule))
+	index.Rules.PutBinding(binding(workload.policy.Namespace(), "sb", "b", "all-targets"))
 	index.PutCredential(resources.Credential{
 		Name: "github-pat", Description: description, Source: resources.SecretKey{Name: "github", Key: "token"},
 		Targets: []resources.Target{
@@ -200,10 +200,10 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.Identity.Namespace, "none", policyapi.Rule{
+	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "none", policyapi.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{"a.example.com"}, Methods: []string{}, Paths: []string{},
 	}))
-	index.Rules.PutBinding(binding(workload.Identity.Namespace, "sb", "b", "none"))
+	index.Rules.PutBinding(binding(workload.policy.Namespace(), "sb", "b", "none"))
 	fixture := serveGRPC(t, workload, index)
 
 	got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
@@ -219,7 +219,7 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 
 func TestGetRulesAnswersNoEgressWithNoPolicies(t *testing.T) {
 	workload := rulesWorkload(t, "nobody")
-	fixture := serveGRPC(t, workload, githubIndex(workload.Identity))
+	fixture := serveGRPC(t, workload, githubIndex(workload.Identity, workload.policy.Namespace()))
 
 	got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
 	if err != nil {
@@ -234,7 +234,7 @@ func TestGetRulesAnswersNoEgressWithNoPolicies(t *testing.T) {
 
 func TestGetRulesRefusesBearersAndAmbiguousWorkloadCredentials(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
-	fixture := serveGRPC(t, workload, githubIndex(workload.Identity))
+	fixture := serveGRPC(t, workload, githubIndex(workload.Identity, workload.policy.Namespace()))
 	bearer, err := kube.WorkloadToken(t.Context(), workload.Principal.Account, "retired-egress-rules")
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +273,7 @@ func TestGetRulesRefusesBearersAndAmbiguousWorkloadCredentials(t *testing.T) {
 
 func TestGetRulesRevalidatesTheLiveWorkloadCredential(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
-	fixture := serveGRPC(t, workload, githubIndex(workload.Identity))
+	fixture := serveGRPC(t, workload, githubIndex(workload.Identity, workload.policy.Namespace()))
 	if _, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{}); err != nil {
 		t.Fatal(err)
 	}
@@ -285,7 +285,7 @@ func TestGetRulesRevalidatesTheLiveWorkloadCredential(t *testing.T) {
 
 func TestGetRulesIsUnavailableWhenTheLiveCredentialCannotBeRead(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
-	fixture := serveGRPC(t, workload, githubIndex(workload.Identity))
+	fixture := serveGRPC(t, workload, githubIndex(workload.Identity, workload.policy.Namespace()))
 	if _, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{}); err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package inboxaccess
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -123,7 +124,7 @@ func TestABindingNamingAnIdentityLetsItsLiveIncarnationSend(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-binding"},
 		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "test-agent"}}, PolicySets: []string{"test-set"}},
 	})
-	policy.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: "test-agent", UID: currentUID}})
+	policy.PutIdentity(auth.Identity{Name: "test-agent", UID: string(currentUID)})
 	if !Permits(policy, reader.Identity{Name: "test-agent", UID: currentUID}, recipient()) {
 		t.Error("the bound Identity may not send")
 	}

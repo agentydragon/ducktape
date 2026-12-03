@@ -10,9 +10,7 @@ kubernetes_clients(
         "BoundIdentitySelector",
         "CredentialRef",
         "EnvironmentSelector",
-        "Identity",
         "IdentityRef",
-        "IdentitySpec",
         "MissingRole",
         "PolicyBinding",
         "PolicyBindingSpec",
@@ -30,6 +28,5 @@ kubernetes_clients(
     kinds = [
         "PolicySet",
         "PolicyBinding",
-        "Identity",
     ],
 )

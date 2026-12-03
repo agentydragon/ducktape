@@ -22,7 +22,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/bradleyfalzon/ghinstallation/v2"
-	"github.com/google/go-github/v88/github"
+	githubv88 "github.com/google/go-github/v88/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // Client reads GitHub as the App, or as one of its installations. It is safe for concurrent use.
@@ -135,18 +136,19 @@ func (c *Client) installationClient(id int64, profile installationPermissionProf
 	}
 	transport.BaseURL = c.baseURL
 	read := github.Ptr("read")
-	var permissions *github.InstallationPermissions
+	// ghinstallation exposes v88 types for token minting.
+	var permissions *githubv88.InstallationPermissions
 	switch profile {
 	case coreReads:
-		permissions = &github.InstallationPermissions{Metadata: read, Contents: read, PullRequests: read, Issues: read}
+		permissions = &githubv88.InstallationPermissions{Metadata: read, Contents: read, PullRequests: read, Issues: read}
 	case checkRunsRead:
-		permissions = &github.InstallationPermissions{Checks: read}
+		permissions = &githubv88.InstallationPermissions{Checks: read}
 	case commitStatusesRead:
-		permissions = &github.InstallationPermissions{Statuses: read}
+		permissions = &githubv88.InstallationPermissions{Statuses: read}
 	default:
 		return nil, errors.New("unknown installation permission profile")
 	}
-	transport.InstallationTokenOptions = &github.InstallationTokenOptions{
+	transport.InstallationTokenOptions = &githubv88.InstallationTokenOptions{
 		Permissions: permissions,
 	}
 	client, err := c.newClient(transport)

@@ -15,11 +15,12 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// databaseIdentities keeps the Identity record in the Policy Controller's database: the PolicyService of
-// `identity_store: database`. Watches wake on the database's NOTIFY and on a recheck ticker, and re-read.
+// databaseIdentities keeps the Identity record in the Policy Controller's database. Watches wake on the
+// database's NOTIFY and on a recheck ticker, and re-read.
 type databaseIdentities struct {
-	store     *identitystore.Store
-	namespace string
+	store                *identitystore.Store
+	namespace            string
+	watchRecheckInterval time.Duration
 }
 
 func databaseRecord(record identitystore.Record) identityRecord {
@@ -161,29 +162,10 @@ func (d *databaseIdentities) watch(stream grpc.ServerStreamingServer[policypb.Wa
 		return status.Error(codes.Internal, "policy watch could not subscribe")
 	}
 	defer unsubscribe()
-	// A NOTIFY lost in a way the listener cannot see is recovered by the next tick's re-read.
-	wake := make(chan struct{}, 1)
-	signal := func() {
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
-	}
-	ticker := time.NewTicker(recheckInterval)
-	defer ticker.Stop()
-	go func() {
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-changes:
-			case <-ticker.C:
-			}
-			signal()
-		}
-	}()
 	view := &identityView{ctx: ctx, store: d.store, namespace: d.namespace}
-	return follow(ctx, wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames(), false)
+	return follow(ctx, changes, view.read, func(frame *policypb.WatchIdentitiesResponse) error {
+		return send(ctx, stream, frame)
+	}, view.frames(), d.watchRecheckInterval)
 }
 
 // frames are the stream's frames: a snapshot_complete carries the revision of the snapshot, an upsert its Identity's

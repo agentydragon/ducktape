@@ -84,7 +84,7 @@ func TestServiceDelegatedResumeUsesEffectiveIdentityGrant(t *testing.T) {
 			if tc.other {
 				caller = other
 			}
-			rules.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: caller.Name, UID: types.UID(caller.UID)}})
+			rules.PutIdentity(caller)
 			if tc.grant {
 				rules.PutPolicySet(&policyapi.PolicySet{
 					ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: "test-resume"},

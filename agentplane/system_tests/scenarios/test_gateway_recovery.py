@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, create_autospec
+from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 import pytest
 import pytest_bazel
@@ -89,6 +89,7 @@ async def test_resume_assertions_wait_for_later_events(replacement: bool) -> Non
     published = asyncio.Event()
     old_session = "original-session"
     completed_session = "replacement-session" if replacement else old_session
+    event_stream = MagicMock()
 
     def follow_events(request: Any, *, timeout: int) -> AsyncIterator[Any]:
         async def stream() -> AsyncIterator[Any]:
@@ -110,7 +111,8 @@ async def test_resume_assertions_wait_for_later_events(replacement: bool) -> Non
                 event = SimpleNamespace(boundary_record=boundary, HasField=lambda _: True)
                 yield SimpleNamespace(entry=SimpleNamespace(event=event))
 
-        return stream()
+        event_stream.__aiter__.side_effect = stream
+        return event_stream
 
     deployed = cast(Any, SimpleNamespace(sampler_admin=SimpleNamespace(FollowEvents=follow_events)))
     result: asyncio.Task[str] | asyncio.Task[None]
@@ -127,6 +129,42 @@ async def test_resume_assertions_wait_for_later_events(replacement: bool) -> Non
     actual = await result
     if replacement:
         assert actual == completed_session
+    else:
+        event_stream.cancel.assert_called_once_with()
+
+
+@pytest.mark.parametrize("success", [False, True])
+async def test_gateway_process_start_requires_successful_live_handle(success: bool) -> None:
+    call_id = "start-budget-process"
+    initial = request("initial", "setup complete")
+    if success:
+        blocks = ["Script completed\nWall time 1.0 seconds\nOutput:\n", '{"session_id":20308,"output":""}']
+    else:
+        refusal = {
+            "method": "process/start",
+            "phase": "connection",
+            "execution_session_id": "native-session",
+            "request_outcome": "not_dispatched",
+            "environment_state": "STATE_NOT_READY",
+        }
+        blocks = ["Script failed\nWall time 2.3 seconds\nOutput:\n", "Script error:\n" + json.dumps(refusal)]
+    response = replace(request(call_id, ""), tool_outputs=[ToolOutput(call_id, blocks)])
+    model: CodexModel = create_autospec(CodexModel, instance=True)
+    cast(AsyncMock, model.request).return_value = response
+
+    start = gateway_recovery._start_gateway_process(
+        model,
+        initial,
+        call_id=call_id,
+        command="printf marker",
+        process_handle="original-handle",
+        result_expression="started",
+    )
+    if success:
+        assert await start is response
+    else:
+        with pytest.raises(AssertionError, match="STATE_NOT_READY"):
+            await start
 
 
 if __name__ == "__main__":

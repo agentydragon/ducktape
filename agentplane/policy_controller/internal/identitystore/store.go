@@ -1,5 +1,4 @@
-// Package identitystore is the Policy Controller's own PostgreSQL database, where the Identity record lives while
-// `identity_store: database` (plans/identity_ownership.md).
+// Package identitystore is the Policy Controller's own PostgreSQL database for Identity and policy records.
 package identitystore
 
 import (

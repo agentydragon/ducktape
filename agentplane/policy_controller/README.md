@@ -55,6 +55,20 @@ leader election. `reader_services` admits exact service SPIFFE IDs to read metho
 admits callers to create catalog records and to update or delete them by name and record UID.
 Each list requires `grpc_tls.client_ca_file`.
 `claim_owners` (service ID to `sandbox|session|connection`) selects the callers of the
-[claim methods](SPEC.md#policy-resource-watches), which answer `UNIMPLEMENTED` while Kubernetes holds the record.
+[claim methods](SPEC.md#policy-resource-watches).
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).
+
+### Watch recheck interval
+
+`watch_recheck_interval_seconds` sets the fallback re-read interval for Identity and policy
+resource watches, from 1 to 3600 seconds. It also controls the periodic authentication check on
+an idle PolicyService watch. A database notification still wakes the watch as soon as it arrives.
+The interval affects recovery from a missed notification on an open watch. Egress binding expiry
+uses the binding's own `expiresAt`, and egress behavior during a PolicyService partition is a
+separate policy decision.
+
+When the field is absent, PolicyService keeps the existing five-second interval. The settings
+authoring schema emits the field only when supplied explicitly. Keep it omitted during rollout
+until all Policy Controller replicas run a binary that accepts it. Remove the field before
+rolling back to an older binary, whose strict decoder rejects unknown settings.

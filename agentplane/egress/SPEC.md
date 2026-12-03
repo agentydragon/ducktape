@@ -325,14 +325,31 @@ An unavailable policy view still fails closed for admission under the existing w
 Active traffic uses the last observed policy during an outage, including any locally known
 expiries. The stale-policy cutoff for active traffic remains an operator decision.
 
-The serving test gives two replicas five seconds from the start of a policy write to observe the
-change and abort idle impersonated Kubernetes watches at both ends. It exercises the production
-watch readers with a Kubernetes-shaped upstream and checks that a watch with an equivalent grant
-keeps streaming on the same HTTP/2 tunnel. The expiry test requires an idle CONNECT to close
-within two seconds of its local expiry even with a failed watch. These are test bounds. Production
-latency depends on watch delivery, local clock accuracy and replica scheduling. The tests do not
-measure a deployed cluster's worst-case propagation time or establish a bound from commit during a
-partition. Notification bursts can coalesce to the latest observed view.
+The Policy Controller setting `watch_recheck_interval_seconds` controls how often an open
+PolicyService watch re-reads its source to recover from a missed database notification. The
+existing cadence is five seconds when omitted. Notifications still trigger immediate re-reads.
+The proxy re-evaluates on the resulting updates and schedules local expiry from each binding's
+`expiresAt` with no configurable grace. The [Policy Controller rollout instructions](../policy_controller/README.md#watch-recheck-interval)
+describe when to set the optional field.
+
+The [revocation test settings](internal/proxy/testdata/revocation.yaml) specify these test
+budgets. To override the file, set `AGENTPLANE_EGRESS_REVOCATION_TEST_CONFIG_FILE` for the test
+to a readable path in its execution environment.
+
+- `policy_change_bound` defaults to five seconds. Two independently watched replicas share
+  one deadline starting before the rule update, and a separate deadline starting before the Identity
+  deletion. The test requires the idle impersonated Kubernetes watches to end at both ends and
+  the replicas to refuse new traffic within each deadline. It checks that an equivalent grant
+  keeps a watch streaming on the same HTTP/2 tunnel and that Identity deletion closes opaque CONNECTs.
+- `known_expiry_bound` defaults to two seconds after the fixture binding's `expiresAt`. An idle
+  CONNECT must close within that window during a watch failure. `binding_lifetime` sets the
+  expiry the test puts on that binding, and `setup_timeout` bounds fixture readiness and the
+  initial watch response.
+
+The serving test runs the production watch readers with a Kubernetes-shaped upstream. Production
+latency depends on watch delivery, local clock accuracy and replica scheduling. These tests
+establish fixture bounds. Deployed worst-case latency and any partition cutoff remain open.
+Notification bursts can coalesce to the latest observed view.
 
 ## What the proxy does not decide
 

@@ -260,7 +260,7 @@ def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
         _NAMESPACE,
         repository=https_helm_repository(scope, _NAME, _NAMESPACE, url="https://langfuse.github.io/langfuse-k8s"),
         chart=_NAME,
-        version="2.1.6",
+        version="2.3.0",
         interval="15m",
         timeout="20m",
         install=HelmReleaseSpecInstall(
