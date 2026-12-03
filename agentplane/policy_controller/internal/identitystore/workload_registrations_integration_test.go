@@ -78,7 +78,11 @@ func TestWorkloadRegistrationImportPreservesLiveRecordsAndRejectsPartialSnapshot
 func TestWorkloadRegistrationRevocationAndRollbackStayFenced(t *testing.T) {
 	store, _ := openMigrated(t)
 	ctx := t.Context()
-	old := fixtureRegistration(t, "replaced", firstUID, secondUID, true)
+	subject, err := store.Create(ctx, "agent", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := fixtureRegistration(t, "replaced", firstUID, subject.UID.String(), true)
 	kept := fixtureRegistration(t, "kept", secondUID, "", false)
 	if err := store.ImportFrozenWorkloadRegistrations(ctx, 1, "snapshot", []*workloadapi.WorkloadCredential{old, kept}); err != nil {
 		t.Fatal(err)
@@ -134,5 +138,53 @@ func TestWorkloadRegistrationRevocationAndRollbackStayFenced(t *testing.T) {
 	}
 	if _, err := store.WorkloadRegistration(ctx, old.Namespace, old.Name); !errors.Is(err, ErrRegistrationNotFound) {
 		t.Fatalf("rollback resurrected the revoked credential: %v", err)
+	}
+}
+
+func TestWorkloadRegistrationAndIdentityDeletionAreFencedTogether(t *testing.T) {
+	store, _ := openMigrated(t)
+	ctx := t.Context()
+	subject, err := store.Create(ctx, "agent", "test", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ImportFrozenWorkloadRegistrations(ctx, 1, "snapshot", nil); err != nil {
+		t.Fatal(err)
+	}
+	record := fixtureRegistration(t, "standing", firstUID, "", false)
+	record.Generation = 1
+	record.Status = workloadapi.WorkloadCredentialStatus{}
+	version, err := store.CreateWorkloadRegistration(ctx, 2, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{false, true} {
+		_, err := store.Delete(ctx, subject.Name, subject.UID, check)
+		var references *WorkloadRegistrationReferencesError
+		if !errors.As(err, &references) || !reflect.DeepEqual(references.Names, []string{"workloads/standing"}) {
+			t.Fatalf("Identity deletion with a name-following registration = %v", err)
+		}
+	}
+	if err := store.RevokeWorkloadRegistration(ctx, 2, version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Delete(ctx, subject.Name, subject.UID, false); err != nil {
+		t.Fatal(err)
+	}
+	record.UID = secondUID
+	record.Spec.Subject.Identity.UID = types.UID(subject.UID.String())
+	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("registered a deleted subject: %v", err)
+	}
+	next, err := store.Create(ctx, subject.Name, "successor", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); !errors.Is(err, ErrChanged) {
+		t.Fatalf("successor inherited a stale pin: %v", err)
+	}
+	record.Spec.Subject.Identity.UID = types.UID(next.UID.String())
+	if _, err := store.CreateWorkloadRegistration(ctx, 2, record); err != nil {
+		t.Fatal(err)
 	}
 }

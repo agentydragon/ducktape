@@ -18,6 +18,7 @@ CREATE TABLE workload_registration (
     revoked boolean NOT NULL DEFAULT false
 );
 CREATE UNIQUE INDEX workload_registration_live_name ON workload_registration (namespace, name) WHERE NOT revoked;
+CREATE INDEX workload_registration_live_subject ON workload_registration ((object #>> '{spec,subject,identity,name}')) WHERE NOT revoked;
 
 -- Do not accept an issuer accidentally reusing a retired identifier. Uniqueness
 -- is scoped to the exact URI because the verifier matches the full URI.

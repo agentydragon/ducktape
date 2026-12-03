@@ -172,8 +172,24 @@ func (s *Store) ImportFrozenWorkloadRegistrations(ctx context.Context, epoch int
 			return err
 		}
 		for i, record := range records {
+			if record == nil {
+				return fmt.Errorf("snapshot row %d: missing workload registration", i+1)
+			}
 			if _, err := insertRegistration(ctx, tx, record); err != nil {
 				return fmt.Errorf("snapshot row %d: %w", i+1, err)
+			}
+			// If a workload left its accepted binding before the snapshot, remember its
+			// URI but start with no acceptance. Restoring the spec cannot revive that leaf.
+			if accepted := record.Status.AcceptedBinding; accepted != nil && !equality.Semantic.DeepEqual(accepted, record.Spec.Binding) && record.DeletionTimestamp.IsZero() {
+				invalidated := record.DeepCopy()
+				invalidateRegistration(invalidated)
+				uid, data, err := encodeRegistration(invalidated)
+				if err != nil {
+					return err
+				}
+				if _, err := tx.ExecContext(ctx, `UPDATE workload_registration SET object=$2 WHERE uid=$1`, uid, data); err != nil {
+					return err
+				}
 			}
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1, source_revision=$1`, sourceRevision)
@@ -190,6 +206,9 @@ func (s *Store) CreateWorkloadRegistration(ctx context.Context, epoch int64, rec
 		return version, errors.New("new workload registration must be unissued")
 	}
 	err := s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
+		if err := requireRegistrationSubject(ctx, tx, record.Spec.Subject); err != nil {
+			return err
+		}
 		var err error
 		version, err = insertRegistration(ctx, tx, record)
 		return err
@@ -200,7 +219,7 @@ func (s *Store) CreateWorkloadRegistration(ctx context.Context, epoch int64, rec
 // UpdateWorkloadRegistration changes only spec. Once an accepted binding is left, clear its
 // acceptance and credential ID atomically, so returning to the old binding cannot revive its leaf.
 func (s *Store) UpdateWorkloadRegistration(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, spec workloadapi.WorkloadCredentialSpec) error {
-	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(record *workloadapi.WorkloadCredential) error {
+	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(tx *sql.Tx, record *workloadapi.WorkloadCredential) error {
 		old := record.Spec
 		bindingChanged := !equality.Semantic.DeepEqual(old.Binding, spec.Binding)
 		if !equality.Semantic.DeepEqual(old.Subject, spec.Subject) && (!bindingChanged || spec.Binding == nil) {
@@ -212,18 +231,27 @@ func (s *Store) UpdateWorkloadRegistration(ctx context.Context, epoch int64, nam
 		if equality.Semantic.DeepEqual(old, spec) {
 			return nil
 		}
+		if err := requireRegistrationSubject(ctx, tx, spec.Subject); err != nil {
+			return err
+		}
 		record.Spec = spec
 		record.Generation++
 		if accepted := record.Status.AcceptedBinding; accepted != nil && !equality.Semantic.DeepEqual(accepted, spec.Binding) {
-			record.Status = workloadapi.WorkloadCredentialStatus{}
+			invalidateRegistration(record)
 		}
 		return nil
 	})
 }
 
+// The old Secret name remains a provisioning hint: it stops a rotated ownerless
+// Action box from reusing the stable Secret name used only for a first issuance.
+func invalidateRegistration(record *workloadapi.WorkloadCredential) {
+	record.Status = workloadapi.WorkloadCredentialStatus{SecretName: record.Status.SecretName}
+}
+
 // ReportWorkloadRegistration writes only issuer status, fenced to the exact record version it read.
 func (s *Store) ReportWorkloadRegistration(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, status workloadapi.WorkloadCredentialStatus) error {
-	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(record *workloadapi.WorkloadCredential) error {
+	return s.changeRegistration(ctx, epoch, namespace, name, expected, func(_ *sql.Tx, record *workloadapi.WorkloadCredential) error {
 		if status.ObservedGeneration != record.Generation ||
 			(status.AcceptedBinding != nil && !equality.Semantic.DeepEqual(record.Spec.Binding, status.AcceptedBinding)) {
 			return ErrRegistrationChanged
@@ -238,6 +266,11 @@ func (s *Store) withRegistrationWriter(ctx context.Context, epoch int64, fn func
 		return ErrRegistrationFenced
 	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		// Match Delete's lock order, so resolving a subject and registering it is atomic
+		// with respect to the registration-guarded Identity delete.
+		if _, err := tx.ExecContext(ctx, `SELECT revision FROM identity_revision FOR UPDATE`); err != nil {
+			return err
+		}
 		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
 			return err
 		}
@@ -245,7 +278,7 @@ func (s *Store) withRegistrationWriter(ctx context.Context, epoch int64, fn func
 	})
 }
 
-func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, change func(*workloadapi.WorkloadCredential) error) error {
+func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, name string, expected RegistrationVersion, change func(*sql.Tx, *workloadapi.WorkloadCredential) error) error {
 	return s.withRegistrationWriter(ctx, epoch, func(tx *sql.Tx) error {
 		current, err := readRegistration(ctx, tx, namespace, name)
 		if err != nil {
@@ -255,7 +288,7 @@ func (s *Store) changeRegistration(ctx context.Context, epoch int64, namespace, 
 			return ErrRegistrationChanged
 		}
 		old := current.Record.DeepCopy()
-		if err := change(current.Record); err != nil {
+		if err := change(tx, current.Record); err != nil {
 			return err
 		}
 		if equality.Semantic.DeepEqual(old, current.Record) {
@@ -345,4 +378,63 @@ func (s *Store) ResumeWorkloadRegistrations(ctx context.Context, epoch int64) er
 		_, err := tx.ExecContext(ctx, `UPDATE workload_registration_authority SET phase='postgres', epoch=epoch+1`)
 		return err
 	})
+}
+
+func requireRegistrationSubject(ctx context.Context, tx *sql.Tx, subject workloadapi.Subject) error {
+	if subject.Identity == nil || subject.Identity.Name == "" {
+		return errors.New("registration must name an Identity")
+	}
+	row, err := lock(ctx, tx, subject.Identity.Name)
+	if err != nil {
+		return err
+	}
+	if subject.Identity.UID != "" && row.UID.String() != string(subject.Identity.UID) {
+		return ErrChanged
+	}
+	return nil
+}
+
+// WorkloadRegistrationReferencesError preserves the deletion guard and its structured response.
+type WorkloadRegistrationReferencesError struct{ Names []string }
+
+func (e *WorkloadRegistrationReferencesError) Error() string {
+	return fmt.Sprintf("Identity is named by workload registrations %v", e.Names)
+}
+
+func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, uid uuid.UUID) error {
+	var phase string
+	if err := tx.QueryRowContext(ctx, `SELECT phase FROM workload_registration_authority FOR SHARE`).Scan(&phase); err != nil {
+		return err
+	}
+	switch phase {
+	case "kubernetes":
+		return nil // The service owns the native guard in this phase.
+	case "postgres", "frozen":
+		// PostgreSQL owns the registration references even while workload admission is paused.
+	default:
+		return ErrRegistrationFenced
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT namespace || '/' || name FROM workload_registration
+		WHERE NOT revoked AND object #>> '{spec,subject,identity,name}' = $1
+		AND COALESCE(object #>> '{spec,subject,identity,uid}', '') IN ('', $2)
+		ORDER BY namespace, name`, name, uid.String())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return err
+		}
+		names = append(names, name)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(names) != 0 {
+		return &WorkloadRegistrationReferencesError{Names: names}
+	}
+	return nil
 }
