@@ -31,10 +31,9 @@ survives only as a **declaration** (a Crossplane-style managed resource in `agen
 reconciled by `crossplane-provider-agentplane`): applying it causes an Agentplane Identity record to be
 reconciled to it, and its status reports the record's UID as a copy. Nothing reads the declaration as
 truth. Objects that name an Identity (`Sandbox.spec.identity`, `WorkloadCredential` and `PolicyBinding`
-subjects, the `identity-uid` label) are references to the PostgreSQL record, not storage of it. Everything
-transitional goes with the cutover and [slice 4.10](#phase-4-slices): the `identity_store: kubernetes`
-option, the Identity informer, the old `identities.agentplane.allegedly.works` CRD and its RBAC, and the
-Kubernetes fixture modes. The cutover is one way ([section 2](#2-where-the-identity-record-lives)).
+subjects, the `identity-uid` label) are references to the PostgreSQL record, not storage of it. The database cutover was one way. The
+[remaining cleanup](task_dag.md#identity_db_cleanup--remove-obsolete-identity-types-and-settings)
+covers obsolete native types and configuration.
 
 ## Why now
 
@@ -255,9 +254,8 @@ because the reference invariants (bindings, delete rule) need one transaction an
 across objects. Sessions stay in a database (volume; agent traces stay out of etcd). Portability away
 from Kubernetes is not the reason.
 
-Costs this accepts: a watch API replacing the `policy/reader` informers; a reconciler for declared
-intent; owned `PolicyBinding`s lose Kubernetes GC unless they move too (explicit cascade); no `kubectl`
-on the record; tests swap PolicyService fakes for the real service.
+PolicyService provides the watch API. Crossplane reconciles declared intent. Identity-owned policy
+bindings now share the Identity deletion transaction.
 
 **Decided, operator 2026-11-30: the Policy Controller's PolicyService owns the record, in its own
 PostgreSQL database.** The Dispatcher's database would co-locate Session claims, but every service's
@@ -287,25 +285,11 @@ protected from `DeleteIdentity` (see the next decision). Following Crossplane's 
 external name by default, and the record's own UID is reported in the object's status: it is not the
 object's `metadata.uid`, which a re-applied manifest changes.
 
-**Decided, operator 2026-11-30: the reconciler is a Crossplane provider** for the `Identity` kind. It
-must exist before the cutover flip, because it is how the cdk8s-declared Identities reach the database.
-
-**Decided, operator 2026-11-30: the cutover starts anew; it does not import existing Identities.**
-The operator promises that no Session is running at the cutover and that no pre-cutover Session will be
-revived. This is the operator approval the
-[staging data rule](../AGENTS.md#preserve-staging-data-during-service-extractions) asks for, for this
-loss: every existing Identity gets a new UID, so the UID pins in pre-cutover Sessions, inboxes, grants
-and Connections stop matching. Retained History stays readable. The Identities declared in cdk8s
-(on staging 2026-11-30: `claude-ai`, `haku-agent`, `haku-ci-egress`, `haku-ui`,
-`public-coder-openclaw`) come back through the declared kind's reconciler, so the reconciler must exist
-before the flip. Identities created through the app or `orchestration_v1` (21 of 26 on staging) are not
-carried over; recreate the ones still wanted. Before the flip, check: Connections bound to a declared
-Identity (the MCP connection for `claude-ai` pins its UID) must be rebound; check that a Sandbox naming an
-Identity by name gets a fresh credential for the new incarnation on its next start (not yet verified).
-
-**Decided, operator 2026-11-30: no rollback plan for the cutover.** The flip is one way. Recovery
-from a bad flip is to fix forward and recreate Identities, which is cheap here because nothing is
-imported and no Session is live.
+The [cutover](https://github.com/agentydragon/ducktape/pull/21106) started with new UIDs.
+Pre-cutover UID pins in Sessions, inboxes, grants and Connections refer to the old Identities.
+History retains its attribution. Staging recovery is forward-only. The
+[remaining consumer checks](task_dag.md#identity_db_cutover--verify-identity-consumers-on-staging)
+cover credential issuance and Connection rebinding.
 
 **Decided, operator 2026-11-30: Crossplane has no special RPCs.** The provider reads, creates and deletes its
 records with `GetIdentity`, `CreateIdentity` (idempotency key from its object's UID) and `DeleteIdentity` (with the
@@ -322,22 +306,7 @@ deletes the record unless claims exist; while claims exist the object is held by
 Agentplane does not release until nothing uses the Identity. A Flux prune of a declaration therefore
 waits for its claims, which is the intended behavior.
 
-**Decided, operator 2026-11-30: the provider's API group is `agentplane.m.allegedly.works`,** following
-the BuildBuddy provider's convention. It can be installed and rehearsed on staging before the flip, with no
-takeover of the existing `identities.agentplane.allegedly.works` CRD; a second kind named `Identity` exists
-until slice 4.10 removes the old one.
-
-**Decided, operator 2026-11-30: minutes of Identity-subject refusals at the flip are acceptable.** The
-provider is installed first, so the five declared Identities come back as soon as the new store serves.
-
-Nothing in this section is open.
-
-Readers behind PolicyService (below) keep the move internal to PolicyService: no caller reads the CRs.
-
 ### Readers behind PolicyService
-
-Approved by the operator, 2026-11-26, as the step that pays off on either store: only PolicyService
-reads or writes Identity CRs, so a later store change is internal to it. Done.
 
 Operator choice, 2026-11-26: a shared client keeps one `WatchIdentities` stream per process and answers
 lookups locally (name to UID, deleting counts as gone), refusing when its stream is not current.
@@ -348,8 +317,7 @@ all authentication and adds a hop. Consequence: while its view is stale past the
 
 Read-your-writes: a watch view misses an Identity created moments ago, so a launcher's `CreateIdentity`
 then `CreateEnvironment` was refused (#20273 system tests). Interim fix (#20298, operator-approved
-2026-11-26): on a miss in a current view, the cache reads through a reader-only `GetIdentity` that reads
-the API server. Hits stay local; a stale view still refuses. A writer waits for its own views with
+2026-11-26): on a miss in a current view, the cache reads through a reader-only `GetIdentity` against the authoritative store. Hits stay local; a stale view still refuses. A writer waits for its own views with
 `Cache.WaitFor`, which needs no store revision (a Kubernetes `resourceVersion` is only comparable for equality).
 With the record in Agentplane's database a monotonic revision can ride on write responses and watch frames,
 but that does not let a writer wait for another process's view: a create in one service used in another still
@@ -358,15 +326,9 @@ needs no new wire field (`TODO` in `policy/identitycache/cache.go`).
 Stale view: every verifier stays fail-closed after the grace; the Sandbox Controller
 gates only starts (operator, 2026-11-30; #20889).
 
-**State, 2026-11-30.** Every Identity reader, the Sandbox Controller reconciler included, runs on the
-cache. Only the Policy Controller (`policy_controller/internal/rpc` reads the CRs for PolicyService) reads them,
-and of the roles only it holds `identities` RBAC. Rollout gotcha: services that restart before the Policy Controller's new
-allowlist is applied are refused (`PermissionDenied`, stale view) until it is; on staging that lasted
-about 30 seconds.
-
-Auth-path and RBAC steps follow [changes that can break staging](../AGENTS.md#changes-that-can-break-staging).
-`sandboxreader` reads a Sandbox's Identity from the policy namespace; staging uses one namespace for
-both, and the reader documents the assumption.
+Roll out PolicyService's reader allowlist before restarting clients that need it to populate their
+Identity view. `sandboxreader` resolves Sandbox Identities in the policy namespace; staging uses
+one namespace for both.
 
 ## 3. Deleting an Identity
 
@@ -417,353 +379,13 @@ Example: keep a paused Sandbox, its workspace and its Thread history, but retire
 unbind the suspended Sandbox, then delete the Identity. Binding it to another Identity later gives it
 that Identity's grants.
 
-## Phase 4 slices
-
-Slice plan for [section 2](#2-where-the-identity-record-lives)'s decisions, traced from the code on
-2026-11-30. Claims not read from code are marked **UNVERIFIED**. Slices are small independent PRs; the
-order is by prerequisite, and the [parallelism map](#parallelism-map) says what runs together. DAG nodes:
-[`IDENTITY_DB_WIRE`](task_dag.md#identity_db_wire--proto-contract-for-claims-declared-records-and-revision)
-through
-[`IDENTITY_DB_CLEANUP`](task_dag.md#identity_db_cleanup--remove-the-kubernetes-identity-backend).
-
-### What changes, from the code
-
-- **The only Identity CR code is in `agentplane/policy_controller/internal/rpc`** (`identities.go`,
-  `identity_uids.go`, `informers.go`, `watches.go`, `sandbox_bindings.go`, `service.go`) plus the
-  `policy/api/v1alpha1` types and the CRD. `WatchIdentities` is an informer on the CRs; `serveWatch`/`follow`
-  re-read the store on each wake, diff, and send `snapshot*`, `snapshot_complete`, `upsert`, `removed`
-  frames, with a 5 s recheck ticker. `GetIdentity` reads the API server directly. The Policy Controller's
-  reconciler (`internal/controller`: expiry, RoleBindings, accounts) reads no Identity CR, so it is unaffected;
-  it keeps leader election, while PolicyService serves on every replica (`NeedLeaderElection() == false`).
-- **There is no wire revision today.** `identitycache.Snapshot.Version` is process-local and "never sent on the
-  wire" ([`cache.go`](../policy/identitycache/cache.go)). A wire `revision` is new and additive.
-- **Identity-owned `PolicyBinding`s use Kubernetes `ownerReferences` to the Identity's UID**
-  (`GrantIdentityPolicyBinding`, `identities.go`; the launcher binding in
-  [`launch.go`](../action_service/orchestration_v1/launch.go) `grant`). A database UID is no object's
-  `metadata.uid`, so Kubernetes garbage collection would treat that owner as absent and delete the binding
-  (standard GC behavior; not exercised here, UNVERIFIED). Readers use the owner UID: `policy/reader`
-  [`index.go`](../policy/reader/index.go) `names()`, `DeleteIdentity`'s `ownedBy`, and the app
-  ([`references.ts`](../app/frontend/identities/references.ts), [`table.tsx`](../app/frontend/policy/table.tsx))
-  through `PolicyBinding.owner_references` on the wire.
-- **A Sandbox names its Identity by name only** (`spec.identity.name`,
-  [`SetIdentity`](../environments/internal/service/management/access.go)); the UID is looked up at use. The
-  Sandbox's `WorkloadCredential` pins name and UID.
-- **PostgreSQL pattern to copy** (Notification service, Dispatcher): embedded Goose migrations run by
-  [`postgres/migrate`](../postgres/migrate/README.md) at startup; typed settings with the database URL as a
-  narrow runtime Secret input; `lib/pq` through [`postgres`](../postgres/postgres.go); NOTIFY wakeups through
-  [`postgres/wakeups`](../postgres/wakeups/hub.go) (a NOTIFY wakes readers, "the committed rows stay the
-  authority", every reconnect wakes all); [`postgres/lease`](../postgres/lease/lease.go) for single-holder
-  background work; tests through `testing/postgres` (`RunIntegrationTests`). cdk8s: add a member to
-  `Database` in [`service_database.py`](../../cluster/cdk8s/agentplane/service_database.py), which
-  [`database.py`](../../cluster/cdk8s/agentplane/database.py) turns into a role and database of the shared
-  CNPG cluster; the service reads `Database.X.url(...)` as in
-  [`chart.py`](../../cluster/cdk8s/agentplane/chart.py).
-- **Crossplane** is installed (core 2.4.2, [`crossplane.py`](../../cluster/cdk8s/crossplane.py)) with the
-  upstream OpenTofu provider (`Workspace`), a LiteLLM Upjet provider (forked, package built by
-  [`build_xpkg.sh`](../../cluster/cdk8s/providers/litellm/build_xpkg.sh)) and an in-repo hand-written Go
-  provider, [`cluster/providers/buildbuddy`](../../cluster/providers/buildbuddy/README.md): crossplane-runtime
-  `v2.4.0`, `managed.Reconciler`, namespaced managed resources with `ForProvider`/`AtProvider`, Bazel
-  `controller-gen` + `angryjet` codegen, an OCI image that also carries the package metadata, and a
-  `DeploymentRuntimeConfig`. **Realistic technology: the same shape (crossplane-runtime Go provider).** Upjet
-  needs a Terraform provider for the target, and there is none for PolicyService. `provider-http` or
-  `provider-kubernetes` plus a function would need the record's UID written back into status and a delete that
-  a claim can refuse: both are what a managed reconciler's `ExternalClient` already does (not evaluated further;
-  neither is pinned in this repo).
-- **The five declared Identities** are emitted by cdk8s through one construct
-  ([`providers/agentplane/identity.py`](../../cluster/cdk8s/providers/agentplane/identity.py), typed from
-  `//agentplane/crds:identity`): `claude-ai`, `haku-agent`, `public-coder-openclaw`
-  ([`staging.py`](../../cluster/cdk8s/agentplane/staging.py) `_add_standing_identity_access`, from
-  `StandingCaller`), `haku-ui` ([`haku/ui_egress.py`](../../cluster/cdk8s/haku/ui_egress.py)) and `haku-ci-egress`
-  ([`haku_ci/egress_gateway.py`](../../cluster/cdk8s/haku_ci/egress_gateway.py)). Standing
-  `WorkloadCredential`s (`haku-ui`, `haku-ci-egress`) and unowned `PolicyBinding`s name them by name only, so
-  they follow a new UID unchanged.
-- **Direct readers/writers of Identity CRs that must change** (git grep, 2026-11-30):
-  - Go service code: `policy_controller/internal/rpc/{identities,identity_uids,informers,watches,sandbox_bindings,service}.go`;
-    `policy/api/v1alpha1/{types,scheme}.go`; `policy/reader/index.go` (`PutIdentity`, owner UID check);
-    `action_service/orchestration_v1/launch.go` (owner reference of the launcher binding);
-    `policy_controller/cmd/{main,config}.go`.
-  - Go test support (create CRs in a test API server): `policy_controller/testing/policyservice/{fixture,policyservice}.go`
-    (49 test files use it), `identity/auth/testing/svid.go`, and the files in the next slice list below.
-  - Python/other test support that create CRs through the Kubernetes API: `egress/testing/policy_service.py`,
-    `history_service/testing/go_service.py`, `sandboxes/testing/kubernetes.py`, `system_tests/driver/identity.py`,
-    `app/test_api.py`, `app/test_live.py`, `egress/test_proxy.py`, `app/browser/test_environment_identity_browser.py`,
-    `crds/test_identity_admission.py`, `system_tests/deployment/test_render.py` (renders `mcp-edge-test-caller`).
-  - Deployment: `cluster/cdk8s/agentplane/policy_controller_rbac.py` (the `identities` rule),
-    `cluster/cdk8s/providers/agentplane/{identity.py,BUILD.bazel}` and the three constructors above,
-    `agentplane/crds/manifests/crd-identities.yaml` and its generator/BUILD, `docs/sandbox_identity_cutover_2026_11_12/evidence.json`
-    (historical; leave).
-  - Docs naming the CR: `agentplane/{AGENTS,README}.md`, `app/frontend/SPEC.md`, `docs/{environment_policy_rollout,workload_authentication}.md`,
-    `plans/{environment_rules,persistent_agents,user_stories}.md`, `session_dispatcher/dispatcher/SPEC.md`,
-    `policy_controller/{README,SPEC}.md`, `crds/README.md`.
-
-### Design answers
-
-**Change feed.** Both, as the repo already does: NOTIFY wakes, the table decides. A committed change sends
-`NOTIFY identity_changes` through the shared `wakeups.Hub`; each `WatchIdentities` stream wakes, re-reads the
-(small) Identity set from the primary and diffs it against what it last sent, exactly as `follow` does for
-the informer store today (only the `read` and `wake` sources change). The existing 5 s recheck ticker and the
-Hub's wake-all on reconnect cover a lost NOTIFY, so no polling loop is added. **Revision:** one counter row
-(`identity_revision`) is incremented by every transaction that changes the record set, in that transaction (a
-sequence would not follow commit order); each Identity row stores the revision of its last change, and a
-deleted Identity stays as a tombstone row (`deleted_at`, revision) so a revision is comparable after a restart
-and a resume-from-revision stays possible later. It survives a restart because it is in the database. Wire
-(landed, 4.1; [`policy_service.proto`](../policy/v1/policy_service.proto), [SPEC](../policy_controller/SPEC.md)):
-one optional `revision` on `WatchIdentitiesResponse` (not per frame) and on `Identity`; existing clients
-ignore it, and `identitycache.Snapshot.Version` stays process-local. Read-your-writes: `CreateIdentity`
-carries it on its `Identity`, `DeleteIdentity` on its response; the
-`GetIdentity` read-through stays (no new downstream field), now a database read.
-
-**Claims RPCs** (landed on `PolicyService`: `RegisterIdentityClaim`, `ReleaseIdentityClaim`,
-`SyncIdentityClaims`; contract in [`policy_service.proto`](../policy/v1/policy_service.proto) and
-[SPEC](../policy_controller/SPEC.md) § Identity claims, client in
-[`policy/identityclaims`](../policy/identityclaims/client.go)). `owner_kind` is never a request field:
-PolicyService derives it from the caller's SPIFFE ID via the `claim_owners` setting. `claim_key` is the owner's
-own object key (Sandbox `namespace/name/uid`, Session ID, Connection ID). Outstanding below: owner behavior.
-
-- **No startup cycle.** PolicyService starts from its database and the Kubernetes API only and never calls an
-  owner. Owners already start without it (the Identity view is stale until its stream connects); they call the
-  claims RPCs only to bind or unbind and to sync. A bind with PolicyService unreachable fails closed
-  (`Unavailable`); a missed release only delays a delete, the safe direction. Order for an owner: register,
-  commit the row, on commit failure release; on removal commit, then release. A crash between the two steps
-  leaves a stray claim (the next sync releases it) or a missing one (the next sync registers it, or reports
-  the Identity gone and the owner treats the row as naming a missing Identity, which every owner already
-  handles).
-- **Sandbox claim keying.** A Sandbox names an Identity by name; its claim registers the UID current at
-  registration. `SetIdentity`/`CreateEnvironment` register before the patch; the Sandbox Controller's
-  reconcile re-registers from what it sees (a Sandbox written by Flux or `kubectl` never went through the
-  service) and releases on unbind and on deletion.
-
-**Owned `PolicyBinding`s (Kubernetes GC today).** Replace the Identity `ownerReference` with a label
-`agentplane.allegedly.works/identity-uid: <uid>` and an explicit cascade in PolicyService: after
-`DeleteIdentity` commits, it deletes bindings labeled with that UID (idempotent); a sweeper under
-`postgres/lease` (or an advisory lock) lists labeled bindings whose UID is not a live Identity and deletes
-them, which repairs a crash between the commit and the cascade and a grant that raced the delete. Until
-removal a stray binding is inert: `policy/reader` honors an Identity binding only while the Identity of that
-name has the looked-up UID. `PolicyBinding.owner_references` on the wire stays populated for Identity owners,
-synthesized from the label, so the reader index and the app need no change. Sandbox ownership of bindings
-(`GrantSandboxPolicyBinding`, the launcher grant) stays a real `ownerReference` to the Sandbox. The launcher
-grant's second owner (the launcher Identity, `launch.go`) becomes the same label. The Policy Controller's
-other job (expiry, RoleBindings) is unaffected: nothing in `internal/controller` reads an Identity.
-
-**HA.** Two replicas today (staging profile, rolling update, `pdb_min_available=1`); every replica serves reads
-and writes, so no leader election is added for them: unique constraints and transactions serialize writers.
-Background work (cascade sweeper, claims garbage collection) takes a `postgres/lease` so one replica runs it.
-Readiness adds database reachability and applied migrations to the informer sync. New coupling: Identity
-availability becomes the CNPG cluster's, not only the API server's; a database outage stales every Identity
-view after its grace and verifiers refuse (fail-closed, as for a Policy Controller outage today). CNPG
-has two instances on staging (`staging.py` `DbProps`) and one cluster `postgres`; the `policy` database is a
-per-service `Database` on it (`Database.POLICY`, retained on delete). Backups are cluster-level (a barman
-WAL archive and `ScheduledBackup` of `postgres`, `db_backups.py`), so the database joins the backup set with
-no list to extend; a restore test of the `policy` database is not done.
-
-**Does a Sandbox get a fresh `WorkloadCredential` under a new UID?** Yes, read from
-[`runtimecredentials`](../environments/internal/runtimecredentials/requests.go) and the
-[requester](../identity/credentials/requester/requester.go). At start, `RequestStart` takes the UID from the
-Identity view (`identityGate` → `LiveIdentity`); an existing record naming another subject is revoked and
-re-requested (`credentialSubject`, default case `recorded != desired`). A suspended Sandbox has no record
-(`Revoke`). A **running** incarnation whose recorded UID differs from a current view is replaced
-(`incarnation && recorded != desired` → `ReplacePod`), so a Sandbox still running at the flip is restarted.
-The resolver ([`resolver.go`](../identity/credentials/resolver/resolver.go)) refuses a record whose pinned UID
-is not the live Identity's, and follows the live Identity for a name-only record (standing records). Not run on
-a cluster: **UNVERIFIED** live; the cutover check below makes it observed.
-
-### Slices
-
-Each slice lists its outcome, files, prerequisites, staging risk (what its PR must state; every slice that
-touches the auth path or a database also states the rollback per [changes that can break staging](../AGENTS.md#changes-that-can-break-staging)),
-and acceptance evidence. Acceptance is automated unless it says otherwise.
-
-**4.1 Wire contract** (`IDENTITY_DB_WIRE`). Landed (#21049): the claims and `revision` messages, the `claim_owners` caller role, and
-the method-authorization table (its `DeclareIdentity` / `WithdrawDeclaredIdentity` / `declared` / `declaration_services`
-were removed afterwards: Crossplane uses the ordinary RPCs). Contract: [`policy_service.proto`](../policy/v1/policy_service.proto) and
-[SPEC](../policy_controller/SPEC.md); the handlers are slices 4.4 and 4.5.
-
-**4.2 Database foundation** (`IDENTITY_DB_FOUNDATION`). Outcome: the Policy Controller connects to its own
-PostgreSQL database and runs its migrations; `identity_store: kubernetes` still serves everything.
-
-- Files: new `policy_controller/internal/identitystore/` (+ `migrations/`: tables `identity`, `identity_revision`,
-  `identity_claim`; idempotency columns `idempotency_key` unique, `request_digest`); `policy_controller/cmd/{config,main}.go`
-  and [`settings.py`](../policy_controller/settings.py) (`identity_store` as a **required** enum
-  `kubernetes|database`, the database URL as a runtime Secret input, `claim_owners`); `service_database.py`
-  (`Database.POLICY`), `database.py`/`db_backups.py` (**UNVERIFIED** whether the backup set is derived),
-  `policy_controller.py`, `chart.py`, Bazel/Gazelle files.
-- Prerequisites: none. Parallel with 4.1, 4.3.
-- Staging risk: a failing migration blocks the Policy Controller's rollout, and with it every Identity view
-  after the grace; the PR states the rollback (revert the image; the migration is additive and the database is
-  unused until 4.9) and that the CNPG `Database`/role objects have no system test, so staging is their first
-  cluster.
-- Acceptance: migration + connectivity integration tests (`RunIntegrationTests`), settings tests (unknown key
-  rejected, missing store rejected), cdk8s render test.
-
-**4.3 Binding ownership by label, cascade and sweeper** (`IDENTITY_BINDING_LABEL_OWNERSHIP`). Outcome:
-Identity-owned bindings carry the label instead of an `ownerReference`, in both store modes.
-
-- Files: `identities.go` (`GrantIdentityPolicyBinding`, `DeleteIdentity` cascade, `ownedBy`,
-  `retriedIdentityBinding`), `watches.go` (`bindingMessage` synthesizes owner references), new sweeper (lease
-  from slice 4.2 when it lands, else a `controller-runtime` leader runnable), `policy/reader/index.go`
-  (`names()`), `action_service/orchestration_v1/launch.go`, `policy/v1` docs, `app/frontend` fixtures
-  (`testing/identities.ts`); tests in `policy_controller/internal/rpc/service_test.go`.
-- Prerequisites: none (works with Kubernetes GC still running for pre-existing bindings). Parallel with 4.1, 4.2.
-- Staging risk: new bindings stop being garbage-collected by Kubernetes; the cascade and sweeper replace it.
-  PR states: bindings created before the PR keep their `ownerReference` and keep working; rollback is reverting
-  the image (labeled bindings then lack an owner and the sweeper's absence leaves them until `DeleteIdentity`
-  removes them by hand).
-- Acceptance: delete cascades; a crash between commit and cascade is repaired by the sweeper; a grant racing
-  a delete is removed; a same-name successor inherits nothing (existing `service_test.go` cases kept).
-
-**4.4 Database-backed Identity records** (`IDENTITY_DB_RECORDS`). Outcome: with `identity_store: database`,
-PolicyService creates, reads, deletes (no claims yet) and watches Identities from its database.
-
-- Files: `internal/identitystore` (store, revision, tombstones, NOTIFY), `identities.go` /
-  `watches.go` / `identity_uids.go` / `sandbox_bindings.go` (`sandboxIdentity`) behind one `identityBackend`
-  interface with the existing Kubernetes implementation, `informers.go` (identity informer only in
-  `kubernetes` mode), `service.go` (`Ready`, `Readyz`, `WaitCurrent` include the store). The record UID is a
-  UUID assigned at insert; `idempotency_key` is a unique key and the digest a column (the comment in
-  `identities.go` anticipates it). `DeleteIdentity` deletes the record (tombstone, revision bump), per the
-  [operator's decision](#2-where-the-identity-record-lives) that deleting a declaration deletes the Identity if
-  it is deletable (slice 4.5 makes it fail while claims exist).
-- Prerequisites: 4.1, 4.2. Parallel with 4.3, 4.6 (provider development), 4.8.
-- Staging risk: dark behind the flag; the PR states the flag stays `kubernetes` on staging, and that the
-  database mode has no system test beyond the ones added here.
-- Acceptance: the `follow` semantics test set run against both backends (new-UID upsert without `removed`,
-  `removed` applied only for the held UID, snapshot chunking, stale-recheck); revision monotonic across a
-  restart; NOTIFY lost → ticker recovers; idempotent `CreateIdentity` retry; read-your-writes through
-  `GetIdentity`; concurrent create of the same name.
-
-**4.5 Claims** (`IDENTITY_CLAIMS`). Outcome: `Register/Release/SyncIdentityClaims`, owner-kind by SPIFFE ID,
-and `DeleteIdentity` as one transaction that fails while claims exist.
-
-- Files: `internal/identitystore`, `identities.go`, `service.go` (authorization), `policy/client` if a shared
-  client wrapper is wanted, `policy_controller/SPEC.md`, README.
-- Prerequisites: 4.4. Parallel with 4.6, 4.8.
-- Staging risk: dark behind the flag. PR states the refusal reasons shape (kept as `PreconditionFailure`).
-- Acceptance: concurrent register vs delete (one wins, no claim on a deleted incarnation); stale-incarnation
-  register refused; sync releases strays and reports dead incarnations; an owner cannot touch another kind's
-  claims; `validate_only` returns the same refusal.
-
-**4.6 Crossplane provider** (`IDENTITY_CROSSPLANE_PROVIDER`). Outcome: a provider package for the `Identity`
-managed kind that manages a record through the ordinary Identity RPCs, with the record UID in `status.atProvider.uid`.
-
-- Files: new `cluster/providers/agentplane/` modeled on `cluster/providers/buildbuddy` (types with
-  `spec.forProvider.description`, `ManagedResourceSpec`; `ExternalClient` over `GetIdentity`, `CreateIdentity` and
-  `DeleteIdentity` with the provider's SVID; codegen via a copy of `codegen.bzl`;
-  `package/crossplane.yaml`; OCI image target); `cluster/cdk8s/<identity>_provider.py` (a `Provider` +
-  `DeploymentRuntimeConfig` mounting an SVID Certificate from the workload CA, as the Policy Controller's
-  chart does; `POLICY_CONTROLLER` client settings); `cluster/cdk8s/providers/crossplane/BUILD.bazel`
-  (`cdk8s_import` of the CRD, replacing `//agentplane/crds:identity` for the typed construct);
-  `forgejo_registry/image_automation.py` entry; policy-controller allowlists (the provider's SPIFFE ID in
-  `reader_services` and `writer_services`).
-- Prerequisites: 4.1 to build; 4.4 for its acceptance test. Parallel with 4.3, 4.5, 4.8.
-- Staging risk: the provider's group is `agentplane.m.allegedly.works` (decided), so its CRD does not
-  collide with the existing `identities.agentplane.allegedly.works`; it can be installed and rehearsed on
-  staging before the flip. How Crossplane's package manager treats a package CRD is otherwise **UNVERIFIED**.
-- Acceptance: unit tests of `Observe/Create/Update/Delete` against a fake PolicyService; a k3s system test
-  (`system_tests`) with the provider, PolicyService in database mode and a claim: applying the object creates
-  the record and reports the UID, a re-applied manifest keeps the record UID, deleting the object while a claim
-  exists leaves it held and releases when the claim goes.
-
-**4.7 Claim owners** (`IDENTITY_CLAIM_OWNERS`), three PRs, parallel after 4.5:
-
-- **a. Sandbox Controller** (`environments`): `access.go` (`SetIdentity`, create path with `spec.identity`),
-  `internal/controller` reconcile (register for observed Sandboxes, release on unbind and delete, periodic
-  sync), settings for the claim client, cdk8s allowlist, `environments/SPEC.md`.
-  **Landed in a (PR pending):** create claims after the Sandbox is created (its UID is part of the key, so
-  "register before" is impossible there), `SetIdentity` registers before the patch; `identity_claims` setting (staging `disabled`).
-- **b. Dispatcher** (`session_dispatcher/dispatcher/api.go` `CreateSession`, resume, stop; claims only for open
-  Sessions per decision 4, so stop releases; periodic sync from its database; its settings, `SPEC.md`).
-  **Landed (4.7b):** `CreateSession` register-before-commit with compensation, release when `EndSandbox` ends a Session,
-  startup and periodic sync, `identity_claims` setting (staging `disabled`), `SPEC.md` § Identity claims. The Dispatcher has no
-  Session stop, close, delete or rebind operation yet, so "open" is "Sandbox not deleted"; those operations must release or
-  re-register claims when they land.
-- **c. MCP edge** (`mcp_edge/internal/connections/{store,service}.go`: register before create and rebind,
-  release on delete and rebind; sync; settings). **Landed in the 4.7c PR** (`identity-db-4-7c-mcpedge-claims`):
-  only `bound_identity` is claimed, keyed by Connection ID (grant `original_identity` and enrollment
-  `caller_identity` pin no live incarnation and are not claimed); `Activate` (create and reconnect), rebind and
-  unbind; `identity_claims` setting, off in staging. There is no Connection delete, so "release on delete" is
-  release on unbind.
-- Staging risk: each is dark until the claims RPCs are implemented and the store is `database`; a claim failure
-  refuses the bind. Each PR states the rollback (revert; claims are advisory until 4.9).
-- Acceptance per owner: register-before-commit and release-after on success and on failure; a crash between
-  register and commit is repaired by sync; PolicyService unavailable fails the bind closed and does not block
-  unrelated work.
-
-**4.8 Test support and direct writers** (`IDENTITY_DB_TEST_FIXTURES`). Outcome: tests create Identities through
-PolicyService (database mode), not through the Kubernetes API, so the flip's default can change.
-
-- Files: `policy_controller/testing/policyservice/{fixture,policyservice}.go` (a database mode over
-  `testing/postgres`; 49 consumer files keep using its `...AndWait` helpers), `identity/auth/testing/svid.go`,
-  and the Python/other writers listed above. Split by area for parallel workers: (i) Go fixture and
-  `identity/auth/testing`; (ii) `egress/testing/policy_service.py`, `egress/test_proxy.py`; (iii)
-  `history_service/testing/go_service.py`, `sandboxes/testing/kubernetes.py`; (iv) `system_tests/driver/identity.py`,
-  `app/test_api.py`, `app/test_live.py`, `app/browser/...`, `system_tests/deployment/test_render.py`.
-- Prerequisites: 4.4 (not 4.5: claims are empty in tests until owners register). Parallel with 4.5 to 4.7.
-- Staging risk: none (tests); state which tests still use the Kubernetes backend.
-- Acceptance: the migrated suites pass against the database backend.
-
-**4.9 Cutover** (`IDENTITY_DB_CUTOVER`), operator-driven, one way. Sequence:
-
-1. Preconditions (checked, not assumed): 4.1 to 4.8 merged and deployed with `identity_store: kubernetes`; the
-   operator confirms no Session is running and none from before is revived; every Sandbox is Suspended
-   (a running one would be replaced, see above). Backups of the other databases are not a gate (operator,
-   2026-11-30); the flip touches none of them but invalidates UID pins in them.
-2. Record the "before" list: `kubectl get identities`, Connections and their `bound_identity`, Sandboxes naming
-   an Identity.
-3. Provider first: it is already installed and rehearsed on staging (a PR after 4.6).
-4. The flip PR (Flux): `identity_store: database`; cdk8s emits the five declared Identities as the provider's kind
-   (`haku-ui`, `haku-ci-egress`, `claude-ai`, `haku-agent`, `public-coder-openclaw`); `policy_controller_rbac.py`
-   drops the `identities` rule; `claim_owners` and the owners' claim settings on.
-5. Window (short, because the declared objects exist before the flip): from the new Policy Controller's first ready replica until the provider reconciles the five, every
-   Identity view is empty and Identity-subject callers (standing workloads, Connections) are refused; the PR
-   states it is expected to be minutes. The Policy Controller rolls with `maxUnavailable=0`, and PolicyService
-   stays ready only when its store is, so a half-rolled state does not mix backends (old replicas serve the old
-   CRDs until the CRD goes; the CRD removal comes after the last old replica is gone).
-6. Checks, each observed: the five Identities listed through `WatchIdentities` with UIDs; each object's
-   `status.atProvider.uid` equals the record UID; `claude-ai`'s Connection rebound by the operator (it pins the
-   old UID; tokens are refused until then, `Identity is missing or no longer current`); one Sandbox started
-   under `claude-ai`/`haku-agent` shows a `WorkloadCredential` naming the new UID and its SVID resolves; standing
-   workloads (`haku-ui`, `haku-ci-egress`) authenticate with no change; a launcher flow (`CreateIdentity`, grant,
-   `CreateEnvironment`) works end to end; delete of an Identity with a registered claim is refused and
-   succeeds after release.
-7. Loss, stated exactly: all 21 non-declared Identities on staging (2026-11-30) and their owned bindings; the UID
-   pins in Sessions, inboxes, grants and Connections stop matching; retained History stays readable. Operator
-   accepted ([section 2](#2-where-the-identity-record-lives)); this PR text repeats it.
-8. No rollback. Fix forward; Identities are recreated by the operator.
-
-- Prerequisites: 4.3, 4.6, 4.7 (a to c), 4.8, the operator's decisions (all decided). Not parallel.
-- Acceptance: the checks above are the acceptance; evidence goes in this plan's follow-up and the DAG node closes.
-
-**4.10 Cleanup** (`IDENTITY_DB_CLEANUP`). Remove the Kubernetes backend, `identity_store`, the informer,
-`policyapi.Identity`/`IdentityList` types and scheme entries, `//agentplane/crds:identity` and its tests,
-`PutIdentity`'s CR type, Kubernetes-mode fixtures, the stale doc lines above, and the CLEANUP tombstones from
-4.2 and 4.3. Prerequisite: 4.9 observed. Staging risk: none beyond a normal rollout.
-
-### Parallelism map
-
-```text
-wave 1 (no prerequisites):  4.1 wire   4.2 database   4.3 binding labels
-wave 2 (after 4.1 + 4.2):   4.4 records                 4.6 provider (builds on 4.1)
-wave 3 (after 4.4):         4.5 claims     4.8 test support (4 areas)     4.6 acceptance
-wave 4 (after 4.5):         4.7a Sandbox Controller   4.7b Dispatcher   4.7c MCP edge
-wave 5 (after 4.3, 4.6, 4.7, 4.8 and decisions): 4.9 cutover  ->  4.10 cleanup
-```
-
-Conflicts are not dependencies: 4.3 and 4.4 both edit `identities.go`, and 4.4 and 4.8 both touch the
-fixture; whoever lands second rebases. Workers run the waves concurrently; only 4.9 is serial.
-
-### Decisions needed
-
-- **D1, the provider's API group: decided** (`agentplane.m.allegedly.works`, section 2).
-- **D2, what deleting a declaration does: decided** (Crossplane's `Delete` is honored; claims hold the object
-  by its finalizer, section 2).
-- **D3, the cutover window: decided** (minutes of refusals are acceptable, section 2).
-
 ## Operator decisions
 
 ### Settled, operator 2026-11-30
 
 | Decision            | Choice                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Still open                                                                                                                                                                         |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2. Store            | Identity record in Agentplane's database; the CR goes away; an optional Crossplane (or equivalent) controller may reconcile a Kubernetes-declared Identity into it ([section 2](#2-where-the-identity-record-lives)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Database owner; intent kind's name; migration and cutover.                                                                                                                         |
+| 2. Store            | Identity record in Agentplane's database; the CR goes away; an optional Crossplane (or equivalent) controller may reconcile a Kubernetes-declared Identity into it ([section 2](#2-where-the-identity-record-lives)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Remaining staging consumer checks.                                                                                                                                                 |
 | 1. Binding          | Hosting and attachment relations, the same-Identity invariant, bind/unbind on both sides, use-time check where possible, state rules for hosted Sessions, stopped-Session reference ([section 1](#1-binding-sessions-and-sandboxes-to-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                                     | A Session's own Identity change; whether hosted `CreateSession` names the Identity; database home of `Sandbox.spec.identity`; hosted extra attachments; Sandbox incarnation field. |
 | 3. Delete rule      | Blocked while any Sandbox, open Session or Connection names the Identity ([section 3](#3-deleting-an-identity)).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | The Connection check is advisory (may race) until the database holds the claims.                                                                                                   |
 | 4. Finished Session | Stopping a Session drops its claim on its Identity. Resuming a stopped Session whose Identity was deleted is refused until it is rebound to a live Identity. Stop is not the app archive flag.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | Rebind is decision 1's Session bind. Past turns keep their Identity; History stays readable.                                                                                       |
@@ -774,18 +396,15 @@ fixture; whoever lands second rebases. Workers run the waves concurrently; only 
 
 - **1. Binding remainder:** the OPEN items in
   [section 1](#1-binding-sessions-and-sandboxes-to-an-identity).
-- **Database owner** (decision 2), with `RECORD_COLOCATION_DESIGN`.
-- **5. Teardown owner.** Not decided; depends on the durable owner named for decision 2's database.
+- **5. Teardown owner.** Not decided.
   Candidates: an app-driven checklist of idempotent steps (nothing new, no unattended finish), or a
   backend "finish agent" operation (resumable, unattended) owned by Dispatcher or by the database's
   owner. The app may not own it ([dependency rule](../docs/service_boundaries.md)). Delete-driven
   teardown (deleting the Identity finishes Sessions and deletes Sandboxes) is out: the delete rule
   blocks it.
-- **Migration and cutover** (section 2): sequenced in [Phase 4 slices](#phase-4-slices); no open items there.
 
 ## Follow-ups
 
-- Readers behind PolicyService (section 2): in flight; remaining steps listed there.
 - Sandbox delete dialog: use the dry run for "delete identity too" (decision 3); retire the
   name-matched Session check.
 - File nodes for rule enforcement, the Session stop state, the bind/unbind operations, the use-time
