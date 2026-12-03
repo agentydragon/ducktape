@@ -54,6 +54,14 @@ single_version_override(
 
 bazel_dep(name = "gazelle", version = "0.54.0", repo_name = "bazel_gazelle")
 bazel_dep(name = "rules_go", version = "0.65.0", repo_name = "io_bazel_rules_go")
+
+# Drop this upstream backport when a rules_go release includes PR #4791.
+single_version_override(
+    module_name = "rules_go",
+    patch_strip = 1,
+    patches = ["//patches:rules_go_nogo_x_tools_0_53.patch"],
+)
+
 bazel_dep(name = "protobuf", version = "36.2")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 
