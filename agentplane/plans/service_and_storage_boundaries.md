@@ -546,6 +546,13 @@ charge of provider routing and budgets. Keep ModelConfig and the Codex catalog b
 inference handler for now. Both can answer from local configuration during a LiteLLM outage.
 [LLM ingress](../llm_ingress/README.md) · [ModelConfig](../llm_ingress/v1/model_config.proto)
 
+**Landed on `devel`.** The egress binary can now serve egress alone, inference alone, or both
+listeners in one process. The first PR changed the binary and its tests. Routing existing
+Sessions to that process is a later rollout step. In combined mode, startup still runs the
+egress history migrations before opening either listener. The database outage check below
+therefore starts with an already-serving replica.
+[Serving capability PR](https://github.com/agentydragon/ducktape/pull/21793)
+
 **Proposed grant.** Today any live workload Identity may use the ingress's LiteLLM key. Give
 Identities the right to use funded inference through the existing PolicySet and PolicyBinding
 mechanism. For example, an external agent can bring its own model and submit an Action over
