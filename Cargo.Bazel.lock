@@ -1,5 +1,5 @@
 {
-  "checksum": "39a9fabe8d2bcb9d97e6386f5e66f835e3478e60e5f91497bb2b6dcf538ea026",
+  "checksum": "7d6038dfefc85961d9622daa170fa69d8744cba89208ac73d0cffced325cf790",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -3607,7 +3607,7 @@
       ],
       "version": "2.0.0"
     },
-    "bigdecimal 0.4.10": {
+    "bigdecimal 0.4.11": {
       "build_script_attrs": {
         "deps": [
           {
@@ -3651,8 +3651,8 @@
       "package_url": "https://github.com/akubera/bigdecimal-rs",
       "repository": {
         "Http": {
-          "sha256": "4d6867f1565b3aad85681f1015055b087fcfd840d6aeee6eee7f2da317603695",
-          "url": "https://static.crates.io/crates/bigdecimal/0.4.10/download"
+          "sha256": "8fa3f3d8cbf4dffcfe4991de61d012bef509a409ecbe9dd41049bfe32b4d4653",
+          "url": "https://static.crates.io/crates/bigdecimal/0.4.11/download"
         }
       },
       "targets": [
@@ -3669,7 +3669,7 @@
           }
         }
       ],
-      "version": "0.4.10"
+      "version": "0.4.11"
     },
     "bit-set 0.11.1": {
       "common_attrs": {
@@ -10567,7 +10567,7 @@
             "target": "arrow"
           },
           {
-            "id": "bigdecimal 0.4.10",
+            "id": "bigdecimal 0.4.11",
             "target": "bigdecimal"
           },
           {
