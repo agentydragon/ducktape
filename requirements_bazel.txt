@@ -8,9 +8,9 @@ agent-client-protocol==1.1.0 \
     --hash=sha256:1ef6932a0d95aed6bed4fc9680ce78f3d552780b7fe4704722a177a1ea445040 \
     --hash=sha256:41c0860f28eee5dcc32c1e22d451008eb8280872dad5f938360a252021e52fd1
     # via inspect-ai
-agent-framework-anthropic==1.0.0b260910 \
-    --hash=sha256:11ff5e7bd4db844b950beac3959acb5b8385eb586f05fedc922becef5265f801 \
-    --hash=sha256:6a1166b9e187ac59a91bb35480aa572df82bcdb27113dc237ddc8bf79001c4eb
+agent-framework-anthropic==1.0.0b261112 \
+    --hash=sha256:44403e124ef70b28982ac76ebe34324db41198450d38068aee77fb6a485e2336 \
+    --hash=sha256:a4c1719d0d852fef210cb22632a297edf0b2866ae5ee9fe8bf2f2aab543058f8
     # via ducktape (pyproject.toml)
 agent-framework-claude==1.0.0b260910 \
     --hash=sha256:a36bfb49e724f30e8fe9601d3c03dbb48ad665f8265ef1c88e9c39bead542b02 \
@@ -279,9 +279,9 @@ annotated-types==0.8.0 \
     --hash=sha256:13b2beaad985e05e2d6407ee4c4f35590b11f8d693a258a561055cac8f64cab7 \
     --hash=sha256:f072f4d804ea359e4eaf198b1af7a8b0943881a87f31bb764f8bf219bb9419e0
     # via pydantic
-anthropic==0.116.0 \
-    --hash=sha256:5fc248fbb9fe03ef686f8a774f81586bca31a043260aab88b387ea3660f4a396 \
-    --hash=sha256:6c0a7698e8d652455da3499978279bb2588c7264d0a35be3666009a4258c8256
+anthropic==2.16.0 \
+    --hash=sha256:c6386ded247ae56db35e34a3d828229cf07847934f1cbdc7dbb696b2944b4510 \
+    --hash=sha256:fda498e294f8e29cda37862d8cdfa9721dd8ac9489b1c6d5fefadcd6f01d3b33
     # via
     #   ducktape (pyproject.toml)
     #   agent-framework-anthropic
@@ -300,6 +300,8 @@ anyio[trio]==4.16.0 \
     #   mcp
     #   openai
     #   py-key-value-aio
+    #   pydantic-ai-slim
+    #   pydantic-graph
     #   sse-starlette
     #   starlette
     #   valkey-glide
@@ -1433,10 +1435,6 @@ defusedxml==0.7.1 \
     --hash=sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69 \
     --hash=sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
     # via nltk
-distro==1.9.0 \
-    --hash=sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed \
-    --hash=sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2
-    # via anthropic
 django==6.1.1 \
     --hash=sha256:585fb82bf15053c42cf52e67c2f1b54a032dca384759315fd6678ab1870d1d72 \
     --hash=sha256:7ab93536d8e677aa14554c56426290c69480bf2ee68d7513d4a22f57d6bfeb84
@@ -1529,13 +1527,13 @@ fastapi==0.165.0 \
 fastmcp==4.2.6 \
     --hash=sha256:828b8b34f4b0b4656ee7e2cdfc49989e30d6a2b4b3d234fd3203fe1bb3632734 \
     --hash=sha256:df629f183202124342a2cad58b069b4058d8bb53696a015694e41b128bf21651
-    # via
-    #   ducktape (pyproject.toml)
-    #   pydantic-ai-slim
+    # via ducktape (pyproject.toml)
 fastmcp-slim[client, server]==4.2.6 \
     --hash=sha256:15467ae9bb3fc80897dec7b37eab5310b47b75066b56720e286a3c08fd469577 \
     --hash=sha256:20fa67fd970ef806aa8b387db6a4f2a8d6fc37007186169c90f050ccb3bcec04
-    # via fastmcp
+    # via
+    #   fastmcp
+    #   pydantic-ai-slim
 filelock==4.3.2 \
     --hash=sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b \
     --hash=sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3
@@ -1770,9 +1768,9 @@ fsspec==2026.6.0 \
     #   inspect-ai
     #   s3fs
     #   universal-pathlib
-genai-prices==0.1.6 \
-    --hash=sha256:35ac8043dbcf2958488129413bfecba7304fe12a68ad4a78c5b0d15281e82814 \
-    --hash=sha256:802c1e4cc3ed5e70a09083b83af441a58d91f62e12768f7f1b6b26c98a33fcac
+genai-prices==0.2.5 \
+    --hash=sha256:7e3ee897a16a39a1ac1cff328a3f9d839412f6f619028821dcb45b84338f5d3a \
+    --hash=sha256:864883e3b52031840b8240283c0a3b4ba22315b588e7fe2876025e38194179fc
     # via pydantic-ai-slim
 google-api-core==2.44.0 \
     --hash=sha256:5ab9a396965c1227d7dea4581e562b7018aa2bca96d2de0be5eb70dc9c8ab3a1 \
@@ -2189,10 +2187,7 @@ httpx==0.29.0 \
     --hash=sha256:700928ee6c1f4213795e67c47eba8f8553639069fea89199f71d654e38edc593
     # via
     #   ducktape (pyproject.toml)
-    #   anthropic
     #   inspect-ai
-    #   pydantic-ai-slim
-    #   pydantic-graph
     #   respx
 httpx-sse==0.4.3 \
     --hash=sha256:0ac1c9fe3c0afad2e0ebb25a934a59f4c7823b60792691f779fad2c5568830fc \
@@ -2203,11 +2198,13 @@ httpx2[ws]==2.17.0 \
     --hash=sha256:807d9eb393c8d8c20accf33a6a596343dfda6c7cdbcb972ed4163c900dcdf89f
     # via
     #   ducktape (pyproject.toml)
+    #   anthropic
     #   fastmcp-slim
     #   genai-prices
     #   mcp
     #   openai
     #   openai-agents
+    #   pydantic-ai-slim
 humanize==4.17.0 \
     --hash=sha256:02d0899527760efe18011944f882df4970943b4cdff7b5a0ba7fed43a576ef98 \
     --hash=sha256:1d6a36c453dbfbb3f0b34601d2e0b4ce5d48d780305cd45714843f0068fde6ac
@@ -3884,9 +3881,9 @@ oauthlib==4.0.1 \
     # via
     #   kubernetes
     #   requests-oauthlib
-openai==3.13.0 \
-    --hash=sha256:a8f87a9b3b9c08eb446d68bd0a80e8ec907c4c35fdea63f4265c7b34b2de3a60 \
-    --hash=sha256:e35b1f6fe99245e86e37504d9fad1ad2a363807307c424232c1d849bd0666c8e
+openai==3.62.2 \
+    --hash=sha256:5e8e1dcfd6155fb045d6405f7c6f915a261fd23b54c08dcf27932074244e1eac \
+    --hash=sha256:8b8cc1e3f7455c2df34372fa2762d00ea87b86dadfd9799ae32124a3e74b9f2f
     # via
     #   ducktape (pyproject.toml)
     #   agent-framework-openai
@@ -3906,6 +3903,7 @@ opentelemetry-api==1.45.3 \
     # via
     #   ducktape (pyproject.toml)
     #   agent-framework-core
+    #   anthropic
     #   fastapi
     #   fastmcp-slim
     #   google-api-core
@@ -4575,9 +4573,9 @@ pydantic[email]==2.14.4 \
     #   pydantic-settings
     #   redisvl
     #   typer
-pydantic-ai-slim[anthropic, fastmcp, openai]==1.107.5 \
-    --hash=sha256:7073175e0d4348314aa710531d75ce9a9ad0eeee0208a226aea8fc2f4373be38 \
-    --hash=sha256:fff0eb3aa45cd1cf082e5f67fbdf829049ae87b39ddc554f6092360b0c8681ff
+pydantic-ai-slim[anthropic, mcp, openai]==2.77.0 \
+    --hash=sha256:28ae793fb801145d97f7c7ea8e060b26e313f59e6d0972caaa147fe27827a6c0 \
+    --hash=sha256:83642b33f343a4ee170cb986336226d18ab0b0da37581d76f8169b2c10e32a9d
     # via ducktape (pyproject.toml)
 pydantic-core==2.50.5 \
     --hash=sha256:004c784d4642bd1112a9fa9a022543aa17793fd32004f7e903ee97df2086bad4 \
@@ -4723,9 +4721,9 @@ pydantic-core==2.50.5 \
     # via
     #   agent-client-protocol
     #   pydantic
-pydantic-graph==1.107.5 \
-    --hash=sha256:39ae9dee918d65b7f2e5de49fc141d9548b66531c3da36c5ca3dda4a10c5e655 \
-    --hash=sha256:92d28c1b662425117d3f3936fede1ad838cf52507adcfa5da854a90b4fa52104
+pydantic-graph==2.77.0 \
+    --hash=sha256:429439970c0f39105e9745e0b587860f5197cafe29bc54a5209a0016c63e299e \
+    --hash=sha256:af69635b0d2efdbe947a146b46a2b258a8ec9f9a877d27609ffdf7311c16cc11
     # via pydantic-ai-slim
 pydantic-settings==2.16.3 \
     --hash=sha256:10e36f616623ebb586c05ca3d3cd22927146869db413d4f14c20c514442a1337 \
@@ -5844,6 +5842,7 @@ truststore==0.10.5 \
     # via
     #   httpcore2
     #   httpx2
+    #   pydantic-ai-slim
 typeguard==2.13.3 \
     --hash=sha256:00edaa8da3a133674796cf5ea87d9f4b4c367d77476e185e80251cc13dfbb8c4 \
     --hash=sha256:5e3e3be01e887e7eafae5af63d1f36c849aaa94e3a0112097312aabfa16284f1

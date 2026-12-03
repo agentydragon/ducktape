@@ -75,7 +75,6 @@ manifest:
     dbus_fast: dbus_fast
     debugpy: debugpy
     defusedxml: defusedxml
-    distro: distro
     django: django
     dns: dnspython
     docker: docker
