@@ -93,7 +93,9 @@ func NewAPIOnly(
 		t.Fatal("API-only PolicyService fixture requires a database, namespace, service callers, and CA")
 	}
 	serviceURIs = slices.Clone(serviceURIs)
-	if len(slices.Compact(slices.Sorted(slices.Clone(serviceURIs)))) != len(serviceURIs) {
+	sortedServiceURIs := slices.Clone(serviceURIs)
+	slices.Sort(sortedServiceURIs)
+	if len(slices.Compact(sortedServiceURIs)) != len(serviceURIs) {
 		t.Fatal("API-only PolicyService fixture service callers must be unique")
 	}
 	records, err := identitystore.Open(t.Context(), databaseURL, 8)
