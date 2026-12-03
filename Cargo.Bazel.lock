@@ -1,5 +1,5 @@
 {
-  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
+  "checksum": "1d064d3678bd5afe931da7953b82d69541a28cc28d7d43a1ecf6235b6ad5d0bb",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -369,7 +369,7 @@
               "target": "cfg_if"
             },
             {
-              "id": "zerocopy 0.8.48",
+              "id": "zerocopy 0.8.66",
               "target": "zerocopy"
             }
           ],
@@ -15523,7 +15523,7 @@
               "target": "cfg_if"
             },
             {
-              "id": "zerocopy 0.8.48",
+              "id": "zerocopy 0.8.66",
               "target": "zerocopy"
             }
           ],
@@ -28968,7 +28968,7 @@
         ],
         "deps": [
           {
-            "id": "zerocopy 0.8.48",
+            "id": "zerocopy 0.8.66",
             "target": "zerocopy"
           }
         ],
@@ -49101,7 +49101,7 @@
       ],
       "version": "0.8.4"
     },
-    "zerocopy 0.8.48": {
+    "zerocopy 0.8.66": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -49116,7 +49116,7 @@
           "selects": {
             "cfg(any())": [
               {
-                "id": "zerocopy-derive 0.8.48",
+                "id": "zerocopy-derive 0.8.66",
                 "target": "zerocopy_derive"
               }
             ]
@@ -49135,8 +49135,8 @@
       "package_url": "https://github.com/google/zerocopy",
       "repository": {
         "Http": {
-          "sha256": "eed437bf9d6692032087e337407a86f04cd8d6a16a37199ed57949d415bd68e9",
-          "url": "https://static.crates.io/crates/zerocopy/0.8.48/download"
+          "sha256": "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a",
+          "url": "https://static.crates.io/crates/zerocopy/0.8.66/download"
         }
       },
       "targets": [
@@ -49153,9 +49153,9 @@
           }
         }
       ],
-      "version": "0.8.48"
+      "version": "0.8.66"
     },
-    "zerocopy-derive 0.8.48": {
+    "zerocopy-derive 0.8.66": {
       "common_attrs": {
         "deps": [
           {
@@ -49185,8 +49185,8 @@
       "package_url": "https://github.com/google/zerocopy",
       "repository": {
         "Http": {
-          "sha256": "70e3cd084b1788766f53af483dd21f93881ff30d7320490ec3ef7526d203bad4",
-          "url": "https://static.crates.io/crates/zerocopy-derive/0.8.48/download"
+          "sha256": "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94",
+          "url": "https://static.crates.io/crates/zerocopy-derive/0.8.66/download"
         }
       },
       "targets": [
@@ -49197,7 +49197,7 @@
           }
         }
       ],
-      "version": "0.8.48"
+      "version": "0.8.66"
     },
     "zerofrom 0.1.8": {
       "common_attrs": {
