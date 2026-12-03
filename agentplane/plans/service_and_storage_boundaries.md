@@ -38,9 +38,10 @@ Service count, which listeners and workers share a binary or deployment, and whi
 a schema or database are design choices. So is the way operators declare configuration. Kubernetes
 custom resources were once assumed to be the authoritative store for Agentplane objects. Today
 PolicyService owns Identities, policy sets and bindings in PostgreSQL, and Crossplane reconciles
-Git-authored declarations through its API. The agreed direction for the durable Sandbox record
-is an Agentplane database. Its successor objects, their database allocation and the home for
-workload credential registrations are open. [Environment model](#what-is-an-environment-across-backends)
+Git-authored declarations through its API. PolicyService will also own workload credential
+registrations in its existing database. The durable Sandbox record will move to an Agentplane
+database. Its successor objects and their database allocation remain open.
+[Credential migration](#where-does-workload-registration-end-and-provisioning-begin) · [Environment model](#what-is-an-environment-across-backends)
 
 Each extra deployment has startup, configuration, migration or service-identity costs. A shared
 process also shares its privileges and failures. An Identity and its grants can share a transaction
@@ -173,7 +174,7 @@ database names. Sharing the cluster alone does not give two databases a common t
 - [ ] **Environment Runtime and native harnesses.** The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** Pod sidecars, VM launcher relays and the standing `haku-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
-- [ ] **Kubernetes credentials and grants.** Account requests, grants, role sets and [egress credential definitions](#where-does-an-egress-credential-get-its-value) live in the policy database. Should PolicyService also own workload credential registrations? Which controller should provision Certificates, Secrets, ServiceAccounts and RoleBindings? [Credential design](#where-does-workload-registration-end-and-provisioning-begin)
+- [ ] **Kubernetes credentials and grants.** Account requests, grants, role sets and [egress credential definitions](#where-does-an-egress-credential-get-its-value) live in the policy database. Workload credential registrations will move there under PolicyService. Which reconciliation workers should share its process and privileges? [Credential migration](#where-does-workload-registration-end-and-provisioning-begin)
 - [ ] **Agentplane Crossplane provider.** Flux applies Git-authored managed resources. The provider reconciles through Agentplane APIs and reports status in Kubernetes. Which objects benefit from this optional writer, and which state does Agentplane need when it is absent?
 - [ ] **LLM ingress.** Move inference handling into the central proxy. Which Identities may spend through the gateway is still open. [Decision and cutover](#should-llm-ingress-run-in-the-central-egress-proxy)
 
@@ -779,24 +780,24 @@ policy _change_ says nothing about freshness: unchanged grants can remain valid 
 
 ## Where does workload registration end and provisioning begin?
 
-**Recommendation under review.** Put `WorkloadCredential` registration in PolicyService and its
-existing PostgreSQL database. Egress, Actions, History and Notifications already depend on
-PolicyService for Identities. Each receiver would still verify the caller's certificate over mTLS.
-PolicyService would answer whether the credential in that certificate is currently accepted,
+**Decision.** PolicyService will own `WorkloadCredential` registrations in its existing
+PostgreSQL database. Egress, Actions, History and Notifications already depend on
+PolicyService for Identities. Each receiver will continue to verify the caller's certificate over mTLS.
+PolicyService will answer whether the credential in that certificate is currently accepted,
 which Identity it represents and which Sandbox or runtime binding it proves. A verifier needs
 read access. Binding a credential to an Identity grants authority to act as that Identity and
 needs a separately authorized writer. The Kubernetes issuer can continue to request certificates
 from cert-manager and deliver keys through Secrets.
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
-Today each workload admission reads its registration directly from Kubernetes. A lookup through
-PolicyService would put it on that request path. Start with the current revocation behavior.
+Today each workload admission reads its registration directly from Kubernetes. The migration
+puts PolicyService on that request path. Preserve the current revocation behavior at cutover.
 Serving cached registrations through an outage would need an explicit freshness bound shared
 by the verifiers. An installation serving external agents only through MCP should be able to
 omit workload registrations and issuance. The MCP edge still authenticates Connections, and
 backend services still use their service credentials.
 
-**Possible stages.**
+**Migration sequence**
 
 1. Expose credential resolution through PolicyService with the Kubernetes record still
    authoritative. Move each receiver to the shared lookup and remove its direct credential-read

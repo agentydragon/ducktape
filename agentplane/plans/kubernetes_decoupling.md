@@ -5,7 +5,9 @@ workflow, its dependencies and the scope of that configuration is open. The
 [boundary review](service_and_storage_boundaries.md#what-agentplane-must-support) records the
 requirements and a candidate test migration. The comparison below describes the earlier
 Kubernetes-backed implementation. Since then, Identities, policy sets and bindings have moved
-to PostgreSQL. The durable record now held in the Sandbox CR will also move to an Agentplane
+to PostgreSQL. PolicyService will take over workload credential resolution before moving the
+registrations to its database. [Migration sequence](service_and_storage_boundaries.md#where-does-workload-registration-end-and-provisioning-begin)
+The durable record now held in the Sandbox CR will also move to an Agentplane
 database. The review is deciding its shape. [Environment model](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
 
 ## Kubernetes dependencies in the original comparison
