@@ -627,18 +627,17 @@ the destination. The chart already derives addresses from service references. Th
 reads its routes at startup.
 [HTTP routes](../../cluster/cdk8s/agentplane/workload_routes.py) · [gRPC routes](../../cluster/cdk8s/agentplane/platform_routes.py) · [Tunnel targets](../../cluster/cdk8s/agentplane/chart.py) · [Tunnel admission](https://github.com/agentydragon/ducktape/blob/e4e6fb9440ab0d439b7795129041d2d605482cbb/agentplane/egress/internal/proxy/passthrough.go)
 
-**Open question for HTTP routes.** Should each sandbox sidecar carry the routes for
-Agentplane services, or should the central egress proxy map stable service names to backend
-addresses? With the map at central, a backend address could change without updating every
-sidecar. Central could still tunnel TLS so the sidecar verifies the destination and the
-destination authenticates the sandbox.
+**Open question.** Should first-party HTTP routes live on each sandbox sidecar or on the
+central egress proxy? The trust decision is whether central should be able to act as a
+sandbox Identity when it calls another Agentplane service. Other things being equal, we
+prefer to keep that authority out of central. It handles traffic from many sandboxes.
+If Dispatcher trusted central's own credential to submit input as Identity X, a compromised
+proxy could submit input to X's Session even if X had made no request.
 
-**Open question for Identity delegation.** Should central egress be allowed to act for the mTLS-authenticated
-Identities of connected sandboxes when it calls other Agentplane services? The operator sees
-two desirable properties: a sandbox needs to reach only central for outbound calls, and as
-few components as possible can assert an Identity to another service. A single network
-entry point can satisfy both if central carries end-to-end TLS. Compare the two ways central
-could serve a request:
+We would also like central to be the only outbound hop a sandbox needs to reach. Central
+could map stable service names to backend addresses and carry end-to-end mTLS. That would
+let a backend move without a sidecar update while the destination still authenticates the
+sandbox. Terminating the request at central changes who must vouch for the caller.
 
 - **End-to-end mTLS through central.** Central looks up the logical name and opens a tunnel.
   The sidecar can verify the destination with one naming rule if service certificates carry
@@ -652,8 +651,7 @@ could serve a request:
   CONNECT from today's opaque tunnel only confirms tunnel admission. On a new gateway-to-Sessions
   connection, the Dispatcher sees the gateway certificate. To authorize `SubmitInput` as the
   sandbox, it would need to accept the gateway as an actor for that method and verify the
-  effective Identity and its current authority. A compromised gateway with that delegation could
-  submit input as a sandbox on the methods granted to it. The current Dispatcher delegation
+  effective Identity and its current authority. The current Dispatcher delegation
   profile requires Action provenance. A gateway forwarding ordinary sandbox traffic has no
   Action receipt.
   [Dispatcher caller proof](../session_dispatcher/dispatcher/SPEC.md#caller-proof) · [Delegated authorization](../docs/delegated_authorization.md)
@@ -698,9 +696,7 @@ to Actions. Later, Actions vouches for the accepted request to Dispatcher, even 
 client has disconnected. Each hop needs its own grant. A compromised delegator can assert
 another live UID on its allowed methods, subject to the receiver's checks. A provenance ID
 identifies a record. By itself it does not prove to the receiver that the named caller
-authorized this request. Apply this test to the gateway proposal: could a faulty gateway
-submit a command as X even when no sandbox for X is connected? If Dispatcher accepts
-central's word alone, the live-connection check belongs entirely to central.
+authorized this request.
 
 **Open question for the central sampler.** Should the sampler obtain a client certificate
 for each execution Identity it acts for? Today it presents its own service certificate and
