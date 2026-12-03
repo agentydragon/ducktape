@@ -29,6 +29,7 @@ const (
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
 type config struct {
+	KubernetesEnabled      bool                                `yaml:"kubernetes_enabled"`
 	PolicyNamespace        string                              `yaml:"policy_namespace"`
 	SubjectNamespaces      []string                            `yaml:"subject_namespaces"`
 	AccountsNamespace      string                              `yaml:"accounts_namespace"`
@@ -45,14 +46,14 @@ type config struct {
 	IdentityStore string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
-	// BindingSweepIntervalSeconds is the leader's retry interval for checking policy owners. Required.
+	// BindingSweepIntervalSeconds bounds the retry interval for expiry and (in Kubernetes mode) owner checks. Required.
 	BindingSweepIntervalSeconds int `yaml:"binding_sweep_interval_seconds"`
 	// DatabaseURL is the runtime Secret input; it is never in the settings file.
 	DatabaseURL string `yaml:"-"`
 }
 
 func defaultConfig() config {
-	return config{MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081"}
+	return config{KubernetesEnabled: true, MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081"}
 }
 
 func loadConfig() (config, error) {
@@ -98,14 +99,21 @@ func (c config) validate() error {
 	if c.GRPCTLS.Listen == c.MetricsBindAddress || c.GRPCTLS.Listen == c.HealthProbeBindAddress {
 		return errors.New("grpc_tls.listen must differ from metrics and health listeners")
 	}
-	for _, setting := range []struct {
+	type namespaceSetting struct {
 		name       string
 		namespaces []string
-	}{
-		{"policy_namespace", []string{c.PolicyNamespace}},
-		{"subject_namespaces", c.SubjectNamespaces},
-		{"accounts_namespace", []string{c.AccountsNamespace}},
-	} {
+	}
+	namespaces := []namespaceSetting{{"policy_namespace", []string{c.PolicyNamespace}}}
+	if c.KubernetesEnabled {
+		namespaces = append(
+			namespaces,
+			namespaceSetting{"subject_namespaces", c.SubjectNamespaces},
+			namespaceSetting{"accounts_namespace", []string{c.AccountsNamespace}},
+		)
+	} else if len(c.SubjectNamespaces) != 0 || c.AccountsNamespace != "" || c.WorkloadIssuer != "" || len(c.WorkloadNamespaces) != 0 {
+		return errors.New("Kubernetes settings require kubernetes_enabled")
+	}
+	for _, setting := range namespaces {
 		if len(setting.namespaces) == 0 {
 			return fmt.Errorf("%s is required", setting.name)
 		}

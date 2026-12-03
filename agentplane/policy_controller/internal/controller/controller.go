@@ -99,7 +99,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (resu
 		var requeue time.Duration
 		var expired bool
 		// Assigns the named err, which the deferred requeue reads.
-		if requeue, expired, err = r.expireBinding(ctx, &binding); err != nil {
+		if requeue, expired, err = expireBinding(ctx, r.Policies, &binding, time.Now()); err != nil {
 			return ctrl.Result{}, err
 		} else if expired {
 			// Not live: revoke in this pass rather than the NotFound reconcile the deletion triggers.

@@ -37,7 +37,7 @@ AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL="postgresql://user:password@host/polic
 ```
 
 The controller owns a PostgreSQL database (`Database.POLICY`; URL from the runtime Secret input above).
-Startup runs embedded Goose migrations before the manager starts. The `--migrate-only`
+Startup runs embedded Goose migrations before serving requests. The `--migrate-only`
 invocation applies the same migrations and exits. The policy schema starts with an empty catalog.
 Existing Identity rows, their keys and claims use the same database and tables. Both kinds can be
 read through PolicyService before any policies are created.
@@ -58,3 +58,17 @@ Each list requires `grpc_tls.client_ca_file`.
 [claim methods](SPEC.md#policy-resource-watches).
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).
+
+### Running the catalog without Kubernetes
+
+Set `kubernetes_enabled: false` in the settings above and omit `subject_namespaces`,
+`accounts_namespace`, `workload_issuer` and `workload_namespaces`. Keep `policy_namespace`
+as the catalog scope; it need not exist in a cluster. The same binary serves Identity and
+policy CRUD and watches using PostgreSQL and the same TLS and caller allowlists. No kubeconfig,
+Kubernetes API server, manager or leader-election Lease is needed. Timed bindings are still
+withdrawn when they expire.
+
+Kubernetes reconciliation is enabled by default. In API-only mode, the service does not
+check Kubernetes owners or realize or clean up native effects. Use this mode for a catalog
+that does not rely on those effects or owners. RPCs that must verify a live Sandbox (including
+launcher grants) return `UNAVAILABLE`.

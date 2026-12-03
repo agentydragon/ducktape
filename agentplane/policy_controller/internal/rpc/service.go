@@ -78,7 +78,7 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 	return nil
 }
 
-// New serves PolicyService for the policy namespace from the Policy Controller database.
+// New serves PolicyService from the database. A nil Kubernetes client disables live Sandbox checks and workload credential inventory.
 func New(
 	namespace string,
 	workloadNamespaces []string,
@@ -87,8 +87,11 @@ func New(
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
 ) (*Service, error) {
-	if namespace == "" || objects == nil {
-		return nil, errors.New("policy namespace and Kubernetes watch client are required")
+	if namespace == "" {
+		return nil, errors.New("policy namespace is required")
+	}
+	if objects == nil && len(workloadNamespaces) != 0 {
+		return nil, errors.New("workload credential namespaces require a Kubernetes client")
 	}
 	if err := auth.ValidateServiceCallers(readerServices); err != nil {
 		return nil, errors.New("invalid PolicyService reader service allowlist")
@@ -106,9 +109,13 @@ func New(
 		return nil, errors.New("database policy and Identity storage are required")
 	}
 	identities := &databaseIdentities{store: records, namespace: namespace}
-	sandboxes, err := sandboxreader.New(namespace, objects, identities)
-	if err != nil {
-		return nil, err
+	var sandboxes *sandboxreader.Reader
+	if objects != nil {
+		var err error
+		sandboxes, err = sandboxreader.New(namespace, objects, identities)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
@@ -272,6 +279,8 @@ func (s *Service) Methods() (auth.Methods, error) {
 	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil
 }
+
+var errSandboxEvidenceUnavailable = status.Error(codes.Unavailable, "live Sandbox evidence is unavailable")
 
 func (s *Service) requireReader(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)

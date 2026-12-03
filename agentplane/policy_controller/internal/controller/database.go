@@ -59,14 +59,14 @@ func policyNotFound(err error) bool {
 	return apierrors.IsNotFound(err) || errors.Is(err, identitystore.ErrPolicyNotFound)
 }
 
-func (r *Reconciler) expireBinding(ctx context.Context, binding *policyapi.PolicyBinding) (time.Duration, bool, error) {
+func expireBinding(ctx context.Context, store *identitystore.Store, binding *policyapi.PolicyBinding, now time.Time) (time.Duration, bool, error) {
 	if binding.Spec.ExpiresAt == nil {
 		return 0, false, nil
 	}
-	if delay := time.Until(binding.Spec.ExpiresAt.Time); delay > 0 {
+	if delay := binding.Spec.ExpiresAt.Sub(now); delay > 0 {
 		return delay, false, nil
 	}
-	err := r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+	err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 		record, err := tx.Policy(identitystore.Binding, binding.Name)
 		if errors.Is(err, identitystore.ErrPolicyNotFound) {
 			return nil
@@ -84,6 +84,53 @@ func (r *Reconciler) expireBinding(ctx context.Context, binding *policyapi.Polic
 		return tx.Delete(record)
 	})
 	return 0, err == nil, err
+}
+
+// RunCatalogExpiry withdraws expired database grants when Kubernetes reconciliation is disabled.
+func RunCatalogExpiry(ctx context.Context, store *identitystore.Store, sweepInterval time.Duration) error {
+	wake, release, err := store.SubscribePolicies()
+	if err != nil {
+		return err
+	}
+	defer release()
+	runPolicyLoop(ctx, wake, "expiring database policies", func(ctx context.Context, now time.Time) (time.Duration, error) {
+		bindingDelay, bindingErr := expireCatalogBindings(ctx, store, sweepInterval, now)
+		intentDelay, intentErr := expireKubernetesIntents(ctx, store, sweepInterval, now)
+		return min(bindingDelay, intentDelay), errors.Join(bindingErr, intentErr)
+	})
+	return nil
+}
+
+func expireCatalogBindings(ctx context.Context, store *identitystore.Store, sweepInterval time.Duration, now time.Time) (time.Duration, error) {
+	ctx, cancel := context.WithTimeout(ctx, sweepInterval)
+	defer cancel()
+	records, err := store.Policies(ctx, identitystore.Binding)
+	if err != nil {
+		return sweepInterval, err
+	}
+	delay := sweepInterval
+	var failures []error
+	for _, record := range records {
+		var binding policyapi.PolicyBinding
+		if err := record.Decode(&binding); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if ctx.Err() != nil {
+			return delay, errors.Join(append(failures, ctx.Err())...)
+		}
+		if conflictingExpiry(&binding, binding.Spec.ExpiresAt) {
+			continue
+		}
+		next, _, err := expireBinding(ctx, store, &binding, now)
+		if next > 0 {
+			delay = min(delay, next)
+		}
+		if err != nil && !errors.Is(err, identitystore.ErrPolicyChanged) {
+			failures = append(failures, fmt.Errorf("expiring binding %q: %w", binding.Name, err))
+		}
+	}
+	return delay, errors.Join(failures...)
 }
 
 func (r *Reconciler) databaseBindingStatus(ctx context.Context, binding *policyapi.PolicyBinding, e expansion) error {

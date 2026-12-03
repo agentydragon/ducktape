@@ -45,7 +45,7 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
+	if !c.KubernetesEnabled || c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
 		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" {
 		t.Fatalf("settings were not read: %+v", c)
 	}
@@ -312,5 +312,34 @@ func TestBindingSweepIntervalIsRequiredAndBounded(t *testing.T) {
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("started without binding_sweep_interval_seconds")
+	}
+}
+
+func TestAPIOnlySettings(t *testing.T) {
+	settings := requiredSettings()
+	settings["kubernetes_enabled"] = false
+	delete(settings, "subject_namespaces")
+	delete(settings, "accounts_namespace")
+	writeSettings(t, settings)
+	if c, err := loadConfig(); err != nil || c.KubernetesEnabled {
+		t.Fatalf("API-only settings = %+v, error %v", c, err)
+	}
+	for setting, value := range map[string]any{
+		"subject_namespaces":  []string{"agents"},
+		"accounts_namespace":  "accounts",
+		"workload_issuer":     "test-issuer",
+		"workload_namespaces": []string{"agents"},
+	} {
+		t.Run(setting, func(t *testing.T) {
+			withKubernetesSetting := requiredSettings()
+			delete(withKubernetesSetting, "subject_namespaces")
+			delete(withKubernetesSetting, "accounts_namespace")
+			withKubernetesSetting["kubernetes_enabled"] = false
+			withKubernetesSetting[setting] = value
+			writeSettings(t, withKubernetesSetting)
+			if _, err := loadConfig(); err == nil {
+				t.Fatalf("accepted %s with Kubernetes disabled", setting)
+			}
+		})
 	}
 }
