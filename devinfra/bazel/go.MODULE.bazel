@@ -219,8 +219,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "golang.org/x/tools",
-    sum = "h1:k4Xc/1Om9jwkBJBo4NVLMSARBoWtK10mx+W5BnXCeAI=",
-    version = "v0.51.0",
+    sum = "h1:ryxg4U63oaUYk7uOLTF37n43f4qgtGvqV4Ioit1BaEs=",
+    version = "v0.52.0",
 )
 go_deps.module(
     path = "golang.org/x/exp/typeparams",
@@ -337,8 +337,8 @@ go_deps.module(
 )
 go_deps.module(
     path = "golang.org/x/text",
-    sum = "h1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=",
-    version = "v0.42.0",
+    sum = "h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=",
+    version = "v0.44.0",
 )
 go_deps.module(
     path = "github.com/google/uuid",
@@ -695,13 +695,13 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "golang.org/x/sys",
-    sum = "h1:XbzkgYJHdqh/8m2Uu0W/dQv8nktxx4BFHp1M0gROTXA=",
-    version = "v0.49.0",
+    sum = "h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=",
+    version = "v0.50.0",
 )
 session_go_deps.module(
     path = "golang.org/x/text",
-    sum = "h1:1QivrlhwAsnMOcqgOdl9my7s9OyZl8O5/UGUTJVXoWc=",
-    version = "v0.43.0",
+    sum = "h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=",
+    version = "v0.44.0",
 )
 session_go_deps.module(
     path = "golang.org/x/sync",
