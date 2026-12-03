@@ -168,6 +168,28 @@ class PolicyObjects:
                     if await manager.get_policy_binding(name) is not None:
                         raise PolicyBindingPresentError(f"PolicyBinding/{name}")
 
+    async def wait_ready(self, name: str, condition_type: str) -> None:
+        """Wait until the named condition is True for the binding's current generation."""
+        with tracer.start_as_current_span("system_test.policy_ready"):
+            async with policy_manager_client(self.cluster) as manager:
+                async for attempt in AsyncRetrying(
+                    stop=stop_after_delay(POLICY_SYNC_SECONDS),
+                    wait=wait_fixed(1),
+                    retry=retry_if_exception_type(PolicyObjectNotReadyError),
+                    reraise=True,
+                ):
+                    with attempt:
+                        obj = await manager.get_policy_binding(name)
+                        if obj is None:
+                            raise PolicyObjectNotReadyError(f"PolicyBinding/{name} is missing")
+                        if not any(
+                            condition.type == condition_type
+                            and condition.observed_generation == obj.generation
+                            and condition.status == "True"
+                            for condition in obj.status.conditions
+                        ):
+                            raise PolicyObjectNotReadyError(f"PolicyBinding/{name} generation {obj.generation}")
+
     async def wait_for_effective_policy(
         self,
         read_policy: Callable[[], Awaitable[action_service_pb2.CallerActionPolicy]],
