@@ -7,20 +7,12 @@ from uuid import uuid4
 
 import yaml
 
-from agentplane.proto import session_pb2
-from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
-from agentplane.system_tests.driver.action_cli import CLI
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.native_platform import NativePlatformClients
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, Sandboxes
-from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
+from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.driver.session import Session
-from agentplane.system_tests.driver.session_spec import environment_session_spec
-
-# gazelle:include_dep @pypi//protobuf
+from agentplane.system_tests.scenarios.workload_session import live_workload_session
 
 _POLICY_CONTROLLER = "deployment/policy-controller"
 
@@ -123,83 +115,21 @@ async def _roll_settings(
 async def live_session_continues_after_the_reader_roll(
     cluster: Cluster, platform: NativePlatformClients, create: Sandboxes, scripted: ScriptedUpstream
 ) -> None:
-    async with _overlapping_policy_replicas(cluster) as restore_policy_replicas:
-        view = await create(f"systest-workload-reader-{uuid4().hex[:8]}")
-        pod = view.kubernetes_diagnostics.pod
-        assert pod.name
-        assert pod.uid
-        subject = await sandbox_identity(cluster, view)
-        harness = session_pb2.HARNESS_CODEX
-        model = scripted.model(pod.name, harness)
-        id_before = await cluster.kubectl(
-            "get", "workloadcredential", view.target.name, "-o", "jsonpath={.status.credentialID}"
-        )
-        assert id_before
+    async with (
+        _overlapping_policy_replicas(cluster) as restore_policy_replicas,
+        live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-workload-reader") as (
+            sandbox_name,
+            check_next_turn,
+        ),
+    ):
 
-        session = await Session.create(
-            platform.dispatcher,
-            platform.history,
-            session_id=uuid4(),
-            identity=subject,
-            spec=environment_session_spec(
-                view.target.name,
-                view.target.uid,
-                harness=harness,
-                model=LOCAL_MODEL_MODELS[harness].id,
-                cwd="/state/work",
-            ),
-        )
-
-        async def probe_workload_routes() -> None:
-            async def cli(*args: str) -> object:
-                return json.loads(
-                    await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
-                )
-
-            rules = await cli("egress", "rules")
-            assert isinstance(rules, dict)
-            assert rules["identity"] == {"name": subject.name, "uid": subject.uid}
-            await cluster.exec(pod.name, CLI, "actions", "list", container=ENVIRONMENT_RUNTIME_CONTAINER)
-            sessions = await cli("session-dispatcher", "list")
-            assert isinstance(sessions, dict)
-            (current,) = [row for row in sessions["sessions"] if row["sessionId"] == str(session.session_id)]
-            assert current["identity"] == {"name": subject.name, "uid": subject.uid}
-
-        await probe_workload_routes()
-        await drive_scripted_turn(
-            session,
-            command_id="before-reader-roll",
-            prompt="Record one marker in the workspace.",
-            model=model,
-            shell_command="printf 'once\\n' >> reader-roll-marker",
-            shell_call_id="write-marker",
-            response="Recorded the marker.",
-        )
-        prefix = await platform.history.read_session_events(str(session.session_id), limit=1000)
-
-        async def check_incarnation() -> None:
-            current = await platform.environment.get_environment(view.target)
-            assert current.kubernetes_diagnostics.pod.uid == pod.uid
-            assert id_before == await cluster.kubectl(
-                "get", "workloadcredential", view.target.name, "-o", "jsonpath={.status.credentialID}"
+        async def credential_id() -> str:
+            return await cluster.kubectl(
+                "get", "workloadcredential", sandbox_name, "-o", "jsonpath={.status.credentialID}"
             )
 
-        async def check_next_turn(command_id: str, prompt: str) -> None:
-            await check_incarnation()
-            await probe_workload_routes()
-            turn, _ = await drive_scripted_turn(
-                session,
-                command_id=command_id,
-                prompt=prompt,
-                model=model,
-                shell_command="test $(wc -l < reader-roll-marker) -eq 1 && cat reader-roll-marker",
-                shell_call_id=f"read-marker-{command_id}",
-                response="Read the marker.",
-            )
-            assert turn.input_confirmed
-            assert "once" in turn.tool_outputs[-1].splitlines()
-            await session.assert_completed_summary()
-
+        original_credential_id = await credential_id()
+        assert original_credential_id
         # Roll the staged server with the Session already running and the clients still on their
         # direct readers. Then enable the first pair of clients using the same credential.
         previous_policy_pods = await _policy_pods(cluster)
@@ -215,6 +145,7 @@ async def live_session_continues_after_the_reader_roll(
             replacements = await _policy_pods(cluster)
             assert len(replacements) == 2
             assert previous_policy_pods.isdisjoint(replacements)
+            assert await credential_id() == original_credential_id
             await check_next_turn("after-policy-roll", "Read the marker after the PolicyService rollout.")
             # The RBE kernel lacks the iptables statistic extension k3s uses for multiple
             # Service endpoints. Restore the fixture replica count before the client roll to
@@ -224,13 +155,5 @@ async def live_session_continues_after_the_reader_roll(
                 _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy),
                 _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy),
             ):
+                assert await credential_id() == original_credential_id
                 await check_next_turn("after-reader-roll", "Read the marker after the reader rollout.")
-
-        retained = await platform.history.read_session_events(str(session.session_id), limit=1000)
-        assert list(retained.entries[: len(prefix.entries)]) == list(prefix.entries)
-        admitted = [
-            row.event.command_admitted.command.command_id
-            for row in retained.entries
-            if row.event.HasField("command_admitted") and row.event.command_admitted.command.HasField("submit_input")
-        ]
-        assert admitted == ["before-reader-roll", "after-policy-roll", "after-reader-roll"]
