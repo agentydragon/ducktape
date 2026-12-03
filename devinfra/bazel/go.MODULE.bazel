@@ -139,8 +139,8 @@ go_deps.gazelle_override(
 # repositories visible even though they are indirect from the root module.
 go_deps.module(
     path = "github.com/k8snetworkplumbingwg/network-attachment-definition-client",
-    sum = "h1:Lq6HJa0JqSg5ko/mkizFWlpIrY7845g9Dzz9qeD5aXI=",
-    version = "v0.0.0-20191119172530-79f836b90111",
+    sum = "h1:z4P744DR+PIpkjwXSEc6TvN3L6LVzmUquFgmNm8wSUc=",
+    version = "v1.7.7",
 )
 go_deps.module(
     path = "golang.org/x/crypto",
