@@ -55,6 +55,9 @@ leaving the current boundary in place.
   its credentials must still forbid. The proxy can present an upstream credential but should
   not be able to grant its use on a new host. Check the same distinction for the MCP listener:
   submitting as an Identity should not confer approval or executor authority.
+- **Identity delegation.** Other things being equal, prefer fewer components that can speak for
+  an Identity. Trace an operation from the caller to the service that performs it. At each hop,
+  ask who can choose the effective Identity and what evidence the receiver can verify.
 - **Integrity:** identify two operations that must not both succeed. If binding a Connection
   and deleting its Identity must exclude each other, putting the authoritative records in one
   transaction can replace a claim and its repair protocol. Separate processes can use that
@@ -377,13 +380,18 @@ of that connection but leaves the accepted request eligible for approval and exe
 the same rules as other requests from that Identity. Retain the Identity UID on the request;
 the Connection can be recorded as its origin without looking it up again to approve the Action.
 
-**Recommendation under review:** keep the public MCP listener separate from the process that
-approves and executes Actions. The edge needs authority to submit as the authenticated caller;
-it does not need the executor's credentials. Keep the existing databases separate for now.
-If the edge disconnects before it receives a receipt, Actions can resolve a retry using the
-submission key in its own database. No Connection update has to commit alongside acceptance.
-Revisit storage placement if accepting a request must also consume a Connection-owned record,
-such as a one-use authorization.
+**Process boundary under review.** Today Actions trusts the MCP edge to name the submitting
+Identity. When an approved Action calls Dispatcher for that Identity, Dispatcher in turn trusts
+Actions. Bringing MCP authentication and Action admission together would remove the first
+delegation grant. The preference for fewer delegators weighs in favor of that design. A reason
+to keep the public listener separate is that it can submit requests without the database
+privileges to write approval decisions or the credentials to execute Actions. Could a process
+that owns both MCP authentication and Action admission keep that same limit?
+
+Database placement is a separate question. If the edge disconnects before it receives a
+receipt, Actions can resolve a retry using the submission key in its own database. No
+Connection update has to commit alongside acceptance today. A one-use Connection grant that
+had to be consumed when accepting an Action would change that analysis.
 
 ### What does an Identity reference mean after deletion and recreation?
 
@@ -688,6 +696,13 @@ identifies a record. By itself it does not prove to the receiver that the named 
 authorized this request. Apply this test to the gateway proposal: could a faulty gateway
 submit a command as X even when no sandbox for X is connected? If Dispatcher accepts
 central's word alone, the live-connection check belongs entirely to central.
+
+**Open question for the central sampler.** Should the sampler obtain a client certificate
+for each execution Identity it acts for? Today it presents its own service certificate and
+asserts the Session's recorded Identity. With a certificate for Identity X, what would entitle
+the sampler to obtain or renew it, and which operations could it perform while holding the
+key? How would a receiver distinguish the sampler from another caller acting as X and attribute
+the call to the correct Session when two Sessions share X?
 
 Related powers matter when reviewing this list. Runtime and the sidecar can use the workload
 certificate for their bound Identity. The Sandbox Controller and Actions request workload
