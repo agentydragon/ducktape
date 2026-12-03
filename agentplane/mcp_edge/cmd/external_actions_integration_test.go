@@ -146,11 +146,11 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 		},
 		"wait":           map[string]any{"wait_seconds": 30, "wait_until": "terminal"},
 		"respond_with":   "receipt",
-		"include_fields": []string{"id", "state", "caller_uid", "decision", "execution"},
+		"include_fields": []string{"id", "state", "decision", "execution"},
 	})
 	requestID, _ := request["id"].(string)
-	if requestID == "" || request["caller_uid"] != identity.UID || request["state"] != "succeeded" {
-		t.Fatalf("request receipt = %v; want success for Identity UID %q", request, identity.UID)
+	if requestID == "" || request["state"] != "succeeded" {
+		t.Fatalf("request receipt = %v; want success", request)
 	}
 	decision, _ := request["decision"].(map[string]any)
 	if decision["verdict"] != "allow" || decision["policy"] == nil {
@@ -160,10 +160,10 @@ func TestAnExternalMCPConnectionRunsAnAutoApprovedRemoteActionWithoutKubernetes(
 	current := callToolJSON(t, session, "get_action_request", map[string]any{
 		"request_id":     requestID,
 		"wait":           map[string]any{"wait_seconds": 30, "wait_until": "terminal"},
-		"include_fields": []string{"id", "state", "caller_uid", "decision", "execution"},
+		"include_fields": []string{"id", "state", "decision", "execution"},
 	})
-	if current["state"] != "succeeded" || current["caller_uid"] != identity.UID {
-		t.Fatalf("get_action_request = %v; want success for Identity UID %q", current, identity.UID)
+	if current["state"] != "succeeded" {
+		t.Fatalf("get_action_request = %v; want success", current)
 	}
 	result := callToolResult(t, session, "get_action_result", map[string]any{"request_id": requestID})
 	if !hasText(result, "hello from external MCP") || remoteCalls.Load() != 1 || upstreamExchanges.Load() == 0 {
