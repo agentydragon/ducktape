@@ -1,5 +1,5 @@
 {
-  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
+  "checksum": "4bc42a320a511982adcbc36f66aa36b3a770dac46da6f7d18fc476e918bc4ca0",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -23365,7 +23365,7 @@
       ],
       "version": "0.1.5"
     },
-    "lru-slab 0.1.2": {
+    "lru-slab 0.1.3": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -23381,8 +23381,8 @@
       "package_url": "https://github.com/Ralith/lru-slab",
       "repository": {
         "Http": {
-          "sha256": "112b39cec0b298b6c1999fee3e31427f74f676e4cb9879ed1a121b43661a4154",
-          "url": "https://static.crates.io/crates/lru-slab/0.1.2/download"
+          "sha256": "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f",
+          "url": "https://static.crates.io/crates/lru-slab/0.1.3/download"
         }
       },
       "targets": [
@@ -23393,7 +23393,7 @@
           }
         }
       ],
-      "version": "0.1.2"
+      "version": "0.1.3"
     },
     "lsp-types 0.97.0": {
       "common_attrs": {
@@ -30101,7 +30101,7 @@
       ],
       "version": "1.1.0"
     },
-    "quinn 0.11.9": {
+    "quinn 0.11.12": {
       "build_script_attrs": {
         "deps": [
           {
@@ -30123,12 +30123,12 @@
             },
             {
               "alias": "proto",
-              "id": "quinn-proto 0.11.14",
+              "id": "quinn-proto 0.11.19",
               "target": "quinn_proto"
             },
             {
               "alias": "udp",
-              "id": "quinn-udp 0.5.14",
+              "id": "quinn-udp 0.5.16",
               "target": "quinn_udp"
             },
             {
@@ -30179,8 +30179,8 @@
       "package_url": "https://github.com/quinn-rs/quinn",
       "repository": {
         "Http": {
-          "sha256": "b9e20a958963c291dc322d98411f541009df2ced7b5a4f2bd52337638cfccf20",
-          "url": "https://static.crates.io/crates/quinn/0.11.9/download"
+          "sha256": "4051e23e9185c255a7e33ef59cdbca87a22d359052eecd22fc6b901fb37d9d11",
+          "url": "https://static.crates.io/crates/quinn/0.11.12/download"
         }
       },
       "targets": [
@@ -30197,9 +30197,9 @@
           }
         }
       ],
-      "version": "0.11.9"
+      "version": "0.11.12"
     },
-    "quinn-proto 0.11.14": {
+    "quinn-proto 0.11.19": {
       "common_attrs": {
         "deps": {
           "common": [
@@ -30208,12 +30208,16 @@
               "target": "bytes"
             },
             {
-              "id": "lru-slab 0.1.2",
+              "id": "lru-slab 0.1.3",
               "target": "lru_slab"
             },
             {
-              "id": "rand 0.9.4",
+              "id": "rand 0.10.2",
               "target": "rand"
+            },
+            {
+              "id": "rand_pcg 0.10.3",
+              "target": "rand_pcg"
             },
             {
               "id": "rustc-hash 2.1.3",
@@ -30239,7 +30243,7 @@
           "selects": {
             "cfg(all(target_family = \"wasm\", target_os = \"unknown\"))": [
               {
-                "id": "getrandom 0.3.4",
+                "id": "getrandom 0.4.2",
                 "target": "getrandom"
               },
               {
@@ -30270,8 +30274,8 @@
       "package_url": "https://github.com/quinn-rs/quinn",
       "repository": {
         "Http": {
-          "sha256": "434b42fec591c96ef50e21e886936e66d3cc3f737104fdb9b737c40ffb94c098",
-          "url": "https://static.crates.io/crates/quinn-proto/0.11.14/download"
+          "sha256": "0e750cca55fe4f0439a15d0bb529da9651e79993e8e72c61a899a36d462befbe",
+          "url": "https://static.crates.io/crates/quinn-proto/0.11.19/download"
         }
       },
       "targets": [
@@ -30282,9 +30286,9 @@
           }
         }
       ],
-      "version": "0.11.14"
+      "version": "0.11.19"
     },
-    "quinn-udp 0.5.14": {
+    "quinn-udp 0.5.16": {
       "build_script_attrs": {
         "deps": [
           {
@@ -30314,7 +30318,7 @@
                 "target": "once_cell"
               },
               {
-                "id": "windows-sys 0.59.0",
+                "id": "windows-sys 0.52.0",
                 "target": "windows_sys"
               }
             ]
@@ -30336,8 +30340,8 @@
       "package_url": "https://github.com/quinn-rs/quinn",
       "repository": {
         "Http": {
-          "sha256": "addec6a0dcad8a8d96a771f815f0eaf55f9d1805756410b39f5fa81332574cbd",
-          "url": "https://static.crates.io/crates/quinn-udp/0.5.14/download"
+          "sha256": "af66907df18639dcf4db56ca65490cabc4b27a97dbadd96f2926cca73298f016",
+          "url": "https://static.crates.io/crates/quinn-udp/0.5.16/download"
         }
       },
       "targets": [
@@ -30354,7 +30358,7 @@
           }
         }
       ],
-      "version": "0.5.14"
+      "version": "0.5.16"
     },
     "quote 1.0.47": {
       "build_script_attrs": {},
@@ -30971,6 +30975,41 @@
         }
       ],
       "version": "0.5.1"
+    },
+    "rand_pcg 0.10.3": {
+      "common_attrs": {
+        "deps": [
+          {
+            "id": "rand_core 0.10.1",
+            "target": "rand_core"
+          }
+        ],
+        "edition": "2024"
+      },
+      "library_target_name": "rand_pcg",
+      "license": "MIT OR Apache-2.0",
+      "license_file": "LICENSE-APACHE",
+      "license_ids": [
+        "Apache-2.0",
+        "MIT"
+      ],
+      "name": "rand_pcg",
+      "package_url": "https://github.com/rust-random/rngs",
+      "repository": {
+        "Http": {
+          "sha256": "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df",
+          "url": "https://static.crates.io/crates/rand_pcg/0.10.3/download"
+        }
+      },
+      "targets": [
+        {
+          "Library": {
+            "crate_name": "rand_pcg",
+            "crate_root": "src/lib.rs"
+          }
+        }
+      ],
+      "version": "0.10.3"
     },
     "rand_xorshift 0.5.0": {
       "common_attrs": {
