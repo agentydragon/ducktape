@@ -87,42 +87,35 @@ async def _wait_egress_database_stopped(cluster: Cluster) -> None:
 
 
 async def _ordinary_egress_result(cluster: Cluster, pod: str, url: str) -> str:
-    """Return its Egress refusal header or curl's status if CONNECT closes before a response."""
-    response = await cluster.exec(
+    """Return the exact status and correlated Egress admission header from a Sandbox sidecar request."""
+    return await cluster.exec(
         pod,
         "/bin/bash",
         "-c",
         """response=$("$0" "$@" 2>&1)
 status=$?
-while IFS= read -r line; do
-  case "$line" in
-    [xX]-[aA]gentplane-[eE]gress:*) printf '%s\\n' "$line"; exit 0 ;;
-  esac
-done <<< "$response"
+printf '%s\\n' "$response"
 printf 'curl-exit: %s\\n' "$status"
 exit 0
 """,
         "curl",
         "--silent",
-        "--insecure",
+        "--show-error",
+        "--noproxy",
+        "",
         "--proxy",
         "http://127.0.0.1:3128",
         "--output",
         "/dev/null",
         "--dump-header",
         "-",
+        "--write-out",
+        "\\ncurl-status: %{http_code}\\n",
         "--max-time",
         "15",
         url,
         container="environment-runtime",
     )
-    for line in response.splitlines():
-        name, _, value = line.partition(":")
-        if name.strip().lower() == "x-agentplane-egress":
-            return value.strip()
-        if name.strip() == "curl-exit":
-            return f"missing refusal header, curl exit {value.strip()}"
-    return "missing refusal header"
 
 
 async def _wait_endpoint_state(cluster: Cluster, service: str, *, available: bool) -> set[str]:
@@ -198,6 +191,24 @@ async def test_hosted_codex_and_delegated_sampler_use_old_and_new_routes_during_
     assert admitted.outcome == Decision.OUTCOME_ALLOW, admitted
     assert admitted.method == "CONNECT", admitted
 
+    # Exercise the exact later diagnostic while the route is healthy. The runner sidecar uses its
+    # mounted workload CA and SVID for the HTTPS service hop; curl sends ordinary HTTP through that
+    # sidecar so the probe does not disable TLS verification. The fixture upstream returns 404 for
+    # this unimplemented metadata route, proving the request traversed both services successfully.
+    probe_url = f"http://{old_host}:8080/v1/models"
+    healthy_probe = await _ordinary_egress_result(cluster, view.kubernetes_diagnostics.pod.name, probe_url)
+    assert "curl-exit: 0" in healthy_probe, healthy_probe
+    assert "curl-status: 404" in healthy_probe, healthy_probe
+    assert "x-agentplane-egress:" not in healthy_probe.lower(), healthy_probe
+
+    # Keep an untouched Sandbox sidecar for the outage probe. The first sidecar may keep its
+    # admitted CONNECT alive across the history outage, which would let requests through without a
+    # new Egress admission. This fresh sidecar has the same workload policy and route but has not
+    # opened the old ingress connection yet.
+    outage_probe = await sandbox("systest-inference-fresh-egress-admission")
+    assert outage_probe.kubernetes_diagnostics.HasField("pod")
+    assert outage_probe.kubernetes_diagnostics.pod.uid != view.kubernetes_diagnostics.pod.uid
+
     # Prepare a real delegated Session before the outage. Its next model request is routed through
     # the new Service, with the same trusted sampler SVID and Session attribution.
     async with central_stack(cluster, template=POD_TEMPLATE) as deployed:
@@ -227,12 +238,11 @@ async def test_hosted_codex_and_delegated_sampler_use_old_and_new_routes_during_
                 == 1
             )
             ordinary_egress = await _ordinary_egress_result(
-                cluster, view.kubernetes_diagnostics.pod.name, f"https://{old_host}:8080/v1/models"
+                cluster, outage_probe.kubernetes_diagnostics.pod.name, probe_url
             )
-            denied_with_header = ordinary_egress == "denied; reason=unavailable"
-            curl_exit = ordinary_egress.removeprefix("missing refusal header, curl exit ")
-            connect_closed = curl_exit != ordinary_egress and curl_exit.isdigit() and int(curl_exit) != 0
-            assert denied_with_header or connect_closed, ordinary_egress
+            assert "curl-exit: 0" in ordinary_egress, ordinary_egress
+            assert "curl-status: 502" in ordinary_egress, ordinary_egress
+            assert "x-agentplane-egress: denied; reason=unavailable" in ordinary_egress.lower(), ordinary_egress
 
             submitted = await submit_exact_input(
                 deployed,
