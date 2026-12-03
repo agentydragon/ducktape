@@ -9,8 +9,8 @@
       "sha256": "1uQ+M8opxjwNFr1Cv+1txA3IP1SqFJtBvIeTvbUZKjw="
     },
     "bbapi": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-267425e5367c/bbapi",
-      "sha256": "JnQl5TZ8zRoZHPqldjtssOqAbTS6ezUkn5QTatEG7Mk="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-66aad94be6d8/bbapi",
+      "sha256": "ZqrZS+bYX6EMxaCsma88vHZX8HnMCcSUHD2FaeTEQ00="
     },
     "claude-statusline": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/claude-statusline-40ad2bd647a8/claude_statusline-0.1.0-py3-none-any.whl",
@@ -61,8 +61,8 @@
       "sha256": "xzqWkUkyXKMMS2AlnuGprHIEFT+Yp+gwP2i1NZhagPc="
     },
     "debundle": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/debundle-683c9b272678/debundle",
-      "sha256": "dlwl/14OiVv1hNpDQt8oNs6XhtXlpHS84ZIFx9f3z/U="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/debundle-5113878f3f3e/debundle",
+      "sha256": "MjPXx6gtNGToNSVnqROIyohP+2dTDwOjqLQdf/s1Bwo="
     },
     "skill-cluster_health": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/skill-cluster_health-81a6e5b648f2/cluster_health.skill",
@@ -217,8 +217,8 @@
       "sha256": "zcaOOCVfx/GJzszicLGTJAe5K/Y4bZBdOGcq4soigII="
     },
     "gazelle": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/gazelle-878928bbd114/gazelle_python_binary",
-      "sha256": "h4kou9EUb/ikhmSB5mhIJKGIbHQeIP6RGQdIkDf9/nA="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/gazelle-be373fd0dfd8/gazelle_python_binary",
+      "sha256": "vjc/0N/YpH8CMVI2MIPOPy27Ok5uFqk5l185EF9VoD8="
     },
     "skill-ci_latency": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/skill-ci_latency-e51626534c50/ci_latency.skill",
@@ -265,8 +265,8 @@
       "sha256": "Htujf8y5WsVDj5x0g/pA5mpaL1dZeossbnaP9ypiJYw="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-01005eff9334/agentplane-cli",
-      "sha256": "AQBe/5M0n03SZAU+aLfg89QwVy0A54K0RcY2WNc7558="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-68c3a2779908/agentplane-cli",
+      "sha256": "aMOid5kI0dsUpztSsMNbW0It9cC7taEYHyEwlRRs5ao="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/ducktape-network-monitor-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
@@ -289,8 +289,8 @@
       "sha256": "vT5Cpag3oseVseRIpc8bilinDCqDshwutu9gg/yCRLQ="
     },
     "debundle-run": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/debundle-683c9b272678/debundle-run",
-      "sha256": "+2vYdL6bObKlnzd86PmGjouPOwxu8Fgy8z6HhlfApLI="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/debundle-5113878f3f3e/debundle-run",
+      "sha256": "nbdjR5SU4D1BmBSn8iZEl2iGCZXKJY67RTr8sstbxik="
     }
   }
 }
