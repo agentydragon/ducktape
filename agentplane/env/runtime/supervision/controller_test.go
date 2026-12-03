@@ -15,7 +15,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"go.uber.org/zap"
 )
 
@@ -25,7 +24,7 @@ func TestSharedProcessControllerKeepsOwnerLifetimesSeparate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		store := state.WrapCore(namespaced.NewState(inmem.Build))
+		store := state.WrapCore(inmem.NewState())
 		engine, err := runtime.NewRuntime(store, zap.L().Named("shared-process-test"))
 		if err != nil {
 			t.Fatal(err)
@@ -134,7 +133,7 @@ func newProcessControllerTestRuntime(t *testing.T) *processControllerTestRuntime
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	store := state.WrapCore(namespaced.NewState(inmem.Build))
+	store := state.WrapCore(inmem.NewState())
 	engine, err := runtime.NewRuntime(store, zap.L().Named("process-controller-test"))
 	if err != nil {
 		cancel()

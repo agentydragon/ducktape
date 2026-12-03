@@ -19,7 +19,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -37,7 +36,7 @@ type ingressTestStore struct {
 
 func newTestStore(t *testing.T) ingressTestStore {
 	t.Helper()
-	resources := state.WrapCore(namespaced.NewState(inmem.Build))
+	resources := state.WrapCore(inmem.NewState())
 	store, err := retained.NewStore(t.TempDir(), resources)
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,6 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
-	"github.com/cosi-project/runtime/pkg/state/impl/namespaced"
 )
 
 func TestBootstrapIsActiveUntilAcceptedRequestIsTerminal(t *testing.T) {
@@ -276,7 +275,7 @@ func TestCloseBootstrapStatusReadFailureRetainsOwner(t *testing.T) {
 	config.StateDir = stateDir
 	config.expectCloseError = true
 	failure := errors.New("injected bootstrap status read failure")
-	resources := &bootstrapStatusReadFailureState{State: state.WrapCore(namespaced.NewState(inmem.Build)), err: failure}
+	resources := &bootstrapStatusReadFailureState{State: state.WrapCore(inmem.NewState()), err: failure}
 	r := newLifecycleRuntimeWithState(t, config, resources)
 	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
 	waitForFile(t, started)
