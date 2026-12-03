@@ -1,5 +1,5 @@
 {
-  "checksum": "c2aa0353fd7d056ef1a162e6db7a6a2b39290c8a5fdfb3dd15252fe65c331cae",
+  "checksum": "dc5f5a4b8c732e8cce0b8ab9ce8659d4e6d798b25acb5a46b2fd56074df4e1c1",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -12442,7 +12442,7 @@
       ],
       "version": "0.1.2"
     },
-    "env_filter 2.0.0": {
+    "env_filter 2.1.0": {
       "common_attrs": {
         "crate_features": [
           "regex",
@@ -12458,7 +12458,7 @@
             "target": "regex"
           }
         ],
-        "edition": "2021"
+        "edition": "2024"
       },
       "library_target_name": "env_filter",
       "license": "MIT OR Apache-2.0",
@@ -12471,8 +12471,8 @@
       "package_url": "https://github.com/rust-cli/env_logger",
       "repository": {
         "Http": {
-          "sha256": "900d271a03799a1ee8d1ca9b19893b48ca674a9284fefcfb85f05e74ed314217",
-          "url": "https://static.crates.io/crates/env_filter/2.0.0/download"
+          "sha256": "288efae2d67fb0418d01f837feb55c7a9cdc4c5db38d3dee91324a1c7ec6fd31",
+          "url": "https://static.crates.io/crates/env_filter/2.1.0/download"
         }
       },
       "targets": [
@@ -12483,7 +12483,7 @@
           }
         }
       ],
-      "version": "2.0.0"
+      "version": "2.1.0"
     },
     "env_logger 0.11.12": {
       "common_attrs": {
@@ -12504,7 +12504,7 @@
             "target": "anstyle"
           },
           {
-            "id": "env_filter 2.0.0",
+            "id": "env_filter 2.1.0",
             "target": "env_filter"
           },
           {
