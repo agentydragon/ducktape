@@ -318,83 +318,6 @@ spec:
   owner: attic
 ---
 apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: attic-local-db-reader
-  namespace: nix-cache
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: attic-local-db-reader
-  namespace: nix-cache
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - attic-db-app
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: attic-local-db-reader
-  namespace: nix-cache
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: attic-local-db-reader
-subjects:
-  - kind: ServiceAccount
-    name: attic-local-db-reader
-    namespace: nix-cache
----
-apiVersion: external-secrets.io/v1
-kind: SecretStore
-metadata:
-  name: attic-local-database
-  namespace: nix-cache
-spec:
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: attic-local-db-reader
-          namespace: nix-cache
-      remoteNamespace: nix-cache
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: attic-local-database
-  namespace: nix-cache
-spec:
-  data:
-    - remoteRef:
-        key: attic-db-app
-        property: uri
-      secretKey: uri
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: SecretStore
-    name: attic-local-database
-  target:
-    creationPolicy: Owner
-    name: attic-local-database
-    template:
-      data:
-        uri: '{{ if hasSuffix "/attic" .uri }}{{ trimSuffix "/attic" .uri }}/attic_local{{ else }}{{ .unexpectedAtticDatabaseURI }}{{ end }}'
-      engineVersion: v2
----
-apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: attic-local-storage
@@ -437,10 +360,17 @@ spec:
             - name: RUST_LOG
               value: error,attic_server::gc=info
             - name: ATTIC_SERVER_DATABASE_URL
+              value: postgresql://attic-db-rw.nix-cache.svc.cluster.local:5432/attic_local
+            - name: PGUSER
               valueFrom:
                 secretKeyRef:
-                  key: uri
-                  name: attic-local-database
+                  key: username
+                  name: attic-db-app
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: attic-db-app
             - name: ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64
               valueFrom:
                 secretKeyRef:

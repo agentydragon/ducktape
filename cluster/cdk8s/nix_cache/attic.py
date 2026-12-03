@@ -19,14 +19,12 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
     ExternalSecretSpecTargetTemplate,
-    ExternalSecretSpecTargetTemplateEngineVersion,
 )
 
 from cluster.cdk8s import api_resource, external_creds, namespaces, node_scheduling, piraeus_storage, public_web_pki
 from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.external_secrets.kubernetes_store import secret_store
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.gateway import https_route
@@ -34,7 +32,7 @@ from cluster.cdk8s.github_secrets_sync import workspace
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.nix_cache import ci_token
-from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
+from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.volume_claim import volume_claim
@@ -65,7 +63,7 @@ _ROTATOR_IMAGE = "git.allegedly.works/ducktape-ci/attic-jwt-rotation:unset"
 _ROTATORS_CONFIG_MAP = "attic-rotators-config"
 _NEXT = "attic-next"
 _NEXT_CONFIG_MAP = "attic-local-config"
-_NEXT_DATABASE_SECRET = "attic-local-database"
+_CACHE_DATABASE = "attic_local"
 _NEXT_STORAGE = "attic-local-storage"
 _NEXT_LABELS = {"app.kubernetes.io/name": _NEXT}
 
@@ -194,54 +192,10 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
     cluster.Database(
         scope,
         "local-database",
-        metadata=ApiObjectMetadata(name=_NEXT_DATABASE_SECRET, namespace=NAMESPACE),
+        metadata=ApiObjectMetadata(name="attic-local-database", namespace=NAMESPACE),
         cluster=postgres,
-        name="attic_local",
+        name=_CACHE_DATABASE,
         owner="attic",
-    )
-    reader = k8s.KubeServiceAccount(
-        scope, "local-db-reader", metadata=k8s.ObjectMeta(name="attic-local-db-reader", namespace=NAMESPACE)
-    )
-    k8s.KubeRole(
-        scope,
-        "local-db-reader-role",
-        metadata=k8s.ObjectMeta(name="attic-local-db-reader", namespace=NAMESPACE),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=[""], resources=["secrets"], resource_names=[DATABASE.app_secret.name], verbs=["get"]
-            )
-        ],
-    )
-    k8s.KubeRoleBinding(
-        scope,
-        "local-db-reader-binding",
-        metadata=k8s.ObjectMeta(name="attic-local-db-reader", namespace=NAMESPACE),
-        role_ref=k8s.RoleRef(api_group="rbac.authorization.k8s.io", kind="Role", name="attic-local-db-reader"),
-        subjects=[k8s.Subject(kind="ServiceAccount", name="attic-local-db-reader", namespace=NAMESPACE)],
-    )
-    secret_store(
-        scope,
-        "local-db-store",
-        metadata=ApiObjectMetadata(name=_NEXT_DATABASE_SECRET, namespace=NAMESPACE),
-        reader=reader,
-    )
-    ExternalSecret(
-        scope,
-        "local-db-secret",
-        metadata=ApiObjectMetadata(name=_NEXT_DATABASE_SECRET, namespace=NAMESPACE),
-        refresh_interval="1h",
-        secret_store_ref=SecretStoreRef.namespaced(_NEXT_DATABASE_SECRET),
-        data=[remote_data(DATABASE.app_secret.name, "uri")],
-        creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
-        template=ExternalSecretSpecTargetTemplate(
-            engine_version=ExternalSecretSpecTargetTemplateEngineVersion.V2,
-            data={
-                # ESO 2.12 removed Sprig's fail. Its template engine rejects missing keys,
-                # so the fallback prevents an unexpected URI from replacing the mirrored Secret.
-                "uri": '{{ if hasSuffix "/attic" .uri }}{{ trimSuffix "/attic" .uri }}/attic_local'
-                "{{ else }}{{ .unexpectedAtticDatabaseURI }}{{ end }}"
-            },
-        ),
     )
     volume_claim(
         scope,
@@ -298,9 +252,12 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                                 # errors from every target while exposing the startup GC phases.
                                 # Do not enable tower_http::trace: it logs full request URIs.
                                 k8s.EnvVar(name="RUST_LOG", value="error,attic_server::gc=info"),
-                                SecretRef(namespace=NAMESPACE, name=_NEXT_DATABASE_SECRET)
-                                .key("uri")
-                                .env_var("ATTIC_SERVER_DATABASE_URL"),
+                                k8s.EnvVar(
+                                    name="ATTIC_SERVER_DATABASE_URL",
+                                    value=f"postgresql://{DATABASE.rw.authority}/{_CACHE_DATABASE}",
+                                ),
+                                DATABASE.app_secret.key("username").env_var("PGUSER"),
+                                DATABASE.app_secret.key("password").env_var("PGPASSWORD"),
                                 SecretRef(namespace=NAMESPACE, name="attic-jwt-token")
                                 .key("jwt-token")
                                 .env_var("ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64"),

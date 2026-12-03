@@ -32,7 +32,6 @@ py_library(
         "//cluster/cdk8s:volume_claim",
         "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/cnpg:cluster",
-        "//cluster/cdk8s/external_secrets:kubernetes_store",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/github_secrets_sync:workspace",
         "//cluster/cdk8s/providers/cnpg:cluster",

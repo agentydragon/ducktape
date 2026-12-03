@@ -35,7 +35,7 @@ cache signs with the same key as before.
 | ------------------ | ------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | `attic-jwt-token`  | SOPS (`k8s/nix-cache/jwt-token.sops.yaml`)  | HS256 secret. atticadm signs JWTs with it; server validates with it.                     |
 | `attic-cache-keys` | SOPS (`k8s/nix-cache/cache-keys.sops.yaml`) | Per-cache ED25519 signing keypairs, one `nix key generate-secret` string per cache name. |
-| `attic-db-app`     | CNPG-generated                              | PostgreSQL connection URI                                                                |
+| `attic-db-app`     | CNPG-generated                              | PostgreSQL login credentials                                                             |
 
 Tokens (admin, per-host readers, CI writers) are HS256 JWTs signed with the
 `attic-jwt-token` secret. Reader/writer tokens are auto-rotated by the
@@ -196,10 +196,12 @@ user-specific Attic credential.
 Attic uses serde defaults for env var fallback — values must be **absent** from
 `server.toml` for the env var to take effect (TOML values always win).
 
-| Env Var                                  | TOML Field                              | Source                        |
-| ---------------------------------------- | --------------------------------------- | ----------------------------- |
-| `ATTIC_SERVER_DATABASE_URL`              | `database.url`                          | `attic-local-database` secret |
-| `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64` | `jwt.signing.token-hs256-secret-base64` | `attic-jwt-token` secret      |
+| Env Var                                  | TOML Field                              | Source                         |
+| ---------------------------------------- | --------------------------------------- | ------------------------------ |
+| `ATTIC_SERVER_DATABASE_URL`              | `database.url`                          | CNPG primary and database name |
+| `ATTIC_SERVER_TOKEN_HS256_SECRET_BASE64` | `jwt.signing.token-hs256-secret-base64` | `attic-jwt-token` secret       |
+
+The PostgreSQL driver reads `PGUSER` and `PGPASSWORD` directly from the CNPG-generated `attic-db-app` Secret.
 
 ## Known Issues
 
