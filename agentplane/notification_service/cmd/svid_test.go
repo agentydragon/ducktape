@@ -24,13 +24,16 @@ import (
 )
 
 func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testing.T) {
-	workload := newIdentityWorkload(t, "svid-"+uuid.NewString())
-	other := newIdentityWorkload(t, "svid-"+uuid.NewString())
+	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{testNamespace})
+	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
+	other := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "svid-"+uuid.NewString())
 	setSandboxIdentity(t, &workload)
 	setSandboxIdentity(t, &other)
 	ca := peertlstesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 	service := start(t, func(c *config) {
+		c.PolicyService = policy.Peer()
+		c.ResolveWorkloadsViaPolicyService = true
 		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
 		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
 	})

@@ -166,10 +166,11 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 // An Identity-subject SVID caller is admitted while a PolicyBinding names its Identity, is decided by those bindings,
 // and owns what it submits as that Identity.
 func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
-	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "identity-"+uuid.NewString())
-	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI), policyNamespace, "identity-"+uuid.NewString())
+	policyFixture, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, policyNamespace, peertls.ActionsURI, peertls.ActionsURI, []string{policyNamespace})
+	bound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
+	unbound := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, policyNamespace, "identity-"+uuid.NewString())
 	set := "test-identity-set-" + uuid.NewString()
-	policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI).SeedPolicies(
+	policyFixture.SeedPolicies(
 		t,
 		&policyapi.PolicySet{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: set},
@@ -188,6 +189,8 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
+		c.PolicyService = policyFixture.Peer()
+		c.ResolveWorkloadsViaPolicyService = true
 		c.ConnectionDelegationService = peertls.MCPEdgeURI
 		c.SessionDelegationService = peertls.CentralSamplerURI
 		c.RPC = listener.Config{
@@ -411,6 +414,10 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 				t.Fatal("cross-profile or out-of-scope call was admitted")
 			}
 		})
+	}
+	bound.Revoke(t)
+	if _, err := caller.ListActionRequests(ctx, &action_servicepb.ListActionRequestsRequest{}); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("revoked workload still read Actions with a live Identity and policy binding: %v", err)
 	}
 }
 

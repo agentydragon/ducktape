@@ -86,13 +86,18 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 		})
 	}
 
-	verified := remoteMCP
+	serviceOnly := remoteMCP
+	serviceOnly.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+	if _, err := gate(serviceOnly, deps{}, nil, nil, nil); err != nil {
+		t.Fatalf("service-only SVID gate without Kubernetes: %v", err)
+	}
+
+	verified := serviceOnly
 	verified.CallerServiceAccountNamespaces = []string{"test-agentplane"}
 	if !verified.needsKubernetes() {
 		t.Fatal("workload SVID verification did not require Kubernetes")
 	}
-	verified.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
-	if _, err := gate(verified, deps{}, nil, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+	if _, err := gate(verified, deps{}, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "require Kubernetes") {
 		t.Fatalf("workload SVID gate without Kubernetes = %v; want fail closed", err)
 	}
 }
