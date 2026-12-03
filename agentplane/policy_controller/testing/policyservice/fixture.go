@@ -40,8 +40,21 @@ type Fixture struct {
 // Use CreateIdentityAndWait and the policy helpers for policy records.
 func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *Fixture {
 	t.Helper()
+	fixture, _ := newFixture(t, objects, namespace, clientURI, workloadResolution{})
+	return fixture
+}
+
+// NewWithWorkloadReader also admits workloadReaderURI to the real credential lookup RPC,
+// for the listed credential namespaces. That role alone does not allow Identity or policy writes.
+func NewWithWorkloadReader(t *testing.T, objects client.WithWatch, namespace, clientURI, workloadReaderURI string, workloadNamespaces []string) (*Fixture, identitycache.Peer) {
+	t.Helper()
+	return newFixture(t, objects, namespace, clientURI, workloadResolution{reader: workloadReaderURI, namespaces: workloadNamespaces})
+}
+
+func newFixture(t *testing.T, objects client.WithWatch, namespace, clientURI string, lookup workloadResolution) (*Fixture, identitycache.Peer) {
+	t.Helper()
 	records := openRecords(t)
-	peer, managerPeer := serve(t, objects, namespace, records, nil, clientURI)
+	peer, managerPeer, lookupPeer := serve(t, objects, namespace, records, nil, clientURI, lookup)
 	connection, err := peer.Dial()
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +71,7 @@ func New(t *testing.T, objects client.WithWatch, namespace, clientURI string) *F
 		t.Cleanup(func() { _ = manager.Close() })
 		f.manager = policypb.NewPolicyServiceClient(manager)
 	}
-	return f
+	return f, lookupPeer
 }
 
 // Namespace is the policy namespace PolicyService serves.

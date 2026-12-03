@@ -133,6 +133,20 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	}
 }
 
+func TestWorkloadReaderServicesRequireClientTrust(t *testing.T) {
+	settings := requiredSettings()
+	settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("accepted a workload lookup reader without grpc_tls.client_ca_file")
+	}
+	settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+	writeSettings(t, settings)
+	if c, err := loadConfig(); err != nil || !slices.Equal(c.WorkloadReaderServices, []string{"spiffe://agentplane/egress-proxy"}) {
+		t.Fatalf("workload reader services = %v, %v", c.WorkloadReaderServices, err)
+	}
+}
+
 func TestIdentityRecordCallerSettings(t *testing.T) {
 	tls := map[string]any{
 		"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
