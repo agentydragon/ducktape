@@ -134,8 +134,6 @@ spec:
           key: password
           name: tofu-state-db-credentials
           namespace: flux-system
-    initArgs:
-      - -upgrade
     module: |
       # Forgejo registry tenant for ducktape CI-built in-cluster images.
       #
