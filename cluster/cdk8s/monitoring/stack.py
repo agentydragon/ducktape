@@ -405,7 +405,7 @@ def chart(app: App) -> Chart:
             interval="12h",
         ),
         chart="kube-prometheus-stack",
-        version="94.2.0",
+        version="94.2.2",
         interval="30m",
         chart_interval="12h",
         timeout="10m",  # Prometheus stack upgrades can be slow
