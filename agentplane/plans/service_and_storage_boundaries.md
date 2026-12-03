@@ -795,8 +795,11 @@ from cert-manager and deliver keys through Secrets.
 
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
 now support `ResolveWorkloadCredential`. All seven default to direct Kubernetes reads.
-Enabling the RPC puts PolicyService on that receiver's admission path. If the lookup fails,
-the receiver refuses the call. PolicyService still reads the registration from Kubernetes.
+Staging has enabled the RPC for central egress. After all three replicas rolled, an existing
+Sandbox read its Rules as the same Identity and made a fresh credentialed GitHub request.
+PolicyService still reads the registration from Kubernetes. If its lookup fails, egress
+refuses the request. Staging retains direct read RBAC for rollback.
+[Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) ·
 [Egress and inference readers](https://github.com/agentydragon/ducktape/pull/21827) · [Platform readers](https://github.com/agentydragon/ducktape/pull/21831)
 
 **Open question. Which registrations may each service resolve?** PolicyService checks the caller's
@@ -804,7 +807,7 @@ service SVID against one allowlist for the method. Every listed service can reso
 URI in any namespace the server serves. In staging, egress already has registration reads in all
 three namespaces. Actions can read `agentplane-staging` and `haku-sandbox`, but lacks `haku-ci`.
 Standalone inference, History, Notifications, Sessions and Environments can read only `agentplane-staging`.
-Egress can move first with its current scope.
+Egress was able to switch with its existing namespace scope.
 
 For the remaining receivers, prefer checking the workload URI's namespace against the namespaces
 granted to the authenticated service SVID before resolving it. That preserves today's read boundaries
