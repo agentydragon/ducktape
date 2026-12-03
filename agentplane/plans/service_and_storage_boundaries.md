@@ -78,15 +78,7 @@ leaving the current boundary in place.
 
 ## Simplifications to review next
 
-1. **Let PolicyService start with PostgreSQL and its TLS configuration.** Today the binary
-   constructs a Kubernetes controller manager before opening the policy listener. Make reconciliation
-   optional in that binary. The first check is to start the real server without a kubeconfig or API
-   server, grant an Identity a policy set, observe the binding through a watch, revoke it, and
-   observe the withdrawal. Operations that need cluster evidence, such as a launcher grant that
-   checks a Sandbox UID, must still require that evidence. Staging can run both responsibilities together.
-   This step can proceed before allocating the Environment tables.
-   [Policy startup](../policy_controller/cmd/main.go) · [Launcher grant check](https://github.com/agentydragon/ducktape/blob/d48503175309c5744482cf8f1dcd1cc16dcff6a5/agentplane/policy_controller/internal/rpc/launcher.go)
-2. **Let retiring an Identity revoke its authority while preserving attribution.** For example, an
+1. **Let retiring an Identity revoke its authority while preserving attribution.** For example, an
    operator retiring a compromised builder should be able to revoke its access while its MCP client is
    offline. Keep the original UID on its Connections, Sessions and receipts. Refuse further use of
    that UID, including after the name is reused. That would remove claim registration, release and
@@ -94,14 +86,14 @@ leaving the current boundary in place.
    lose access mid-turn. This needs an operator decision and an inventory of name-following grants
    and workload credentials before removing claims. It changes which records need a common transaction.
    [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping) · [Revocation bound](#proxy-revocation-requirement)
-3. **Give a central Session an Environment only when its work needs one.** A central agent using
+2. **Give a central Session an Environment only when its work needs one.** A central agent using
    inference and remote Actions should be able to accept its next input after a sampler roll with
    zero compute Environments. Today executor acquisition is lazy, yet Session creation requires a
    target. Start the design with that zero-Environment case. It forces precise answers for Identity,
    inbox delivery and tool availability without first designing a catalog of executor or harness
    objects. A native Session can still require the Environment hosting its harness.
    [Session model and prerequisites](session_environment_model.md#central-session-environment-independence)
-4. **Retire duplicate Session tools one operation at a time.** Both `sessions/submit_input` and
+3. **Retire duplicate Session tools one operation at a time.** Both `sessions/submit_input` and
    `orchestration_v1/submit_input` reach Dispatcher's command admission. The former delegates the
    caller's Identity. The latter uses the broker's authority after an Action decision. Start by
    mapping which callers still need the broker for this operation. Where the grants match, the
@@ -125,6 +117,12 @@ offline when its model permits, is a further case to explore.
 [MCP edge](../mcp_edge/README.md) · [Egress proxy](../egress/README.md)
 
 ### Where a test can already omit the API server
+
+PolicyService can serve its PostgreSQL catalog with Kubernetes reconciliation disabled. An
+external MCP client can submit and complete an auto-approved remote Action in this mode.
+This workflow has an integration test with no Kubernetes API server. Operations that depend
+on cluster evidence, such as checking a Sandbox UID, still need a cluster.
+[Catalog mode](https://github.com/agentydragon/ducktape/pull/21809) · [External MCP integration test](https://github.com/agentydragon/ducktape/pull/21828)
 
 The policy reader tests on `devel` run the production PolicyService RPC implementation with
 PostgreSQL. They exercise policy watches without starting a Kubernetes API server. The same
@@ -564,7 +562,7 @@ listeners in one process. The first PR changed the binary and its tests. Routing
 Sessions to that process is a later rollout step. In combined mode, startup still runs the
 egress history migrations before opening either listener. The database outage check below
 therefore starts with an already-serving replica.
-[Serving capability PR](https://github.com/agentydragon/ducktape/pull/21793)
+[Serving capability PR](https://github.com/agentydragon/ducktape/pull/21793) · [Opt-in endpoint PR](https://github.com/agentydragon/ducktape/pull/21805)
 
 **Proposed grant.** Today any live workload Identity may use the ingress's LiteLLM key. Give
 Identities the right to use funded inference through the existing PolicySet and PolicyBinding
