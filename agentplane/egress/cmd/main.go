@@ -27,6 +27,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
+	llmingress "github.com/agentydragon/ducktape/agentplane/llm_ingress/embed"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -155,6 +156,16 @@ func serving(name string, err error) error {
 }
 
 func run(ctx context.Context, c config) error {
+	inference, err := llmingress.LoadIfConfigured()
+	if err != nil {
+		return fmt.Errorf("load optional LLM ingress settings: %w", err)
+	}
+	if !c.EgressEnabled {
+		if inference == nil {
+			return errors.New("inference-only mode requires AGENTPLANE_LLM_INGRESS_CONFIG_FILE")
+		}
+		return serveInferenceOnly(ctx, inference)
+	}
 	if err := migrate.Run(ctx, c.DatabaseURL, historymigrations.Up); err != nil {
 		return err
 	}
@@ -175,10 +186,63 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer adminListener.Close()
-	return serve(ctx, c, proxyListener, adminListener)
+	return serve(ctx, c, proxyListener, adminListener, inference)
 }
 
-func serve(ctx context.Context, c config, proxyListener, adminListener net.Listener) error {
+func serveInferenceOnly(ctx context.Context, inference *llmingress.Service) error {
+	base, err := kubernetesConfig(inference.Kubeconfig())
+	if err != nil {
+		return err
+	}
+	identities, stopIdentities, err := identitycache.Start(ctx, inference.PolicyService(), identitycache.StandardGrace)
+	if err != nil {
+		return fmt.Errorf("start PolicyService Identity view: %w", err)
+	}
+	defer stopIdentities()
+	listener, err := net.Listen("tcp", inference.ListenAddress())
+	if err != nil {
+		return fmt.Errorf("inference listener: %w", err)
+	}
+	defer listener.Close()
+	server, grpcServer, closeIdle, err := inference.NewHTTPServer(base, identities, nil)
+	if err != nil {
+		return err
+	}
+	if err := inference.GateIdentityReadiness(ctx, identities.WaitCurrent); err != nil {
+		shutdownContext, cancel := context.WithTimeout(context.Background(), drainTimeout)
+		defer cancel()
+		_ = inference.Shutdown(shutdownContext, server, grpcServer)
+		closeIdle()
+		return err
+	}
+	defer closeIdle()
+	stopped := make(chan error, 1)
+	go func() { stopped <- server.ServeTLS(listener, "", "") }()
+	slog.Info("serving authenticated inference and model configuration", "address", listener.Addr().String())
+	shutdown := func() error {
+		shutdownContext, cancel := context.WithTimeout(context.Background(), drainTimeout)
+		defer cancel()
+		return inference.Shutdown(shutdownContext, server, grpcServer)
+	}
+	select {
+	case err := <-stopped:
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		return errors.Join(err, shutdown())
+	case <-ctx.Done():
+		if err := shutdown(); err != nil {
+			return err
+		}
+		err := <-stopped
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+func serve(ctx context.Context, c config, proxyListener, adminListener net.Listener, inference *llmingress.Service) error {
 	base, err := kubernetesConfig(c.Kubeconfig)
 	if err != nil {
 		return err
@@ -189,6 +253,33 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return fmt.Errorf("start PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
+	var inferenceListener net.Listener
+	var inferenceServer *http.Server
+	var inferenceGRPCServer *grpc.Server
+	var closeInferenceTransport func()
+	inferenceServed := false
+	defer func() {
+		if inferenceServer != nil && !inferenceServed {
+			shutdownContext, cancel := context.WithTimeout(context.Background(), drainTimeout)
+			defer cancel()
+			_ = inference.Shutdown(shutdownContext, inferenceServer, inferenceGRPCServer)
+		}
+	}()
+	if inference != nil {
+		inferenceListener, err = net.Listen("tcp", inference.ListenAddress())
+		if err != nil {
+			return fmt.Errorf("inference listener: %w", err)
+		}
+		defer inferenceListener.Close()
+		inferenceServer, inferenceGRPCServer, closeInferenceTransport, err = inference.NewHTTPServer(base, identities, nil)
+		if err != nil {
+			return err
+		}
+		defer closeInferenceTransport()
+		if err := inference.GateIdentityReadiness(ctx, identities.WaitCurrent); err != nil {
+			return err
+		}
+	}
 	records, err := resolver.NewKubernetes(base, c.AllowedServiceAccountNamespaces, identities)
 	if err != nil {
 		return fmt.Errorf("create live WorkloadCredential resolver: %w", err)
@@ -263,22 +354,41 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	// The admin listener is the readiness probe and readiness gates every Service this Pod backs, so
 	// it starts accepting last: the readiness check answering means the listeners above are serving.
 	group.Go(func() error { return serving("admin", adminServer.Serve(adminListener)) })
+	if inferenceServer != nil {
+		group.Go(func() error { return serving("inference", inferenceServer.ServeTLS(inferenceListener, "", "")) })
+	}
 	group.Go(func() error {
 		<-ctx.Done()
-		return drain(egress, index, adminServer)
+		return drain(egress, index, adminServer, inference, inferenceServer, inferenceGRPCServer)
 	})
-	return group.Wait()
+	err = group.Wait()
+	inferenceServed = true
+	return err
 }
 
 // drain marks the proxy unready, lets admitted requests finish, then stops the other listeners. The
 // admin listener outlives the proxy's drain so the kubelet can see the Pod go unready.
-func drain(egress *proxy.Proxy, index *policy.Index, adminServer *adminServer) error {
+func drain(
+	egress *proxy.Proxy,
+	index *policy.Index,
+	adminServer *adminServer,
+	inference *llmingress.Service,
+	inferenceServer *http.Server,
+	inferenceGRPCServer *grpc.Server,
+) error {
 	slog.Info("draining")
 	index.Health.MarkDraining()
 	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancel()
-	if err := egress.Drain(ctx); err != nil {
+	egressDrained := make(chan error, 1)
+	go func() { egressDrained <- egress.Drain(ctx) }()
+	var inferenceErr error
+	if inferenceServer != nil {
+		inferenceErr = inference.Shutdown(ctx, inferenceServer, inferenceGRPCServer)
+	}
+	if err := <-egressDrained; err != nil {
 		slog.Warn("drain deadline reached; closing remaining connections", "error", err)
 	}
-	return adminServer.Shutdown(ctx)
+	err := adminServer.Shutdown(ctx)
+	return errors.Join(inferenceErr, err)
 }

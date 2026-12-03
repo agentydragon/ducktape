@@ -86,6 +86,18 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
+func TestInferenceOnlySettingsDoNotRequireEgressStorageOrCA(t *testing.T) {
+	settings := "egress_enabled: false\n"
+	environ := []string{configFileEnv + "=" + configtest.WriteSettings(t, settings)}
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.EgressEnabled || c.DatabaseURL != "" || c.CACert != "" || c.CAKey != "" {
+		t.Fatalf("inference-only config retained egress requirements: %+v", c)
+	}
+}
+
 func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 	for field, valid := range map[string]string{
 		"idle_timeout_seconds":        "173",

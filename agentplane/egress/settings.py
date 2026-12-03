@@ -40,21 +40,26 @@ class Settings(BaseModel):
     database_url_env: ClassVar[str] = "AGENTPLANE_EGRESS_DATABASE_URL"
     model_config = ConfigDict(extra="forbid")
 
-    rules_namespace: str = Field(
-        description="The one namespace holding the PolicySet, PolicyBinding and EgressCredential objects this "
-        "proxy enforces. One deployment serves one set of egress policies; a caller's own namespace is unrelated to it."
+    egress_enabled: bool = Field(
+        default=True,
+        description="Run policy enforcement, credential substitution and decision history in this process.",
     )
-    credentials_namespace: str = Field(description="Namespace the rules' Secrets are read from.")
-    allowed_service_account_namespaces: frozenset[str] = Field(
-        min_length=1,
+    rules_namespace: str | None = Field(
+        default=None,
+        description="The one namespace holding the PolicySet, PolicyBinding and EgressCredential objects this "
+        "proxy enforces. One deployment serves one set of egress policies; a caller's own namespace is unrelated to it.",
+    )
+    credentials_namespace: str | None = Field(default=None, description="Namespace the rules' Secrets are read from.")
+    allowed_service_account_namespaces: frozenset[str] | None = Field(
+        default=None,
         description="Every namespace whose ServiceAccounts may authenticate here, the sandbox namespace included. "
         "An agent this cluster does not host runs where it runs, so naming its namespace is what lets it present a "
         "token at all; it grants nothing on its own, since a subject no binding names still reaches no rule.",
     )
 
     @field_serializer("allowed_service_account_namespaces")
-    def sort_allowed_service_account_namespaces(self, value: frozenset[str]) -> list[str]:
-        return sorted(value)
+    def sort_allowed_service_account_namespaces(self, value: frozenset[str] | None) -> list[str] | None:
+        return sorted(value) if value is not None else None
 
     @field_serializer("admin_grpc_service_callers")
     def sort_admin_grpc_service_callers(self, value: frozenset[str]) -> list[str]:
@@ -64,15 +69,19 @@ class Settings(BaseModel):
         default_factory=list,
         description="Exact service authorities carried as opaque TLS; each destination verifies its caller.",
     )
-    forward: Listener = Field(description="The one forward listener, transport and accepted hop credentials.")
-    idle_timeout_seconds: int = Field(
+    forward: Listener | None = Field(
+        default=None, description="The one forward listener, transport and accepted hop credentials."
+    )
+    idle_timeout_seconds: int | None = Field(
+        default=None,
         strict=True,
         gt=0,
         le=_MAX_TIMEOUT_SECONDS,
         description="Time a forward connection or intercepted tunnel may wait between requests. Set above the clients' "
         "idle connection pool limits to reduce races when a client reuses a connection.",
     )
-    read_header_timeout_seconds: int = Field(
+    read_header_timeout_seconds: int | None = Field(
+        default=None,
         strict=True,
         gt=0,
         le=_MAX_TIMEOUT_SECONDS,
@@ -91,8 +100,10 @@ class Settings(BaseModel):
             "Requires the forward listener's TLS and SPIFFE client CA."
         ),
     )
-    ca_cert: Path = Field(description="PEM certificate of the interception CA the runner containers trust.")
-    ca_key: Path = Field(description="PEM private key of the interception CA.")
+    ca_cert: Path | None = Field(
+        default=None, description="PEM certificate of the interception CA the runner containers trust."
+    )
+    ca_key: Path | None = Field(default=None, description="PEM private key of the interception CA.")
     upstream_ca_file: Path | None = Field(
         default=None,
         description="PEM bundle this proxy verifies destinations against. Needs the cluster's own CA on "
@@ -116,12 +127,33 @@ class Settings(BaseModel):
         default_factory=list,
         description="Networks an admitted host may resolve into although they are not globally reachable.",
     )
-    policy_service: PolicyServicePeer = Field(
-        description="PolicyService, which every Identity read goes to: workload authentication and the rules watch."
+    policy_service: PolicyServicePeer | None = Field(
+        default=None,
+        description="PolicyService, which every Identity read goes to: workload authentication and the rules watch.",
     )
 
     @model_validator(mode="after")
     def require_tls(self) -> Settings:
+        if not self.egress_enabled:
+            return self
+        required = {
+            "rules_namespace": self.rules_namespace,
+            "credentials_namespace": self.credentials_namespace,
+            "allowed_service_account_namespaces": self.allowed_service_account_namespaces,
+            "forward": self.forward,
+            "idle_timeout_seconds": self.idle_timeout_seconds,
+            "read_header_timeout_seconds": self.read_header_timeout_seconds,
+            "ca_cert": self.ca_cert,
+            "ca_key": self.ca_key,
+            "policy_service": self.policy_service,
+        }
+        for field, value in required.items():
+            if value is None or value == "":
+                raise ValueError(f"{field} is required when egress_enabled is true")
+        assert self.forward is not None
+        assert self.policy_service is not None
+        if self.allowed_service_account_namespaces is not None and not self.allowed_service_account_namespaces:
+            raise ValueError("allowed_service_account_namespaces must list at least one namespace")
         if self.admin_grpc_service_callers and not any(auth.mode == "spiffe" for auth in self.forward.auth):
             raise ValueError("admin_grpc_service_callers requires forward SPIFFE client trust")
         if self.forward.tls is None:

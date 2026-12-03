@@ -99,6 +99,21 @@ trust bundle. Who a caller is and when its access ends: <SPEC.md> § Identity. T
 `tls_passthrough_targets` are carried as opaque TLS: each destination verifies workload SVIDs itself, and
 central never asserts the caller (<SPEC.md> § Decision).
 
+## Inference handler capability
+
+The egress binary can host the existing authenticated inference handler and ModelConfig gRPC service
+when `AGENTPLANE_LLM_INGRESS_CONFIG_FILE` and `AGENTPLANE_LLM_INGRESS_LITELLM_KEY` are supplied.
+It reads the same ingress settings and uses the existing handler for workload and trusted sampler
+authentication, Session attribution, Codex catalog responses, provider-native streaming, errors,
+and cancellation. The egress config remains independent: when the ingress settings path is absent,
+egress starts without a catalog or model key.
+
+`egress_enabled: false` runs inference without opening the forward or admin listeners, migrating or
+connecting to the egress history database, or loading the interception CA. The inference settings
+still supply their own PolicyService peer, listener SVID and Kubernetes workload-credential lookup.
+In a combined process, the existing egress Identity view is shared. This is a process capability;
+deployment routing and the standalone ingress remain separate until a later cutover change.
+
 ## BuildBuddy clients
 
 BuildBuddy uses the same API-key header on its JSON-over-HTTP API and its gRPC services:
