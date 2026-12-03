@@ -11,6 +11,7 @@ go_library(
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/policy/api/v1alpha1",
+        "//agentplane/policy/identitycache",
         "//agentplane/policy_controller/testing/policyservice",
         "//agentplane/sandboxes/api",
         "//agentplane/testing/kubeapiserver",

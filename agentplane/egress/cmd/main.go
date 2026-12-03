@@ -25,13 +25,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
-	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	llmingress "github.com/agentydragon/ducktape/agentplane/llm_ingress/embed"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -213,12 +213,12 @@ func serveInferenceOnly(ctx context.Context, inference *llmingress.Service) erro
 	if err != nil {
 		return err
 	}
-	identities, stopIdentities, err := identitycache.Start(ctx, inference.PolicyService(), identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, inference.PolicyService(), identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("start PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
-	return inference.Serve(ctx, base, identities, identities.WaitCurrent, drainTimeout)
+	return inference.Serve(ctx, base, policyClient, identities, identities.WaitCurrent, drainTimeout)
 }
 
 func serve(ctx context.Context, c config, proxyListener, adminListener net.Listener, inference *llmingress.Service) error {
@@ -250,7 +250,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 			return fmt.Errorf("inference listener: %w", err)
 		}
 		defer inferenceListener.Close()
-		inferenceServer, inferenceGRPCServer, closeInferenceTransport, err = inference.NewHTTPServer(base, identities, nil)
+		inferenceServer, inferenceGRPCServer, closeInferenceTransport, err = inference.NewHTTPServer(base, policyClient, identities, nil)
 		if err != nil {
 			return err
 		}
@@ -259,7 +259,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 			return err
 		}
 	}
-	records, err := resolver.NewKubernetes(base, c.AllowedServiceAccountNamespaces, identities)
+	records, err := workloadclient.Records(c.ResolveWorkloadsViaPolicyService, policyClient, base, c.AllowedServiceAccountNamespaces, identities)
 	if err != nil {
 		return fmt.Errorf("create live WorkloadCredential resolver: %w", err)
 	}

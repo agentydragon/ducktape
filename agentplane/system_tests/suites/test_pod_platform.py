@@ -21,7 +21,9 @@ from agentplane.system_tests.driver.native_pod_pool import Borrow, shared_pod
 from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
 from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
-from agentplane.system_tests.scenarios import cert_manager_reissue, egress_native, workload_trust
+from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.system_tests.scenarios import cert_manager_reissue, egress_native, workload_reader_roll, workload_trust
+from util.net import Listener
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
@@ -44,6 +46,14 @@ async def native_sandbox(cluster: Cluster, native_platform: NativePlatformClient
 async def native_trust_pod(cluster: Cluster, native_platform: NativePlatformClients) -> AsyncIterator[Borrow]:
     async with shared_pod(cluster, native_platform) as borrow:
         yield borrow
+
+
+@pytest_asyncio.fixture(loop_scope="module")
+async def platform_scripted_model(scripted_listener: Listener) -> AsyncIterator[ScriptedUpstream]:
+    # The native platform clients and their test run on the module event loop.
+    upstream = ScriptedUpstream()
+    async with upstream.serving(listener=scripted_listener.socket):
+        yield upstream
 
 
 async def test_a_cluster_ca_leaf_with_a_live_sandbox_uri_is_refused(cluster: Cluster, native_trust_pod: Borrow) -> None:
@@ -97,6 +107,18 @@ async def test_two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
 ) -> None:
     await egress_native.two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
         cluster, native_sandbox, reader_svid_secret=NATIVE_CLIENT_SVID_SECRET
+    )
+
+
+@pytest.mark.scripted_model
+async def test_a_live_session_continues_after_the_workload_reader_roll(
+    cluster: Cluster,
+    native_platform: NativePlatformClients,
+    native_sandbox: Sandboxes,
+    platform_scripted_model: ScriptedUpstream,
+) -> None:
+    await workload_reader_roll.live_session_continues_after_the_reader_roll(
+        cluster, native_platform, native_sandbox, platform_scripted_model
     )
 
 

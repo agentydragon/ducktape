@@ -15,6 +15,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -60,6 +62,7 @@ func (s *EmbeddedService) Kubeconfig() string { return s.config.Kubeconfig }
 // active requests.
 func (s *EmbeddedService) NewHTTPServer(
 	base *rest.Config,
+	policy policypb.PolicyServiceClient,
 	identities *identitycache.Cache,
 	logger *slog.Logger,
 ) (*http.Server, *grpc.Server, func(), error) {
@@ -69,7 +72,7 @@ func (s *EmbeddedService) NewHTTPServer(
 	if logger == nil {
 		logger = loggerFor(s.config.LogLevels)
 	}
-	callers, err := auth.NewKubernetesSVIDResolver(base, s.config.AllowedServiceAccountNamespaces, identities)
+	callers, err := workloadclient.SVIDResolver(s.config.ResolveWorkloadsViaPolicyService, policy, base, s.config.AllowedServiceAccountNamespaces, identities)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -114,6 +117,7 @@ func (s *EmbeddedService) NewHTTPServer(
 func (s *EmbeddedService) Serve(
 	ctx context.Context,
 	base *rest.Config,
+	policy policypb.PolicyServiceClient,
 	identities *identitycache.Cache,
 	waitForIdentity func(context.Context) error,
 	shutdownTimeout time.Duration,
@@ -123,7 +127,7 @@ func (s *EmbeddedService) Serve(
 		return err
 	}
 	defer listener.Close()
-	server, grpcServer, closeIdle, err := s.NewHTTPServer(base, identities, nil)
+	server, grpcServer, closeIdle, err := s.NewHTTPServer(base, policy, identities, nil)
 	if err != nil {
 		return err
 	}
