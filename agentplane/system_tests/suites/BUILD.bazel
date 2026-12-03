@@ -756,7 +756,7 @@ image_manifest(
     pki = PKI_IMAGES,
 )
 
-# This test fences registration writes and hands authority to a disposable database.
+# This test hands registration authority to PostgreSQL and renews a detached Certificate in place.
 py_test(
     name = "test_workload_registration_handoff",
     size = "enormous",
@@ -791,6 +791,7 @@ py_test(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/scenarios:workload_session",
+        "//devinfra/testing:undeclared_outputs",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//pyyaml",

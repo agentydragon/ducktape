@@ -24,6 +24,7 @@ from agentplane.system_tests.driver.native_sandbox import native_sandbox_scope
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.scenarios.workload_session import live_workload_session
+from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep //agentplane/system_tests/deployment:pytest_plugin
 pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
@@ -32,17 +33,56 @@ _TLS_MOUNT = "/run/agentplane/environment-runtime-tls"
 _FENCE = "agentplane-workload-registration-fence"
 _FENCE_MESSAGE = "Native workload registrations are frozen for the authority handoff."
 _FENCE_PROBE_ROLE = "registration-handoff-fence-probe"
+_OWNER_MARK = "agentplane.allegedly.works/registration-owner"
 
 
 @pytest.fixture(scope="session")
 def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
     inputs = load_stack_inputs(runfiles, k3s_binary)
-    readers = ["spiffe://agentplane/egress-proxy", "spiffe://agentplane/llm-ingress"]
-    for name, filename, patch in (
-        ("policy-controller-settings", "config.yaml", {"workload_reader_services": readers}),
+    # History ingress authenticates the Runtime independently of the Session and Actions RPCs.
+    # Each workload reader must resolve the database record once the native record is removed.
+    settings_patches: list[tuple[str, str, dict[str, Any]]] = [
+        (
+            "policy-controller-settings",
+            "config.yaml",
+            {
+                "workload_reader_services": [
+                    "spiffe://agentplane/actions",
+                    "spiffe://agentplane/egress-proxy",
+                    "spiffe://agentplane/history-ingress",
+                    "spiffe://agentplane/llm-ingress",
+                    "spiffe://agentplane/sessions",
+                ],
+                "workload_writer_namespaces": {"sandbox_controller": [inputs.fixture.namespace]},
+            },
+        ),
+        ("actions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
         ("egress-go-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
+        ("environments-settings", "config.yaml", {"policy_service_workload_writer": True}),
+        ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
-    ):
+        ("sessions-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
+    ]
+    # The fixture's writer requests the native registration before the handoff. After
+    # import the fence still refuses its native writes and the writer uses PostgreSQL.
+    (issuer_role,) = (
+        item
+        for item in inputs.fixture.objects
+        if item["kind"] == "Role"
+        and item["metadata"].get("namespace") == inputs.fixture.namespace
+        and item["metadata"]["name"] == "policy-controller-workload-credentials"
+    )
+    issuer_role["rules"].extend(
+        [
+            {
+                "apiGroups": [GROUP],
+                "resources": ["workloadcredentials"],
+                "verbs": ["create", "update", "patch", "delete"],
+            },
+            {"apiGroups": [GROUP], "resources": ["sandboxes/finalizers"], "verbs": ["update"]},
+        ]
+    )
+    for name, filename, patch in settings_patches:
         (config,) = (
             item
             for item in inputs.fixture.objects
@@ -179,6 +219,118 @@ async def _handoff_workload_registration(cluster: Cluster, sandbox_name: str) ->
     assert output == "postgres epoch=2"
 
 
+async def _transfer_owner_and_remove_native(
+    cluster: Cluster, sandbox_name: str, registration_uid: str, secret_name: str
+) -> str:
+    async def certificate() -> dict[str, Any]:
+        value = json.loads(await cluster.kubectl("get", "certificate.cert-manager.io", secret_name, "-o", "json"))
+        assert isinstance(value, dict)
+        return value
+
+    original = await certificate()
+    assert [owner["uid"] for owner in original["metadata"]["ownerReferences"]] == [registration_uid]
+    role = "certificate-ownership-handoff-probe"
+    account = f"{cluster.namespace}:policy-controller"
+    await cluster.kubectl(
+        "create",
+        "role",
+        role,
+        "--verb=patch",
+        "--resource=certificates.cert-manager.io",
+        f"--resource-name={secret_name}",
+    )
+    try:
+        await cluster.kubectl("create", "rolebinding", role, f"--role={role}", f"--serviceaccount={account}")
+        async for attempt in AsyncRetrying(
+            stop=stop_after_delay(20), wait=wait_fixed(1), retry=retry_if_exception_type(RuntimeError), reraise=True
+        ):
+            with attempt:
+                await cluster.kubectl(
+                    "auth",
+                    "can-i",
+                    "patch",
+                    f"certificates.cert-manager.io/{secret_name}",
+                    f"--as=system:serviceaccount:{account}",
+                )
+        assert (
+            await cluster.exec(
+                "deployment/policy-controller",
+                "/usr/local/bin/policy-controller",
+                "--fixture-transfer-workload-certificate",
+                cluster.namespace,
+                sandbox_name,
+            )
+            == f"transferred {registration_uid}"
+        )
+    finally:
+        await cluster.kubectl("delete", f"rolebinding/{role}", f"role/{role}", "--ignore-not-found")
+
+    detached = await certificate()
+    assert detached["metadata"]["uid"] == original["metadata"]["uid"]
+    assert detached["metadata"]["annotations"][_OWNER_MARK] == registration_uid
+    assert not detached["metadata"].get("ownerReferences")
+    assert detached["spec"] == original["spec"]
+    assert detached["status"]["revision"] == original["status"]["revision"]
+
+    # Permit just this fixture admin to delete the imported incarnation; the fence
+    # still denies native creates, changes, and deletion of any other UID.
+    who = json.loads(await cluster.kubectl("auth", "whoami", "-o", "json"))["status"]["userInfo"]["username"]
+    cleanup_match = (
+        f"!(request.operation == 'DELETE' && (!has(request.subResource) || request.subResource == '') "
+        f"&& request.name == {json.dumps(sandbox_name)} && request.userInfo.username == {json.dumps(who)} "
+        f"&& oldObject.metadata.uid == {json.dumps(registration_uid)})"
+    )
+    await cluster.kubectl(
+        "patch",
+        "validatingadmissionpolicy",
+        _FENCE,
+        "--type=json",
+        "-p",
+        json.dumps(
+            [
+                {
+                    "op": "add",
+                    "path": "/spec/matchConditions/-",
+                    "value": {"name": "fixture-imported-record-cleanup", "expression": cleanup_match},
+                }
+            ]
+        ),
+    )
+    native = f"/apis/{GROUP}/v1alpha1/namespaces/{cluster.namespace}/workloadcredentials/{sandbox_name}"
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(30), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
+    ):
+        with attempt:
+            try:
+                await cluster.kubectl(
+                    "delete",
+                    "--raw",
+                    native,
+                    "-f",
+                    "-",
+                    body={"apiVersion": "v1", "kind": "DeleteOptions", "preconditions": {"uid": registration_uid}},
+                )
+            except RuntimeError as error:
+                if _FENCE_MESSAGE not in str(error):
+                    raise
+                raise AssertionError("waiting for the exact cleanup exception") from error
+    await cluster.kubectl("wait", "--for=delete", f"workloadcredential/{sandbox_name}", "--timeout=30s")
+    assert await cluster.kubectl("get", "workloadcredential", sandbox_name, "--ignore-not-found") == ""
+    uid = detached["metadata"]["uid"]
+    assert isinstance(uid, str)
+    return uid
+
+
+async def _reconcile_detached_certificate(cluster: Cluster, sandbox_name: str) -> None:
+    await cluster.exec(
+        "deployment/policy-controller",
+        "/usr/local/bin/policy-controller",
+        "--fixture-reconcile-workload-certificates",
+        cluster.namespace,
+        sandbox_name,
+    )
+
+
 async def _secret_certificate(cluster: Cluster, secret_name: str) -> tuple[str, bytes]:
     output = await cluster.kubectl(
         "get", "secret", secret_name, "-o", r'jsonpath={.metadata.uid}{"\n"}{.data.tls\.crt}'
@@ -290,9 +442,26 @@ async def _fresh_egress_connect(cluster: Cluster, pod_name: str, leaf: bytes) ->
     assert status == "200"
 
 
+async def _capture_turn_logs(cluster: Cluster, pod_name: str) -> None:
+    output = undeclared_outputs_dir() / "workload-registration-handoff"
+    output.mkdir(parents=True, exist_ok=True)
+    targets = {
+        "environment-runtime": (f"pod/{pod_name}", "-c", ENVIRONMENT_RUNTIME_CONTAINER),
+        "history-service": ("deployment/history-service",),
+        "environments": ("deployment/environments",),
+        "sessions": ("deployment/sessions",),
+    }
+    for name, target in targets.items():
+        try:
+            log = await cluster.kubectl("logs", *target, "--tail=60", timeout_s=5)
+        except (RuntimeError, TimeoutError) as error:
+            log = f"Could not retrieve {target[0]} logs: {error}"
+        (output / f"{name}.log").write_text(log + "\n")
+
+
 @pytest.mark.scripted_model
 async def test_completed_turns_across_registration_handoff(cluster: Cluster, scripted: ScriptedUpstream) -> None:
-    # The native Sandbox writer cleans up the Pod. The copied registration still references
+    # The Sandbox controller cleans up the Pod. The imported registration still references
     # its Identity in PostgreSQL, so the cold fixture disposes of both at stack teardown.
     async with (
         native_platform_clients(cluster) as platform,
@@ -312,9 +481,25 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         assert await _secret_certificate(cluster, secret_name) == original_credential
         await _fresh_egress_connect(cluster, pod_name, original_credential[1])
         await next_turn("after-registration-handoff", "Read the marker after the registration database handoff.")
+        certificate_uid = await _transfer_owner_and_remove_native(
+            cluster, sandbox_name, registration["metadata"]["uid"], secret_name
+        )
+        await _reconcile_detached_certificate(cluster, sandbox_name)
+        assert await _secret_certificate(cluster, secret_name) == original_credential
+        await _fresh_egress_connect(cluster, pod_name, original_credential[1])
         renewed = await _renew_in_place(cluster, pod_name, secret_name)
+        await _reconcile_detached_certificate(cluster, sandbox_name)
+        detached = json.loads(await cluster.kubectl("get", "certificate.cert-manager.io", secret_name, "-o", "json"))
+        assert detached["metadata"]["uid"] == certificate_uid
+        assert not detached["metadata"].get("ownerReferences")
+        assert detached["metadata"]["annotations"][_OWNER_MARK] == registration["metadata"]["uid"]
+        assert await cluster.kubectl("get", "workloadcredential", sandbox_name, "--ignore-not-found") == ""
         await _fresh_egress_connect(cluster, pod_name, renewed)
-        await next_turn("after-certificate-renewal", "Read the marker after the workload certificate renews.")
+        try:
+            await next_turn("after-certificate-renewal", "Read the marker after the workload certificate renews.")
+        except Exception as error:
+            await cleanup_without_masking(error, lambda: _capture_turn_logs(cluster, pod_name))
+            raise
 
 
 if __name__ == "__main__":
