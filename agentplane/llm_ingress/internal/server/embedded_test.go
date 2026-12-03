@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
@@ -63,8 +65,23 @@ func TestIdentityReadinessGateIsExplicitAndTracksTheSnapshot(t *testing.T) {
 	}
 	check(healthpb.HealthCheckResponse_NOT_SERVING)
 	close(release)
+	waitForHealth(t, status, healthpb.HealthCheckResponse_SERVING)
 	service.stopHealthGate()
 	check(healthpb.HealthCheckResponse_SERVING)
+}
+
+func waitForHealth(t *testing.T, status *health.Server, want healthpb.HealthCheckResponse_ServingStatus) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		response, err := status.Check(t.Context(), &healthpb.HealthCheckRequest{})
+		if err == nil && response.GetStatus() == want {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	response, err := status.Check(t.Context(), &healthpb.HealthCheckRequest{})
+	t.Fatalf("overall health = %v, %v; want %v", response.GetStatus(), err, want)
 }
 
 func TestShutdownDoesNotChangeStandaloneHealthContract(t *testing.T) {

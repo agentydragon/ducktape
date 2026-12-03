@@ -108,11 +108,13 @@ authentication, Session attribution, Codex catalog responses, provider-native st
 and cancellation. The egress config remains independent: when the ingress settings path is absent,
 egress starts without a catalog or model key.
 
-`egress_enabled: false` runs inference without opening the forward or admin listeners, migrating or
-connecting to the egress history database, or loading the interception CA. The inference settings
-still supply their own PolicyService peer, listener SVID and Kubernetes workload-credential lookup.
-In a combined process, the existing egress Identity view is shared. This is a process capability;
-deployment routing and the standalone ingress remain separate until a later cutover change.
+The settings files select which listeners run: egress settings alone run the existing proxy,
+inference settings alone run inference without opening egress listeners or connecting to egress
+history, and both settings files run both listeners in one process. The inference settings supply
+their own PolicyService peer, listener SVID and Kubernetes workload-credential lookup when running
+alone. In a combined process, the existing egress Identity view is shared. This is a process
+capability; deployment routing and the standalone ingress remain separate until a later cutover
+change.
 
 ## BuildBuddy clients
 

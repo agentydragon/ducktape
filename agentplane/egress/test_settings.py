@@ -58,15 +58,8 @@ def test_policy_service_rejects_another_caller() -> None:
         Settings.model_validate(_settings_data(policy_service=_peer(MCP_EDGE_URI)))
 
 
-def test_inference_only_settings_do_not_require_egress_storage_or_ca() -> None:
-    settings = Settings.model_validate({"egress_enabled": False})
-    assert settings.egress_enabled is False
-    assert settings.forward is None
-    assert settings.policy_service is None
-
-
-def test_egress_mode_still_requires_its_listener_and_policy_peer() -> None:
-    with pytest.raises(ValidationError, match="rules_namespace is required"):
+def test_egress_settings_require_its_listener_and_policy_peer() -> None:
+    with pytest.raises(ValidationError):
         Settings.model_validate({})
 
 

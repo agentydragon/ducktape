@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -37,7 +35,7 @@ func Run() int {
 		logger.Error("LLM ingress tracing setup failed", "error", err)
 		return 1
 	}
-	err = serve(ctx, c, logger)
+	err = serve(ctx, c)
 	shutdownTracing()
 	if err != nil {
 		logger.Error("LLM ingress stopped", "error", err)
@@ -46,7 +44,7 @@ func Run() int {
 	return 0
 }
 
-func serve(ctx context.Context, c config, logger *slog.Logger) error {
+func serve(ctx context.Context, c config) error {
 	kubeConfig, err := kubernetesConfig(c)
 	if err != nil {
 		return err
@@ -57,40 +55,7 @@ func serve(ctx context.Context, c config, logger *slog.Logger) error {
 	}
 	defer stopIdentities()
 	service := &EmbeddedService{config: c}
-	listener, err := net.Listen("tcp", c.RPC.ListenAddress)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	server, grpcServer, closeIdle, err := service.NewHTTPServer(kubeConfig, identities, logger)
-	if err != nil {
-		return err
-	}
-	defer closeIdle()
-	stopped := make(chan error, 1)
-	go func() { stopped <- server.ServeTLS(listener, "", "") }()
-	logger.Info("serving authenticated model inference and configuration", "address", c.RPC.ListenAddress)
-	shutdown := func() error {
-		shutdownContext, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		return service.Shutdown(shutdownContext, server, grpcServer)
-	}
-	select {
-	case err := <-stopped:
-		if errors.Is(err, http.ErrServerClosed) {
-			err = nil
-		}
-		return errors.Join(err, shutdown())
-	case <-ctx.Done():
-		if err := shutdown(); err != nil {
-			return err
-		}
-		err := <-stopped
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
-	}
+	return service.Serve(ctx, kubeConfig, identities, nil, 5*time.Second)
 }
 
 // newModelConfigServer serves budgets to any caller the resolver authenticates; the handler never

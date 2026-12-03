@@ -40,9 +40,6 @@ async def go_replica(
     """
     database_url = render_postgresql_url(database_url, "postgresql", query={"sslmode": "disable"})
     with ExitStack() as listeners:
-        forward = settings.forward
-        if forward is None:
-            raise ValueError("egress replica requires forward listener settings")
         proxy_listener = listeners.enter_context(listen_tcp())
         admin_listener = listeners.enter_context(listen_tcp())
         config = directory / f"go-replica-{proxy_listener.port}.yaml"
@@ -61,7 +58,7 @@ async def go_replica(
                 {
                     **settings.model_dump(mode="json", exclude_none=True),
                     "forward": {
-                        **forward.model_dump(mode="json"),
+                        **settings.forward.model_dump(mode="json"),
                         "listen_address": f"fd:{proxy_listener.socket.fileno()}",
                     },
                     "admin_listen_address": f"fd:{admin_listener.socket.fileno()}",
@@ -69,8 +66,8 @@ async def go_replica(
             )
         )
         health_credentials = None
-        if forward.tls is not None:
-            roots = [method.ca_file for method in forward.auth if isinstance(method, SPIFFEAuth)]
+        if settings.forward.tls is not None:
+            roots = [method.ca_file for method in settings.forward.auth if isinstance(method, SPIFFEAuth)]
             if len(roots) != 1:
                 raise ValueError("TLS proxy test health requires SPIFFE trust roots")
             health_credentials = grpc.ssl_channel_credentials(root_certificates=roots[0].read_bytes())

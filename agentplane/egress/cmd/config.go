@@ -34,9 +34,6 @@ const (
 //
 // policy_service is where every Identity read goes: workload authentication and the rules watch.
 type config struct {
-	// EgressEnabled defaults to true so the inference listener can be introduced without changing
-	// existing egress deployments. Inference-only mode leaves egress credentials and storage unused.
-	EgressEnabled                   bool               `mapstructure:"egress_enabled"`
 	RulesNamespace                  string             `mapstructure:"rules_namespace"`
 	CredentialsNamespace            string             `mapstructure:"credentials_namespace"`
 	AllowedServiceAccountNamespaces []string           `mapstructure:"allowed_service_account_namespaces"`
@@ -71,7 +68,7 @@ type apiServerConfig struct {
 
 func defaultConfig() config {
 	return config{
-		EgressEnabled: true, AdminListenAddress: "0.0.0.0:8081", DecisionHistorySize: 200,
+		AdminListenAddress: "0.0.0.0:8081", DecisionHistorySize: 200,
 		DecisionRetentionDays: 7, DecisionQueueSize: 2000, DecisionBatchSize: 100,
 	}
 }
@@ -89,23 +86,21 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("decode egress settings file: %w", err)
 	}
 	const maxTimeoutSeconds = math.MaxInt64 / int64(time.Second)
-	if c.EgressEnabled {
-		for _, timeout := range []struct {
-			name    string
-			seconds int64
-		}{
-			{"idle_timeout_seconds", c.IdleTimeoutSeconds},
-			{"read_header_timeout_seconds", c.ReadHeaderTimeoutSeconds},
-		} {
-			// Mapstructure accepts floats for integer fields by truncation.
-			switch settings[timeout.name].(type) {
-			case int, int64:
-			default:
-				return config{}, fmt.Errorf("%s is required and must be an integer", timeout.name)
-			}
-			if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
-				return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
-			}
+	for _, timeout := range []struct {
+		name    string
+		seconds int64
+	}{
+		{"idle_timeout_seconds", c.IdleTimeoutSeconds},
+		{"read_header_timeout_seconds", c.ReadHeaderTimeoutSeconds},
+	} {
+		// Mapstructure accepts floats for integer fields by truncation.
+		switch settings[timeout.name].(type) {
+		case int, int64:
+		default:
+			return config{}, fmt.Errorf("%s is required and must be an integer", timeout.name)
+		}
+		if timeout.seconds < 1 || timeout.seconds > maxTimeoutSeconds {
+			return config{}, fmt.Errorf("%s must be between %d and %d", timeout.name, 1, maxTimeoutSeconds)
 		}
 	}
 	c.DatabaseURL = os.Getenv(databaseURLEnv)
@@ -122,44 +117,42 @@ type bounded struct {
 }
 
 func (c *config) validate() error {
-	if c.EgressEnabled {
-		for _, required := range []struct{ name, value string }{
-			{"rules_namespace", c.RulesNamespace},
-			{"credentials_namespace", c.CredentialsNamespace},
-			{"ca_cert", c.CACert},
-			{"ca_key", c.CAKey},
-			{"database_url", c.DatabaseURL},
-		} {
-			if strings.TrimSpace(required.value) == "" {
-				return fmt.Errorf("%s is required", required.name)
-			}
+	for _, required := range []struct{ name, value string }{
+		{"rules_namespace", c.RulesNamespace},
+		{"credentials_namespace", c.CredentialsNamespace},
+		{"ca_cert", c.CACert},
+		{"ca_key", c.CAKey},
+		{"database_url", c.DatabaseURL},
+	} {
+		if strings.TrimSpace(required.value) == "" {
+			return fmt.Errorf("%s is required", required.name)
 		}
-		if len(c.AllowedServiceAccountNamespaces) == 0 || slices.Contains(c.AllowedServiceAccountNamespaces, "") {
-			return errors.New("allowed_service_account_namespaces must list at least one namespace, none of them empty")
+	}
+	if len(c.AllowedServiceAccountNamespaces) == 0 || slices.Contains(c.AllowedServiceAccountNamespaces, "") {
+		return errors.New("allowed_service_account_namespaces must list at least one namespace, none of them empty")
+	}
+	if err := c.Forward.Validate(); err != nil {
+		return fmt.Errorf("forward listener: %w", err)
+	}
+	for _, limit := range []bounded{
+		{"decision_history_size", c.DecisionHistorySize, 1, history.MaxCapacity},
+		{"decision_retention_days", c.DecisionRetentionDays, 1, 365},
+		{"decision_queue_size", c.DecisionQueueSize, 1, 100000},
+		{"decision_batch_size", c.DecisionBatchSize, 1, 1000},
+	} {
+		if limit.value < limit.lo || limit.value > limit.hi {
+			return fmt.Errorf("%s must be between %d and %d", limit.name, limit.lo, limit.hi)
 		}
-		if err := c.Forward.Validate(); err != nil {
-			return fmt.Errorf("forward listener: %w", err)
-		}
-		for _, limit := range []bounded{
-			{"decision_history_size", c.DecisionHistorySize, 1, history.MaxCapacity},
-			{"decision_retention_days", c.DecisionRetentionDays, 1, 365},
-			{"decision_queue_size", c.DecisionQueueSize, 1, 100000},
-			{"decision_batch_size", c.DecisionBatchSize, 1, 1000},
-		} {
-			if limit.value < limit.lo || limit.value > limit.hi {
-				return fmt.Errorf("%s must be between %d and %d", limit.name, limit.lo, limit.hi)
-			}
-		}
-		if err := c.validateAdminGRPC(); err != nil {
-			return err
-		}
-		if server := c.LocalAPIServer; server != nil &&
-			(server.Host == "" || server.TokenFile == "" || server.Port < 1 || server.Port > 65535) {
-			return errors.New("local_api_server needs a host, a port between 1 and 65535 and a token_file")
-		}
-		if err := c.PolicyService.Validate(peertls.EgressProxyURI); err != nil {
-			return err
-		}
+	}
+	if err := c.validateAdminGRPC(); err != nil {
+		return err
+	}
+	if server := c.LocalAPIServer; server != nil &&
+		(server.Host == "" || server.TokenFile == "" || server.Port < 1 || server.Port > 65535) {
+		return errors.New("local_api_server needs a host, a port between 1 and 65535 and a token_file")
+	}
+	if err := c.PolicyService.Validate(peertls.EgressProxyURI); err != nil {
+		return err
 	}
 	for logger, level := range c.LogLevels {
 		if logger != "root" {

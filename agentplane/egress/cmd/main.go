@@ -58,12 +58,16 @@ func main() {
 		}
 		return
 	}
-	c, err := loadConfig()
+	c, inference, err := loadRuntimeSettings()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
 	}
-	level, err := logLevel(c.LogLevels["root"])
+	var logLevels map[string]string
+	if c != nil {
+		logLevels = c.LogLevels
+	}
+	level, err := logLevel(logLevels["root"])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
@@ -74,7 +78,7 @@ func main() {
 		slog.Error("egress-proxy tracing setup failed", "error", err)
 		os.Exit(1)
 	}
-	err = run(ctx, c)
+	err = run(ctx, c, inference)
 	shutdownTracing()
 	if err != nil {
 		slog.Error("egress-proxy stopped", "error", err)
@@ -155,14 +159,29 @@ func serving(name string, err error) error {
 	return fmt.Errorf("%s listener: %w", name, err)
 }
 
-func run(ctx context.Context, c config) error {
+func loadRuntimeSettings() (*config, *llmingress.Service, error) {
+	_, egressConfigured := os.LookupEnv(configFileEnv)
 	inference, err := llmingress.LoadIfConfigured()
 	if err != nil {
-		return fmt.Errorf("load optional LLM ingress settings: %w", err)
+		return nil, nil, fmt.Errorf("load LLM ingress settings: %w", err)
 	}
-	if !c.EgressEnabled {
+	if !egressConfigured && inference == nil {
+		return nil, nil, fmt.Errorf("either %s or AGENTPLANE_LLM_INGRESS_CONFIG_FILE is required", configFileEnv)
+	}
+	if !egressConfigured {
+		return nil, inference, nil
+	}
+	c, err := loadConfig()
+	if err != nil {
+		return nil, nil, fmt.Errorf("load egress settings: %w", err)
+	}
+	return &c, inference, nil
+}
+
+func run(ctx context.Context, c *config, inference *llmingress.Service) error {
+	if c == nil {
 		if inference == nil {
-			return errors.New("inference-only mode requires AGENTPLANE_LLM_INGRESS_CONFIG_FILE")
+			return errors.New("no egress or inference settings loaded")
 		}
 		return serveInferenceOnly(ctx, inference)
 	}
@@ -186,7 +205,7 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer adminListener.Close()
-	return serve(ctx, c, proxyListener, adminListener, inference)
+	return serve(ctx, *c, proxyListener, adminListener, inference)
 }
 
 func serveInferenceOnly(ctx context.Context, inference *llmingress.Service) error {
@@ -199,47 +218,7 @@ func serveInferenceOnly(ctx context.Context, inference *llmingress.Service) erro
 		return fmt.Errorf("start PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
-	listener, err := net.Listen("tcp", inference.ListenAddress())
-	if err != nil {
-		return fmt.Errorf("inference listener: %w", err)
-	}
-	defer listener.Close()
-	server, grpcServer, closeIdle, err := inference.NewHTTPServer(base, identities, nil)
-	if err != nil {
-		return err
-	}
-	if err := inference.GateIdentityReadiness(ctx, identities.WaitCurrent); err != nil {
-		shutdownContext, cancel := context.WithTimeout(context.Background(), drainTimeout)
-		defer cancel()
-		_ = inference.Shutdown(shutdownContext, server, grpcServer)
-		closeIdle()
-		return err
-	}
-	defer closeIdle()
-	stopped := make(chan error, 1)
-	go func() { stopped <- server.ServeTLS(listener, "", "") }()
-	slog.Info("serving authenticated inference and model configuration", "address", listener.Addr().String())
-	shutdown := func() error {
-		shutdownContext, cancel := context.WithTimeout(context.Background(), drainTimeout)
-		defer cancel()
-		return inference.Shutdown(shutdownContext, server, grpcServer)
-	}
-	select {
-	case err := <-stopped:
-		if errors.Is(err, http.ErrServerClosed) {
-			err = nil
-		}
-		return errors.Join(err, shutdown())
-	case <-ctx.Done():
-		if err := shutdown(); err != nil {
-			return err
-		}
-		err := <-stopped
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
-		return err
-	}
+	return inference.Serve(ctx, base, identities, identities.WaitCurrent, drainTimeout)
 }
 
 func serve(ctx context.Context, c config, proxyListener, adminListener net.Listener, inference *llmingress.Service) error {

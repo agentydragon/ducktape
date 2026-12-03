@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -104,6 +105,60 @@ func (s *EmbeddedService) NewHTTPServer(
 	}
 	s.healthStatus = healthStatus
 	return server, grpcServer, handler.transport.CloseIdleConnections, nil
+}
+
+// Serve owns the existing HTTP/2 and gRPC listener lifecycle. waitForIdentity is nil for the
+// standalone ingress, whose readiness contract remains unchanged; an embedding process passes its
+// live Identity view's WaitCurrent to gate readiness before admitting requests.
+func (s *EmbeddedService) Serve(
+	ctx context.Context,
+	base *rest.Config,
+	identities *identitycache.Cache,
+	waitForIdentity func(context.Context) error,
+	shutdownTimeout time.Duration,
+) error {
+	listener, err := net.Listen("tcp", s.config.RPC.ListenAddress)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	server, grpcServer, closeIdle, err := s.NewHTTPServer(base, identities, nil)
+	if err != nil {
+		return err
+	}
+	defer closeIdle()
+	if waitForIdentity != nil {
+		if err := s.GateIdentityReadiness(ctx, waitForIdentity); err != nil {
+			shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+			defer cancel()
+			_ = s.Shutdown(shutdownContext, server, grpcServer)
+			return err
+		}
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- server.ServeTLS(listener, "", "") }()
+	loggerFor(s.config.LogLevels).Info("serving authenticated model inference and configuration", "address", listener.Addr().String())
+	shutdown := func() error {
+		shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		return s.Shutdown(shutdownContext, server, grpcServer)
+	}
+	select {
+	case err := <-stopped:
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		return errors.Join(err, shutdown())
+	case <-ctx.Done():
+		if err := shutdown(); err != nil {
+			return err
+		}
+		err := <-stopped
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
 }
 
 // GateIdentityReadiness makes the embedded listener report NOT_SERVING until its caller's live

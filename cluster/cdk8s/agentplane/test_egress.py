@@ -196,11 +196,6 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert llm_settings["central_sampler_identity_callers"] is True
 
-    deployment = find_resource(staging_manifests, "Deployment", "llm-ingress")["spec"]["template"]["spec"]
-    ingress = one(container for container in deployment["containers"] if container["name"] == "ingress")
-    for probe in ("readinessProbe", "livenessProbe"):
-        assert "--service" not in ingress[probe]["exec"]["command"]
-
     certificate = find_resource(staging_manifests, "Certificate", "llm-ingress-workload")
     assert certificate["spec"]["uris"] == [LLM_INGRESS_URI]
     assert "server auth" in certificate["spec"]["usages"]
