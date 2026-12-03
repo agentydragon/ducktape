@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: git.allegedly.works/ducktape-ci/google-mcp
-    newTag: devel-20261203071451-b7aaef9 # {"$imagepolicy": "flux-system:google-mcp:tag"}
+    newTag: devel-20261203075727-393b2bc # {"$imagepolicy": "flux-system:google-mcp:tag"}
