@@ -1,5 +1,5 @@
 {
-  "checksum": "ba10b7360ef2bdb7583f0054a97125f243079f1d80434f4ae94384d11392eb94",
+  "checksum": "9ee917a938ef4a203416eec84f89d73c776965ff94acf33aae447948c32af23d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -20995,7 +20995,7 @@
             "target": "tracing"
           },
           {
-            "id": "twox-hash 2.1.4",
+            "id": "twox-hash 2.1.5",
             "target": "twox_hash"
           },
           {
@@ -44444,7 +44444,7 @@
       ],
       "version": "0.30.0"
     },
-    "twox-hash 2.1.4": {
+    "twox-hash 2.1.5": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -44458,8 +44458,8 @@
       "package_url": "https://github.com/shepmaster/twox-hash",
       "repository": {
         "Http": {
-          "sha256": "5283634e518fe9e82c7b20520bb4bc209009fd16c82077c802f8111ecbb0117a",
-          "url": "https://static.crates.io/crates/twox-hash/2.1.4/download"
+          "sha256": "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2",
+          "url": "https://static.crates.io/crates/twox-hash/2.1.5/download"
         }
       },
       "targets": [
@@ -44470,7 +44470,7 @@
           }
         }
       ],
-      "version": "2.1.4"
+      "version": "2.1.5"
     },
     "typeid 1.0.3": {
       "build_script_attrs": {},
