@@ -81,6 +81,9 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 }
 
 func (s *Service) checkLauncherSandbox(ctx context.Context, name string, uid uuid.UUID) error {
+	if s.objects == nil {
+		return errSandboxEvidenceUnavailable
+	}
 	var sandbox sandboxapi.Sandbox
 	if err := s.objects.Get(ctx, client.ObjectKey{Namespace: s.namespace, Name: name}, &sandbox); err != nil {
 		if apierrors.IsNotFound(err) {

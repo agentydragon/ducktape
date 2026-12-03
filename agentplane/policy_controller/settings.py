@@ -29,12 +29,19 @@ class Settings(BaseModel):
     database_url_env: ClassVar[str] = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
     model_config = ConfigDict(extra="forbid")
 
-    policy_namespace: str = Field(min_length=1, description="Namespace where the PolicySets and PolicyBindings live.")
-    subject_namespaces: Set[str] = Field(
-        min_length=1, description="Namespaces whose ServiceAccounts a PolicyBinding may bind."
+    kubernetes_enabled: bool = Field(
+        default=True, exclude_if=lambda value: value, description="Run Kubernetes reconciliation and live target reads."
     )
-    accounts_namespace: str = Field(
+    policy_namespace: str = Field(min_length=1, description="Policy catalog namespace returned by the API.")
+    subject_namespaces: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces whose ServiceAccounts a PolicyBinding may bind.",
+    )
+    accounts_namespace: str | None = Field(
+        default=None,
         min_length=1,
+        exclude_if=lambda value: value is None,
         description=(
             "Namespace where ManagedServiceAccounts' ServiceAccounts are created; ServiceAccountGrants may name "
             "accounts here as well as in subject_namespaces."
@@ -85,11 +92,7 @@ class Settings(BaseModel):
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
     binding_sweep_interval_seconds: int = Field(
-        ge=1,
-        le=3600,
-        description=(
-            "How often the reconciliation leader checks whether database policies' Kubernetes owners still exist."
-        ),
+        ge=1, le=3600, description="How often to sweep policies for expiry and, in Kubernetes mode, check their owners."
     )
 
     @field_serializer(
@@ -107,7 +110,12 @@ class Settings(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _workload_issuance_is_set_together(self) -> Self:
+    def kubernetes_settings(self) -> Self:
+        if self.kubernetes_enabled:
+            if not self.subject_namespaces or self.accounts_namespace is None:
+                raise ValueError("Kubernetes mode requires subject_namespaces and accounts_namespace")
+        elif self.subject_namespaces or self.accounts_namespace or self.workload_issuer or self.workload_namespaces:
+            raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
         return self

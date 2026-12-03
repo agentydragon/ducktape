@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/go-logr/logr"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -79,7 +81,8 @@ func migrateOnly() (bool, error) {
 
 func run(c config) error {
 	// Migrations run before any worker, listener or the manager starts.
-	ctx := ctrl.SetupSignalHandler()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 	store, err := identitystore.Open(ctx, c.DatabaseURL, c.DatabaseMaxConnections)
 	if err != nil {
 		return err
@@ -90,15 +93,86 @@ func run(c config) error {
 		return err
 	}
 	defer ctrlmetrics.Registry.Unregister(expiry)
+	if err := store.Listen(ctx); err != nil {
+		return err
+	}
+	var mgr manager.Manager
+	var objects client.WithWatch
+	if c.KubernetesEnabled {
+		mgr, objects, err = setupKubernetes(c, store)
+		if err != nil {
+			return err
+		}
+	}
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
+	if err != nil {
+		return err
+	}
+	methods, err := api.Methods()
+	if err != nil {
+		return err
+	}
+	serverOptions := methods.ServerOptions(0)
+	credentials, err := c.GRPCTLS.Credentials(peertls.PolicyControllerURI)
+	if err != nil {
+		return err
+	}
+	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption())...)
+	policypb.RegisterPolicyServiceServer(server, api)
+	rpcListener, err := listener.Open(c.GRPCTLS.Listen)
+	if err != nil {
+		server.Stop()
+		return err
+	}
+	defer rpcListener.Close()
+	defer server.Stop()
+	rpc := policyListener{server: server, listener: rpcListener}
+	healthListener, err := listener.Open(c.HealthProbeBindAddress)
+	if err != nil {
+		return err
+	}
+	defer healthListener.Close()
+	health := healthProbeServer(healthListener, map[string]healthz.Checker{"ping": healthz.Ping, "policy-informers": api.Readyz})
+	if mgr != nil {
+		for _, runnable := range []manager.Runnable{api, rpc, health} {
+			if err := mgr.Add(runnable); err != nil {
+				return err
+			}
+		}
+		return mgr.Start(ctx)
+	}
+
+	runnables := []manager.Runnable{rpc, health}
+	if c.MetricsBindAddress != "0" {
+		metricsListener, err := listener.Open(c.MetricsBindAddress)
+		if err != nil {
+			return err
+		}
+		defer metricsListener.Close()
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", promhttp.HandlerFor(ctrlmetrics.Registry, promhttp.HandlerOpts{}))
+		runnables = append(runnables, httpEndpoint("metrics", metricsListener, mux))
+	}
+	group, ctx := errgroup.WithContext(ctx)
+	for _, runnable := range runnables {
+		group.Go(func() error { return runnable.Start(ctx) })
+	}
+	group.Go(func() error {
+		return policycontroller.RunCatalogExpiry(ctx, store, time.Duration(c.BindingSweepIntervalSeconds)*time.Second)
+	})
+	return group.Wait()
+}
+
+func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, client.WithWatch, error) {
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if err := policyapi.AddToScheme(scheme); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if err := sandboxapi.AddToScheme(scheme); err != nil {
-		return err
+		return nil, nil, err
 	}
 	ours := labels.SelectorFromSet(labels.Set{
 		policycontroller.ManagedByLabel:     policycontroller.FieldManager,
@@ -121,13 +195,16 @@ func run(c config) error {
 	issuesWorkloadCredentials := c.WorkloadIssuer != ""
 	if issuesWorkloadCredentials {
 		if err := workloadapi.AddToScheme(scheme); err != nil {
-			return err
+			return nil, nil, err
 		}
 		// Its records and the Certificates it creates for them, in the namespaces it issues for.
 		byObject[&workloadapi.WorkloadCredential{}] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
 		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
 	}
-	config := ctrl.GetConfigOrDie()
+	config, err := ctrl.GetConfig()
+	if err != nil {
+		return nil, nil, err
+	}
 	config.WrapTransport = observability.WrapHTTPTransport(config.WrapTransport)
 	mgr, err := ctrl.NewManager(config, ctrl.Options{
 		Scheme:  scheme,
@@ -141,47 +218,13 @@ func run(c config) error {
 		Cache:                   cache.Options{ByObject: byObject},
 	})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	objects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
 	if err != nil {
-		return err
-	}
-	if err := store.Listen(ctx); err != nil {
-		return err
-	}
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
-	if err != nil {
-		return err
-	}
-	if err := mgr.Add(api); err != nil {
-		return err
+		return nil, nil, err
 	}
 	sweepInterval := time.Duration(c.BindingSweepIntervalSeconds) * time.Second
-	methods, err := api.Methods()
-	if err != nil {
-		return err
-	}
-	serverOptions := methods.ServerOptions(0)
-	register := func(server *grpc.Server) {
-		policypb.RegisterPolicyServiceServer(server, api)
-	}
-	credentials, err := c.GRPCTLS.Credentials(peertls.PolicyControllerURI)
-	if err != nil {
-		return err
-	}
-	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption())...)
-	register(server)
-	rpcListener, err := listener.Open(c.GRPCTLS.Listen)
-	if err != nil {
-		server.Stop()
-		return err
-	}
-	if err := mgr.Add(policyListener{server: server, listener: rpcListener}); err != nil {
-		server.Stop()
-		_ = rpcListener.Close()
-		return err
-	}
 	reconciler := &policycontroller.Reconciler{
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),
@@ -192,24 +235,15 @@ func run(c config) error {
 		PolicySweepInterval: sweepInterval,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
-		return err
+		return nil, nil, err
 	}
 	if issuesWorkloadCredentials {
 		workloadCredentials := &issuer.Reconciler{Client: mgr.GetClient(), APIReader: mgr.GetAPIReader(), Issuer: c.WorkloadIssuer}
 		if err := workloadCredentials.SetupWithManager(mgr); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
-	healthListener, err := listener.Open(c.HealthProbeBindAddress)
-	if err != nil {
-		return err
-	}
-	readiness := map[string]healthz.Checker{"ping": healthz.Ping, "policy-informers": api.Readyz}
-	if err := mgr.Add(healthProbeServer(healthListener, readiness)); err != nil {
-		_ = healthListener.Close()
-		return err
-	}
-	return mgr.Start(ctx)
+	return mgr, objects, nil
 }
 
 // healthProbeServer serves /healthz and /readyz, with per-check subpaths, the way the manager's own probe server does.
@@ -222,9 +256,13 @@ func healthProbeServer(l net.Listener, readiness map[string]healthz.Checker) *ma
 		mux.Handle(path, http.StripPrefix(path, handler))
 		mux.Handle(path+"/", http.StripPrefix(path, handler))
 	}
+	return httpEndpoint("health probe", l, mux)
+}
+
+func httpEndpoint(name string, l net.Listener, mux *http.ServeMux) *manager.Server {
 	// The header deadline matches controller-runtime's own probe server.
 	return &manager.Server{
-		Name:     "health probe",
+		Name:     name,
 		Server:   &http.Server{Handler: mux, ReadHeaderTimeout: 32 * time.Second},
 		Listener: l,
 	}

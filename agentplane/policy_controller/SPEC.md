@@ -13,14 +13,19 @@ every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` record
 component service allowlists come from that file. The PostgreSQL URL is supplied through
 `AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
 Kubernetes client configuration and telemetry still use their infrastructure environment.
+Kubernetes runs by default. With `kubernetes_enabled: false`, the binary serves the same PostgreSQL
+catalog over TLS without a Kubernetes client or reconciliation manager; the policy namespace is
+only a catalog scope. Database expiry still runs, but native effects and owner collection require
+Kubernetes reconciliation. Sandbox grants, Sandbox revocations and launcher grants require live
+Sandbox evidence and return `UNAVAILABLE` when Kubernetes is disabled.
 
 ## Expiry
 
 PolicyBinding readers filter expired bindings at their deadline. The Policy Controller removes
 expired bindings and reconciles their native effects.
 
-For ManagedServiceAccount and ServiceAccountGrant the leader records expiry in PostgreSQL in a
-separate loop that does not wait for Kubernetes requests. A successful Delete RPC also records intent to remove the exact UID.
+For ManagedServiceAccount and ServiceAccountGrant the service records expiry in PostgreSQL in a
+loop that does not wait for Kubernetes requests. In Kubernetes mode, the leader runs that loop. A successful Delete RPC also records intent to remove the exact UID.
 Pending removal reserves the name, excludes the record from new realization, and remains visible
 on Get as `removal_requested_at`. The same rules apply to explicit KubernetesRoleSet deletion.
 Updates cannot resurrect expired or pending records. Get returns NotFound after the worker has

@@ -25,6 +25,20 @@ def test_database_settings_render() -> None:
     dumped = Settings(**values()).model_dump(mode="json")
     assert dumped["identity_store"] == "database"
     assert dumped["database_max_connections"] == 8
+    assert "kubernetes_enabled" not in dumped
+
+
+def test_api_only_settings_render_without_kubernetes_namespaces() -> None:
+    settings = values(kubernetes_enabled=False)
+    del settings["subject_namespaces"]
+    del settings["accounts_namespace"]
+    dumped = Settings(**settings).model_dump(mode="json")
+    assert dumped["kubernetes_enabled"] is False
+    assert "subject_namespaces" not in dumped
+    assert "accounts_namespace" not in dumped
+
+    with pytest.raises(ValidationError, match="Kubernetes settings require kubernetes_enabled"):
+        Settings(**values(kubernetes_enabled=False))
 
 
 @pytest.mark.parametrize("omitted", ["identity_store", "database_max_connections", "binding_sweep_interval_seconds"])
