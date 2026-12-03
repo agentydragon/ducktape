@@ -1,5 +1,5 @@
 {
-  "checksum": "6f8c659368eafbde40fa1f1627fb52e9a36e9049f91d6b37eb390009bedd6d9c",
+  "checksum": "39a9fabe8d2bcb9d97e6386f5e66f835e3478e60e5f91497bb2b6dcf538ea026",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -19540,7 +19540,7 @@
             "target": "num_traits"
           },
           {
-            "id": "ordered-float 5.3.0",
+            "id": "ordered-float 5.5.1",
             "target": "ordered_float"
           },
           {
@@ -26858,7 +26858,7 @@
       ],
       "version": "4.6.0"
     },
-    "ordered-float 5.3.0": {
+    "ordered-float 5.5.1": {
       "common_attrs": {
         "crate_features": [
           "default",
@@ -26882,8 +26882,8 @@
       "package_url": "https://github.com/reem/rust-ordered-float",
       "repository": {
         "Http": {
-          "sha256": "b7d950ca161dc355eaf28f82b11345ed76c6e1f6eb1f4f4479e0323b9e2fbd0e",
-          "url": "https://static.crates.io/crates/ordered-float/5.3.0/download"
+          "sha256": "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab",
+          "url": "https://static.crates.io/crates/ordered-float/5.5.1/download"
         }
       },
       "targets": [
@@ -26894,7 +26894,7 @@
           }
         }
       ],
-      "version": "5.3.0"
+      "version": "5.5.1"
     },
     "ort 2.0.0-rc.9": {
       "common_attrs": {
@@ -32918,7 +32918,7 @@
             "target": "mime_guess"
           },
           {
-            "id": "ordered-float 5.3.0",
+            "id": "ordered-float 5.5.1",
             "target": "ordered_float"
           },
           {
