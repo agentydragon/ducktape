@@ -60,7 +60,7 @@ private to their containers. A same-device bind submount introduced under
 a store in the guest mount namespace could change its measured attribution.
 
 The guest samples about every 15 minutes with idle I/O priority and stops
-a scan that runs for 90 seconds. The collector replaces the textfile only
-after a complete walk. Check the age in `node_textfile_mtime_seconds` for
-`buildbuddy-kvm-work-stores.prom` and inspect
+a scan that runs for 90 seconds or exceeds the 256 MiB memory limit. The
+collector replaces the textfile only after a complete walk. Check the age
+in `node_textfile_mtime_seconds` for `buildbuddy-kvm-work-stores.prom` and inspect
 `buildbuddy-work-store-metrics.service` logs if samples stop updating.

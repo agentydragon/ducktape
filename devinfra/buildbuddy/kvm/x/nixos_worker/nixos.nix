@@ -70,6 +70,8 @@ in
       Nice = 19;
       IOSchedulingClass = "idle";
       CPUQuota = "20%";
+      # du retains the visited inodes until all stores have been counted.
+      MemoryMax = "256M";
       ProtectSystem = "strict";
       ReadWritePaths = [ workStoreMetricsDirectory ];
     };
