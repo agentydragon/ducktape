@@ -549,7 +549,7 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
 		},
 		PolicyNamespace: servingTestNamespace,
-	}, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled())
+	}, servingTestNamespace, kube.Config, scheme, policyFixture.Policy(), identities, sandboxclaims.Disabled(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
