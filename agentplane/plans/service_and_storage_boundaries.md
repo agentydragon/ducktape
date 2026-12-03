@@ -19,9 +19,10 @@ requirements to judge a proposed split or consolidation. Extend them as further 
 - **Permissions can change while an agent is running.** The operator can grant and revoke an
   Identity's allowed network destinations, use of an external service's API key, and access to a
   Kubernetes cluster when granted. The agent can use a new grant without being relaunched.
-  Revoking the grant must withdraw the access it conferred. For egress this includes affected
-  open streams. The bound during a loss of contact with policy is still under review.
-  [Proxy revocation](#proxy-revocation-requirement) · [Kubernetes grants](#who-owns-requests-for-kubernetes-accounts-and-access)
+  One policy should govern when a capability is effective, expires or is revoked, wherever
+  Agentplane enforces it. This includes egress matching, Action decisions and any controller
+  that acts on the grant. For egress, revocation includes affected open streams.
+  [Shared revocation policy](#how-should-capability-revocation-work-across-services)
 - **An Identity can run any command in its own Environments.** When an Environment is bound
   to Identity X, a caller acting as X can execute there without per-command operator approval.
   [Command authorization](#who-can-run-commands-in-an-environment)
@@ -732,15 +733,34 @@ streams them to the UI. A Crossplane declaration still reports its own reconcili
 Neither view proves that every replica has applied the catalog or that a referenced credential
 works; the propagation tests exercise the proxy itself.
 
+### How should capability revocation work across services?
+
+An operator should be able to revoke a binding once. Each consumer should evaluate the
+remaining grants for the same Identity UID and apply the same policy for known expiry,
+propagation lag and loss of contact with PolicyService. Put the timing policy in configuration
+so the operator can set it once. How consumers receive and enforce it is open.
+
+For example, suppose a binding permits egress to a host and auto-approves an Action. Revoke
+it while a stream is open. Once the change takes effect, the proxy closes the stream if no
+other grant permits it. A new Action request loses that binding's automatic approval and
+follows the remaining approval rules. For an Action already approved and queued, distinguish
+the recorded approval from any capability its executor still needs when it runs. Which
+permissions must remain live through execution is a question for each Action's contract.
+
+Where the Policy Controller reconciles access in a target cluster, it can record revocation
+before it can remove a RoleBinding. If the cluster is unreachable, report cleanup as pending
+and retry until removal is confirmed. A shared policy should make clear what Agentplane can
+enforce locally and what still depends on the target. [Kubernetes grants](#who-owns-requests-for-kubernetes-accounts-and-access)
+
 ### Proxy revocation requirement
 
 Every replica must refuse new requests and close affected connections within a short bound after
 an Identity is deleted, a granting permission disappears or a binding expires. An idle Kubernetes
 watch must close even if the client never sends another request. Enforce known expiries locally.
 
-A 30-second cutoff during loss of policy freshness is acceptable if we need to guarantee
-revocation within 30 seconds of commit. Whether we need that guarantee during a partition
-remains open. A proxy that loses its watch might miss a revocation committed through a healthy
+A 30-second cutoff is one candidate for the shared freshness policy if we need to guarantee
+revocation within 30 seconds of commit. The bound during a partition remains open across
+consumers. A proxy that loses its watch might miss a revocation committed through a healthy
 replica. If another authoritative read can confirm its grants are current, traffic can continue.
 If it cannot verify freshness, keeping traffic open trades away the bound. Time since the last
 policy _change_ says nothing about freshness: unchanged grants can remain valid for days.
