@@ -743,6 +743,62 @@ image_manifest(
     pki = PKI_IMAGES,
 )
 
+image_manifest(
+    name = "workload_registration_handoff_images",
+    testonly = True,
+    fixture = {
+        target: reference
+        for target, reference in BACKEND_SERVICE_IMAGES.items()
+        if target != "//agentplane/policy_controller:image"
+    } | {
+        "//agentplane/policy_controller:workload_handoff_fixture_image": BACKEND_SERVICE_IMAGES["//agentplane/policy_controller:image"],
+    } | HARNESSES_IMAGES | RUNNER_DISK_IMAGE,
+    pki = PKI_IMAGES,
+)
+
+# This test fences registration writes and hands authority to a disposable database.
+py_test(
+    name = "test_workload_registration_handoff",
+    size = "enormous",
+    srcs = ["test_workload_registration_handoff.py"],
+    data = [
+        ":pod_native_manifests.json",
+        ":workload_registration_handoff_images",
+        "//agentplane/crds",
+        K3S_BINARY,
+        "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
+        "@cert_manager_v1_21_3_release//file",
+    ],
+    env = {
+        "CERT_MANAGER_INSTALL_RLOCATION": "$(rlocationpath @cert_manager_v1_21_3_release//file)",
+        "K3S_BINARY_RLOCATION": K3S_BINARY_RLOCATION,
+        "K3S_FIXTURE_RLOCATION": "$(rlocationpath :pod_native_manifests.json)",
+        "K3S_IMAGE_MANIFEST_RLOCATION": "$(rlocationpath :workload_registration_handoff_images)",
+        "TRUST_MANAGER_INSTALL_RLOCATION": "$(rlocationpath //agentplane/system_tests/k3s/pki:trust_manager_install_yaml)",
+    },
+    exec_properties = K3S_EXEC_PROPERTIES,
+    tags = K3S_TAGS,
+    deps = [
+        "//:conftest",
+        "//agentplane:crd_group",
+        "//agentplane/system_tests:conftest",
+        "//agentplane/system_tests/deployment:pytest_plugin",
+        "//agentplane/system_tests/deployment:stack",
+        "//agentplane/system_tests/driver:cleanup_diagnostics",
+        "//agentplane/system_tests/driver:cluster",
+        "//agentplane/system_tests/driver:native_platform",
+        "//agentplane/system_tests/driver:native_sandbox",
+        "//agentplane/system_tests/driver:sandbox",
+        "//agentplane/system_tests/driver:scripted_upstream",
+        "//agentplane/system_tests/scenarios:workload_session",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//pyyaml",
+        "@pypi//tenacity",
+        "@rules_python//python/runfiles",
+    ],
+)
+
 py_test(
     name = "test_pod_platform",
     size = "enormous",
