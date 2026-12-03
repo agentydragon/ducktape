@@ -670,8 +670,8 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "google.golang.org/genproto/googleapis/api",
-    sum = "h1:jgCQeWccunvocKNK2RjhQHNiSjSeMMuBpQ/5pbP+2lA=",
-    version = "v0.0.0-20260911204522-f61a6ca850bd",
+    sum = "h1:Sarq1nPxinXbamk46A/FHjQ375qcoDiTSJUhJHnabTg=",
+    version = "v0.0.0-20261201194521-28d205f37f71",
 )
 session_go_deps.module(
     path = "google.golang.org/grpc",
@@ -710,8 +710,8 @@ session_go_deps.module(
 )
 session_go_deps.module(
     path = "google.golang.org/genproto/googleapis/rpc",
-    sum = "h1:29LZPNIJg+GEmJwZXruJJRwqy/wnWAYZXDtROToV/aQ=",
-    version = "v0.0.0-20260911204522-f61a6ca850bd",
+    sum = "h1:EEZX+sNHTiELjDp5e7Oqpul0SOkJe5YkGT8liGd8EhQ=",
+    version = "v0.0.0-20261201194521-28d205f37f71",
 )
 use_repo(
     session_go_deps,
