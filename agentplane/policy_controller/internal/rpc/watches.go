@@ -49,7 +49,7 @@ func (s *Service) WatchPolicyBindings(request *policypb.WatchPolicyBindingsReque
 	if request.GetIncludeEgressDiagnostics() {
 		decorate = egressDiagnostics
 	}
-	return servePolicyWatch(stream, s.policies, s.watchRecheckInterval, identitystore.Binding, decorate,
+	return servePolicyWatch(stream, s.policies, identitystore.Binding, decorate,
 		func(binding *policyapi.PolicyBinding) bool { return selected(binding.Spec.Subject) }, bindingMessage, "invalid policy binding",
 		watchFrames[*policypb.PolicyBinding, policypb.WatchPolicyBindingsResponse]{
 			snapshot: func(items []*policypb.PolicyBinding) *policypb.WatchPolicyBindingsResponse {
@@ -111,7 +111,7 @@ func (s *Service) WatchPolicySets(_ *policypb.WatchPolicySetsRequest, stream grp
 	if err := s.requireReader(stream.Context()); err != nil {
 		return err
 	}
-	return servePolicyWatch(stream, s.policies, s.watchRecheckInterval, identitystore.Set, nil, every, policySetMessage, "invalid policy set",
+	return servePolicyWatch(stream, s.policies, identitystore.Set, nil, every, policySetMessage, "invalid policy set",
 		watchFrames[*policypb.PolicySet, policypb.WatchPolicySetsResponse]{
 			snapshot: func(items []*policypb.PolicySet) *policypb.WatchPolicySetsResponse {
 				return &policypb.WatchPolicySetsResponse{Frame: &policypb.WatchPolicySetsResponse_Snapshot{Snapshot: &policypb.PolicySetChunk{PolicySets: items}}}
@@ -149,7 +149,7 @@ func servePolicyWatch[T any, O interface {
 	policyObject
 	client.Object
 }, W policyResource, F any](
-	stream grpc.ServerStreamingServer[F], store *identitystore.Store, recheckInterval time.Duration, kind identitystore.PolicyKind,
+	stream grpc.ServerStreamingServer[F], store *identitystore.Store, kind identitystore.PolicyKind,
 	decorate func([]identitystore.PolicyRecord) (func(W), error),
 	keep func(O) bool, convert func(O) (W, error),
 	invalid string, frames watchFrames[W, F],
@@ -208,7 +208,7 @@ func servePolicyWatch[T any, O interface {
 		revision, cached = current, out
 		return out, nil
 	}
-	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames, recheckInterval)
+	return follow(ctx, wake, read, func(frame *F) error { return send(ctx, stream, frame) }, frames, true)
 }
 
 func every[O any](O) bool { return true }
@@ -300,7 +300,7 @@ func send[T any](ctx context.Context, stream grpc.ServerStreamingServer[T], fram
 	return nil
 }
 
-func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F], recheckInterval time.Duration) error {
+func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, read func() (map[string]T, error), emit func(*F) error, frames watchFrames[T, F], verifyOnTick bool) error {
 	current, err := read()
 	if err != nil {
 		return err
@@ -324,7 +324,6 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 	if err := emit(frames.complete()); err != nil {
 		return err
 	}
-	// Recover a change even if its database notification did not wake this stream.
 	ticker := time.NewTicker(recheckInterval)
 	defer ticker.Stop()
 	for {
@@ -334,6 +333,9 @@ func follow[T policyResource, F any](ctx context.Context, wake <-chan struct{}, 
 		case <-ticker.C:
 			if err := auth.RevalidateStream(ctx); err != nil {
 				return err
+			}
+			if !verifyOnTick {
+				continue
 			}
 		case <-wake:
 		}

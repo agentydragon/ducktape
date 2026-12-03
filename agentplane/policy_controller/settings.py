@@ -91,14 +91,6 @@ class Settings(BaseModel):
             "How often the reconciliation leader checks whether database policies' Kubernetes owners still exist."
         ),
     )
-    watch_recheck_interval_seconds: int | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-        strict=True,
-        ge=1,
-        le=3600,
-        description="Fallback interval for rechecking policy watches after a missed database notification.",
-    )
 
     @field_serializer(
         "subject_namespaces", "reader_services", "writer_services", "policy_manager_services", "workload_namespaces"

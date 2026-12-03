@@ -22,10 +22,9 @@ import (
 )
 
 const (
-	// DefaultWatchRecheckInterval preserves the watch cadence for existing settings files.
-	DefaultWatchRecheckInterval = 5 * time.Second
-	writeTimeout                = 5 * time.Second
-	snapshotChunk               = 64
+	recheckInterval = 5 * time.Second
+	writeTimeout    = 5 * time.Second
+	snapshotChunk   = 64
 )
 
 type Service struct {
@@ -43,7 +42,6 @@ type Service struct {
 	readerServices        sets.Set[string]
 	writerServices        []string
 	policyManagerServices []string
-	watchRecheckInterval  time.Duration
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
@@ -88,7 +86,6 @@ func New(
 	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
-	watchRecheckInterval time.Duration,
 ) (*Service, error) {
 	if namespace == "" || objects == nil {
 		return nil, errors.New("policy namespace and Kubernetes watch client are required")
@@ -108,10 +105,7 @@ func New(
 	if records == nil {
 		return nil, errors.New("database policy and Identity storage are required")
 	}
-	if watchRecheckInterval <= 0 {
-		return nil, errors.New("policy watch recheck interval must be positive")
-	}
-	identities := &databaseIdentities{store: records, namespace: namespace, watchRecheckInterval: watchRecheckInterval}
+	identities := &databaseIdentities{store: records, namespace: namespace}
 	sandboxes, err := sandboxreader.New(namespace, objects, identities)
 	if err != nil {
 		return nil, err
@@ -121,7 +115,6 @@ func New(
 		identities: identities, sandboxes: sandboxes, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
 		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
-		watchRecheckInterval: watchRecheckInterval,
 	}, nil
 }
 

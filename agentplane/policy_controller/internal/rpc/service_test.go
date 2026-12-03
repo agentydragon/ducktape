@@ -127,7 +127,7 @@ func newTestServiceWithRoles(t *testing.T, readers, writers []string, claimOwner
 		}
 	}
 	kube := &serviceTestClient{WithWatch: fake.NewClientBuilder().WithScheme(scheme).WithObjects(liveObjects...).Build(), policies: store}
-	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, nil, claimOwners, store, DefaultWatchRecheckInterval)
+	service, err := New("policies", []string{"policies", "fake-workloads"}, kube, readers, writers, nil, claimOwners, store)
 	if err != nil {
 		t.Fatal(err)
 	}

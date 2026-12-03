@@ -325,12 +325,11 @@ An unavailable policy view still fails closed for admission under the existing w
 Active traffic uses the last observed policy during an outage, including any locally known
 expiries. The stale-policy cutoff for active traffic remains an operator decision.
 
-The Policy Controller setting `watch_recheck_interval_seconds` controls how often an open
-PolicyService watch re-reads its source to recover from a missed database notification. The
-existing cadence is five seconds when omitted. Notifications still trigger immediate re-reads.
-The proxy re-evaluates on the resulting updates and schedules local expiry from each binding's
-`expiresAt` with no configurable grace. The [Policy Controller rollout instructions](../policy_controller/README.md#watch-recheck-interval)
-describe when to set the optional field.
+PolicyService currently rechecks open watches every five seconds to recover from missed database
+notifications. A delivered notification triggers an immediate re-read. The proxy re-evaluates
+when its local policy view updates and schedules local expiry from the binding's `expiresAt`.
+Operators set that expiration when granting the binding. The shared production freshness policy
+for capability use across services remains an architecture decision.
 
 The [revocation test settings](internal/proxy/testdata/revocation.yaml) specify these test
 budgets. To override the file, set `AGENTPLANE_EGRESS_REVOCATION_TEST_CONFIG_FILE` for the test

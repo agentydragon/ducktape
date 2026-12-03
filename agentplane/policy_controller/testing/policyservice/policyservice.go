@@ -136,7 +136,7 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 	if !slices.Contains(readers, managers[0]) {
 		readers = append(readers, managers[0])
 	}
-	service, err := policyrpc.New(namespace, nil, objects, readers, []string{clientURI}, managers, claimOwners, records, policyrpc.DefaultWatchRecheckInterval)
+	service, err := policyrpc.New(namespace, nil, objects, readers, []string{clientURI}, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
 	}

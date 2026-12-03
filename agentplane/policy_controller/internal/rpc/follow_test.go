@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/google/uuid"
@@ -113,25 +112,14 @@ type followed struct {
 	frames chan *policypb.WatchIdentitiesResponse
 }
 
-type watchTestCaller struct{}
-
-func (watchTestCaller) ResolveSubject(context.Context) (auth.Subject, error) {
-	return auth.IdentityPrincipal{Identity: auth.Identity{Name: "watch-client", UID: "watch-client-uid"}}, nil
-}
-
 // followIdentities creates names in source, starts follow over it and consumes the snapshot. It returns the frames
 // of the snapshot's chunks.
-func followIdentities(t *testing.T, source identitySource, recheckInterval time.Duration, names ...string) (*followed, [][]*policypb.Identity) {
+func followIdentities(t *testing.T, source identitySource, names ...string) (*followed, [][]*policypb.Identity) {
 	t.Helper()
 	for _, name := range names {
 		source.create(name)
 	}
-	method := policypb.PolicyService_WatchIdentities_FullMethodName
-	admitted, err := (auth.Methods{method: auth.AnySubject(watchTestCaller{})}).AdmitContext(t.Context(), method, time.Second)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(admitted)
+	ctx, cancel := context.WithCancel(context.Background())
 	f := &followed{t: t, source: source, wake: make(chan struct{}, 1), frames: make(chan *policypb.WatchIdentitiesResponse, 16)}
 	done := make(chan struct{})
 	go func() {
@@ -139,7 +127,7 @@ func followIdentities(t *testing.T, source identitySource, recheckInterval time.
 		_ = follow(ctx, f.wake, source.read, func(frame *policypb.WatchIdentitiesResponse) error {
 			f.frames <- frame
 			return nil
-		}, source.frames(), recheckInterval)
+		}, source.frames(), false)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	var chunks [][]*policypb.Identity
@@ -183,7 +171,7 @@ func TestFollowSnapshotsInChunks(t *testing.T) {
 		for i := range 2*snapshotChunk + 1 {
 			names = append(names, fmt.Sprintf("agent-%03d", i))
 		}
-		_, chunks := followIdentities(t, source, DefaultWatchRecheckInterval, names...)
+		_, chunks := followIdentities(t, source, names...)
 		if len(chunks) != 3 || len(chunks[0]) != snapshotChunk || len(chunks[1]) != snapshotChunk || len(chunks[2]) != 1 {
 			t.Fatalf("chunk sizes = %v, want %d, %d, 1", chunkSizes(chunks), snapshotChunk, snapshotChunk)
 		}
@@ -200,7 +188,7 @@ func chunkSizes(chunks [][]*policypb.Identity) []int {
 
 func TestFollowEmitsOnlyUpsertWhenNameGetsNewUID(t *testing.T) {
 	forEachSource(t, func(t *testing.T, source identitySource) {
-		f, _ := followIdentities(t, source, DefaultWatchRecheckInterval, "fake-identity")
+		f, _ := followIdentities(t, source, "fake-identity")
 		source.remove("fake-identity")
 		replacement := source.create("fake-identity")
 		f.changed()
@@ -213,7 +201,7 @@ func TestFollowEmitsOnlyUpsertWhenNameGetsNewUID(t *testing.T) {
 
 func TestFollowEmitsRemovedOnlyForTheHeldUID(t *testing.T) {
 	forEachSource(t, func(t *testing.T, source identitySource) {
-		f, chunks := followIdentities(t, source, DefaultWatchRecheckInterval, "fake-identity")
+		f, chunks := followIdentities(t, source, "fake-identity")
 		held := chunks[0][0].GetIdentity().GetUid()
 		source.remove("fake-identity")
 		f.changed()
@@ -224,24 +212,9 @@ func TestFollowEmitsRemovedOnlyForTheHeldUID(t *testing.T) {
 	})
 }
 
-func TestFollowRechecksOnConfiguredIntervalWithoutNotification(t *testing.T) {
-	source := &mapSource{state: map[string]*policypb.Identity{}}
-	f, chunks := followIdentities(t, source, 20*time.Millisecond, "removed-identity")
-	uid := chunks[0][0].GetIdentity().GetUid()
-	source.remove("removed-identity")
-	select {
-	case frame := <-f.frames:
-		if frame.GetRemoved().GetUid() != uid {
-			t.Fatalf("frame = %v, want removed of %s", frame, uid)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("watch did not recover a missed notification at the configured cadence")
-	}
-}
-
 func TestFollowEmitsRemovedThenUpsertAcrossPasses(t *testing.T) {
 	forEachSource(t, func(t *testing.T, source identitySource) {
-		f, chunks := followIdentities(t, source, DefaultWatchRecheckInterval, "fake-identity")
+		f, chunks := followIdentities(t, source, "fake-identity")
 		held := chunks[0][0].GetIdentity().GetUid()
 		source.remove("fake-identity")
 		f.changed()

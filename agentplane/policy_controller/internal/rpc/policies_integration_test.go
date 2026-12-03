@@ -38,7 +38,7 @@ func openPolicyFixture(t *testing.T, kube client.WithWatch) policyFixture {
 		t.Fatal(err)
 	}
 	services := []string{peertls.AppURI, peertls.CrossplaneProviderAgentplaneURI, peertls.ActionsURI, peertls.EgressProxyURI}
-	service, err := New(policyNS, nil, kube, services, services, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store, DefaultWatchRecheckInterval)
+	service, err := New(policyNS, nil, kube, services, services, []string{peertls.CrossplaneProviderAgentplaneURI}, nil, store)
 	if err != nil {
 		t.Fatal(err)
 	}

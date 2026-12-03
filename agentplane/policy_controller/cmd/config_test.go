@@ -34,7 +34,6 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	settings := requiredSettings()
 	settings["metrics_bind_address"] = ":9090"
 	settings["health_probe_bind_address"] = ":9091"
-	settings["watch_recheck_interval_seconds"] = 2
 	settings["grpc_tls"] = map[string]any{
 		"listen": ":9092", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 	}
@@ -42,14 +41,12 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	// Generic environment overrides cannot change file values.
 	t.Setenv("AGENTPLANE_POLICY_CONTROLLER_POLICY_NAMESPACE", "other")
 	t.Setenv("AGENTPLANE_POLICY_CONTROLLER_SUBJECT_NAMESPACES", "other")
-	t.Setenv("AGENTPLANE_POLICY_CONTROLLER_WATCH_RECHECK_INTERVAL_SECONDS", "9")
 	c, err := loadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
-		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" ||
-		c.WatchRecheckIntervalSeconds != 2 {
+		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" {
 		t.Fatalf("settings were not read: %+v", c)
 	}
 }
@@ -60,20 +57,8 @@ func TestNonGRPCBindAddressesDefaultWhenOmitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.MetricsBindAddress != ":8080" || c.HealthProbeBindAddress != ":8081" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":8083" ||
-		c.WatchRecheckIntervalSeconds != 5 {
+	if c.MetricsBindAddress != ":8080" || c.HealthProbeBindAddress != ":8081" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":8083" {
 		t.Fatalf("defaults were lost: %+v", c)
-	}
-}
-
-func TestWatchRecheckIntervalMustBeInRange(t *testing.T) {
-	for _, seconds := range []int{0, -1, 3601} {
-		settings := requiredSettings()
-		settings["watch_recheck_interval_seconds"] = seconds
-		writeSettings(t, settings)
-		if _, err := loadConfig(); err == nil {
-			t.Errorf("accepted watch_recheck_interval_seconds=%d", seconds)
-		}
 	}
 }
 

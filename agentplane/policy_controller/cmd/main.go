@@ -150,9 +150,7 @@ func run(c config) error {
 	if err := store.Listen(ctx); err != nil {
 		return err
 	}
-	watchRecheckInterval := time.Duration(c.WatchRecheckIntervalSeconds) * time.Second
-	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.PolicyManagerServices,
-		c.ClaimOwners, store, watchRecheckInterval)
+	api, err := policyrpc.New(c.PolicyNamespace, c.WorkloadNamespaces, objects, c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.ClaimOwners, store)
 	if err != nil {
 		return err
 	}
