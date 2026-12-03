@@ -13,7 +13,7 @@ import (
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts", "identity_store": "database", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
+		"accounts_namespace": "accounts", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
@@ -256,7 +256,16 @@ func TestUnknownSettingIsRefused(t *testing.T) {
 	}
 }
 
-func TestIdentityStoreIsRequiredAndKnown(t *testing.T) {
+func TestIdentityStoreCanBeOmitted(t *testing.T) {
+	settings := requiredSettings()
+	writeSettings(t, settings)
+	c, err := loadConfig()
+	if err != nil || c.IdentityStore != nil {
+		t.Fatalf("omitted identity_store: %+v, %v", c, err)
+	}
+}
+
+func TestUnknownIdentityStoreValuesAreRefused(t *testing.T) {
 	for _, value := range []string{"", "kubernetes", "etcd"} {
 		settings := requiredSettings()
 		settings["identity_store"] = value
@@ -272,7 +281,7 @@ func TestDatabaseIdentityStoreIsAccepted(t *testing.T) {
 	settings["identity_store"] = "database"
 	writeSettings(t, settings)
 	c, err := loadConfig()
-	if err != nil || c.IdentityStore != identityStoreDatabase {
+	if err != nil || c.IdentityStore == nil || *c.IdentityStore != identityStoreDatabase {
 		t.Fatalf("identity_store database: %+v, %v", c, err)
 	}
 }
@@ -293,7 +302,7 @@ func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
 	}
 	writeSettings(t, requiredSettings())
 	c, err := loadConfig()
-	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 || c.IdentityStore != identityStoreDatabase {
+	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 {
 		t.Fatalf("database settings = %+v, error %v", c, err)
 	}
 }

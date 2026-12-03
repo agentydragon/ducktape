@@ -3790,8 +3790,12 @@ The native CRD and alternate test backend are retired. Remove the remaining nati
 `Identity` and `IdentityList` types and scheme registrations in `policy/api/v1alpha1`, the
 single-valued `identity_store` configuration in the controller, chart and fixtures, and stale
 instructions that describe a selectable Kubernetes backend. Preserve the Crossplane declaration
-types and PostgreSQL record UIDs. [Native CRD retirement](https://github.com/agentydragon/ducktape/pull/21211)
-· [Fixture migration](https://github.com/agentydragon/ducktape/pull/21213)
+types and PostgreSQL record UIDs. Stage the selector retirement: first roll out a parser that accepts either the
+existing `database` setting or omission and rejects any other value. Only then omit it from rendered configuration
+and fixtures. Remove the parser field after omission has reached every controller replica and every old config has
+been replaced. No stage changes PostgreSQL records or UIDs.
+[Native CRD retirement](https://github.com/agentydragon/ducktape/pull/21211) ·
+[Fixture migration](https://github.com/agentydragon/ducktape/pull/21213)
 
 ### `IDENTITY_CLAIMS_RETIRE` — retire the Identity claims mechanism
 

@@ -41,8 +41,8 @@ type config struct {
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
-	// IdentityStore is retained in rendered config; database is the only accepted value.
-	IdentityStore string `yaml:"identity_store"`
+	// IdentityStore accepts the old setting during its staged retirement; nil means omitted.
+	IdentityStore *string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
 	// BindingSweepIntervalSeconds is the leader's retry interval for checking policy owners. Required.
@@ -77,8 +77,8 @@ func loadConfig() (config, error) {
 }
 
 func (c config) validate() error {
-	if c.IdentityStore != identityStoreDatabase {
-		return errors.New("identity_store must be database")
+	if c.IdentityStore != nil && *c.IdentityStore != identityStoreDatabase {
+		return errors.New("identity_store must be database when set")
 	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("%s is required", databaseURLEnv)
