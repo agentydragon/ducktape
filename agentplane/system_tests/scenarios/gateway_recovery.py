@@ -84,31 +84,35 @@ async def _started_gateway_roll_process(
 
 
 async def _assert_original_native_session_resumed(
-    deployed: CentralStack, session_id: str, after_cursor: int, native_session_id: str
+    deployed: CentralStack, session_id: str, after_cursor: int, native_session_id: str, *, timeout_s: float | None = 10
 ) -> None:
     """Require a successful resume of the original native session after Gateway recovery."""
     stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor, follow=True), timeout=10
+        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, after_cursor=after_cursor, follow=True),
+        timeout=timeout_s,
     )
     resumed_intents: set[str] = set()
-    async for frame in stream:
-        event = frame.entry.event
-        if not event.HasField("boundary_record"):
-            continue
-        boundary = event.boundary_record
-        if boundary.boundary != "executor" or boundary.fragment_count != 1:
-            continue
-        payload = json.loads(boundary.payload)
-        if boundary.direction == "dispatch" and payload.get("method") == "initialize":
-            if payload.get("resume_session_id") == native_session_id:
-                resumed_intents.add(boundary.correlation_id)
-        elif (
-            boundary.direction == "result"
-            and boundary.correlation_id in resumed_intents
-            and payload.get("outcome") == "completed"
-            and payload.get("execution_session_id") == native_session_id
-        ):
-            return
+    try:
+        async for frame in stream:
+            event = frame.entry.event
+            if not event.HasField("boundary_record"):
+                continue
+            boundary = event.boundary_record
+            if boundary.boundary != "executor" or boundary.fragment_count != 1:
+                continue
+            payload = json.loads(boundary.payload)
+            if boundary.direction == "dispatch" and payload.get("method") == "initialize":
+                if payload.get("resume_session_id") == native_session_id:
+                    resumed_intents.add(boundary.correlation_id)
+            elif (
+                boundary.direction == "result"
+                and boundary.correlation_id in resumed_intents
+                and payload.get("outcome") == "completed"
+                and payload.get("execution_session_id") == native_session_id
+            ):
+                return
+    finally:
+        stream.cancel()
     pytest.fail(f"original native executor session {native_session_id} was not successfully resumed")
 
 
@@ -544,13 +548,25 @@ def _gateway_process_start_cell(
     )
 
 
-def _gateway_process_read_cell(*, process_handle: str) -> str:
-    """Build the code-mode cell that reads the retained process handle."""
-    return (
+def _gateway_process_read_cell(*, process_handle: str, expected_output: str | None = None) -> str:
+    """Read the retained handle, observing final exit when the scenario requires it."""
+    source = (
         f"const handle = load({json.dumps(process_handle)});\n"
         "const result = await tools.write_stdin({session_id: handle, yield_time_ms: 30000});\n"
-        "text(JSON.stringify({handle, result}));"
+        "text(JSON.stringify({handle, result}));\n"
     )
+    if expected_output is not None:
+        source += (
+            f"if (!result.output.includes({json.dumps(expected_output)})) "
+            'throw new Error("the original read did not return the expected output");\n'
+            "if (result.session_id !== undefined) {\n"
+            '  if (result.session_id !== handle) throw new Error("the original process handle changed");\n'
+            "  const terminal = await tools.write_stdin({session_id: handle, yield_time_ms: 30000});\n"
+            "  text(JSON.stringify({handle, terminal}));\n"
+            '  if (terminal.session_id !== undefined) throw new Error("the original process did not close");\n'
+            "}\n"
+        )
+    return source
 
 
 async def gateway_roll_keeps_live_central_read_and_turn(
@@ -568,7 +584,14 @@ async def gateway_roll_keeps_live_central_read_and_turn(
             text="Start a process, wait for its result, and report the single side effect.",
         )
         assert request.native.client_metadata.session_id == session_id
-        command = "printf 'once\\n' >> gateway-roll-marker; sleep 20; printf 'finished\\n'"
+        executor_pod, executor_pod_uid = await _sandbox_executor_pod(cluster, deployed.sandbox)
+        # A fixed sleep can let the process exit and its retained handle expire during the outage.
+        release_marker = f".gateway-roll-release-{session_id}"
+        command = (
+            "printf 'once\\n' >> gateway-roll-marker; "
+            f"while [ ! -f {release_marker} ]; do sleep 0.2; done; "
+            "printf 'finished\\n'"
+        )
         request = await _start_gateway_process(
             model,
             request,
@@ -585,7 +608,7 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         await _send_single_exec_cell(
             request,
             call_id="read-live-process",
-            source=_gateway_process_read_cell(process_handle="gateway-roll-handle"),
+            source=_gateway_process_read_cell(process_handle="gateway-roll-handle", expected_output="finished\n"),
         )
         read_intent = await _wait_for_executor_dispatch_after(deployed, session_id, cursor, process_id)
         (
@@ -599,12 +622,24 @@ async def gateway_roll_keeps_live_central_read_and_turn(
         )
         assert killed_native is None
         assert read_failure is None
-        request = await asyncio.wait_for(model.request(), timeout=45)
-        assert request.native.client_metadata.session_id == session_id
-        request, read_text, _, _ = await follow_code_mode_cell(model, request, "read-live-process", timeout_s=140)
-        assert "Script completed" in read_text, read_text
-        assert "finished\\n" in read_text, "the original in-flight read did not return process output: " + read_text
-        assert '"exit_code":0' in read_text, "the original process did not exit successfully: " + read_text
+
+        async def release_after_resume() -> None:
+            await _assert_original_native_session_resumed(
+                deployed, session_id, cursor, native_session_id, timeout_s=None
+            )
+            assert await _sandbox_executor_pod(cluster, deployed.sandbox) == (executor_pod, executor_pod_uid)
+            await cluster.exec(executor_pod, "touch", f"{executor.cwd}/{release_marker}", container="codex-executor")
+
+        # Kubernetes readiness can precede the sampler's real reconnect. Wait for it
+        # within the original read's deadlines before letting the process exit.
+        async with asyncio.TaskGroup() as recovery:
+            recovery.create_task(release_after_resume())
+            request = await asyncio.wait_for(model.request(), timeout=45)
+            assert request.native.client_metadata.session_id == session_id
+            request, read_text, _, _ = await follow_code_mode_cell(model, request, "read-live-process", timeout_s=140)
+            assert "Script completed" in read_text, read_text
+            assert "finished\\n" in read_text, "the original in-flight read did not return process output: " + read_text
+            assert '"exit_code":0' in read_text, "the original process did not exit successfully: " + read_text
         await _assert_original_native_session_resumed(deployed, session_id, cursor, native_session_id)
         await model.reply(request, ShellCall("verify-once", "cat gateway-roll-marker"))
         request = await asyncio.wait_for(model.request(), timeout=30)
