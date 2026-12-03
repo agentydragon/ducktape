@@ -830,11 +830,21 @@ backend services still use their service credentials.
    An existing Session should be able to make its next call with its original certificate.
    Retire the native CRD after checking issuance, rotation and revocation against the new store.
 
-The isolated k3s handoff test exercised the interval between completed turns. The same Pod and
-Session completed a turn with the original certificate after import and another after in-place
-renewal. Each step opened a fresh authenticated CONNECT. Continuity during an in-flight turn
-and a multi-replica storage cutover remain unverified.
-[Handoff test on the repaired schema](https://app.buildbuddy.io/invocation/ae8aa907-5438-4240-9954-da54b8c3f00a)
+In isolated k3s, the same Pod and Session completed a turn after import with their original
+credential. A follow-up test transferred the Certificate to the PostgreSQL-backed provisioner,
+deleted the native registration, and renewed the leaf in place with stable Certificate and
+Secret UIDs. The Pod opened a fresh authenticated CONNECT, the Session completed its next turn,
+and History retained its earlier events. The test invoked the provisioner explicitly between
+turns. A continuously running provisioner, a multi-replica cutover and in-flight turns still
+need coverage.
+[Handoff test](https://github.com/agentydragon/ducktape/pull/21840) · [Certificate transfer and renewal run](https://app.buildbuddy.io/invocation/68f101e3-1853-431a-ac6d-4eb09bb941b4)
+
+Before deleting a native registration, switch every receiver used by the Session, including
+History ingress. In the isolated test, Actions and Sessions admitted the calls and egress
+accepted the renewed leaf while the test still timed out waiting for a completed turn in
+History. Configuring History to resolve the registration through PolicyService let the same
+scenario complete.
+[Run before switching History](https://app.buildbuddy.io/invocation/c8253c86-78e9-4198-90e4-c1e2e31f8a15)
 
 An ordinary proxy roll that closes a CONNECT tunnel and allows the Session to reconnect is
 acceptable. If a migration PR could prevent reconnection, require a Sandbox restart, or
