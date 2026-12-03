@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, create_autospec
+from unittest.mock import AsyncMock, MagicMock, create_autospec
 
 import pytest
 import pytest_bazel
@@ -89,6 +89,7 @@ async def test_resume_assertions_wait_for_later_events(replacement: bool) -> Non
     published = asyncio.Event()
     old_session = "original-session"
     completed_session = "replacement-session" if replacement else old_session
+    event_stream = MagicMock()
 
     def follow_events(request: Any, *, timeout: int) -> AsyncIterator[Any]:
         async def stream() -> AsyncIterator[Any]:
@@ -110,7 +111,8 @@ async def test_resume_assertions_wait_for_later_events(replacement: bool) -> Non
                 event = SimpleNamespace(boundary_record=boundary, HasField=lambda _: True)
                 yield SimpleNamespace(entry=SimpleNamespace(event=event))
 
-        return stream()
+        event_stream.__aiter__.side_effect = stream
+        return event_stream
 
     deployed = cast(Any, SimpleNamespace(sampler_admin=SimpleNamespace(FollowEvents=follow_events)))
     result: asyncio.Task[str] | asyncio.Task[None]
@@ -127,6 +129,8 @@ async def test_resume_assertions_wait_for_later_events(replacement: bool) -> Non
     actual = await result
     if replacement:
         assert actual == completed_session
+    else:
+        event_stream.cancel.assert_called_once_with()
 
 
 if __name__ == "__main__":
