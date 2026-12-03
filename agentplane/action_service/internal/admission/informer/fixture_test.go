@@ -12,10 +12,10 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
@@ -55,10 +55,9 @@ func newFixture(t *testing.T) *fixture {
 }
 
 // identity creates the Identity name through PolicyService and describes it.
-func (f *fixture) identity(name string) *policyapi.Identity {
+func (f *fixture) identity(name string) auth.Identity {
 	f.t.Helper()
-	created := f.identities.CreateIdentityAndWait(f.t, name)
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.policy, Name: created.Name, UID: types.UID(created.UID)}}
+	return f.identities.CreateIdentityAndWait(f.t, name)
 }
 
 // start runs an Informer over the fixture's policy namespace until the test ends.

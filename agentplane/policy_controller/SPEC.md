@@ -101,15 +101,16 @@ The key survives deletion. A retry for a deleted original or a changed request r
 create after a lost response. Update and Delete take the named record's UID. A stale UID cannot act on
 a same-named successor. Policy mutations require the separate `policy_manager_services` role.
 
-**Identity record store.** `identity_store: database` selects the Policy Controller's existing
-PostgreSQL Identity database for policy writes and transactional deletion. A database Identity's
+**Identity record store.** Identities live in the Policy Controller's PostgreSQL database for policy writes and
+transactional deletion. The required `identity_store` setting is retained in rendered configuration; `database` is
+its only accepted value, so it no longer selects between backends. Retiring this field requires a staged settings
+change after code accepts omission, followed by manifest removal and then field removal. An Identity's
 UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
 transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
 revision of its last change as `Identity.revision`, `CreateIdentityResponse`
 returns it, and `WatchIdentitiesResponse.revision` is the snapshot's revision on `snapshot_complete`, the
-Identity's on `upsert`, and the deletion's on `removed` (absent on `snapshot` chunks; the fields stay unset
-while Kubernetes holds the record). A deleted Identity stays as a tombstone, and its name may be created
-again. `WatchIdentities` re-reads on a database `NOTIFY` and every 5 s, so a lost `NOTIFY` delays a frame by
+Identity's on `upsert`, and the deletion's on `removed` (absent on `snapshot` chunks). A deleted Identity stays
+as a tombstone, and its name may be created again. `WatchIdentities` re-reads on a database `NOTIFY` and every 5 s, so a lost `NOTIFY` delays a frame by
 at most one tick. Readiness includes the database and its change listener. `CreateIdentity` with an
 `idempotency_key` is a unique key plus a request digest: the same key and request returns the first
 Identity (even from a concurrent retry), the same key with another request is `ALREADY_EXISTS`, and a key
@@ -119,7 +120,7 @@ The Crossplane Identity provider has no RPC of its own: it is listed in `reader_
 `GetIdentity`, `CreateIdentity` (keyed by its object's UID) and `DeleteIdentity` (with the UID it recorded). No record is
 protected from any caller with `DeleteIdentity`.
 
-**Identity claims** (database store only; `UNIMPLEMENTED` while Kubernetes holds the record).
+**Identity claims.**
 `claim_owners` maps exact service SPIFFE IDs to the claim kind they own (`sandbox|session|connection`); only
 those services may call `RegisterIdentityClaim`, `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a
 claim's owner kind is derived from the caller's entry, never from a request field, so an owner can neither
@@ -142,14 +143,14 @@ which denies the methods.
   would tombstone the row, with one `PreconditionFailure` violation per claim: `type` `SandboxClaim`,
   `SessionClaim` or `ConnectionClaim`, `subject` the claim key (at most 100, in kind and key order).
   The checks of PolicyBindings and WorkloadCredentials below are not claims: they run first, stay advisory
-  (a reference created concurrently is not fenced), and behave the same in both stores.
+  (a reference created concurrently is not fenced).
 
 `PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
-observed UID with UID and resourceVersion preconditions, then deletes the PolicyBindings it owns. It refuses an Identity carrying Flux's `kustomize.toolkit.fluxcd.io/name` label,
-which Flux would recreate, and an Identity named by a PolicyBinding that the Identity's UID does not own (label or owner reference): such a binding names a subject by name only, so it would grant a later Identity of
-the same name. It also refuses while a `WorkloadCredential` in a namespace the workload-identity
-issuer serves has an Identity subject with the same name and either no UID or the current UID,
-since that workload acts as it. A credential pinned to a different UID does not block deletion.
+observed UID, then deletes the PolicyBindings it owns in the same database transaction. It refuses an Identity
+named by a PolicyBinding that its UID does not own (label or owner reference): such a binding names a subject by
+name only, so it would grant a later Identity of the same name. It also refuses while a `WorkloadCredential` in a
+namespace the workload-identity issuer serves has an Identity subject with the same name and either no UID or the
+current UID, since that workload acts as it. A credential pinned to a different UID does not block deletion.
 That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per binding
 (type `PolicyBinding`, subject its name) and per credential (type `WorkloadCredential`, subject
 `namespace/name`). The check is advisory; a reference created between the read and the delete is
@@ -235,7 +236,7 @@ not exist. It is checked once the subject resolves and holds even when applying 
 `PolicyService` serves the policy namespace on every controller replica. `WatchPolicyBindings`
 observes bindings for one ServiceAccount, one Identity name, or every Identity subject;
 `WatchPolicySets` observes PolicySets; `WatchIdentities` observes Identities; `GetIdentity` reads
-one Identity from the Identity store itself (the API server or the database), for a reader whose view has not yet seen it; and
+one Identity from PostgreSQL for a reader whose watch has not yet seen it; and
 `ListPolicySetNames` returns one sorted snapshot of the PolicySet names visible to the caller. A
 configured reader service may select any explicit ServiceAccount or Identity subject, see every
 set and watch or get Identities. A binding watch requires a selector: the service has no implicit account.

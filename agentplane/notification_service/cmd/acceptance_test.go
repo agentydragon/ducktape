@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -45,7 +45,7 @@ func (a ownedActions) GetActionRequest(_ context.Context, request *actionpb.GetA
 	if acceptanceWorkloads == nil {
 		return nil, status.Error(codes.NotFound, "test Identity workload is not configured")
 	}
-	var identity *policyapi.Identity
+	var identity auth.Identity
 	switch owner {
 	case sandboxName:
 		identity = acceptanceWorkloads.sandbox.Identity

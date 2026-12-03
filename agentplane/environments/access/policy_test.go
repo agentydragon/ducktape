@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -124,7 +125,7 @@ func TestUnsupportedRulesAreRefusedByTheSharedReaderAndGrantNothing(t *testing.T
 			ruleWithOperations([]string{"delete"}, policyapi.EnvironmentSelector{Sandbox: &policyapi.SandboxTarget{Name: "test-target"}}),
 		}},
 	})
-	index.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: testCaller, UID: testUID}})
+	index.PutIdentity(auth.Identity{Name: testCaller, UID: string(testUID)})
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller}}, PolicySets: []string{"test-set"}},
@@ -156,7 +157,7 @@ func indexFor(t *testing.T, selectors ...policyapi.EnvironmentSelector) *reader.
 		ObjectMeta: metav1.ObjectMeta{Name: "test-set"},
 		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule(selectors...)}},
 	})
-	index.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: testCaller, UID: testUID}})
+	index.PutIdentity(auth.Identity{Name: testCaller, UID: string(testUID)})
 	index.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "test-binding"},
 		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: testCaller}}, PolicySets: []string{"test-set"}},

@@ -39,7 +39,6 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -111,7 +110,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
 	created := policyFixture.CreateIdentityAndWait(t, identityName)
-	policyIdentity := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: created.Name, UID: types.UID(created.UID)}}
+	policyIdentity := created
 	policySet := &policyapi.PolicySet{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
@@ -570,7 +569,7 @@ func delegatedEnvironmentClient(
 	t *testing.T,
 	ca *peertlstesting.CA,
 	server *Server,
-	identity *policyapi.Identity,
+	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
 	actorCertificate := ca.Issue(t, peertls.ActionsURI)

@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -56,7 +57,7 @@ func TestNothingIsAdmittedOrResolvedWhileAKindFails(t *testing.T) {
 	f.start()
 
 	admitted := auth.Identity{Name: bound.Name, UID: string(bound.UID)}
-	subject := reader.Identity{Name: bound.Name, UID: bound.UID}
+	subject := reader.Identity{Name: bound.Name, UID: types.UID(bound.UID)}
 	f.eventually("the index to sync", f.available)
 	if !f.index.AdmitsIdentity(admitted) || len(f.index.ResolveBindings(subject)) != 1 {
 		t.Fatal("a synced index does not admit the Identity or resolve its binding")

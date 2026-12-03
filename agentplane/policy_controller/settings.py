@@ -80,7 +80,7 @@ class Settings(BaseModel):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
-    identity_store: IdentityStore = Field(description="Selects the Policy Controller's existing Identity database.")
+    identity_store: IdentityStore = Field(description="Retained required setting; database is the only accepted value.")
     database_max_connections: int = Field(
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )

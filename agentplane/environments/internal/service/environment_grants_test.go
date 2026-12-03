@@ -16,7 +16,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *testing.T) {
@@ -26,7 +25,7 @@ func TestIdentityResumeProjectionAndDelegatedAdmissionFollowCurrentGrant(t *test
 	policy := newPolicy(t, objects)
 	identity := policy.CreateIdentityAndWait(t, "test-agent")
 	rules := access.NewIndex()
-	rules.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: discoveryNamespace, Name: identity.Name, UID: types.UID(identity.UID)}})
+	rules.PutIdentity(identity)
 	var policyError error
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: discoveryNamespace, Objects: objects, Identities: policy.View(),

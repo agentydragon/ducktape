@@ -1,5 +1,5 @@
 -- +goose Up
--- The Policy Controller's Identity record. Unused until `identity_store: database` (plans/identity_ownership.md).
+-- The Policy Controller's Identity record.
 
 -- One counter row: every transaction that changes the record set increments it in that transaction, so it follows
 -- commit order (a sequence would not).

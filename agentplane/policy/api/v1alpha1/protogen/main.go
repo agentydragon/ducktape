@@ -63,6 +63,12 @@ message Condition {
 
 `)
 	for _, name := range types {
+		if name == "IdentitySpec" {
+			// IdentitySpec is the PolicyService resource payload, not a Kubernetes API type. Keep its
+			// existing wire message after retiring the native Kubernetes Identity representation.
+			fmt.Print("message IdentitySpec {\n  string description = 1 [json_name = \"description\"];\n}\n\n")
+			continue
+		}
 		st, ok := structs[name]
 		if !ok {
 			panic("missing type " + name)

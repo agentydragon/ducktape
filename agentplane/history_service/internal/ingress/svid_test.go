@@ -12,7 +12,6 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	transport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservice "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -22,8 +21,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -213,17 +210,14 @@ func serveSVIDIngress(t *testing.T, service *Service, namespace string, policy *
 	}
 }
 
-func announceExecuting(sessionID uuid.UUID, identity *policyapi.Identity) *session_ingresspb.PushFrame {
+func announceExecuting(sessionID uuid.UUID, identity auth.Identity) *session_ingresspb.PushFrame {
 	frame := announce(sessionID, 0, "")
-	attached := frame.GetAnnounce()
-	if identity != nil {
-		attached.ExecutionIdentity = &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
-	}
+	frame.GetAnnounce().ExecutionIdentity = &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}
 	return frame
 }
 
 // readsAs reports whether a read scoped to identity lists sessionID.
-func readsAs(t *testing.T, history *storage.Store, identity *policyapi.Identity, sessionID uuid.UUID) bool {
+func readsAs(t *testing.T, history *storage.Store, identity auth.Identity, sessionID uuid.UUID) bool {
 	t.Helper()
 	sessions, err := history.WithReadScope(storage.OwnedByIdentity(storage.Identity{Name: identity.Name, UID: string(identity.UID)})).
 		RecordedSessions(t.Context(), 0, 1000)
@@ -266,7 +260,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 		code  codes.Code
 	}{
 		"another execution Identity":       {announceExecuting(uuid.New(), other.Identity), codes.PermissionDenied},
-		"an incomplete execution Identity": {announceExecuting(uuid.New(), &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: first.Identity.Name}}), codes.InvalidArgument},
+		"an incomplete execution Identity": {announceExecuting(uuid.New(), auth.Identity{Name: first.Identity.Name}), codes.InvalidArgument},
 	} {
 		refused := connect(first.URI).open(t, "")
 		refused.send(test.frame)
@@ -284,7 +278,7 @@ func TestEnvironmentRuntimeWritesAsItsIdentityPinnedToItsSandbox(t *testing.T) {
 	}
 	successor := policy.CreateIdentityAndWait(t, firstIdentity.Name)
 	recreated := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, namespace, "test-recreated-sandbox"),
-		&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: successor.Name, UID: types.UID(successor.UID)}})
+		successor)
 	// The view has the successor, so the recreated Sandbox's credential is authenticated and is no writer of the
 	// predecessor's Session.
 	refused := connect(recreated.URI).open(t, "")

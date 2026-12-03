@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -181,21 +182,21 @@ func (f fixture) sandboxIdentity(t *testing.T, launched contract.SandboxRef) *id
 }
 
 // lookupIdentity reads the Identity name through PolicyService.
-func (f fixture) lookupIdentity(t *testing.T, name string) (*policyapi.Identity, bool) {
+func (f fixture) lookupIdentity(t *testing.T, name string) (auth.Identity, bool) {
 	t.Helper()
 	response, err := f.policy.GetIdentity(t.Context(), &policypb.GetIdentityRequest{Name: name})
 	if status.Code(err) == codes.NotFound {
-		return nil, false
+		return auth.Identity{}, false
 	}
 	if err != nil {
 		t.Fatalf("get Identity %q: %v", name, err)
 	}
 	named := response.GetIdentity().GetIdentity()
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: named.GetNamespace(), Name: named.GetName(), UID: types.UID(named.GetUid())}}, true
+	return auth.Identity{Name: named.GetName(), UID: named.GetUid()}, true
 }
 
 // getIdentity is lookupIdentity for an Identity that must exist.
-func (f fixture) getIdentity(t *testing.T, name string) *policyapi.Identity {
+func (f fixture) getIdentity(t *testing.T, name string) auth.Identity {
 	t.Helper()
 	identity, found := f.lookupIdentity(t, name)
 	if !found {
@@ -205,10 +206,10 @@ func (f fixture) getIdentity(t *testing.T, name string) *policyapi.Identity {
 }
 
 // createIdentity creates the Identity name through PolicyService.
-func (f fixture) createIdentity(t *testing.T, name string) *policyapi.Identity {
+func (f fixture) createIdentity(t *testing.T, name string) auth.Identity {
 	t.Helper()
 	created := f.identities.CreateIdentityAndWait(t, name)
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: created.Name, UID: types.UID(created.UID)}}
+	return created
 }
 
 func (f fixture) policySet(t *testing.T, name string) policyapi.PolicySet {
@@ -234,10 +235,10 @@ func (f fixture) policyBinding(t *testing.T, name string) policyapi.PolicyBindin
 }
 
 // identityGrant is the one PolicyBinding identity owns: the grant of a launch's PolicySets.
-func (f fixture) identityGrant(t *testing.T, identity *policyapi.Identity) policyapi.PolicyBinding {
+func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.PolicyBinding {
 	t.Helper()
 	owned := slices.DeleteFunc(f.identities.DatabasePolicyBindings(t), func(binding policyapi.PolicyBinding) bool {
-		return !binding.OwnedByIdentity(identity.UID)
+		return !binding.OwnedByIdentity(types.UID(identity.UID))
 	})
 	if len(owned) != 1 {
 		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))

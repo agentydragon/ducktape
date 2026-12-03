@@ -55,6 +55,6 @@ leader election. `reader_services` admits exact service SPIFFE IDs to read metho
 admits callers to create catalog records and to update or delete them by name and record UID.
 Each list requires `grpc_tls.client_ca_file`.
 `claim_owners` (service ID to `sandbox|session|connection`) selects the callers of the
-[claim methods](SPEC.md#policy-resource-watches), which answer `UNIMPLEMENTED` while Kubernetes holds the record.
+[claim methods](SPEC.md#policy-resource-watches).
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).

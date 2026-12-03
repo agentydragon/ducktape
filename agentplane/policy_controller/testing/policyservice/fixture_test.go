@@ -9,7 +9,6 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -25,10 +24,6 @@ func newFixture(t *testing.T) *Fixture {
 		t.Fatal(err)
 	}
 	return New(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), testNamespace, peertls.SandboxControllerURI)
-}
-
-func seededIdentity(name string) *policyapi.Identity {
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: name}, Spec: policyapi.IdentitySpec{Description: "seeded"}}
 }
 
 // wantView asserts the state of every view at once, with no waiting: the helpers must not return earlier.
@@ -63,12 +58,13 @@ func TestHelpersReturnOnlyOnceEveryViewObservedTheWrite(t *testing.T) {
 	wantView(t, views, "agent", nil)
 }
 
-func TestDatabaseClientRefusesIdentityWritesBeforeAnyView(t *testing.T) {
-	f := newFixture(t)
-	failed := false
-	f.fail = func(string) { failed = true }
-	if err := f.Client().Create(t.Context(), seededIdentity("seeded")); err == nil || !failed {
-		t.Fatalf("database-mode Identity Create through Client = %v, failed=%v; want a refusal", err, failed)
+func TestPolicyServiceSchemeDoesNotRegisterNativeIdentity(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scheme.New(policyapi.SchemeGroupVersion.WithKind("Identity")); err == nil {
+		t.Fatal("PolicyService scheme registered a native Kubernetes Identity")
 	}
 }
 
