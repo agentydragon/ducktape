@@ -217,8 +217,8 @@
       "sha256": "zcaOOCVfx/GJzszicLGTJAe5K/Y4bZBdOGcq4soigII="
     },
     "gazelle": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/gazelle-be373fd0dfd8/gazelle_python_binary",
-      "sha256": "vjc/0N/YpH8CMVI2MIPOPy27Ok5uFqk5l185EF9VoD8="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/gazelle-f4fc81acc86c/gazelle_python_binary",
+      "sha256": "9PyBrMhsi+mtH/BIIHGFxYy5anm0zaFOPhmJ4V6opo8="
     },
     "skill-ci_latency": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/skill-ci_latency-e51626534c50/ci_latency.skill",
