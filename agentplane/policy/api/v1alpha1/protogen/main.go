@@ -17,7 +17,7 @@ import (
 
 var types = []string{
 	"RoleRef", "Rule", "SandboxTargets", "SandboxTarget", "EnvironmentSelector", "BoundIdentitySelector", "CredentialRef", "ActionPolicy", "PolicySetSpec", "MissingRole", "Status", "IdentityRef", "Subject", "PolicyBindingSpec",
-	"IdentitySpec", "KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
+	"KubernetesRule", "KubernetesRoleSetSpec", "ServiceAccountTarget",
 	"ServiceAccountGrantSpec", "ServiceAccountGrantStatus", "ManagedServiceAccountSpec", "CreatedServiceAccount",
 	"ManagedServiceAccountStatus",
 }
@@ -61,14 +61,13 @@ message Condition {
   string message = 6;
 }
 
+// IdentitySpec remains a PolicyService resource payload, not a Kubernetes API type.
+message IdentitySpec {
+  string description = 1 [json_name = "description"];
+}
+
 `)
 	for _, name := range types {
-		if name == "IdentitySpec" {
-			// IdentitySpec is the PolicyService resource payload, not a Kubernetes API type. Keep its
-			// existing wire message after retiring the native Kubernetes Identity representation.
-			fmt.Print("message IdentitySpec {\n  string description = 1 [json_name = \"description\"];\n}\n\n")
-			continue
-		}
 		st, ok := structs[name]
 		if !ok {
 			panic("missing type " + name)
