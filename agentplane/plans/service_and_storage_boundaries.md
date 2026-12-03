@@ -793,9 +793,12 @@ needs a separately authorized writer. The Kubernetes issuer can continue to requ
 from cert-manager and deliver keys through Secrets.
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
-PolicyService now exposes `ResolveWorkloadCredential` backed by Kubernetes. Switching receivers
-from direct reads to this RPC puts PolicyService on their admission path. Preserve the current
-revocation behavior at cutover.
+Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
+now support `ResolveWorkloadCredential`. All seven default to direct Kubernetes reads.
+Enabling the RPC puts PolicyService on that receiver's admission path. If the lookup fails,
+the receiver refuses the call. PolicyService still reads the registration from Kubernetes.
+[Egress and inference readers](https://github.com/agentydragon/ducktape/pull/21827) · [Platform readers](https://github.com/agentydragon/ducktape/pull/21831)
+
 Serving cached registrations through an outage would need an explicit freshness bound shared
 by the verifiers. An installation serving external agents only through MCP should be able to
 omit workload registrations and issuance. The MCP edge still authenticates Connections, and
@@ -803,14 +806,22 @@ backend services still use their service credentials.
 
 **Migration sequence**
 
-1. Move each receiver to the shared lookup while Kubernetes remains authoritative. Remove its direct credential-read
-   RBAC once all its replicas use the new path. Check that a running Sandbox keeps its access
-   and that both old and new receivers refuse a revoked or replaced credential.
+1. Release the compatible binaries and grant the receiver's service identity lookup access on every
+   PolicyService replica. Enable one receiver at a time while Kubernetes remains authoritative.
+   Check a running Sandbox's next call and verify that old and new readers refuse a revoked or
+   replaced credential. Remove direct credential-read RBAC only after every replica uses the RPC
+   and provisioning or reconciliation no longer needs that permission.
 2. Move registration writes behind the API, including Sandbox, Action-box and standing workload
    registrations. Cut over to PostgreSQL with one authoritative writer path and preserve live
    credential IDs, accepted bindings, owner provenance and each subject's UID-pinning behavior.
    An existing Session should be able to make its next call with its original certificate.
    Retire the native CRD after checking issuance, rotation and revocation against the new store.
+
+The isolated k3s handoff test exercised the interval between completed turns. The same Pod and
+Session completed a turn with the original certificate after import and another after in-place
+renewal. Each step opened a fresh authenticated CONNECT. Continuity during an in-flight turn
+and a multi-replica storage cutover remain unverified.
+[Handoff test on the repaired schema](https://app.buildbuddy.io/invocation/ae8aa907-5438-4240-9954-da54b8c3f00a)
 
 An ordinary proxy roll that closes a CONNECT tunnel and allows the Session to reconnect is
 acceptable. If a migration PR could prevent reconnection, require a Sandbox restart, or
