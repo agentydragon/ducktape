@@ -1,5 +1,5 @@
 {
-  "checksum": "735ca0ef9343a63c3085fbfdd325e83e9e3f3ccd431e24d56f4b560b964e923c",
+  "checksum": "0eb887cf64ac07b4cb22f6ba8b1599980a4bf3bd5015b507efebb80935bc5ebd",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -22627,7 +22627,7 @@
             "target": "strum"
           },
           {
-            "id": "unicode-blocks 0.1.10",
+            "id": "unicode-blocks 0.1.11",
             "target": "unicode_blocks"
           },
           {
@@ -44635,7 +44635,7 @@
       ],
       "version": "0.3.18"
     },
-    "unicode-blocks 0.1.10": {
+    "unicode-blocks 0.1.11": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -44649,8 +44649,8 @@
       "package_url": "https://github.com/magiclen/unicode-blocks",
       "repository": {
         "Http": {
-          "sha256": "328edfd6d0bb91a22e592bed3a3b54c7b1f5c92a517f5a7aca24a2caef10c363",
-          "url": "https://static.crates.io/crates/unicode-blocks/0.1.10/download"
+          "sha256": "904aa6a57e7381e4294341de0d9f405161e445f16acfe5469eed3a9becf2a482",
+          "url": "https://static.crates.io/crates/unicode-blocks/0.1.11/download"
         }
       },
       "targets": [
@@ -44661,7 +44661,7 @@
           }
         }
       ],
-      "version": "0.1.10"
+      "version": "0.1.11"
     },
     "unicode-id-start 1.4.0": {
       "common_attrs": {
