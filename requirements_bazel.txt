@@ -5021,9 +5021,9 @@ python-multipart==0.0.34 \
     #   fastmcp-slim
     #   mcp
     #   openai-agents
-python-ulid==4.0.1 \
-    --hash=sha256:6f1d69ceb97e99fe542df8476ebcd7a668284bf53ee14b3106bcc6a341a95ed9 \
-    --hash=sha256:bbeec02556190bb9dc3401faa7268696acbfbe7b6db9908c155dc3548629f20c
+python-ulid==4.2.0 \
+    --hash=sha256:3411984a53c5f80d75784153b9ea0f116bd2b719423104ca9e948d08c3abcaaf \
+    --hash=sha256:b935122d37ccb12afc45314019a0c0a59dba46a9e7ac722764c9be2540378c58
     # via redisvl
 pytz==2026.6 \
     --hash=sha256:3b0fc2727707663d6e517936f444fd8a8b240f1fc32f4bf7ee03274245945284 \
@@ -5127,15 +5127,15 @@ reaktiv==0.24.2 \
     --hash=sha256:94deaa89037407948745e858dc77adbe11a63f9e3dc5ca447e5b46d42e966428 \
     --hash=sha256:bf1162c217e557238d5a37b9455fe95074103f957ec6f5fdd4d6e884c4603d9d
     # via ducktape (pyproject.toml)
-redis==7.1.1 \
-    --hash=sha256:a2814b2bda15b39dad11391cc48edac4697214a8a5a4bd10abe936ab4892eb43 \
-    --hash=sha256:f77817f16071c2950492c67d40b771fa493eb3fccc630a424a10976dbb794b7a
+redis==7.2.0 \
+    --hash=sha256:01f591f8598e483f1842d429e8ae3a820804566f1c73dca1b80e23af9fba0497 \
+    --hash=sha256:4dd5bf4bd4ae80510267f14185a15cba2a38666b941aff68cccf0256b51c1f26
     # via
     #   agent-framework-redis
     #   redisvl
-redisvl==0.15.0 \
-    --hash=sha256:0e382e9b6cd8378dfe1515b18f92d125cfba905f6f3c5fe9b8904b3ca840d1ca \
-    --hash=sha256:aff716b9a9c4aef9c81de9a12d9939a0170ff3b3a1fe9d4164e94b131a754290
+redisvl==0.32.1 \
+    --hash=sha256:a7ba1ba16220281a0929e4e164135088b832032af5c6f649789f687f48941fb1 \
+    --hash=sha256:c9a98af0a22ff497855bdbaee292ad61cfd84456271ac27814ce083bfc8134ff
     # via agent-framework-redis
 referencing==0.37.0 \
     --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231 \
