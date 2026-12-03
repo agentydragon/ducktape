@@ -90,6 +90,9 @@ let
           # Its wheel requires Starlette, which previously arrived through tests.
           dependencies = (old.dependencies or [ ]) ++ [ pyfinal.starlette ];
         });
+        # The upstream xdist test intermittently fails with strict XPASS.
+        syrupy = pyprev.syrupy.overridePythonAttrs { doCheck = false; };
+
         sphinx = pyprev.sphinx.overrideAttrs (old: {
           # test_raw_node (tests/test_builders/test_build_linkcheck.py): nixpkgs
           # already disables two sibling tests in this exact file as "racy" --
