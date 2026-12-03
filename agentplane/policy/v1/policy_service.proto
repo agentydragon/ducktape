@@ -146,6 +146,8 @@ service PolicyService {
   rpc SyncIdentityClaims(stream SyncIdentityClaimsRequest) returns (SyncIdentityClaimsResponse);
 
   // Workload provisioners only; each has its own namespace allowlist.
+  // Reads only an exact owner's record. An absent, replaced or foreign record returns NOT_FOUND.
+  rpc InspectWorkloadRegistration(InspectWorkloadRegistrationRequest) returns (InspectWorkloadRegistrationResponse);
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
   rpc RevokeWorkloadRegistration(RevokeWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
 
@@ -612,6 +614,18 @@ message WorkloadRegistrationOwner {
   string name = 2;
   string sandbox_uid = 3;
   agentplane.proto.Identity subject = 4;
+}
+message InspectWorkloadRegistrationRequest {
+  WorkloadRegistrationOwner owner = 1;
+  string expected_record_uid = 2;
+}
+message InspectWorkloadRegistrationResponse {
+  string record_uid = 1;
+  agentplane.proto.Identity subject = 2;
+  string credential_id = 3;
+  // The requested Pod binding, if any. Authentication still requires the accepted binding.
+  string requested_pod_uid = 4;
+  bool deleting = 5;
 }
 message EnsureWorkloadRegistrationRequest {
   WorkloadRegistrationOwner owner = 1;

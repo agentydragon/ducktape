@@ -16,7 +16,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const standingOwnerLabel = "agentplane.allegedly.works/standing-workload-declaration-uid"
@@ -55,8 +54,11 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	if len(validation.IsDNS1123Subdomain(subject)) != 0 {
 		return nil, status.Error(codes.InvalidArgument, "standing registration requires a valid Identity name")
 	}
-	var record workloadapi.WorkloadCredential
-	err = s.objects.Get(ctx, key, &record)
+	records, err := s.workloadRecords(ctx)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	record, err := records.Get(ctx, key)
 	if apierrors.IsNotFound(err) {
 		_, found, err := s.identities.GetIdentityUID(ctx, subject)
 		if err != nil {
@@ -65,14 +67,14 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 		if !found {
 			return nil, status.Error(codes.FailedPrecondition, "standing workload Identity is not live")
 		}
-		record = workloadapi.WorkloadCredential{
+		record = &workloadapi.WorkloadCredential{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: key.Namespace, Name: key.Name,
 				Labels: map[string]string{standingOwnerLabel: owner.GetDeclarationUid(), requester.UnownedLabel: "true"},
 			},
 			Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject}}},
 		}
-		if err := s.objects.Create(ctx, &record); apierrors.IsAlreadyExists(err) {
+		if err := records.Create(ctx, record); apierrors.IsAlreadyExists(err) {
 			return nil, status.Error(codes.Aborted, "registration appeared; reconcile again")
 		} else if err != nil {
 			return nil, unavailable(ctx, err)
@@ -80,7 +82,7 @@ func (s *Service) EnsureStandingWorkloadRegistration(ctx context.Context, reques
 	} else if err != nil {
 		return nil, unavailable(ctx, err)
 	} else {
-		if !isStandingRegistrationOwnedBy(&record, owner.GetDeclarationUid()) {
+		if !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
 			return nil, status.Error(codes.AlreadyExists, "registration belongs to another writer or declaration")
 		}
 		if !record.DeletionTimestamp.IsZero() {
@@ -102,18 +104,21 @@ func (s *Service) RevokeStandingWorkloadRegistration(ctx context.Context, reques
 	if !validRegistrationUID(request.GetRecordUid()) {
 		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required")
 	}
-	var record workloadapi.WorkloadCredential
+	records, err := s.workloadRecords(ctx)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
 	response := &policypb.RevokeStandingWorkloadRegistrationResponse{}
-	if err := s.objects.Get(ctx, key, &record); apierrors.IsNotFound(err) {
+	record, err := records.Get(ctx, key)
+	if apierrors.IsNotFound(err) {
 		return response, nil
 	} else if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	if record.UID != types.UID(request.GetRecordUid()) || !isStandingRegistrationOwnedBy(&record, owner.GetDeclarationUid()) {
+	if record.UID != types.UID(request.GetRecordUid()) || !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
 		return nil, status.Error(codes.Aborted, "standing registration was replaced or is not owned by this declaration")
 	}
-	uid, resourceVersion := record.UID, record.ResourceVersion
-	if err := s.objects.Delete(ctx, &record, client.Preconditions{UID: &uid, ResourceVersion: &resourceVersion}); apierrors.IsConflict(err) {
+	if err := records.Delete(ctx, record); apierrors.IsConflict(err) {
 		return nil, status.Error(codes.Aborted, "standing registration changed")
 	} else if err != nil && !apierrors.IsNotFound(err) {
 		return nil, unavailable(ctx, err)
@@ -126,13 +131,17 @@ func (s *Service) GetStandingWorkloadRegistration(ctx context.Context, owner *po
 	if err != nil {
 		return nil, err
 	}
-	var record workloadapi.WorkloadCredential
-	if err := s.objects.Get(ctx, key, &record); apierrors.IsNotFound(err) {
+	records, err := s.workloadRecords(ctx)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	record, err := records.Get(ctx, key)
+	if apierrors.IsNotFound(err) {
 		return nil, status.Error(codes.NotFound, "standing workload registration not found")
 	} else if err != nil {
 		return nil, unavailable(ctx, err)
 	}
-	if !isStandingRegistrationOwnedBy(&record, owner.GetDeclarationUid()) {
+	if !isStandingRegistrationOwnedBy(record, owner.GetDeclarationUid()) {
 		return nil, status.Error(codes.NotFound, "standing workload registration not found for this declaration")
 	}
 	return &policypb.StandingWorkloadRegistrationView{

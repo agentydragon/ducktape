@@ -91,8 +91,9 @@ func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, 
 	revision, err := d.store.Delete(ctx, record.Name, uid, validateOnly)
 	var claimed *identitystore.ClaimedError
 	var references *identitystore.PolicyReferencesError
+	var workloadReferences *identitystore.WorkloadRegistrationReferencesError
 	switch {
-	case errors.As(err, &references):
+	case errors.As(err, &references), errors.As(err, &workloadReferences):
 		return nil, err
 	case errors.As(err, &claimed):
 		return nil, claimedRefusal(claimed)

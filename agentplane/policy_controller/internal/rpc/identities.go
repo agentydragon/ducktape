@@ -56,38 +56,16 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 	if err := s.identities.protected(identity); err != nil {
 		return nil, err
 	}
-	// Match the resolver: name-only subjects follow the live Identity.
-	var credentials []string
-	for _, namespace := range s.workloadNamespaces {
-		var list workloadapi.WorkloadCredentialList
-		if err := s.objects.List(ctx, &list, client.InNamespace(namespace)); err != nil {
-			slog.ErrorContext(ctx, "PolicyService WorkloadCredential read failed", "namespace", namespace, "error", err)
-			return nil, status.Error(codes.Unavailable, "WorkloadCredential inventory is unavailable")
-		}
-		for _, credential := range list.Items {
-			if subject := credential.Spec.Subject.Identity; subject != nil && subject.Name == identity.Name &&
-				(subject.UID == "" || string(subject.UID) == identity.UID) {
-				credentials = append(credentials, credential.Namespace+"/"+credential.Name)
-			}
-		}
-	}
-	slices.Sort(credentials)
-	if len(credentials) > 0 {
-		failure := &errdetails.PreconditionFailure{}
-		for _, name := range credentials {
-			failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
-				Type: workloadapi.Kind, Subject: name, Description: "acts as this Identity",
-			})
-		}
-		refusal, err := status.New(codes.FailedPrecondition, "Identity is named by WorkloadCredentials: "+strings.Join(credentials, ", ")).WithDetails(failure)
-		if err != nil {
-			return nil, status.Error(codes.Internal, "Identity refusal could not be encoded")
-		}
-		return nil, refusal.Err()
+	if err := s.checkNativeWorkloadIdentityReferences(ctx, identity); err != nil {
+		return nil, err
 	}
 	revision, err := s.identities.remove(ctx, identity, request.GetValidateOnly())
 	if err != nil {
 		var references *identitystore.PolicyReferencesError
+		var workloadReferences *identitystore.WorkloadRegistrationReferencesError
+		if errors.As(err, &workloadReferences) {
+			return nil, workloadReferencesError(workloadReferences.Names)
+		}
 		if errors.As(err, &references) {
 			return nil, bindingReferencesError(references.Names)
 		}
@@ -97,6 +75,66 @@ func (s *Service) DeleteIdentity(ctx context.Context, request *policypb.DeleteId
 		return &policypb.DeleteIdentityResponse{}, nil
 	}
 	return &policypb.DeleteIdentityResponse{Revision: revision}, nil
+}
+
+// In native mode Kubernetes owns the reference check. After import the database checks its
+// live registrations atomically in the same transaction as Identity deletion, even when paused.
+func (s *Service) checkNativeWorkloadIdentityReferences(ctx context.Context, identity identityRecord) error {
+	check := func() error {
+		var names []string
+		for _, namespace := range s.workloadNamespaces {
+			var list workloadapi.WorkloadCredentialList
+			if err := s.objects.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+				slog.ErrorContext(ctx, "PolicyService WorkloadCredential read failed", "namespace", namespace, "error", err)
+				return status.Error(codes.Unavailable, "WorkloadCredential inventory is unavailable")
+			}
+			for _, credential := range list.Items {
+				// Match verification: name-only references follow the live Identity.
+				if subject := credential.Spec.Subject.Identity; subject != nil && subject.Name == identity.Name &&
+					(subject.UID == "" || string(subject.UID) == identity.UID) {
+					names = append(names, credential.Namespace+"/"+credential.Name)
+				}
+			}
+		}
+		if len(names) != 0 {
+			slices.Sort(names)
+			return workloadReferencesError(names)
+		}
+		return nil
+	}
+	if !s.selectWorkloadAuthority {
+		return check()
+	}
+	authority, err := s.policies.RegistrationAuthority(ctx)
+	if err != nil {
+		return unavailable(ctx, err)
+	}
+	switch authority.Phase {
+	case "postgres", "frozen":
+		return nil
+	case "kubernetes":
+		err := s.policies.WithNativeWorkloadAuthority(ctx, authority.Epoch, check)
+		if errors.Is(err, identitystore.ErrRegistrationFenced) {
+			return status.Error(codes.Unavailable, "workload registration authority changed; retry Identity deletion")
+		}
+		return err
+	default:
+		return status.Error(codes.Unavailable, "workload registration authority is unavailable")
+	}
+}
+
+func workloadReferencesError(names []string) error {
+	failure := &errdetails.PreconditionFailure{}
+	for _, name := range names {
+		failure.Violations = append(failure.Violations, &errdetails.PreconditionFailure_Violation{
+			Type: workloadapi.Kind, Subject: name, Description: "acts as this Identity",
+		})
+	}
+	refusal, err := status.New(codes.FailedPrecondition, "Identity is named by WorkloadCredentials: "+strings.Join(names, ", ")).WithDetails(failure)
+	if err != nil {
+		return status.Error(codes.Internal, "Identity refusal could not be encoded")
+	}
+	return refusal.Err()
 }
 
 func bindingReferencesError(names []string) error {

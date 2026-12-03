@@ -41,9 +41,13 @@ type Registration struct {
 // WorkloadRegistration performs an uncached read. A paused authority or a SQL error is never
 // indistinguishable from NotFound. Serving code must not fall back to Kubernetes on these errors.
 func (s *Store) WorkloadRegistration(ctx context.Context, namespace, name string) (Registration, error) {
+	return s.WorkloadRegistrationAt(ctx, 0, namespace, name)
+}
+
+func (s *Store) WorkloadRegistrationAt(ctx context.Context, epoch int64, namespace, name string) (Registration, error) {
 	var row Registration
 	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", 0); err != nil {
+		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
 			return err
 		}
 		var err error
@@ -437,4 +441,47 @@ func refuseRegistrationReferences(ctx context.Context, tx *sql.Tx, name string, 
 		return &WorkloadRegistrationReferencesError{Names: names}
 	}
 	return nil
+}
+
+// WithNativeWorkloadAuthority lets a PolicyService replica finish one native operation before a
+// cutover commits. It does not fence direct Kubernetes callers; admission must do that.
+func (s *Store) WithNativeWorkloadAuthority(ctx context.Context, epoch int64, operation func() error) error {
+	if epoch <= 0 {
+		return ErrRegistrationFenced
+	}
+	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "kubernetes", epoch); err != nil {
+			return err
+		}
+		return operation()
+	})
+}
+
+// WorkloadRegistrationInventory is an uncached view for issuance and cleanup in one namespace.
+// It uses the same authority epoch as the issuer's point reads and CAS writes.
+func (s *Store) WorkloadRegistrationInventory(ctx context.Context, epoch int64, namespace string) ([]Registration, error) {
+	var result []Registration
+	err := postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
+		if _, err := registrationAuthority(ctx, tx, "FOR SHARE", "postgres", epoch); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT uid, revision, object FROM workload_registration
+			WHERE namespace=$1 AND NOT revoked ORDER BY name`, namespace)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			row, err := scanRegistration(rows)
+			if err != nil {
+				return err
+			}
+			result = append(result, row)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
