@@ -36,6 +36,7 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+    EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     LLM_INGRESS_URI,
     TLS,
@@ -920,6 +921,8 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         identity_store=IdentityStore.DATABASE,
         policy_manager_services={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
+        # This grant covers every workload namespace. Egress already reads registrations in all of them.
+        workload_reader_services={EGRESS_PROXY_URI},
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=REGISTRY_SECRET_NAME,
     )

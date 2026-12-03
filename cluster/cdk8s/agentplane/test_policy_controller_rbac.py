@@ -6,9 +6,9 @@ import pytest
 import pytest_bazel
 
 from agentplane.crd_group import GROUP, VERSION
-from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI
+from agentplane.net.peertls.config import CROSSPLANE_PROVIDER_AGENTPLANE_URI, EGRESS_PROXY_URI
 from agentplane.policy_controller.settings import Settings
-from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
+from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import policy_controller
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.testing.manifests import config_map_yaml
@@ -87,6 +87,40 @@ def test_staging_uses_only_crossplane_policy_declarations(staging_manifests: lis
 
 def test_only_crossplane_manages_the_catalog(settings: Settings) -> None:
     assert settings.policy_manager_services == {CROSSPLANE_PROVIDER_AGENTPLANE_URI}
+
+
+def test_workload_resolution_grant_matches_egress_registration_access(
+    settings: Settings, staging_manifests: list[dict[str, Any]]
+) -> None:
+    egress_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
+    assert settings.workload_reader_services == {EGRESS_PROXY_URI}
+    egress_permissions = Rbac(staging_manifests).identity("ServiceAccount", "egress", STAGING_NAMESPACE)
+    required = {
+        Permission(namespace, GROUP, "workloadcredentials", "get") for namespace in settings.workload_namespaces
+    }
+    assert not uncovered(required, egress_permissions)
+
+
+@pytest.mark.parametrize(
+    ("name", "filename", "section"),
+    [
+        ("actions-settings", "settings.yaml", None),
+        ("egress-go-settings", "settings.yaml", None),
+        ("environments-settings", "config.yaml", "environment_service"),
+        ("history-service-config", "config.yaml", None),
+        ("llm-ingress-settings", "settings.yaml", None),
+        ("notifications-settings", "settings.yaml", None),
+        ("sessions-settings", "settings.yaml", None),
+    ],
+)
+def test_workload_receivers_still_use_direct_registration_reads(
+    staging_manifests: list[dict[str, Any]], name: str, filename: str, section: str | None
+) -> None:
+    config = config_map_yaml(staging_manifests, name, filename)
+    if section is not None:
+        config = config[section]
+    assert config.get("resolve_workloads_via_policy_service", False) is False
 
 
 def test_binding_expiry_alerts_use_postgresql_metrics(staging_manifests: list[dict[str, Any]]) -> None:

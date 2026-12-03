@@ -12620,6 +12620,8 @@ data:
       spiffe://agentplane/sandbox-controller: sandbox
       spiffe://agentplane/sessions: session
       spiffe://agentplane/mcp-edge: connection
+    workload_reader_services:
+      - spiffe://agentplane/egress-proxy
     workload_issuer: agentplane-workload
     workload_namespaces:
       - agentplane-staging
