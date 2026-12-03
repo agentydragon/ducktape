@@ -799,6 +799,19 @@ Enabling the RPC puts PolicyService on that receiver's admission path. If the lo
 the receiver refuses the call. PolicyService still reads the registration from Kubernetes.
 [Egress and inference readers](https://github.com/agentydragon/ducktape/pull/21827) · [Platform readers](https://github.com/agentydragon/ducktape/pull/21831)
 
+**Open question. Which registrations may each service resolve?** PolicyService checks the caller's
+service SVID against one allowlist for the method. Every listed service can resolve a known workload
+URI in any namespace the server serves. In staging, egress already has registration reads in all
+three namespaces. Actions can read `agentplane-staging` and `haku-sandbox`, but lacks `haku-ci`.
+Standalone inference, History, Notifications, Sessions and Environments can read only `agentplane-staging`.
+Egress can move first with its current scope.
+
+For the remaining receivers, prefer checking the workload URI's namespace against the namespaces
+granted to the authenticated service SVID before resolving it. That preserves today's read boundaries
+with one configuration mapping. A shared lookup scope is simpler if we explicitly want those
+services to see the Identity and binding behind a known URI across all three namespaces. Either
+choice leaves each receiver responsible for authenticating the peer and authorizing its operation.
+
 Serving cached registrations through an outage would need an explicit freshness bound shared
 by the verifiers. An installation serving external agents only through MCP should be able to
 omit workload registrations and issuance. The MCP edge still authenticates Connections, and
