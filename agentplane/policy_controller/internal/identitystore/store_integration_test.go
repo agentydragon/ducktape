@@ -186,7 +186,7 @@ func TestRetireActionsReadyMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 7); err != nil {
+	if _, err := provider.UpTo(t.Context(), 8); err != nil {
 		t.Fatal(err)
 	}
 	const (
@@ -207,7 +207,7 @@ func TestRetireActionsReadyMigration(t *testing.T) {
 	insert("PolicyBinding", "mixed", firstUID, legacy)
 	insert("PolicyBinding", "untouched", secondUID, noConditions)
 	insert("PolicySet", "mixed", "00000000-0000-0000-0000-000000000003", legacy)
-	if _, err := provider.UpTo(t.Context(), 8); err != nil {
+	if _, err := provider.UpTo(t.Context(), 9); err != nil {
 		t.Fatal(err)
 	}
 	check := func(kind, name, object string, revision int) {
