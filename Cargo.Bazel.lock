@@ -1,5 +1,5 @@
 {
-  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
+  "checksum": "66713482f2c2c5f96a6d879de5aa6a15c3f5ecc75881f2e7a1351d31cbb4b65a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -31230,7 +31230,7 @@
               "target": "paste"
             },
             {
-              "id": "simd_helpers 0.1.0",
+              "id": "simd_helpers 0.1.1",
               "target": "simd_helpers"
             }
           ],
@@ -37836,18 +37836,13 @@
       ],
       "version": "1.2.0"
     },
-    "simd_helpers 0.1.0": {
+    "simd_helpers 0.1.1": {
       "common_attrs": {
-        "deps": [
-          {
-            "id": "quote 1.0.47",
-            "target": "quote"
-          }
-        ],
-        "edition": "2018"
+        "edition": "2021"
       },
       "library_target_name": "simd_helpers",
       "license": "MIT",
+      "license_file": "LICENSE",
       "license_ids": [
         "MIT"
       ],
@@ -37855,8 +37850,8 @@
       "package_url": "https://github.com/lu-zero/simd_helpers",
       "repository": {
         "Http": {
-          "sha256": "95890f873bec569a0362c235787f3aca6e1e887302ba4840839bcc6459c42da6",
-          "url": "https://static.crates.io/crates/simd_helpers/0.1.0/download"
+          "sha256": "f48ea32978b7ad365bd1ecce83827746d5d50dc006a8c85112b7acc3c716e3e7",
+          "url": "https://static.crates.io/crates/simd_helpers/0.1.1/download"
         }
       },
       "targets": [
@@ -37867,7 +37862,7 @@
           }
         }
       ],
-      "version": "0.1.0"
+      "version": "0.1.1"
     },
     "simdutf8 0.1.5": {
       "common_attrs": {
