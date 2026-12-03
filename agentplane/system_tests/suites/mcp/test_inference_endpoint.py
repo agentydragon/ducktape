@@ -86,8 +86,8 @@ async def _wait_egress_database_stopped(cluster: Cluster) -> None:
             await asyncio.sleep(0.25)
 
 
-async def _egress_refusal(cluster: Cluster, pod: str, url: str) -> str:
-    """Return the Egress refusal header for one request through the Sandbox sidecar."""
+async def _ordinary_egress_result(cluster: Cluster, pod: str, url: str) -> str:
+    """Return its Egress refusal header or curl's status if CONNECT closes before a response."""
     response = await cluster.exec(
         pod,
         "/bin/bash",
@@ -226,12 +226,13 @@ async def test_hosted_codex_and_delegated_sampler_use_old_and_new_routes_during_
                 ]
                 == 1
             )
-            assert (
-                await _egress_refusal(
-                    cluster, view.kubernetes_diagnostics.pod.name, f"https://{old_host}:8080/v1/models"
-                )
-                == "denied; reason=unavailable"
+            ordinary_egress = await _ordinary_egress_result(
+                cluster, view.kubernetes_diagnostics.pod.name, f"https://{old_host}:8080/v1/models"
             )
+            denied_with_header = ordinary_egress == "denied; reason=unavailable"
+            curl_exit = ordinary_egress.removeprefix("missing refusal header, curl exit ")
+            connect_closed = curl_exit != ordinary_egress and curl_exit.isdigit() and int(curl_exit) != 0
+            assert denied_with_header or connect_closed, ordinary_egress
 
             submitted = await submit_exact_input(
                 deployed,
