@@ -93,6 +93,7 @@ def test_workload_resolution_grant_matches_egress_registration_access(
     settings: Settings, staging_manifests: list[dict[str, Any]]
 ) -> None:
     egress_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
+    assert egress_settings["resolve_workloads_via_policy_service"] is True
     assert egress_settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     assert settings.workload_reader_services == {EGRESS_PROXY_URI}
     egress_permissions = Rbac(staging_manifests).identity("ServiceAccount", "egress", STAGING_NAMESPACE)
@@ -106,7 +107,6 @@ def test_workload_resolution_grant_matches_egress_registration_access(
     ("name", "filename", "section"),
     [
         ("actions-settings", "settings.yaml", None),
-        ("egress-go-settings", "settings.yaml", None),
         ("environments-settings", "config.yaml", "environment_service"),
         ("history-service-config", "config.yaml", None),
         ("llm-ingress-settings", "settings.yaml", None),
@@ -114,7 +114,7 @@ def test_workload_resolution_grant_matches_egress_registration_access(
         ("sessions-settings", "settings.yaml", None),
     ],
 )
-def test_workload_receivers_still_use_direct_registration_reads(
+def test_other_workload_receivers_still_use_direct_registration_reads(
     staging_manifests: list[dict[str, Any]], name: str, filename: str, section: str | None
 ) -> None:
     config = config_map_yaml(staging_manifests, name, filename)

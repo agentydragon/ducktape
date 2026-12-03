@@ -131,7 +131,7 @@ async def live_session_continues_after_the_reader_roll(
         original_credential_id = await credential_id()
         assert original_credential_id
         # Roll the staged server with the Session already running and the clients still on their
-        # direct readers. Then enable the first pair of clients using the same credential.
+        # direct readers. Enable each client separately using the same credential.
         previous_policy_pods = await _policy_pods(cluster)
         assert len(previous_policy_pods) == 2
         choose_policy: dict[str, object] = {"resolve_workloads_via_policy_service": True}
@@ -151,9 +151,11 @@ async def live_session_continues_after_the_reader_roll(
             # Service endpoints. Restore the fixture replica count before the client roll to
             # exercise a fresh PolicyService connection through the stable Service address.
             await restore_policy_replicas()
-            async with (
-                _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy),
-                _roll_settings(cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy),
-            ):
+            async with _roll_settings(cluster, "egress", "egress-go-settings", "settings.yaml", choose_policy):
                 assert await credential_id() == original_credential_id
-                await check_next_turn("after-reader-roll", "Read the marker after the reader rollout.")
+                await check_next_turn("after-egress-reader-roll", "Read the marker after the egress reader rollout.")
+                async with _roll_settings(
+                    cluster, "llm-ingress", "llm-ingress-settings", "settings.yaml", choose_policy
+                ):
+                    assert await credential_id() == original_credential_id
+                    await check_next_turn("after-reader-roll", "Read the marker after the inference reader rollout.")
