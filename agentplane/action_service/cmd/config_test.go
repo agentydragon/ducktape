@@ -186,6 +186,17 @@ caller_service_account_namespaces: [test-callers, test-more-callers]
 	}
 }
 
+func TestWorkloadCallerNamespacesAreOptionalForServiceOnlyInstallations(t *testing.T) {
+	file := strings.Replace(requiredFile, "caller_service_account_namespaces: [test-agentplane]\n", "", 1)
+	c, err := loadTestConfig(t, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CallerServiceAccountNamespaces) != 0 {
+		t.Errorf("unset caller_service_account_namespaces = %v, want empty", c.CallerServiceAccountNamespaces)
+	}
+}
+
 // testWebPush is a deployment's Web Push settings but the private key, a Secret it sets in the environment.
 const testWebPush = `web_push:
   subject: mailto:test-vapid@agentplane.test

@@ -97,8 +97,11 @@ class Settings(BaseModel):
         description="PolicyService, the one source of every Identity this service reads outside orchestration_v1."
     )
     caller_service_account_namespaces: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
         description="Kubernetes namespaces whose live WorkloadCredentials the SVID resolver reads; "
-        "it does not grant Action approval."
+        "leave empty when this service accepts only service SVIDs and delegated service calls. "
+        "It does not grant Action approval.",
     )
     direct_wait_seconds: float = Field(
         default=DEFAULT_DIRECT_WAIT_SECONDS,

@@ -482,6 +482,13 @@ and watches. Owned workloads retain their existing incarnation checks; standing 
 no Sandbox or Pod. A service certificate proves only its exact SPIFFE ID and supplies no workload,
 ServiceAccount or Pod proof. Headers never choose the caller.
 
+An external-MCP-only installation can omit `caller_service_account_namespaces` and configure only
+remote MCP Action groups. In that mode Actions does not load Kubernetes configuration; workload SVID
+calls are refused, while service SVID authentication and the MCP edge's Connection delegation remain
+available. Pod and `orchestration_v1` groups, or configured workload SVID verification, still require
+Kubernetes at startup. The setting defaults to an empty list and should be omitted in this mode. The
+staging deployment continues to configure workload namespaces.
+
 Operator/BFF calls use the separate `/v1/operator/...` surface, gated by the configured OIDC
 verifier. Without `operator_oidc`, operator requests are refused.
 

@@ -84,14 +84,42 @@ type deps struct {
 	PushTransport http.RoundTripper
 }
 
-func inClusterDeps() (deps, error) {
-	kubeConfig, err := kubeclient.Config("")
+func inClusterDeps(c config) (deps, error) {
+	return runtimeDeps(c, func() (*rest.Config, error) { return kubeclient.Config("") })
+}
+
+func runtimeDeps(c config, loadKubernetes func() (*rest.Config, error)) (deps, error) {
+	d := deps{PushTransport: observability.HTTPTransport(http.DefaultTransport)}
+	if !c.needsKubernetes() {
+		return d, nil
+	}
+	kubeConfig, err := loadKubernetes()
 	if err != nil {
 		return deps{}, err
 	}
 	// Live credential checks retain server-side API Priority and Fairness throttling.
 	kubeConfig.QPS = -1
-	return deps{Kube: kubeConfig, PushTransport: observability.HTTPTransport(http.DefaultTransport)}, nil
+	d.Kube = kubeConfig
+	return d, nil
+}
+
+// needsKubernetes is whether this installation runs a Kubernetes-backed executor or resolves
+// workload SVIDs to live WorkloadCredentials. Service SVIDs and Connection delegation are
+// independent of those cluster reads.
+func (c config) needsKubernetes() bool {
+	if len(c.CallerServiceAccountNamespaces) > 0 {
+		return true
+	}
+	if c.ActionGroups == nil {
+		return false
+	}
+	for _, group := range c.ActionGroups.Groups() {
+		switch group.Executor.(type) {
+		case catalog.PodBinding, catalog.OrchestrationBinding:
+			return true
+		}
+	}
+	return false
 }
 
 // run serves on the configured address until ctx ends, authenticating workload and service SVIDs
@@ -100,7 +128,7 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate Action Service database: %w", err)
 	}
-	cluster, err := inClusterDeps()
+	cluster, err := inClusterDeps(c)
 	if err != nil {
 		return err
 	}
@@ -177,6 +205,9 @@ func sandboxExecutors(
 			continue
 		}
 		if kubeClient == nil {
+			if kube == nil {
+				return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", key)
+			}
 			var err error
 			if kubeClient, err = kubernetes.NewForConfig(kube); err != nil {
 				return nil, err
@@ -249,6 +280,9 @@ func orchestrationExecutors(
 		binding, isOrchestration := group.Executor.(catalog.OrchestrationBinding)
 		if !isOrchestration {
 			continue
+		}
+		if kube == nil {
+			return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", key)
 		}
 		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, policy, environment, dispatcher, history, directWait, patternBudget)
 		if err != nil {
@@ -344,7 +378,10 @@ func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUI
 			return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
 		}
 	}
-	if c.RPC.HasSPIFFE() {
+	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 {
+		if d.Kube == nil {
+			return nil, errors.New("workload SVID verification requires Kubernetes")
+		}
 		options.SVID, err = auth.NewKubernetesSVIDResolver(d.Kube, c.CallerServiceAccountNamespaces, identities)
 		if err != nil {
 			return nil, err

@@ -236,6 +236,56 @@ func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
 	}
 }
 
+func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
+	remoteMCP := defaultConfig()
+	remoteMCP.ActionGroups = newCatalog(t, `{"test-mcp": `+mcpGroup("http://127.0.0.1:12345/mcp")+`}`)
+	loadCalls := 0
+	d, err := runtimeDeps(remoteMCP, func() (*rest.Config, error) {
+		loadCalls++
+		return nil, errors.New("Kubernetes must not be loaded")
+	})
+	if err != nil || loadCalls != 0 || d.Kube != nil {
+		t.Fatalf("remote MCP dependencies = %+v, %v; kube loads = %d", d, err, loadCalls)
+	}
+
+	for name, c := range map[string]config{
+		"workload caller verification": func() config {
+			c := remoteMCP
+			c.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+			return c
+		}(),
+		"Pod executor": func() config {
+			c := remoteMCP
+			c.ActionGroups = sandboxGroups(t, "test-agentplane", `[]`)
+			return c
+		}(),
+		"orchestration executor": func() config {
+			c := remoteMCP
+			c.ActionGroups = newCatalog(t, `{"test-orchestration": {"title": "t", "description": "d",
+				"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}}`)
+			return c
+		}(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			loadCalls = 0
+			_, err := runtimeDeps(c, func() (*rest.Config, error) {
+				loadCalls++
+				return nil, errors.New("Kubernetes unavailable")
+			})
+			if err == nil || loadCalls != 1 {
+				t.Fatalf("runtimeDeps error = %v, kube loads = %d; want a failed dependency load", err, loadCalls)
+			}
+		})
+	}
+
+	verified := remoteMCP
+	verified.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+	verified.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+	if _, err := gate(verified, deps{}, nil, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+		t.Fatalf("workload SVID gate without Kubernetes = %v; want fail closed", err)
+	}
+}
+
 func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
 	target := nettest.RefusingAddress(t)
