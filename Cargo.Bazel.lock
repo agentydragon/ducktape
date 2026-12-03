@@ -1,5 +1,5 @@
 {
-  "checksum": "cd20e4378b133ee3bd02cadecb8947b7531421efb5d30c6db03d71536d3641e8",
+  "checksum": "735ca0ef9343a63c3085fbfdd325e83e9e3f3ccd431e24d56f4b560b964e923c",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -5999,7 +5999,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "unicode-segmentation 1.13.2",
+            "id": "unicode-segmentation 1.13.3",
             "target": "unicode_segmentation"
           },
           {
@@ -6504,7 +6504,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "unicode-segmentation 1.13.2",
+            "id": "unicode-segmentation 1.13.3",
             "target": "unicode_segmentation"
           }
         ],
@@ -6538,7 +6538,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "unicode-segmentation 1.13.2",
+            "id": "unicode-segmentation 1.13.3",
             "target": "unicode_segmentation"
           }
         ],
@@ -22635,7 +22635,7 @@
             "target": "unicode_normalization"
           },
           {
-            "id": "unicode-segmentation 1.13.2",
+            "id": "unicode-segmentation 1.13.3",
             "target": "unicode_segmentation"
           },
           {
@@ -35072,7 +35072,7 @@
               "target": "radix_trie"
             },
             {
-              "id": "unicode-segmentation 1.13.2",
+              "id": "unicode-segmentation 1.13.3",
               "target": "unicode_segmentation"
             },
             {
@@ -38505,7 +38505,7 @@
             "target": "serde"
           },
           {
-            "id": "unicode-segmentation 1.13.2",
+            "id": "unicode-segmentation 1.13.3",
             "target": "unicode_segmentation"
           }
         ],
@@ -42753,7 +42753,7 @@
             "target": "unicode_normalization_alignments"
           },
           {
-            "id": "unicode-segmentation 1.13.2",
+            "id": "unicode-segmentation 1.13.3",
             "target": "unicode_segmentation"
           },
           {
@@ -44831,7 +44831,7 @@
       ],
       "version": "0.1.4"
     },
-    "unicode-segmentation 1.13.2": {
+    "unicode-segmentation 1.13.3": {
       "common_attrs": {
         "edition": "2018"
       },
@@ -44846,8 +44846,8 @@
       "package_url": "https://github.com/unicode-rs/unicode-segmentation",
       "repository": {
         "Http": {
-          "sha256": "9629274872b2bfaf8d66f5f15725007f635594914870f65218920345aa11aa8c",
-          "url": "https://static.crates.io/crates/unicode-segmentation/1.13.2/download"
+          "sha256": "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8",
+          "url": "https://static.crates.io/crates/unicode-segmentation/1.13.3/download"
         }
       },
       "targets": [
@@ -44858,7 +44858,7 @@
           }
         }
       ],
-      "version": "1.13.2"
+      "version": "1.13.3"
     },
     "unicode-width 0.1.14": {
       "common_attrs": {
