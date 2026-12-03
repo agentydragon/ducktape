@@ -28,7 +28,7 @@ RUN pip install --no-cache-dir \
     numpy==2.5.5 \
     scipy==1.18.1 \
     statsmodels==0.15.0 \
-    python-dateutil==2.9.0.post0 \
+    python-dateutil==4.0.0 \
     scikit-learn==1.9.1 \
     pymc==6.4.0 \
     arviz==1.3.0 \
