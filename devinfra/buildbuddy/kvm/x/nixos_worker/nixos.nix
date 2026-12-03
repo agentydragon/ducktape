@@ -35,7 +35,10 @@ let
   );
 in
 {
-  imports = [ ../../../../../nix/nixos/modules/vm-hardware.nix ];
+  imports = [
+    ../../../../../nix/nixos/modules/vm-hardware.nix
+    ./disk_headroom
+  ];
 
   networking.hostName = "buildbuddy-kvm-worker-spike";
   networking.firewall.allowedTCPPorts = [
