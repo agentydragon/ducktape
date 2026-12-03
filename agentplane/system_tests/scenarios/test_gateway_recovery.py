@@ -133,5 +133,39 @@ async def test_resume_assertions_wait_for_later_events(replacement: bool) -> Non
         event_stream.cancel.assert_called_once_with()
 
 
+@pytest.mark.parametrize("success", [False, True])
+async def test_gateway_process_start_requires_successful_live_handle(success: bool) -> None:
+    call_id = "start-budget-process"
+    initial = request("initial", "setup complete")
+    if success:
+        blocks = ["Script completed\nWall time 1.0 seconds\nOutput:\n", '{"session_id":20308,"output":""}']
+    else:
+        refusal = {
+            "method": "process/start",
+            "phase": "connection",
+            "execution_session_id": "native-session",
+            "request_outcome": "not_dispatched",
+            "environment_state": "STATE_NOT_READY",
+        }
+        blocks = ["Script failed\nWall time 2.3 seconds\nOutput:\n", "Script error:\n" + json.dumps(refusal)]
+    response = replace(request(call_id, ""), tool_outputs=[ToolOutput(call_id, blocks)])
+    model: CodexModel = create_autospec(CodexModel, instance=True)
+    cast(AsyncMock, model.request).return_value = response
+
+    start = gateway_recovery._start_gateway_process(
+        model,
+        initial,
+        call_id=call_id,
+        command="printf marker",
+        process_handle="original-handle",
+        result_expression="started",
+    )
+    if success:
+        assert await start is response
+    else:
+        with pytest.raises(AssertionError, match="STATE_NOT_READY"):
+            await start
+
+
 if __name__ == "__main__":
     pytest_bazel.main()
