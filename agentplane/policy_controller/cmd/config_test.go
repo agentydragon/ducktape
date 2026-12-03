@@ -256,7 +256,17 @@ func TestUnknownSettingIsRefused(t *testing.T) {
 	}
 }
 
-func TestIdentityStoreIsRequiredAndKnown(t *testing.T) {
+func TestIdentityStoreCanBeOmitted(t *testing.T) {
+	settings := requiredSettings()
+	delete(settings, "identity_store")
+	writeSettings(t, settings)
+	c, err := loadConfig()
+	if err != nil || c.IdentityStore != nil {
+		t.Fatalf("omitted identity_store: %+v, %v", c, err)
+	}
+}
+
+func TestUnknownIdentityStoreValuesAreRefused(t *testing.T) {
 	for _, value := range []string{"", "kubernetes", "etcd"} {
 		settings := requiredSettings()
 		settings["identity_store"] = value
@@ -272,7 +282,7 @@ func TestDatabaseIdentityStoreIsAccepted(t *testing.T) {
 	settings["identity_store"] = "database"
 	writeSettings(t, settings)
 	c, err := loadConfig()
-	if err != nil || c.IdentityStore != identityStoreDatabase {
+	if err != nil || c.IdentityStore == nil || *c.IdentityStore != identityStoreDatabase {
 		t.Fatalf("identity_store database: %+v, %v", c, err)
 	}
 }
@@ -293,7 +303,8 @@ func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
 	}
 	writeSettings(t, requiredSettings())
 	c, err := loadConfig()
-	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 || c.IdentityStore != identityStoreDatabase {
+	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 ||
+		c.IdentityStore == nil || *c.IdentityStore != identityStoreDatabase {
 		t.Fatalf("database settings = %+v, error %v", c, err)
 	}
 }
