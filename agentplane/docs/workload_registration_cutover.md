@@ -1,0 +1,67 @@
+# Moving workload registration to PolicyService
+
+Registration answers whether a workload credential may act as an Identity. Provisioning requests
+and renews the certificate and delivers the key in a Kubernetes Secret. PostgreSQL will own
+registration; Kubernetes and cert-manager will still provision certificates. No private key or
+certificate body belongs in a registration row.
+
+## Writer inventory
+
+| Path                     | Current ownership and checks                                                                                                                                                                                                                                                                                           | Required replacement                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sandbox Controller       | Kubernetes requester writes spec using the exact Sandbox controller UID. It requests before starting Pods or VMIs, then accepts the identified Pod or VMI, with the launcher Pod recorded separately. Suspension and subject changes revoke; Kubernetes garbage collection covers a deleted Sandbox.                   | Use a Sandbox Controller SVID scoped to configured namespaces. Check the live Sandbox UID and its Identity on create/bind; use stored owner and registration UID on revoke. Delayed work for an older Sandbox cannot overwrite or revoke a successor. Sweep orphaned registrations by exact owner UID and live Kubernetes state, and act on a confirmed missing/replaced owner only.                              |
+| Action Service           | Ownerless box requests pin the authenticated caller's Identity UID via labels and spec. The box Pod is a child of the WorkloadCredential and proves its start ID via its label. Dispose revokes before removing the Pod.                                                                                               | Give the Actions SVID its own configured namespaces. Preserve the delegated subject and exact box incarnation through create, bind, and revoke. Verify the binding's Pod and start ID; delayed disposal must not touch a replacement. Before removing the CRD, replace or detach the Pod's Kubernetes owner reference and implement explicit cleanup.                                                             |
+| Git/standing workload    | Flux applies and prunes ownerless, unbound records. It follows the named Identity instead of pinning a UID. A subject change replaces the record and rotates its ID. Normal renewal keeps the URI and stable Secret name.                                                                                              | Move to a declarative PolicyService adapter with a separately scoped writer and an explicit owner/desired-resource identity; it may reconcile only standing records. Fence deletion to the record incarnation it observed. Retargeting must revoke/recreate rather than editing a live subject. Do not let Flux prune the old native objects while any live Certificate or Pod depends on their owner references. |
+| Policy Controller issuer | Its leader updates status, chooses and stores the ID before requesting a Certificate, then updates readiness; only it may request workload URIs from the ClusterIssuer. The Certificate carries a WorkloadCredential owner reference. Its Secret is identified by matching UID/ID labels and cert-manager annotations. | Use an issuer-only write path that checks both registration UID and version. Keep the same Certificate, Secret, UID label and URI for live imports. Hand over resource ownership before removing CRDs. Sweep superseded or revoked artifacts by verified provenance with Kubernetes UID preconditions. Keep cert-manager admission in place.                                                                      |
+
+The resolver matches the exact URI and accepted binding on each admission. Pinned subjects must
+still match a live Identity UID. Standing registrations must still follow the current Identity of
+their name. A name-only pin must never be inferred or added during import. Identity deletion and
+registration creation also need a common transaction fence in database mode, so any reference guard
+moves with the authority.
+
+## Review and rollout order
+
+1. Move admission receivers to PolicyService while Kubernetes is authoritative. Remove direct
+   registration read permission only from migrated receivers; issuer/watch, Sandbox requesters,
+   Action inventory, environment status and launcher admission checks have separate dependencies.
+2. Install the inactive schema and deploy authorized writer and issuer adapters while Kubernetes
+   remains authoritative. Preserve cert-manager's ClusterIssuer, trust roots, keys and TLS
+   endpoints. An installed schema does not copy registrations and is not a second authority.
+3. In an isolated test stack, exercise writer/issuer transitions, owner cleanup, a paused migration,
+   and rollback without resurrecting stale URIs. Reconnect with an existing certificate at the same
+   address and TLS settings, authenticate and accept the existing Session's next turn. Check that a
+   lost transport does not cause an unsafe replay. Confirm issuance/renewal still deliver Secrets.
+4. To activate PostgreSQL, first observe that all readers use PolicyService. Drain or deny native
+   spec and status writers, including deletes, standing Git reconciliation and controller GC.
+   Kubernetes admission/RBAC must enforce the fence cluster-wide; an old replica must not bypass
+   it. Hold owner changes that would invalidate the snapshot, or replay the authoritative owner
+   events before opening admission. Read one consistent Kubernetes list from all enrolled
+   namespaces at a recorded resource version; include deleting rows so they import as revoked.
+   Reconcile the count and exact set of accepted IDs, then import and advance authority in one
+   transaction. The database epoch fences pre-cutover operations; it is not a substitute for the
+   Kubernetes fence. Enable the new writer/provisioner together with this authority. Missing SQL
+   rows, a stale epoch or a database outage must never fall back to the pre-cutover CRDs.
+5. Retire the CRD only after live Certificates and box Pods no longer depend on its owner references,
+   and after replacing every remaining native read, watch, status update, identity guard and GC
+   dependency. Run the session, revocation and issuance tests again after retirement.
+
+## Rollback
+
+Before authority moves, restore Kubernetes writers only after confirming that Kubernetes remains
+authoritative. After it moves, a schema or image downgrade must not make Kubernetes authoritative:
+its old registrations may include credentials that PostgreSQL has since revoked or replaced.
+
+Prefer rolling back service binaries that still speak to the same authority. To pause database
+admission and writes, fence the epoch and export only current records. If reversal is abandoned,
+resume the database with a fresh epoch; revoked rows remain revoked. Reversing to Kubernetes needs
+a separately verified reverse migration that reconciles every registration including absent/revoked
+ones and repairs any Kubernetes resource ownership that uses the registration UID. Do not point
+readers or writers at stale Kubernetes records, and do not clear the Kubernetes fence without that
+proof. The initial storage slice does not implement a reverse Kubernetes switch.
+
+A normal proxy replica rollout may close CONNECT tunnels. Existing clients must be able to
+reconnect with their original trust settings and live credentials, and the existing Session must
+accept its next turn. A freeze that stops admissions, a changed or lost credential, or a rollback
+that requires session recovery is a disruption: warn before deploying the stage and specify which
+operation causes it and how to recover. None of the storage-only changes activates these steps.

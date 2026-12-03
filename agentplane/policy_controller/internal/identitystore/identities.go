@@ -161,6 +161,9 @@ func (s *Store) Delete(ctx context.Context, name string, uid uuid.UUID, validate
 		if err := refuseWhileClaimed(ctx, tx, uid); err != nil {
 			return err
 		}
+		if err := refuseRegistrationReferences(ctx, tx, name, uid); err != nil {
+			return err
+		}
 		policies := &PolicyTx{ctx: ctx, tx: tx}
 		if err := policies.deleteIdentityBindings(uid, validateOnly); err != nil {
 			return err
