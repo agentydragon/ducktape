@@ -18,11 +18,18 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// SVIDResolver resolves an already verified workload leaf to the subject its WorkloadCredential
-// names. Its reader must read the API server directly: a certificate never preserves the authority
-// of a deleted record or a replaced credential ID.
+// SVIDResolver resolves an already verified workload leaf to the subject its live
+// WorkloadCredential names.
 type SVIDResolver struct {
-	records *resolver.Resolver
+	records resolver.PeerResolver
+}
+
+// NewSVIDResolverWithRecords uses an authoritative registration reader selected at startup.
+func NewSVIDResolverWithRecords(records resolver.PeerResolver) (*SVIDResolver, error) {
+	if records == nil {
+		return nil, errors.New("a live WorkloadCredential resolver is required")
+	}
+	return &SVIDResolver{records: records}, nil
 }
 
 func NewSVIDResolver(objects client.Reader, namespaces []string, identities IdentityUIDReader) (*SVIDResolver, error) {
@@ -30,7 +37,7 @@ func NewSVIDResolver(objects client.Reader, namespaces []string, identities Iden
 	if err != nil {
 		return nil, err
 	}
-	return &SVIDResolver{records: records}, nil
+	return NewSVIDResolverWithRecords(records)
 }
 
 // NewKubernetesSVIDResolver creates an uncached reader for a service's SVID boundary.
@@ -39,7 +46,7 @@ func NewKubernetesSVIDResolver(config *rest.Config, namespaces []string, identit
 	if err != nil {
 		return nil, err
 	}
-	return &SVIDResolver{records: records}, nil
+	return NewSVIDResolverWithRecords(records)
 }
 
 // ResolveSubject authenticates a gRPC TLS peer. The listener must use the transport
