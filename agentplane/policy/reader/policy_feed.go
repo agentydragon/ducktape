@@ -92,13 +92,29 @@ func followFeed[T any](next func() (frame[T], error), namespace string, current 
 		}
 		switch {
 		case f.complete && pending != nil:
+			var removed []string
 			for name := range current {
 				if _, found := pending[name]; !found {
-					remove(name)
+					delete(current, name)
+					removed = append(removed, name)
 				}
 			}
+			upserts := make([]T, 0, len(pending))
 			for _, record := range pending {
-				apply(record)
+				current[record.identity.GetName()] = record.identity.GetUid()
+				upserts = append(upserts, record.value)
+			}
+			for _, handler := range handlers {
+				if handler.snapshot != nil {
+					handler.snapshot(upserts, removed)
+					continue
+				}
+				for _, name := range removed {
+					handler.remove(name)
+				}
+				for _, record := range upserts {
+					handler.put(record)
+				}
 			}
 			pending = nil
 			completed()

@@ -40,6 +40,7 @@ async def catalog(
             directory=tmp_path / "policy-service",
             client_uris={WRITER_URI, EGRESS_PROXY_URI},
             writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
+            workload_reader_uris=frozenset({EGRESS_PROXY_URI}),
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
             identity_store=IdentityStore.DATABASE,
         ) as controller:
@@ -156,6 +157,17 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
                     binding_name="test-binding",
                     binding_uid=str(uuid4()),
                 ),
+                timeout=_TIMEOUT,
+            )
+        assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE
+
+
+async def test_workload_lookup_requires_kubernetes(catalog: PolicyController) -> None:
+    async with catalog.channel(EGRESS_PROXY_URI) as channel:
+        reader = rpc.PolicyServiceStub(channel)
+        with pytest.raises(grpc.aio.AioRpcError) as unavailable:
+            await reader.ResolveWorkloadCredential(
+                pb.ResolveWorkloadCredentialRequest(uri="spiffe://agentplane/catalog/test-agent/test-id"),
                 timeout=_TIMEOUT,
             )
         assert unavailable.value.code() == grpc.StatusCode.UNAVAILABLE

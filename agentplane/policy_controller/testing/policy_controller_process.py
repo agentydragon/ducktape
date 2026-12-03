@@ -158,6 +158,7 @@ async def policy_controller(
     database_url: str,
     identity_store: IdentityStore,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
+    workload_reader_uris: frozenset[ServiceSPIFFEID] = frozenset(),
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
@@ -172,7 +173,10 @@ async def policy_controller(
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
     client_files = await asyncio.to_thread(
-        _issue_clients, ca, client_uris | writer_uris | {POLICY_MANAGER_URI}, directory / "client"
+        _issue_clients,
+        ca,
+        client_uris | writer_uris | workload_reader_uris | {POLICY_MANAGER_URI},
+        directory / "client",
     )
     ca_file, _ = write_ca(ca, directory, "ca")
     # Both listeners are inherited: a port released before the child binds can be taken by a parallel test.
@@ -192,6 +196,7 @@ async def policy_controller(
             ),
             reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
             writer_services=writer_uris,
+            workload_reader_services=workload_reader_uris,
             policy_manager_services=frozenset({POLICY_MANAGER_URI}),
             identity_store=identity_store,
             database_max_connections=4,

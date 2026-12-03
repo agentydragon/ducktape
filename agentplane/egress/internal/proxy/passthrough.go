@@ -53,12 +53,20 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 	}
 	if !p.commitAdmission(request, client, host, port, outcome{
 		caller: caller, pin: pin, decision: policy.Allowed{ClusterInternal: true},
-		current: p.options.Policy.Health.Available,
 	}) {
 		deny(w, decision.Unavailable)
 		return
 	}
-	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(request.Context(), "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
+	subject := policySubject(caller.subject)
+	ctx, stop, ok := p.track(request.Context(), func(bool) bool {
+		return p.options.Policy.Rules.KnowsIdentity(subject)
+	}, client.abort)
+	if !ok {
+		deny(w, decision.Unavailable)
+		return
+	}
+	defer stop()
+	upstream, err := (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, "tcp", net.JoinHostPort(pin.Address.String(), strconv.Itoa(port)))
 	if err != nil {
 		refuse(decision.Unavailable, caller)
 		return
@@ -68,7 +76,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		refuse(decision.Unavailable, caller)
 		return
 	}
-	if _, err := p.authenticate(request.Context(), client, false); err != nil {
+	if _, err := p.authenticate(ctx, client, false); err != nil {
 		refuse(authenticationFailure(request, host, port, err), nil)
 		return
 	}
@@ -78,7 +86,7 @@ func (p *Proxy) connectPassthrough(w http.ResponseWriter, request *http.Request,
 		return
 	}
 	defer incoming.Close()
-	if !p.tunnels.add(incoming) {
+	if ctx.Err() != nil || !p.tunnels.add(incoming) {
 		return
 	}
 	defer p.tunnels.remove(incoming)

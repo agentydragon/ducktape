@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
@@ -32,9 +33,11 @@ type Service struct {
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
 	// when it is off, since no record is issued then.
-	workloadNamespaces []string
-	workloadWriters    WorkloadWriterNamespaces
-	objects            client.WithWatch
+	workloadNamespaces     []string
+	objects                client.WithWatch
+	workloadResolver       *resolver.Resolver
+	workloadReaderServices []string
+	workloadWriters        WorkloadWriterNamespaces
 	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store
@@ -232,6 +235,10 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
+	workloadReader, err := auth.Services(s.workloadReaderServices)
+	if err != nil {
+		return nil, err
+	}
 	workloadWriter, err := s.workloadWriterRule()
 	if err != nil {
 		return nil, err
@@ -245,6 +252,7 @@ func (s *Service) Methods() (auth.Methods, error) {
 		return nil, err
 	}
 	methods := auth.Methods{
+		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:          workloadReader,
 		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:    standingWriter,
 		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName: standingWriter,
 		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName: standingWriter,

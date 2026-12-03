@@ -219,6 +219,7 @@ manifest:
     jsii: jsii
     jsonlines: jsonlines
     jsonpatch: jsonpatch
+    jsonpatch_cli: jsonpatch
     jsonpath_ng: jsonpath_ng
     jsonpointer: jsonpointer
     jsonref: jsonref
@@ -260,7 +261,6 @@ manifest:
     mpl_toolkits.axes_grid1: matplotlib
     mpl_toolkits.axisartist: matplotlib
     mpl_toolkits.mplot3d: matplotlib
-    msgpack: msgpack
     msgspec: msgspec
     multidict: multidict
     multipart: python_multipart

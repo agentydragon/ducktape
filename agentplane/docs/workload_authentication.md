@@ -189,6 +189,21 @@ the launcher relay); replacing an incarnation revokes its key through a fresh cr
 verifiers resolve the live record and Identity. No forwarded Kubernetes token supplements that
 proof. The cluster has no CRL or OCSP.
 
+### PolicyService lookup
+
+PolicyService exposes native gRPC `ResolveWorkloadCredential` for a verifier named in
+`workload_reader_services`. The verifier still verifies the presenting TLS peer and checks its own
+served namespace. It sends the canonical URI from that peer's leaf over service mTLS and uses the
+returned live Identity UID, accepted Pod or VMI binding, and controller and Pod provenance as
+required by its endpoint. PolicyService reads the Kubernetes registration directly and reads the
+Identity from PostgreSQL. It compares the exact URI and credential ID, and does not treat a
+controller reference as an independent liveness check of the owner. Neither a lookup grant nor a
+lookup result allows writes.
+
+A non-current credential or subject returns `NOT_FOUND`. An unavailable backend or no
+configured Kubernetes workload lookup returns `UNAVAILABLE`. The caller refuses the workload on
+either error. The allowlist defaults to empty; existing verifiers still use their current path.
+
 ### Receiver proof and WorkloadCredential access
 
 Every workload receiver must identify the credential from its own verified TLS peer, enforce its

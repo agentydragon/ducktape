@@ -82,6 +82,18 @@ go_test(
 )
 
 go_test(
+    name = "kubernetes_deps_test",
+    srcs = ["kubernetes_deps_test.go"],
+    embed = [":main_lib"],
+    deps = [
+        "//agentplane/action_service/internal/admission/catalog",
+        "//agentplane/identity/auth/listener",
+        "@in_gopkg_yaml_v3//:yaml_v3",
+        "@io_k8s_client_go//rest",
+    ],
+)
+
+go_test(
     name = "executors_test",
     srcs = [
         "executors_test.go",

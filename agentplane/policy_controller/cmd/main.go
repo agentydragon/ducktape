@@ -111,6 +111,9 @@ func run(c config) error {
 	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
 		return err
 	}
+	if err := api.ConfigureWorkloadResolution(c.WorkloadReaderServices); err != nil {
+		return err
+	}
 	methods, err := api.Methods()
 	if err != nil {
 		return err
@@ -195,11 +198,13 @@ func setupKubernetes(c config, store *identitystore.Store) (manager.Manager, cli
 		&rbacv1.RoleBinding{}:        {Label: ours},
 		&rbacv1.ClusterRoleBinding{}: {Label: ours},
 	}
-	issuesWorkloadCredentials := c.WorkloadIssuer != ""
-	if issuesWorkloadCredentials {
+	if len(c.WorkloadNamespaces) != 0 {
 		if err := workloadapi.AddToScheme(scheme); err != nil {
 			return nil, nil, err
 		}
+	}
+	issuesWorkloadCredentials := c.WorkloadIssuer != ""
+	if issuesWorkloadCredentials {
 		// Its records and the Certificates it creates for them, in the namespaces it issues for.
 		byObject[&workloadapi.WorkloadCredential{}] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}
 		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(c.WorkloadNamespaces...)}

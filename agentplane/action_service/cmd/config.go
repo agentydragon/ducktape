@@ -175,10 +175,6 @@ func (c *config) validate() error {
 	if err := c.PolicyService.Validate(peertls.ActionsURI); err != nil {
 		return err
 	}
-	if len(c.CallerServiceAccountNamespaces) == 0 {
-		return errors.New("caller_service_account_namespaces must list at least one namespace")
-	}
-
 	if c.WebPush.Configured() {
 		if err := c.WebPush.Validate(); err != nil {
 			return err

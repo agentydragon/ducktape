@@ -128,6 +128,7 @@ type lab struct {
 	address        string
 	roots          *x509.CertPool
 	proxyClientTLS *tls.Config
+	proxyTLS       *tls.Config
 	proxyCA        *transporttesting.CA
 	workload       workloadauthtesting.Workload
 	// policy owns the Identity view the proxy's SVID resolver reads; an Identity created after the lab starts goes through it.
@@ -160,7 +161,7 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.SessionsURI)
+	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.EgressProxyURI)
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, identityPolicy, runner.Namespace, name).Workload
 	runner = workload.Principal.Account
 	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
@@ -196,6 +197,7 @@ func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap
 		records:        &records{},
 		roots:          interceptRoot,
 		proxyClientTLS: proxyClientTLS,
+		proxyTLS:       proxyTLS,
 		proxyCA:        proxyCA,
 		workload:       workload,
 		policy:         identityPolicy,
@@ -281,7 +283,12 @@ func (l *lab) allow(rules ...policyapi.Rule) {
 
 func (l *lab) start(t *testing.T, tlsConfig *tls.Config) {
 	t.Helper()
-	proxy, err := New(l.options)
+	l.proxy, l.address = startProxy(t, l.options, tlsConfig)
+}
+
+func startProxy(t *testing.T, options Options, tlsConfig *tls.Config) (*Proxy, string) {
+	t.Helper()
+	proxy, err := New(options)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,9 +296,9 @@ func (l *lab) start(t *testing.T, tlsConfig *tls.Config) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.proxy, l.address = proxy, listener.Addr().String()
 	go proxy.Serve(tls.NewListener(listener, tlsConfig))
 	t.Cleanup(func() { proxy.Drain(context.Background()) })
+	return proxy, listener.Addr().String()
 }
 
 func (l *lab) upstream(t *testing.T, name string, tlsEnabled bool, handler http.Handler) (*httptest.Server, *countedListener) {
@@ -348,7 +355,12 @@ func (l *lab) tunnelPresenting(t *testing.T, port string, tlsEnabled bool, extra
 // tunnelWith opens a tunnel presenting the client certificate of proxyTLS.
 func (l *lab) tunnelWith(t *testing.T, proxyTLS *tls.Config, port string, tlsEnabled bool, extra string) (net.Conn, *http2.ClientConn) {
 	t.Helper()
-	connection, response := l.connectWithTLS(t, proxyTLS, fixtureHost+":"+port, extra)
+	return l.tunnelAt(t, l.address, proxyTLS, port, tlsEnabled, extra)
+}
+
+func (l *lab) tunnelAt(t *testing.T, addr string, proxyTLS *tls.Config, port string, tlsEnabled bool, extra string) (net.Conn, *http2.ClientConn) {
+	t.Helper()
+	connection, response := connectAt(t, addr, proxyTLS, fixtureHost+":"+port, extra)
 	if response.StatusCode != 200 {
 		t.Fatalf("CONNECT: %s", response.Status)
 	}
@@ -376,16 +388,33 @@ func (l *lab) connect(t *testing.T, authority, headers string) (net.Conn, *http.
 
 func (l *lab) connectWithTLS(t *testing.T, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
 	t.Helper()
-	connection, err := tls.Dial("tcp", l.address, tlsConfig)
+	return connectAt(t, l.address, tlsConfig, authority, headers)
+}
+
+func connectAt(t *testing.T, addr string, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
+	t.Helper()
+	return connectAtWithin(t, bounded(t), addr, tlsConfig, authority, headers)
+}
+
+func connectAtWithin(t *testing.T, ctx context.Context, addr string, tlsConfig *tls.Config, authority, headers string) (net.Conn, *http.Response) {
+	t.Helper()
+	connection, err := (&tls.Dialer{Config: tlsConfig}).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { connection.Close() })
+	deadline, _ := ctx.Deadline()
+	if err := connection.SetDeadline(deadline); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := fmt.Fprintf(connection, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n%s\r\n", authority, authority, headers); err != nil {
 		t.Fatal(err)
 	}
 	response, err := http.ReadResponse(bufio.NewReader(connection), &http.Request{Method: "CONNECT"})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := connection.SetDeadline(time.Time{}); err != nil {
 		t.Fatal(err)
 	}
 	return connection, response
@@ -775,7 +804,6 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 		status       int
 		first, later decision.Reason
 	}{
-		"binding":             {http.StatusForbidden, decision.NoBinding, decision.NoBinding},
 		"failing watch":       {http.StatusBadGateway, decision.Unavailable, decision.Unavailable},
 		"revoked credential":  {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
 		"changed incarnation": {http.StatusForbidden, decision.TokenRejected, decision.TokenRejected},
@@ -789,8 +817,6 @@ func TestExistingConnectionRevocationStalenessAndAuthCleanup(t *testing.T) {
 				t.Fatalf("initial request=%d", got)
 			}
 			switch change {
-			case "binding":
-				l.index.Rules.DeleteBinding("runner")
 			case "failing watch":
 				failWatch(l, policy.Secrets)
 			case "revoked credential", "changed incarnation":
