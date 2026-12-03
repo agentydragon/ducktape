@@ -627,13 +627,18 @@ the destination. The chart already derives addresses from service references. Th
 reads its routes at startup.
 [HTTP routes](../../cluster/cdk8s/agentplane/workload_routes.py) · [gRPC routes](../../cluster/cdk8s/agentplane/platform_routes.py) · [Tunnel targets](../../cluster/cdk8s/agentplane/chart.py) · [Tunnel admission](https://github.com/agentydragon/ducktape/blob/e4e6fb9440ab0d439b7795129041d2d605482cbb/agentplane/egress/internal/proxy/passthrough.go)
 
-**Open question.** Should central egress be allowed to act for the mTLS-authenticated
+**Open question for HTTP routes.** Should each sandbox sidecar carry the routes for
+Agentplane services, or should the central egress proxy map stable service names to backend
+addresses? With the map at central, a backend address could change without updating every
+sidecar. Central could still tunnel TLS so the sidecar verifies the destination and the
+destination authenticates the sandbox.
+
+**Open question for Identity delegation.** Should central egress be allowed to act for the mTLS-authenticated
 Identities of connected sandboxes when it calls other Agentplane services? The operator sees
 two desirable properties: a sandbox needs to reach only central for outbound calls, and as
 few components as possible can assert an Identity to another service. A single network
-entry point can satisfy both if central carries end-to-end TLS. In either design central
-could map stable logical names to deployment addresses, so moving a backend requires no
-sandbox update. Compare these two ways to serve a request:
+entry point can satisfy both if central carries end-to-end TLS. Compare the two ways central
+could serve a request:
 
 - **End-to-end mTLS through central.** Central looks up the logical name and opens a tunnel.
   The sidecar can verify the destination with one naming rule if service certificates carry
