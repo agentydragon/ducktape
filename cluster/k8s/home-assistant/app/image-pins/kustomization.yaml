@@ -4,6 +4,6 @@ images:
   - name: git.allegedly.works/ducktape-ci/homeassistant-component-installer
     newTag: devel-20261202093627-81ce228 # {"$imagepolicy": "flux-system:homeassistant-component-installer:tag"}
   - name: git.allegedly.works/ducktape-ci/homeassistant-onboarding
-    newTag: devel-20261202093900-81ce228 # {"$imagepolicy": "flux-system:homeassistant-onboarding:tag"}
+    newTag: devel-20261203001449-93340af # {"$imagepolicy": "flux-system:homeassistant-onboarding:tag"}
   - name: git.allegedly.works/ducktape-ci/homeassistant-token-provisioner
     newTag: devel-20261202093712-81ce228 # {"$imagepolicy": "flux-system:homeassistant-token-provisioner:tag"}
