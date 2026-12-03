@@ -75,6 +75,11 @@ class Settings(BaseModel):
         description="Bound on each claim release, compensation and sync run; required exactly when claims are "
         "enabled and at most the sync interval.",
     )
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+    )
     policy_service: PolicyServicePeer = Field(description="PolicyService serving every Identity read.")
     runner_token_file: Path | None = Field(
         default=None, description="Projected caller token; omit when gateway_tls uses the Sessions role SVID."

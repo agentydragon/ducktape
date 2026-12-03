@@ -93,6 +93,11 @@ class Settings(BaseModel):
         description="Kubernetes namespace whose PolicySets and PolicyBindings this service watches; "
         "it keeps a local policy index and derives its diagnostics from the rules used for admission."
     )
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+    )
     policy_service: PolicyServicePeer = Field(
         description="PolicyService, the one source of every Identity this service reads outside orchestration_v1."
     )

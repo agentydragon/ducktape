@@ -24,6 +24,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -65,7 +66,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	if err != nil {
 		return nil, err
 	}
-	svids, err := auth.NewKubernetesSVIDResolver(apiConfig, []string{namespace}, identities)
+	svids, err := workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policy, apiConfig, []string{namespace}, identities)
 	if err != nil {
 		return nil, err
 	}

@@ -15,6 +15,7 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -73,13 +74,22 @@ func startWithIdentities(t *testing.T, ca *peertlstesting.CA, workload workloada
 	if tune != nil {
 		tune(&c)
 	}
+	var policyClient policypb.PolicyServiceClient
+	if c.ResolveWorkloadsViaPolicyService {
+		connection, err := c.PolicyService.Dial()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		policyClient = policypb.NewPolicyServiceClient(connection)
+	}
 	rpcListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	served := make(chan error, 1)
-	go func() { served <- serve(ctx, c, rpcListener, identities) }()
+	go func() { served <- serve(ctx, c, rpcListener, policyClient, identities) }()
 	var stopped bool
 	stop := func() error {
 		if stopped {
@@ -139,10 +149,13 @@ func svidConnection(t *testing.T, ca *peertlstesting.CA, service running, uri st
 }
 
 func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
-	policy := newPolicyFixture(t)
+	policy, _ := workloadauthtesting.PolicyWithWorkloadReader(t, kube, testPolicyNamespace, peertls.HistoryIngressURI, peertls.HistoryIngressURI, []string{"test-sandbox-namespace"})
 	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString()).Workload
 	ca := peertlstesting.NewCA(t)
-	service := startWithSVIDs(t, ca, policy, nil)
+	service := startWithSVIDs(t, ca, policy, func(c *config) {
+		c.PolicyService = policy.Peer()
+		c.ResolveWorkloadsViaPolicyService = true
+	})
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
 	_, err := service.reads.GetSessionSummary(ctx, &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})

@@ -40,6 +40,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -119,12 +120,12 @@ func newRoutes(webhookHandler http.Handler) http.Handler {
 
 // serve answers until ctx ends or a worker or a listener fails: the gRPC servicers and signed webhook.
 func serve(ctx context.Context, c config, deps kubeDeps, grpcListener, httpListener net.Listener) error {
-	identities, stopIdentities, err := startIdentities(ctx, c)
+	policyClient, identities, stopIdentities, err := startIdentities(ctx, c)
 	if err != nil {
 		return err
 	}
 	defer stopIdentities()
-	callers, err := auth.NewKubernetesSVIDResolver(deps.Policies, []string{c.Namespace}, identities)
+	callers, err := workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policyClient, deps.Policies, []string{c.Namespace}, identities)
 	if err != nil {
 		return err
 	}

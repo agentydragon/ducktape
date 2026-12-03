@@ -54,6 +54,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -376,7 +377,7 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 }
 
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
-func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
+func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.PolicyServiceClient, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
 	options := grpcgate.Options{ErrorMapper: rpc.Failure, Callers: callers, ServiceReaders: c.ServiceReaders, OperatorServices: c.OperatorServices}
 	if c.ConnectionDelegationService != "" {
@@ -392,10 +393,7 @@ func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUI
 		}
 	}
 	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 {
-		if d.Kube == nil {
-			return nil, errors.New("workload SVID verification requires Kubernetes")
-		}
-		options.SVID, err = auth.NewKubernetesSVIDResolver(d.Kube, c.CallerServiceAccountNamespaces, identities)
+		options.SVID, err = workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policyClient, d.Kube, c.CallerServiceAccountNamespaces, identities)
 		if err != nil {
 			return nil, err
 		}
@@ -472,7 +470,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	defer stopIdentities()
 	policy := informer.NewIndex(c.argumentPatternBudget())
-	admission, err := gate(c, d, policy, identities)
+	admission, err := gate(c, d, policy, policyClient, identities)
 	if err != nil {
 		return err
 	}

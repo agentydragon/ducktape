@@ -159,6 +159,11 @@ class Settings(BaseModel):
         default=8081, ge=1, le=65535, description="The HTTP listener's port, used only for the signed GitHub webhook."
     )
 
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+    )
     policy_service: PolicyServicePeer = Field(
         description="PolicyService, where every Identity reader learns the live Identities."
     )

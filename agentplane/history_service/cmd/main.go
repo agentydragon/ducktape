@@ -35,6 +35,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
@@ -108,12 +110,12 @@ func run(ctx context.Context, c config) error {
 		return err
 	}
 	defer rpcListener.Close()
-	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
 		return err
 	}
 	defer stopIdentities()
-	return serve(ctx, c, rpcListener, identities)
+	return serve(ctx, c, rpcListener, policyClient, identities)
 }
 
 // identityView resolves Identity names for SVID resolution and delegation, and says when it first can.
@@ -124,12 +126,12 @@ type identityView interface {
 
 // serve answers the read API and journal ingress on one native gRPC listener until ctx ends. It reports SERVING only
 // once identities can answer: a workload that connected earlier would be refused as UNAVAILABLE.
-func serve(ctx context.Context, c config, rpcListener net.Listener, identities identityView) error {
+func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView) error {
 	base, err := kubernetesConfig(c)
 	if err != nil {
 		return err
 	}
-	svids, err := auth.NewKubernetesSVIDResolver(base, c.Ingress.WriterNamespaces, identities)
+	svids, err := workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policyClient, base, c.Ingress.WriterNamespaces, identities)
 	if err != nil {
 		return err
 	}

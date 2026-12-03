@@ -32,24 +32,25 @@ type config struct {
 	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves every Identity read.
-	PolicyService               *identitycache.Peer           `mapstructure:"policy_service"`
-	DispatcherDatabaseURL       string                        `mapstructure:"-"`
-	RunnerTokenFile             string                        `mapstructure:"runner_token_file"`
-	Kubeconfig                  string                        `mapstructure:"kubeconfig"`
-	KubernetesClientQPS         float32                       `mapstructure:"kubernetes_client_qps"`
-	RPC                         listener.Config               `mapstructure:"rpc"`
-	GatewayTLS                  *peertls.ClientTLS            `mapstructure:"gateway_tls"`
-	RunnerControlTargetTemplate string                        `mapstructure:"runner_control_target_template"`
-	WakeServiceCallers          []string                      `mapstructure:"wake_service_callers"`
-	DispatcherServiceCallers    []string                      `mapstructure:"dispatcher_service_callers"`
-	DispatcherServiceDelegation *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
-	QueueCap                    int                           `mapstructure:"max_queued_per_session"`
-	WatchLeaseSeconds           int                           `mapstructure:"dispatcher_watch_lease_seconds"`
-	MailboxMessageBodyBytes     int                           `mapstructure:"mailbox_message_body_limit_bytes"`
-	MailboxMessagesPerSender    int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
-	MailboxNoticeQuietSeconds   float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
-	MailboxNoticeMaxWaitSeconds float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
-	RunnerTimeoutSeconds        int                           `mapstructure:"runner_request_timeout_seconds"`
+	PolicyService                    *identitycache.Peer           `mapstructure:"policy_service"`
+	ResolveWorkloadsViaPolicyService bool                          `mapstructure:"resolve_workloads_via_policy_service"`
+	DispatcherDatabaseURL            string                        `mapstructure:"-"`
+	RunnerTokenFile                  string                        `mapstructure:"runner_token_file"`
+	Kubeconfig                       string                        `mapstructure:"kubeconfig"`
+	KubernetesClientQPS              float32                       `mapstructure:"kubernetes_client_qps"`
+	RPC                              listener.Config               `mapstructure:"rpc"`
+	GatewayTLS                       *peertls.ClientTLS            `mapstructure:"gateway_tls"`
+	RunnerControlTargetTemplate      string                        `mapstructure:"runner_control_target_template"`
+	WakeServiceCallers               []string                      `mapstructure:"wake_service_callers"`
+	DispatcherServiceCallers         []string                      `mapstructure:"dispatcher_service_callers"`
+	DispatcherServiceDelegation      *auth.ServiceDelegationConfig `mapstructure:"dispatcher_service_delegation"`
+	QueueCap                         int                           `mapstructure:"max_queued_per_session"`
+	WatchLeaseSeconds                int                           `mapstructure:"dispatcher_watch_lease_seconds"`
+	MailboxMessageBodyBytes          int                           `mapstructure:"mailbox_message_body_limit_bytes"`
+	MailboxMessagesPerSender         int                           `mapstructure:"unacknowledged_mailbox_messages_per_sender"`
+	MailboxNoticeQuietSeconds        float64                       `mapstructure:"mailbox_notice_quiet_seconds"`
+	MailboxNoticeMaxWaitSeconds      float64                       `mapstructure:"mailbox_notice_max_wait_seconds"`
+	RunnerTimeoutSeconds             int                           `mapstructure:"runner_request_timeout_seconds"`
 	// IdentityClaims is "enabled" or "disabled". Required. Enabled, the Dispatcher claims the Identity of every open
 	// Session at PolicyService; disabled, it makes no claim call.
 	IdentityClaims string `mapstructure:"identity_claims"`

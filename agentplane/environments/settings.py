@@ -39,6 +39,11 @@ class EnvironmentService(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     rpc: Listener
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+    )
     policy_namespace: str = Field(min_length=1)
     service_readers: tuple[ServiceSPIFFEID, ...] = ()
     service_managers: tuple[ServiceSPIFFEID, ...] = ()
