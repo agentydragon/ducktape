@@ -1,5 +1,5 @@
 {
-  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
+  "checksum": "b7ac30a1ebbc2d84d64e0761e9f7fae07f39e5c553287a1210f9b3e3773b3f6f",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -37377,7 +37377,7 @@
       ],
       "version": "0.5.0"
     },
-    "sha1 0.10.6": {
+    "sha1 0.10.7": {
       "common_attrs": {
         "deps": {
           "common": [
@@ -37412,8 +37412,8 @@
       "package_url": "https://github.com/RustCrypto/hashes",
       "repository": {
         "Http": {
-          "sha256": "e3bf829a2d51ab4a5ddf1352d8470c140cadc8301b2ae1789db023f01cedd6ba",
-          "url": "https://static.crates.io/crates/sha1/0.10.6/download"
+          "sha256": "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8",
+          "url": "https://static.crates.io/crates/sha1/0.10.7/download"
         }
       },
       "targets": [
@@ -37424,7 +37424,7 @@
           }
         }
       ],
-      "version": "0.10.6"
+      "version": "0.10.7"
     },
     "sha1 0.11.0": {
       "common_attrs": {
