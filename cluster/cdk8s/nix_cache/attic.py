@@ -236,7 +236,10 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
         template=ExternalSecretSpecTargetTemplate(
             engine_version=ExternalSecretSpecTargetTemplateEngineVersion.V2,
             data={
-                "uri": '{{ if hasSuffix "/attic" .uri }}{{ trimSuffix "/attic" .uri }}/attic_local{{ else }}{{ fail "unexpected Attic database URI" }}{{ end }}'
+                # ESO 2.12 removed Sprig's fail. Its template engine rejects missing keys,
+                # so the fallback prevents an unexpected URI from replacing the mirrored Secret.
+                "uri": '{{ if hasSuffix "/attic" .uri }}{{ trimSuffix "/attic" .uri }}/attic_local'
+                "{{ else }}{{ .unexpectedAtticDatabaseURI }}{{ end }}"
             },
         ),
     )

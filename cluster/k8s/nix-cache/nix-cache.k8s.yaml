@@ -391,7 +391,7 @@ spec:
     name: attic-local-database
     template:
       data:
-        uri: '{{ if hasSuffix "/attic" .uri }}{{ trimSuffix "/attic" .uri }}/attic_local{{ else }}{{ fail "unexpected Attic database URI" }}{{ end }}'
+        uri: '{{ if hasSuffix "/attic" .uri }}{{ trimSuffix "/attic" .uri }}/attic_local{{ else }}{{ .unexpectedAtticDatabaseURI }}{{ end }}'
       engineVersion: v2
 ---
 apiVersion: v1
