@@ -194,7 +194,7 @@ class PolicyClient:
         raise RuntimeError(f"PolicyBinding watch for {name!r} ended before its snapshot completed")
 
     async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
-        """The Identity as the store assigned it: its UID is a UUID in database mode, the API server's in Kubernetes mode."""
+        """The Identity as PostgreSQL assigned it, with its stable UID."""
         response = await call_unary(
             self._service.CreateIdentity,
             policy_service_pb2.CreateIdentityRequest(name=name, description=description),

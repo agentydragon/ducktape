@@ -63,9 +63,9 @@ separate and reuse shared machinery instead of inventing forwarded-identity head
 ## Identities
 
 Read Identities through PolicyService: `policy/identitycache` for name lookups, `GetIdentity` or
-`WatchIdentities` otherwise; write through `CreateIdentity`/`DeleteIdentity`. Add no Kubernetes Identity
-readers (informers, GETs, `identities` RBAC). Only the Policy Controller touches Identity CRs, so the
-record can leave Kubernetes without touching callers. The remaining direct readers are being retired.
+`WatchIdentities` otherwise; write through `CreateIdentity`/`DeleteIdentity`. Identity records live in the
+Policy Controller's PostgreSQL store. Do not add Kubernetes Identity types, readers, informers, GETs or
+`identities` RBAC. Preserve PolicyService's UID fencing, claim checks, and deletion behavior.
 
 ## Tests
 

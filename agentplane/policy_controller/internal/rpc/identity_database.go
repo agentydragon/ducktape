@@ -15,8 +15,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// databaseIdentities keeps the Identity record in the Policy Controller's database: the PolicyService of
-// `identity_store: database`. Watches wake on the database's NOTIFY and on a recheck ticker, and re-read.
+// databaseIdentities keeps the Identity record in the Policy Controller's database. Watches wake on the
+// database's NOTIFY and on a recheck ticker, and re-read.
 type databaseIdentities struct {
 	store     *identitystore.Store
 	namespace string

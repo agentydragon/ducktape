@@ -36,8 +36,7 @@ so it keeps its claim until an unbind.
   after opening the sync stream and replaces the edge's claims with that set. A bind holds the read side of a
   process-wide lock from its register to its commit; a sync holds the write side, so a sync never sweeps a claim
   whose row is about to commit. Multiple replicas each sync their own view; each sees every committed row.
-- `mode: "off"` makes no claim call (staging until the cutover; PolicyService answers the RPCs `UNIMPLEMENTED`
-  while its Identity store is Kubernetes). All three `identity_claims` fields are required in both modes.
+- `mode: "off"` makes no claim call. All three `identity_claims` fields are required in both modes.
 - Roll: the manifest and the image roll separately. A new pod with the new manifest on the old image crash-loops
   (unknown key), and one with the new image on the old manifest fails validation (required key); the rolling update
   keeps the old pods serving until the image carrying the setting rolls, which the operator accepts.

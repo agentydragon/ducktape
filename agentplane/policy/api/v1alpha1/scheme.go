@@ -15,7 +15,6 @@ func init() {
 	SchemeBuilder.Register(
 		&PolicySet{}, &PolicySetList{},
 		&PolicyBinding{}, &PolicyBindingList{},
-		&Identity{}, &IdentityList{},
 	)
 }
 

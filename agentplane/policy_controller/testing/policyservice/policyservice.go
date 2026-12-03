@@ -78,24 +78,24 @@ func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fi
 
 // ServeObjects is Serve for tests that already own a controller-runtime client, including the
 // fake client. It still runs the production PolicyService implementation and its informers. clientURI may read and
-// write. The Identity backend follows RunTests, as for Fixture.
+// write. Identity records always live in PostgreSQL.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
 	peer, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI)
 	return peer
 }
 
-// database is the PostgreSQL server of the package's RunTests, nil in Kubernetes mode.
+// database is the PostgreSQL server of the package's RunTests.
 var database *postgres.Database
 
-// RunTests runs a test package's tests in database mode: PolicyService keeps Identities in PostgreSQL (`identity_store:
-// database`), one clone per served PolicyService. Call it from TestMain around m.Run, or around the package's own
-// PostgreSQL setup; the test target needs `requires_docker`. A package that does not call it tests the Kubernetes backend.
+// RunTests runs a test package's tests with PolicyService Identities in PostgreSQL, one clone per served
+// PolicyService. Call it from TestMain around m.Run, or around the package's own PostgreSQL setup; the test target
+// needs `requires_docker`.
 func RunTests(run func() int) int {
 	return postgres.RunIntegrationTests(run, postgres.NoMigrations, &database)
 }
 
-// openRecords is the Identity store of a PolicyService served now: nil in Kubernetes mode.
+// openRecords opens the Identity store of a PolicyService served now.
 func openRecords(t *testing.T) *identitystore.Store {
 	t.Helper()
 	if database == nil {
@@ -112,9 +112,8 @@ func openRecords(t *testing.T) *identitystore.Store {
 	return store
 }
 
-// ServeClaimOwner serves PolicyService over an empty Kubernetes as RunTests configures it, which must be database mode:
-// claims exist only there. ownerURI reads and writes Identities, and owns the claims of ownerKind (`sandbox`,
-// `session` or `connection`).
+// ServeClaimOwner serves PolicyService over an empty Kubernetes client. Identity records and claims live in PostgreSQL.
+// ownerURI reads and writes Identities, and owns the claims of ownerKind (`sandbox`, `session` or `connection`).
 func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identitycache.Peer {
 	t.Helper()
 	kind := policyrpc.ClaimOwnerKind(ownerKind)

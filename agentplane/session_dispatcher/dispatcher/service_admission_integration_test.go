@@ -21,8 +21,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
@@ -67,8 +65,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	rules := access.NewIndex()
-	ownerObject := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: owner.Name, UID: types.UID(owner.Uid)}}
-	rules.PutIdentity(ownerObject)
+	rules.PutIdentity(auth.Identity{Name: owner.Name, UID: owner.Uid})
 	connection := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.SessionDispatcherURI, methods, func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(server, &Service{Store: queueStore, Sandboxes: inventory, DispatcherServices: sets.New(peertls.AppURI), EnvironmentRules: rules, PolicyReady: func() error { return nil }})
 	}, peertls.AppURI, peertls.ActionsURI, peertls.SessionDispatcherURI)
@@ -117,7 +114,7 @@ func TestServiceActorsRetainSeparateProofAndIdentityScope(t *testing.T) {
 			t.Fatalf("direct service native creation/receipt: %v", err)
 		}
 	}
-	addEnvironmentGrant(rules, "service-bind-session", ownerObject, "bind_session", policyapi.EnvironmentSelector{
+	addEnvironmentGrant(rules, "service-bind-session", auth.Identity{Name: owner.Name, UID: owner.Uid}, "bind_session", policyapi.EnvironmentSelector{
 		BoundIdentity: &policyapi.BoundIdentitySelector{Self: true},
 	}, nil)
 	request := nativeCreateRequest(uuid.NewString(), sandbox.Name, sandbox.UID, owner)

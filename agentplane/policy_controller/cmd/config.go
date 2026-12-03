@@ -41,7 +41,7 @@ type config struct {
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
-	// IdentityStore selects the existing PostgreSQL Identity database. Required.
+	// IdentityStore is retained in rendered config; database is the only accepted value.
 	IdentityStore string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`

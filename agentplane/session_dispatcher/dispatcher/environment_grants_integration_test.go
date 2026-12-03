@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -46,7 +47,7 @@ func nativeCreateRequest(sessionID, sandboxName, sandboxUID string, identity *id
 func addEnvironmentGrant(
 	rules *reader.Index[access.Rule],
 	name string,
-	subject *policyapi.Identity,
+	subject auth.Identity,
 	operation string,
 	selector policyapi.EnvironmentSelector,
 	expiresAt *metav1.Time,
@@ -146,7 +147,7 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	addEnvironmentGrant(rules, "live-bind-session", owner.Identity, "bind_session", policyapi.EnvironmentSelector{
 		BoundIdentity: &policyapi.BoundIdentitySelector{Self: true},
 	}, nil)
-	rules.PutIdentity(&policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Name: owner.Identity.Name, UID: types.UID(uuid.NewString())}})
+	rules.PutIdentity(auth.Identity{Name: owner.Identity.Name, UID: uuid.NewString()})
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("stale caller UID used an Identity grant: %v", err)
 	}
