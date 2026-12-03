@@ -37,14 +37,19 @@ func (p postgresIssuerRecords) UpdateStatus(ctx context.Context, record *workloa
 // issuerRecords returns a reconcile-scoped adapter for tests of the PostgreSQL provisioning path.
 // Deployment stays on the native controller until its event driver and owner cleanup are available.
 func (s *Service) issuerRecords(ctx context.Context) (postgresIssuerRecords, error) {
-	authority, err := s.policies.RegistrationAuthority(ctx)
+	return OpenPostgresIssuerRecords(ctx, s.policies)
+}
+
+// OpenPostgresIssuerRecords pins a local provisioner to the active PostgreSQL epoch.
+func OpenPostgresIssuerRecords(ctx context.Context, store *identitystore.Store) (postgresIssuerRecords, error) {
+	authority, err := store.RegistrationAuthority(ctx)
 	if err != nil {
 		return postgresIssuerRecords{}, err
 	}
 	if authority.Phase != "postgres" {
 		return postgresIssuerRecords{}, identitystore.ErrRegistrationFenced
 	}
-	return postgresIssuerRecords{postgresRegistrations{s.policies, authority.Epoch}}, nil
+	return postgresIssuerRecords{postgresRegistrations{store, authority.Epoch}}, nil
 }
 
 var _ interface {

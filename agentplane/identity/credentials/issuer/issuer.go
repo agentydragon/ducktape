@@ -45,6 +45,9 @@ type Reconciler struct {
 	// AllowDetachedCertificates recognizes Certificates explicitly transferred from the native
 	// registration. Only enable it with a controller that also sweeps detached artifacts.
 	AllowDetachedCertificates bool
+	// NativeAuthority can fence the whole native reconcile during a registration handoff.
+	// It runs the operation only while native registration is authoritative.
+	NativeAuthority func(context.Context, func() error) error
 	// Client reads Certificates from the cache and writes through the API server. It is also
 	// the default native registration client.
 	Client client.Client
@@ -76,6 +79,19 @@ type outcome struct {
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
+	if r.NativeAuthority == nil {
+		return r.reconcile(ctx, request)
+	}
+	var result ctrl.Result
+	err := r.NativeAuthority(ctx, func() error {
+		var err error
+		result, err = r.reconcile(ctx, request)
+		return err
+	})
+	return result, err
+}
+
+func (r *Reconciler) reconcile(ctx context.Context, request ctrl.Request) (ctrl.Result, error) {
 	record, err := r.registrations().Get(ctx, request.NamespacedName)
 	if apierrors.IsNotFound(err) {
 		return r.sweep(ctx, request.Namespace)
