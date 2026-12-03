@@ -1,5 +1,5 @@
 {
-  "checksum": "27175e42727daf333f037ab039be9772c2f5116a80b4cf32da66be5563682714",
+  "checksum": "08ab620e0b2f8c45879e9c4860faef9f92a47d14541b380d939169428c71576a",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -11436,7 +11436,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -12164,7 +12164,7 @@
       ],
       "version": "0.11.0"
     },
-    "either 1.15.0": {
+    "either 1.19.0": {
       "common_attrs": {
         "crate_features": {
           "common": [
@@ -12238,8 +12238,8 @@
       "package_url": "https://github.com/rayon-rs/either",
       "repository": {
         "Http": {
-          "sha256": "48c757948c5ede0e46177b7add2e67155f70e33c07fea8284df6576da70b3719",
-          "url": "https://static.crates.io/crates/either/1.15.0/download"
+          "sha256": "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be",
+          "url": "https://static.crates.io/crates/either/1.19.0/download"
         }
       },
       "targets": [
@@ -12250,7 +12250,7 @@
           }
         }
       ],
-      "version": "1.15.0"
+      "version": "1.19.0"
     },
     "embedded-io 0.4.0": {
       "common_attrs": {
@@ -18588,7 +18588,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           }
         ],
@@ -18628,7 +18628,7 @@
         ],
         "deps": [
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           }
         ],
@@ -18668,7 +18668,7 @@
         ],
         "deps": [
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           }
         ],
@@ -19806,7 +19806,7 @@
             "target": "deepsize"
           },
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -27011,7 +27011,7 @@
             "target": "dupe"
           },
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -31361,7 +31361,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -31400,7 +31400,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -38723,7 +38723,7 @@
             "target": "crossbeam_queue"
           },
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -38908,7 +38908,7 @@
             "target": "dotenvy"
           },
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -39003,7 +39003,7 @@
             "target": "dotenvy"
           },
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -39466,7 +39466,7 @@
               "target": "dupe"
             },
             {
-              "id": "either 1.15.0",
+              "id": "either 1.19.0",
               "target": "either"
             },
             {
@@ -40598,7 +40598,7 @@
             "target": "bytes_str"
           },
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           },
           {
@@ -40913,7 +40913,7 @@
               "target": "bitflags"
             },
             {
-              "id": "either 1.15.0",
+              "id": "either 1.19.0",
               "target": "either"
             },
             {
@@ -41327,7 +41327,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "either 1.15.0",
+            "id": "either 1.19.0",
             "target": "either"
           }
         ],
