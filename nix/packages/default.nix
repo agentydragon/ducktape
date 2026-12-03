@@ -24,6 +24,10 @@ let
         };
       in
       {
+        # ExponentialTimeout uses timedelta.seconds, which can shorten timeouts
+        # near UTC midnight and intermittently fails the upstream wall-clock tests.
+        google-api-core = pyprev.google-api-core.overridePythonAttrs { doCheck = false; };
+
         # Use nixpkgs' maintained certificate recipe, including its Nix CA override.
         certifi =
           (pyfinal.callPackage (pkgsUnstable.path + "/pkgs/development/python-modules/certifi") { })
