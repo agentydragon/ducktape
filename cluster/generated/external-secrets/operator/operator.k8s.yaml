@@ -38,7 +38,7 @@ spec:
         kind: HelmRepository
         name: external-secrets
         namespace: external-secrets-system
-      version: 2.10.0
+      version: 2.15.0
   install:
     remediation:
       retries: 3
