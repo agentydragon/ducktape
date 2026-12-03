@@ -1,5 +1,5 @@
 {
-  "checksum": "08ab620e0b2f8c45879e9c4860faef9f92a47d14541b380d939169428c71576a",
+  "checksum": "621a0f8a943ef925d50b0876e2c3c025ae05ad8136d795b0b85ee710959c8b04",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -593,7 +593,7 @@
       ],
       "version": "0.3.0"
     },
-    "allocative 0.3.6": {
+    "allocative 0.3.7": {
       "build_script_attrs": {},
       "common_attrs": {
         "crate_features": [
@@ -632,16 +632,17 @@
         ]
       },
       "library_target_name": "allocative",
-      "license": "Apache-2.0",
+      "license": "MIT OR Apache-2.0",
       "license_ids": [
-        "Apache-2.0"
+        "Apache-2.0",
+        "MIT"
       ],
       "name": "allocative",
-      "package_url": "https://github.com/facebookexperimental/allocative",
+      "package_url": "https://github.com/facebook/buck2",
       "repository": {
         "Http": {
-          "sha256": "d8cf9afc79c83d514444b55df3935d317da54b1ce3b17a133c646889cc260de8",
-          "url": "https://static.crates.io/crates/allocative/0.3.6/download"
+          "sha256": "6fffa22cfabc0cec55c8eef8e950504374bf61872681e8f82fc35227c426605f",
+          "url": "https://static.crates.io/crates/allocative/0.3.7/download"
         }
       },
       "targets": [
@@ -658,7 +659,7 @@
           }
         }
       ],
-      "version": "0.3.6"
+      "version": "0.3.7"
     },
     "allocative_derive 0.3.6": {
       "common_attrs": {
@@ -26987,7 +26988,7 @@
         ],
         "deps": [
           {
-            "id": "allocative 0.3.6",
+            "id": "allocative 0.3.7",
             "target": "allocative"
           },
           {
@@ -39426,7 +39427,7 @@
         "deps": {
           "common": [
             {
-              "id": "allocative 0.3.6",
+              "id": "allocative 0.3.7",
               "target": "allocative"
             },
             {
@@ -39669,7 +39670,7 @@
         ],
         "deps": [
           {
-            "id": "allocative 0.3.6",
+            "id": "allocative 0.3.7",
             "target": "allocative"
           },
           {
@@ -39739,7 +39740,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "allocative 0.3.6",
+            "id": "allocative 0.3.7",
             "target": "allocative"
           },
           {
