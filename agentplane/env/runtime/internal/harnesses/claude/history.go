@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
-	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/anthropics/anthropic-sdk-go/v2"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 )
