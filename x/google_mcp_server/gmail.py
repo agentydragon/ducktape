@@ -170,15 +170,7 @@ def build_mcp(gmail: GmailToolsClient) -> FastMCP:
             ),
         )
 
-    # Keep the structured null result advertised by earlier FastMCP versions.
-    @mcp.tool(
-        output_schema={
-            "type": "object",
-            "properties": {"result": {"type": "null"}},
-            "required": ["result"],
-            "x-fastmcp-wrap-result": True,
-        }
-    )
+    @mcp.tool
     async def labels_delete(
         label_id: Annotated[str, Field(description="ID of the label to delete; it is removed from every thread.")],
     ) -> None:
