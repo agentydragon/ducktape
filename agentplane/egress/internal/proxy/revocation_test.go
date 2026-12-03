@@ -112,7 +112,7 @@ func TestLivePolicyRevocationClosesIdleKubernetesWatchesOnEachReplica(t *testing
 		options := l.options
 		options.Policy = index
 		options.TLSPassthroughTargets = []string{opaqueAuthority}
-		_, addresses[n] = startProxy(t, options, l.proxyTLS)
+		_, addresses[n] = startProxy(t, "127.0.0.1:0", options, l.proxyTLS)
 		eventually.Within(t, settings.SetupTimeout, func() (bool, string) {
 			return index.Health.Available(), fmt.Sprintf("replica %d unavailable: %+v", n, index.Health.Status())
 		})

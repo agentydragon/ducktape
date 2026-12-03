@@ -65,6 +65,19 @@ func TestStaticSettingsComeOnlyFromFileAndProviderKeyIsExplicit(t *testing.T) {
 	}
 }
 
+func TestPolicyServiceWorkloadLookupRequiresTheFileSetting(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		settings := validSettings
+		if enabled {
+			settings += "\nresolve_workloads_via_policy_service: true\n"
+		}
+		c, err := loadSettings(t, settings, "AGENTPLANE_LLM_INGRESS_RESOLVE_WORKLOADS_VIA_POLICY_SERVICE=true")
+		if err != nil || c.ResolveWorkloadsViaPolicyService != enabled {
+			t.Fatalf("file setting %v produced %v, %v", enabled, c.ResolveWorkloadsViaPolicyService, err)
+		}
+	}
+}
+
 func TestSettingsFileIsRequiredReadableAndSingleDocument(t *testing.T) {
 	for name, environ := range map[string][]string{
 		"missing":    {liteLLMKeyEnv + "=" + testLiteLLMKey},

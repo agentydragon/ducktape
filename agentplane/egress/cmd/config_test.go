@@ -127,6 +127,22 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
+func TestPolicyServiceWorkloadLookupRequiresTheFileSetting(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		settings := validSettings
+		if enabled {
+			settings += "\nresolve_workloads_via_policy_service: true\n"
+		}
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(
+			t, settings,
+			"AGENTPLANE_EGRESS_RESOLVE_WORKLOADS_VIA_POLICY_SERVICE=true",
+		))
+		if err != nil || c.ResolveWorkloadsViaPolicyService != enabled {
+			t.Fatalf("file setting %v produced %v, %v", enabled, c.ResolveWorkloadsViaPolicyService, err)
+		}
+	}
+}
+
 func TestRuntimeSettingsSelectTheConfiguredListeners(t *testing.T) {
 	for _, test := range []struct {
 		name              string

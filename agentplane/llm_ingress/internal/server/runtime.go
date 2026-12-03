@@ -49,13 +49,13 @@ func serve(ctx context.Context, c config) error {
 	if err != nil {
 		return err
 	}
-	identities, stopIdentities, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
 		return err
 	}
 	defer stopIdentities()
 	service := &EmbeddedService{config: c}
-	return service.Serve(ctx, kubeConfig, identities, identities.WaitCurrent, 5*time.Second)
+	return service.Serve(ctx, kubeConfig, policyClient, identities, identities.WaitCurrent, 5*time.Second)
 }
 
 // newModelConfigServer serves budgets to any caller the resolver authenticates; the handler never
