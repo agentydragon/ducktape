@@ -12,7 +12,6 @@ from agentplane.net.peertls.config import ServerTLSListener, ServiceSPIFFEID
 
 
 class IdentityStore(StrEnum):
-    KUBERNETES = "kubernetes"
     DATABASE = "database"
 
 
@@ -30,12 +29,19 @@ class Settings(BaseModel):
     database_url_env: ClassVar[str] = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
     model_config = ConfigDict(extra="forbid")
 
-    policy_namespace: str = Field(min_length=1, description="Namespace where the PolicySets and PolicyBindings live.")
-    subject_namespaces: Set[str] = Field(
-        min_length=1, description="Namespaces whose ServiceAccounts a PolicyBinding may bind."
+    kubernetes_enabled: bool = Field(
+        default=True, exclude_if=lambda value: value, description="Run Kubernetes reconciliation and live target reads."
     )
-    accounts_namespace: str = Field(
+    policy_namespace: str = Field(min_length=1, description="Policy catalog namespace returned by the API.")
+    subject_namespaces: Set[str] = Field(
+        default_factory=frozenset,
+        exclude_if=lambda value: not value,
+        description="Namespaces whose ServiceAccounts a PolicyBinding may bind.",
+    )
+    accounts_namespace: str | None = Field(
+        default=None,
         min_length=1,
+        exclude_if=lambda value: value is None,
         description=(
             "Namespace where ManagedServiceAccounts' ServiceAccounts are created; ServiceAccountGrants may name "
             "accounts here as well as in subject_namespaces."
@@ -58,6 +64,11 @@ class Settings(BaseModel):
         default_factory=frozenset,
         description="Exact service SPIFFE IDs allowed to create and revoke operator policy resources; requires grpc_tls.client_ca_file.",
     )
+    policy_manager_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description="Exact service SPIFFE IDs allowed to create, update and delete policy sets and bindings.",
+    )
     claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] = Field(
         exclude_if=lambda value: not value,
         default_factory=dict,
@@ -65,6 +76,11 @@ class Settings(BaseModel):
             "Exact service SPIFFE IDs allowed the Identity claim methods, each with the kind of claim it owns; "
             "a claim's owner kind is derived from the caller's entry, never from a request; requires grpc_tls.client_ca_file."
         ),
+    )
+    workload_reader_services: Set[ServiceSPIFFEID] = Field(
+        exclude_if=lambda value: not value,
+        default_factory=frozenset,
+        description="Exact service SPIFFE IDs allowed to resolve workload credentials; confers no other authority.",
     )
     workload_issuer: str | None = Field(
         default=None,
@@ -76,36 +92,44 @@ class Settings(BaseModel):
         description="Namespaces whose WorkloadCredentials this controller issues; empty issues none.",
     )
 
-    identity_store: IdentityStore = Field(
-        description=(
-            "Where the Identity record lives: the Kubernetes API (`kubernetes`) or the Policy Controller's own "
-            "database (`database`)."
-        )
-    )
+    identity_store: IdentityStore = Field(description="Retained required setting; database is the only accepted value.")
     database_max_connections: int = Field(
         ge=1, le=100, description="Upper bound of the Policy Controller's database connection pool."
     )
     binding_sweep_interval_seconds: int = Field(
-        ge=1,
-        le=3600,
-        description=(
-            "How often the replica holding the database sweep lease deletes PolicyBindings that name no live "
-            "Identity. The lease outlives a missed sweep by three intervals."
-        ),
+        ge=1, le=3600, description="How often to sweep policies for expiry and, in Kubernetes mode, check their owners."
     )
 
-    @field_serializer("subject_namespaces", "reader_services", "writer_services", "workload_namespaces")
+    @field_serializer(
+        "subject_namespaces",
+        "reader_services",
+        "writer_services",
+        "policy_manager_services",
+        "workload_reader_services",
+        "workload_namespaces",
+    )
     def sorted_names(self, names: Set[str]) -> list[str]:
         return sorted(names)
 
     @model_validator(mode="after")
     def service_client_trust(self) -> Self:
-        if (self.reader_services or self.writer_services or self.claim_owners) and self.grpc_tls.client_ca_file is None:
+        if (
+            self.reader_services
+            or self.writer_services
+            or self.policy_manager_services
+            or self.claim_owners
+            or self.workload_reader_services
+        ) and self.grpc_tls.client_ca_file is None:
             raise ValueError("PolicyService service allowlists require grpc_tls.client_ca_file")
         return self
 
     @model_validator(mode="after")
-    def _workload_issuance_is_set_together(self) -> Self:
+    def kubernetes_settings(self) -> Self:
+        if self.kubernetes_enabled:
+            if not self.subject_namespaces or self.accounts_namespace is None:
+                raise ValueError("Kubernetes mode requires subject_namespaces and accounts_namespace")
+        elif self.subject_namespaces or self.accounts_namespace or self.workload_issuer or self.workload_namespaces:
+            raise ValueError("Kubernetes settings require kubernetes_enabled")
         if (self.workload_issuer is None) != (not self.workload_namespaces):
             raise ValueError("workload_issuer and workload_namespaces are set together")
         return self

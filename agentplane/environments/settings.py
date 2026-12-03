@@ -75,7 +75,7 @@ class IdentityClaimsDisabled(BaseModel):
 
 
 class IdentityClaimsEnabled(BaseModel):
-    """Sandboxes claim the Identities they name; PolicyService must serve the claim RPCs (identity store `database`)."""
+    """Sandboxes claim the Identities they name through PolicyService."""
 
     model_config = ConfigDict(extra="forbid")
     mode: Literal["enabled"]
@@ -99,7 +99,7 @@ class Settings(BaseModel):
     identity_claims: IdentityClaimsDisabled | IdentityClaimsEnabled = Field(
         discriminator="mode",
         description="Whether Sandboxes claim the Identities they name, so PolicyService refuses to delete them. "
-        "Required; stays disabled until the Identity store is `database`, where the claim RPCs are implemented.",
+        "Required; enabled mode registers claims through PolicyService.",
     )
     namespace: str = Field(
         min_length=1, description="Namespace where the Sandboxes, their templates, Pods and state PVCs live."

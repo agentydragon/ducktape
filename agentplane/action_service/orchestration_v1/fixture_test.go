@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
@@ -40,7 +41,7 @@ import (
 )
 
 const (
-	testGroup         = "test-orchestration"
+	testGroup         = "orchestration_v1"
 	testDefaultPolicy = "test-default-policy"
 	testExtraPolicy   = "test-extra-policy"
 	testPresets       = `{"test-preset": {
@@ -96,17 +97,6 @@ func newFixture(t *testing.T) fixture {
 	if _, err := server.Clientset.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
-		set := &policyapi.PolicySet{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
-			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
-				Type: "egress", Hosts: []string{"test.invalid"},
-			}}},
-		}
-		if err := kube.Create(ctx, set); err != nil {
-			t.Fatal(err)
-		}
-	}
 	dispatcher := &recordingDispatcher{openings: map[string]*dispatcherpb.Session{}}
 	history := &fakeHistory{summaries: map[string]*historypb.SessionSummary{}}
 	objects, err := client.NewWithWatch(server.Config, client.Options{Scheme: kube.Scheme()})
@@ -114,16 +104,17 @@ func newFixture(t *testing.T) fixture {
 		t.Fatal(err)
 	}
 	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
-	policyConnection, err := identities.Peer().Dial()
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
+		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
+			Type: "egress", Hosts: []string{"test.invalid"},
+		}}})
 	}
-	t.Cleanup(func() { _ = policyConnection.Close() })
+	policy := identities.Policy()
 	environment := servicetest.Launcher(t, namespace, objects, identities)
 	executor, err := NewExecutor(testGroup, catalog.OrchestrationBinding{
 		Description: "test orchestration", Namespace: namespace,
 		Presets: json.RawMessage(testPresets),
-	}, kube, policypb.NewPolicyServiceClient(policyConnection), environment,
+	}, kube, policy, environment,
 		dispatcherpb.NewSessionDispatcherClient(serve(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })),
 		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second, time.Second)
 	if err != nil {
@@ -132,7 +123,7 @@ func newFixture(t *testing.T) fixture {
 	return fixture{
 		namespace: namespace, caller: store.ServiceAccount{Namespace: namespace, Name: "test-caller"},
 		dispatcher: dispatcher, history: history, executor: executor,
-		identities: identities, policy: policypb.NewPolicyServiceClient(policyConnection),
+		identities: identities, policy: policy,
 	}
 }
 
@@ -167,7 +158,7 @@ type attempted struct {
 func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) attempted {
 	t.Helper()
 	outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
-		RequestID: uuid.New(), Action: store.ActionIdentity{Group: testGroup, Name: action},
+		RequestID: uuid.New(), Action: store.ActionIdentity{Group: f.executor.group, Name: action},
 		Arguments: json.RawMessage(arguments), Caller: store.ServiceAccountCaller{Account: caller},
 	})
 	return attempted{t, outcome, err}
@@ -191,21 +182,21 @@ func (f fixture) sandboxIdentity(t *testing.T, launched contract.SandboxRef) *id
 }
 
 // lookupIdentity reads the Identity name through PolicyService.
-func (f fixture) lookupIdentity(t *testing.T, name string) (*policyapi.Identity, bool) {
+func (f fixture) lookupIdentity(t *testing.T, name string) (auth.Identity, bool) {
 	t.Helper()
 	response, err := f.policy.GetIdentity(t.Context(), &policypb.GetIdentityRequest{Name: name})
 	if status.Code(err) == codes.NotFound {
-		return nil, false
+		return auth.Identity{}, false
 	}
 	if err != nil {
 		t.Fatalf("get Identity %q: %v", name, err)
 	}
 	named := response.GetIdentity().GetIdentity()
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: named.GetNamespace(), Name: named.GetName(), UID: types.UID(named.GetUid())}}, true
+	return auth.Identity{Name: named.GetName(), UID: named.GetUid()}, true
 }
 
 // getIdentity is lookupIdentity for an Identity that must exist.
-func (f fixture) getIdentity(t *testing.T, name string) *policyapi.Identity {
+func (f fixture) getIdentity(t *testing.T, name string) auth.Identity {
 	t.Helper()
 	identity, found := f.lookupIdentity(t, name)
 	if !found {
@@ -215,21 +206,39 @@ func (f fixture) getIdentity(t *testing.T, name string) *policyapi.Identity {
 }
 
 // createIdentity creates the Identity name through PolicyService.
-func (f fixture) createIdentity(t *testing.T, name string) *policyapi.Identity {
+func (f fixture) createIdentity(t *testing.T, name string) auth.Identity {
 	t.Helper()
 	created := f.identities.CreateIdentityAndWait(t, name)
-	return &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: created.Name, UID: types.UID(created.UID)}}
+	return created
+}
+
+func (f fixture) policySet(t *testing.T, name string) policyapi.PolicySet {
+	t.Helper()
+	for _, set := range f.identities.DatabasePolicySets(t) {
+		if set.Name == name {
+			return set
+		}
+	}
+	t.Fatalf("PolicySet %q is missing", name)
+	return policyapi.PolicySet{}
+}
+
+func (f fixture) policyBinding(t *testing.T, name string) policyapi.PolicyBinding {
+	t.Helper()
+	for _, binding := range f.identities.DatabasePolicyBindings(t) {
+		if binding.Name == name {
+			return binding
+		}
+	}
+	t.Fatalf("PolicyBinding %q is missing", name)
+	return policyapi.PolicyBinding{}
 }
 
 // identityGrant is the one PolicyBinding identity owns: the grant of a launch's PolicySets.
-func (f fixture) identityGrant(t *testing.T, identity *policyapi.Identity) policyapi.PolicyBinding {
+func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.PolicyBinding {
 	t.Helper()
-	var bindings policyapi.PolicyBindingList
-	if err := kube.List(t.Context(), &bindings, client.InNamespace(f.namespace)); err != nil {
-		t.Fatal(err)
-	}
-	owned := slices.DeleteFunc(bindings.Items, func(binding policyapi.PolicyBinding) bool {
-		return !binding.OwnedByIdentity(identity.UID)
+	owned := slices.DeleteFunc(f.identities.DatabasePolicyBindings(t), func(binding policyapi.PolicyBinding) bool {
+		return !binding.OwnedByIdentity(types.UID(identity.UID))
 	})
 	if len(owned) != 1 {
 		t.Fatalf("Identity %s owns %d PolicyBindings, want one", identity.Name, len(owned))

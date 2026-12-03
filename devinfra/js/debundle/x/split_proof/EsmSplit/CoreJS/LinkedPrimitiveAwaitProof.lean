@@ -11,7 +11,6 @@ import EsmSplit.Plan
 /-! Derive the immediate outcome and queue premise from checked links. Only
 linking is executed by this checker; it never tries a bounded evaluation. -/
 
-open Lean (Json)
 
 namespace CoreJS.LinkedPrimitiveAwait
 
@@ -40,7 +39,7 @@ private def checkUnits : (left right : List LinkedUnit) → Option (PLift (SameU
 /-- All immediate outcomes of the actual reread placement, including the
 complete state and exact pending queue. Public binding addresses are checked
 separately from the entry environments. -/
-def StagedImmediate (source files : Json) (plan : EsmSplit.Plan) : Prop :=
+def StagedImmediate (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) : Prop :=
   ∃ placed : Placed,
     decodePlacedChecked source files plan = .ok placed ∧
       SameExports placed.before.program placed.after.program ∧
@@ -49,7 +48,7 @@ def StagedImmediate (source files : Json) (plan : EsmSplit.Plan) : Prop :=
 
 /-- The links and finite schedule comparison are world independent. No
 evaluator fuel is selected, and abrupt and unknown results are retained. -/
-def checkStagedImmediate (source files : Json) (plan : EsmSplit.Plan) :
+def checkStagedImmediate (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) :
     Except String (PLift (StagedImmediate source files plan)) := do
   match decoded : decodePlacedChecked source files plan with
   | .error reason =>
@@ -91,7 +90,7 @@ theorem StagedImmediate.drains {source files plan} (h : StagedImmediate source f
 
 /-- Readback and schedule checking prove the bridge at every fuel. They do
 not claim that evaluation reaches a language completion in any world. -/
-def checkProductionBridges (source files : Json) (plan : EsmSplit.Plan) :
+def checkProductionBridges (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan) :
     Except String
       ((placed : Placed) ×
         PLift
@@ -157,7 +156,7 @@ def Supported (input : TurnProgram) : Prop :=
 /-- Assemble the publication obligation for the exact disk-reread inputs.
 The support checker can only supply a proof about its input. It does not
 choose how to execute the program. -/
-def checkStagedPublication (source files : Json) (plan : EsmSplit.Plan)
+def checkStagedPublication (source : ESTree.Program) (files : ESTree.Files) (plan : EsmSplit.Plan)
     (checkSupport : (input : TurnProgram) → Except String (PLift (Supported input))) :
     Except String
       (PLift

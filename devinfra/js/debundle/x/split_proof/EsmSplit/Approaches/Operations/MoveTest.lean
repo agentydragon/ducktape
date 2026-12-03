@@ -83,7 +83,7 @@ private def testRequestedOrder : IO Unit := do
     throw (IO.userError "the requested dependency order did not drive evaluation")
   checkResult baseline movedPair.program
 
-private def opaqueWorld (throws : Bool) : World where
+private def opaqueWorld (shouldThrow : Bool) : World where
   σ := Nat
   init := 0
   step := fun _ _ _ state => (.unknown "unexpected host call", state)
@@ -91,7 +91,7 @@ private def opaqueWorld (throws : Bool) : World where
     match told, state with
     | .run 1 0 (.prim .undef) (.prim .undef) [] false, 0 => (.readVar 0, 1)
     | .value (.prim (.bool true)), 1 =>
-      (if throws then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
+      (if shouldThrow then .throw (.prim (.str "opaque failure")) else .done (.prim .undef), 2)
     | _, _ => (.unknown "unexpected opaque conversation", state)
 
 private def testRetainedOpaque : IO Unit := do
@@ -103,7 +103,7 @@ private def testRetainedOpaque : IO Unit := do
     ⟨"entry.mjs", [], items.filterMap LinkedInput.SourceItem.executable?, [("result", "result")]⟩
   let baseline : Program := ⟨entry.name, [entry]⟩
   let decoded : LinkedInput.DecodedSource :=
-    { nodes := #[.null, .null, .null]
+    { nodes := #[default, default, default]
       program := baseline
       source := entry
       singleton := rfl

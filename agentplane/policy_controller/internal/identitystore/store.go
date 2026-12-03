@@ -1,5 +1,4 @@
-// Package identitystore is the Policy Controller's own PostgreSQL database, where the Identity record lives while
-// `identity_store: database` (plans/identity_ownership.md).
+// Package identitystore is the Policy Controller's own PostgreSQL database for Identity and policy records.
 package identitystore
 
 import (
@@ -40,7 +39,7 @@ func (s *Store) Listen(ctx context.Context) error {
 	if s.changes != nil {
 		return errors.New("identity store is already listening")
 	}
-	hub, err := wakeups.Listen(ctx, s.databaseURL, IdentitiesChannel)
+	hub, err := wakeups.Listen(ctx, s.databaseURL, IdentitiesChannel, PoliciesChannel)
 	if err != nil {
 		return fmt.Errorf("listen to Identity changes: %w", err)
 	}

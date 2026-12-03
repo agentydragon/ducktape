@@ -766,9 +766,12 @@ enforce locally and what still depends on the target. [Kubernetes grants](#who-o
 
 ### Proxy revocation requirement
 
-Every replica must refuse new requests and close affected connections within a short bound after
-an Identity is deleted, a granting permission disappears or a binding expires. An idle Kubernetes
-watch must close even if the client never sends another request. Enforce known expiries locally.
+Egress replicas now re-evaluate open traffic when they observe an Identity or grant change and
+when a binding reaches its known expiry. An idle Kubernetes watch can close without another
+request from the client. An equivalent surviving grant keeps authorized traffic open. The proxy
+tests exercise two replicas with configurable bounds of five seconds after a policy change and
+two seconds after a known expiry. Worst-case propagation time in a deployment remains unmeasured.
+[Live revocation](../egress/SPEC.md#live-revocation)
 
 A 30-second cutoff is one candidate for the shared freshness policy if we need to guarantee
 revocation within 30 seconds of commit. The bound during a partition remains open across
@@ -776,7 +779,7 @@ consumers. A proxy that loses its watch might miss a revocation committed throug
 replica. If another authoritative read can confirm its grants are current, traffic can continue.
 If it cannot verify freshness, keeping traffic open trades away the bound. Time since the last
 policy _change_ says nothing about freshness: unchanged grants can remain valid for days.
-[Revocation task](task_dag.md#egress_live_revocation--abort-traffic-when-authorization-lapses)
+[Policy freshness decision](task_dag.md#policy_watch_freshness--decide-how-long-services-may-use-policy-after-losing-their-watch)
 
 ## Where does workload registration end and provisioning begin?
 
@@ -790,8 +793,9 @@ needs a separately authorized writer. The Kubernetes issuer can continue to requ
 from cert-manager and deliver keys through Secrets.
 [Workload authentication](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)
 
-Today each workload admission reads its registration directly from Kubernetes. The migration
-puts PolicyService on that request path. Preserve the current revocation behavior at cutover.
+PolicyService now exposes `ResolveWorkloadCredential` backed by Kubernetes. Switching receivers
+from direct reads to this RPC puts PolicyService on their admission path. Preserve the current
+revocation behavior at cutover.
 Serving cached registrations through an outage would need an explicit freshness bound shared
 by the verifiers. An installation serving external agents only through MCP should be able to
 omit workload registrations and issuance. The MCP edge still authenticates Connections, and
@@ -799,8 +803,7 @@ backend services still use their service credentials.
 
 **Migration sequence**
 
-1. Expose credential resolution through PolicyService with the Kubernetes record still
-   authoritative. Move each receiver to the shared lookup and remove its direct credential-read
+1. Move each receiver to the shared lookup while Kubernetes remains authoritative. Remove its direct credential-read
    RBAC once all its replicas use the new path. Check that a running Sandbox keeps its access
    and that both old and new receivers refuse a revoked or replaced credential.
 2. Move registration writes behind the API, including Sandbox, Action-box and standing workload

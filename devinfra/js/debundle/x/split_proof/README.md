@@ -12,7 +12,9 @@ Approach-specific code lives under [`approaches/`](approaches/). The current
 explicit placement and certificate workflow is documented in
 [`approaches/ordered_plan`](approaches/ordered_plan/README.md); the planned
 operation-driven workflow is described in
-[`approaches/operations`](approaches/operations/README.md).
+[`approaches/operations`](approaches/operations/README.md). The retired
+linked-certificate approach is kept as evidence in
+[`approaches/linked_certificate`](approaches/linked_certificate/README.md).
 
 From the repository root, run the same checks as CI:
 
@@ -182,4 +184,5 @@ For validation of a separately authored tree, see the
 - [Structural checker experiments and Node comparisons](experiments/README.md)
 - [Historical scale measurements](experiments/TIMINGS.md)
 - [Lessons from the experiment](docs/lessons_learned.md)
+- [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Excalidraw placement and browser experiments](integration/excalidraw/README.md)

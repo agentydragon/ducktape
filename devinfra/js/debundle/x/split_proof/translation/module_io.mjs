@@ -5,7 +5,9 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { dumpParsed } from "./annotated_estree.mjs";
 import { acorn, dump, eslintScope, loadSnapshot } from "./parser.mjs";
-import { literalKey, needsPrintRange, parseModule } from "./scope_metadata.mjs";
+import { callableText } from "./print.mjs";
+import { literalKey, needsPrintRange, parseModule, topLevelStatements } from "./scope_metadata.mjs";
+import { summarize } from "./stand_in_summary.mjs";
 
 const linkedAnnotations = { includeOpaqueCaptures: true };
 
@@ -79,7 +81,7 @@ function callableSource(node, source, description) {
     node.end > source.length
   )
     throw new Error(`${description}: expected source offsets for ${node.type}`);
-  return source.slice(node.start, node.end);
+  return callableText(node, source);
 }
 
 function comparableAst(node, source, description, taggedTemplateQuasi = false) {
@@ -123,7 +125,9 @@ function readMap(file, description) {
 }
 
 function checkOutput(manifestPath, dir, checkedPath) {
-  const { parts } = readMap(manifestPath, "output manifest");
+  const parts = readMap(manifestPath, "output manifest").parts.map(({ programsFile, ...part }) =>
+    programsFile === undefined ? part : { ...part, programs: readMap(programsFile, "program manifest") }
+  );
   if (!fs.lstatSync(dir).isDirectory()) throw new Error(`expected a module directory at ${dir}`);
 
   const wanted = new Set();
@@ -145,17 +149,18 @@ function checkOutput(manifestPath, dir, checkedPath) {
     );
   }
 
-  const grouped = [];
   const files = Object.create(null);
-  for (const { programs, source, verbatim } of parts) {
+  for (const { programs, source, verbatim, standIn } of parts) {
     for (const [name, ast] of Object.entries(programs)) {
       if (verbatim) {
         // The checker holds the annotated ESTree of these input bytes, so only
         // the facts it lacks are returned.
         const text = readProgram(actual[name], (bytes) => bytes);
         if (text !== source) throw new Error(`unchanged module ${name} differs from its input`);
-        const parsed = parseModule(text, acorn.parse, eslintScope);
-        files[name] = { ...hashbangLine(text), writtenImports: writtenImportNames(parsed) };
+        // A stand-in's interface, including its import writes, came from the
+        // summary of these input bytes.
+        const writtenImports = standIn ? [] : writtenImportNames(parseModule(text, acorn.parse, eslintScope));
+        files[name] = { ...hashbangLine(text), writtenImports };
         continue;
       }
       const { program: parsed, writtenImports } = readProgram(actual[name], readOutputProgram);
@@ -171,11 +176,12 @@ function checkOutput(manifestPath, dir, checkedPath) {
         const decl = statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
         return decl?.type === "VariableDeclaration" && decl.declarations.length > 1;
       });
-      if (!hasGroup) throw new Error(`output module ${name} differs from its generated ESTree`);
-      grouped.push({ name, planned, observed });
+      const units = (program) => ({ ...program, body: topLevelStatements(program).map(({ node }) => node) });
+      if (!hasGroup || !isDeepStrictEqual(units(planned), units(observed)))
+        throw new Error(`output module ${name} differs from its generated ESTree`);
     }
   }
-  writeJson(checkedPath, { files, grouped });
+  writeJson(checkedPath, { files });
 }
 
 try {
@@ -203,14 +209,15 @@ try {
     writeJson(output, loadSnapshot(readJson(input), linkedAnnotations));
   } else if (mode === "--check-output") {
     checkOutput(...args);
-  } else if (mode === "--read-modules") {
+  } else if (mode === "--read-modules" || mode === "--summarize-modules") {
     const [directory, names, output] = args;
     const root = fs.realpathSync(directory);
+    const read = mode === "--read-modules" ? linkedProgram : summarize;
     const modules = readJson(names).map((name) => {
       const file = outputPath(root, name);
       if (fs.realpathSync(file) !== file) throw new Error(`unsupported module alias: ${name}`);
       if (!fs.statSync(file).isFile()) throw new Error(`expected a regular module file: ${name}`);
-      return [name, readProgram(file, linkedProgram)];
+      return [name, readProgram(file, read)];
     });
     writeJson(output, Object.fromEntries(modules));
   } else throw new Error(`unknown mode: ${mode}`);

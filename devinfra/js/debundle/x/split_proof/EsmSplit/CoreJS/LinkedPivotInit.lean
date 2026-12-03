@@ -63,13 +63,13 @@ def cellReady {w : World} (ready : State w) (pre : List LinkedUnit) (c : Addr) :
       pre.any fun u => u.id + 1 == c.region && declaresCell c u) &&
     pre.all fun u => u.id + 1 != c.region || declaresCell c u
 
-private def Init {w : World} (s : State w) (c : Addr) : Prop :=
+def CellInit {w : World} (s : State w) (c : Addr) : Prop :=
   ∃ b v, s.cellAt c = some b ∧ b.value = some v
 
-private theorem cellReady_spec {w : World} {ready : State w} {pre : List LinkedUnit} {c : Addr}
+theorem cellReady_spec {w : World} {ready : State w} {pre : List LinkedUnit} {c : Addr}
     (h : cellReady ready pre c = true) :
     (∃ b, ready.cellAt c = some b) ∧
-      (Init ready c ∨ pre.any (fun u => u.id + 1 == c.region && declaresCell c u) = true) ∧
+      (CellInit ready c ∨ pre.any (fun u => u.id + 1 == c.region && declaresCell c u) = true) ∧
       ∀ u ∈ pre, u.id + 1 = c.region → declaresCell c u = true := by
   simp only [cellReady, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, bne_iff_ne,
     ne_eq] at h
@@ -109,7 +109,7 @@ def checkInit? {w : World} (ready : State w) (pre : List PreparedUnit) (pivot : 
 
 
 /-- A unit isolated from the binding's region keeps the binding as it is. -/
-private theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
+theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : LinkedUnit}
     (safe : IsolatedUnit q u) {s t : State w} {f : Flow} (access : Access [] (Outside q) s)
     (run : runUnit n u.env u.id u.stmt s = .ok f t) {c : Addr} (hc : c.region = q) :
     t.cellAt c = s.cellAt c := by
@@ -128,14 +128,14 @@ private theorem isolated_cellAt {w : World} {q n : Nat} (hq : q ≠ 0) {u : Link
 
 /-- Through the prefix the read binding exists, the region stays closed, and
 the binding is initialized once its declarer has run. -/
-private theorem prefix_init {w : World} {q n : Nat} (hq : q ≠ 0) {c : Addr} (hc : c.region = q)
+theorem prefix_init {w : World} {q n : Nat} (hq : q ≠ 0) {c : Addr} (hc : c.region = q)
     (pre : List LinkedUnit) (units : ∀ u ∈ pre, PrefixUnit q u)
     (owners : ∀ u ∈ pre, u.id + 1 = q → declaresCell c u = true) :
     ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ pre) → ∀ (s t : State w),
       Access [] (Outside q) s → (∃ b, s.cellAt c = some b) →
         runUnits n us s = .ok () t →
-          (Init s c ∨ us.any (fun u => u.id + 1 == q && declaresCell c u) = true) →
-            Init t c := by
+          (CellInit s c ∨ us.any (fun u => u.id + 1 == q && declaresCell c u) = true) →
+            CellInit t c := by
   intro us
   induction us with
   | nil =>
@@ -273,5 +273,30 @@ theorem checkedVar_noThrow {w : World} {ready : State w} {pre crossed : List Lin
       · exact (away rfl).elim
       · exact ⟨a, hl, writable_of_ready same hown cell⟩
   · contradiction
+
+/-- A lexical declaration whose initializer evaluates without touching state. -/
+def pureDecl (intrinsics : List StableIntrinsic) : Stmt → Bool
+  | .decl kind _ e => kind != .var && (pureInitializer? intrinsics e).isSome
+  | _ => false
+
+theorem pureDecl_noThrow {intrinsics : List StableIntrinsic} {st : Stmt}
+    (h : pureDecl intrinsics st = true) {w : World} (hw : StableIntrinsic.Worlds intrinsics w)
+    (n : Nat) (env : Env) (s : State w) : (execStmt n env st s).NoThrow := by
+  cases st <;> simp only [pureDecl, Bool.false_eq_true] at h
+  rename_i kind x e
+  simp only [Bool.and_eq_true, bne_iff_ne, ne_eq] at h
+  obtain ⟨⟨evaluate⟩⟩ := Option.isSome_iff_exists.mp h.2
+  cases n with
+  | zero => unfold execStmt; trivial
+  | succ n =>
+    cases kind
+    case var => exact (h.1 rfl).elim
+    all_goals
+      unfold execStmt
+      refine noThrow_bind ?_ fun v s1 _ =>
+        noThrow_bind (neverThrows_initVar _ _ _ s1) fun _ _ _ => noThrow_pure _ _
+      rcases evaluate.1 w hw n env with fuel | ⟨v, value⟩
+      · rw [fuel]; trivial
+      · rw [value]; trivial
 
 end CoreJS.LinkedBehavior

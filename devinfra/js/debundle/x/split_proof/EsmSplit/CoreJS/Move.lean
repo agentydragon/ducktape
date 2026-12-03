@@ -1,6 +1,10 @@
-import EsmSplit.CoreJS.Frame
-import EsmSplit.CoreJS.Split
-import EsmSplit.Semantics
+module
+
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Split
+public import EsmSplit.Semantics
+
+@[expose] public section
 
 /-!
 # CoreJS: a unit that only allocates sees and changes its own region and nothing else
@@ -1449,3 +1453,5 @@ theorem moves_preserve_of_movesOk {W : World} {ss : List Stmt} {B : EsmSplit.Bun
   moves_preserve hvalid hfp ((movesOk_iff ss _).1 hmove) s
 
 end CoreJS
+
+end

@@ -41,6 +41,8 @@ function selectorQuery(selector: BindingSelector): URLSearchParams {
       return new URLSearchParams({ identity: selector.value });
     case "everyIdentity":
       return new URLSearchParams({ everyIdentity: "true" });
+    case "everyBinding":
+      return new URLSearchParams({ everyBinding: "true" });
   }
 }
 
@@ -72,7 +74,7 @@ const policySetItems = (chunk: PolicySetChunk): readonly PolicySet[] => chunk.po
 const identityItems = (chunk: IdentityChunk): readonly Identity[] => chunk.identities;
 
 function followPolicyBindings(query: string, handlers: CollectionWatchHandlers<BindingFrame>): () => void {
-  return followWatch(`${BASE}/policy-bindings:watch?${query}`, {
+  return followWatch(`${BASE}/policy-bindings:watch?${query}&includeEgressDiagnostics=true`, {
     onOpen: handlers.onOpen,
     onConnection: handlers.onConnection,
     onFrame: (json) => handlers.onFrame(fromJson(WatchPolicyBindingsResponseSchema, json).frame),

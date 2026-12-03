@@ -89,7 +89,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	var reads atomic.Int32
 	pods := watch.NewRaceFreeFake()
 	selected := make(chan struct{}, 2)
-	objects := kubefault.New(baseReader(t), policyservicetesting.PassPolicyResources(kubefault.Hooks{
+	objects := kubefault.New(baseReader(t), kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			reads.Add(1)
 			return source.Get(ctx, key, object, options...)
@@ -100,7 +100,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 			}
 			return watch.NewRaceFreeFake(), nil
 		},
-	}))
+	})
 	rpc, delegated := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
 		environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 	})
@@ -173,7 +173,7 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	// The PolicyService view is built after the Identity exists and before reads can reach afterRead.
 	var policy *policyservicetesting.Fixture
 	var identities *identitycache.Cache
-	observedObjects := kubefault.New(objects, policyservicetesting.PassPolicyResources(kubefault.Hooks{
+	observedObjects := kubefault.New(objects, kubefault.Hooks{
 		Get: func(ctx context.Context, source client.WithWatch, key client.ObjectKey, object client.Object, options ...client.GetOption) error {
 			err := source.Get(ctx, key, object, options...)
 			if err == nil && afterRead != nil {
@@ -184,7 +184,7 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 			}
 			return err
 		},
-	}))
+	})
 	policy = policyservicetesting.New(t, observedObjects, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
 	identities = policy.View()
@@ -492,7 +492,7 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 	for _, failure := range []string{"closed", "expired", "opening second watch"} {
 		t.Run(failure, func(t *testing.T) {
 			sources := make(chan *watch.RaceFreeFakeWatcher, 3)
-			objects := kubefault.New(baseReader(t), policyservicetesting.PassPolicyResources(kubefault.Hooks{
+			objects := kubefault.New(baseReader(t), kubefault.Hooks{
 				Watch: func(_ context.Context, _ client.WithWatch, object client.ObjectList, _ ...client.ListOption) (watch.Interface, error) {
 					if _, second := object.(*corev1.PodList); second && failure == "opening second watch" {
 						return nil, errors.New("injected source failure")
@@ -501,7 +501,7 @@ func TestWatchEnvironmentClosesAllSourcesOnWatchLoss(t *testing.T) {
 					sources <- source
 					return source, nil
 				},
-			}))
+			})
 			rpc, delegated := serveDiscoveryWithDelegation(t, objects, runtimeconfig.Catalog{}, []string{
 				environmentpb.EnvironmentService_WatchEnvironment_FullMethodName,
 			})

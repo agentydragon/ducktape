@@ -7,12 +7,10 @@ for opaque execution. They are never JavaScript source bindings. -/
 
 namespace CoreJS.LinkedDeployment
 
-open Lean (Json)
-
 structure Input where
   entry : String
   options : ModuleLocation.BrowserOptions := {}
-  assets : Json
+  assets : ESTree.Files
   before : Std.HashMap String ModuleLocation.Resource
 
 structure ModuleAccess where
@@ -65,10 +63,10 @@ private def checkSites (inputs : Input) (name : String) (linked : List String)
 /-- Collect loader and metadata capabilities against the complete original graph. Each
 changed referrer is checked with its own placement. A fixed referrer, including a
 fixed root, retains the same path and bytes in the deployment overlay. -/
-def checkGraph (inputs : Input) (changed : List (Json × EsmSplit.Plan)) (providers : Json) :
+def checkGraph (inputs : Input) (changed : List (ESTree.Program × EsmSplit.Plan)) (providers : ESTree.Files) :
     Except String Access := do
   let resources (name : String) := inputs.before[name]?
-  let files := (← providers.getObj?).toList
+  let files := providers.toList
   let linked := changed.map (fun (_, plan) => plan.entry) ++ files.map Prod.fst
   let outputs := changed.flatMap (fun (_, plan) => plan.mods.map (·.name))
   unless (outputs ++ files.map Prod.fst).Nodup do
@@ -96,7 +94,7 @@ def checkGraph (inputs : Input) (changed : List (Json × EsmSplit.Plan)) (provid
   return { entry := inputs.entry, entryAccess := records[inputs.entry]?.getD {},
            providers := records.erase inputs.entry }
 
-def check (inputs : Input) (source providers : Json) (plan : EsmSplit.Plan) :
+def check (inputs : Input) (source : ESTree.Program) (providers : ESTree.Files) (plan : EsmSplit.Plan) :
     Except String Access := do
   unless inputs.entry == plan.entry do
     throw "deployment root differs from split entry"

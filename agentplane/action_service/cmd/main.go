@@ -84,14 +84,42 @@ type deps struct {
 	PushTransport http.RoundTripper
 }
 
-func inClusterDeps() (deps, error) {
-	kubeConfig, err := kubeclient.Config("")
+func inClusterDeps(c config) (deps, error) {
+	return runtimeDeps(c, func() (*rest.Config, error) { return kubeclient.Config("") })
+}
+
+func runtimeDeps(c config, loadKubernetes func() (*rest.Config, error)) (deps, error) {
+	d := deps{PushTransport: observability.HTTPTransport(http.DefaultTransport)}
+	if !c.needsKubernetes() {
+		return d, nil
+	}
+	kubeConfig, err := loadKubernetes()
 	if err != nil {
 		return deps{}, err
 	}
 	// Live credential checks retain server-side API Priority and Fairness throttling.
 	kubeConfig.QPS = -1
-	return deps{Kube: kubeConfig, PushTransport: observability.HTTPTransport(http.DefaultTransport)}, nil
+	d.Kube = kubeConfig
+	return d, nil
+}
+
+// needsKubernetes is whether this installation runs a Kubernetes-backed executor or resolves
+// workload SVIDs to live WorkloadCredentials. Service SVIDs and Connection delegation are
+// independent of those cluster reads.
+func (c config) needsKubernetes() bool {
+	if len(c.CallerServiceAccountNamespaces) > 0 {
+		return true
+	}
+	if c.ActionGroups == nil {
+		return false
+	}
+	for _, group := range c.ActionGroups.Groups() {
+		switch group.Executor.(type) {
+		case catalog.PodBinding, catalog.OrchestrationBinding:
+			return true
+		}
+	}
+	return false
 }
 
 // run serves on the configured address until ctx ends, authenticating workload and service SVIDs
@@ -100,7 +128,7 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate Action Service database: %w", err)
 	}
-	cluster, err := inClusterDeps()
+	cluster, err := inClusterDeps(c)
 	if err != nil {
 		return err
 	}
@@ -177,6 +205,9 @@ func sandboxExecutors(
 			continue
 		}
 		if kubeClient == nil {
+			if kube == nil {
+				return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", key)
+			}
 			var err error
 			if kubeClient, err = kubernetes.NewForConfig(kube); err != nil {
 				return nil, err
@@ -234,6 +265,20 @@ func orchestrationExecutors(
 	environment environmentpb.EnvironmentServiceClient, dispatcher dispatcherpb.SessionDispatcherClient,
 	history historypb.HistoryServiceClient, directWait, patternBudget time.Duration,
 ) (map[string]worker.Executor, error) {
+	byGroup := map[string]worker.Executor{}
+	var configuredGroup string
+	for key, group := range groups.Groups() {
+		if _, isOrchestration := group.Executor.(catalog.OrchestrationBinding); isOrchestration {
+			configuredGroup = key
+			break
+		}
+	}
+	if configuredGroup == "" {
+		return byGroup, nil
+	}
+	if kube == nil {
+		return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", configuredGroup)
+	}
 	scheme := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{sandboxapi.AddToScheme, policyapi.AddToScheme} {
 		if err := add(scheme); err != nil {
@@ -244,11 +289,13 @@ func orchestrationExecutors(
 	if err != nil {
 		return nil, err
 	}
-	byGroup := map[string]worker.Executor{}
 	for key, group := range groups.Groups() {
 		binding, isOrchestration := group.Executor.(catalog.OrchestrationBinding)
 		if !isOrchestration {
 			continue
+		}
+		if kube == nil {
+			return nil, fmt.Errorf("ActionGroup %s requires Kubernetes", key)
 		}
 		executor, err := orchestrationv1.NewExecutor(key, binding, kubeClient, policy, environment, dispatcher, history, directWait, patternBudget)
 		if err != nil {
@@ -328,15 +375,6 @@ func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identit
 	return identity, notifier, err
 }
 
-// startIdentities follows Identities through PolicyService; stop ends that view.
-func startIdentities(ctx context.Context, c config) (*identitycache.Cache, func(), error) {
-	cache, stop, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
-	if err != nil {
-		return nil, nil, fmt.Errorf("start the PolicyService Identity view: %w", err)
-	}
-	return cache, stop, nil
-}
-
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
 func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
@@ -353,7 +391,10 @@ func gate(c config, d deps, callers grpcgate.Callers, identities auth.IdentityUI
 			return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
 		}
 	}
-	if c.RPC.HasSPIFFE() {
+	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 {
+		if d.Kube == nil {
+			return nil, errors.New("workload SVID verification requires Kubernetes")
+		}
 		options.SVID, err = auth.NewKubernetesSVIDResolver(d.Kube, c.CallerServiceAccountNamespaces, identities)
 		if err != nil {
 			return nil, err
@@ -425,9 +466,9 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 // the MCP groups, the refreshes and Web Push delivery drain from then on, beside the listener's shutdown, and serve
 // returns once they have and the policy watches have stopped.
 func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
-	identities, stopIdentities, err := startIdentities(ctx, c)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
 	if err != nil {
-		return err
+		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
 	defer stopIdentities()
 	policy := informer.NewIndex(c.argumentPatternBudget())
@@ -489,12 +530,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 			}
 			defer environmentConnection.Close()
 		}
-		policyConnection, err := c.PolicyService.Dial()
-		if err != nil {
-			return fmt.Errorf("dial PolicyService: %w", err)
-		}
-		defer policyConnection.Close()
-		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policypb.NewPolicyServiceClient(policyConnection),
+		orchestrators, err := orchestrationExecutors(c.ActionGroups, d.Kube, policyClient,
 			environmentpb.NewEnvironmentServiceClient(environmentConnection), dispatcherpb.NewSessionDispatcherClient(dispatcher), historypb.NewHistoryServiceClient(history), time.Duration(c.DirectWaitSeconds*float64(time.Second)),
 			c.argumentPatternBudget())
 		if err != nil {
@@ -581,7 +617,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 
-	policyInformer, err := informer.New(d.Kube, policy, c.PolicyNamespace, identities)
+	policyInformer, err := informer.New(policyClient, policy, c.PolicyNamespace, identities)
 	if err != nil {
 		return err
 	}

@@ -53,7 +53,7 @@ def chart(app: App) -> Chart:
                     containers=[
                         k8s.Container(
                             name="provisioner",
-                            image="python:3.14-alpine",
+                            image="python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd",
                             resources=container_resources(cpu="50m", memory="128Mi", memory_limit="512Mi"),
                             command=[
                                 "sh",

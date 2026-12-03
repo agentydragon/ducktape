@@ -37,6 +37,7 @@ from agentplane.system_tests.driver.identity import (
     scenario_identity,
 )
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
+from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE
 from agentplane.system_tests.driver.sandbox_diagnostics import container_mount_sources
 from agentplane.system_tests.driver.sandbox_object import create_sandbox_object
@@ -522,17 +523,12 @@ async def deployed_session_command_cannot_cross_deletion(
         persist()
 
 
-async def _wait_identity_and_binding_deleted(cluster: Cluster, identity: ScenarioIdentity) -> None:
-    async def wait_absent(kind: str, name: str) -> None:
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(120), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
-        ):
-            with attempt:
-                current = await cluster.kubectl("get", kind, name, "--ignore-not-found", "-o", "json")
-                assert not current, f"{kind}/{name} still exists: {current}"
-
-    await wait_absent("identity", identity["name"])
-    await wait_absent("policybinding", f"{identity['name']}.identity")
+async def _assert_identity_and_binding_deleted(cluster: Cluster, identity: ScenarioIdentity) -> None:
+    name = identity["name"]
+    async with policy_client(cluster) as client:
+        assert await client.get_identity(name) is None, f"Identity {name} still exists"
+        binding_name = f"{name}.identity"
+        assert await client.get_policy_binding(binding_name) is None, f"PolicyBinding {binding_name} still exists"
 
 
 async def _wait_retained_turn(history: history_service_pb2_grpc.HistoryServiceAsyncStub, session: str) -> int:
@@ -678,7 +674,7 @@ async def managed_cli_reads_retained_history_with_identity_uid_scope(
                 )
             old_cursor = await _wait_retained_turn(history, old_session)
             await delete_scenario_identity(cluster, old_identity)
-            await _wait_identity_and_binding_deleted(cluster, old_identity)
+            await _assert_identity_and_binding_deleted(cluster, old_identity)
             old_cursor_after_identity_delete = await _wait_retained_turn(history, old_session)
 
             other_identity = await create_scenario_identity(cluster, other_name, list(LAUNCH_DEFAULT_POLICY_SETS))

@@ -3,19 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence, Set
-from typing import cast
 
 from cdk8s import ApiObjectMetadata
-from cdk8s_plus_34 import ApiResource, IApiResource, Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
+from cdk8s_plus_34 import ApiResource, Role, RoleBinding, RolePolicyRule, ServiceAccount, k8s
 from constructs import Construct
 
 from agentplane.crd_group import GROUP
-from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_grants import KubernetesGrant, RoleBindingGrant
-from cluster.cdk8s.agentplane.managed_account_admission import add_managed_account_admission
 from cluster.cdk8s.agentplane.policy_controller import NAME
-from cluster.cdk8s.api_resource import custom_resource, named_resource
+from cluster.cdk8s.api_resource import as_api_resource, custom_resource, named_resource
 
 _RBAC = "rbac.authorization.k8s.io"
 
@@ -53,38 +50,9 @@ class PolicyControllerRbac(Construct):
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             rules=[
-                # A ManagedServiceAccount's EgressCredential and use PolicySet, which it owns.
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, "policysets"), custom_resource(GROUP, "egresscredentials")],
-                    verbs=["create", "update", "patch", "get", "list", "watch"],
-                ),
                 RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get"]),
-                # Deleting is how a binding expires.
                 RolePolicyRule(
-                    resources=[custom_resource(GROUP, "policybindings")],
-                    verbs=["create", "get", "list", "watch", "delete"],
-                ),
-                RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
-                RolePolicyRule(
-                    resources=[custom_resource(GROUP, "kubernetesrolesets")], verbs=["get", "list", "watch"]
-                ),
-                # Deleting is how a grant or a managed account expires.
-                RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, "serviceaccountgrants"),
-                        custom_resource(GROUP, "managedserviceaccounts"),
-                    ],
-                    verbs=["get", "list", "watch", "delete"],
-                ),
-                RolePolicyRule(
-                    resources=[
-                        custom_resource(GROUP, "serviceaccountgrants/status"),
-                        custom_resource(GROUP, "managedserviceaccounts/status"),
-                    ],
-                    verbs=["patch"],
-                ),
-                RolePolicyRule(
-                    resources=[cast(IApiResource, ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
+                    resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
                 ),
                 # Leader election.
                 RolePolicyRule(
@@ -102,13 +70,6 @@ class PolicyControllerRbac(Construct):
         RoleBinding(
             self, "role-binding", metadata=ApiObjectMetadata(name=NAME, namespace=namespace), role=role
         ).add_subjects(account)
-        # Narrows the EgressCredential and PolicySet writes above to managed accounts' use.
-        add_managed_account_admission(
-            self,
-            namespace=namespace,
-            controller=ServiceAccountRef(namespace=namespace, name=account.name),
-            accounts_namespace=accounts_namespace,
-        )
         # ManagedServiceAccounts' ServiceAccounts, created and pruned only in the accounts namespace.
         accounts_role = Role(
             self,
@@ -116,7 +77,7 @@ class PolicyControllerRbac(Construct):
             metadata=ApiObjectMetadata(name=f"{NAME}-accounts", namespace=accounts_namespace),
             rules=[
                 RolePolicyRule(
-                    resources=[cast(IApiResource, ApiResource.SERVICE_ACCOUNTS)],
+                    resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)],
                     verbs=["create", "delete", "get", "list", "watch"],
                 )
             ],
@@ -149,9 +110,7 @@ class PolicyControllerRbac(Construct):
                         resources=[custom_resource("cert-manager.io", "certificates")],
                         verbs=["create", "get", "list", "watch", "delete"],
                     ),
-                    RolePolicyRule(
-                        resources=[cast(IApiResource, ApiResource.SECRETS)], verbs=["get", "list", "delete"]
-                    ),
+                    RolePolicyRule(resources=[as_api_resource(ApiResource.SECRETS)], verbs=["get", "list", "delete"]),
                 ],
             )
             RoleBinding(

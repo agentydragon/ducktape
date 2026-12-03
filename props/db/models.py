@@ -902,7 +902,9 @@ class AgentDefinition(Base):
     __table_args__ = (CheckConstraint("is_valid_digest(digest)", name="check_digest_format"),)
 
     digest: Mapped[str] = mapped_column(String, primary_key=True, comment="OCI image digest (sha256:...)")
-    agent_type: Mapped[AgentType] = mapped_column(String, nullable=False, comment="Agent type enum")
+    agent_type: Mapped[AgentType] = mapped_column(
+        StrEnumColumn(AgentType, name="agent_type_enum"), nullable=False, comment="Agent type enum"
+    )
     created_by_agent_run_id: Mapped[UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), nullable=True, index=True, comment="Agent run that created this image (NULL for builtin)"
     )

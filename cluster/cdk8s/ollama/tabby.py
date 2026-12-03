@@ -19,7 +19,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from model_catalog.catalog import TABBYAPI_QWEN_ABLITERATED
 
 _NODE = "wyrm2"
-_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:6daf422856272925b8fa0db0e697b9cc7b68e5c557b2789fcf84d6e54139dfd6"
+_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:d75555f74cb62d02284df00b5c82c72e5e18673623dc4da3f712ac334748ea9b"
 _ABLITERATED_MODEL = TABBYAPI_QWEN_ABLITERATED.upstream_model
 assert _ABLITERATED_MODEL is not None
 _CHECKPOINTS = (

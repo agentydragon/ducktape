@@ -37,7 +37,7 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: kubernetes-sigs/agent-sandbox v0.5.5 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
+    description: kubernetes-sigs/agent-sandbox v1.0.12 combined release asset (Sandbox, SandboxTemplate, SandboxClaim, SandboxWarmPool CRDs).
   name: agent-sandbox-controller
   namespace: ducktape-flux
 spec:
@@ -885,7 +885,7 @@ metadata:
 spec:
   images:
     - name: registry.k8s.io/sig-storage/snapshot-controller
-      newTag: v8.6.0
+      newTag: v8.7.1
   interval: 10m
   patches:
     - patch: |
@@ -903,6 +903,12 @@ spec:
               maxUnavailable: 0
           template:
             spec:
+              containers:
+                - name: snapshot-controller
+                  args:
+                    - --v=5
+                    - --leader-election=true
+                    - --feature-gates=VolumeGroupSnapshot=false
               nodeSelector:
                 topology.kubernetes.io/zone: hil-ovh
               affinity:

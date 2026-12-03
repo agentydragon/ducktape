@@ -6,7 +6,7 @@ row is restored before the suffix, where the observer may be called. -/
 
 namespace CoreJS.LinkedBehavior
 
-private theorem unit_restore {w : World} {n q} (hq : q ≠ 0) {u : LinkedUnit}
+theorem unit_restore {w : World} {n q} (hq : q ≠ 0) {u : LinkedUnit}
     (safe : IsolatedUnit q u) {s : State w} (access : Access [] (Outside q) s) (H C) :
     runUnit n u.env u.id u.stmt (s.put q H C) = (runUnit n u.env u.id u.stmt s).put q H C ∧
       (∀ f t, runUnit n u.env u.id u.stmt s = .ok f t → Access [] (Outside q) t) := by

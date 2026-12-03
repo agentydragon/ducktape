@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	egressapi "github.com/agentydragon/ducktape/agentplane/egress/api/v1alpha1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	corev1 "k8s.io/api/core/v1"
@@ -45,29 +44,16 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 		t.Fatal(err)
 	}
 	set := testPolicySet("test-diagnostics", []string{"test-team-a", "test-team-b"}, true)
-	if err := api.Create(ctx, set); err != nil {
-		t.Fatal(err)
-	}
+	insertPolicy(t, r.Policies, set)
 	binding := testPolicyBinding("test-grant", account.Name, set.Name)
-	if err := api.Create(ctx, binding); err != nil {
-		t.Fatal(err)
-	}
-	if err := api.Get(ctx, client.ObjectKeyFromObject(binding), binding); err != nil {
-		t.Fatal(err)
-	}
 	binding.Status.Conditions = []metav1.Condition{{
-		Type:               "EgressReady",
+		Type:               "ActionsReady",
 		Status:             metav1.ConditionTrue,
 		LastTransitionTime: metav1.Now(),
 		Reason:             "Applied",
-		Message:            "egress reader status",
+		Message:            "actions reader status",
 	}}
-	if err := api.Status().Update(ctx, binding); err != nil {
-		t.Fatal(err)
-	}
-	waitForCached(t, cached, &policyapi.PolicyBinding{}, client.ObjectKeyFromObject(binding))
-	waitForCachedCondition(t, cached, binding.Name, "EgressReady")
-	waitForCached(t, cached, &policyapi.PolicySet{}, client.ObjectKeyFromObject(set))
+	insertPolicy(t, r.Policies, binding)
 	waitForCached(t, cached, &corev1.ServiceAccount{}, client.ObjectKeyFromObject(account))
 	if _, err := r.Reconcile(ctx, reconcileRequest(binding.Name)); err != nil {
 		t.Fatal(err)
@@ -82,11 +68,11 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 			t.Fatalf("%T %s has no server-side apply manager entry: %+v", native, client.ObjectKeyFromObject(native), managed)
 		}
 	}
-	current := readPolicyBinding(t, api, binding.Name)
+	current := readPolicyBinding(t, r, binding.Name)
 	if condition := conditionFor(current, KubernetesReady); condition == nil || condition.Status != metav1.ConditionTrue {
 		t.Fatalf("KubernetesReady condition = %+v", condition)
 	}
-	if condition := conditionFor(current, "EgressReady"); condition == nil || condition.Message != "egress reader status" {
+	if condition := conditionFor(current, "ActionsReady"); condition == nil || condition.Message != "actions reader status" {
 		t.Fatalf("another reader's condition was lost: %+v", condition)
 	}
 
@@ -153,15 +139,10 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 	}
 
 	var currentSet policyapi.PolicySet
-	if err := api.Get(ctx, client.ObjectKeyFromObject(set), &currentSet); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, set.Name, &currentSet)
 	currentSet.Spec.Rules = currentSet.Spec.Rules[:1]
 	currentSet.Spec.Rules[0].Namespaces = []string{"test-team-a"}
-	if err := api.Update(ctx, &currentSet); err != nil {
-		t.Fatal(err)
-	}
-	waitForCachedPolicySet(t, cached, currentSet.Name, 1, 1)
+	updateStoredPolicy(t, r.Policies, &currentSet)
 	if _, err := r.Reconcile(ctx, reconcileRequest(binding.Name)); err != nil {
 		t.Fatal(err)
 	}
@@ -199,15 +180,10 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 		t.Fatal(err)
 	}
 	collisionBinding := testPolicyBinding("collision-grant", collisionAccount.Name, set.Name)
-	if err := api.Create(ctx, collisionBinding); err != nil {
-		t.Fatal(err)
-	}
+	insertPolicy(t, r.Policies, collisionBinding)
 	waitForCached(t, cached, &corev1.ServiceAccount{}, client.ObjectKeyFromObject(collisionAccount))
-	waitForCached(t, cached, &policyapi.PolicyBinding{}, client.ObjectKeyFromObject(collisionBinding))
 	var loadedBinding policyapi.PolicyBinding
-	if err := api.Get(ctx, client.ObjectKeyFromObject(collisionBinding), &loadedBinding); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, collisionBinding.Name, &loadedBinding)
 	expanded, err := r.expand(ctx, &loadedBinding)
 	if err != nil || len(expanded.desired) != 1 {
 		t.Fatalf("expand collision binding: desired=%d err=%v", len(expanded.desired), err)
@@ -239,7 +215,7 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 	if untouched.Labels[ManagedByLabel] == FieldManager || untouched.Subjects[0].Name != "foreign-account" {
 		t.Fatalf("foreign binding was changed: %+v", untouched)
 	}
-	if got := conditionFor(readPolicyBinding(t, api, collisionBinding.Name), KubernetesReady); got == nil || got.Reason != "ApplyFailed" {
+	if got := conditionFor(readPolicyBinding(t, r, collisionBinding.Name), KubernetesReady); got == nil || got.Reason != "ApplyFailed" {
 		t.Fatalf("collision condition = %+v", got)
 	}
 	if err := api.Delete(ctx, collided); err != nil {
@@ -254,7 +230,7 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 // each role a binding reported missing reconciles the binding again.
 func TestRoleCreationBindsWhatTheBindingReportedMissing(t *testing.T) {
 	ctx := context.Background()
-	api, _, _ := startPolicyAPIServer(t, true)
+	api, _, r := startPolicyAPIServer(t, true)
 	for _, name := range []string{policyNamespace, subjectNamespace, "test-team-a"} {
 		if err := api.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil {
 			t.Fatal(err)
@@ -272,21 +248,17 @@ func TestRoleCreationBindsWhatTheBindingReportedMissing(t *testing.T) {
 			{Type: "kubernetes_cluster_role_binding", ClusterRole: nodeReader},
 		}},
 	}
-	if err := api.Create(ctx, set); err != nil {
-		t.Fatal(err)
-	}
+	insertPolicy(t, r.Policies, set)
 	binding := testPolicyBinding("test-late-grant", account.Name, set.Name)
-	if err := api.Create(ctx, binding); err != nil {
-		t.Fatal(err)
-	}
+	insertPolicy(t, r.Policies, binding)
 	clusterRole := policyapi.MissingRole{Kind: "ClusterRole", Name: nodeReader}
 	localRole := policyapi.MissingRole{Namespace: "test-team-a", Kind: "Role", Name: localReader}
-	waitForBindingStatus(t, api, binding.Name, metav1.ConditionFalse, []policyapi.MissingRole{clusterRole, localRole})
+	waitForBindingStatus(t, r, binding.Name, metav1.ConditionFalse, []policyapi.MissingRole{clusterRole, localRole})
 
 	if err := api.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "test-team-a", Name: localReader}}); err != nil {
 		t.Fatal(err)
 	}
-	waitForBindingStatus(t, api, binding.Name, metav1.ConditionFalse, []policyapi.MissingRole{clusterRole})
+	waitForBindingStatus(t, r, binding.Name, metav1.ConditionFalse, []policyapi.MissingRole{clusterRole})
 	if roleBindings, clusterBindings := nativeBindingsFor(t, api, binding.Name); len(roleBindings) != 1 || len(clusterBindings) != 0 {
 		t.Fatalf("native bindings after the Role appeared: RoleBindings=%v ClusterRoleBindings=%v", roleBindingKeys(roleBindings), clusterBindingKeys(clusterBindings))
 	}
@@ -294,16 +266,16 @@ func TestRoleCreationBindsWhatTheBindingReportedMissing(t *testing.T) {
 	if err := api.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: nodeReader}}); err != nil {
 		t.Fatal(err)
 	}
-	waitForBindingStatus(t, api, binding.Name, metav1.ConditionTrue, nil)
+	waitForBindingStatus(t, r, binding.Name, metav1.ConditionTrue, nil)
 	if roleBindings, clusterBindings := nativeBindingsFor(t, api, binding.Name); len(roleBindings) != 1 || len(clusterBindings) != 1 {
 		t.Fatalf("native bindings after the ClusterRole appeared: RoleBindings=%v ClusterRoleBindings=%v", roleBindingKeys(roleBindings), clusterBindingKeys(clusterBindings))
 	}
 }
 
-func waitForBindingStatus(t *testing.T, c client.Client, name string, ready metav1.ConditionStatus, missingRoles []policyapi.MissingRole) {
+func waitForBindingStatus(t *testing.T, r *Reconciler, name string, ready metav1.ConditionStatus, missingRoles []policyapi.MissingRole) {
 	t.Helper()
 	eventually(t, fmt.Sprintf("PolicyBinding %s to have KubernetesReady %s and missingRoles %+v", name, ready, missingRoles), func() (bool, string) {
-		binding := readPolicyBinding(t, c, name)
+		binding := readPolicyBinding(t, r, name)
 		condition := conditionFor(binding, KubernetesReady)
 		return condition != nil && condition.Status == ready && slices.Equal(binding.Status.MissingRoles, missingRoles), fmt.Sprintf("%+v", binding.Status)
 	})
@@ -331,9 +303,6 @@ func startPolicyAPIServerAs(t *testing.T, controller bool, user string) (client.
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	if err := egressapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
 	api, err := client.New(config, client.Options{Scheme: scheme})
 	if err != nil {
 		t.Fatal(err)
@@ -353,26 +322,22 @@ func startPolicyAPIServerAs(t *testing.T, controller bool, user string) (client.
 		HealthProbeBindAddress: "0",
 		WebhookServer:          webhook.NewServer(webhook.Options{Port: 0}),
 		Cache: cache.Options{ByObject: map[client.Object]cache.ByObject{
-			&policyapi.PolicySet{}:             {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&policyapi.PolicyBinding{}:         {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&policyapi.KubernetesRoleSet{}:     {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&policyapi.ServiceAccountGrant{}:   {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&policyapi.ManagedServiceAccount{}: {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&egressapi.EgressCredential{}:      {Namespaces: map[string]cache.Config{policyNamespace: {}}},
-			&corev1.ServiceAccount{}:           {Namespaces: map[string]cache.Config{subjectNamespace: {}, accountsNamespace: {}}},
-			&rbacv1.RoleBinding{}:              {Label: managed},
-			&rbacv1.ClusterRoleBinding{}:       {Label: managed},
+			&corev1.ServiceAccount{}:     {Namespaces: map[string]cache.Config{subjectNamespace: {}, accountsNamespace: {}}},
+			&rbacv1.RoleBinding{}:        {Label: managed},
+			&rbacv1.ClusterRoleBinding{}: {Label: managed},
 		}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := &Reconciler{
-		Client:            manager.GetClient(),
-		APIReader:         manager.GetAPIReader(),
-		PolicyNamespace:   policyNamespace,
-		SubjectNamespaces: []string{subjectNamespace},
-		AccountsNamespace: accountsNamespace,
+		Client:              manager.GetClient(),
+		APIReader:           manager.GetAPIReader(),
+		PolicyNamespace:     policyNamespace,
+		SubjectNamespaces:   []string{subjectNamespace},
+		AccountsNamespace:   accountsNamespace,
+		Policies:            openControllerStore(t),
+		PolicySweepInterval: time.Second,
 	}
 	if controller {
 		if err := r.SetupWithManager(manager); err != nil {
@@ -465,24 +430,6 @@ func waitForCachedRoleRef(t *testing.T, c client.Client, namespace, name, role s
 	})
 }
 
-func waitForCachedPolicySet(t *testing.T, c client.Client, name string, rules, namespaces int) {
-	t.Helper()
-	eventually(t, fmt.Sprintf("PolicySet %s to show %d rules with %d namespaces in manager cache", name, rules, namespaces), func() (bool, string) {
-		var set policyapi.PolicySet
-		err := c.Get(context.Background(), client.ObjectKey{Namespace: policyNamespace, Name: name}, &set)
-		return err == nil && len(set.Spec.Rules) == rules && len(set.Spec.Rules[0].Namespaces) == namespaces, fmt.Sprintf("rules=%+v err=%v", set.Spec.Rules, err)
-	})
-}
-
-func waitForCachedCondition(t *testing.T, c client.Client, name, conditionType string) {
-	t.Helper()
-	eventually(t, fmt.Sprintf("PolicyBinding %s to show condition %s in manager cache", name, conditionType), func() (bool, string) {
-		var binding policyapi.PolicyBinding
-		err := c.Get(context.Background(), client.ObjectKey{Namespace: policyNamespace, Name: name}, &binding)
-		return err == nil && conditionFor(&binding, conditionType) != nil, fmt.Sprintf("conditions=%+v err=%v", binding.Status.Conditions, err)
-	})
-}
-
 func nativeBindingsFor(t *testing.T, c client.Client, bindingName string) ([]*rbacv1.RoleBinding, []*rbacv1.ClusterRoleBinding) {
 	t.Helper()
 	var roleBindings rbacv1.RoleBindingList
@@ -536,12 +483,10 @@ func managedFields(obj client.Object) []metav1.ManagedFieldsEntry {
 	}
 }
 
-func readPolicyBinding(t *testing.T, c client.Client, name string) *policyapi.PolicyBinding {
+func readPolicyBinding(t *testing.T, r *Reconciler, name string) *policyapi.PolicyBinding {
 	t.Helper()
 	var binding policyapi.PolicyBinding
-	if err := c.Get(context.Background(), client.ObjectKey{Namespace: policyNamespace, Name: name}, &binding); err != nil {
-		t.Fatal(err)
-	}
+	readStoredPolicy(t, r.Policies, name, &binding)
 	return &binding
 }
 
@@ -576,3 +521,19 @@ func clusterBindingKeys(bindings []*rbacv1.ClusterRoleBinding) []string {
 	}
 	return keys
 }
+
+func eventually(t *testing.T, what string, check func() (bool, string)) {
+	t.Helper()
+	var state string
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		var ok bool
+		if ok, state = check(); ok {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s; last state: %s", what, state)
+}
+
+// grantReady reports whether the grant's KubernetesReady condition has reason.

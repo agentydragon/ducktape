@@ -36,18 +36,18 @@ def SamePublicCells (paths : List String) (before after : Program) : Prop :=
 actual output modules. The entry-rooted schedules agree at the stated level
 under the returned stable-intrinsic premises. -/
 def DeploymentEquivalent (entry : String) (parts : List LinkedInput.StaticSplit)
-    (shared : Lean.Json) (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
+    (shared : ESTree.Files) (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
     (offered used : List StableIntrinsic) (level : Guarantee) : Prop :=
   used ⊆ offered ∧
     ∃ hints deployment paths,
       LinkedInput.decodeDeployment entry parts shared inputs profile hints = .ok deployment ∧
-        LinkedInput.publicPaths parts shared = .ok paths ∧
+        LinkedInput.publicPaths parts shared = paths ∧
         Places deployment.assignment deployment.before deployment.after ∧
         ScheduleEquivalent level (StableIntrinsic.Worlds used) deployment.before deployment.after ∧
         SameExports deployment.before deployment.after ∧
         SamePublicCells paths deployment.before deployment.after
 
-abbrev DeploymentResult (entry : String) (parts : List LinkedInput.StaticSplit) (shared : Lean.Json)
+abbrev DeploymentResult (entry : String) (parts : List LinkedInput.StaticSplit) (shared : ESTree.Files)
     (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
     (offered : List StableIntrinsic) :=
   (used : List StableIntrinsic) ×
@@ -55,7 +55,7 @@ abbrev DeploymentResult (entry : String) (parts : List LinkedInput.StaticSplit) 
     StructuralProof ×
       PLift (DeploymentEquivalent entry parts shared inputs profile offered used level)
 
-def certifyDeployment (entry : String) (parts : List LinkedInput.StaticSplit) (shared : Lean.Json)
+def certifyDeployment (entry : String) (parts : List LinkedInput.StaticSplit) (shared : ESTree.Files)
     (inputs : Option LinkedDeployment.Input) (profile : HostProfile)
     (offered : List StableIntrinsic) :
     Except StructuralRefusal (DeploymentResult entry parts shared inputs profile offered) := do
@@ -79,19 +79,17 @@ def certifyDeployment (entry : String) (parts : List LinkedInput.StaticSplit) (s
       let after := deployment.after
       let ⟨placed⟩ ←
         (checkPlaces deployment.assignment before after).mapError StructuralRefusal.unclassified
-      match publicPaths : LinkedInput.publicPaths parts shared with
-      | .error why =>
-        throw (.unclassified why)
-      | .ok paths =>
-        let a ← (checkLink before).mapError fun why => .unclassified ("original linker: " ++ why)
-        let b ← (checkLink after).mapError fun why => .unclassified ("candidate linker: " ++ why)
-        let ⟨cells⟩ ←
-          (checkPublicCells a.linked b.linked paths).mapError StructuralRefusal.unclassified
-        let used := usedIntrinsics offered before
-        let ⟨level, method, ⟨equivalent, exports⟩⟩ ← checkLinkedSchedules used a b recordPivots
-        return ⟨used, level, method,
-            ⟨usedIntrinsics_subset offered before, hints, deployment, paths, decoded, publicPaths,
-              placed, equivalent, exports, fun w => ⟨a.forWorld w, b.forWorld w, cells⟩⟩⟩
+      let paths := LinkedInput.publicPaths parts shared
+      have publicPaths : LinkedInput.publicPaths parts shared = paths := rfl
+      let a ← (checkLink before).mapError fun why => .unclassified ("original linker: " ++ why)
+      let b ← (checkLink after).mapError fun why => .unclassified ("candidate linker: " ++ why)
+      let ⟨cells⟩ ←
+        (checkPublicCells a.linked b.linked paths).mapError StructuralRefusal.unclassified
+      let used := usedIntrinsics offered before
+      let ⟨level, method, ⟨equivalent, exports, _⟩⟩ ← checkLinkedSchedules used a b recordPivots
+      return ⟨used, level, method,
+          ⟨usedIntrinsics_subset offered before, hints, deployment, paths, decoded, publicPaths,
+            placed, equivalent, exports, fun w => ⟨a.forWorld w, b.forWorld w, cells⟩⟩⟩
   match check primary with
   | .ok result =>
     return result

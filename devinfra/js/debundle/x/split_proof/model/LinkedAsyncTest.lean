@@ -1,3 +1,4 @@
+import EsmSplit.ESTree.Decode
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.PropertyTurn
@@ -102,7 +103,7 @@ private def observeMemoCall (program : Program) : Except String Json := do
     ("queue", toJson (after.jobs.map (·.promise.region)))]
 
 private def probe (input : Json) : Except String Json := do
-  let program ← LinkedInput.decodeSingletonSource (← input.getObjVal? "source") "fixture.mjs"
+  let program ← LinkedInput.decodeSingletonSource (← input.getObjVal? "source" >>= ESTree.Decode.program) "fixture.mjs"
   let mode ← input.getObjValAs? String "mode"
   if mode == "memo-call" then
     observeMemoCall program

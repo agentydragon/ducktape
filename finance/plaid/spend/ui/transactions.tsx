@@ -497,6 +497,7 @@ export function TransactionsPage({
       return matchesRowFilter && matchesExcludedFlow;
     });
   const allowance = transactions?.allowance;
+  const partialCoverage = (transactions?.coverage_issues?.length ?? 0) > 0;
   const currency = allowance?.currency ?? "USD";
   const m = (value: number | null | undefined) => <Money value={value} currency={currency} />;
 
@@ -545,9 +546,19 @@ export function TransactionsPage({
       )}
       {transactions && (
         <>
-          {allowance?.status !== "active" && (
+          {partialCoverage && (
+            <Alert color="yellow" title="Incomplete spending account coverage">
+              <Stack gap={4}>
+                <Text size="sm">{allowance?.note}</Text>
+                <Text size="sm">
+                  Totals are based on retained transactions. The allowance balance and forecast are unavailable.
+                </Text>
+              </Stack>
+            </Alert>
+          )}
+          {!allowance && (
             <Alert color="yellow" title="Allowance classification unavailable">
-              {allowance?.note ?? "No flexible allowance is configured."} Card transactions may still appear below.
+              No flexible allowance is configured.
             </Alert>
           )}
           {transactions.period.id !== periodId && (
@@ -564,18 +575,14 @@ export function TransactionsPage({
                   detail={`Since ${transactions.period.start}`}
                 />
                 <Metric
-                  label="NET ALLOWANCE SPEND"
-                  value={
-                    allowance?.status === "active"
-                      ? m(transactions.summary.net_allowance_spend_minor_units)
-                      : "Unavailable"
-                  }
+                  label={partialCoverage ? "RECORDED ALLOWANCE SPEND" : "NET ALLOWANCE SPEND"}
+                  value={allowance ? m(transactions.summary.net_allowance_spend_minor_units) : "Unavailable"}
                   detail="Positive charges less accepted refunds"
                 />
                 <Metric
                   label="NEEDS CLASSIFICATION"
                   value={
-                    allowance?.status === "active"
+                    allowance
                       ? `${transactions.summary.unmatched_charge_count} · ${money(
                           transactions.summary.unmatched_charge_minor_units,
                           currency

@@ -84,12 +84,12 @@ private def checkDeployment (manifestPath out work : System.FilePath) (certifica
   | .orderedPlan => pure ()
   let built ← IO.ofExcept <|
     CoreJS.IndexedInlineConstructor.constructWithPlan decoded bundle spec plan
-  let programs ← IO.ofExcept (ESTreeEmit.corePrograms built.program decoded.nodes source.source)
+  let programs ← IO.ofExcept (ESTreeEmit.corePrograms built.program decoded.nodes source.source none)
   let part : OutputPart := { programs, source := source.source, input := source.input, work }
-  let checked ← certifyOutput [part] out work checkOnly timings fun files =>
+  let checked ← certifyOutput [part] out work checkOnly timings fun readback =>
     let verified : Except String Unit := do
-      CoreJS.ConstructedOutput.checkNoWrittenImports files
-      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput files built.program
+      CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
+      let _ ← CoreJS.ConstructedOutput.checkConstructedOutput readback.files built.program
       return ()
     pure (verified.mapError fun reason => { reason })
   match checked with

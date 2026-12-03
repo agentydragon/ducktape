@@ -3,6 +3,7 @@ import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
+import EsmSplit.CoreJS.StandIn
 import EsmSplit.ESTreeUnits
 
 /-! Each original module owns a disjoint interval of source IDs. Its output
@@ -14,12 +15,12 @@ open CoreJS CoreJS.LinkedBehavior
 
 structure GraphModule where
   name : String
-  ast : Lean.Json
+  ast : ESTree.Program
   source : String
-  nodes : Array Lean.Json
+  nodes : Array ESTree.TopLevel
 
-def GraphModule.fromAST (name : String) (ast : Lean.Json) : Except String GraphModule := do
-  let source ← ast.getObjValAs? String "sourceText"
+def GraphModule.fromAST (name : String) (ast : ESTree.Program) : Except String GraphModule := do
+  let some source := ast.sourceText | throw "missing source text"
   return { name, ast, source, nodes := ← ESTreeUnits.checkedNodes ast source }
 
 /-- Resolve only ordinary static requests from the parsed source, with the same
@@ -28,31 +29,31 @@ as ES modules. Reject unsupported paths before opening them. -/
 def GraphModule.dependencies (file : GraphModule) : Except String (List String) := do
   let mut deps := #[]
   for node in file.nodes do
-    match LowerJson.typ node with
-    | "ImportDeclaration" =>
-      let req ← ModuleInput.importDecl file.name node
+    match node.item with
+    | .import_ d =>
+      let req ← ModuleInput.importDecl file.name d
       validateModulePaths [req.source]
       unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
         throw s!"expected a local .mjs or .js dependency: {req.source}"
       deps := deps.push req.source
-    | "ExportAllDeclaration" => throw "unsupported re-export from another module"
-    | "ExportNamedDeclaration" =>
-      unless (← node.getObjVal? "source") == .null do throw "unsupported re-export from another module"
+    | .exportAll _ => throw "unsupported re-export from another module"
+    | .exportNamed d =>
+      if d.source.isSome then throw "unsupported re-export from another module"
     | _ => pure ()
   return deps.toList
 
 /-- Relative string-literal `import()` targets in one source unit, resolved
 with the static import rules. Other requests stay under the deployment premise
 in the README's dynamic import section. -/
-private partial def literalDynamicTargets (importer : String) (j : Lean.Json) :
+private partial def literalDynamicTargets (importer : String) (n : ESTree.Node) :
     Except String (List String) := do
-  let own ← if LowerJson.typ j == "ImportExpression" && LowerJson.typ (LowerJson.fld j "source") == "Literal" then do
-      let request ← FromESTree.stringLiteral (LowerJson.fld j "source")
+  let own ← if let .expr (.importCall (.literal l) _) := n then do
+      let request ← ESTreeName.stringLiteral l
       if request.startsWith "./" || request.startsWith "../" then
         pure [← (ModuleInput.resolve importer request).mapError fun why => s!"dynamic import {request}: {why}"]
       else pure []
     else pure []
-  return own ++ (← (LowerJson.children j).toList.flatMapM (literalDynamicTargets importer))
+  return own ++ (← n.children.toList.flatMapM (literalDynamicTargets importer))
 
 /-- Whether any original unit uses `import()` or `import.meta`, and the targets of
 relative string-literal `import()` requests. -/
@@ -61,10 +62,11 @@ structure LocationUses where
   targets : List String := []
 
 /-- `files` pairs each original module path with its units. -/
-def LocationUses.scan (files : List (String × Array Lean.Json)) : Except String LocationUses := do
+def LocationUses.scan (files : List (String × Array ESTree.TopLevel)) : Except String LocationUses := do
   let mut uses : LocationUses := {}
   for (name, nodes) in files do
     for node in nodes do
+      let node := ESTree.Node.ofModuleItem node.item
       if ModuleLocation.dependent node then
         uses := { dependent := true, targets := uses.targets ++ (← (literalDynamicTargets name node).mapError
           fun why => s!"{name}: {why}") }
@@ -80,19 +82,18 @@ def LocationUses.checkTarget (uses : LocationUses) (existing : List String) (tar
   if uses.targets.contains target then
     throw s!"the operation target `{target}` is requested by import()"
 
-/-- On an acyclic graph the loader's evaluation schedule places every dependency
-strictly before its importer. Require all modules to participate in that schedule. -/
+/-- Require all modules to participate in the loader's evaluation schedule.
+Import cycles are admitted: the linked model evaluates them in ECMA-262 order
+("Programs" in `CoreJS/Eval.lean`), and each move compares the actual linked
+schedules, so a read that a cycle would run before its binding's
+initialization is refused there. -/
 private def checkGraph (program : Program) : Except String Unit := do
   let names := program.modules.map (·.name)
-  let order := program.evalOrder
-  unless names.Nodup && decide (order.Perm names) do
+  unless names.Nodup && decide (program.evalOrder.Perm names) do
     throw "static graph has missing or unreachable modules"
   for m in program.modules do
     for req in m.imports do
       unless names.contains req.source do throw s!"{m.name}: missing static provider {req.source}"
-      unless order.idxOf req.source < order.idxOf m.name do
-        -- Name the imported bindings: they locate the reference that closes the cycle.
-        throw s!"cyclic static module request: {m.name} imports {req.source} for {(req.names.map Prod.snd).take 20}"
 
 /-- Original syntax, its offset in the authenticated node array, and the current
 owners of its executable rows. Each worker has exactly one source file. -/
@@ -101,11 +102,19 @@ structure GraphPart where
   base : Nat
   original : CoreJS.Module
   modules : List CoreJS.Module
+  /-- The module is an opaque stand-in (`CoreJS.StandIn`): it cannot be a
+  move's source, and its output is its input bytes. -/
+  standIn : Bool := false
 
-private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except String GraphPart := do
+/-- With `retainRequests`, a module keeps every module it requested before the
+move, as a side-effect import where it no longer uses a binding. Its last named
+use may have moved into a later worker, which would otherwise load that module
+after the modules this one still requests directly. -/
+private def GraphPart.move (part : GraphPart) (request : MoveOperation) (retainRequests : Bool) :
+    Except String GraphPart := do
   let localRows (m : CoreJS.Module) := m.body.map fun (id, stmt) => (id - part.base, stmt)
   let current : Program := ⟨part.file.name, part.modules.map fun m => { m with body := localRows m }⟩
-  request.checkSelection current (some part.file.nodes)
+  request.checkSelection current part.file.name (some part.file.nodes)
 
   -- Plan inside the original lexical scope. The extra planner row keeps the
   -- public interface in the original module, even for moved inline exports.
@@ -116,8 +125,7 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
     let summary ← match rows[i]? with
       | some stmt => pure (summarizeUnit [] node stmt)
       | none => do
-        unless LowerJson.typ node == "ImportDeclaration" ||
-            (LowerJson.typ node == "ExportNamedDeclaration" && LowerJson.isNull (LowerJson.fld node "declaration")) do
+        unless node.item matches .import_ _ | .exportNamed { declaration := none, .. } do
           throw s!"unsupported omitted source node {i}"
         pure default
     summaries := summaries.push summary
@@ -145,19 +153,28 @@ private def GraphPart.move (part : GraphPart) (request : MoveOperation) : Except
         unless selected.isEmpty do
           external := external ++ [⟨provider, selected⟩]
     let priority := request.importPriority current m.name
+    let named := external ++ m.imports
+    let retained : List CoreJS.Import :=
+      if retainRequests && m.name != request.target then
+        priority.eraseDups.filterMap fun source =>
+          if named.any (·.source == source) then none else some ⟨source, []⟩
+      else []
     let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
-      (external ++ m.imports)
+      (named ++ retained)
     if m.name == request.target then request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
       if let some name := (bundle.stmt id).assigns.find? imported.contains then
         throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) => (part.base + i, stmt) }
-  -- Keep every unit that uses `import()` or `import.meta` at its original module path.
+  -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
   for m in modules do
     if m.name != part.file.name then
-      for (id, _) in m.body do
-        if part.file.nodes[id - part.base]?.any ModuleLocation.dependent then
+      for (id, stmt) in m.body do
+        if part.file.nodes[id - part.base]?.any fun node =>
+            let n := ESTree.Node.ofModuleItem node.item
+            ModuleLocation.dependent n &&
+              !(ModuleLocation.relocatable part.file.name n && !stmt matches .opaque ..) then
           throw s!"unit {id - part.base} uses import() or import.meta and must stay in {part.file.name}"
   return { part with modules }
 
@@ -167,16 +184,50 @@ unsupported unit refuse before the rest of the graph is parsed. -/
 structure GraphInput where
   files : Array (GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) := #[]
   size : Nat := 0
+  /-- Names of the files that are opaque stand-ins. -/
+  standIns : List String := []
+  /-- `import()` and `import.meta` uses of the stand-ins, which have no units to scan. -/
+  standInUses : LocationUses := {}
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.size).mapError
     fun why => s!"{file.name}: {why}"
-  return { files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
+  return { input with files := input.files.push (file, original, sites), size := input.size + file.nodes.size }
+
+/-- Add module `name` as one opaque unit built from its frontend summary
+(`module_io.mjs --summarize-modules`). It occupies one graph-wide identity,
+held by a placeholder node that no check reads. -/
+def GraphInput.pushStandIn (input : GraphInput) (name : String) (summary : Lean.Json) :
+    Except String (GraphInput × List String) := (do
+  let source ← summary.getObjValAs? String "sourceText"
+  let original ← StandIn.decode name summary input.size
+  let mut deps := #[]
+  for req in original.imports do
+    validateModulePaths [req.source]
+    unless req.source.endsWith ".mjs" || req.source.endsWith ".js" do
+      throw s!"expected a local .mjs or .js dependency: {req.source}"
+    deps := deps.push req.source
+  let targets ← (← summary.getObjValAs? (List String) "dynamicImports").mapM fun request =>
+    (ModuleInput.resolve name request).mapError fun why => s!"dynamic import {request}: {why}"
+  let uses := input.standInUses
+  let dependent ← summary.getObjValAs? Bool "dependent"
+  let uses : LocationUses :=
+    { dependent := uses.dependent || dependent
+      targets := uses.targets ++ targets }
+  let file : GraphModule :=
+    { name, source, nodes := #[default]
+      ast := { body := #[], sourceType := .module, sourceText := source } }
+  let next : GraphInput :=
+    { input with
+      files := input.files.push (file, original, []), size := input.size + 1
+      standIns := input.standIns ++ [name], standInUses := uses }
+  return (next, deps.toList)).mapError
+  fun why => s!"{name}: {why}"
 
 structure CheckedGraph where
   program : Program
   parts : List GraphPart
-  nodes : Array Lean.Json
+  nodes : Array ESTree.TopLevel
 
 /-- `existing` lists the requested targets that already exist next to the
 input. A graph that uses `import()` or `import.meta` may request them at run
@@ -186,10 +237,17 @@ def checkedGraph (entry : String) (input : GraphInput)
   let mut nodes := #[]
   let mut parts : Array GraphPart := #[]
   let mut templates := #[]
-  let uses ← LocationUses.scan (input.files.toList.map fun (file, _, _) => (file.name, file.nodes))
+  let scanned ← LocationUses.scan (input.files.toList.filterMap fun (file, _, _) =>
+    if input.standIns.contains file.name then none else some (file.name, file.nodes))
+  let uses : LocationUses :=
+    { dependent := scanned.dependent || input.standInUses.dependent
+      targets := scanned.targets ++ input.standInUses.targets }
   for (file, original, sites) in input.files do
     templates := templates ++ sites.toArray
-    parts := parts.push ({ file, base := nodes.size, original, modules := [original] } : GraphPart)
+    let part : GraphPart :=
+      { file, base := nodes.size, original, modules := [original]
+        standIn := input.standIns.contains file.name }
+    parts := parts.push part
     nodes := nodes ++ file.nodes
   let together (ps : Array GraphPart) : Program := ⟨entry, ps.toList.flatMap (·.modules)⟩
   -- A site keeps its binding wherever its unit moves, so both layouts read the
@@ -208,17 +266,29 @@ def checkedGraph (entry : String) (input : GraphInput)
       let some (part, index) := parts.toList.zipIdx.find? (fun (pair : GraphPart × Nat) =>
           pair.1.modules.any (·.name == request.source)) |
         throw s!"the operation source `{request.source}` does not name a current module"
-      let next := parts.set! index (← (part.move request).mapError fun why => s!"{part.file.name}: {why}")
-      let after := together next
-      checkGraph after
-      let pair ← checkProbePair installed (← install after)
-      let _ ← checkLinkedMove pair (allowInitializerSwap := true)
-      for original in before.modules do
-        let a ← EntryExports.resolve original.name pair.before.linked
-        let b ← EntryExports.resolve original.name pair.after.linked
-        unless decide (a.Perm b) do
-          throw s!"{original.name}: {EntryExports.mismatch a b}"
-      return next).mapError fun why => s!"operation {i + 1}: {why}"
+      if part.standIn then
+        throw s!"the operation source `{request.source}` was read as an opaque stand-in"
+      let attempt (retainRequests : Bool) : Except String (Array GraphPart) := do
+        let next := parts.set! index (← (part.move request retainRequests).mapError
+          fun why => s!"{part.file.name}: {why}")
+        let after := together next
+        checkGraph after
+        let pair ← checkProbePair installed (← install after)
+        let _ ← checkLinkedMove pair (allowInitializerSwap := true)
+        for original in before.modules do
+          let a ← EntryExports.resolve original.name pair.before.linked
+          let b ← EntryExports.resolve original.name pair.after.linked
+          unless decide (a.Perm b) do
+            throw s!"{original.name}: {EntryExports.mismatch a b}"
+        return next
+      match attempt false with
+      | .ok next => pure next
+      | .error reason =>
+        -- Keep earlier requests when that gives a different module order.
+        let plain := (part.move request false).toOption.map fun p => (together (parts.set! index p)).evalOrder
+        let kept := (part.move request true).toOption.map fun p => (together (parts.set! index p)).evalOrder
+        if plain == kept then throw reason
+        (attempt true).mapError fun _ => reason).mapError fun why => s!"operation {i + 1}: {why}"
   return { program := together parts, parts := parts.toList, nodes }
 
 end EsmSplit.Approaches.Operations

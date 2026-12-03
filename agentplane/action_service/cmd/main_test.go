@@ -236,19 +236,37 @@ func TestTheServiceAnswersHealthAndStopsWhenTold(t *testing.T) {
 	}
 }
 
-// refusingAPIServer reaches an API server that refuses every connection, so a policy index of it never lists.
-func refusingAPIServer(t *testing.T) *rest.Config {
+func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
-	refusing := nettest.RefusingAddress(t)
-	return &rest.Config{Host: "http://" + refusing}
+	target := nettest.RefusingAddress(t)
+	return startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
+		c.PolicyService.Target = target
+	})
+}
+
+// waitAdmitted waits for the caller's binding to reach the Action Service. The source can take
+// longer to observe a new binding than the Action Service takes to receive its first snapshot.
+func waitAdmitted(t *testing.T, actions action_servicepb.ActionServiceClient) {
+	t.Helper()
+	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(ctx context.Context) (bool, error) {
+		_, err := actions.ListActionGroups(ctx, &action_servicepb.ListActionGroupsRequest{})
+		switch status.Code(err) {
+		case codes.Unauthenticated, codes.Unavailable:
+			return false, nil
+		default:
+			return err == nil, err
+		}
+	}); err != nil {
+		t.Fatalf("the policy index never admitted the caller: %v", err)
+	}
 }
 
 func TestTheServiceIsNotReadyWithoutThePolicyIndex(t *testing.T) {
-	service := start(t, refusingAPIServer(t), &catalog.Catalog{})
+	service := startWithoutPolicyService(t)
 	if got, err := checkHealth(t, service.health, ""); err != nil || got != healthpb.HealthCheckResponse_NOT_SERVING {
 		t.Errorf("readiness = %v, %v; want NOT_SERVING", got, err)
 	}
-	// Liveness never follows the API server, so that waiting out its outage restarts nothing.
+	// Liveness stays serving during a PolicyService outage.
 	if got, err := checkHealth(t, service.health, probes.LivenessService); err != nil || got != healthpb.HealthCheckResponse_SERVING {
 		t.Errorf("liveness = %v, %v; want SERVING", got, err)
 	}
@@ -599,6 +617,7 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 	service := start(t, kube.Config, groups)
 	service.actions = service.connectAs(t, workload)
 	waitReady(t, service)
+	waitAdmitted(t, service.actions)
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool {
 		return h.GetState() == action_servicepb.McpLifecycle_MCP_LIFECYCLE_AVAILABLE
 	})
@@ -624,10 +643,10 @@ func TestTheServiceAdmitsASubmissionAgainstItsCatalogOnlyWhileThePolicyIndexAdmi
 
 	// The policy index never lists, so it admits no caller.
 	unindexedWorkload := newWorkloadCaller(t)
-	unindexed := start(t, refusingAPIServer(t), &catalog.Catalog{})
+	unindexed := startWithoutPolicyService(t)
 	unindexed.actions = unindexed.connectAs(t, unindexedWorkload)
 	if _, err := submit(unindexed, "test-mcp", "test-unindexed"); status.Code(err) != codes.Unavailable {
-		t.Errorf("without the live API server, over gRPC: %v, want UNAVAILABLE", err)
+		t.Errorf("without PolicyService, over gRPC: %v, want UNAVAILABLE", err)
 	}
 }
 
@@ -638,15 +657,9 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 	caller := workload.Subject.Identity
 	service := start(t, kube.Config, &catalog.Catalog{})
 	service.actions = service.connectAs(t, workload)
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	policyObjects, err := client.New(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, object := range []client.Object{
+	policy := policyservice.ForTest(t, kube.Config, policyNamespace, peertls.ActionsURI)
+	policy.SeedPolicies(
+		t,
 		&policyapi.PolicySet{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: "test-policy-set"},
 			Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{Type: policies.RuleType, Policy: &policyapi.ActionPolicy{
@@ -660,17 +673,14 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 				PolicySets: []string{"test-policy-set"},
 			},
 		},
-	} {
-		if err := policyObjects.Create(ctx, object); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Once the policy index has listed, it admits the caller and resolves its binding.
+	)
 	waitReady(t, service)
+	waitAdmitted(t, service.actions)
 
 	authorized := ctx
 	var got *action_servicepb.GetActionPolicyResponse
-	err = wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
+	err := wait.PollUntilContextTimeout(ctx, 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
+		var err error
 		got, err = service.actions.GetActionPolicy(authorized, &action_servicepb.GetActionPolicyRequest{})
 		return got.GetActionPolicy().GetSynced() && len(got.GetActionPolicy().GetAutoApproveIf()) == 2, err
 	})

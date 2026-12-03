@@ -111,6 +111,7 @@ def _grafana(chart: Chart) -> None:
         "grafana",
         metadata=ApiObjectMetadata(name=_NAME, namespace=NAMESPACE, labels=INSTANCE_LABELS),
         spec=GrafanaSpec(
+            version="docker.io/grafana/grafana:12.4.16@sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7",
             client=GrafanaSpecClient(use_kube_auth=True),
             config={
                 "server": {"root_url": GRAFANA_BASE_URL},

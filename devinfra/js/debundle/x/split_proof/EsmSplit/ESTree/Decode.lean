@@ -267,7 +267,11 @@ private partial def exprOf (t : String) (j : Json) : D Expr := do
       match optional j "options" with
       | none | some .null => pure none
       | some o => some <$> inField "options" (expr o)
-    return .importCall (← child j "source" expr) options
+    let source ← child j "source" fun s => do
+      match ← expr s with
+      | .literal l => return .literal { l with span := ← span s }
+      | e => return e
+    return .importCall source options
   | "MetaProperty" => return .metaProperty (← child j "meta" identifier) (← child j "property" identifier)
   | "SpreadElement" | "Property" | "TemplateElement" | "PrivateIdentifier" | "ObjectPattern" | "ArrayPattern"
   | "RestElement" | "AssignmentPattern" | "ClassBody" | "MethodDefinition" | "PropertyDefinition" | "StaticBlock"

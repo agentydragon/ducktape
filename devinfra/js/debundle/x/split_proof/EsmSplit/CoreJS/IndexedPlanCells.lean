@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.IndexedExportCells
+module
+
+public import EsmSplit.CoreJS.IndexedExportCells
+
+@[expose] public section
 
 /-! Linkage from the original indexed source and authored full plan. The
 projection contract describes the actual generated CoreJS modules; the sparse
@@ -137,3 +141,5 @@ theorem module_scope_cells {body : List (Nat × Stmt)} {B : EsmSplit.Bundle} {S 
     simp [isImport]
 
 end CoreJS.IndexedPlanCells
+
+end

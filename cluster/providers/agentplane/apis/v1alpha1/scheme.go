@@ -7,8 +7,14 @@ import "github.com/crossplane/crossplane-runtime/v2/pkg/resource"
 var (
 	_ resource.ModernManaged = &Identity{}
 	_ resource.ManagedList   = &IdentityList{}
+	_ resource.ModernManaged = &PolicyBinding{}
+	_ resource.ManagedList   = &PolicyBindingList{}
+	_ resource.ModernManaged = &PolicySet{}
+	_ resource.ManagedList   = &PolicySetList{}
 )
 
 func init() {
-	SchemeBuilder.Register(&Identity{}, &IdentityList{})
+	SchemeBuilder.Register(&EgressCredential{}, &EgressCredentialList{})
+	SchemeBuilder.Register(&ManagedServiceAccount{}, &ManagedServiceAccountList{}, &ServiceAccountGrant{}, &ServiceAccountGrantList{}, &KubernetesRoleSet{}, &KubernetesRoleSetList{})
+	SchemeBuilder.Register(&Identity{}, &IdentityList{}, &PolicyBinding{}, &PolicyBindingList{}, &PolicySet{}, &PolicySetList{})
 }

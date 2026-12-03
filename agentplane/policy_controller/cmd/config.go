@@ -18,8 +18,7 @@ const (
 	// databaseURLEnv is the runtime Secret input holding the Policy Controller database's URL.
 	databaseURLEnv = "AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL"
 
-	identityStoreKubernetes = "kubernetes"
-	identityStoreDatabase   = "database"
+	identityStoreDatabase = "database"
 
 	maxDatabaseConnections = 100
 
@@ -30,6 +29,7 @@ const (
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
 type config struct {
+	KubernetesEnabled      bool                                `yaml:"kubernetes_enabled"`
 	PolicyNamespace        string                              `yaml:"policy_namespace"`
 	SubjectNamespaces      []string                            `yaml:"subject_namespaces"`
 	AccountsNamespace      string                              `yaml:"accounts_namespace"`
@@ -38,22 +38,23 @@ type config struct {
 	GRPCTLS                *peertls.ServerTLSListener          `yaml:"grpc_tls"`
 	ReaderServices         []string                            `yaml:"reader_services"`
 	WriterServices         []string                            `yaml:"writer_services"`
+	PolicyManagerServices  []string                            `yaml:"policy_manager_services"`
 	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
+	WorkloadReaderServices []string                            `yaml:"workload_reader_services"`
 	WorkloadIssuer         string                              `yaml:"workload_issuer"`
 	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
-	// IdentityStore is where the Identity record lives: "kubernetes" or "database". Required.
-	IdentityStore string `yaml:"identity_store"`
+	// IdentityStore accepts the old setting during its staged retirement; nil means omitted.
+	IdentityStore *string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.
 	DatabaseMaxConnections int `yaml:"database_max_connections"`
-	// BindingSweepIntervalSeconds is how often the replica holding the sweep lease deletes PolicyBindings that no
-	// live Identity owns. Required.
+	// BindingSweepIntervalSeconds bounds the retry interval for expiry and (in Kubernetes mode) owner checks. Required.
 	BindingSweepIntervalSeconds int `yaml:"binding_sweep_interval_seconds"`
 	// DatabaseURL is the runtime Secret input; it is never in the settings file.
 	DatabaseURL string `yaml:"-"`
 }
 
 func defaultConfig() config {
-	return config{MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081"}
+	return config{KubernetesEnabled: true, MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081"}
 }
 
 func loadConfig() (config, error) {
@@ -78,13 +79,8 @@ func loadConfig() (config, error) {
 }
 
 func (c config) validate() error {
-	switch c.IdentityStore {
-	case identityStoreKubernetes:
-	case identityStoreDatabase:
-	case "":
-		return errors.New("identity_store is required (kubernetes or database)")
-	default:
-		return errors.New("identity_store must be kubernetes or database")
+	if c.IdentityStore != nil && *c.IdentityStore != identityStoreDatabase {
+		return errors.New("identity_store must be database when set")
 	}
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("%s is required", databaseURLEnv)
@@ -104,14 +100,21 @@ func (c config) validate() error {
 	if c.GRPCTLS.Listen == c.MetricsBindAddress || c.GRPCTLS.Listen == c.HealthProbeBindAddress {
 		return errors.New("grpc_tls.listen must differ from metrics and health listeners")
 	}
-	for _, setting := range []struct {
+	type namespaceSetting struct {
 		name       string
 		namespaces []string
-	}{
-		{"policy_namespace", []string{c.PolicyNamespace}},
-		{"subject_namespaces", c.SubjectNamespaces},
-		{"accounts_namespace", []string{c.AccountsNamespace}},
-	} {
+	}
+	namespaces := []namespaceSetting{{"policy_namespace", []string{c.PolicyNamespace}}}
+	if c.KubernetesEnabled {
+		namespaces = append(
+			namespaces,
+			namespaceSetting{"subject_namespaces", c.SubjectNamespaces},
+			namespaceSetting{"accounts_namespace", []string{c.AccountsNamespace}},
+		)
+	} else if len(c.SubjectNamespaces) != 0 || c.AccountsNamespace != "" || c.WorkloadIssuer != "" || len(c.WorkloadNamespaces) != 0 {
+		return errors.New("Kubernetes settings require kubernetes_enabled")
+	}
+	for _, setting := range namespaces {
 		if len(setting.namespaces) == 0 {
 			return fmt.Errorf("%s is required", setting.name)
 		}
@@ -129,7 +132,7 @@ func (c config) validate() error {
 			return errors.New("workload_namespaces holds an invalid namespace name")
 		}
 	}
-	for _, callers := range [][]string{c.ReaderServices, c.WriterServices} {
+	for _, callers := range [][]string{c.ReaderServices, c.WriterServices, c.PolicyManagerServices, c.WorkloadReaderServices} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return fmt.Errorf("invalid PolicyService service allowlist")
 		}
@@ -137,7 +140,7 @@ func (c config) validate() error {
 	if err := policyrpc.ValidateClaimOwners(c.ClaimOwners); err != nil {
 		return err
 	}
-	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.ClaimOwners) > 0) && c.GRPCTLS.ClientCAFile == "" {
+	if (len(c.ReaderServices) > 0 || len(c.WriterServices) > 0 || len(c.PolicyManagerServices) > 0 || len(c.ClaimOwners) > 0 || len(c.WorkloadReaderServices) > 0) && c.GRPCTLS.ClientCAFile == "" {
 		return errors.New("PolicyService service allowlists require grpc_tls.client_ca_file")
 	}
 	return nil

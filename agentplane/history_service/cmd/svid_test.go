@@ -15,7 +15,6 @@ import (
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
@@ -25,8 +24,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -308,7 +305,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 	}
 
 	successorIdentity := policy.ReplaceIdentityAndWait(t, auth.Identity{Name: first.Identity.Name, UID: string(first.Identity.UID)})
-	successor := &policyapi.Identity{ObjectMeta: metav1.ObjectMeta{Namespace: testPolicyNamespace, Name: successorIdentity.Name, UID: types.UID(successorIdentity.UID)}}
+	successor := successorIdentity
 	successorWorkload := workloadauthtesting.RunAs(t, workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "test-successor-"+uuid.NewString()[:8]), successor)
 	// The view has the successor, so its credential is authenticated and reads nothing of its predecessor's.
 	if err := read(svidConnection(t, ca, service, successorWorkload.URI)); status.Code(err) != codes.NotFound {

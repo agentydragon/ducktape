@@ -1,10 +1,8 @@
-"""Run the built Policy Controller for consumer tests, serving PolicyService over the test API server's Identities.
+"""Run the built Policy Controller with PostgreSQL and, optionally, a test Kubernetes API server.
 
-The Component tier runs real neighbours (docs/test_tiers.md), so a Go service that resolves Identities through
-PolicyService is tested against the controller that serves it in production. The controller also runs its
-reconcilers, which act on any PolicyBindings, grants or accounts a test creates, so a test runs at most one controller
-per API server and policy namespace: `PolicyControllers` starts it once and every launcher takes the resulting
-`PolicyController` as an explicit parameter.
+The controller serves PolicyService and reconciles the native account resources and RBAC grants.
+A test starts one controller per policy namespace through PolicyControllers, then passes it to
+the consumer launchers.
 """
 
 from __future__ import annotations
@@ -24,6 +22,7 @@ from python.runfiles import Runfiles
 
 from agentplane.net.peertls.config import (
     APP_URI,
+    CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     EGRESS_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
@@ -61,6 +60,7 @@ LAUNCHED_SERVICE_URIS: frozenset[ServiceSPIFFEID] = frozenset(
 
 # The launched service that writes Identities, as the App does in production.
 WRITER_URI: ServiceSPIFFEID = APP_URI
+POLICY_MANAGER_URI: ServiceSPIFFEID = CROSSPLANE_PROVIDER_AGENTPLANE_URI
 
 
 @dataclass(frozen=True)
@@ -75,9 +75,9 @@ class PolicyController:
         return self._peers[client_uri]
 
     @asynccontextmanager
-    async def client(self) -> AsyncIterator[PolicyClient]:
-        """PolicyService as the App calls it, over one mutual-TLS channel for the context's life."""
-        peer = self.peer(WRITER_URI)
+    async def channel(self, uri: ServiceSPIFFEID) -> AsyncIterator[grpc.aio.Channel]:
+        """Open a mutual-TLS PolicyService channel as the given service."""
+        peer = self.peer(uri)
         tls = peer.tls
         assert tls.key_file is not None
         assert tls.cert_file is not None
@@ -87,6 +87,11 @@ class PolicyController:
             certificate_chain=tls.cert_file.read_bytes(),
         )
         async with grpc.aio.secure_channel(peer.target, credentials) as channel:
+            yield channel
+
+    @asynccontextmanager
+    async def client(self, uri: ServiceSPIFFEID = WRITER_URI) -> AsyncIterator[PolicyClient]:
+        async with self.channel(uri) as channel:
             yield PolicyClient(channel, timeout_s=_REQUEST_TIMEOUT_SECONDS)
 
     async def create_identity(self, name: str, description: str) -> policy_service_pb2.Identity:
@@ -145,33 +150,42 @@ class PolicyControllers:
 
 @asynccontextmanager
 async def policy_controller(
-    kubeconfig: Path,
+    kubeconfig: Path | None,
     *,
     policy_namespace: str,
     directory: Path,
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
     identity_store: IdentityStore,
+    writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
+    workload_reader_uris: frozenset[ServiceSPIFFEID] = frozenset(),
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
-    It reads the Identities and policy objects in `policy_namespace` of the API server `kubeconfig` reaches, and
-    admits exactly `client_uris`, each with a certificate from the controller's own CA. `directory` is created here
+    It serves Identities and policy objects in `policy_namespace`. Each service has a certificate
+    from the controller's own CA, including the manager used to seed policy for tests. `directory` is created here
     and holds the certificates and config. `database_url` is the controller's own PostgreSQL database (lib/pq
-    syntax), which it migrates at startup. `identity_store` is where the Identity record lives. Start it through `PolicyControllers`, which keeps it to one per namespace.
+    syntax), which it migrates at startup. With no kubeconfig it runs the catalog API without starting Kubernetes reconciliation.
     """
-    await _ensure_namespace(kubeconfig, policy_namespace)
+    if kubeconfig is not None:
+        await _ensure_namespace(kubeconfig, policy_namespace)
     ca = make_ca("policy controller test services")
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
-    client_files = await asyncio.to_thread(_issue_clients, ca, client_uris, directory / "client")
+    client_files = await asyncio.to_thread(
+        _issue_clients,
+        ca,
+        client_uris | writer_uris | workload_reader_uris | {POLICY_MANAGER_URI},
+        directory / "client",
+    )
     ca_file, _ = write_ca(ca, directory, "ca")
     # Both listeners are inherited: a port released before the child binds can be taken by a parallel test.
     with listen_tcp() as probe, listen_tcp() as grpc_listener:
         settings = Settings(
             policy_namespace=policy_namespace,
-            subject_namespaces=frozenset({policy_namespace}),
-            accounts_namespace=f"{policy_namespace}-accounts",
+            kubernetes_enabled=kubeconfig is not None,
+            subject_namespaces=frozenset({policy_namespace}) if kubeconfig is not None else frozenset(),
+            accounts_namespace=f"{policy_namespace}-accounts" if kubeconfig is not None else None,
             metrics_bind_address="0",
             health_probe_bind_address=f"fd:{probe.socket.fileno()}",
             grpc_tls=ServerTLSListener(
@@ -180,8 +194,10 @@ async def policy_controller(
                 key_file=server_key,
                 client_ca_file=ca_file,
             ),
-            reader_services=frozenset(client_uris),
-            writer_services=frozenset({WRITER_URI}),
+            reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
+            writer_services=writer_uris,
+            workload_reader_services=workload_reader_uris,
+            policy_manager_services=frozenset({POLICY_MANAGER_URI}),
             identity_store=identity_store,
             database_max_connections=4,
             binding_sweep_interval_seconds=60,
@@ -190,11 +206,8 @@ async def policy_controller(
         config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
         async with go_process(
             _BINARY,
-            env={
-                Settings.config_file_env: str(config),
-                Settings.database_url_env: database_url,
-                "KUBECONFIG": str(kubeconfig),
-            },
+            env={Settings.config_file_env: str(config), Settings.database_url_env: database_url}
+            | ({"KUBECONFIG": str(kubeconfig)} if kubeconfig is not None else {}),
             stderr=undeclared_outputs_dir() / f"policy-controller-{uuid4().hex}.log",
             readiness=HttpReadiness(url=f"http://127.0.0.1:{probe.port}/readyz"),
             grace_s=_GRACE_SECONDS,

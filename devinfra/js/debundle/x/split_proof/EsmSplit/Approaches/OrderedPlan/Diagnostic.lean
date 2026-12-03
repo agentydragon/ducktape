@@ -32,30 +32,19 @@ private def loadFootprints (path : String) (asts : Array ESTree.ModuleItem) : IO
 
 /-! ## CoreJS model diagnostics -/
 
-private partial def anyNode (p : Json → Bool) (j : Json) : Bool :=
-  p j || (LowerJson.children j).any (anyNode p)
+private partial def anyNode (p : ESTree.Node → Bool) (n : ESTree.Node) : Bool :=
+  p n || n.children.any (anyNode p)
 
-/-- Does `j` read `import.meta` other than in `new URL("/absolute", import.meta.url)`? That one resolves against the
+/-- Does `n` read `import.meta` other than in `new URL("/absolute", import.meta.url)`? That one resolves against the
 origin, whichever file the statement is in (as `translate` reads it). -/
-private partial def readsMeta (j : Json) : Bool :=
-  let args := LowerJson.items (LowerJson.fld j "arguments")
-  let callee := LowerJson.fld j "callee"
-  if
-      LowerJson.typ j == "NewExpression" && LowerJson.typ callee == "Identifier" &&
-        LowerJson.str (LowerJson.fld callee "name") == "URL" &&
-        LowerJson.str (LowerJson.fld callee "k") == "G" &&
-        args.size == 2 &&
-        LowerJson.typ args[0]! == "Literal" &&
-        (LowerJson.str (LowerJson.fld args[0]! "lit")).startsWith "s:/" &&
-        LowerJson.typ args[1]! == "MemberExpression" &&
-        LowerJson.fld args[1]! "computed" == Json.bool false &&
-        LowerJson.typ (LowerJson.fld args[1]! "object") == "MetaProperty" &&
-        LowerJson.str (LowerJson.fld (LowerJson.fld args[1]! "property") "name") == "url" then
-    false
-  else
-    (LowerJson.typ j == "MetaProperty" &&
-        LowerJson.str (LowerJson.fld (LowerJson.fld j "meta") "name") == "import") ||
-      (LowerJson.children j).any readsMeta
+private partial def readsMeta (n : ESTree.Node) : Bool :=
+  match n with
+  | .expr (.new (.identifier { name := "URL", binding := some .global, .. })
+      #[.expr (.literal { key := some lit, .. }),
+        .expr (.member { object := .metaProperty .., property := .identifier { name := "url", .. }, .. })]) =>
+    if lit.startsWith "s:/" then false else n.children.any readsMeta
+  | .expr (.metaProperty { name := "import", .. } _) => true
+  | _ => n.children.any readsMeta
 
 /-- The bundle as the order-kept slice reads it: without its `import`s of outside modules. Such an `import` binds names
 of the world before any statement runs, wherever it stands, and is an empty statement to the analysis
@@ -71,9 +60,9 @@ private structure WithoutImports where
   S : Spec
   P : Plan
 
-private def withoutImports (asts : Array Json) (B : Bundle) (S : Spec) : WithoutImports :=
+private def withoutImports (asts : Array ESTree.TopLevel) (B : Bundle) (S : Spec) : WithoutImports :=
   let kept :=
-    (List.range asts.size).filter fun i => LowerJson.typ (asts.getD i Json.null) != "ImportDeclaration"
+    (List.range asts.size).filter fun i => !(asts[i]?.any (·.item matches .import_ _))
   let rank :=
     kept.zipIdx.foldl (fun (r : Array (Option Nat)) (i, k) => r.set! i (some k))
       (Array.replicate asts.size none)
@@ -110,13 +99,13 @@ private structure ModelBody where
   empty : Nat
 
 /-- Lower the source AST itself. Unsupported units make the diagnostic unavailable. -/
-private def modelBody (asts : Array Json) : Except String ModelBody := do
+private def modelBody (asts : Array ESTree.TopLevel) : Except String ModelBody := do
   let mut stmts := #[]
   let mut empty := 0
   for (ast, i) in asts.zipIdx do
-    if LowerJson.typ ast == "ImportDeclaration" then
+    if ast.item matches .import_ _ then
       continue
-    match CoreJS.FromESTree.unit ast with
+    match CoreJS.FromESTree.unit ast.item with
     | .ok (some s, _) =>
       stmts := stmts.push s
     | .ok (none, _) =>
@@ -163,10 +152,10 @@ private def movesFailures (allows : Nat → Nat → Bool) (order : Array Nat) :
     return (inverted, failed, first)
 
 /-- Diagnostic evidence only: pair permissions do not establish the frontend and plan premises. -/
-private def moveReport (asts : Array Json) (B : Bundle) (S : Spec) (P : Plan) (body : ModelBody) :
+private def moveReport (asts : Array ESTree.TopLevel) (B : Bundle) (S : Spec) (P : Plan) (body : ModelBody) :
     Except String Json := do
   let w :=
-    if asts.any (LowerJson.typ · == "ImportDeclaration") then withoutImports asts B S
+    if asts.any (·.item matches .import_ _) then withoutImports asts B S
     else { rank := (Array.range asts.size).map some, kept := Array.range asts.size, B, S, P }
   let ss := body.stmts
   let certs := CoreJS.bindingCertificateTab ss w.B
@@ -221,22 +210,24 @@ the bundle without its outside `import`s
   total coverage check and do not conflict.
 - `CoreJS.moves_preserve_of_heritageMovesOk` moves a derived class across a block after checking an earlier
   class declaration establishes its superclass and intervening steps preserve it. -/
-private def modelDiagnostics (program : Json) (asts : Array Json) (B : Bundle) (S : Spec) (P : Plan)
+private def modelDiagnostics (program : ESTree.Program) (asts : Array ESTree.TopLevel) (B : Bundle) (S : Spec)
+    (P : Plan)
     (checked : Bool) (model : Except String ModelBody) : List String :=
   let kept := "order kept (`CoreJS.valid_order_kept_preserves`)"
   let moves := "moves (`CoreJS.moves_preserve`)"
-  let dynamicImport := asts.any (anyNode (LowerJson.typ · == "ImportExpression"))
-  let metaUrl := asts.any (anyNode (LowerJson.typ · == "MetaProperty"))
+  let nodes := asts.map (ESTree.Node.ofModuleItem ·.item)
+  let dynamicImport := nodes.any (anyNode (· matches .expr (.importCall ..)))
+  let metaUrl := nodes.any (anyNode (· matches .expr (.metaProperty ..)))
   let covered : Except String (List String) := do
     unless checked do
       throw "the split to pass the checks above"
-    if let some i := asts.findIdx? readsMeta then
+    if let some i := nodes.findIdx? readsMeta then
       throw
           s!"a bundle that does not read `import.meta`, which names the file a statement is in (statement {i}), other than in `new URL(\"/absolute\", import.meta.url)`"
     if dynamicImport && P.mods.any (·.name.contains '/') then
       throw
           "every module in one directory, since the bundle has `import()`, which resolves against the file"
-    let imports := (asts.filter (LowerJson.typ · == "ImportDeclaration")).size
+    let imports := (asts.filter (·.item matches .import_ _)).size
     let w :=
       if imports == 0 then
         { rank := (Array.range asts.size).map some, kept := Array.range asts.size, B, S, P }
@@ -365,11 +356,10 @@ private def runDiagnostic (chunk : DeploymentChunk) (_out : System.FilePath)
     readBundle chunk.sourceFile work false false (← IO.ofExcept chunk.sourceHash)
   let t1 ← reportElapsed "read + parse JSON" tStart
   let asts ← IO.ofExcept (ESTreeUnits.checkedNodes program source)
-  let typed ← IO.ofExcept (ESTree.Decode.program program >>= (ESTreeUnits.typedCheckedNodes · source))
-  if let some reason := typed.findSome? unsupportedStatement then
+  if let some reason := asts.findSome? unsupportedStatement then
     IO.eprintln reason
     return 3
-  let units := Effects.footprintUnits (typed.map (·.item))
+  let units := Effects.footprintUnits (asts.map (·.item))
   let fps ←
     match options.footprintPath with
     | some p =>
@@ -379,18 +369,18 @@ private def runDiagnostic (chunk : DeploymentChunk) (_out : System.FilePath)
         loadFootprints p units
     | none =>
       do
-        let (fps, analysis) ← analyzeFootprints typed units options.prem false
+        let (fps, analysis) ← analyzeFootprints asts units options.prem false
         for line in Effects.premiseLines options.prem analysis do
           IO.println line
         pure fps
   let t2 ← reportElapsed "footprints (Lean analysis)" t1
-  let B := bundleOfFootprints typed fps
+  let B := bundleOfFootprints asts fps
   let S ← IO.ofExcept (chunk.spec asts.size)
   let t3 ← reportElapsed "load spec" t2
   IO.println
       s!"{B.length} statements; footprints computed in Lean; {(fps.filter (·.effect)).size} touch the world; {(fps.filter (·.fallback ≠ [])).size} with fallback nodes"
   let mut bad := false
-  for (ast, i) in typed.zipIdx do
+  for (ast, i) in asts.zipIdx do
     if let some reason := entryPlacementProblem B S ast i then
       IO.println s!"  FAIL  {reason}"
       bad := true

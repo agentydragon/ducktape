@@ -50,8 +50,10 @@ type Options struct {
 	Authentication *identity.Authenticator
 	Policy         *policy.Index
 	Upstream       *upstream.Resolver
-	// Record receives every decision. It must not block.
-	Record func(decision.Record)
+	// RecordDenial queues a refusal without blocking.
+	RecordDenial func(decision.Record)
+	// CommitAdmission must acknowledge a durable admission record before a request or tunnel proceeds.
+	CommitAdmission func(context.Context, decision.Record) error
 }
 
 // Proxy serves egress requests until Drain.
@@ -69,8 +71,9 @@ type Proxy struct {
 // New returns a Proxy. The interception CA must be able to sign.
 func New(options Options) (*Proxy, error) {
 	if len(options.CA.Certificate) == 0 || options.CA.PrivateKey == nil || options.UpstreamRoots == nil ||
-		options.Authentication == nil || options.Policy == nil || options.Upstream == nil || options.Record == nil {
-		return nil, errors.New("interception CA, upstream roots, identity, policy, upstream resolver and record are required")
+		options.Authentication == nil || options.Policy == nil || options.Upstream == nil ||
+		options.RecordDenial == nil || options.CommitAdmission == nil {
+		return nil, errors.New("interception CA, upstream roots, identity, policy, upstream resolver and decision history are required")
 	}
 	if options.IdleTimeout <= 0 || options.ReadHeaderTimeout <= 0 {
 		return nil, errors.New("idle and read header timeouts must be positive")
@@ -90,8 +93,12 @@ func New(options Options) (*Proxy, error) {
 		Handler: observability.HTTPHandler(http.HandlerFunc(p.serve)), ReadHeaderTimeout: options.ReadHeaderTimeout,
 		// The outer server applies its idle timeout between plain proxy requests.
 		IdleTimeout: options.IdleTimeout, ErrorLog: log.New(io.Discard, "", 0),
-		ConnContext: func(ctx context.Context, _ net.Conn) context.Context {
-			return context.WithValue(ctx, connectionIDKey{}, uuid.NewString())
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			// Abort the socket directly. TLS Close can wait to send close_notify.
+			if secured, ok := conn.(*tls.Conn); ok {
+				conn = secured.NetConn()
+			}
+			return context.WithValue(ctx, clientTransportKey{}, clientTransport{id: uuid.NewString(), conn: conn})
 		},
 	}
 	return p, nil
@@ -113,13 +120,17 @@ func (p *Proxy) Drain(ctx context.Context) error {
 	return errors.Join(err, p.server.Close())
 }
 
-// connectionIDKey carries the identifier of the client connection a request arrived on.
-type connectionIDKey struct{}
+type clientTransportKey struct{}
+
+type clientTransport struct {
+	id   string
+	conn net.Conn
+}
 
 // connection is the authenticated state of one client connection, which a tunnel's requests share:
 // their headers are behind the tunnel's TLS, so what the CONNECT presented is what applies.
 type connection struct {
-	id        string
+	clientTransport
 	peerState *tls.ConnectionState
 
 	mu   sync.Mutex
@@ -129,13 +140,15 @@ type connection struct {
 // newConnection starts the state of a request that arrived on the accepted connection, whose
 // identifier the decisions it leads to share.
 func newConnection(r *http.Request) *connection {
-	client := &connection{id: r.Context().Value(connectionIDKey{}).(string)}
+	client := &connection{clientTransport: r.Context().Value(clientTransportKey{}).(clientTransport)}
 	if r.TLS != nil {
 		state := *r.TLS
 		client.peerState = &state
 	}
 	return client
 }
+
+func (c *connection) abort() { _ = c.conn.Close() }
 
 func (p *Proxy) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
@@ -162,18 +175,24 @@ func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
 		p.connectPassthrough(w, r, client, host, int(portNumber))
 		return
 	}
-	verdict, _ := p.gate(r, client, nil, host, int(portNumber))
-	if denied, ok := verdict.(policy.Denied); ok {
+	result := p.gate(r, client, nil, host, int(portNumber))
+	if denied, ok := result.decision.(policy.Denied); ok {
 		deny(w, denied.Reason)
 		return
 	}
+	ctx, stop, ok := p.track(r.Context(), result.authorized, client.abort)
+	if !ok {
+		deny(w, decision.Unavailable)
+		return
+	}
+	defer stop()
 	conn, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		http.Error(w, "CONNECT needs HTTP/1.1", http.StatusHTTPVersionNotSupported)
 		return
 	}
 	defer conn.Close()
-	if !p.tunnels.add(conn) {
+	if ctx.Err() != nil || !p.tunnels.add(conn) {
 		return
 	}
 	defer p.tunnels.remove(conn)
@@ -269,12 +288,18 @@ func (p *Proxy) forward(w http.ResponseWriter, req *http.Request, client *connec
 		http.Error(w, "request body", http.StatusBadRequest)
 		return
 	}
-	verdict, pin := p.gate(req, client, body, host, int(portNumber))
-	switch v := verdict.(type) {
+	result := p.gate(req, client, body, host, int(portNumber))
+	switch v := result.decision.(type) {
 	case policy.Denied:
 		deny(w, v.Reason)
 	case policy.Allowed:
-		p.relay(w, req, v, pin, net.JoinHostPort(host, port))
+		ctx, stop, ok := p.track(req.Context(), result.authorized, abortRequest(w, req, client))
+		if !ok {
+			deny(w, decision.Unavailable)
+			return
+		}
+		defer stop()
+		p.relay(w, req.WithContext(ctx), v, result.pin, net.JoinHostPort(host, port))
 	}
 }
 

@@ -8,6 +8,7 @@ import json
 import logging
 from collections import defaultdict
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
@@ -52,13 +53,15 @@ from finance.plaid.spend.models import (
     SpendView,
     StatementCycle,
     StatementReason,
+    TransactionCoverageIssue,
+    TransactionCoverageReason,
     UnavailableCardPeriod,
 )
 from finance.plaid.spend.net_worth import NetWorthHistory, read_net_worth
 from finance.plaid.spend.pace_history import pace_history
 from finance.plaid.spend.pace_history_models import PaceHistory
 from finance.plaid.spend.plaid_valuation import unavailable_source
-from finance.plaid.spend.policy_queries import select_policy_accounts, select_policy_transactions
+from finance.plaid.spend.policy_queries import AccountScope, select_policy_accounts, select_policy_transactions
 from finance.plaid.spend.portfolio import CoinbaseClient, read_portfolio
 from finance.plaid.spend.portfolio_models import PortfolioView
 from finance.plaid.spend.reconciliation_views import allowance_view, sustainability_view
@@ -80,6 +83,16 @@ from finance.plaid.spend.transaction_views import project_transactions
 logger = logging.getLogger(__name__)
 
 _CHANNEL = "plaid_spend_changed"
+
+
+@dataclass
+class _TransactionHistory:
+    allowance_decisions: list[TransactionDecision] = field(default_factory=list)
+    account_labels: dict[str, str] = field(default_factory=dict)
+    card_transactions: list[Transaction] = field(default_factory=list)
+    statement_decisions: dict[tuple[str, str], tuple[StatementReason, int]] = field(default_factory=dict)
+    details: dict[tuple[str, str], PlaidTransactionDetails] = field(default_factory=dict)
+    coverage_issues: list[TransactionCoverageIssue] = field(default_factory=list)
 
 
 class SpendService:
@@ -150,14 +163,7 @@ class SpendService:
         self._subscribers.discard(queue)
 
     async def read_view(
-        self,
-        *,
-        estimate_period_id: EstimatePeriodId | None = None,
-        allowance_decisions: list[TransactionDecision] | None = None,
-        account_labels: dict[str, str] | None = None,
-        card_transactions: list[Transaction] | None = None,
-        statement_decisions: dict[tuple[str, str], tuple[StatementReason, int]] | None = None,
-        transaction_details: dict[tuple[str, str], PlaidTransactionDetails] | None = None,
+        self, *, estimate_period_id: EstimatePeriodId | None = None, history: _TransactionHistory | None = None
     ) -> SpendView:
         generated_at = datetime.now(UTC)
         today = self.report_day(generated_at)
@@ -166,9 +172,7 @@ class SpendService:
             return SpendView(
                 generated_at=generated_at,
                 cards=[],
-                allowance=await self._read_allowance(
-                    generated_at, allowance_decisions, account_labels, transaction_details, estimate_period_id
-                ),
+                allowance=await self._read_allowance(generated_at, estimate_period_id, history),
                 dashboard_url=self._dashboard_url,
             )
 
@@ -202,11 +206,11 @@ class SpendService:
                                 select_card_transactions(
                                     [row["account_id"] for row in counted_accounts],
                                     start_date=min(first_cycle_start, today - timedelta(days=29))
-                                    if card_transactions is not None
+                                    if history is not None
                                     else first_cycle_start,
                                     through=today,
-                                    include_history=card_transactions is not None,
-                                    include_raw_json=transaction_details is not None,
+                                    include_history=history is not None,
+                                    include_raw_json=history is not None,
                                 )
                             )
                         )
@@ -218,24 +222,22 @@ class SpendService:
             return SpendView(
                 generated_at=generated_at,
                 cards=[],
-                allowance=await self._read_allowance(
-                    generated_at, allowance_decisions, account_labels, transaction_details, estimate_period_id
-                ),
+                allowance=await self._read_allowance(generated_at, estimate_period_id, history),
                 dashboard_url=self._dashboard_url,
             )
 
         transactions = [Transaction.model_validate(dict(row)) for row in transaction_rows]
-        if card_transactions is not None:
-            card_transactions.extend(transactions)
-        if transaction_details is not None:
-            transaction_details.update(
+        if history is not None:
+            history.card_transactions.extend(transactions)
+            history.details.update(
                 {
                     (row["account_id"], row["transaction_id"]): _plaid_details(row["raw_json"])
                     for row in transaction_rows
                 }
             )
-        if account_labels is not None:
-            account_labels.update({row["account_id"]: card_configs[row["account_id"]].label for row in account_rows})
+            history.account_labels.update(
+                {row["account_id"]: card_configs[row["account_id"]].label for row in account_rows}
+            )
 
         transactions_by_account: defaultdict[str, list[Transaction]] = defaultdict(list)
         for transaction in transactions:
@@ -287,13 +289,13 @@ class SpendService:
                 key = (account_id, transaction.transaction_id)
                 # Statements intentionally use posting dates, not purchase days.
                 if not cycle_start <= transaction.date <= today:
-                    if statement_decisions is not None:
-                        statement_decisions[key] = (StatementReason.OUTSIDE_CYCLE, 0)
+                    if history is not None:
+                        history.statement_decisions[key] = (StatementReason.OUTSIDE_CYCLE, 0)
                     continue
                 disposition = accounting_disposition(entry, accounting_policy)
                 amount_minor_units = entry.amount_minor_units if disposition == Disposition.COUNTED else 0
-                if statement_decisions is not None:
-                    statement_decisions[key] = (StatementReason(disposition), amount_minor_units)
+                if history is not None:
+                    history.statement_decisions[key] = (StatementReason(disposition), amount_minor_units)
                 if transaction.pending:
                     pending_minor_units += amount_minor_units
                 else:
@@ -343,34 +345,23 @@ class SpendService:
         return SpendView(
             generated_at=generated_at,
             cards=cards,
-            allowance=await self._read_allowance(
-                generated_at, allowance_decisions, account_labels, transaction_details, estimate_period_id
-            ),
+            allowance=await self._read_allowance(generated_at, estimate_period_id, history),
             dashboard_url=self._dashboard_url,
         )
 
     async def read_transactions(self, period: TransactionPeriodId = PeriodId.ROLLING_30D) -> SpendTransactionsView:
-        decisions: list[TransactionDecision] = []
-        labels: dict[str, str] = {}
-        card_rows: list[Transaction] = []
-        statement_decisions: dict[tuple[str, str], tuple[StatementReason, int]] = {}
-        details_by_key: dict[tuple[str, str], PlaidTransactionDetails] = {}
-        view = await self.read_view(
-            allowance_decisions=decisions,
-            account_labels=labels,
-            card_transactions=card_rows,
-            statement_decisions=statement_decisions,
-            transaction_details=details_by_key,
-        )
+        history = _TransactionHistory()
+        view = await self.read_view(history=history)
         return project_transactions(
             configuration=self._configuration,
             view=view,
             period=period,
-            decisions=decisions,
-            account_labels=labels,
-            card_transactions=card_rows,
-            statement_decisions=statement_decisions,
-            transaction_details=details_by_key,
+            decisions=history.allowance_decisions,
+            account_labels=history.account_labels,
+            card_transactions=history.card_transactions,
+            statement_decisions=history.statement_decisions,
+            transaction_details=history.details,
+            coverage_issues=history.coverage_issues,
         )
 
     async def read_pace_history(self, history_days: int) -> PaceHistory | None:
@@ -435,100 +426,123 @@ class SpendService:
         )
 
     async def _read_allowance(
-        self,
-        now: datetime,
-        decisions: list[TransactionDecision] | None = None,
-        account_labels: dict[str, str] | None = None,
-        transaction_details: dict[tuple[str, str], PlaidTransactionDetails] | None = None,
-        estimate_period_id: EstimatePeriodId | None = None,
+        self, now: datetime, estimate_period_id: EstimatePeriodId | None, history: _TransactionHistory | None
     ) -> AllowanceView | None:
         policy = self._configuration.allowance
         if policy is None:
             return None
-        # No account IDs or names leave the server in the allowance view.
-        async with self._require_read_sessions()() as session:
+
+        today = self.report_day(now)
+        account_ids = sorted(policy.spending_account_ids)
+        coverage_issues: list[TransactionCoverageIssue] = []
+        async with self._require_read_sessions()() as session, session.begin():
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             accounts = (
-                (await session.execute(select_policy_accounts(sorted(policy.spending_account_ids)))).mappings().all()
+                (await session.execute(select_policy_accounts(account_ids, scope=AccountScope.RETAINED)))
+                .mappings()
+                .all()
             )
-            synced = [_as_utc(row["last_synced_at"]) for row in accounts]
-            if account_labels is not None:
-                for row in accounts:
-                    account_labels.setdefault(
-                        row["account_id"], self._configuration.account_labels.get(row["account_id"], row["name"])
-                    )
-            last_synced = min((value for value in synced if value is not None), default=None)
-            if (
-                len(accounts) != len(policy.spending_account_ids)
-                or any(row["type"] not in ("credit", "depository") for row in accounts)
-                or any(value is None or now - value > timedelta(hours=policy.max_sync_age_hours) for value in synced)
-            ):
-                return AllowanceView(
-                    status=Status.UNAVAILABLE,
-                    currency=policy.currency,
-                    monthly_minor_units=policy.monthly_minor_units,
-                    daily_reference_minor_units=round_minor_units(
-                        daily_reference(policy.monthly_minor_units), precision=0
-                    ),
-                    activation_at=policy.activation_at,
-                    time_zone=self._configuration.time_zone.key,
-                    available_minor_units=None,
-                    next_credit_at=None,
-                    posted_minor_units=0,
-                    pending_minor_units=0,
-                    review_minor_units=0,
-                    review_transaction_count=0,
-                    unmatched_refunds_minor_units=0,
-                    spend_periods=[],
-                    recorded_pace_periods=[],
-                    forecast=ForecastView(
-                        basis_period=Period.for_id(
-                            estimate_period_id or policy.forecast_basis_period_id, self.report_day(now)
-                        ),
-                        daily_pace_minor_units=None,
-                        projected_cycle_end_minor_units=None,
-                        estimated_exhaustion_at=None,
-                        alert_state=PaceAlert.UNAVAILABLE,
-                    ),
-                    spending_signal=PaceAlert.UNAVAILABLE,
-                    last_synced_at=last_synced,
-                    note="Account coverage or sync freshness unavailable; do not rely on the allowance.",
+            current = {
+                row["account_id"]: _as_utc(row["last_synced_at"])
+                for row in accounts
+                if row["detached_at"] is None and row["link_status"] == "active"
+            }
+            last_synced = min((value for value in current.values() if value is not None), default=None)
+            by_id = {row["account_id"]: row for row in accounts}
+            configured_labels = self._configuration.account_labels | {
+                card.account_id: card.label for card in self._configuration.cards
+            }
+            max_sync_age = timedelta(hours=policy.max_sync_age_hours)
+            for account_id in account_ids:
+                row = by_id.get(account_id)
+                label = configured_labels.get(
+                    account_id, row["name"] if row is not None else "A configured spending account"
                 )
+                if history is not None and row is not None:
+                    history.account_labels.setdefault(account_id, label)
+                if row is None:
+                    reason = TransactionCoverageReason.MISSING
+                elif row["detached_at"] is not None:
+                    reason = TransactionCoverageReason.DETACHED
+                elif row["link_status"] != "active":
+                    reason = TransactionCoverageReason.INACTIVE
+                elif row["type"] not in ("credit", "depository"):
+                    reason = TransactionCoverageReason.UNSUPPORTED
+                elif (synced_at := current[account_id]) is None or now - synced_at > max_sync_age:
+                    reason = TransactionCoverageReason.STALE
+                else:
+                    continue
+                coverage_issues.append(TransactionCoverageIssue(account_label=label, reason=reason))
+
+            if history is not None:
+                history.coverage_issues = coverage_issues
+            complete = not coverage_issues
             rows: Sequence[RowMapping] = ()
-            today = self.report_day(now)
-            if policy.activation_at <= today:
+            if today >= policy.activation_at and (complete or history is not None):
+                # Keep full history for matching reversals and pending replacements. The
+                # calculator applies report windows after resolving each purchase day.
+                eligible_ids = [row["account_id"] for row in accounts if row["type"] in ("credit", "depository")]
+                scope = AccountScope.CURRENT if complete else AccountScope.RETAINED
                 rows = (
                     (
                         await session.execute(
-                            select_policy_transactions(
-                                sorted(policy.spending_account_ids), include_raw_json=transaction_details is not None
-                            )
+                            select_policy_transactions(eligible_ids, scope=scope, include_raw_json=history is not None)
                         )
                     )
                     .mappings()
                     .all()
                 )
-                # A posting-date bound can drop late postings or purchases that
-                # cross midnight in the policy zone; calculate filters after
-                # choosing each transaction's effective purchase day.
-            if transaction_details is not None:
-                transaction_details.update(
+
+        if complete or rows:
+            if history is not None:
+                history.details.update(
                     {(row["account_id"], row["transaction_id"]): _plaid_details(row["raw_json"]) for row in rows}
                 )
-        transactions = [Transaction.model_validate(dict(row)) for row in rows]
-        prepared = self._accounting_cache.prepare(
-            transactions, allowance=policy, time_zone=self._configuration.time_zone, today=self.report_day(now)
-        )
-        return allowance_view(
-            calculate(
+            transactions = [Transaction.model_validate(dict(row)) for row in rows]
+            prepared = self._accounting_cache.prepare(
+                transactions, allowance=policy, time_zone=self._configuration.time_zone, today=today
+            )
+            result = calculate(
                 policy,
                 transactions,
                 time_zone=self._configuration.time_zone,
                 now=now,
                 last_synced_at=last_synced,
-                decisions=decisions,
+                decisions=history.allowance_decisions if history is not None else None,
                 estimate_period_id=estimate_period_id,
                 prepared=prepared,
             )
+            if complete:
+                return allowance_view(result)
+            # Transactions uses the recorded decisions from the retained ledger.
+            # Current balances and forecasts require complete source coverage.
+
+        return AllowanceView(
+            status=Status.UNAVAILABLE,
+            currency=policy.currency,
+            monthly_minor_units=policy.monthly_minor_units,
+            daily_reference_minor_units=round_minor_units(daily_reference(policy.monthly_minor_units), precision=0),
+            activation_at=policy.activation_at,
+            time_zone=self._configuration.time_zone.key,
+            available_minor_units=None,
+            next_credit_at=None,
+            posted_minor_units=0,
+            pending_minor_units=0,
+            review_minor_units=0,
+            review_transaction_count=0,
+            unmatched_refunds_minor_units=0,
+            spend_periods=[],
+            recorded_pace_periods=[],
+            forecast=ForecastView(
+                basis_period=Period.for_id(estimate_period_id or policy.forecast_basis_period_id, today),
+                daily_pace_minor_units=None,
+                projected_cycle_end_minor_units=None,
+                estimated_exhaustion_at=None,
+                alert_state=PaceAlert.UNAVAILABLE,
+            ),
+            spending_signal=PaceAlert.UNAVAILABLE,
+            last_synced_at=last_synced,
+            note=" ".join(issue.explanation() for issue in coverage_issues),
         )
 
     async def read_net_worth(self) -> NetWorthHistory:

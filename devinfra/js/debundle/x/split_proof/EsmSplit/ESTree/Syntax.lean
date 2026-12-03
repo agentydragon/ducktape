@@ -74,6 +74,9 @@ structure Literal where
   value : Option LiteralValue := none
   regex : Option RegExp := none
   bigint : Option String := none
+  /-- Kept only for the specifier of an `import()`, which a move can rewrite inside a callable printed
+  verbatim (`translation/print.mjs`). -/
+  span : Option Span := none
   deriving Repr, BEq, Hashable, Inhabited
 
 /-- The text of a string literal: its `lit` key without the `s:` tag, or the value of Lean-built glue. `none` for any
@@ -151,6 +154,14 @@ inductive PropertyKind where
 inductive MethodKind where
   | constructor | method | get | set
   deriving Repr, BEq, Hashable, DecidableEq, Inhabited
+
+/-- A callable's identity in the linked decoder: its source unit, its lexical ordinal within the unit, and whether a
+recorded replay scripts its body. -/
+structure CallableSite where
+  unit : Nat
+  part : Nat
+  scripted : Bool
+  deriving BEq, Hashable
 
 /-- An identifier or a string literal naming an import, an export or an import attribute. -/
 inductive ModuleExportName where
@@ -245,6 +256,9 @@ structure Property where
 structure TemplateLiteral where
   quasis : Array TemplateElement
   expressions : Array Expr
+  /-- The binding of the template object of the tagged template whose quasi this is: set by `LinkedInput`'s site
+  numbering, never by the dumper. -/
+  templateBinding : Option String := none
   deriving BEq, Hashable
 
 /-- What a function, a method and an arrow share. A function body is a block, except an arrow's expression body. -/
@@ -257,6 +271,8 @@ structure Function where
   async : Bool
   /-- The live lexical cells an opaque body closes over, when the dumper was asked for them. -/
   opaqueCaptures : Option (Array String)
+  /-- Set by `LinkedInput`'s site numbering, never by the dumper. -/
+  site : Option CallableSite := none
   deriving BEq, Hashable
 
 inductive FunctionBody where
@@ -377,7 +393,7 @@ end
 instance : Inhabited Expr := ⟨.this_⟩
 instance : Inhabited Stmt := ⟨.empty⟩
 instance : Inhabited Pattern := ⟨.array #[]⟩
-instance : Inhabited Function := ⟨⟨none, none, #[], .block #[], false, false, none⟩⟩
+instance : Inhabited Function := ⟨{ span := none, id := none, params := #[], body := .block #[], generator := false, async := false, opaqueCaptures := none }⟩
 instance : Inhabited Class := ⟨⟨none, none, none, #[]⟩⟩
 instance : Inhabited VariableDeclaration := ⟨⟨.var, #[]⟩⟩
 instance : Inhabited Declaration := ⟨.variable default⟩

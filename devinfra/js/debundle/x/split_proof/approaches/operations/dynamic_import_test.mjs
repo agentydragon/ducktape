@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -75,9 +75,36 @@ test("move units around pinned import() and import.meta units; the lazy module s
   assert.equal(observe(out), original);
 });
 
+test("move the lazy loader and the async function that awaits import() into another directory", () => {
+  const operations = path.join(tmp, "loaders.json");
+  writeFileSync(
+    operations,
+    JSON.stringify([
+      ...JSON.parse(readFileSync(path.join(fixture, "operations.json"), "utf8")),
+      { source: "entry.mjs", target: "loaders/load.mjs", units: [4, 5] },
+    ])
+  );
+  const out = path.join(tmp, "loaders");
+  const result = split(operations, out);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), [
+    "entry.mjs",
+    "limit.mjs",
+    "loaders/load.mjs",
+    "shared.mjs",
+    "state.mjs",
+    "table.mjs",
+  ]);
+  // Both requests name the lazy module from the new directory, inside their verbatim callables.
+  const loaders = readFileSync(path.join(out, "loaders/load.mjs"), "utf8");
+  assert.equal(loaders.match(/import\("\.\.\/lazy\.mjs"\)/g)?.length, 2, loaders);
+  assert.doesNotMatch(loaders, /"\.\/lazy\.mjs"/);
+  copyFileSync(path.join(fixture, "lazy.mjs"), path.join(out, "lazy.mjs"));
+  assert.equal(observe(out), observe(fixture));
+});
+
 for (const [name, move, refusal] of [
-  ["lazy loader", { units: [4] }, /unit 4 uses import\(\) or import\.meta and must stay/],
-  ["async function with import()", { units: [5] }, /unit 5 uses import\(\) or import\.meta and must stay/],
+  ["computed loader", { units: [6] }, /unit 6 uses import\(\) or import\.meta and must stay/],
   ["import.meta.url reader", { units: [7] }, /unit 7 uses import\(\) or import\.meta and must stay/],
   ["move into an existing lazy target", { units: [3], target: "lazy.mjs" }, /`lazy.mjs` already exists/],
 ]) {

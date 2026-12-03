@@ -29,7 +29,7 @@ const (
 // Service caller grants contain exact SPIFFE IDs.
 type config struct {
 	Namespace string `mapstructure:"sandbox_namespace"`
-	// PolicyNamespace holds the Identities a workload SVID may name.
+	// PolicyNamespace is the namespace of the PolicyService records this Dispatcher enforces.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService serves every Identity read.
 	PolicyService               *identitycache.Peer           `mapstructure:"policy_service"`

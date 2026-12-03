@@ -7,12 +7,16 @@ go_library(
     srcs = [
         "codex_catalog.go",
         "config.go",
+        "embedded.go",
         "model_config.go",
         "runtime.go",
         "server.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/llm_ingress/internal/server",
-    visibility = ["//agentplane/llm_ingress/cmd:__pkg__"],
+    visibility = [
+        "//agentplane/llm_ingress/cmd:__pkg__",
+        "//agentplane/llm_ingress/embed:__pkg__",
+    ],
     deps = [
         "//agentplane/configfile",
         "//agentplane/grpc/graceful",
@@ -40,6 +44,7 @@ go_test(
         "codex_catalog_test.go",
         "config_test.go",
         "delegated_attribution_test.go",
+        "embedded_test.go",
         "ingress_test.go",
         "model_config_test.go",
         "model_config_workload_test.go",
@@ -81,6 +86,7 @@ go_test(
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//credentials",
         "@org_golang_google_grpc//credentials/insecure",
+        "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",

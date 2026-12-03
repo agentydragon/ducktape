@@ -86,7 +86,7 @@ func newAdminServer(
 	serverOptions = append(serverOptions, methods.ServerOptions(0)...)
 	serverOptions = append(serverOptions, observability.GRPCServerOption())
 	server := grpc.NewServer(serverOptions...)
-	healthpb.RegisterHealthServer(server, admin.NewProbes(options.Index))
+	healthpb.RegisterHealthServer(server, admin.NewProbes(options.Index, options.HistoryHealth))
 	egressrulespb.RegisterEgressRulesServer(server, rules.NewService(index))
 	if service != nil {
 		egressadminpb.RegisterEgressAdminServer(server, service)

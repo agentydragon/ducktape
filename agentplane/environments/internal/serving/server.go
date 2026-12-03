@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -49,7 +50,7 @@ type Server struct {
 // New validates local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
-func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities *identitycache.Cache, claims *sandboxclaims.Owner) (*Server, error) {
+func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
 	}
@@ -69,11 +70,13 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 		return nil, err
 	}
 	policyHealth := watchhealth.New()
-	watches := reader.NewWatches(apiConfig, policyHealth)
-	rules := access.NewIndex()
-	if err := reader.WatchRules(watches, rules, c.PolicyNamespace, access.Ready, identities); err != nil {
+	watches := reader.NewWatches(policyHealth)
+	policyWatches, err := reader.WatchPolicy(watches, policy, c.PolicyNamespace, identities)
+	if err != nil {
 		return nil, err
 	}
+	rules := access.NewIndex()
+	reader.WatchRulesAndReport(policyWatches, rules, access.Ready)
 	manager, err := resume.NewManager(lifecycle.Options{
 		Namespace: namespace, Objects: objects, Identities: identities, EnvironmentRules: rules,
 		PolicyReady: func() error {

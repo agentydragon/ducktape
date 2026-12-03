@@ -120,7 +120,7 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     catalog_manifests: list[dict[str, Any]],
 ) -> None:
     basic = find_resource(catalog_manifests, "PolicySet", BASIC_POLICY)
-    action_rules = [rule for rule in basic["spec"]["rules"] if rule["type"] == "action_auto_approve"]
+    action_rules = [rule for rule in basic["spec"]["forProvider"]["rules"] if rule["type"] == "action_auto_approve"]
     assert [rule["policy"] for rule in action_rules] == [
         {
             "type": "exact_actions",
@@ -142,23 +142,23 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     # Standing Identity callers use the same reviewed Action approval policy in either catalog mode.
     for account in ("claude-ai", "haku-agent"):
         binding = find_resource(catalog_manifests, "PolicyBinding", account)
-        assert BASIC_POLICY in binding["spec"]["policySets"]
+        assert BASIC_POLICY in binding["spec"]["forProvider"]["policySets"]
 
 
 def test_public_internet_is_available_but_never_implicitly_granted(catalog_manifests: list[dict[str, Any]]) -> None:
     public = find_resource(catalog_manifests, "PolicySet", PUBLIC_INTERNET_POLICY)
-    assert public["spec"]["rules"] == [{"type": "egress", "hosts": ["*"]}]
+    assert public["spec"]["forProvider"]["rules"] == [{"type": "egress", "hosts": ["*"]}]
     assert [
-        (binding["metadata"]["namespace"], binding["spec"]["subject"])
+        (binding["metadata"]["namespace"], binding["spec"]["forProvider"]["subject"])
         for binding in catalog_manifests
-        if binding["kind"] == "PolicyBinding" and PUBLIC_INTERNET_POLICY in binding["spec"]["policySets"]
+        if binding["kind"] == "PolicyBinding" and PUBLIC_INTERNET_POLICY in binding["spec"]["forProvider"]["policySets"]
     ] == [(staging.ENV.namespace, {"identity": {"name": "public-coder-openclaw"}})]
 
 
 def test_basic_has_no_projected_workload_token_route(staging_manifests: list[dict[str, Any]]) -> None:
     """Command boxes use reviewed Identity delegation; API credentials use explicit account impersonation."""
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
-    assert not any(KUBERNETES_HOST in rule.get("hosts", []) for rule in basic["spec"]["rules"])
+    assert not any(KUBERNETES_HOST in rule.get("hosts", []) for rule in basic["spec"]["forProvider"]["rules"])
     assert not any(
         doc["kind"] == "EgressCredential" and doc["metadata"]["name"] == "kubernetes-workload"
         for doc in staging_manifests
@@ -169,7 +169,7 @@ def test_notifications_verify_svids_behind_an_opaque_tunnel(catalog_manifests: l
     policy = find_resource(catalog_manifests, "PolicySet", BASIC_POLICY)
     assert all(
         notifications.service(staging.ENV.namespace).fqdn not in rule.get("hosts", [])
-        for rule in policy["spec"]["rules"]
+        for rule in policy["spec"]["forProvider"]["rules"]
     )
     assert not any(
         item["kind"] == "EgressCredential" and item["metadata"]["name"] == "agentplane-notifications-workload"
@@ -196,6 +196,16 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert llm_settings["central_sampler_identity_callers"] is True
 
+    pod = find_resource(staging_manifests, "Deployment", "llm-ingress")["spec"]["template"]["spec"]
+    ingress = one(container for container in pod["containers"] if container["name"] == "ingress")
+    readiness_command = ingress["readinessProbe"]["exec"]["command"]
+    liveness = ingress["livenessProbe"]
+    assert "--service" not in readiness_command
+    assert liveness["tcpSocket"]["port"] == workload.pod_port
+    assert liveness["initialDelaySeconds"] == 20
+    assert liveness["periodSeconds"] == 30
+    assert liveness["timeoutSeconds"] == 5
+
     certificate = find_resource(staging_manifests, "Certificate", "llm-ingress-workload")
     assert certificate["spec"]["uris"] == [LLM_INGRESS_URI]
     assert "server auth" in certificate["spec"]["usages"]
@@ -208,7 +218,7 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     ]
 
     basic_policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
-    allowed_hosts = [host for rule in basic_policy["spec"]["rules"] for host in rule.get("hosts", [])]
+    allowed_hosts = [host for rule in basic_policy["spec"]["forProvider"]["rules"] for host in rule.get("hosts", [])]
     assert llm_ingress.service(staging.ENV.namespace).fqdn not in allowed_hosts
 
     network_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", "llm-ingress")["spec"]
@@ -231,7 +241,7 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     listener_url = platform_routes.listener_url()
     environments = environment_service.environments_service(namespace)
     basic = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
-    assert all(sessions.fqdn not in rule.get("hosts", []) for rule in basic["spec"]["rules"])
+    assert all(sessions.fqdn not in rule.get("hosts", []) for rule in basic["spec"]["forProvider"]["rules"])
     proxy_settings = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
     assert {sessions_authority, history.authority, environments.authority} <= set(
         proxy_settings["tls_passthrough_targets"]
@@ -312,7 +322,7 @@ def test_github_policy_admits_the_write_verbs_a_pr_lifecycle_needs(staging_manif
     than a side effect of tidying, and so the rule stays unpathed rather than narrowing quietly.
     """
     github = find_resource(staging_manifests, "PolicySet", GITHUB_AGENTYDRAGON_AGENT_POLICY)
-    rule = one(github["spec"]["rules"])
+    rule = one(github["spec"]["forProvider"]["rules"])
     assert set(rule["methods"]) == {"GET", "POST", "PUT", "PATCH", "DELETE"}
     assert rule["credentialRef"] == {"name": "github-pat"}
     # Unpathed: the verb list bounds the method, while the PAT behind it stays whole (egress.py).
@@ -326,12 +336,15 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
     assert staging.ENV.app is not None
     presets = staging.ENV.app.config.sandbox_presets
     policies = {
-        doc["metadata"]["name"]: doc["spec"]["rules"] for doc in staging_manifests if doc["kind"] == "PolicySet"
+        doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"]
+        for doc in staging_manifests
+        if doc["kind"] == "PolicySet"
     }
     account_grants = {
-        (grant["spec"]["serviceAccount"]["namespace"], grant["spec"]["serviceAccount"]["name"]): set(
-            grant["spec"]["roleSets"]
-        )
+        (
+            grant["spec"]["forProvider"]["serviceAccount"]["namespace"],
+            grant["spec"]["forProvider"]["serviceAccount"]["name"],
+        ): set(grant["spec"]["forProvider"]["roleSets"])
         for grant in staging_manifests
         if grant["kind"] == "ServiceAccountGrant"
     }
@@ -378,7 +391,7 @@ def test_ovh_billing_is_a_named_read_only_credential_with_scoped_egress(
         {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["ovh-billing-credentials"], "verbs": ["get"]}
     ]
     policy = find_resource(staging_manifests, "PolicySet", agent_access_profiles.OVH_BILLING_POLICY)
-    egress = one(rule for rule in policy["spec"]["rules"] if rule["type"] == "egress")
+    egress = one(rule for rule in policy["spec"]["forProvider"]["rules"] if rule["type"] == "egress")
     assert egress["hosts"] == ["api.us.ovhcloud.com"]
     assert egress["methods"] == ["GET"]
     assert set(egress["paths"]) == {
@@ -395,16 +408,20 @@ def test_inference_is_granted_separately_from_platform_operations(catalog_manife
     granted = find_resource(catalog_manifests, "PolicySet", INFERENCE_EXPERIMENTS_POLICY)
     basic = find_resource(catalog_manifests, "PolicySet", BASIC_POLICY)
     for binding in (doc for doc in catalog_manifests if doc["kind"] == "PolicyBinding"):
-        policies = binding["spec"]["policySets"]
+        policies = binding["spec"]["forProvider"]["policySets"]
         if BASIC_POLICY in policies:
             assert INFERENCE_EXPERIMENTS_POLICY in policies
-    inference_hosts = {host for rule in granted["spec"]["rules"] for host in rule["hosts"]}
-    assert inference_hosts.isdisjoint(host for rule in basic["spec"]["rules"] for host in rule.get("hosts", []))
+    inference_hosts = {host for rule in granted["spec"]["forProvider"]["rules"] for host in rule["hosts"]}
+    assert inference_hosts.isdisjoint(
+        host for rule in basic["spec"]["forProvider"]["rules"] for host in rule.get("hosts", [])
+    )
     for name, denied_paths in (
         ("ollama", {"/api/pull", "/api/push", "/api/create", "/api/delete", "/api/copy", "/api/blobs/*"}),
         ("litellm-cheap-experiments", {"/key/generate", "/key/info", "/user/new", "/config/update"}),
     ):
-        rules = [rule for rule in granted["spec"]["rules"] if rule.get("credentialRef") == {"name": name}]
+        rules = [
+            rule for rule in granted["spec"]["forProvider"]["rules"] if rule.get("credentialRef") == {"name": name}
+        ]
         assert rules
         assert all(rule["clusterInternal"] and rule["paths"] for rule in rules)
         assert all("*" not in path for rule in rules for path in rule["paths"])
@@ -412,7 +429,7 @@ def test_inference_is_granted_separately_from_platform_operations(catalog_manife
         assert any("POST" in rule["methods"] and "/v1/chat/completions" in rule["paths"] for rule in rules)
         assert all(set(rule["methods"]) <= {"GET", "POST"} for rule in rules)
         credential = find_resource(catalog_manifests, "EgressCredential", name)
-        source = credential["spec"]["source"]["secretRef"]
+        source = credential["spec"]["forProvider"]["source"]["secretRef"]
         secret = find_resource(catalog_manifests, "ExternalSecret", source["name"])
         assert secret["metadata"]["namespace"] == f"{staging.ENV.namespace}-egress-credentials"
         assert source["key"] in {item["secretKey"] for item in secret["spec"]["data"]}

@@ -19,6 +19,7 @@ from itsdangerous import TimestampSigner
 from plaid.api import plaid_api
 from plaid.model.country_code import CountryCode
 from plaid.model.institution import Institution
+from plaid.model.institution_connection_availability import InstitutionConnectionAvailability
 from plaid.model.institutions_get_by_id_request import InstitutionsGetByIdRequest
 from plaid.model.institutions_get_by_id_response import InstitutionsGetByIdResponse
 from plaid.model.institutions_search_request import InstitutionsSearchRequest
@@ -292,6 +293,7 @@ def _institution(*, url: str | None = None) -> Institution:
             country_codes=[CountryCode("US")],
             routing_numbers=[],
             oauth=False,
+            connection_availability=InstitutionConnectionAvailability("SUPPORTED"),
             url=url,
         ),
     )

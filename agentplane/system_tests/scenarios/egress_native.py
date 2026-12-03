@@ -18,7 +18,6 @@ from agentplane.egress import sidecar_config
 from agentplane.egress.api.admin.egress_admin_pb2 import Decision
 from agentplane.egress.resources import placeholder_of
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cluster import Cluster
@@ -31,7 +30,7 @@ from agentplane.system_tests.scenarios.egress_platform import (
     UNLISTED_HOST,
     create_kubernetes_probe,
     decision_for,
-    kubectl_create_binding,
+    wait_for_kubernetes_probe,
 )
 from cluster.cdk8s.agentplane.namespaces import kubernetes_accounts_namespace
 
@@ -42,14 +41,6 @@ _RUNNER_CONTAINER = "environment-runtime"
 _BOX_SVID_DIR = "/run/agentplane/workload-svid"
 _SIDECAR_PROXY = "http://127.0.0.1:3128"
 _STANDING_SECONDS = 120.0
-
-
-def _owned_by(*sandboxes: environment_service_pb2.EnvironmentDescriptor) -> list[dict[str, str]]:
-    """Owner references that collect an object once every one of these Sandboxes is gone."""
-    return [
-        {"apiVersion": SANDBOX_API_VERSION, "kind": SANDBOX_KIND, "name": view.target.name, "uid": str(view.target.uid)}
-        for view in sandboxes
-    ]
 
 
 async def _whoami(cluster: Cluster, view: environment_service_pb2.EnvironmentDescriptor, credential: str) -> str:
@@ -163,57 +154,15 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
     """
     first, second = await asyncio.gather(sandbox("systest-account-first"), sandbox("systest-account-second"))
     suffix = secrets.token_hex(4)
-    account, credential = f"shared-{suffix}", f"k8s-account-{suffix}"
+    account = f"shared-{suffix}"
+    credential = f"k8s-account-{account}"
     accounts = kubernetes_accounts_namespace(cluster.namespace)
     username = f"system:serviceaccount:{accounts}:{account}"
-    # The later -n overrides the fixture namespace the driver passes.
-    await cluster.kubectl(
-        "create",
-        "-n",
-        accounts,
-        "-f",
-        "-",
-        body={"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": account, "namespace": accounts}},
-    )
-    try:
-        owners = _owned_by(first, second)
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": f"{GROUP}/{VERSION}",
-                "kind": "EgressCredential",
-                "metadata": {"name": credential, "ownerReferences": owners},
-                "spec": {
-                    "description": f"Act as {accounts}/{account} on the local API server.",
-                    "source": {"kubernetesServiceAccount": {"namespace": accounts, "name": account}},
-                    "targets": [{"header": "Authorization", "method": "schemeToken", "scheme": "Bearer"}],
-                },
-            },
-        )
-        await cluster.kubectl(
-            "create",
-            "-f",
-            "-",
-            body={
-                "apiVersion": f"{GROUP}/{VERSION}",
-                "kind": "PolicySet",
-                "metadata": {"name": credential, "ownerReferences": owners},
-                "spec": {
-                    "rules": [
-                        {
-                            "type": "egress",
-                            "hosts": [KUBERNETES_HOST],
-                            "clusterInternal": True,
-                            "credentialRef": {"name": credential},
-                        }
-                    ]
-                },
-            },
-        )
-        revoked = await kubectl_create_binding(cluster, first, credential)
-        await kubectl_create_binding(cluster, second, credential)
+    async with PolicyObjects(cluster=cluster) as policies:
+        # The worker creates the native ServiceAccount and owns the credential/rule pair.
+        await policies.create_managed_service_account(account)
+        revoked = await policies.create_binding(f"{credential}-first", sandbox=first, policy_sets=[credential])
+        await policies.create_binding(f"{credential}-second", sandbox=second, policy_sets=[credential])
 
         with tracer.start_as_current_span(
             "system_test.egress.account.observe", record_exception=False, set_status_on_exception=False
@@ -233,7 +182,7 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
                 f"the decision does not name the impersonated account: {acted!r}"
             )
 
-        await cluster.kubectl("delete", "policybinding", revoked, "--wait=true")
+        await policies.revoke_binding(revoked)
         with tracer.start_as_current_span(
             "system_test.egress.account.revoke", record_exception=False, set_status_on_exception=False
         ):
@@ -253,8 +202,6 @@ async def two_sandboxes_act_as_one_kubernetes_account_and_one_loses_it(
         assert refused.outcome == Decision.OUTCOME_DENY, f"{refused!r}"
         assert refused.reason == Decision.REASON_NO_RULE, f"{refused!r}"
         assert await _whoami(cluster, second, credential) == username
-    finally:
-        await cluster.kubectl("delete", "serviceaccount", account, "-n", accounts, "--ignore-not-found")
 
 
 async def a_command_box_presents_its_own_svid(
@@ -263,7 +210,7 @@ async def a_command_box_presents_its_own_svid(
     """A box the sandbox Actions create for a Sandbox presents its own WorkloadCredential's SVID,
     subject the caller: rules, Kubernetes substitution and refusals as the caller, no credential in
     the workload container, and nothing once its record is revoked."""
-    async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, _policy_set):
+    async with create_kubernetes_probe(cluster, view) as (configmap, namespace, expected, account, policy_set):
         assert view.identity_name
         caller = view.identity_name
         await policy_objects.bind(view, "box", [{"type": "exact_actions", "actions": {_SANDBOX_GROUP: ["create"]}}])
@@ -298,6 +245,9 @@ async def a_command_box_presents_its_own_svid(
             assert box_identity["uid"]
             assert record["spec"]["pod"]["name"] == pod
 
+            await wait_for_kubernetes_probe(
+                in_box, configmap=configmap, namespace=namespace, value=expected, credential=policy_set
+            )
             rules = json.loads(await in_box(CLI, "egress", "rules", "--json"))
             assert rules["identity"] == {"name": caller, "uid": box_identity["uid"]}
             credential = one(

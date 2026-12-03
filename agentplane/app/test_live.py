@@ -25,7 +25,7 @@ from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
 from agentplane.grpc.serving import serving
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
-from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
+from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_API_VERSION, SANDBOX_KIND, SANDBOXES_PLURAL
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
@@ -39,7 +39,7 @@ pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
 @pytest.fixture
-async def seeded(namespace: SandboxNamespace) -> None:
+async def seeded(namespace: SandboxNamespace, policy_controllers: PolicyControllers) -> None:
     runner, _ = await namespace.runner("runner-1")
     await namespace.core_v1.create_namespaced_service_account(
         namespace.name,
@@ -59,9 +59,15 @@ async def seeded(namespace: SandboxNamespace) -> None:
         ),
     )
     await namespace.sandbox("shelved", running=False)
-    await namespace.egress_policy_set("github", [{"hosts": ["api.github.com"], "methods": ["GET"]}])
-    await namespace.policy_binding("runner-1-picked", subject=namespace.account("runner-1"), policy_sets=["github"])
-    await namespace.policy_binding("elsewhere", subject=namespace.account("shelved"), policy_sets=["github"])
+    policy = await policy_controllers.serving(namespace.name)
+    async with policy.client(POLICY_MANAGER_URI) as manager:
+        await manager.create_policy_set(
+            "github", {"rules": [{"type": "egress", "hosts": ["api.github.com"], "methods": ["GET"]}]}
+        )
+        for name, account in (("runner-1-picked", "runner-1"), ("elsewhere", "shelved")):
+            await manager.create_policy_binding(
+                name, {"subject": {"namespace": namespace.name, "name": account}, "policySets": ["github"]}
+            )
 
 
 @pytest.fixture

@@ -5,7 +5,7 @@ import (
 	"iter"
 	"time"
 
-	"github.com/google/go-github/v88/github"
+	"github.com/google/go-github/v93/github"
 )
 
 // pageSize is the page size every paginated read asks for, the most GitHub's REST API returns.

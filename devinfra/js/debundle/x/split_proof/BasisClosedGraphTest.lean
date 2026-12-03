@@ -30,9 +30,9 @@ private def sameSchedule (before after : Program) (links : CheckedProbePair befo
       rw [ready, runUnits_same fuel units]⟩
 
 private def check (input : Json) : Except String Json := do
-  let source ← input.getObjVal? "source"
+  let source ← input.getObjVal? "source" >>= ESTree.Decode.program
   let spec ← parseSpec (← input.getObjVal? "spec")
-  let sourceText ← source.getObjValAs? String "sourceText"
+  let some sourceText := source.sourceText | throw "missing source text"
   let rows ← ESTreeUnits.checkedNodes source sourceText
   let bundle := EsmSplit.Approaches.OrderedPlan.sourceBundle rows
   let plan := mkPlan bundle spec
@@ -43,7 +43,8 @@ private def check (input : Json) : Except String Json := do
         ("plannedRows", toJson (plan.mods.flatMap fun m => m.stmts.map (·, m.name))),
         ("entryGlueExports", toJson (((plan.find plan.entry).map (·.exports)).getD []))]
   if let .ok files := input.getObjVal? "files" then
-    let fixed ← input.getObjVal? "fixed"
+    let files ← ESTree.Decode.files files
+    let fixed ← input.getObjVal? "fixed" >>= ESTree.Decode.files
     match
       LinkedInput.decodeDeployment spec.entry [⟨source, files, plan⟩] fixed none .empty
         (fun _ => []) with
@@ -70,7 +71,7 @@ private def check (input : Json) : Except String Json := do
             ("executableOwners", toJson decoded.after.fileUnitPlacements)]
   else
     let programs ← ESTreeEmit.programs rows bundle plan sourceText spec.entry
-    return Json.mkObj [("plan", planned), ("programs", programs)]
+    return Json.mkObj [("plan", planned), ("programs", ESTree.Encode.files programs)]
 
 def main : IO UInt32 := do
   let input ← (← IO.getStdin).getLine

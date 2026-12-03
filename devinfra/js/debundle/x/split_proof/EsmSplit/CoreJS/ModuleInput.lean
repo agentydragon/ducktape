@@ -1,13 +1,9 @@
-import EsmSplit.CoreJS.FromESTree
+import EsmSplit.CoreJS.ESTreeName
+import EsmSplit.ModulePath
 
 /-! Static module requests in parsed ESTree and emitted glue. -/
 
 namespace CoreJS.ModuleInput
-
-open Lean (Json)
-
-private def typ (j : Json) :=
-  j.getObjValAs? String "type"
 
 private def fileSegment (s : String) : Bool :=
   !s.isEmpty && s != "." && s != ".." &&
@@ -36,33 +32,72 @@ def resolve (importer request : String) : Except String String := do
       dir := part :: dir
   return "/".intercalate dir.reverse
 
-def noAttributes (j : Json) : Except String Unit := do
-  if let .ok attrs := j.getObjVal? "attributes" then
-    unless (← attrs.getArr?).isEmpty do
-      throw "unsupported module attributes"
+/-- The module path that a literal `import(request)` without options requests from `importer`, when the request
+resolves. -/
+def literalImportTarget (importer : String) : ESTree.Expr → Option String
+  | .importCall (.literal l) none => do
+    let request ← (ESTreeName.stringLiteral l).toOption
+    (resolve importer request).toOption
+  | _ => none
+
+/-- The specifier `l` of an `import()` at `origin`, rewritten to request the same module path from `importer`. -/
+def rebaseImportSpecifier (origin importer : String) (l : ESTree.Literal) : ESTree.Literal :=
+  match literalImportTarget origin (.importCall (.literal l) none) with
+  | some target =>
+    let request := EsmSplit.relativeUrlSpecifier importer target
+    if l.string? == some request then l
+    else { key := some ("s:" ++ request), raw := some ("\"" ++ request ++ "\""), value := some (.string request),
+           span := l.span }
+  | none => l
+
+/-- A non-optional `import.meta.url` read. -/
+def isImportMetaUrl : ESTree.Expr → Bool
+  | .member { object := .metaProperty meta_ property, property := .identifier url, optional := false } =>
+    (ESTreeName.identifier meta_).toOption == some "import" &&
+      (ESTreeName.identifier property).toOption == some "meta" &&
+      (ESTreeName.identifier url).toOption == some "url"
+  | _ => false
+
+/-- A URL string whose resolution against a module's URL depends at most on that URL's origin: a path-absolute
+(`/x`) or scheme-relative (`//host/x`) reference, or one with a scheme followed by `//`. The URL parser strips
+only leading C0 controls and spaces, which neither form starts with, and removes tabs and newlines anywhere,
+which keeps a leading `/` and cannot make `scheme://` appear. Anything else, including `x`, `./x`, `\\x` and
+`http:x` (relative to an `http:` base), does not qualify. -/
+def originRelativeUrl (s : String) : Bool :=
+  match s.toList with
+  | '/' :: _ => true
+  | c :: rest =>
+    c.isAlpha &&
+      match rest.span fun c => c.isAlphanum || ['+', '-', '.'].contains c with
+      | (_, ':' :: '/' :: '/' :: _) => true
+      | _ => false
+  | [] => false
+
+/-- `new URL("<origin-relative URL>", import.meta.url)` with the global `URL`: its value depends on the module's
+URL only through the deployment origin (`originRelativeUrl`). -/
+def baseIndependentUrl : ESTree.Expr → Bool
+  | .new (.identifier { name := "URL", binding := some .global, .. }) #[.expr (.literal l), .expr base] =>
+    isImportMetaUrl base && ((ESTreeName.stringLiteral l).toOption.any originRelativeUrl)
+  | _ => false
+
+def noAttributes (attributes : Array ESTree.ImportAttribute) : Except String Unit := do
+  unless attributes.isEmpty do
+    throw "unsupported module attributes"
 
 /-- Discover the provider file independently of how its bindings are imported. -/
-def importSource (importer : String) (j : Json) : Except String String := do
-  unless (← typ j) == "ImportDeclaration" do
-    throw "expected an import declaration"
-  noAttributes j
-  resolve importer (← j.getObjVal? "source" >>= FromESTree.stringLiteral)
+def importSource (importer : String) (d : ESTree.ImportDeclaration) : Except String String := do
+  noAttributes d.attributes
+  resolve importer (← ESTreeName.stringLiteral d.source)
 
 /-- Read a named, default or side-effect-only import. -/
-def importDecl (importer : String) (j : Json) : Except String Import := do
-  let source ← importSource importer j
-  let specs ← j.getObjValAs? (List Json) "specifiers"
+def importDecl (importer : String) (d : ESTree.ImportDeclaration) : Except String Import := do
+  let source ← importSource importer d
   let names ←
-    specs.mapM fun sp => do
-        match ← typ sp with
-        | "ImportSpecifier" =>
-          return (← FromESTree.moduleExportName (← sp.getObjVal? "imported"),
-              ← FromESTree.identifier (← sp.getObjVal? "local"))
-        -- `import d from` imports the exported name `default`.
-        | "ImportDefaultSpecifier" =>
-          return ("default", ← FromESTree.identifier (← sp.getObjVal? "local"))
-        | _ =>
-          throw "expected a named or default import"
+    d.specifiers.toList.mapM fun
+      | .named imported l => return (← ESTreeName.moduleExportName imported, ← ESTreeName.identifier l)
+      -- `import d from` imports the exported name `default`.
+      | .default l => return ("default", ← ESTreeName.identifier l)
+      | .namespace _ => throw "expected a named or default import"
   return { source, names }
 
 end CoreJS.ModuleInput

@@ -6,7 +6,7 @@ import EsmSplit.CoreJS.IndexedInlineConstructor
 import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.ModuleLocation
 import EsmSplit.CoreJS.PrimitiveRhs
-import EsmSplit.LowerJson
+import EsmSplit.Lower
 import EsmSplit.ModulePath
 
 /-!
@@ -32,7 +32,7 @@ structure MoveOperation where
 
 structure Transition (source : Program) where
   output : Program
-  preserves : NormalEquivalent (fun _ => True) source output
+  preserves : Preserves (fun _ => True) source output
 
 private structure IndexedBaseline (baseline : Program) where
   source : AuthenticatedSource.IndexedSource
@@ -43,25 +43,13 @@ structure ProvenCoreJS where
   private mk ::
   baseline : Program
   program : Program
-  preserves : NormalEquivalent (fun _ => True) baseline program
+  preserves : Preserves (fun _ => True) baseline program
   private indexed : Option (IndexedBaseline baseline) := none
-
-theorem normalEquivalent_trans {worlds : World → Prop} {a b c : Program}
-    (ab : NormalEquivalent worlds a b) (bc : NormalEquivalent worlds b c) :
-    NormalEquivalent worlds a c := by
-  intro world allowed final
-  exact (ab world allowed final).trans (bc world allowed final)
-
-private theorem normalEquivalent_symm {worlds : World → Prop} {a b : Program}
-    (ab : NormalEquivalent worlds a b) : NormalEquivalent worlds b a :=
-  fun world allowed final => (ab world allowed final).symm
 
 def initial (program : Program) : ProvenCoreJS :=
   { baseline := program
     program
-    preserves := by
-      intro world _ final
-      rfl }
+    preserves := Preserves.refl _ program }
 
 private def primitiveConst : CoreJS.Stmt → Bool
   | .decl .const _ value => (PrimitiveRhs.check (fun _ => true) value).isSome
@@ -87,18 +75,30 @@ private def movableDeclaration : CoreJS.Stmt → Bool
   | .decl _ _ _ | .bind _ _ _ => true
   | .funDecl fn => hoistedDeclarationKind fn.kind
   | .opaque _ [(_, .const)] [] _ .world => true
-  | .opaque _ decls@(_ :: _) [] _ .world => decls.all (·.2 == .var)
+  -- An opaque `if`, block, `try` or loop is one world request with every name it
+  -- can mean; each `var` it declares is a module cell that moves with it.
+  | .opaque _ decls [] _ .world => decls.all (·.2 == .var)
+  -- Concretely lowered control flow (`switch`, a labeled statement, `throw`) is
+  -- one schedule unit like an expression statement. Modules are strict, so a
+  -- function declared in a nested block stays block-scoped (no Annex B hoisting).
+  | .ite .. | .block _ | .loop .. | .breakScope _ | .labelScope .. | .labelContinue .. |
+    .tryCatch .. | .tryFinally .. | .forOf .. | .throw _ => true
   | stmt => primitiveConst stmt
 
-private def expressionStatement (nodes : Array Lean.Json) (id : Nat) : Bool :=
-  nodes[id]?.any fun node => LowerJson.typ node == "ExpressionStatement"
+private def expressionStatement (nodes : Array ESTree.TopLevel) (id : Nat) : Bool :=
+  nodes[id]?.any (·.item matches .statement (.expression ..))
 
-def summarizeUnit (exports : List (Name × Name)) (node : Lean.Json) (stmt : CoreJS.Stmt) :
+/-- A unit that is not a declaration, inline export or default export. -/
+private def plainStatement (nodes : Array ESTree.TopLevel) (id : Nat) : Bool :=
+  nodes[id]?.any fun node =>
+    !(node.item matches .statement (.declaration _) | .exportNamed _ | .exportDefault _)
+
+def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) :
     EsmSplit.Stmt :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
   -- only guides planning: the linked schedule check proves each placement.
   let summary := CheckedSplit.summarizeStmt exports stmt
-  let writes := LowerJson.analyzeTop node
+  let writes := Lower.analyzeTop node.item
   let assigned := (writes.assignedEager ++ writes.assignedLazy).toList
   let hoisted := !stmt.unhoisted
   { summary with
@@ -114,7 +114,7 @@ def initialDecoded (decoded : LinkedInput.DecodedSource) : Except String ProvenC
   unless !decoded.hasTemplates do
     throw "checked construction does not install template objects"
   -- Only literal and alias declarations use the commuting-move proof.
-  if decoded.localExports.isEmpty && !decoded.nodes.any LowerJson.isDefaultExpression &&
+  if decoded.localExports.isEmpty && !decoded.nodes.any (Lower.isDefaultExpression ·.item) &&
       decoded.source.body.all (CheckedMoveSplit.simpleConst ∘ Prod.snd) then
     return initial decoded.program
   let source ← AuthenticatedSource.checkIndexedSource decoded
@@ -177,10 +177,10 @@ private def checkPlanSchedule {baseline : Program} (indexed : IndexedBaseline ba
   -- The operation fixes the target's import order. Evaluate that graph to
   -- obtain the module order, then check the placement against the original rows.
   let spec := { spec with sequential := true, order := plan.evalOrder.filter (· != spec.entry) }
-  -- The inline-declaration proof retains every nondeclaration in the entry.
-  let movedExpression := plan.mods.any fun m =>
-    m.name != plan.entry && m.stmts.any (expressionStatement indexed.source.nodes)
-  if orderChanged || hasHoists || movedExpression || !indexed.source.localExports.isEmpty then
+  -- The inline-declaration proof keeps every plain statement in the entry.
+  let movedStatement := plan.mods.any fun m =>
+    m.name != plan.entry && m.stmts.any (plainStatement indexed.source.nodes)
+  if orderChanged || hasHoists || movedStatement || !indexed.source.localExports.isEmpty then
     EsmSplit.validateModulePaths (plan.mods.map (·.name))
     -- The actual linked schedule below discharges ordering, including effects
     -- and eager reads. The planner still checks placement, scope and coverage.
@@ -193,9 +193,7 @@ private def checkPlanSchedule {baseline : Program} (indexed : IndexedBaseline ba
     let built ← IndexedInlineConstructor.constructWithPlan indexed.source indexed.bundle spec plan
     return {
       output := built.program
-      preserves := by
-        apply normalEquivalent_of_bounded
-        intro world _ fuel final
+      preserves := preserves_of_runs fun world _ fuel => by
         have sourceRun := congrArg (runProgram world fuel) indexed.sourceEq
         rw [sourceRun.symm.trans (built.allOutcomes world fuel)] }
 
@@ -232,8 +230,9 @@ private def checkIndexedMove {baseline : Program} (indexed : IndexedBaseline bas
     if retained.execOrder == plan.execOrder then throw reason
     (checkIndexedPlan indexed spec retained).mapError (fun _ => reason)
 
-def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (sourceNodes : Option (Array Lean.Json)) :
-    Except String Unit := do
+/-- `origin` is the path of the original module that `sourceNodes` come from. -/
+def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : String)
+    (sourceNodes : Option (Array ESTree.TopLevel)) : Except String Unit := do
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
   unless (program.find operation.target).isNone do
@@ -247,15 +246,17 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any LowerJson.isDefaultExpression) then
+    if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)) then
       throw s!"default export expression at unit {unit} must stay in its original module"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any ModuleLocation.dependent) then
+    if sourceNodes.any (fun nodes => nodes[unit]?.any fun node =>
+        let n := ESTree.Node.ofModuleItem node.item
+        ModuleLocation.dependent n && !(ModuleLocation.relocatable origin n && !stmt matches .opaque ..)) then
       throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
     let movable := match sourceNodes with
       | some nodes => movableDeclaration stmt || expressionStatement nodes unit
       | none => primitiveConst stmt
     unless movable do
-      throw s!"unsupported unit {unit}: expected a supported declaration or top-level expression statement"
+      throw s!"unsupported unit {unit}: expected a supported declaration or top-level statement"
 
 def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.Module) :
     Except String Unit := do
@@ -265,12 +266,15 @@ def MoveOperation.checkImportOrder (operation : MoveOperation) (target : CoreJS.
 
 private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
     Except String (Transition state.program) := do
-  operation.checkSelection state.program (state.indexed.map (·.source.nodes))
+  operation.checkSelection state.program state.program.entry (state.indexed.map (·.source.nodes))
   let spec := placement state.program operation
   let denseMove (_ : Unit) : Except String (Transition state.baseline) := do
     let built ← CheckedMoveSplit.checkPlannedMoveSplit state.baseline spec .normalCompletion
       (planMove state.program operation spec)
-    return ({ output := built.program, preserves := built.sound.2.2 } : Transition state.baseline)
+    -- The simple-constant proof relates normal completions only; the linked
+    -- schedule check adds uncaught exceptions.
+    let ⟨_, preserves⟩ ← checkHoistedMove state.baseline built.program (allowInitializerSwap := true)
+    return ({ output := built.program, preserves } : Transition state.baseline)
   let result : Transition state.baseline ←
     match state.indexed with
     | none => denseMove ()
@@ -289,7 +293,7 @@ private def checkedMove (state : ProvenCoreJS) (operation : MoveOperation) :
   -- current state's proof to obtain the current-to-next transition.
   return {
     output := result.output
-    preserves := normalEquivalent_trans (normalEquivalent_symm state.preserves) result.preserves }
+    preserves := state.preserves.symm.trans result.preserves }
 
 def apply (source : Program) (operation : MoveOperation) :
     Except String (Transition source) :=
@@ -302,10 +306,10 @@ def applyChecked (state : ProvenCoreJS) (operation : MoveOperation) :
     baseline := state.baseline
     indexed := state.indexed
     program := transition.output
-    preserves := normalEquivalent_trans state.preserves transition.preserves }
+    preserves := state.preserves.trans transition.preserves }
 
 theorem acceptedTransitionPreserves (state : ProvenCoreJS) (transition : Transition state.program) :
-    NormalEquivalent (fun _ => True) state.baseline transition.output :=
-  normalEquivalent_trans state.preserves transition.preserves
+    Preserves (fun _ => True) state.baseline transition.output :=
+  state.preserves.trans transition.preserves
 
 end EsmSplit.Approaches.Operations

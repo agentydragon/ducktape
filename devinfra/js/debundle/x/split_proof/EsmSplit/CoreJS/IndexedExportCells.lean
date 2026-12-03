@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.LinkedCells
+module
+
+public import EsmSplit.CoreJS.LinkedCells
+
+@[expose] public section
 
 /-! Cell identity for original-indexed CoreJS bodies, including a hole for a
 non-executable export-list unit. The source body and planner bundle retain the
@@ -129,3 +133,5 @@ theorem distinct_source_cells {w : World} {s s' : State w}
   exact different (declareTops_scope_injective allocated source xCell yCell)
 
 end CoreJS.IndexedExportCells
+
+end

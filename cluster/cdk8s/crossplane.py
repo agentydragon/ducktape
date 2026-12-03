@@ -38,6 +38,7 @@ from cluster.cdk8s.forgejo_registry.pull_credentials import (
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
+from cluster.cdk8s.providers.litellm import release as litellm_release
 from cluster.cdk8s.vpa_policy import (
     VPA_RESOURCE_POLICY_ANNOTATION,
     ContainerPolicy,
@@ -48,10 +49,10 @@ from cluster.cdk8s.vpa_policy import (
 NAME = "crossplane"
 NAMESPACE = "crossplane-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
-VERSION = "2.4.2"
+VERSION = "2.5.0"
 LITELLM_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-litellm"
 LITELLM_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{LITELLM_PROVIDER_KUSTOMIZATION_NAME}"
-LITELLM_PROVIDER_PACKAGE = "git.allegedly.works/ducktape-ci/provider-litellm:v2.1.0-1.ducktape.5cc2f4308916"
+LITELLM_PROVIDER_PACKAGE = litellm_release.PACKAGE_REFERENCE
 OPENTOFU_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-opentofu"
 OPENTOFU_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{OPENTOFU_PROVIDER_KUSTOMIZATION_NAME}"
 OPENTOFU_PROVIDER_PACKAGE = "xpkg.upbound.io/upbound/provider-opentofu:v1.1.10"

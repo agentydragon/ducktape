@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -88,8 +89,6 @@ func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testi
 	if string(body) != "service-authenticated" {
 		t.Fatalf("response: %q", body)
 	}
-	_ = client.Close()
-
 	// The exception is exact: neither an unconfigured authority nor an
 	// unauthenticated outer hop can reach the destination.
 	_, refused := lab.connect(t, fixtureHost+":1", "")
@@ -111,6 +110,17 @@ func TestPassthroughPreservesDestinationTLSWithoutPolicyOrCallerHeaders(t *testi
 				t.Fatal("unauthenticated passthrough admitted")
 			}
 		}
+	}
+
+	// Passthrough does not use PolicyBindings, but revoking the Identity ends the open tunnel.
+	if err := client.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	lab.index.Rules.DeleteIdentity(lab.workload.Identity.Name)
+	_, err = client.Read(make([]byte, 1))
+	var timeout net.Error
+	if err == nil || (errors.As(err, &timeout) && timeout.Timeout()) {
+		t.Fatalf("passthrough stayed open after Identity removal: %v", err)
 	}
 }
 
@@ -134,7 +144,7 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		read int
-	}{{"initial", 1}, {"post-dial", 2}} {
+	}{{"initial", 1}, {"post-dial", 3}} {
 		for _, failure := range []struct {
 			name   string
 			err    error
@@ -159,6 +169,12 @@ func TestPassthroughIdentityRefusal(t *testing.T) {
 					t.Errorf("CONNECT returned %s, %s", response.Status, got)
 				}
 				records := lab.records.all()
+				if phase.name == "post-dial" {
+					if len(records) != 2 || records[0].Outcome != decision.Allow {
+						t.Fatalf("commit before dialing = %+v", records)
+					}
+					records = records[1:]
+				}
 				if len(records) != 1 || records[0].Outcome != decision.Deny || records[0].Reason == nil ||
 					*records[0].Reason != failure.reason || records[0].Subject != nil {
 					t.Fatalf("refusal audit = %+v", records)

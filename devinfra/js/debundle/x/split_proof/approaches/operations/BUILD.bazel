@@ -39,6 +39,17 @@ js_test(
 )
 
 js_test(
+    name = "base_independent_url_test",
+    data = [
+        "fixtures/base_independent_url/entry.mjs",
+        "fixtures/base_independent_url/operations.json",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "base_independent_url_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "dynamic_import_test",
     data = [
         "fixtures/dynamic_import/entry.mjs",
@@ -80,11 +91,32 @@ js_test(
 )
 
 js_test(
+    name = "import_cycles_test",
+    data = [
+        "fixtures/import_cycles/early_read/entry.mjs",
+        "fixtures/import_cycles/early_read/operations.json",
+        "fixtures/import_cycles/facade/entry.mjs",
+        "fixtures/import_cycles/facade/operations.json",
+        "fixtures/import_cycles/hoisted/entry.mjs",
+        "fixtures/import_cycles/hoisted/odd.mjs",
+        "fixtures/import_cycles/hoisted/operations.json",
+        "fixtures/import_cycles/lazy_const/entry.mjs",
+        "fixtures/import_cycles/lazy_const/operations.json",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "import_cycles_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "static_graph_test",
     data = [
         "fixtures/js_graph/entry.js",
         "fixtures/js_graph/operations.json",
         "fixtures/js_graph/provider.js",
+        "fixtures/stand_in/dependency.mjs",
+        "fixtures/stand_in/entry.mjs",
+        "fixtures/stand_in/operations.json",
         "fixtures/static_graph/before.mjs",
         "fixtures/static_graph/consumer.mjs",
         "fixtures/static_graph/lib/api.mjs",
@@ -359,6 +391,18 @@ js_test(
 )
 
 js_test(
+    name = "template_provider_first_test",
+    data = [
+        "fixtures/template_provider_first/entry.mjs",
+        "fixtures/template_provider_first/operations.json",
+        "fixtures/template_provider_first/vendor.js",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "template_provider_first_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "object_super_test",
     data = [
         "fixtures/object_super/consumer.mjs",
@@ -440,12 +484,34 @@ js_test(
 )
 
 js_test(
+    name = "retained_requests_test",
+    data = [
+        "fixtures/retained_requests/entry.mjs",
+        "fixtures/retained_requests/operations.json",
+        "fixtures/retained_requests/shared.mjs",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "retained_requests_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
     name = "retained_declaration_test",
     data = [
         "//devinfra/js/debundle/x/split_proof:observe_module",
         "//devinfra/js/debundle/x/split_proof:operations",
     ],
     entry_point = "retained_declaration_test.mjs",
+    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
+)
+
+js_test(
+    name = "control_flow_move_test",
+    data = [
+        "//devinfra/js/debundle/x/split_proof:observe_module",
+        "//devinfra/js/debundle/x/split_proof:operations",
+    ],
+    entry_point = "control_flow_move_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/x/split_proof:operations)"},
 )
 

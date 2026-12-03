@@ -8,7 +8,7 @@ import json
 import shlex
 import subprocess
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
@@ -36,8 +36,9 @@ from agentplane.system_tests.driver.agent import (
 from agentplane.system_tests.driver.app_sandbox import wait_until_running
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.executor import Executor
-from agentplane.system_tests.driver.identity import API_VERSION, sandbox_identity
+from agentplane.system_tests.driver.identity import sandbox_identity
 from agentplane.system_tests.driver.offered_models import models_offered_for
+from agentplane.system_tests.driver.policy_objects import PolicyObjects
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session_spec import environment_session_spec
@@ -148,26 +149,17 @@ async def _environment_grant(
     cluster: Cluster, *, name: str, target: identity_pb2.EnvironmentTarget, identity_name: str, operation: str
 ) -> AsyncIterator[None]:
     """Grant one operation on the fixture's exact Environment to its bound Identity."""
-    metadata = {"name": name, "namespace": cluster.namespace}
-    policy = {
-        "rules": [
-            {
-                "type": "environment",
-                "operations": [operation],
-                "environments": [
-                    {"sandbox": {"name": target.name, "uid": target.uid}, "boundIdentity": {"self": True}}
-                ],
-            }
-        ]
-    }
-    binding = {"subject": {"identity": {"name": identity_name}}, "policySets": [name]}
-    async with AsyncExitStack() as cleanup:
-        for kind, spec in (("PolicySet", policy), ("PolicyBinding", binding)):
-            await cluster.kubectl(
-                "create", "-f", "-", body={"apiVersion": API_VERSION, "kind": kind, "metadata": metadata, "spec": spec}
-            )
-            cleanup.push_async_callback(cluster.kubectl, "delete", kind.lower(), name, "--ignore-not-found")
-        await cluster.kubectl("wait", f"policybinding/{name}", "--for=condition=EnvironmentReady=True", "--timeout=60s")
+    rules = [
+        {
+            "type": "environment",
+            "operations": [operation],
+            "environments": [{"sandbox": {"name": target.name, "uid": target.uid}, "boundIdentity": {"self": True}}],
+        }
+    ]
+    async with PolicyObjects(cluster=cluster) as policies:
+        await policies.create_set(name, rules)
+        binding = await policies.create_identity_binding(name, identity_name=identity_name, policy_sets=[name])
+        await policies.wait_ready(binding, "EnvironmentReady")
         yield
 
 

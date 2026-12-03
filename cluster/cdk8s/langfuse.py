@@ -115,7 +115,7 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
     return {
         "langfuse": {
             # Keep web and worker on the same release when it leads the chart's appVersion.
-            "image": {"tag": "4.67.0"},
+            "image": {"tag": "4.91.0"},
             "features": {
                 # SSO-only: email/password login is disabled below via
                 # AUTH_DISABLE_USERNAME_PASSWORD. Signup must stay enabled so the
@@ -260,7 +260,7 @@ def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
         _NAMESPACE,
         repository=https_helm_repository(scope, _NAME, _NAMESPACE, url="https://langfuse.github.io/langfuse-k8s"),
         chart=_NAME,
-        version="2.1.6",
+        version="2.3.0",
         interval="15m",
         timeout="20m",
         install=HelmReleaseSpecInstall(

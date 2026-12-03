@@ -1,3 +1,7 @@
+module
+
+
+@[expose] public section
 namespace EsmSplit
 
 /-- Synchronous ES module evaluation visits imports depth-first in source order.
@@ -13,3 +17,5 @@ def visitImports (imports : String → List String) :
       (st.1, st.2 ++ [m])
 
 end EsmSplit
+
+end

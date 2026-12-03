@@ -24,8 +24,7 @@ class IdentityClaims(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: IdentityClaimsMode = Field(
-        description="`off` makes no claim call (PolicyService answers them UNIMPLEMENTED until its Identity store is "
-        "the database); `on` registers a claim before each bind and refuses the bind when it cannot."
+        description="`off` makes no claim call; `on` registers a claim before each bind and refuses the bind when it cannot."
     )
     call_timeout_seconds: float = Field(
         gt=0, allow_inf_nan=False, description="Ends each claim call and each whole sync."

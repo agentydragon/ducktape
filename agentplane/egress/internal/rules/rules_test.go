@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -61,13 +62,13 @@ func binding(namespace, identity, name string, sets ...string) *policyapi.Policy
 	}
 }
 
-func githubIndex(caller *policyapi.Identity) *policy.Index {
+func githubIndex(caller auth.Identity, namespace string) *policy.Index {
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(caller)
-	index.Rules.PutPolicySet(policySet(caller.Namespace, "github", githubRule, openRule))
-	index.Rules.PutPolicySet(policySet(caller.Namespace, "other-only", openRule))
-	index.Rules.PutBinding(binding(caller.Namespace, "sb", "b-sb", "github"))
-	index.Rules.PutBinding(binding(caller.Namespace, "other", "b-other", "other-only"))
+	index.Rules.PutPolicySet(policySet(namespace, "github", githubRule, openRule))
+	index.Rules.PutPolicySet(policySet(namespace, "other-only", openRule))
+	index.Rules.PutBinding(binding(namespace, "sb", "b-sb", "github"))
+	index.Rules.PutBinding(binding(namespace, "other", "b-other", "other-only"))
 	index.PutCredential(githubCredential)
 	index.PutSecret(resources.NewSecret("vault-entry", map[string]string{"credential-key": secretValue}))
 	return index

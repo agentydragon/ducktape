@@ -144,6 +144,13 @@ private theorem wi_initOpaque (w : World) (code : Nat) (cells : List (Option Add
       exact
         (wi_makeOpaque w code part cells name length false asyncFunctionProto).bind fun value =>
           (wi_initVar w env name value).bind fun _ => ih (part + 1)
+    | generator async =>
+      have make : WorldIndependent w (makeOpaqueGenerator code part cells name length async)
+          (makeOpaqueGenerator code part cells name length async) := by
+        unfold makeOpaqueGenerator
+        exact (wi_alloc w _).bind fun a =>
+          (wi_addPrototype w a _).bind fun _ => wi_pure _ _
+      exact make.bind fun value => (wi_initVar w env name value).bind fun _ => ih (part + 1)
 
 private theorem wi_initFunctions (w : World) (units : List LinkedUnit) :
     WorldIndependent w (initFunctions units) (initFunctions units) := by

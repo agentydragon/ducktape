@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -84,10 +84,22 @@ test("move a unit of a graph entry around its subclass that requests import() an
   assert.equal(observe(out, "entry.mjs"), original);
 });
 
+test("move the subclass that requests import() and calls super into another directory", () => {
+  const operations = path.join(tmp, "widget.json");
+  writeFileSync(
+    operations,
+    JSON.stringify([{ source: "entry.mjs", target: "widgets/widget.mjs", units: [1], importOrder: ["vendor.mjs"] }])
+  );
+  const out = path.join(tmp, "widget");
+  const result = split("entry.mjs", operations, out);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).modules.toSorted(), ["entry.mjs", "vendor.mjs", "widgets/widget.mjs"]);
+  assert.match(readFileSync(path.join(out, "widgets/widget.mjs"), "utf8"), /import\("\.\.\/sibling\.mjs"\)/);
+  serveSibling(out);
+  assert.equal(observe(out, "entry.mjs"), observe(fixture, "entry.mjs"));
+});
+
 for (const [name, entry, move, refusal] of [
-  ["subclass with import()", "vendor.mjs", { units: [1] }, /unit 1 uses import\(\) or import\.meta and must stay/],
-  ["import.meta.url reader", "vendor.mjs", { units: [2] }, /unit 2 uses import\(\) or import\.meta and must stay/],
-  ["graph subclass with import()", "entry.mjs", { units: [1] }, /unit 1 uses import\(\) or import\.meta and must stay/],
   ["move into the requested module", "vendor.mjs", { units: [3], target: "sibling.mjs" }, /`sibling.mjs`/],
 ]) {
   test(`refuse ${name} before publication`, () => {

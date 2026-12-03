@@ -13,11 +13,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// databaseIdentities keeps the Identity record in the Policy Controller's database: the PolicyService of
-// `identity_store: database`. Watches wake on the database's NOTIFY and on a recheck ticker, and re-read.
+// databaseIdentities keeps the Identity record in the Policy Controller's database. Watches wake on the
+// database's NOTIFY and on a recheck ticker, and re-read.
 type databaseIdentities struct {
 	store     *identitystore.Store
 	namespace string
@@ -91,7 +90,10 @@ func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, 
 	}
 	revision, err := d.store.Delete(ctx, record.Name, uid, validateOnly)
 	var claimed *identitystore.ClaimedError
+	var references *identitystore.PolicyReferencesError
 	switch {
+	case errors.As(err, &references):
+		return nil, err
 	case errors.As(err, &claimed):
 		return nil, claimedRefusal(claimed)
 	case errors.Is(err, identitystore.ErrNotFound):
@@ -104,18 +106,6 @@ func (d *databaseIdentities) remove(ctx context.Context, record identityRecord, 
 		return nil, nil
 	}
 	return &revision, nil
-}
-
-func (d *databaseIdentities) liveUIDs(ctx context.Context) (sets.Set[string], error) {
-	snapshot, err := d.store.Snapshot(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	live := sets.New[string]()
-	for _, record := range snapshot.Live {
-		live.Insert(record.UID.String())
-	}
-	return live, nil
 }
 
 // identityView is one WatchIdentities stream's reads of the database. Only follow's goroutine uses it.
@@ -193,7 +183,7 @@ func (d *databaseIdentities) watch(stream grpc.ServerStreamingServer[policypb.Wa
 		}
 	}()
 	view := &identityView{ctx: ctx, store: d.store, namespace: d.namespace}
-	return follow(ctx, wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames())
+	return follow(ctx, wake, view.read, func(frame *policypb.WatchIdentitiesResponse) error { return send(ctx, stream, frame) }, view.frames(), false)
 }
 
 // frames are the stream's frames: a snapshot_complete carries the revision of the snapshot, an upsert its Identity's

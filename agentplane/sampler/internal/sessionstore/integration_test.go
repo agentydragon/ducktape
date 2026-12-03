@@ -1320,6 +1320,29 @@ func TestStoreLargeEvidenceIsFragmentedAndReconstructed(t *testing.T) {
 	}
 }
 
+func TestStoreEmptyProcessOutputRemainsNonNull(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	if err := store.RegisterProcess(t.Context(), owner, "empty-output", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RetainProcessOutput(t.Context(), owner, "empty-output", 1, nil, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.ProcessResult(t.Context(), owner, "empty-output", nil, executionstate.ProcessRunning, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonProcess(t.Context(), owner, "empty-output", nil, outputbuffer.New(outputbuffer.MaxBytes), NestedUnknown, ""); err != nil {
+		t.Fatal(err)
+	}
+	var length int
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT octet_length(buffered_output) FROM sampler_process WHERE id=$1`, "empty-output").Scan(&length); err != nil {
+		t.Fatal(err)
+	}
+	if length != 0 {
+		t.Fatalf("empty output has %d bytes", length)
+	}
+}
+
 func TestStoreUnreadProcessOutputKeepsHeadAndTail(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	if err := store.RegisterProcess(t.Context(), owner, "process-output", false); err != nil {

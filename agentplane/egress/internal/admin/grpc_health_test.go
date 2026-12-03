@@ -42,6 +42,9 @@ func TestGetHealthCarriesTheVerdictAndItsFacts(t *testing.T) {
 				{Kind: egressadminpb.KindFailure_KIND_UNKNOWN, Error: "test-failure", Since: timestamppb.New(started)},
 			},
 		}},
+		{"policy healthy but history unavailable", healthyIndex(), fakeHistory{Available: proto.Bool(false)}, &egressadminpb.GetHealthResponse{
+			Synced: true, DecisionHistory: &egressadminpb.DecisionHistoryHealth{Available: proto.Bool(false)},
+		}},
 		// No write has succeeded or failed yet, which is not the same as the latest having failed.
 		{"draining before any write", drainingIndex(), fakeHistory{}, &egressadminpb.GetHealthResponse{
 			Synced: true, Draining: true, DecisionHistory: &egressadminpb.DecisionHistoryHealth{},
@@ -66,14 +69,17 @@ func TestProbesReportReadinessAndLivenessSeparately(t *testing.T) {
 	for _, test := range []struct {
 		name           string
 		index          fakeIndex
+		history        fakeHistory
 		healthz, livez healthpb.HealthCheckResponse_ServingStatus
 	}{
-		{"healthy", healthyIndex(), serving, serving},
-		{"failing", failingIndex(), notServing, serving},
-		{"draining", drainingIndex(), notServing, serving},
+		{"healthy", healthyIndex(), fakeHistory{Available: proto.Bool(true)}, serving, serving},
+		{"failing", failingIndex(), fakeHistory{Available: proto.Bool(true)}, notServing, serving},
+		{"draining", drainingIndex(), fakeHistory{Available: proto.Bool(true)}, notServing, serving},
+		{"history unavailable", healthyIndex(), fakeHistory{Available: proto.Bool(false)}, notServing, serving},
+		{"no write attempted", healthyIndex(), fakeHistory{}, notServing, serving},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			probes := NewProbes(test.index)
+			probes := NewProbes(test.index, test.history)
 
 			for service, want := range map[string]healthpb.HealthCheckResponse_ServingStatus{"": test.healthz, LivenessService: test.livez} {
 				response, err := probes.Check(context.Background(), &healthpb.HealthCheckRequest{Service: service})
@@ -86,7 +92,7 @@ func TestProbesReportReadinessAndLivenessSeparately(t *testing.T) {
 }
 
 func TestProbesRefuseAServiceTheyDoNotKnow(t *testing.T) {
-	_, err := NewProbes(healthyIndex()).Check(context.Background(), &healthpb.HealthCheckRequest{Service: "test-unknown"})
+	_, err := NewProbes(healthyIndex(), fakeHistory{}).Check(context.Background(), &healthpb.HealthCheckRequest{Service: "test-unknown"})
 
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("got %v, want NotFound", err)

@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.JSString
+module
+
+public import EsmSplit.CoreJS.JSString
+
+@[expose] public section
 
 /-!
 # CoreJS: the syntax of a core fragment of JavaScript
@@ -190,6 +194,8 @@ invocation as a whole, including promise creation, rejection and continuation sc
 inductive OpaqueHoistKind where
   | ordinary (constructor : Bool)
   | asyncFn
+  /-- A generator declaration, async or not: not a constructor, with its own `prototype` object. -/
+  | generator (async : Bool)
   deriving DecidableEq, Repr
 
 abbrev OpaqueHoist :=
@@ -407,6 +413,10 @@ structure Program where
   entry : String
   modules : List Module
 
+/-- The model-only module that allocates tagged template objects (`LinkedInput.installTemplates`). -/
+def templateProviderName : String :=
+  ":corejs:template-objects"
+
 /-- One module and nothing else: statement `j` has the identity `j`. -/
 def Program.single (ss : List Stmt) : Program where
   entry := "main"
@@ -496,7 +506,7 @@ as a mention of the name it declares: it is the scope around it that holds the b
 def lexNames (ss : List Stmt) : List Name :=
   (lexDecls ss).map (·.1)
 
-private def freeFunctionNames (params : List Name) (body : List Stmt) (names : List Name) :
+def freeFunctionNames (params : List Name) (body : List Stmt) (names : List Name) :
     List Name :=
   names.filter fun x =>
     !(params.contains x || (varNamesOf body).contains x || (lexNames body).contains x)
@@ -646,3 +656,5 @@ def Func.closes (f : Func) : List Name :=
   if f.self then f.name :: f.free else f.free
 
 end CoreJS
+
+end

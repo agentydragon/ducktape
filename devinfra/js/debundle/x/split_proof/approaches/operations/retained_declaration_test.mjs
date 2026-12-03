@@ -84,6 +84,19 @@ for (const [kind, declaration] of [
   });
 }
 
+test("an exchange refusal names each unit's module and schedule position, and the module orders", () => {
+  refuse(
+    `${prologue} const a = 1; log.push("effect"); const b = new C(a); console.log(log); export { b };`,
+    [0, 1, 2, 3, 5],
+    new RegExp(
+      String.raw`unit 5 may throw ahead of units it follows in the source \(` +
+        String.raw`unit 4 in \`entry\.mjs\` at 4, then in \`entry\.mjs\` at 5; ` +
+        String.raw`unit 5 in \`entry\.mjs\` at 5, then in \`worker\.mjs\` at 4; ` +
+        String.raw`module evaluation order \[\`entry\.mjs\`\], then \[\`worker\.mjs\`, \`entry\.mjs\`\]\)`
+    )
+  );
+});
+
 for (const [name, source, units, reason] of [
   [
     "an effect moved ahead of a retained declaration's effect",

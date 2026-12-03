@@ -8,10 +8,11 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/sandboxreader"
@@ -32,15 +33,18 @@ type Service struct {
 	namespace string
 	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
 	// when it is off, since no record is issued then.
-	workloadNamespaces []string
-	objects            client.WithWatch
-	informers          informers
-	// identities holds the Identity record: Kubernetes or the Policy Controller's database.
-	identities       identityBackend
-	sandboxes        *sandboxreader.Reader
-	readerServiceIDs []string
-	readerServices   sets.Set[string]
-	writerServices   []string
+	workloadNamespaces     []string
+	objects                client.WithWatch
+	workloadResolver       *resolver.Resolver
+	workloadReaderServices []string
+	// identities serves the Policy Controller database.
+	identities            identityBackend
+	policies              *identitystore.Store
+	sandboxes             *sandboxreader.Reader
+	readerServiceIDs      []string
+	readerServices        sets.Set[string]
+	writerServices        []string
+	policyManagerServices []string
 	// claimOwners are the owner services' SPIFFE IDs: only the claim methods. A claim's owner kind comes from
 	// the caller's entry here, never from a request field.
 	claimOwners map[string]ClaimOwnerKind
@@ -77,18 +81,20 @@ func ValidateClaimOwners(claimOwners map[string]ClaimOwnerKind) error {
 	return nil
 }
 
-// New serves PolicyService for the policy namespace. records is the Policy Controller's database when the Identity
-// record lives there (`identity_store: database`); nil keeps it in Kubernetes (`identity_store: kubernetes`).
+// New serves PolicyService from the database. A nil Kubernetes client disables live Sandbox checks and workload credential inventory.
 func New(
 	namespace string,
 	workloadNamespaces []string,
 	objects client.WithWatch,
-	readerServices, writerServices []string,
+	readerServices, writerServices, policyManagerServices []string,
 	claimOwners map[string]ClaimOwnerKind,
 	records *identitystore.Store,
 ) (*Service, error) {
-	if namespace == "" || objects == nil {
-		return nil, errors.New("policy namespace and Kubernetes watch client are required")
+	if namespace == "" {
+		return nil, errors.New("policy namespace is required")
+	}
+	if objects == nil && len(workloadNamespaces) != 0 {
+		return nil, errors.New("workload credential namespaces require a Kubernetes client")
 	}
 	if err := auth.ValidateServiceCallers(readerServices); err != nil {
 		return nil, errors.New("invalid PolicyService reader service allowlist")
@@ -96,54 +102,45 @@ func New(
 	if err := auth.ValidateServiceCallers(writerServices); err != nil {
 		return nil, errors.New("invalid PolicyService writer service allowlist")
 	}
+	if err := auth.ValidateServiceCallers(policyManagerServices); err != nil {
+		return nil, errors.New("invalid PolicyService policy manager allowlist")
+	}
 	if err := ValidateClaimOwners(claimOwners); err != nil {
 		return nil, err
 	}
-	var identities identityBackend
-	if records != nil {
-		identities = &databaseIdentities{store: records, namespace: namespace}
-	} else {
-		kubernetes, err := newKubernetesIdentities(objects, namespace)
+	if records == nil {
+		return nil, errors.New("database policy and Identity storage are required")
+	}
+	identities := &databaseIdentities{store: records, namespace: namespace}
+	var sandboxes *sandboxreader.Reader
+	if objects != nil {
+		var err error
+		sandboxes, err = sandboxreader.New(namespace, objects, identities)
 		if err != nil {
 			return nil, err
 		}
-		identities = kubernetes
-	}
-	sandboxes, err := sandboxreader.New(namespace, objects, identities)
-	if err != nil {
-		return nil, err
-	}
-	shared, err := newInformers(objects, namespace)
-	if err != nil {
-		return nil, err
 	}
 	return &Service{
 		namespace: namespace, workloadNamespaces: slices.Sorted(slices.Values(workloadNamespaces)), objects: objects,
-		informers: shared, identities: identities, sandboxes: sandboxes,
+		identities: identities, sandboxes: sandboxes, policies: records,
 		readerServiceIDs: slices.Clone(readerServices), readerServices: sets.New(readerServices...), writerServices: slices.Clone(writerServices),
-		claimOwners: maps.Clone(claimOwners),
+		claimOwners: maps.Clone(claimOwners), policyManagerServices: slices.Clone(policyManagerServices),
 	}, nil
 }
 
-// Start runs the informers the Watch streams serve from until ctx ends; a stream opened earlier waits for their first
-// sync. Every replica serves watches, so it needs no leader election.
+// Start runs the database-backed Identity watch service.
 func (s *Service) Start(ctx context.Context) error {
-	var running sync.WaitGroup
-	running.Go(func() { s.informers.run(ctx) })
-	running.Go(func() { s.identities.run(ctx) })
-	running.Wait()
+	s.identities.run(ctx)
 	return nil
 }
 
-// Ready reports whether the initial snapshots for all watch-backed policy resources are current.
-func (s *Service) Ready() bool {
-	return s.identities.ready() && s.informers.bindings.HasSynced() && s.informers.sets.HasSynced()
-}
+// Ready reports whether the policy store can serve initial snapshots.
+func (s *Service) Ready() bool { return s.identities.ready() }
 
 // Readyz is the controller-runtime health check for the policy watch snapshot.
 func (s *Service) Readyz(_ *http.Request) error {
 	if !s.Ready() {
-		return errors.New("policy informers or the Identity store are not ready")
+		return errors.New("policy and Identity store is not ready")
 	}
 	return nil
 }
@@ -169,6 +166,11 @@ func (*Service) NeedLeaderElection() bool { return false }
 
 var (
 	readerServiceMethods = []string{
+		policypb.PolicyService_GetManagedServiceAccount_FullMethodName,
+		policypb.PolicyService_GetServiceAccountGrant_FullMethodName,
+		policypb.PolicyService_GetKubernetesRoleSet_FullMethodName,
+		policypb.PolicyService_GetPolicySet_FullMethodName,
+		policypb.PolicyService_GetPolicyBinding_FullMethodName,
 		policypb.PolicyService_WatchPolicyBindings_FullMethodName,
 		policypb.PolicyService_WatchPolicySets_FullMethodName,
 		policypb.PolicyService_ListPolicySetNames_FullMethodName,
@@ -189,6 +191,36 @@ var (
 	}
 )
 
+var policyMutationMethods = []string{
+	policypb.PolicyService_CreateEgressCredential_FullMethodName,
+	policypb.PolicyService_UpdateEgressCredential_FullMethodName,
+	policypb.PolicyService_DeleteEgressCredential_FullMethodName,
+	policypb.PolicyService_CreateManagedServiceAccount_FullMethodName,
+	policypb.PolicyService_UpdateManagedServiceAccount_FullMethodName,
+	policypb.PolicyService_DeleteManagedServiceAccount_FullMethodName,
+	policypb.PolicyService_CreateServiceAccountGrant_FullMethodName,
+	policypb.PolicyService_UpdateServiceAccountGrant_FullMethodName,
+	policypb.PolicyService_DeleteServiceAccountGrant_FullMethodName,
+	policypb.PolicyService_CreateKubernetesRoleSet_FullMethodName,
+	policypb.PolicyService_UpdateKubernetesRoleSet_FullMethodName,
+	policypb.PolicyService_DeleteKubernetesRoleSet_FullMethodName,
+	policypb.PolicyService_CreatePolicySet_FullMethodName,
+	policypb.PolicyService_UpdatePolicySet_FullMethodName,
+	policypb.PolicyService_DeletePolicySet_FullMethodName,
+	policypb.PolicyService_CreatePolicyBinding_FullMethodName,
+	policypb.PolicyService_UpdatePolicyBinding_FullMethodName,
+	policypb.PolicyService_DeletePolicyBinding_FullMethodName,
+}
+
+// Reading the complete enforcement view does not confer permission to report a condition.
+var allBindingReaders = sets.New(peertls.ActionsURI, peertls.EgressProxyURI, peertls.SandboxControllerURI, peertls.SessionsURI)
+
+var conditionTypes = map[string][]string{
+	peertls.ActionsURI:           {"ActionsReady"},
+	peertls.SandboxControllerURI: {"EnvironmentReady"},
+	peertls.SessionsURI:          {"EnvironmentReady", "SessionMailboxAccessReady"},
+}
+
 func (s *Service) Methods() (auth.Methods, error) {
 	reader, err := auth.Services(s.readerServiceIDs)
 	if err != nil {
@@ -202,7 +234,11 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	methods := auth.Methods{}
+	workloadReader, err := auth.Services(s.workloadReaderServices)
+	if err != nil {
+		return nil, err
+	}
+	methods := auth.Methods{policypb.PolicyService_ResolveWorkloadCredential_FullMethodName: workloadReader}
 	for _, method := range readerServiceMethods {
 		methods[method] = reader
 	}
@@ -212,8 +248,46 @@ func (s *Service) Methods() (auth.Methods, error) {
 	for _, method := range claimServiceMethods {
 		methods[method] = claimants
 	}
+	var launchers, reporters []string
+	if slices.Contains(s.writerServices, peertls.ActionsURI) {
+		launchers = append(launchers, peertls.ActionsURI)
+	}
+	for _, id := range s.readerServiceIDs {
+		if len(conditionTypes[id]) != 0 {
+			reporters = append(reporters, id)
+		}
+	}
+	manager, err := auth.Services(s.policyManagerServices)
+	if err != nil {
+		return nil, err
+	}
+	launcher, err := auth.Services(launchers)
+	if err != nil {
+		return nil, err
+	}
+	reporter, err := auth.Services(reporters)
+	if err != nil {
+		return nil, err
+	}
+	for _, method := range policyMutationMethods {
+		methods[method] = manager
+	}
+	var credentialReaders []string
+	if s.readerServices.Has(peertls.EgressProxyURI) {
+		credentialReaders = append(credentialReaders, peertls.EgressProxyURI)
+	}
+	credentialReader, err := auth.Services(credentialReaders)
+	if err != nil {
+		return nil, err
+	}
+	methods[policypb.PolicyService_WatchEgressCredentials_FullMethodName] = credentialReader
+	methods[policypb.PolicyService_GetEgressCredential_FullMethodName] = manager
+	methods[policypb.PolicyService_PutSandboxLauncherGrant_FullMethodName] = launcher
+	methods[policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName] = reporter
 	return methods, nil
 }
+
+var errSandboxEvidenceUnavailable = status.Error(codes.Unavailable, "live Sandbox evidence is unavailable")
 
 func (s *Service) requireReader(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)

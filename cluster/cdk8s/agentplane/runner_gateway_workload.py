@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import cast
 
 from cdk8s import ApiObjectMetadata, App, Chart, Duration, Size
 from cdk8s_plus_34 import (
@@ -17,7 +16,6 @@ from cdk8s_plus_34 import (
     CpuResources,
     DeploymentStrategy,
     EnvValue,
-    IApiResource,
     MemoryResources,
     PercentOrAbsolute,
     Role,
@@ -61,7 +59,7 @@ from cluster.cdk8s.agentplane import (
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
-from cluster.cdk8s.api_resource import custom_resource
+from cluster.cdk8s.api_resource import as_api_resource, custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
@@ -324,17 +322,10 @@ def add_rbac(scope: Construct, service_account: ServiceAccount, namespace: str, 
         metadata=ApiObjectMetadata(name=role_name, namespace=namespace),
         rules=[
             # Session admission rechecks the live Sandbox execution account.
-            RolePolicyRule(
-                resources=[cast(IApiResource, ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]
-            ),
+            RolePolicyRule(resources=[as_api_resource(ApiResource.SERVICE_ACCOUNTS)], verbs=["get", "list", "watch"]),
             RolePolicyRule(resources=[custom_resource(GROUP, "sandboxes")], verbs=["get", "list", "watch", "patch"]),
             # A dispatcher caller's SVID names its WorkloadCredential, read live on every request.
             RolePolicyRule(resources=[custom_resource(GROUP, "workloadcredentials")], verbs=["get"]),
-            RolePolicyRule(
-                resources=[custom_resource(GROUP, resource) for resource in ("policysets", "policybindings")],
-                verbs=["get", "list", "watch"],
-            ),
-            RolePolicyRule(resources=[custom_resource(GROUP, "policybindings/status")], verbs=["patch"]),
         ],
     )
     RoleBinding(

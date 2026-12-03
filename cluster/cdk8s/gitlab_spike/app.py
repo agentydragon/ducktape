@@ -33,7 +33,7 @@ DEMO_NAMESPACE = "gitlab-spike-demo"
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab-spike/app"
 HOSTNAME = "gitlab-spike.allegedly.works"
 REGISTRY_HOSTNAME = "registry-gitlab-spike.allegedly.works"
-CHART_VERSION = "10.5.1"  # GitLab 19.5.1, published 2026-10-21 in charts.gitlab.io.
+CHART_VERSION = "10.6.3"  # GitLab 19.6.2.
 _SHELL_CPU_REQUEST = "23m"  # Current admitted request on both GitLab Shell replicas.
 
 GITLAB_DB = cluster.PostgresRef.generated(name="gitlab-db", namespace=NAMESPACE)

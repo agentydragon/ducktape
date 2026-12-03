@@ -6,20 +6,19 @@ linked decoder. The staging adapter supplies ASTs re-read from disk. -/
 
 namespace TestSupport.CheckedArtifact
 
-open Lean (Json)
 open CoreJS CoreJS.CheckedSplit
 
-private def noProviders :=
-  Json.mkObj []
+private def noProviders : ESTree.Files :=
+  {}
 
-def Sound (original files : Json) {source spec requested}
+def Sound (original : ESTree.Program) (files : ESTree.Files) {source spec requested}
     (built : Construction source spec requested) : Prop :=
   ∃ decoded,
     LinkedInput.decodeSingleton original noProviders files built.plan = .ok decoded ∧
       decoded.before = source ∧
       decoded.after = built.program ∧ CheckedSplit.Sound decoded.before spec requested decoded.after
 
-def verify (original files : Json) {source spec requested}
+def verify (original : ESTree.Program) (files : ESTree.Files) {source spec requested}
     (built : Construction source spec requested) :
     Except String (PLift (Sound original files built)) :=
   match lowered : LinkedInput.decodeSingleton original noProviders files built.plan with

@@ -277,7 +277,7 @@ spec:
               value: "131072"
             - name: OLLAMA_LOAD_TIMEOUT
               value: 30m
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           livenessProbe:
             httpGet:
               path: /
@@ -346,7 +346,7 @@ spec:
         - command:
             - /bin/sh
             - /scripts/link-ssd-models.sh
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           name: link-ssd-models
           resources:
             limits:
@@ -506,7 +506,7 @@ spec:
           env:
             - name: OLLAMA_HOST
               value: http://127.0.0.1:11434
-          image: curlimages/curl:8.22.0
+          image: curlimages/curl:8.23.0
           name: setup
           resources:
             limits:
@@ -522,7 +522,7 @@ spec:
         - command:
             - /bin/sh
             - /scripts/link-ssd-models.sh
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           name: link-ssd-models
           resources:
             limits:
@@ -550,7 +550,7 @@ spec:
               value: "true"
             - name: OLLAMA_NO_CLOUD
               value: "true"
-          image: ollama/ollama:0.34.4
+          image: ollama/ollama:0.40.19
           name: registration-api
           resources:
             limits:
@@ -1002,7 +1002,7 @@ spec:
         - env:
             - name: CUDA_DEVICE_ORDER
               value: PCI_BUS_ID
-          image: ghcr.io/theroyallab/tabbyapi@sha256:6daf422856272925b8fa0db0e697b9cc7b68e5c557b2789fcf84d6e54139dfd6
+          image: ghcr.io/theroyallab/tabbyapi@sha256:d75555f74cb62d02284df00b5c82c72e5e18673623dc4da3f712ac334748ea9b
           name: tabbyapi
           ports:
             - containerPort: 5000

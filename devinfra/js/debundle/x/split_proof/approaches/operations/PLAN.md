@@ -20,16 +20,13 @@ Goal: the operations CLI splits large private Vite-built web apps. Each blocker
 below gets a minimal public fixture (no private source) before the fix, per
 [bug reproductions](../../../../docs/bug_reproductions.md).
 
-[Production app inventory](debug/production_app_inventory/README.md),
-2026-11-30, 84 chunks / ~47k units, at `eb16667a34` vs `cdf8302bfa`:
-9/84 chunks accept a trivial move (was 8). The entry accepts after 2 stubbed
-units (was ~400). With those 2 stubbed, 66/71 refused chunks accept (was 47).
-First refusal now: `super.x` in opaque units (65 chunks via the vendor chunk).
-A refusal costs 20–45 s; an accepted graph move 1–3 min at 2–3.4 GiB.
-With #21114–#21121 and #21122, the entry's first 420 units peel front to back
-in 5 blocks in one run; the next boundary is blocked by a lazy forward
-reference (see "Import cycles whose cross edges are hoisted functions or lazy
-reads").
+[Production app inventory](debug/production_app_inventory/README.md):
+84 chunks / ~47k units. At devel `ba1432d497`, 79/84 chunks accept a trivial
+move and the entry graph needs no stubs. The entry peels front to back
+completely: all 9,707 executable units into 45 workers in one accepted run
+(337 s, 1.2 GiB), or 48 unmerged blocks (381 s). This depends on #21207
+(open), and on #21210 (open) or merging the last four blocks. Trajectory
+(420 → 9,707 units) in the report.
 An earlier counterfactual peel of a 1,373-unit import-free leaf split it into
 22 modules in one 2.7 s run; refusing to reorder its ~1,000 registration
 calls into one shared table is correct, not a gap.
@@ -96,16 +93,13 @@ Handling ideas below are untested sketches, not decisions.
     wired into module evaluation. Async functions run their synchronous
     prefix and return a pending Promise (`AsyncPrefix`).
 
-  Today units that use them are pinned, in graph members and import-free
-  inputs ([README](README.md#dynamic-imports-and-importmeta)). A pinned unit
-  lowers opaquely, or concretely when it needs method context: literal
-  relative `import()` is a world request (`Prim.dynamicImport`) returning a
-  pending Promise, `import.meta.url` an uninspectable per-module host value.
-  Computed `import(expr)` and other `import.meta` members stay opaque. Steps:
+  Literal relative `import()` is a world request (`Prim.dynamicImport`)
+  returning a pending Promise. Units whose only location use is such a request
+  move, with rewritten specifiers. Units reading `import.meta` or calling computed
+  `import(expr)` are pinned
+  ([README](README.md#dynamic-imports-and-importmeta)). `import.meta.url` is an
+  uninspectable per-module host value. Steps:
 
-  3. [ ] **Move units containing literal `import()`.** Rewrite the specifier
-         for the new location; with resolved URLs in the model the rewrite is
-         part of the proof. `import.meta.url` readers stay pinned.
   4. [ ] **Promise reactions.** Wire the `Turn` job queue into module
          evaluation and model `then`/`catch`/`finally` reactions; Vite's
          preload helper chains them on every `import()`.
@@ -144,33 +138,18 @@ Handling ideas below are untested sketches, not decisions.
       tables in a call, so it never crosses an effect. Sketch: frame only the read cells, not whole
       regions, which needs an evaluator lemma that initialized `const` cells
       are never written.
-- [ ] **Trusted base: the no-throw gate for pivots that read nothing
-      foreign.** The pivot proof relates normal completions only, so it does
-      not show that a moved declaration cannot throw ahead of crossed
-      effects. For a declaration that reads other units' bindings, Lean
-      proves it (`checkedInit_noThrow` in
-      [`LinkedPivotInit.lean`](../../EsmSplit/CoreJS/LinkedPivotInit.lean)):
-      its initializer is primitives, binding reads, arrays and string-keyed
-      object literals, and each read binding is initialized before it runs.
-      The proof is checked per move but not yet part of the transition's
-      stated guarantee, which stays `NormalEquivalent`; exporting it needs a
-      guarantee that composes across transitions. Inert units and lexical
-      declarations of ready initializers that read nothing are proven too
-      (`quietAhead_noThrow` in
-      [`QuietAhead.lean`](../../EsmSplit/CoreJS/QuietAhead.lean)).
-      So are functions, regular expressions, literal arithmetic and local
-      unary operators in such initializers, opaque statements that only
-      make lexical closures, and classes with literal members and no static
-      field (the parser refuses a static `prototype` member as the early
-      SyntaxError it is), and `var` declarations of such initializers whose
-      reads are their own (`checkedVar_noThrow`: the binding is initialized
-      at link, and the units before it are isolated from its region). Object
-      literal methods and static fields whose initializers read no binding
-      are covered too (`evalMembers_keys`, `staticInitializers_noThrow`).
-      So are opaque `var` closures (`initClosures_noThrow` over bindings
-      writable at link). Static field initializers that read a binding and
-      fields named `prototype` still rely on the syntactic
-      `throwingAdvance?` gate in `Hoisted.lean`.
+- [ ] **Initializers outside the proven fragment cannot run ahead.** Classes
+      whose static field initializers read a binding, classes with a field
+      named `prototype`, `var` declarations of such initializers, and
+      declarations that read their own binding are refused when they would
+      cross a unit (`may not complete ahead of crossed units`). Sketch for static
+      reads: carry `Initialized` into the class's scope frame.
+- [ ] **Top-level control flow never runs ahead of a unit it follows.** An
+      `if`, block, `try` or loop lowers as one world request, which may
+      throw, so it moves only where its order is kept
+      ([control-flow move test](control_flow_move_test.mjs)). Sketch: lower
+      it concretely first, as `switch` does, so that one proven quiet can
+      cross.
 - [ ] **CoreJS lowering gaps.** Counts from `corejs --lowering-census`,
       unverified against this CLI:
   - 55 + 20: async functions and other units containing `import()`. The
@@ -216,31 +195,65 @@ Handling ideas below are untested sketches, not decisions.
       unit, no exports); e.g. the PDF worker's URL is built with
       `new URL("/static/…", import.meta.url)`. Decide: out of scope, or a
       separate script-input mode.
-- [ ] **Import cycles whose cross edges are hoisted functions or lazy
-      reads.** The graph route refuses every import cycle (`checkGraph`), so
-      a peeled block may read only earlier blocks and the original
-      providers. In the probed entry every forward reference, i.e. every
-      edge a front-to-back peel turns into a worker → entry import, is one
-      of two kinds
+- [ ] **Worker → original-module edges for non-public bindings.** The
+      graph route admits import cycles; the linked schedule check refuses a
+      read a cycle would run before its initialization
+      ([fixtures](fixtures/import_cycles/)). A peeled block that reads a
+      binding still in the entry needs a new glue export there, and every
+      original module must keep its exact public names, so the move is
+      refused (`entry exports … extra`). In the probed entry every forward
+      reference is such an edge
       ([measurements](debug/production_app_inventory/README.md#why-blocks-cycle)):
-  - 1,109 references to function declarations. ESM initializes these at
-    instantiation, before any module in the cycle evaluates.
-  - 244 references to other bindings, all inside function bodies, none at
-    module top level. A live binding resolves when the function runs; with
-    unit evaluation order preserved it reads the same cell in the same state
-    as the original, TDZ included.
+      1,109 to function declarations, 244 to other bindings read inside
+      function bodies. The peel script pulls the forward-referenced
+      functions into the earlier block; the lazy references leave 4,434 of
+      9,708 source boundaries usable, and one gap of 4,313 units stops the
+      peel at ~4% of the entry. Next steps:
+  - The [facade pattern](README.md#existing-esm-graphs) on the entry gets
+    no further ([measurements](debug/production_app_inventory/README.md#facade-pattern)):
+    - The facade body cannot reach past the first units pinned for
+      `import()`, because later units would run ahead of them.
+    - It cannot reach past the early lazy read of a late namespace object
+      either, because the entry would need a new export.
+    - Peeling `main.mjs` in source order turns a back edge into an import of
+      a later block, and ESM then evaluates that block first. Pull the
+      hoisted targets forward (forward blocks), or route back edges through
+      the facade, which needs re-exports.
+    - Back edges into the pinned units still need entry exports until
+      dynamic-import step 3.
+  - Only if that leaves a gap: fresh-name glue exports on an original
+    module, opt-in, when nothing in the graph observes its namespace
+    (`import *`, literal `import()`), under a premise that nothing outside
+    the graph enumerates or star-exports it. On hold.
 
-  Real ESM links exactly these cycles. Model feature: link and evaluate
-  cyclic static graphs in ECMA-262 order (DFS instantiation, then
-  evaluation), admit a cycle only when each cross edge is a function
-  declaration or a read inside a function body, and prove the linked
-  schedule and cells match the original. Today the peel script pulls the
-  forward-referenced functions into the earlier block, and the 244 lazy
-  references leave 4,434 of 9,708 source boundaries cycle-free; one spans
-  4,313 units and stops the peel at ~4% of the entry. Without the feature,
-  the alternative is to move that span as one block (dynamic-import step 3
-  first: it holds 14 units pinned for `import()`).
-
+- [ ] **Template-object provider ordering.** `LinkedInput.installTemplates`
+      links a synthetic provider (one `const` per live tagged-template site)
+      into every module that reads a site. When a move takes all of a
+      module's sites out, the provider evaluates in a different position
+      relative to that module's other imports, and the move is refused
+      (`cannot exchange units … may throw ahead`, against an imported
+      module's unit). Repro: `entry.mjs` imports `tag` from `vendor.js` and
+      declares ``function early() { return tag`a${1}b`; }`` and a second such
+      function; moving both refuses, moving one is accepted. This stops the
+      probed entry's peel at 90.5%
+      ([measurements](debug/production_app_inventory/README.md#peel-with-origin-relative-importmetaurl-21199)).
+      JavaScript allocates template objects lazily at the site. Fix: #21207
+      (provider always first, this repro as its fixture; open). With it the
+      peel reaches 98.7%.
+- [ ] **Moves prune the source module's imports of earlier workers.** When a
+      move takes away the last unit that reads an earlier worker, the planner
+      drops the source module's import of that worker. The worker then runs
+      when a later module imports it, after workers the source still imports
+      directly, and the move is refused (`cannot exchange units …`). On the
+      probed entry, moving block 46 reorders blocks 44 and 45; merging the
+      last four blocks avoids it and the whole entry peels. Fix: #21210 (open)
+      keeps an importer's earlier requests; with it all 48 blocks are
+      accepted unmerged.
+- [ ] **Name the modules in exchange refusals.** The refusal
+      `cannot exchange units A and B` reported only linked unit ids,
+      including synthetic ones (template
+      objects take ids above the input). Fix: #21208 (open) adds each unit's
+      module and schedule positions and the module evaluation order.
 - [ ] **Lower only what a move needs.** Every run lowers the whole static
       graph, so a refusal anywhere refuses every chunk that reaches it, and
       even a refusal costs ~31 s. Decide what the proof needs from modules

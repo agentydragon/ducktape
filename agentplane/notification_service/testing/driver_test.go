@@ -80,6 +80,8 @@ type processReady struct {
 	Subscription *seededSubscription `json:"subscription,omitempty"`
 }
 
+func TestMain(m *testing.M) { os.Exit(policyservice.RunTests(m.Run)) }
+
 func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	database, err := postgres.Start(t.Context(), migrations.Up)
 	if err != nil {

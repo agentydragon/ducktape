@@ -1,9 +1,4 @@
-"""The `EgressCredential` plural name and the placeholder derived from a credential's name.
-
-Go API types own CRD generation, and the Go proxy owns parsing and enforcement.
-"""
-
-CREDENTIALS_PLURAL = "egresscredentials"
+"""Derive the placeholder for a credential definition by name."""
 
 PLACEHOLDER_PREFIX = "agentplane-credential-"
 

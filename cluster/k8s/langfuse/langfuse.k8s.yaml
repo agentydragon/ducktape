@@ -324,7 +324,7 @@ spec:
         kind: HelmRepository
         name: langfuse
         namespace: langfuse
-      version: 2.1.6
+      version: 2.3.0
   install:
     strategy:
       name: RetryOnFailure
@@ -418,7 +418,7 @@ spec:
       features:
         signUpDisabled: false
       image:
-        tag: 4.67.0
+        tag: 4.91.0
       nextauth:
         secret:
           secretKeyRef:

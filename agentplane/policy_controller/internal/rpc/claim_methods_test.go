@@ -13,8 +13,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Each caller role may call exactly its own methods. This service keeps Identities in Kubernetes, which implements
-// no claims, so an admitted caller meets Unimplemented and any other caller PermissionDenied.
+// Each caller role may call exactly its own methods. An admitted claim owner
+// reaches validation of the empty request.
 func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	const (
 		reader  = peertls.ActionsURI
@@ -36,7 +36,7 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 	}
 	allowed := map[string][]string{
 		sandbox: claims, session: claims, conn: claims,
-		reader: readerServiceMethods, writer: writerServiceMethods,
+		reader: append(slices.Clone(readerServiceMethods), policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName), writer: writerServiceMethods,
 	}
 	for caller, methodsAllowed := range allowed {
 		for _, method := range grpcmethods.Of(policypb.PolicyService_ServiceDesc) {
@@ -53,8 +53,8 @@ func TestIdentityRecordMethodsAreAdmittedOnlyToTheirRole(t *testing.T) {
 				if method.Name != name {
 					continue
 				}
-				if err := method.Call(testContext(t), grpcmethods.AsCaller(connection, caller)); status.Code(err) != codes.Unimplemented {
-					t.Errorf("%s calling %s: %v, want Unimplemented", caller, name, err)
+				if err := method.Call(testContext(t), grpcmethods.AsCaller(connection, caller)); status.Code(err) != codes.InvalidArgument {
+					t.Errorf("%s calling %s: %v, want InvalidArgument", caller, name, err)
 				}
 			}
 		}

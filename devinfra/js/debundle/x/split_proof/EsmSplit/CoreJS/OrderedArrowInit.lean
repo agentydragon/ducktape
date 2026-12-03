@@ -97,7 +97,7 @@ def check (source candidate : Program) : Except String (PLift (Behavior source c
 /-- The result applies to the independently reparsed files when they lower to
 the program constructed from the plan. -/
 def checkReadback {source candidate : Program} (proof : Behavior source candidate)
-    (files : Lean.Json) :
+    (files : ESTree.Files) :
     Except String
       (PLift
         (∃ observed,

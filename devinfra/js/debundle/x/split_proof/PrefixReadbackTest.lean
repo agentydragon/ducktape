@@ -11,14 +11,12 @@ private def check (sourceName : String) (source outputRoot : System.FilePath) (r
     (work : System.FilePath) : IO (CoreJS.Program × CoreJS.Program) := do
   let original ← readBundle source work true false
   let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes original.program original.source)
-  let cut := (nodes.toList.takeWhile fun n => LowerJson.typ n == "VariableDeclaration").length
-  unless nodes.size == cut + 2 && nodes[cut]?.any (fun n => LowerJson.typ n == "ExpressionStatement") do
+  let cut := (nodes.toList.takeWhile (·.item matches .statement (.declaration (.variable _)))).length
+  unless nodes.size == cut + 2 && nodes[cut]?.any (·.item matches .statement (.expression ..)) do
     throw
         (IO.userError "expected a declaration prefix, one retained operation, and terminal exports")
   let some exports := nodes[cut + 1]? | throw (IO.userError "missing terminal exports")
-  unless
-    LowerJson.typ exports == "ExportNamedDeclaration" &&
-      LowerJson.isNull (LowerJson.fld exports "declaration") do
+  unless exports.item matches .exportNamed { declaration := none, .. } do
     throw (IO.userError "expected a standalone terminal export row")
   let paths := request.entry :: request.order
   unless paths.Nodup && paths.Perm (request.modules.map Prod.fst) && !request.sequential do
@@ -40,7 +38,7 @@ private def check (sourceName : String) (source outputRoot : System.FilePath) (r
   let files ← readModules outputRoot work paths.toArray
   let decoded ←
     IO.ofExcept <|
-        (CoreJS.LinkedInput.decodeStructuralSingleton original.program (Json.mkObj []) files plan
+        (CoreJS.LinkedInput.decodeStructuralSingleton original.program {} files plan
               (List.range cut)).mapError
           CoreJS.LinkedBehavior.StructuralRefusal.reason
   let _ ← IO.ofExcept (CoreJS.checkPlaces decoded.assignment decoded.before decoded.after)

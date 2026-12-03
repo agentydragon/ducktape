@@ -83,7 +83,7 @@ Initializers can combine primitive values and module binding reads with unary,
 binary, logical, and conditional operators. Calls and property reads, including
 optional chains, can be opaque initializers. If every initializer is a literal
 or a binding read and the source consists entirely of those declarations, Lean
-can accept a change in execution order that preserves normal completion.
+can accept a change in execution order that preserves every modeled outcome.
 See [Uncaught exceptions](#uncaught-exceptions).
 
 When the source contains a computed or opaque initializer, a closure, or
@@ -99,8 +99,15 @@ the same startup call and exported result in both layouts.
 
 When no such exchange applies, Lean can still run an allocation-only
 declaration (see below) ahead of any units, including effectful or opaque ones.
-It cannot throw and suppress an effect the source runs first (see the
-reading rule below for bindings of other statements). Each object and
+Lean proves that it cannot throw where it now runs, so it cannot suppress an
+effect the source runs first
+([`QuietAhead.lean`](../../EsmSplit/CoreJS/QuietAhead.lean),
+[`LinkedPivotInit.lean`](../../EsmSplit/CoreJS/LinkedPivotInit.lean)): its
+initializer is made of primitives, binding reads, functions, regular
+expressions, literal arithmetic, local unary operators, arrays, object
+literals with string keys and classes whose static fields read no binding,
+and every binding it reads or writes is initialized at that point. Other
+declarations stay in order. Each object and
 binding it allocates lives in its statement's own region
 ([`Value.lean`](../../EsmSplit/CoreJS/Value.lean)), so allocation order does
 not change any address. The checker refuses the move if, in the linked state,
@@ -110,7 +117,8 @@ binding there, including through an opaque statement's captures. Either could
 observe the binding before initialization, where the source throws a
 `ReferenceError`. The proof
 ([`LinkedPivotCertificate.lean`](../../EsmSplit/CoreJS/LinkedPivotCertificate.lean))
-relates normal completions only; see [Uncaught exceptions](#uncaught-exceptions).
+relates normal completions and uncaught exceptions; see
+[Uncaught exceptions](#uncaught-exceptions).
 The [effect exchange fixture](fixtures/effect_exchange/) keeps an IIFE that
 writes a global registry first in the entry, and moves a table, an arrow and a
 class past it one at a time. Its consumer observes the same registry, values
@@ -157,11 +165,19 @@ around retained statements under the same schedule checks. The
 
 A top-level `switch`, labeled statement or `throw` lowers concretely when it
 can, and otherwise runs as one opaque unit, such as a `switch` with a lexical
-case declaration. Empty and `debugger` statements are inert units. Each stays
-in place, selecting it is refused, and other units move around it under the
-same schedule checks. A unit containing a direct `eval` refuses the module: no
-lowering sees the cells it reaches. The
+case declaration. Empty and `debugger` statements are inert units. Other units
+move around each under the same schedule checks. A unit containing a direct
+`eval` refuses the module: no lowering sees the cells it reaches. The
 [retained statement test](retained_statement_test.mjs) covers each kind.
+
+Any top-level `if`, block, `try`, loop, `switch`, labeled statement or `throw`
+can also move, as one unit of the checked schedule. It moves only where its
+order is kept, e.g. with the neighbours around it, and never ahead of an
+earlier effect (`cannot exchange units`): a world request or a statement that
+may throw cannot run ahead. Each `var` it declares moves with it and is
+exported to the units that read it. Modules are strict, so a function declared
+in a nested block stays block-scoped. The
+[control-flow move test](control_flow_move_test.mjs) covers each kind.
 
 A top-level `for`, `for…in`, `for…of`, `while` or `do…while` statement runs
 as one opaque unit, like a retained `if`, block or `try`. Each module-scoped
@@ -224,7 +240,7 @@ The consumer checks results, `AsyncFunction`/`GeneratorFunction` prototypes,
 
 Lean does not interpret an opaque body. If module evaluation calls a
 deferred body, both modeled runs stop with the same unknown result, which
-the normal-completion guarantee does not cover; the Node tests check that
+the guarantee does not cover; the Node tests check that
 call.
 
 A `const` object literal whose properties are synchronous methods with literal
@@ -389,23 +405,85 @@ first move still supplies the entry's logical output name.
 Each graph move links the complete reachable input and candidate, checks every
 original module's public names and live cells, and compares the schedule and
 captures of executable units. Publication copies untouched modules verbatim and
-reparses the full tree. This route currently requires an acyclic local graph
-with supported bodies and ordinary static imports.
+reparses the modules it changed. Untouched dependencies enter the graph as
+[opaque stand-ins](#untouched-modules-as-opaque-stand-ins). This route requires a local graph with supported bodies
+and ordinary static imports.
+
+Import cycles in the input or the output are admitted. The model links and
+evaluates them in ECMA-262 order ("Programs" in
+[`Eval.lean`](../../EsmSplit/CoreJS/Eval.lean)); the host is assumed to do the
+same, which the [cycle fixtures](fixtures/import_cycles/) check against Node.
+A move whose cycle would run a read before its binding's initialization is
+refused by the schedule check. A worker may read a binding left in an original
+module only if that module already exports it.
+
+**Facade pattern** (the supported route for back edges). To peel blocks whose
+functions read later or private bindings, first move the whole movable body of the original module into a new module (say
+`main.mjs`), leaving only its imports and export lists. Then peel from
+`main.mjs`: a worker's back edge reads `main.mjs`, whose exports are free, so
+the original module gains no export ([fixture](fixtures/import_cycles/facade/)).
+Units pinned for `import()` or `import.meta` stay in the original module.
+
+### Untouched modules as opaque stand-ins
+
+A dependency that no operation names as its source is not lowered. The
+frontend (`module_io.mjs --summarize-modules`) reports its imports, export
+table, top-level bindings with their `var`/`let`/`const` kinds, hoisted
+function declarations, the imports it reads, and its `import()` and
+`import.meta` uses. Lean builds the module as one opaque unit
+([`StandIn.lean`](../../EsmSplit/CoreJS/StandIn.lean)): linking gives it cells
+for its bindings and opaque function objects for its declarations, and the
+world interprets the whole module body when the unit runs and every call of
+its functions. The move, frame and export checks run unchanged on the program
+that contains it, so the stand-in only needs to stand for the module, not to
+be checked line by line. Publication copies it byte for byte, and the output
+check compares those bytes with the input instead of reparsing it.
+`--lower-all` lowers every module instead, as before.
+
+**Premise (stand-ins).** The JavaScript evaluation of an untouched module,
+including later calls of its functions, is one of the behaviors a world can
+produce through its stand-in: it reads and writes only the stand-in's
+bindings, its imports, and objects reachable from them or handed to the world.
+This widens the delegation premise
+that every opaque unit already relies on (see the opaque unit notes above)
+from one statement to one module. It replaces trust in the lowering of those
+modules; the guarantee still covers every world. A move whose proof needs an
+untouched module's concrete values, for example to run an initializer that
+reads one of its bindings ahead of an effect, can be refused where the
+lowered module would have allowed it.
+
+Revisit: the premise could be replaced by frame checks quantified over any
+prefix heap that keeps the region discipline, so that the proof would not
+depend on how the world models the module.
 
 ### Dynamic imports and `import.meta`
 
-A top-level unit of an original module that contains `import()` or
-`import.meta` anywhere, including inside a function or class body, is pinned.
-This holds for a graph member and for an import-free input. A pinned unit
-stays in its original module, and a move that selects it is refused. It lowers
-as an opaque unit with checked captures. When that refuses its method context
-(`super`, `new.target`, private names), it lowers concretely instead:
+`import("<relative path>")` without options lowers to a request for the
+module path the specifier resolves to from the unit's module. It allocates a
+pending Promise and hands the world the path; no load or reaction job runs.
 
-- `import("<relative path>")` without options is a request for the module
-  path the specifier resolves to from the pinned module. It allocates a pending
-  Promise and hands the world the path; no load or reaction job runs.
-- `import.meta.url` is the pinned module's URL, an uninspectable host value.
-- Any other `import()` or `import.meta` keeps the unit refused.
+A top-level unit whose only such syntax is these requests, anywhere inside it,
+lowers concretely and can move, also to another directory. The emitter
+rewrites each specifier so it resolves to the same module path from the new
+module, including inside a function or class printed from its source. The
+reparsed output must lower to the same requests, and its syntax must match
+the original's with each specifier read as the path it requests.
+
+`new URL("<string>", import.meta.url)` with the global `URL` does not depend
+on the module's path when the string is path-absolute (`/x`), scheme-relative
+(`//host/x`) or has a scheme followed by `//` (`https://host/x`). Its value
+then depends only on the deployment's origin, so it does not pin its unit and
+can move with it: concretely, `import.meta.url` there lowers to one host value
+for the whole deployment. `./x`, `../x`, `x` and `http:x` still resolve
+against the module's path.
+
+Any other unit that contains `import()` or `import.meta` is pinned: it stays
+in its original module, and a move that selects it is refused. This holds for
+a graph member and for an import-free input. It lowers as an opaque unit with
+checked captures. When that refuses its method context (`super`, `new.target`,
+private names), it lowers concretely, with `import.meta.url` as the pinned
+module's URL, an uninspectable host value. Computed `import(expr)` and other
+`import.meta` reads keep such a unit refused.
 
 Other units move around a pinned unit under the usual schedule checks, which
 treat it as an effect. A target path must not already exist beside the input,
@@ -417,13 +495,19 @@ The proof does not model module loading. Lean checks these facts:
 
 - Every pinned unit is in the module with its original path, and the reparsed
   output has the same syntax and captures.
+- Every moved `import()` requests the same module path as before.
 - Every original module's public names resolve to the same live cells, as for
   any move.
 - Each move preserves normal completion of the static graph, including the
-  final state, and the graph has no top-level `await`.
+  final state, and every uncaught exception (see
+  [Uncaught exceptions](#uncaught-exceptions)). The graph has no top-level
+  `await`.
 
 These are premises:
 
+- Every module of the deployment is served from the same origin, so an
+  origin-relative `new URL(…, import.meta.url)` has the same value in every
+  module.
 - The deployment serves the output tree at the input's base URL, with the
   input directory's other files unchanged. Pinned units therefore resolve
   relative requests and read `import.meta` identically.
@@ -437,6 +521,8 @@ These are premises:
   state. It reaches the graph through original paths and public names.
 - The host's module loading, fetch timing and failures behave the same in both
   deployments.
+- A moved function's source text (`Function.prototype.toString`) shows its
+  rewritten specifiers.
 
 The [dynamic import fixture](fixtures/dynamic_import/) moves a counter with its
 writer, a table and a trailing constant out of an entry. The entry keeps an
@@ -444,15 +530,24 @@ arrow that loads a lazy module, an async function that awaits `import()`, a
 loader with a computed specifier and an `import.meta.url` reader. The lazy
 module imports the entry's exports by name. The consumer checks the same
 identities, the live counter before and after an update, the module's own
-filename and a failing request, in both trees. Moving any pinned unit, or into
-a path that the lazy module occupies, is refused.
+filename and a failing request, in both trees. A further move takes the arrow
+and the async function into `loaders/load.mjs`, which requests `../lazy.mjs`.
+Moving the computed loader or the `import.meta.url` reader, or into a path that
+the lazy module occupies, is refused.
 
-The [dynamic import request fixture](fixtures/dynamic_import_request/) pins a
+The [dynamic import request fixture](fixtures/dynamic_import_request/) has a
 subclass whose method calls `super` and builds an arrow that requests a
 sibling, beside a `new URL("/static/x.js", import.meta.url)` reader. Two moves
 peel the parent class and a constant out of the import-free module. A graph
 entry's subclass requests the sibling directly from a method; a constant moves
-out of the entry. Both trees give the same names, request results and URL.
+out of the entry, and the subclass moves into `widgets/widget.mjs`. Both trees
+give the same names, request results and URL.
+
+The [base-independent URL fixture](fixtures/base_independent_url/) moves
+readers of `new URL("/static/a.js", import.meta.url)`, of an `https://` URL
+and an async function building `new URL("/static/", import.meta.url)` into
+`assets/urls.mjs`; both trees give the same URLs. Moving the
+`new URL("./a.js", import.meta.url)` reader is refused.
 
 ### Tagged templates
 
@@ -461,7 +556,10 @@ Each tagged template site reads its own template object (ECMA-262
 invalid escape, with a frozen `raw` array. The site's binding is named by its
 original unit and lexical position, so a move keeps it. For the proof, Lean
 links both layouts with a model-only provider that allocates one object per
-site before any consumer runs; the emitted files keep the tag syntax. An
+site before any module runs: the entry imports it first. The emitted files keep
+the tag syntax. Creating the objects early is unobservable wherever the
+provider runs: each one is fresh and frozen, and nothing reaches it before its
+site is evaluated. An
 import-free input with a tagged template takes the graph route, which installs
 that provider. Cooked or raw text with an isolated UTF-16 surrogate and an
 optional-chain tag are refused. The
@@ -483,8 +581,8 @@ schedule, including the modules that execute before the provider.
 ## Sequential placement
 
 At each step Lean derives the cumulative placement from the current graph,
-checks it against the original program, and proves normal-completion
-equivalence between the current and next programs. Only the final graph is
+checks it against the original program, and proves that the current and
+next programs agree on normal completion and uncaught exceptions. Only the final graph is
 emitted.
 
 The [computed-initializer fixture](fixtures/computed_initializer/) moves
@@ -588,13 +686,23 @@ an implicit assumption of the operation implementation.
 
 ## Uncaught exceptions
 
-The default guarantee is normal-completion equivalence. In each modeled host,
-if either program finishes normally, the other finishes with the same final
-state, including output and host effects. This covers a module that catches an
-exception and recovers. If an exception escapes module evaluation, a move can
-change which exception reaches the importer and the state at the point of failure.
+Every accepted move preserves both kinds of outcome (`Preserves` in
+[`ThrowEquivalent.lean`](../../EsmSplit/CoreJS/ThrowEquivalent.lean)), and the
+guarantee composes across chained moves:
 
-For example, the CLI accepts moving unit 1 (`second`) into `worker.mjs`:
+- **Normal completion.** In each modeled host, if either program finishes
+  normally, the other finishes with the same final state, including output and
+  host effects.
+- **Uncaught exceptions.** If either program lets an exception escape module
+  evaluation, the other lets the same thrown value escape, with the same output
+  and host effects at that point. The heap the host can reach then is the same:
+  every object and binding reachable from the thrown value or from objects
+  already handed to the host (`View`).
+
+A unit runs ahead of units it followed only when Lean proves it completes
+normally there ([`ReadyCompletion.lean`](../../EsmSplit/CoreJS/ReadyCompletion.lean)).
+Otherwise an exception it throws would replace one from a crossed unit. So the
+checker refuses this move of unit 1 (`second`) into `worker.mjs`:
 
 ```js
 const first = first;
@@ -602,24 +710,20 @@ const second = second;
 export const result = second;
 ```
 
-The original throws a `ReferenceError` while initializing `first`. The split
-entry imports `second`, so the worker runs first and throws a `ReferenceError`
-naming `second`. Both executions satisfy the default guarantee because neither
-finishes normally.
+The original throws a `ReferenceError` naming `first`. Running `second` first
+would throw one naming `second`.
 
-The checked arithmetic exchange proves the same modeled outcomes, including
-exceptions in the retained prefix and suffix. An allocation-only declaration
-moved ahead of a retained statement relates normal completions only. It
-cannot throw, so the retained statement's effects still happen; if that
-statement throws, the moved declaration has already run, but no code that ran
-can reach its binding.
+Initializers outside the completion fragment keep their order when they would
+cross a unit, for example `!binding`, an object literal with duplicate keys, or
+a class whose static field reads a binding.
 
 ## Import order
 
 `importOrder` lists the target's direct dependencies, once each, in static
 import order. An omitted list defaults to empty. The checker derives the
 binding names, checks the list against the constructed imports, and checks
-that the resulting execution schedule preserves normal completion.
+that the resulting execution schedule preserves normal completion and
+uncaught exceptions.
 
 ## Certificates for expensive transitions
 

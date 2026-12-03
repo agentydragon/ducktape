@@ -9,6 +9,7 @@ go_library(
         "//agentplane/policy/v1:policy_service_go_proto",
         "//cluster/providers/agentplane/apis/v1alpha1",
         "//cluster/providers/agentplane/internal/identity",
+        "//cluster/providers/agentplane/internal/policy",
         "//cluster/providers/agentplane/internal/policyservice",
         "@agentplane_provider_controller_runtime//:controller-runtime",
         "@agentplane_provider_controller_runtime//pkg/healthz",

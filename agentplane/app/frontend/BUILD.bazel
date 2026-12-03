@@ -13,6 +13,7 @@ load("//devinfra/js:spa_bundle.bzl", "spa_bundle")
 load("//devinfra/js:ts_library.bzl", "ts_library")
 load("//devinfra/js:typed_eslint.bzl", "typed_eslint_test")
 load("//devinfra/js:vitest.bzl", "check_vitest_specs", "vitest_config")
+load("//devinfra/python:defs.bzl", "py_test")
 load(":visual_tests.bzl", "agentplane_visual_test")
 
 package(default_visibility = ["//agentplane/app:__subpackages__"])
@@ -71,7 +72,7 @@ filegroup(
         "//:node_modules/@opentelemetry/instrumentation",
         "//:node_modules/@opentelemetry/instrumentation-fetch",
         "//:node_modules/@opentelemetry/resources",
-        "//:node_modules/@opentelemetry/sdk-trace-web",
+        "//:node_modules/@opentelemetry/sdk-trace",
         "//:node_modules/@tabler/icons-react",
         "//:node_modules/@types/node",
         "//:node_modules/date-fns",
@@ -174,7 +175,7 @@ vitest_config(
 agentplane_visual_test(
     name = "visual_scenes",
     src = "test_visual_scenes.py",
-    shard_count = 2,
+    shard_count = 4,
     title = "Agentplane: mounted views",
 )
 
@@ -226,8 +227,23 @@ agentplane_visual_test(
 agentplane_visual_test(
     name = "visual_policies",
     src = "test_visual_policies.py",
-    shard_count = 4,
+    shard_count = 8,
     title = "Agentplane: policies",
 )
 
 check_vitest_specs()
+
+py_test(
+    name = "test_browser_tracing",
+    srcs = ["test_browser_tracing.py"],
+    data = [":bundle"],
+    env = {"AGENTPLANE_BUNDLE": "$(rlocationpath :bundle)"},
+    deps = [
+        "//:conftest",
+        "//util:playwright",
+        "@pypi//opentelemetry_proto",
+        "@pypi//playwright",
+        "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
+    ],
+)

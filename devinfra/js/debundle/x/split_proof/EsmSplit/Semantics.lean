@@ -1,4 +1,8 @@
-import EsmSplit.Bundle
+module
+
+public import EsmSplit.Bundle
+
+@[expose] public section
 
 /-!
 # "Equivalent-ish": same bindings, same final world, for every meaning of the statements
@@ -193,3 +197,5 @@ theorem Bundle.exec_reorder (B : Bundle) (M : Meaning V W) (s0 : St V W) :
   foldl_reorder (B.step M) B.conflict (fun _ _ h s => B.step_comm M h s) s0
 
 end EsmSplit
+
+end

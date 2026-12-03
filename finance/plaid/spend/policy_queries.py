@@ -1,29 +1,52 @@
-"""Current Plaid account and transaction reads used by allowance policy."""
+"""Plaid account and transaction queries for spending and account history."""
 
 from collections.abc import Sequence
+from enum import Enum, auto
 from typing import Any
 
 from sqlalchemy import Select, Text, and_, case, cast, func, select
+from sqlalchemy.sql.elements import ColumnElement
 
 from finance.plaid.db.models import AccountRow, LinkRow, TransactionRow
 
 
-def select_policy_accounts(account_ids: Sequence[str]) -> Select[Any]:
-    """Select configured accounts that remain in the latest complete inventory."""
+class AccountScope(Enum):
+    CURRENT = auto()
+    ATTACHED = auto()
+    RETAINED = auto()
+
+
+def _account_scope(scope: AccountScope) -> tuple[ColumnElement[bool], ...]:
+    match scope:
+        case AccountScope.CURRENT:
+            return (AccountRow.detached_at.is_(None), LinkRow.status == "active")
+        case AccountScope.ATTACHED:
+            return (AccountRow.detached_at.is_(None), LinkRow.status != "revoked")
+        case AccountScope.RETAINED:
+            return (LinkRow.status != "revoked",)
+
+
+def select_policy_accounts(account_ids: Sequence[str], *, scope: AccountScope = AccountScope.CURRENT) -> Select[Any]:
+    """Read configured accounts and their inventory and sync status."""
     return (
         select(
-            AccountRow.account_id, AccountRow.name, AccountRow.type, LinkRow.institution_name, LinkRow.last_synced_at
+            AccountRow.account_id,
+            AccountRow.name,
+            AccountRow.type,
+            AccountRow.detached_at,
+            LinkRow.institution_name,
+            LinkRow.last_synced_at,
+            LinkRow.status.label("link_status"),
         )
         .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
-        .where(AccountRow.account_id.in_(account_ids), AccountRow.detached_at.is_(None), LinkRow.status == "active")
+        .where(AccountRow.account_id.in_(account_ids), *_account_scope(scope))
     )
 
 
 def select_policy_transactions(
-    account_ids: Sequence[str], *, include_raw_json: bool, active_only: bool = True
+    account_ids: Sequence[str], *, include_raw_json: bool, scope: AccountScope = AccountScope.CURRENT
 ) -> Select[Any]:
-    """Select unbounded current transaction history for the configured policy accounts."""
-    link_status = LinkRow.status == "active" if active_only else LinkRow.status != "revoked"
+    """Select unbounded, nonremoved history for configured accounts in scope."""
     return (
         select(
             TransactionRow.account_id,
@@ -58,10 +81,5 @@ def select_policy_transactions(
             and_(AccountRow.account_id == TransactionRow.account_id, AccountRow.item_id == TransactionRow.item_id),
         )
         .join(LinkRow, LinkRow.item_id == AccountRow.item_id)
-        .where(
-            TransactionRow.account_id.in_(account_ids),
-            TransactionRow.removed.is_(False),
-            AccountRow.detached_at.is_(None),
-            link_status,
-        )
+        .where(TransactionRow.account_id.in_(account_ids), TransactionRow.removed.is_(False), *_account_scope(scope))
     )

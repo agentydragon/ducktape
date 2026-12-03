@@ -64,8 +64,7 @@ class Settings(BaseModel):
         min_length=1, description="Namespace holding the Identities a workload SVID may name."
     )
     identity_claims: IdentityClaims = Field(
-        description="ENABLED: claim the Identity of every open Session at PolicyService (database Identity store "
-        "only). DISABLED: make no claim call."
+        description="ENABLED: claim the Identity of every open Session at PolicyService. DISABLED: make no claim call."
     )
     identity_claim_sync_interval_seconds: int | None = Field(
         default=None, ge=1, description="Period of the claim sync; required exactly when claims are enabled."

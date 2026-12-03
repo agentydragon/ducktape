@@ -6,11 +6,10 @@ import EsmSplit.SplitFiles
 
 open Lean CoreJS EsmSplit EsmSplit.Approaches.OrderedPlan SplitFiles
 
-private def sourceSlice (text : String) (node : Json) : Except String String := do
+private def sourceSlice (text : String) (node : ESTree.TopLevel) : Except String String := do
   -- The authenticated fixture is ASCII. Acorn offsets also count characters here.
   unless text.length == text.utf8ByteSize do throw "expected ASCII class fixture"
-  let start ← node.getObjValAs? Nat "start"
-  let stop ← node.getObjValAs? Nat "end"
+  let some ⟨start, stop⟩ := node.span | throw "missing class range"
   return ((text.drop start).take (stop - start)).toString
 
 private def plan : EsmSplit.Plan :=
@@ -64,7 +63,7 @@ def main (args : List String) : IO Unit := do
       IO.FS.createDir out
       let manifest ← writeProgramManifest programs work
       javascript #["--print"] #[manifest, out, projected]
-    let readback ← certifyOutput [part] out work true false (fun files => pure (.ok files))
+    let readback ← certifyOutput [part] out work true false (fun readback => pure (.ok readback.files))
     let .ok files := readback | throw (IO.userError "artifact readback refused")
     let checked ← IO.ofExcept (DeferredClassCreation.check ast files plan 0 32)
     IO.ofExcept (observe checked)

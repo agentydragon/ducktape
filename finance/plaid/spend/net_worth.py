@@ -15,7 +15,7 @@ from finance.plaid.db.models import AccountRow, BalanceSnapshotRow, LinkRow
 from finance.plaid.spend.account_history import AccountHistory
 from finance.plaid.spend.allowance import Transaction
 from finance.plaid.spend.plaid_valuation import usd_minor_units
-from finance.plaid.spend.policy_queries import select_policy_transactions
+from finance.plaid.spend.policy_queries import AccountScope, select_policy_transactions
 
 _DEBT_TYPES = {"credit", "loan"}
 _ACCOUNT_TYPES = {"depository", "investment"} | _DEBT_TYPES
@@ -165,7 +165,7 @@ async def read_net_worth(
     )
     if dated_accounts:
         ledger = await session.execute(
-            select_policy_transactions(dated_accounts, include_raw_json=False, active_only=False)
+            select_policy_transactions(dated_accounts, include_raw_json=False, scope=AccountScope.ATTACHED)
         )
         for row in ledger.mappings():
             transaction = Transaction.model_validate(dict(row))

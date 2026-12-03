@@ -46,15 +46,14 @@ class Settings(BaseModel):
     )
     credentials_namespace: str = Field(description="Namespace the rules' Secrets are read from.")
     allowed_service_account_namespaces: frozenset[str] = Field(
-        min_length=1,
         description="Every namespace whose ServiceAccounts may authenticate here, the sandbox namespace included. "
         "An agent this cluster does not host runs where it runs, so naming its namespace is what lets it present a "
-        "token at all; it grants nothing on its own, since a subject no binding names still reaches no rule.",
+        "token at all; it grants nothing on its own, since a subject no binding names still reaches no rule."
     )
 
     @field_serializer("allowed_service_account_namespaces")
-    def sort_allowed_service_account_namespaces(self, value: frozenset[str]) -> list[str]:
-        return sorted(value)
+    def sort_allowed_service_account_namespaces(self, value: frozenset[str] | None) -> list[str] | None:
+        return sorted(value) if value is not None else None
 
     @field_serializer("admin_grpc_service_callers")
     def sort_admin_grpc_service_callers(self, value: frozenset[str]) -> list[str]:
@@ -122,6 +121,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def require_tls(self) -> Settings:
+        if not self.allowed_service_account_namespaces:
+            raise ValueError("allowed_service_account_namespaces must list at least one namespace")
         if self.admin_grpc_service_callers and not any(auth.mode == "spiffe" for auth in self.forward.auth):
             raise ValueError("admin_grpc_service_callers requires forward SPIFFE client trust")
         if self.forward.tls is None:

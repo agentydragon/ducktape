@@ -1,22 +1,16 @@
 diff --git a/aw-sync/Cargo.toml b/aw-sync/Cargo.toml
-index f875e41..45c5f84 100644
 --- a/aw-sync/Cargo.toml
 +++ b/aw-sync/Cargo.toml
-@@ -19,7 +19,7 @@ toml = "0.8"
+@@ -19,7 +19,7 @@
  chrono = { version = "0.4", features = ["serde"] }
- serde = "1.0"
+ serde = { version = "1.0", features = ["derive"] }
  serde_json = "1.0"
 -reqwest = { version = "0.12", features = ["json", "blocking"] }
 +reqwest = { version = "0.12", default-features = false, features = ["json", "blocking", "rustls-tls-native-roots"] }
  dirs = "6"
  gethostname = "0.4.3"
-
-@@ -27,14 +27,11 @@ gethostname = "0.4.3"
- clap = { version = "4.1", features = ["derive"], optional = true }
- ctrlc = { version = "3.4.5", optional = true }
  
- aw-server = { path = "../aw-server" }
- aw-models = { path = "../aw-models" }
+@@ -37,9 +37,6 @@
  aw-datastore = { path = "../aw-datastore" }
  aw-client-rust = { path = "../aw-client-rust" }
  

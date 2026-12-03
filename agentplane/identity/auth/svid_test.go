@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -11,7 +12,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
@@ -222,5 +225,63 @@ func TestDirectSVIDRejectsCredentialMetadataAndRevalidates(t *testing.T) {
 	workload.Revoke(t)
 	if _, err := svids.ResolveSubject(ctx); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("revoked direct subject: %v", err)
+	}
+}
+
+type peerResolverFunc func(context.Context, *x509.Certificate) (resolver.Peer, error)
+
+func (f peerResolverFunc) Resolve(ctx context.Context, leaf *x509.Certificate) (resolver.Peer, error) {
+	return f(ctx, leaf)
+}
+
+func TestSVIDReceiverPreservesProvenanceAndRefusesWithoutAnotherReader(t *testing.T) {
+	policy, workload, _ := svidWorkload(t)
+	issued := transporttesting.NewCA(t).Issue(t, workload.URI)
+	pair, err := tls.LoadX509KeyPair(issued.CertFile, issued.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := peer.NewContext(t.Context(), &peer.Peer{AuthInfo: credentials.TLSInfo{
+		State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}},
+	}})
+	namespaces := []string{workload.Record.Namespace}
+	identities := policy.View()
+	direct, err := auth.NewSVIDResolver(workload.Objects, namespaces, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := resolver.New(workload.Objects, namespaces, identities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lookupError error
+	selected, err := auth.NewSVIDResolverWithRecords(peerResolverFunc(func(ctx context.Context, leaf *x509.Certificate) (resolver.Peer, error) {
+		if lookupError != nil {
+			return resolver.Peer{}, lookupError
+		}
+		return records.Resolve(ctx, leaf)
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, receiver := range []*auth.SVIDResolver{direct, selected} {
+		if got, err := receiver.ResolveSubject(ctx); err != nil || got != workload.Subject {
+			t.Fatalf("receiver proof = %#v, %v; want %#v", got, err, workload.Subject)
+		}
+	}
+	lookupError = resolver.ErrUnavailable
+	if got, err := selected.ResolveSubject(ctx); got != nil || status.Code(err) != codes.Unavailable {
+		t.Fatalf("selected reader unavailable = %#v, %v; want UNAVAILABLE", got, err)
+	}
+	lookupError = nil
+	workload.Issue(t, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	for _, receiver := range []*auth.SVIDResolver{direct, selected} {
+		if got, err := receiver.ResolveSubject(ctx); got != nil || status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("replaced credential = %#v, %v; want UNAUTHENTICATED", got, err)
+		}
 	}
 }

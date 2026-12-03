@@ -13,7 +13,7 @@ import (
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts", "identity_store": "kubernetes", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
+		"accounts_namespace": "accounts", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
@@ -45,7 +45,7 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
+	if !c.KubernetesEnabled || c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
 		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" {
 		t.Fatalf("settings were not read: %+v", c)
 	}
@@ -130,6 +130,20 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("accepted a workload ID in the service caller allowlist")
+	}
+}
+
+func TestWorkloadReaderServicesRequireClientTrust(t *testing.T) {
+	settings := requiredSettings()
+	settings["workload_reader_services"] = []string{"spiffe://agentplane/egress-proxy"}
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("accepted a workload lookup reader without grpc_tls.client_ca_file")
+	}
+	settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+	writeSettings(t, settings)
+	if c, err := loadConfig(); err != nil || !slices.Equal(c.WorkloadReaderServices, []string{"spiffe://agentplane/egress-proxy"}) {
+		t.Fatalf("workload reader services = %v, %v", c.WorkloadReaderServices, err)
 	}
 }
 
@@ -256,12 +270,23 @@ func TestUnknownSettingIsRefused(t *testing.T) {
 	}
 }
 
-func TestIdentityStoreIsRequiredAndKnown(t *testing.T) {
+func TestIdentityStoreCanBeOmitted(t *testing.T) {
 	settings := requiredSettings()
-	settings["identity_store"] = "etcd"
 	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Fatal("started with an unknown identity_store")
+	c, err := loadConfig()
+	if err != nil || c.IdentityStore != nil {
+		t.Fatalf("omitted identity_store: %+v, %v", c, err)
+	}
+}
+
+func TestUnknownIdentityStoreValuesAreRefused(t *testing.T) {
+	for _, value := range []string{"", "kubernetes", "etcd"} {
+		settings := requiredSettings()
+		settings["identity_store"] = value
+		writeSettings(t, settings)
+		if _, err := loadConfig(); err == nil {
+			t.Fatalf("started with identity_store %q", value)
+		}
 	}
 }
 
@@ -270,7 +295,7 @@ func TestDatabaseIdentityStoreIsAccepted(t *testing.T) {
 	settings["identity_store"] = "database"
 	writeSettings(t, settings)
 	c, err := loadConfig()
-	if err != nil || c.IdentityStore != identityStoreDatabase {
+	if err != nil || c.IdentityStore == nil || *c.IdentityStore != identityStoreDatabase {
 		t.Fatalf("identity_store database: %+v, %v", c, err)
 	}
 }
@@ -291,7 +316,7 @@ func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
 	}
 	writeSettings(t, requiredSettings())
 	c, err := loadConfig()
-	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 || c.IdentityStore != "kubernetes" {
+	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 {
 		t.Fatalf("database settings = %+v, error %v", c, err)
 	}
 }
@@ -310,5 +335,34 @@ func TestBindingSweepIntervalIsRequiredAndBounded(t *testing.T) {
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("started without binding_sweep_interval_seconds")
+	}
+}
+
+func TestAPIOnlySettings(t *testing.T) {
+	settings := requiredSettings()
+	settings["kubernetes_enabled"] = false
+	delete(settings, "subject_namespaces")
+	delete(settings, "accounts_namespace")
+	writeSettings(t, settings)
+	if c, err := loadConfig(); err != nil || c.KubernetesEnabled {
+		t.Fatalf("API-only settings = %+v, error %v", c, err)
+	}
+	for setting, value := range map[string]any{
+		"subject_namespaces":  []string{"agents"},
+		"accounts_namespace":  "accounts",
+		"workload_issuer":     "test-issuer",
+		"workload_namespaces": []string{"agents"},
+	} {
+		t.Run(setting, func(t *testing.T) {
+			withKubernetesSetting := requiredSettings()
+			delete(withKubernetesSetting, "subject_namespaces")
+			delete(withKubernetesSetting, "accounts_namespace")
+			withKubernetesSetting["kubernetes_enabled"] = false
+			withKubernetesSetting[setting] = value
+			writeSettings(t, withKubernetesSetting)
+			if _, err := loadConfig(); err == nil {
+				t.Fatalf("accepted %s with Kubernetes disabled", setting)
+			}
+		})
 	}
 }

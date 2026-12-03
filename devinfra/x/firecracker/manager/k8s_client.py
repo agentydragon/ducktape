@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import secrets
-from typing import Any
 
 from kubernetes import client, config
 
@@ -112,7 +111,8 @@ class K8sVMClient:
             namespace=_NAMESPACE, label_selector=f"{_SNAPSHOT_LABEL}={snapshot_name}"
         )
         for pvc in pvcs.items:
-            source: str | None = pvc.metadata.labels.get("firecracker-source-rootfs")
+            labels = pvc.metadata.labels if pvc.metadata is not None else None
+            source = (labels or {}).get("firecracker-source-rootfs")
             if source:
                 return source
         raise RuntimeError(f"No rootfs PVC found for snapshot {snapshot_name}")
@@ -213,21 +213,22 @@ class K8sVMClient:
         labels: dict[str, str],
         data_source: str | None = None,
     ) -> str:
-        spec: dict[str, Any] = {
-            "volumeMode": volume_mode,
-            "storageClassName": storage_class,
-            "accessModes": ["ReadWriteOnce"],
-            "resources": {"requests": {"storage": size}},
-        }
-        if data_source:
-            spec["dataSource"] = {"kind": "PersistentVolumeClaim", "name": data_source}
-
-        pvc = {
-            "apiVersion": "v1",
-            "kind": "PersistentVolumeClaim",
-            "metadata": {"name": name, "namespace": _NAMESPACE, "labels": {_VM_LABEL: _VM_LABEL_VALUE, **labels}},
-            "spec": spec,
-        }
+        pvc = client.V1PersistentVolumeClaim(
+            api_version="v1",
+            kind="PersistentVolumeClaim",
+            metadata=client.V1ObjectMeta(
+                name=name, namespace=_NAMESPACE, labels={_VM_LABEL: _VM_LABEL_VALUE, **labels}
+            ),
+            spec=client.V1PersistentVolumeClaimSpec(
+                volume_mode=volume_mode,
+                storage_class_name=storage_class,
+                access_modes=["ReadWriteOnce"],
+                resources=client.V1VolumeResourceRequirements(requests={"storage": size}),
+                data_source=client.V1TypedLocalObjectReference(kind="PersistentVolumeClaim", name=data_source)
+                if data_source
+                else None,
+            ),
+        )
         logger.info("Creating PVC %s (mode=%s, class=%s)", name, volume_mode, storage_class)
         self._core.create_namespaced_persistent_volume_claim(namespace=_NAMESPACE, body=pvc)
         return name
@@ -254,50 +255,59 @@ class K8sVMClient:
         mem_mib: int,
         node_selector: dict[str, str] | None,
         snapshot_pvc: str | None = None,
-    ) -> dict[str, Any]:
-        volume_devices = [{"name": "rootfs", "devicePath": ROOTFS_DEVICE_PATH}]
-        volume_mounts: list[dict[str, Any]] = [{"name": "work", "mountPath": WORK_MOUNT}]
-        volumes: list[dict[str, Any]] = [
-            {"name": "rootfs", "persistentVolumeClaim": {"claimName": rootfs_pvc}},
-            {"name": "work", "persistentVolumeClaim": {"claimName": work_pvc}},
+    ) -> client.V1Pod:
+        volume_devices = [client.V1VolumeDevice(name="rootfs", device_path=ROOTFS_DEVICE_PATH)]
+        volume_mounts = [client.V1VolumeMount(name="work", mount_path=WORK_MOUNT)]
+        volumes = [
+            client.V1Volume(
+                name="rootfs", persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(claim_name=rootfs_pvc)
+            ),
+            client.V1Volume(
+                name="work", persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(claim_name=work_pvc)
+            ),
         ]
-
         if snapshot_pvc:
-            volume_mounts.append({"name": "snapshot", "mountPath": SNAPSHOT_MOUNT, "readOnly": True})
-            volumes.append({"name": "snapshot", "persistentVolumeClaim": {"claimName": snapshot_pvc, "readOnly": True}})
+            volume_mounts.append(client.V1VolumeMount(name="snapshot", mount_path=SNAPSHOT_MOUNT, read_only=True))
+            volumes.append(
+                client.V1Volume(
+                    name="snapshot",
+                    persistent_volume_claim=client.V1PersistentVolumeClaimVolumeSource(
+                        claim_name=snapshot_pvc, read_only=True
+                    ),
+                )
+            )
 
-        spec: dict[str, Any] = {
-            "containers": [
-                {
-                    "name": "vm",
-                    "image": vm_image,
-                    "securityContext": {"capabilities": {"add": ["NET_ADMIN"]}},
-                    "resources": {
-                        "requests": {"cpu": str(cpus), "memory": f"{mem_mib}Mi", "devic.es/kvm": "1"},
-                        "limits": {"cpu": str(cpus), "memory": f"{mem_mib}Mi", "devic.es/kvm": "1"},
-                    },
-                    "ports": [{"containerPort": 2026, "name": "firecracker-api"}],
-                    "volumeDevices": volume_devices,
-                    "volumeMounts": volume_mounts,
-                }
-            ],
-            "volumes": volumes,
-            "restartPolicy": "Never",
-            "terminationGracePeriodSeconds": 10,
-        }
-        if node_selector:
-            spec["nodeSelector"] = node_selector
-
-        return {
-            "apiVersion": "v1",
-            "kind": "Pod",
-            "metadata": {
-                "name": _pod_name(vm_id),
-                "namespace": _NAMESPACE,
-                "labels": {_VM_LABEL: _VM_LABEL_VALUE, _VM_ID_LABEL: vm_id, "app": "firecracker-vm"},
-            },
-            "spec": spec,
-        }
+        return client.V1Pod(
+            api_version="v1",
+            kind="Pod",
+            metadata=client.V1ObjectMeta(
+                name=_pod_name(vm_id),
+                namespace=_NAMESPACE,
+                labels={_VM_LABEL: _VM_LABEL_VALUE, _VM_ID_LABEL: vm_id, "app": "firecracker-vm"},
+            ),
+            spec=client.V1PodSpec(
+                containers=[
+                    client.V1Container(
+                        name="vm",
+                        image=vm_image,
+                        security_context=client.V1SecurityContext(
+                            capabilities=client.V1Capabilities(add=["NET_ADMIN"])
+                        ),
+                        resources=client.V1ResourceRequirements(
+                            requests={"cpu": str(cpus), "memory": f"{mem_mib}Mi"},
+                            limits={"cpu": str(cpus), "memory": f"{mem_mib}Mi", "devic.es/kvm": "1"},
+                        ),
+                        ports=[client.V1ContainerPort(container_port=2026, name="firecracker-api")],
+                        volume_devices=volume_devices,
+                        volume_mounts=volume_mounts,
+                    )
+                ],
+                volumes=volumes,
+                restart_policy="Never",
+                termination_grace_period_seconds=10,
+                node_selector=node_selector or None,
+            ),
+        )
 
 
 def _pod_name(vm_id: str) -> str:
@@ -317,6 +327,14 @@ def _snapshot_pvc_name(snapshot_name: str) -> str:
 
 
 def _vm_info_from_pod(pod: client.V1Pod) -> VMInfo:
-    vm_id = pod.metadata.labels.get(_VM_ID_LABEL, "unknown")
-    phase = VMStatus(pod.status.phase) if pod.status else VMStatus.UNKNOWN
-    return VMInfo(id=vm_id, pod_name=pod.metadata.name, status=phase, pod_ip=pod.status.pod_ip if pod.status else None)
+    metadata = pod.metadata
+    if metadata is None or metadata.name is None:
+        raise ValueError("Firecracker VM pod has no name")
+    vm_id = (metadata.labels or {}).get(_VM_ID_LABEL, "unknown")
+    phase = pod.status.phase if pod.status is not None else None
+    return VMInfo(
+        id=vm_id,
+        pod_name=metadata.name,
+        status=VMStatus(phase) if phase is not None else VMStatus.UNKNOWN,
+        pod_ip=pod.status.pod_ip if pod.status is not None else None,
+    )

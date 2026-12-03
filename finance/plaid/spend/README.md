@@ -58,6 +58,11 @@ corrections, using [`finance.yaml_decimal`](../../yaml_decimal.py).
   credit cycle is unavailable, the response identifies the actual `rolling_30d` period. Each row groups displayed
   transaction data under `transaction`, allowance classification and effects under `allowance`, and card statement
   effects under `statement`. Both effect objects are present even when their fields are unavailable or do not apply.
+  The Transactions view applies the current allowance policy to retained history of configured spending accounts,
+  including detached accounts on nonrevoked Items. It excludes transactions marked as removed. If an expected
+  spending account is missing, detached, inactive, unsupported, or overdue for a sync, `coverage_issues` lists
+  the reasons and display labels. The summary then describes only the retained rows in the report period.
+  The current allowance balance and forecast require complete, fresh account coverage.
 - `GET /api/v1/net-worth` returns daily assets, debt and net worth using the mirror's existing balance snapshots
   for currently linked USD depository, investment, credit and loan accounts. Dated account history covers days
   before opening and supports zero before the first credit activity when history is complete from opening.

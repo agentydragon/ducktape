@@ -66,8 +66,9 @@ function unit(source) {
 }
 const wrong = unit("outer: while (true) { break outer; }");
 wrong.body.body.body[0].label.name = "missing";
+// The decoder reads ESTree strictly: replace the loop with its well-formed block body.
 const block = unit("outer: while (true) { continue outer; }");
-block.body.type = "BlockStatement";
+block.body = block.body.body;
 const boundary = unit("outer: while (true) { function f() { inner: while (true) { break inner; } } break outer; }");
 boundary.body.body.body[0].body.body[0].body.body.body[0].label.name = "outer";
 const duplicate = unit("outer: inner: while (true) { break inner; }");

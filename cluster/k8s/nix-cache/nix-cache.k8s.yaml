@@ -59,7 +59,7 @@ spec:
         enabled: false
   storage:
     resizeInUseVolumes: true
-    size: 16Gi
+    size: 24Gi
     storageClass: piraeus-ssd-local
 ---
 apiVersion: v1
@@ -410,6 +410,8 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "attic", "controlledValues": "RequestsOnly", "minAllowed": {"memory": "1280Mi"}, "maxAllowed": {"memory": "1280Mi"}, "controlledResources": ["cpu", "memory"]}]}'
   name: attic-next
   namespace: nix-cache
 spec:

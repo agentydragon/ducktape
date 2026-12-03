@@ -10,31 +10,26 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"k8s.io/apimachinery/pkg/util/sets"
 )
 
-// identityRecord is one Identity as either store holds it.
+// identityRecord is the PolicyService view of one Identity.
 type identityRecord struct {
 	Name        string
 	UID         string
 	Description string
 	Labels      map[string]string
-	// Generation is the object's metadata.generation. Kubernetes store only.
+	// Generation is the metadata generation exposed on the wire.
 	Generation int64
-	// Revision is the record-set revision of the record's last change. Database store only.
+	// Revision is the catalog revision of the record's last change.
 	Revision *int64
-	// DeletionRequested is when deletion was requested of an object a finalizer still holds. Kubernetes store only.
+	// DeletionRequested records when a declared Identity was withdrawn.
 	DeletionRequested *time.Time
-	// resourceVersion is the Kubernetes delete precondition.
-	resourceVersion string
 }
 
 // identityKeyed is an idempotent request: the caller's key and a digest of the rest of the request.
 type identityKeyed struct{ Key, Digest string }
 
-// identityBackend is where PolicyService keeps the Identity record: Kubernetes while `identity_store: kubernetes`,
-// the Policy Controller's database while `identity_store: database`. Errors it returns are gRPC statuses, except
-// get's, which the service maps.
+// identityBackend is the database Identity interface used by PolicyService.
 type identityBackend interface {
 	// GetIdentityUID is the live Identity's UID, for the Sandbox reader.
 	auth.IdentityUIDReader
@@ -49,8 +44,6 @@ type identityBackend interface {
 	registerClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.RegisterIdentityClaimRequest) (*policypb.RegisterIdentityClaimResponse, error)
 	releaseClaim(ctx context.Context, owner ClaimOwnerKind, request *policypb.ReleaseIdentityClaimRequest) error
 	syncClaims(owner ClaimOwnerKind, stream grpc.ClientStreamingServer[policypb.SyncIdentityClaimsRequest, policypb.SyncIdentityClaimsResponse]) error
-	// liveUIDs are the UIDs of the Identities that exist.
-	liveUIDs(ctx context.Context) (sets.Set[string], error)
 	watch(stream grpc.ServerStreamingServer[policypb.WatchIdentitiesResponse]) error
 	// run runs what the backend needs running until ctx ends.
 	run(ctx context.Context)

@@ -1,32 +1,27 @@
 package reader
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
 	"os"
-	"path"
-	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
-	corev1 "k8s.io/api/core/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // testRuleType is a real rule type, so the API server admits the sets these tests create. What its
@@ -34,161 +29,97 @@ import (
 const testRuleType = "egress"
 
 // testCondition is the condition the reader under test keeps on each binding.
-var testCondition = Condition{Type: "TestReady", FieldManager: "agentplane-reader-test", Rules: "test rules", Reason: "TestEnforced"}
+var testCondition = Condition{Type: "ActionsReady", Rules: "test rules", Reason: "TestEnforced"}
 
 var (
-	fixtures atomic.Int32
-
-	subject = ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
-	// bindingSubject is subject as a binding names it.
+	subject        = ServiceAccount{Namespace: "test-subject", Name: "test-workload"}
 	bindingSubject = policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}
-
-	apiConfig *rest.Config
-	apiClient client.WithWatch
-	apiScheme = runtime.NewScheme()
 )
 
-// TestMain runs one API server for every test; each test works in namespaces of its own.
-func TestMain(m *testing.M) {
-	os.Exit(kubeapiserver.Run(m, func(server *kubeapiserver.Server) (err error) {
-		apiConfig = server.Config
-		for _, add := range []func(*runtime.Scheme) error{clientgoscheme.AddToScheme, policyapi.AddToScheme} {
-			if err := add(apiScheme); err != nil {
-				return err
-			}
-		}
-		apiClient, err = client.NewWithWatch(apiConfig, client.Options{Scheme: apiScheme})
-		return err
-	}))
-}
+func TestMain(m *testing.M) { os.Exit(policyservicetesting.RunTests(m.Run)) }
 
-// faults is a transport under the informer's own, where a test can hold back a kind's requests, fail
-// them, cut the watches a kind has open, and make its next watch answer that the point it resumes
-// from is gone.
+// faults can break or hold the PolicySet stream without interrupting the binding and Identity streams.
 type faults struct {
+	policypb.PolicyServiceClient
+
 	mu      sync.Mutex
-	held    map[watchhealth.Kind]chan struct{}
-	failing map[watchhealth.Kind]bool
-	expired map[watchhealth.Kind]bool
-	open    httptransport.WatchStreams[watchhealth.Kind]
-	// lists counts how many times each kind was read in full, by LIST or by a streaming list.
-	lists map[watchhealth.Kind]int
-	// patches counts the writes to each binding's status.
-	patches map[string]int
+	held    chan struct{}
+	failing bool
+	sever   context.CancelFunc
+	// reports counts the condition RPCs for each binding.
+	reports map[string][]string
 }
 
-func newFaults() *faults {
-	return &faults{
-		held: map[watchhealth.Kind]chan struct{}{}, failing: map[watchhealth.Kind]bool{},
-		expired: map[watchhealth.Kind]bool{},
-		lists:   map[watchhealth.Kind]int{}, patches: map[string]int{},
+func (f *faults) WatchPolicySets(ctx context.Context, request *policypb.WatchPolicySetsRequest, options ...grpc.CallOption) (grpc.ServerStreamingClient[policypb.WatchPolicySetsResponse], error) {
+	f.mu.Lock()
+	failing, gate := f.failing, f.held
+	f.mu.Unlock()
+	if failing {
+		return nil, status.Error(codes.Unavailable, "test fault: PolicySet stream unavailable")
 	}
+	if gate != nil {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-gate:
+		}
+	}
+	ctx, stop := context.WithCancel(ctx)
+	f.mu.Lock()
+	f.sever = stop
+	f.mu.Unlock()
+	return f.PolicyServiceClient.WatchPolicySets(ctx, request, options...)
 }
 
-func (f *faults) wrap(next http.RoundTripper) http.RoundTripper {
-	return httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
-		if request.Method == http.MethodPatch {
-			f.mu.Lock()
-			f.patches[path.Base(path.Dir(request.URL.Path))]++
-			f.mu.Unlock()
-			return next.RoundTrip(request)
-		}
-		kind := watchhealth.Kind(path.Base(request.URL.Path))
-		f.mu.Lock()
-		gate, failing := f.held[kind], f.failing[kind]
-		f.mu.Unlock()
-		if failing {
-			return nil, errors.New("test fault: the API server is unreachable")
-		}
-		if gate != nil {
-			select {
-			case <-gate:
-			case <-request.Context().Done():
-				return nil, request.Context().Err()
-			}
-		}
-		query := request.URL.Query()
-		watching, streamingList := query.Get("watch") == "true", query.Get("sendInitialEvents") == "true"
-		f.mu.Lock()
-		if !watching || streamingList {
-			f.lists[kind]++
-		}
-		expire := watching && !streamingList && f.expired[kind]
-		delete(f.expired, kind)
-		f.mu.Unlock()
-		if expire {
-			const gone = `{"type":"ERROR","object":{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Expired","code":410}}` + "\n"
-			return &http.Response{
-				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
-				Body: io.NopCloser(strings.NewReader(gone)), Request: request,
-			}, nil
-		}
-		response, err := next.RoundTrip(request)
-		if err == nil && watching {
-			f.open.Add(kind, response.Body)
-		}
-		return response, err
-	})
+func (f *faults) ReportPolicyBindingCondition(ctx context.Context, request *policypb.ReportPolicyBindingConditionRequest, options ...grpc.CallOption) (*policypb.ReportPolicyBindingConditionResponse, error) {
+	f.mu.Lock()
+	f.reports[request.GetName()] = append(f.reports[request.GetName()], request.GetCondition().GetStatus())
+	f.mu.Unlock()
+	return f.PolicyServiceClient.ReportPolicyBindingCondition(ctx, request, options...)
 }
 
-// hold makes every request for kind wait until the returned release is called.
-func (f *faults) hold(kind watchhealth.Kind) (release func()) {
+func (f *faults) holdSets() (release func()) {
 	gate := make(chan struct{})
 	f.mu.Lock()
-	f.held[kind] = gate
+	f.held = gate
 	f.mu.Unlock()
 	return func() {
 		f.mu.Lock()
-		delete(f.held, kind)
-		f.mu.Unlock()
+		defer f.mu.Unlock()
+		f.held = nil
 		close(gate)
 	}
 }
 
-// fail makes every request for kind fail until the returned restore is called.
-func (f *faults) fail(kind watchhealth.Kind) (restore func()) {
+func (f *faults) failSets() (restore func()) {
 	f.mu.Lock()
-	f.failing[kind] = true
+	f.failing = true
 	f.mu.Unlock()
 	return func() {
 		f.mu.Lock()
-		delete(f.failing, kind)
-		f.mu.Unlock()
+		defer f.mu.Unlock()
+		f.failing = false
 	}
 }
 
-// sever cuts the watches kind has open, as a lost connection does.
-func (f *faults) sever(kind watchhealth.Kind) {
-	f.open.Close(kind)
-}
-
-// expire makes the next watch of kind resuming from a version answer that it is too old.
-func (f *faults) expire(kind watchhealth.Kind) {
-	f.mu.Lock()
-	f.expired[kind] = true
-	f.mu.Unlock()
-}
-
-func (f *faults) listCount(kind watchhealth.Kind) int {
+func (f *faults) severSets() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.lists[kind]
+	f.sever()
 }
 
-func (f *faults) patchCount(binding string) int {
+func (f *faults) reportCount(binding string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.patches[binding]
+	return len(f.reports[binding])
 }
 
 // fixture is one test's namespace, and a reader of it against the shared API server.
 type fixture struct {
-	kubeapiserver.TestClient
 	t         *testing.T
 	faults    *faults
 	health    *watchhealth.Health
 	index     *Index[[]string]
-	reader    *rules[[]string]
 	namespace string
 	// policy is the PolicyService start reads Identities through; nil before start.
 	policy *policyservicetesting.Fixture
@@ -196,18 +127,34 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, TestClient: kubeapiserver.NewTestClient(t, apiClient), faults: newFaults(), namespace: fmt.Sprintf("test-%d", fixtures.Add(1))}
-	f.Create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
-	return f
+	scheme := runtime.NewScheme()
+	if err := policyapi.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	const namespace = "test-policy"
+	return &fixture{
+		t: t, faults: &faults{reports: map[string][]string{}}, namespace: namespace,
+		policy: policyservicetesting.New(t, fake.NewClientBuilder().WithScheme(scheme).Build(), namespace, peertls.ActionsURI),
+	}
+}
+
+func (f *fixture) create(object any) {
+	f.t.Helper()
+	switch resource := object.(type) {
+	case *policyapi.PolicySet:
+		f.policy.SeedDatabasePolicySet(f.t, resource.Name, resource.Spec)
+	case *policyapi.PolicyBinding:
+		f.policy.SeedDatabasePolicyBinding(f.t, resource.Name, resource.Spec)
+	default:
+		f.t.Fatalf("unsupported policy fixture resource %T", object)
+	}
 }
 
 // start runs a reader of the fixture's namespace, its Identities from a real PolicyService over the
 // namespace, until the test ends.
 func (f *fixture) start() {
 	f.t.Helper()
-	f.policy = policyservicetesting.New(f.t, apiClient, f.namespace, peertls.ActionsURI)
-	view := f.policy.View()
-	f.startWith(view)
+	f.startWith(f.policy.View())
 }
 
 // startWith runs a reader of the fixture's namespace, its Identities from identities, until the test
@@ -216,13 +163,13 @@ func (f *fixture) startWith(identities *identitycache.Cache) {
 	f.t.Helper()
 	f.health = watchhealth.New()
 	f.index = NewIndex(testRuleType, parseHosts)
-	base := rest.CopyConfig(apiConfig)
-	base.Wrap(f.faults.wrap)
-	watches := NewWatches(base, f.health)
-	var err error
-	if f.reader, err = watchRules(watches, f.index, f.namespace, testCondition, identities); err != nil {
+	f.faults.PolicyServiceClient = f.policy.Policy()
+	watches := NewWatches(f.health)
+	policy, err := WatchPolicy(watches, f.faults, f.namespace, identities)
+	if err != nil {
 		f.t.Fatal(err)
 	}
+	WatchRulesAndReport(policy, f.index, testCondition)
 	kubeapiserver.RunUntilCleanup(f.t, watches.Run)
 }
 
@@ -233,9 +180,7 @@ func (f *fixture) eventually(what string, condition func() bool) {
 
 func (f *fixture) binding(name string) *policyapi.PolicyBinding {
 	f.t.Helper()
-	binding := &policyapi.PolicyBinding{}
-	f.Get(f.namespace, name, binding)
-	return binding
+	return f.policy.DatabasePolicyBinding(f.t, name)
 }
 
 // eventuallyCondition waits for the binding's condition to satisfy accept, and returns it.
@@ -260,13 +205,6 @@ func (f *fixture) policyBinding(name string, sets ...string) *policyapi.PolicyBi
 	return &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
 		Spec:       policyapi.PolicyBindingSpec{Subject: bindingSubject, PolicySets: sets},
-	}
-}
-
-func (f *fixture) identity(name string) *policyapi.Identity {
-	return &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: name},
-		Spec:       policyapi.IdentitySpec{Description: "test identity"},
 	}
 }
 

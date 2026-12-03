@@ -142,6 +142,9 @@ function annotate(node, meaning, unitRanges, binders, legacy, scopes) {
   for (const [key, value] of Object.entries(node)) {
     if (!POSITION_FIELDS.has(key)) out[key] = annotate(value, meaning, unitRanges, binders, legacy, scopes);
   }
+  // A move rewrites a literal import() specifier inside a callable printed from source.
+  if (!legacy && node.type === "ImportExpression" && node.source.type === "Literal")
+    Object.assign(out.source, { start: node.source.start, end: node.source.end });
   if (node.type === "TemplateElement" && typeof node.value.cooked === "string" && !node.value.cooked.isWellFormed())
     out.cookedWellFormed = false;
   if (node.type === "TemplateElement" && !node.value.raw.isWellFormed()) out.rawWellFormed = false;
@@ -164,7 +167,8 @@ function annotate(node, meaning, unitRanges, binders, legacy, scopes) {
 }
 
 /** Preserve the Program's syntax with scope annotations and JSON-safe literals. Retain Acorn's
- * UTF-16 offsets for the units and for functions, methods and classes whose source is observable. */
+ * UTF-16 offsets for the units, for functions, methods and classes whose source is observable, and
+ * for literal import() specifiers. */
 export function annotateProgram(
   { code, ast, scopes },
   meaning,

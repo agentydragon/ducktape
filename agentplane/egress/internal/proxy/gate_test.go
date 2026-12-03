@@ -32,7 +32,6 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/net/http2"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 var tokenCredential = resources.Credential{
@@ -808,9 +807,7 @@ func (l *lab) identityCaller(t *testing.T) identityCaller {
 	t.Helper()
 	name := "agent-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 	identity := l.policy.CreateIdentityAndWait(t, name)
-	workload := workloadauthtesting.NewWorkloadForIdentity(t, kube, runner.Namespace, name, &policyapi.Identity{
-		ObjectMeta: metav1.ObjectMeta{Namespace: policyNamespace, Name: name, UID: types.UID(identity.UID)},
-	})
+	workload := workloadauthtesting.NewWorkloadForIdentity(t, kube, runner.Namespace, name, identity)
 	l.index.Rules.PutIdentity(workload.Identity)
 	proxyTLS, err := l.proxyCA.Issue(t, workload.URI).ClientTLSConfig(peertls.EgressProxyURI)
 	if err != nil {
@@ -890,6 +887,11 @@ func TestTwoIdentitiesActAsOneAccountUntilOneLosesItsUseRule(t *testing.T) {
 	first, second := l.identityCaller(t), l.identityCaller(t)
 	first.bind(l, "first-uses-diagnostics", "egress")
 	second.bind(l, "second-uses-diagnostics", "egress")
+	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
+		ObjectMeta: metav1.ObjectMeta{Name: "ready"},
+		Spec:       policyapi.PolicySetSpec{Rules: []policyapi.Rule{rule("/ready", "")}},
+	})
+	first.bind(l, "first-ready", "ready") // Keep CONNECT authorized when the account use rule goes.
 	_, firstTunnel := l.tunnelWith(t, first.proxyTLS, portOf(upstream), true, "")
 	_, secondTunnel := l.tunnelWith(t, second.proxyTLS, portOf(upstream), true, "")
 	actsAsTheAccount := func(tunnel *http2.ClientConn) bool {

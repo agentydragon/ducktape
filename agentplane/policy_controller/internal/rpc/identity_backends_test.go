@@ -3,6 +3,8 @@ package rpc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -48,11 +50,9 @@ const (
 	policyNS    = "policies"
 )
 
-// backendFixture is the production PolicyService over one Identity backend: Kubernetes (a fake cluster) or the
-// database (a PostgreSQL clone, with the fake cluster still holding PolicyBindings and PolicySets).
+// backendFixture is production PolicyService using a PostgreSQL clone and a fake cluster for live Kubernetes objects.
 type backendFixture struct {
-	database bool
-	service  *Service
+	service *Service
 	// app and provider read and write; unlisted holds no role.
 	app, provider, unlisted policypb.PolicyServiceClient
 	// owners are the claim owners by kind.
@@ -81,23 +81,25 @@ func newKubeClient(t *testing.T, objects ...client.Object) client.WithWatch {
 	})
 }
 
-// newBackendFixture serves a PolicyService over kube. With database set it keeps Identities in the database at url.
-func newBackendFixture(t *testing.T, kube client.WithWatch, database bool, url string) *backendFixture {
+// newBackendFixture serves PolicyService from the database at url.
+func newBackendFixture(t *testing.T, kube client.WithWatch, url string) *backendFixture {
 	t.Helper()
-	f := &backendFixture{database: database, kube: kube, url: url}
-	var records *identitystore.Store
-	if database {
-		store, err := identitystore.Open(t.Context(), url, 8)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = store.Close() })
-		if err := store.Listen(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		f.store, records = store, store
+	f := &backendFixture{kube: kube, url: url}
+	records, err := identitystore.Open(t.Context(), url, 8)
+	if err != nil {
+		t.Fatal(err)
 	}
-	service, err := New(policyNS, nil, kube, []string{appURI, providerURI}, []string{appURI, providerURI}, claimOwnerServices, records)
+	t.Cleanup(func() { _ = records.Close() })
+	if err := records.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.store = records
+	if _, err := records.Policy(t.Context(), identitystore.Set, "base"); errors.Is(err, identitystore.ErrPolicyNotFound) {
+		seedPolicy(t, records, &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "base", UID: types.UID(uuid.NewString())}})
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	service, err := New(policyNS, nil, kube, []string{appURI, providerURI}, []string{appURI, providerURI}, nil, claimOwnerServices, records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,19 +125,55 @@ func newBackendFixture(t *testing.T, kube client.WithWatch, database bool, url s
 	return f
 }
 
-func policySetObject(name string) *policyapi.PolicySet {
-	return &policyapi.PolicySet{ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: name}}
+// seedPolicy inserts a policy row when the test needs metadata unavailable through manager RPCs.
+func seedPolicy(t *testing.T, store *identitystore.Store, object client.Object) {
+	t.Helper()
+	var kind identitystore.PolicyKind
+	switch object.(type) {
+	case *policyapi.PolicySet:
+		kind = identitystore.Set
+	case *policyapi.PolicyBinding:
+		kind = identitystore.Binding
+	default:
+		t.Fatalf("unsupported policy seed %T", object)
+	}
+	uid, err := uuid.Parse(string(object.GetUID()))
+	if err != nil {
+		uid = uuid.New()
+		object.SetUID(types.UID(uid.String()))
+	}
+	data, err := json.Marshal(object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := identitystore.PolicyRecord{Kind: kind, Name: object.GetName(), UID: uid, Object: data}
+	if binding, ok := object.(*policyapi.PolicyBinding); ok && binding.Spec.Subject.Identity != nil {
+		if identity, err := store.Get(t.Context(), binding.Spec.Subject.Identity.Name); err == nil {
+			row.IdentityUID = uuid.NullUUID{UUID: identity.UID, Valid: true}
+			row.IdentityOwned = binding.OwnedByIdentity(types.UID(identity.UID.String()))
+		}
+	}
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error { return tx.Insert(&row) }); err != nil {
+		t.Fatal(err)
+	}
 }
 
-// forEachBackend runs test once against the Kubernetes backend and once against the database backend.
-func forEachBackend(t *testing.T, test func(t *testing.T, f *backendFixture)) {
+func removePolicy(t *testing.T, store *identitystore.Store, kind identitystore.PolicyKind, name string) {
 	t.Helper()
-	t.Run("kubernetes", func(t *testing.T) {
-		test(t, newBackendFixture(t, newKubeClient(t, policySetObject("base")), false, ""))
-	})
-	t.Run("database", func(t *testing.T) {
-		test(t, newBackendFixture(t, newKubeClient(t, policySetObject("base")), true, integrationDatabase.Clone(t)))
-	})
+	if err := store.PolicyTransaction(t.Context(), func(tx *identitystore.PolicyTx) error {
+		record, err := tx.Policy(kind, name)
+		if err != nil {
+			return err
+		}
+		return tx.Delete(record)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func withDatabase(t *testing.T, test func(t *testing.T, f *backendFixture)) {
+	t.Helper()
+	test(t, newBackendFixture(t, newKubeClient(t), integrationDatabase.Clone(t)))
 }
 
 func (f *backendFixture) create(t *testing.T, name string) *policypb.Identity {
@@ -166,19 +204,15 @@ func wantCode(t *testing.T, what string, err error, want codes.Code) {
 }
 
 func TestCreateIsReadBackThroughGetIdentity(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		created := f.create(t, "agent")
 		got, err := f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
 		if err != nil || got.GetIdentity().GetIdentity().GetUid() != created.GetIdentity().GetUid() ||
 			got.GetIdentity().GetIdentity().GetNamespace() != policyNS || got.GetIdentity().GetSpec().GetDescription() != "test agent" {
 			t.Fatalf("GetIdentity = %v, %v; want %v", got, err, created)
 		}
-		if f.database {
-			if _, err := uuid.Parse(created.GetIdentity().GetUid()); err != nil || created.Revision == nil {
-				t.Fatalf("database Identity = %v: want a UUID and a revision", created)
-			}
-		} else if created.Revision != nil {
-			t.Fatalf("Kubernetes Identity carries revision %d", created.GetRevision())
+		if _, err := uuid.Parse(created.GetIdentity().GetUid()); err != nil || created.Revision == nil {
+			t.Fatalf("database Identity = %v: want a UUID and a revision", created)
 		}
 		_, err = f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "absent"})
 		wantCode(t, "absent Identity", err, codes.NotFound)
@@ -194,7 +228,7 @@ func TestCreateIsReadBackThroughGetIdentity(t *testing.T) {
 }
 
 func TestIdempotentCreateRetryReturnsTheFirstIdentity(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		request := &policypb.CreateIdentityRequest{Name: "keyed", Description: "test", IdempotencyKey: "launch-1"}
 		first, err := f.app.CreateIdentity(testContext(t), request)
 		if err != nil {
@@ -218,7 +252,7 @@ func TestIdempotentCreateRetryReturnsTheFirstIdentity(t *testing.T) {
 }
 
 func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		const callers = 6
 		codesSeen := make(chan codes.Code, callers)
 		var wg sync.WaitGroup
@@ -247,7 +281,7 @@ func TestConcurrentCreatesOfOneNameHaveOneWinner(t *testing.T) {
 }
 
 func TestDeleteIdentityDeletesTheNamedIncarnationOnly(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		identity := f.create(t, "agent")
 		request := &policypb.DeleteIdentityRequest{Namespace: policyNS, Name: "agent", Uid: uuid.NewString()}
 		_, err := f.app.DeleteIdentity(testContext(t), request)
@@ -262,8 +296,8 @@ func TestDeleteIdentityDeletesTheNamedIncarnationOnly(t *testing.T) {
 		}
 		request.ValidateOnly = false
 		response := f.deleteIdentity(t, identity)
-		if f.database == (response.Revision == nil) {
-			t.Fatalf("delete revision = %v on the database=%t backend", response.Revision, f.database)
+		if response.Revision == nil {
+			t.Fatal("missing delete revision")
 		}
 		_, err = f.app.GetIdentity(testContext(t), &policypb.GetIdentityRequest{Name: "agent"})
 		wantCode(t, "deleted Identity", err, codes.NotFound)
@@ -297,7 +331,7 @@ func watchIdentities(t *testing.T, f *backendFixture) grpc.ServerStreamingClient
 }
 
 func TestWatchIdentitiesSnapshotsInChunksThenFollowsChanges(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		for i := range 70 {
 			f.create(t, fmt.Sprintf("agent-%02d", i))
 		}
@@ -307,7 +341,7 @@ func TestWatchIdentitiesSnapshotsInChunksThenFollowsChanges(t *testing.T) {
 			t.Fatalf("snapshot chunks = %v, %v; want %d and %d Identities with no revision", first, second, snapshotChunk, 70-snapshotChunk)
 		}
 		complete := receive(t, stream)
-		if complete.GetSnapshotComplete() == nil || f.database != (complete.Revision != nil) || (f.database && complete.GetRevision() != 70) {
+		if complete.GetSnapshotComplete() == nil || complete.GetRevision() != 70 {
 			t.Fatalf("snapshot_complete = %v", complete)
 		}
 
@@ -330,20 +364,20 @@ func TestWatchIdentitiesSnapshotsInChunksThenFollowsChanges(t *testing.T) {
 
 func (f *backendFixture) bindings(t *testing.T) []string {
 	t.Helper()
-	var list policyapi.PolicyBindingList
-	if err := f.kube.List(t.Context(), &list, client.InNamespace(policyNS)); err != nil {
+	list, err := f.store.Policies(t.Context(), identitystore.Binding)
+	if err != nil {
 		t.Fatal(err)
 	}
 	var names []string
-	for _, binding := range list.Items {
+	for _, binding := range list {
 		names = append(names, binding.Name)
 	}
 	slices.Sort(names)
 	return names
 }
 
-func TestOwnedBindingsFollowTheirIdentityInBothBackends(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+func TestOwnedBindingsFollowTheirIdentity(t *testing.T) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		doomed, kept := f.create(t, "doomed"), f.create(t, "kept")
 		grant := func(identity *policypb.Identity, key string) string {
 			response, err := f.app.GrantIdentityPolicyBinding(testContext(t), &policypb.GrantIdentityPolicyBindingRequest{
@@ -366,26 +400,11 @@ func TestOwnedBindingsFollowTheirIdentityInBothBackends(t *testing.T) {
 		if got, want := f.bindings(t), []string{keptGrant}; !slices.Equal(got, want) {
 			t.Fatalf("bindings after the cascade = %v, want %v (the deleted Identity's was %s)", got, want, doomedGrant)
 		}
-
-		// A grant that raced the delete leaves a binding no live Identity owns; the sweeper removes it, and only it.
-		orphan := &policyapi.PolicyBinding{
-			ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "orphan", Labels: map[string]string{policyapi.IdentityUIDLabel: doomed.GetIdentity().GetUid()}},
-			Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: "doomed"}}, PolicySets: []string{"base"}},
-		}
-		if err := f.kube.Create(t.Context(), orphan); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.service.SweepOrphanedBindings(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if got, want := f.bindings(t), []string{keptGrant}; !slices.Equal(got, want) {
-			t.Fatalf("bindings after the sweep = %v, want %v", got, want)
-		}
 	})
 }
 
-func TestSandboxGrantResolvesItsIdentityInBothBackends(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+func TestSandboxGrantResolvesItsIdentity(t *testing.T) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		identity := f.create(t, "agent-worker")
 		sandbox := &sandboxapi.Sandbox{
 			ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: "worker", UID: "sandbox-uid"},
@@ -401,9 +420,7 @@ func TestSandboxGrantResolvesItsIdentityInBothBackends(t *testing.T) {
 			t.Fatalf("grant = %v, %v", granted, err)
 		}
 		// The Sandbox's grant names the Identity without owning it, so the Identity is not deletable until it is revoked.
-		if err := f.kube.Delete(t.Context(), &policyapi.PolicyBinding{ObjectMeta: metav1.ObjectMeta{Namespace: policyNS, Name: granted.GetBinding().GetIdentity().GetName()}}); err != nil {
-			t.Fatal(err)
-		}
+		removePolicy(t, f.store, identitystore.Binding, granted.GetBinding().GetIdentity().GetName())
 		f.deleteIdentity(t, identity)
 		_, err = f.app.GrantSandboxPolicyBinding(testContext(t), &policypb.GrantSandboxPolicyBindingRequest{
 			SandboxNamespace: policyNS, SandboxName: "worker", SandboxUid: string(sandbox.UID), PolicySets: []string{"base"},
@@ -414,7 +431,7 @@ func TestSandboxGrantResolvesItsIdentityInBothBackends(t *testing.T) {
 
 // The Crossplane provider owns no special RPCs: it reads, creates and deletes as every writer does.
 func TestProviderRecordLifecycleUsesOrdinaryRPCs(t *testing.T) {
-	forEachBackend(t, func(t *testing.T, f *backendFixture) {
+	withDatabase(t, func(t *testing.T, f *backendFixture) {
 		ctx := testContext(t)
 		create := func(description string) (*policypb.CreateIdentityResponse, error) {
 			return f.provider.CreateIdentity(ctx, &policypb.CreateIdentityRequest{Name: "declared", Description: description, IdempotencyKey: "object-uid-1"})
@@ -456,7 +473,7 @@ func rawDatabase(t *testing.T, url string) *sql.DB {
 
 func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 	url := integrationDatabase.Clone(t)
-	first := newBackendFixture(t, newKubeClient(t), true, url)
+	first := newBackendFixture(t, newKubeClient(t), url)
 	kept, gone := first.create(t, "kept"), first.create(t, "gone")
 	deleted := first.deleteIdentity(t, gone)
 	if kept.GetRevision() != 1 || gone.GetRevision() != 2 || deleted.GetRevision() != 3 {
@@ -466,7 +483,7 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	second := newBackendFixture(t, newKubeClient(t), true, url)
+	second := newBackendFixture(t, newKubeClient(t), url)
 	next := second.create(t, "next")
 	if next.GetRevision() != 4 {
 		t.Fatalf("revision after the restart = %d, want 4", next.GetRevision())
@@ -488,7 +505,7 @@ func TestRevisionsAreMonotonicAcrossARestart(t *testing.T) {
 // A NOTIFY that no listener receives (here: none was sent) must not strand a stream: the recheck ticker re-reads.
 func TestWatchRecoversFromALostNotifyThroughTheRecheckTicker(t *testing.T) {
 	url := integrationDatabase.Clone(t)
-	f := newBackendFixture(t, newKubeClient(t), true, url)
+	f := newBackendFixture(t, newKubeClient(t), url)
 	stream := watchIdentities(t, f)
 	// An empty record set sends no snapshot chunk.
 	if first := receive(t, stream); first.GetSnapshotComplete() == nil {

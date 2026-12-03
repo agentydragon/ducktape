@@ -2,9 +2,8 @@
 
 How `PolicySet`s, `PolicyBinding`s and the ServiceAccounts workloads run as compose into one egress
 decision: the arity between them, what that makes reusable, and what follows from a rule language
-with no way to express exclusion. The proxy that enforces the result is <../egress/SPEC.md>; the
-kinds are <../crds/manifests/crd-policysets.yaml> and <../crds/manifests/crd-policybindings.yaml>
-([policy sets](adr_policy_sets.md)).
+with no way to express exclusion. The proxy that enforces the result is <../egress/SPEC.md>.
+PolicyService owns the [policy sets and bindings](../policy/v1/policy_service.proto).
 
 ## The shape
 
@@ -193,11 +192,10 @@ the sets it was created with. One binding per grant keeps each lifetime its own,
 over a subject's bindings composes them. Revocation follows the same seam: deleting one grant's
 binding takes back that grant and nothing else.
 
-The app writes it at `POST /sandboxes/{name}/policy-bindings`, which refuses a set name the namespace does
-not hold. A dangling name is not corruption — the CRD admits any string and the proxy reports it
-as `EgressReady=False` (`PolicySetUnavailable`) while the binding's other sets still grant — so
-the refusal is a guard on the typo at the moment of writing, not a guarantee: a set deleted after
-the grant produces the same dangling name.
+The app's grant operation refuses a set name the catalog does not hold. A set deleted after the
+grant can still leave a dangling name. PolicyService's binding diagnostics show the missing set
+and the egress rules from valid sibling sets that still resolve. Use the proxy to confirm access
+for an actual request.
 
 ## Where a binding came from, and what ends it
 

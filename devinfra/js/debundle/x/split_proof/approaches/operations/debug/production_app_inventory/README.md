@@ -17,6 +17,41 @@ move), #21118 (class expressions and effectful class definitions move), #21121
 (allocation-only declarations that read bindings cross effects). All target
 retained-declaration shapes or peel refusals below.
 
+## Latest run: devel `ba1432d497`
+
+Includes everything since `1810c1f664`: #21114/#21117/#21118 more movable
+declarations, #21119 dynamic-import step 2, #21120 retained statements, #21121
+and the no-throw stack #21135–#21161, #21122 concrete expression statements,
+#21128 statements before `super()`, #21152/#21158 private names and `super` in
+private members, the profiling speedups #21124–#21141.
+
+|                                             |     `cdf8302bfa` |  `1810c1f664` | `ba1432d497` |
+| ------------------------------------------- | ---------------: | ------------: | -----------: |
+| chunks accepting a trivial move, real input |             8/84 |          9/84 |        79/84 |
+| entry graph accepts a trivial move          | after ~400 stubs | after 2 stubs |      pending |
+| entry peel, units moved                     |                0 |             0 |      pending |
+
+Refused on real input at `ba1432d497`, each on its own units:
+
+| Refusal                                                                               |                                     Chunks |
+| ------------------------------------------------------------------------------------- | -----------------------------------------: |
+| `opaque unit requires source-module or method context` (`super.x` in an IIFE wrapper) | 3 (1 lazy chunk, 2 classic-script workers) |
+| direct `eval`                                                                         |                                          1 |
+| `plan failed the placement, linkage or scope checks` (no unit named)                  |                                          1 |
+
+No chunk is refused through the vendor chunk or the entry any more.
+
+Accepted trivial moves, wall time and peak RSS:
+
+| Graph                 | `1810c1f664`                        | `ba1432d497`                     |
+| --------------------- | ----------------------------------- | -------------------------------- |
+| entry + vendor        | 87–91 s, 3.3 GiB (after 2 stubs)    | 74 s, 2.4 GiB                    |
+| lazy + entry + vendor | 113–182 s (median 125), 3.0–3.4 GiB | 51–81 s (median 68), 2.0–2.1 GiB |
+| lazy + vendor         | 62–99 s (median 73), 1.8–2.3 GiB    | 36–68 s (median 40), 1.2–2.0 GiB |
+| import-free           | 0.7–3.9 s                           | 0.5–8.7 s                        |
+
+Sections below describe the `cdf8302bfa` and `1810c1f664` runs.
+
 Input: 84 chunks, 46,977 top-level units (`topLevelStatements` ordinals).
 
 - Entry: 9,709 units, ~7 MB. Statically imports a vendor chunk: 20,033 units, ~10 MB.
@@ -192,9 +227,10 @@ Forward references in the entry (eslint-scope, module-level bindings):
 
 So the cycles involve only hoisted function declarations (initialized at
 instantiation) and reads inside function bodies (live bindings, resolved at
-call time). Real ESM handles exactly those cycles; the graph route refuses any
-import cycle (acyclic graph required). PLAN.md: "Import cycles whose cross
-edges are hoisted functions or lazy reads".
+call time). Real ESM handles exactly those cycles. The graph route now admits
+cycles, but each such edge reads a binding the entry does not export, and an
+original module must keep its exact public names. PLAN.md: "Worker →
+original-module edges for non-public bindings".
 
 A source-order boundary before unit `p` is cycle-free iff no unit before `p`
 reads a non-function binding at or after `p`. 4,434 of 9,708 boundaries
@@ -213,7 +249,146 @@ reads a namespace object defined 4,313 units later.
 The entry peels front to back up to the first unit whose lazy forward reference
 spans the gap (~4% of the entry). Beyond it, either move units containing
 literal `import()` (dynamic-import step 3) so the gap moves as one block, or
-admit import cycles whose back edges are only read lazily.
+let the entry export the bindings that lazy back edges read.
+
+### Facade pattern
+
+Devel `08ccaa3abf` merged with #21169 (import cycles admitted). No stubs. The
+entry's 41 units pinned for `import()` stay in it, as do the units that read or
+write their bindings (666 in all). Peel from `main.mjs` in source-order blocks
+of 100, without pulling functions forward.
+
+| Facade body                                | First refusal                                                                                                                                                                                           |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| every movable unit (9,042)                 | `cannot exchange units … may throw ahead`: units after the first pinned effectful units (lazy component loaders) would run ahead of them, since the entry evaluates `main.mjs` first. One unit per run. |
+| units before the first pinned unit (1,915) | `entry exports do not resolve … extra 1`: an early factory call lazily reads a namespace object 4,313 units later, so the entry would need a new export                                                 |
+| units before that factory call (425)       | `main.mjs` (425 units) and block 1 (100 units) are accepted. Block 2 is refused with `cannot exchange units … may throw ahead` (see below)                                                              |
+
+Why block 2 is refused: block 1's functions read hoisted functions declared in
+block 2. While those stay in `main.mjs` the back edge targets the facade, which
+is still evaluating. Once block 2 moves, block 1 imports block 2. ESM
+evaluates a module's imports first, so block 2 runs before block 1 and its
+effectful units cross block 1's. The facade only keeps back edges harmless
+while their targets stay in it. Forward blocks avoid the edge by pulling the
+functions forward (420 units, above).
+
+### Peel with dynamic-import step 3
+
+Built from #21184 (`3c884a85d5`): units with literal `import()` move, with
+specifiers rewritten. Real entry, no stubs, forward blocks of at least 100
+units with functions pulled forward, no span limit. Units containing
+`import.meta` or a computed `import()` stay in the entry, as do their
+transitive readers and writers (153 units in all).
+
+| Selection                                          | Result                                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| first 4,800 units: 6 blocks, 523 functions pulled  | accepted in one run, 80 s, 1.15 GiB. The 4,313-unit lazy span moves as one block, `import()` loaders included                                                                                                                                                                                                          |
+| first 5,442 units: 12 blocks, 569 functions pulled | accepted in one run, 133 s, 1.16 GiB: **56% of the entry**                                                                                                                                                                                                                                                             |
+| whole entry: 54 blocks                             | operation 13 refused: `cannot exchange units N and M; the linked state already exposes the region of unit …`, then `… may throw ahead`. The block's units would run ahead of an effectful factory call that stays in the entry, because it reads an `import.meta.url` unit lazily. ~150 s and 0.9 GiB per refusing run |
+
+Without keeping them, a unit that reads `import.meta` is refused when moved
+(`uses import() or import.meta and must stay in its original module`).
+
+The entry's two `import.meta` units both compute `new URL("<absolute
+path>", import.meta.url)`, whose value is independent of the module path.
+PLAN.md: "Move base-independent `import.meta.url` readers".
+
+### Peel with origin-relative `import.meta.url` (#21199)
+
+Built from #21199 (`cf255fc136`, on devel `11050f2a87`): the entry's two
+`new URL("/…", import.meta.url)` units are location-independent and move, so
+nothing stays in the entry. Same forward blocks, no span limit.
+
+| Selection                                          | Result                                                                                                                                                                 |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| whole entry: 48 blocks, 889 functions pulled       | operations 1–38 pass; operation 39 refused: `cannot exchange units 9727 and 9709; unit 9709 may throw ahead of units it follows in the source`. 292 s, 0.9 GiB per run |
+| first 8,785 units: 38 blocks, 802 functions pulled | accepted in one run, 311 s, 1.48 GiB: **90.5% of the entry's 9,707 executable units**                                                                                  |
+
+Block 39 holds 40 `const` declarations and 60 function declarations, with no
+expression statements. Unit 9709 is outside the entry's ordinals (0–9,708).
+Under the default stand-in mode, the vendor chunk is one opaque unit with id 9709. The graph has no unit 9727 (input size 9,710), so that id comes from
+the move itself.
+
+Bisection: keep blocks 1–38 and re-plan block 39 as forward blocks of 10, with
+the same function pulling and cut rules (9 blocks). Blocks 39a–39d (units
+8786–8825) pass. Block 39e (8826–8835) is refused:
+`cannot exchange units 8809 and 8816; unit 8825 may throw ahead`. The
+refusal names units of the already moved blocks 39c and 39d, not of 39e.
+
+Each block's import list (the predicted `importOrder`, which the CLI
+accepted) names only earlier blocks and the original providers. So ECMA-262
+evaluation order would keep 39c before 39d. The schedule the checker compares
+puts unit 8825 (39d) ahead of 8809 (39c). Root cause: the
+synthetic template-object provider. `LinkedInput.installTemplates` gives each
+live tagged-template site a `const` in a provider module, with ids from the
+input size (9710) upward. The entry's 37 sites, in source order, take ids
+9710–9746. Id 9727 is the 18th site, inside a block-39 unit whose 14 sites
+are all inside a function body. The provider is linked into every module
+that reads a site. Moving a module's sites out changes where the provider
+evaluates relative to that module's other imports. The checker then has to
+commute template allocations with the imported unit (here the vendor
+stand-in) and refuses (`may throw ahead`). In JavaScript a template object
+is allocated lazily, at the site, so the provider's position is a modelling
+artifact.
+
+Minimal repro, independent of the app:
+
+```js
+// vendor.js
+export const tag = (s) => s.raw.join("|");
+// entry.mjs
+import { tag } from "./vendor.js";
+function early() {
+  return tag`a${1}b`;
+}
+function late() {
+  return tag`c${2}d`;
+}
+export const result = [early, late];
+```
+
+Moving `early` alone is accepted. Moving both is refused with `cannot exchange
+units 6 and 4; unit 4 may throw ahead` (4 = the vendor module, 6 = a template
+object). It is refused the same way when the vendor module has no other
+statement, and with `--lower-all`.
+
+Keeping block 39's template-site units in the entry avoids the provider
+refusal, but the block's effectful initializers then cannot run ahead of the
+kept arrow `const` (`cannot exchange units … may throw ahead`). The peel stays
+at 90.5%. PLAN.md: "Template-object provider ordering".
+
+### Whole entry peeled (2026-12-01)
+
+Built from devel `3b8627f7e2` merged with #21207 (the template-object provider
+always runs first) and #21208 (exchange refusals name modules and schedule
+positions). Same forward blocks: functions pulled forward, no span limit,
+nothing kept in the entry, real input, no stubs.
+
+| Log                                                                                         | Result                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| whole entry, 48 blocks                                                                      | operations 1–46 pass; the first 46 blocks (9,585 units) are accepted in one run (375 s, 1.15 GiB, measured by the #21207 author on the same plan). Operation 47 refused: `cannot exchange units 9485 and 9486; unit 9506 may throw ahead`. The module order after the move is `… block 43, block 45, block 44, block 46, entry` |
+| blocks 44–47 merged into one                                                                | **accepted: all 9,707 executable units in 45 workers, 337 s, 1.17 GiB**. The entry keeps its imports and export list                                                                                                                                                                                                            |
+| whole entry, 48 blocks, with #21210 added (graph moves keep an importer's earlier requests) | **accepted: all 9,707 units in 48 workers, no merge, 381 s, 1.17 GiB** (377 s in the #21210 author's run)                                                                                                                                                                                                                       |
+
+Why operation 47 is refused: blocks 44 and 45 import neither each other.
+Once block 46 moves out, no unit or export left in the entry reads block 44,
+so the planner drops the entry's import of it. The entry still imports block
+45 directly, so block 45 now evaluates before block 44, which ESM would do
+too. Merging the tail blocks avoids it. #21210 keeps an importer's earlier
+requests, and with it all 48 blocks are accepted unmerged.
+
+### Trajectory, 2026-11-30 to 2026-12-01
+
+Entry executable units peeled front to back in one accepted run (of 9,707):
+
+| Units | Share | Enabled by                                                                                    |
+| ----: | ----: | --------------------------------------------------------------------------------------------- |
+|   420 |    4% | forward blocks over devel with #21114–#21122 (#21151)                                         |
+| 4,800 |   49% | dynamic-import step 3, units with literal `import()` move (#21184)                            |
+| 5,442 |   56% | same, the whole stretch before units kept with `import.meta.url` readers (#21194)             |
+| 8,785 | 90.5% | origin-relative `import.meta.url` units move (#21199; #21201)                                 |
+| 9,585 | 98.7% | template-object provider always first (#21207, open)                                          |
+| 9,707 |  100% | #21207 plus merging the last four blocks (peel script); 48 unmerged blocks with #21210 (open) |
 
 ## Timing and memory
 

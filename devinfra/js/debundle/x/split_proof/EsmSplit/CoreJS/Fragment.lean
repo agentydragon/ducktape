@@ -1,4 +1,8 @@
-import EsmSplit.CoreJS.Syntax
+module
+
+public import EsmSplit.CoreJS.Syntax
+
+@[expose] public section
 
 /-!
 # CoreJS: the statements whose footprint is proved
@@ -255,3 +259,5 @@ theorem movesOk_iff (ss : List Stmt) (order : List Nat) :
   | cons a l ih => simp [movesOk, List.pairwise_cons, ih, mayMoveAt_toArray]
 
 end CoreJS
+
+end

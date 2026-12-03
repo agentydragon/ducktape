@@ -1,27 +1,28 @@
-"""Own PolicySets and PolicyBindings created by a system-test case."""
+"""Own PolicyService records created by a system-test case."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
 from uuid import uuid4
 
+from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.action_service.policies.resources import ACTION_RULE_TYPE, ACTIONS_READY_CONDITION
-from agentplane.crd_group import GROUP, VERSION
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.policy_sets import POLICY_BINDINGS_PLURAL, POLICY_SETS_PLURAL
+from agentplane.policy.v1 import policy_service_pb2
 from agentplane.system_tests.driver.cleanup import finish_cleanup
 from agentplane.system_tests.driver.cluster import Cluster
+from agentplane.system_tests.driver.policy_service import policy_client, policy_manager_client
 from agentplane.system_tests.driver.tracing import tracer
 
-# A status write follows the informer's next watch event; the bound covers a relist after a
-# dropped watch, not a healthy round trip.
+# Allow the reader to reconnect and report readiness from a new snapshot.
 POLICY_READY_SECONDS = 120.0
+
+type PolicyKind = Literal["set", "binding", "credential", "account"]
 
 
 class PolicyObjectNotReadyError(Exception):
@@ -33,11 +34,19 @@ class PolicyBindingPresentError(Exception):
 
 
 @dataclass
+class _CreatedPolicy:
+    kind: PolicyKind
+    name: str
+    key: str = field(default_factory=lambda: str(uuid4()))
+    uid: str | None = None
+
+
+@dataclass
 class PolicyObjects:
-    """Policy resources written with this test's kubeconfig and removed when its scope ends."""
+    """PolicyService records removed when the scope ends."""
 
     cluster: Cluster
-    created: list[tuple[str, str]] = field(default_factory=list)
+    created: list[_CreatedPolicy] = field(default_factory=list)
 
     async def __aenter__(self) -> PolicyObjects:
         return self
@@ -50,32 +59,74 @@ class PolicyObjects:
             (await finish_cleanup(self._delete_all())).propagate(exc, note="Policy resource cleanup also failed")
         return False
 
-    async def _create(self, kind: str, plural: str, name: str, spec: dict[str, Any]) -> str:
-        body = {"apiVersion": f"{GROUP}/{VERSION}", "kind": kind, "metadata": {"name": name}, "spec": spec}
-        await self.cluster.kubectl("create", "-f", "-", body=body)
-        self.created.append((plural, name))
+    async def _create(self, kind: PolicyKind, name: str, spec: dict[str, Any]) -> str:
+        owned = _CreatedPolicy(kind, name)
+        async with policy_manager_client(self.cluster) as manager:
+            self.created.append(owned)
+            created: (
+                policy_service_pb2.PolicySet
+                | policy_service_pb2.PolicyBinding
+                | policy_service_pb2.EgressCredential
+                | policy_service_pb2.ManagedServiceAccount
+            )
+            match kind:
+                case "set":
+                    created = await manager.create_policy_set(name, spec, idempotency_key=owned.key)
+                case "binding":
+                    created = await manager.create_policy_binding(name, spec, idempotency_key=owned.key)
+                case "credential":
+                    created = await manager.create_egress_credential(name, spec, idempotency_key=owned.key)
+                case "account":
+                    created = await manager.create_managed_service_account(name, spec, idempotency_key=owned.key)
+            owned.uid = created.identity.uid
         return name
 
+    async def create_set(self, name: str, rules: list[dict[str, Any]]) -> str:
+        return await self._create("set", name, {"rules": rules})
+
+    async def create_egress_credential(self, name: str, spec: dict[str, Any]) -> str:
+        return await self._create("credential", name, spec)
+
+    async def create_managed_service_account(self, name: str) -> str:
+        return await self._create("account", name, {})
+
     async def create_policy_set(self, name: str, auto_approve: list[dict[str, Any]]) -> str:
-        rules = [{"type": ACTION_RULE_TYPE, "policy": policy} for policy in auto_approve]
-        return await self._create("PolicySet", POLICY_SETS_PLURAL, name, {"rules": rules})
+        return await self.create_set(name, [{"type": ACTION_RULE_TYPE, "policy": policy} for policy in auto_approve])
 
     async def create_binding(
         self, name: str, *, sandbox: environment_service_pb2.EnvironmentDescriptor, policy_sets: list[str]
     ) -> str:
-        subject = {"identity": {"name": sandbox.identity_name}}
-        return await self._create(
-            "PolicyBinding", POLICY_BINDINGS_PLURAL, name, {"subject": subject, "policySets": policy_sets}
+        return await self.create_identity_binding(name, identity_name=sandbox.identity_name, policy_sets=policy_sets)
+
+    async def create_identity_binding(self, name: str, *, identity_name: str, policy_sets: list[str]) -> str:
+        subject = {"identity": {"name": identity_name}}
+        return await self._create("binding", name, {"subject": subject, "policySets": policy_sets})
+
+    async def revoke_binding(self, name: str) -> None:
+        uid = next(
+            (owned.uid for owned in reversed(self.created) if owned.kind == "binding" and owned.name == name), None
         )
+        async with policy_manager_client(self.cluster) as manager:
+            await manager.delete_policy_binding(name, record_uid=uid)
+
+    async def get_policy_set(self, name: str) -> policy_service_pb2.PolicySet:
+        async with policy_manager_client(self.cluster) as manager:
+            found = await manager.get_policy_set(name)
+        if found is None:
+            raise LookupError(f"PolicySet/{name} is missing")
+        return found
+
+    async def get_binding(self, name: str) -> policy_service_pb2.PolicyBinding:
+        async with policy_manager_client(self.cluster) as manager:
+            found = await manager.get_policy_binding(name)
+        if found is None:
+            raise LookupError(f"PolicyBinding/{name} is missing")
+        return found
 
     async def ensure_basic_binding(self, sandbox: environment_service_pb2.EnvironmentDescriptor) -> None:
-        inventory = json.loads(await self.cluster.kubectl("get", POLICY_BINDINGS_PLURAL, "-o", "json"))
-        names = [
-            binding["metadata"]["name"]
-            for binding in inventory["items"]
-            if binding.get("spec", {}).get("subject", {}).get("identity", {}).get("name") == sandbox.identity_name
-            and "basic-identity" in binding.get("spec", {}).get("policySets", [])
-        ]
+        async with policy_client(self.cluster) as client:
+            bindings = await client.bindings_for_identity(sandbox.identity_name)
+        names = [binding.identity.name for binding in bindings if "basic-identity" in binding.spec.policy_sets]
         if not names:
             names = [
                 await self.create_binding(
@@ -98,48 +149,92 @@ class PolicyObjects:
         return set_name, binding_name
 
     async def expire_binding(self, name: str) -> None:
-        """Set `expiresAt` in the past and wait until the Policy Controller deletes the binding."""
+        """Set the binding's expiry in the past and wait for the sweeper to remove it."""
         past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat().replace("+00:00", "Z")
-        await self.cluster.kubectl(
-            "patch", POLICY_BINDINGS_PLURAL, name, "--type=merge", "-p", json.dumps({"spec": {"expiresAt": past}})
-        )
-        # Yield during policy propagation so the other harness can continue its scenario.
-        async for attempt in AsyncRetrying(
-            stop=stop_after_delay(POLICY_READY_SECONDS),
-            wait=wait_fixed(1),
-            retry=retry_if_exception_type(PolicyBindingPresentError),
-            reraise=True,
-        ):
-            with attempt:
-                if await self.cluster.kubectl("get", POLICY_BINDINGS_PLURAL, name, "--ignore-not-found", "-o", "name"):
-                    raise PolicyBindingPresentError(f"{POLICY_BINDINGS_PLURAL}/{name}")
-
-    async def wait_actions_ready(self, name: str) -> None:
-        """Wait until ActionsReady is True for the binding's current generation."""
-        with tracer.start_as_current_span("system_test.mcp.policy_ready"):
+        async with policy_manager_client(self.cluster) as manager:
+            binding = await manager.get_policy_binding(name)
+            if binding is None:
+                return
+            await manager.update_policy_binding(
+                name, binding.identity.uid, {**MessageToDict(binding.spec), "expiresAt": past}
+            )
             async for attempt in AsyncRetrying(
                 stop=stop_after_delay(POLICY_READY_SECONDS),
                 wait=wait_fixed(1),
-                retry=retry_if_exception_type(PolicyObjectNotReadyError),
+                retry=retry_if_exception_type(PolicyBindingPresentError),
                 reraise=True,
             ):
                 with attempt:
-                    obj = json.loads(await self.cluster.kubectl("get", POLICY_BINDINGS_PLURAL, name, "-o", "json"))
-                    conditions = obj.get("status", {}).get("conditions", [])
-                    ready = [c for c in conditions if c["type"] == ACTIONS_READY_CONDITION]
-                    generation = obj["metadata"]["generation"]
-                    if not ready or ready[0].get("observedGeneration") != generation or ready[0]["status"] != "True":
-                        # False is also how a set not yet seen reads, so only the deadline makes it final.
-                        raise PolicyObjectNotReadyError(
-                            f"{POLICY_BINDINGS_PLURAL}/{name} generation {generation}: {ready}"
-                        )
+                    if await manager.get_policy_binding(name) is not None:
+                        raise PolicyBindingPresentError(f"PolicyBinding/{name}")
+
+    async def wait_actions_ready(self, name: str) -> None:
+        await self.wait_ready(name, ACTIONS_READY_CONDITION)
+
+    async def wait_ready(self, name: str, condition_type: str) -> None:
+        """Wait until the named condition is True for the binding's current generation."""
+        with tracer.start_as_current_span("system_test.policy_ready"):
+            async with policy_manager_client(self.cluster) as manager:
+                async for attempt in AsyncRetrying(
+                    stop=stop_after_delay(POLICY_READY_SECONDS),
+                    wait=wait_fixed(1),
+                    retry=retry_if_exception_type(PolicyObjectNotReadyError),
+                    reraise=True,
+                ):
+                    with attempt:
+                        obj = await manager.get_policy_binding(name)
+                        if obj is None:
+                            raise PolicyObjectNotReadyError(f"PolicyBinding/{name} is missing")
+                        if not any(
+                            condition.type == condition_type
+                            and condition.observed_generation == obj.generation
+                            and condition.status == "True"
+                            for condition in obj.status.conditions
+                        ):
+                            raise PolicyObjectNotReadyError(f"PolicyBinding/{name} generation {obj.generation}")
 
     async def _delete_all(self) -> None:
+        if not self.created:
+            return
         failures: list[BaseException] = []
-        for plural, name in reversed(self.created):
-            try:
-                await self.cluster.kubectl("delete", plural, name, "--ignore-not-found")
-            except BaseException as error:
-                failures.append(error)
+        async with policy_manager_client(self.cluster) as manager:
+            for owned in reversed(self.created):
+                try:
+                    uid = owned.uid
+                    if uid is None:
+                        record: (
+                            policy_service_pb2.PolicySet
+                            | policy_service_pb2.PolicyBinding
+                            | policy_service_pb2.EgressCredential
+                            | policy_service_pb2.ManagedServiceAccount
+                            | None
+                        )
+                        match owned.kind:
+                            case "set":
+                                record = await manager.get_policy_set(owned.name, create_idempotency_key=owned.key)
+                            case "binding":
+                                record = await manager.get_policy_binding(owned.name, create_idempotency_key=owned.key)
+                            case "credential":
+                                record = await manager.get_egress_credential(
+                                    owned.name, create_idempotency_key=owned.key
+                                )
+                            case "account":
+                                record = await manager.get_managed_service_account(
+                                    owned.name, create_idempotency_key=owned.key
+                                )
+                        if record is None:
+                            continue
+                        uid = record.identity.uid
+                    match owned.kind:
+                        case "set":
+                            await manager.delete_policy_set(owned.name, record_uid=uid)
+                        case "binding":
+                            await manager.delete_policy_binding(owned.name, record_uid=uid)
+                        case "credential":
+                            await manager.delete_egress_credential(owned.name, record_uid=uid)
+                        case "account":
+                            await manager.delete_managed_service_account(owned.name, record_uid=uid)
+                except BaseException as error:
+                    failures.append(error)
         if failures:
             raise BaseExceptionGroup("Policy resource cleanup failed", failures)
