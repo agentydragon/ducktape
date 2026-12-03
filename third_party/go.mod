@@ -103,7 +103,7 @@ require (
 
 // Direct dependencies for agentplane/mcp_edge/internal/authserver (the OAuth authorization server external MCP clients use)
 // Gotcha: op.Server and op.RegisterServer "may change until v4", in a v3 minor release too.
-require github.com/zitadel/oidc/v3 v3.51.16
+require github.com/zitadel/oidc/v3 v3.53.2
 
 // Direct dependencies for agentplane/net/peertls (shared SPIFFE peer TLS across Agentplane services)
 require github.com/spiffe/go-spiffe/v2 v2.10.0
@@ -342,10 +342,10 @@ require (
 )
 
 require (
-	github.com/bmatcuk/doublestar/v4 v4.10.3 // indirect
+	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/cilium/ebpf v0.16.0 // indirect
 	github.com/coreos/go-systemd/v22 v22.8.0
-	github.com/go-chi/chi/v5 v5.3.2 // indirect
+	github.com/go-chi/chi/v5 v5.5.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/gorilla/securecookie v1.1.2
