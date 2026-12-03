@@ -607,6 +607,36 @@ into the proxy also gives that code access to the proxy's interception CA key an
 credentials. A separate process preserves that isolation. Either deployment can use the existing
 policy store for inference grants. [Ingress network policy](../../cluster/cdk8s/agentplane/llm_ingress.py)
 
+### How should a sandbox sidecar reach Agentplane services?
+
+Today a hosted harness calls the configured model URL. Its sidecar knows the inference
+host and port and the exact SPIFFE identity to expect there. It asks central egress to
+open a CONNECT tunnel to that address, then presents the sandbox certificate to the inference
+listener through the tunnel. Central also lists the address as a permitted tunnel target
+and records admission before dialing. Inference authorizes the model request. Actions and
+Sessions have similar HTTP routes. For gRPC, the sidecar maps a local service prefix to
+the destination. The chart already derives addresses from service references. The sidecar
+reads its routes at startup.
+[HTTP routes](../../cluster/cdk8s/agentplane/workload_routes.py) · [gRPC routes](../../cluster/cdk8s/agentplane/platform_routes.py) · [Tunnel targets](../../cluster/cdk8s/agentplane/chart.py) · [Tunnel admission](https://github.com/agentydragon/ducktape/blob/e4e6fb9440ab0d439b7795129041d2d605482cbb/agentplane/egress/internal/proxy/passthrough.go)
+
+**Recommendation for review.** Let a sidecar dial a configured workload-facing service
+directly over mutual TLS when it can reach that service and the service enforces the
+required authority. In staging, inference is a candidate once its spending and revocation
+contract is settled. This would let a hosted harness open a model stream during an outage
+confined to egress admission history. Central would no longer record the tunnel opening.
+That record describes a connection, which can carry several requests. Decide whether that
+evidence is needed and where to record it. Opening a
+direct network path also makes the listener reachable from other processes sharing the
+sandbox network. Check which methods and authentication modes the listener exposes there.
+
+A remote Environment that can reach only one Agentplane address has a reason to keep the
+tunnel. The sidecar still needs a stable service name and expected peer identity. Only the
+gateway needs to resolve that name on the private network. In either layout, stable service
+names let replicas move without a sidecar rollout. Use deployment configuration and the
+existing service references to generate the routes and network rules each installation needs.
+Compare the two paths on inference before migrating other services. The current rollout
+preserves the hosted CONNECT path.
+
 ### How should the proxy read policy?
 
 The proxy watches Identities, PolicySets, PolicyBindings and credential definitions through
