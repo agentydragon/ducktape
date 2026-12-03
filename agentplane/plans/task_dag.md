@@ -3722,7 +3722,7 @@ flowchart LR
     ACTION_POLICY_IDENTITY_SUBJECT[Unscheduled decision: read an Identity's Action policy]
     POLICY_SUBJECTS_IDENTITY_ONLY -. ServiceAccount subject shape .-> ACTION_POLICY_IDENTITY_SUBJECT
     ACTION_POLICY_IDENTITY_SUBJECT -. Policies tab Action section .-> SANDBOX_IDENTITY_SURFACES
-    IDENTITY_VIEW_READINESS[Unscheduled: check every Identity-view service reports ready only once the view is current]
+    IDENTITY_VIEW_READINESS[Unscheduled: check first Identity snapshot readiness in Actions, Environments and egress]
     IDENTITY_OWNERSHIP_DESIGN -. cross-store invariants .-> RECORD_COLOCATION_DESIGN
     IDENTITY_CROSSPLANE_PROVIDER[Exercise the Identity provider against PolicyService in k3s]
     IDENTITY_DB_CUTOVER[Verify Identity consumers on staging]
@@ -4024,17 +4024,16 @@ Ready. Both now call `identitycache.GateHealth(ctx, status, view.WaitCurrent)` (
 added in #20597).
 
 Notification waits for the first Identity snapshot before startup completes. MCP edge includes the
-view in its readiness check. LLM ingress starts the cache asynchronously and registers an immediately
-serving gRPC health server. Exercise its staging probe with the first snapshot withheld, then publish
-the snapshot and verify an Identity-authenticated call succeeds. Use the existing readiness gate if
-the probe reports ready early. [LLM ingress listener](../llm_ingress/internal/server/runtime.go)
+view in its readiness check. Standalone LLM ingress now gates readiness on the first snapshot. Its
+serving test withholds the snapshot, publishes it, then verifies an Identity-authenticated ModelConfig
+call succeeds. [LLM ingress readiness](https://github.com/agentydragon/ducktape/pull/21779)
 
 Check the remaining consumers in Actions, Environments and egress for the same startup window.
 Only the first snapshot gates readiness; a later PolicyService outage is still ridden out by the
 view's grace. Gating makes a new pod wait for the Policy Controller, so a rollout stalls rather than serving
 UNAVAILABLE; check that no service the Policy Controller itself depends on is gated on it.
 
-**Exit:** each service above is gated, or recorded as not needing it (no readiness
+**Exit:** each remaining service is gated, or recorded as not needing it (no readiness
 probe, or it cannot receive an Identity-authenticated call before the view is current).
 
 ### `SESSION_SUBAGENT_DELEGATION` — a Session creates and messages a sub-Session
