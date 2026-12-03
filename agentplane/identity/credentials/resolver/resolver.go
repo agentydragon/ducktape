@@ -99,15 +99,36 @@ func NewKubernetes(config *rest.Config, namespaces []string, identities Identity
 // it and the live record on every call. Headers, metadata and request bodies never select the
 // subject.
 func (r *Resolver) Resolve(ctx context.Context, leaf *x509.Certificate) (Peer, error) {
-	if leaf == nil || time.Now().Before(leaf.NotBefore) || time.Now().After(leaf.NotAfter) ||
+	workload, err := WorkloadIDFromCertificate(leaf)
+	if err != nil {
+		return Peer{}, err
+	}
+	return r.ResolveID(ctx, workload)
+}
+
+// WorkloadIDFromCertificate checks the leaf's validity, client EKU and canonical workload ID.
+// The receiver must verify its signature and trust chain at the TLS boundary.
+func WorkloadIDFromCertificate(leaf *x509.Certificate) (workloadid.ID, error) {
+	now := time.Now()
+	if leaf == nil || now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) ||
 		!slices.Contains(leaf.ExtKeyUsage, x509.ExtKeyUsageClientAuth) {
-		return Peer{}, fmt.Errorf("%w: not a valid client certificate", ErrRefused)
+		return workloadid.ID{}, fmt.Errorf("%w: not a valid client certificate", ErrRefused)
 	}
 	id, err := x509svid.IDFromCert(leaf)
 	if err != nil {
-		return Peer{}, fmt.Errorf("%w: %w", ErrRefused, err)
+		return workloadid.ID{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}
 	workload, err := workloadid.Parse(id.String())
+	if err != nil {
+		return workloadid.ID{}, fmt.Errorf("%w: %w", ErrRefused, err)
+	}
+	return workload, nil
+}
+
+// ResolveID checks a verified workload ID against the live registration and Identity.
+// Its caller must obtain the ID from the locally verified TLS peer.
+func (r *Resolver) ResolveID(ctx context.Context, workload workloadid.ID) (Peer, error) {
+	uri, err := workload.URI()
 	if err != nil {
 		return Peer{}, fmt.Errorf("%w: %w", ErrRefused, err)
 	}
@@ -124,7 +145,7 @@ func (r *Resolver) Resolve(ctx context.Context, leaf *x509.Certificate) (Peer, e
 	if !record.DeletionTimestamp.IsZero() {
 		return Peer{}, fmt.Errorf("%w: WorkloadCredential %s is being deleted", ErrRefused, key)
 	}
-	if uri, _ := workload.URI(); record.Status.CredentialID != workload.CredentialID || record.Status.URI != uri {
+	if record.Status.CredentialID != workload.CredentialID || record.Status.URI != uri {
 		return Peer{}, fmt.Errorf("%w: WorkloadCredential %s no longer issues credential %s", ErrRefused, key, workload.CredentialID)
 	}
 	peer := Peer{Workload: workload, Owner: metav1.GetControllerOfNoCopy(&record)}

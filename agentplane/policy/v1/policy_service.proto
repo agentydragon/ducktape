@@ -36,6 +36,9 @@ service PolicyService {
   rpc ListPolicySetNames(ListPolicySetNamesRequest) returns (ListPolicySetNamesResponse) {
     option (google.api.http) = {get: "/v1/policy-set-names"};
   }
+  // Resolves the current registration for a workload certificate already verified by the caller.
+  // This read does not verify a TLS peer or confer authority to write registrations.
+  rpc ResolveWorkloadCredential(ResolveWorkloadCredentialRequest) returns (ResolveWorkloadCredentialResponse);
   // Creates the set and binding for the caller that launched one exact Sandbox.
   rpc PutSandboxLauncherGrant(PutSandboxLauncherGrantRequest) returns (PutSandboxLauncherGrantResponse);
   // CRUD for policy records in the policy namespace.
@@ -232,6 +235,33 @@ message ListPolicySetNamesRequest {}
 message ListPolicySetNamesResponse {
   repeated string names = 1;
   repeated string launcher_names = 2;
+}
+
+message ResolveWorkloadCredentialRequest {
+  // Canonical workload SPIFFE URI from the verified TLS client leaf. Includes the exact
+  // registration namespace, name and credential ID. Never taken from a request header or body
+  // supplied by the workload to the verifier.
+  string uri = 1;
+}
+
+message ResolveWorkloadCredentialResponse {
+  // The live Identity in the policy namespace, including its exact UID.
+  PolicyResourceIdentity identity = 1;
+  // The registration's controller reference, if present. It is provenance from the live
+  // registration, not an independent liveness check of the owner.
+  agentplane.proto.OwnerReference owner = 2;
+  // The incarnation accepted for this credential ID. Absent for a standing registration.
+  oneof accepted_binding {
+    string pod_uid = 3;
+    string vmi_uid = 4;
+  }
+  // The Pod the owner named for this binding, once known. For a VMI, this is its launcher Pod.
+  ResolvedWorkloadPod pod = 5;
+}
+
+message ResolvedWorkloadPod {
+  string name = 1;
+  string uid = 2;
 }
 
 message PutSandboxLauncherGrantRequest {

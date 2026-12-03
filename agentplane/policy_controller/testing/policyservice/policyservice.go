@@ -81,7 +81,7 @@ func ForTest(t *testing.T, config *rest.Config, namespace, clientURI string) *Fi
 // write. Identity records always live in PostgreSQL.
 func ServeObjects(t *testing.T, objects client.WithWatch, namespace, clientURI string) identitycache.Peer {
 	t.Helper()
-	peer, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI)
+	peer, _, _ := serve(t, objects, namespace, openRecords(t), nil, clientURI, workloadResolution{})
 	return peer
 }
 
@@ -125,20 +125,30 @@ func ServeClaimOwner(t *testing.T, namespace, ownerURI, ownerKind string) identi
 	if err := policyapi.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	peer, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI)
+	peer, _, _ := serve(t, clientfake.NewClientBuilder().WithScheme(scheme).Build(), namespace, records, map[string]policyrpc.ClaimOwnerKind{ownerURI: kind}, ownerURI, workloadResolution{})
 	return peer
 }
 
-func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string) (identitycache.Peer, identitycache.Peer) {
+type workloadResolution struct {
+	reader     string
+	namespaces []string
+}
+
+func serve(t *testing.T, objects client.WithWatch, namespace string, records *identitystore.Store, claimOwners map[string]policyrpc.ClaimOwnerKind, clientURI string, lookup workloadResolution) (identitycache.Peer, identitycache.Peer, identitycache.Peer) {
 	t.Helper()
 	readers := []string{clientURI}
 	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
 	if !slices.Contains(readers, managers[0]) {
 		readers = append(readers, managers[0])
 	}
-	service, err := policyrpc.New(namespace, nil, objects, readers, []string{clientURI}, managers, claimOwners, records)
+	service, err := policyrpc.New(namespace, lookup.namespaces, objects, readers, []string{clientURI}, managers, claimOwners, records)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if lookup.reader != "" {
+		if err := service.ConfigureWorkloadResolution([]string{lookup.reader}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -171,5 +181,9 @@ func serve(t *testing.T, objects client.WithWatch, namespace string, records *id
 			},
 		}
 	}
-	return peer(clientURI), peer(peertls.CrossplaneProviderAgentplaneURI)
+	var lookupPeer identitycache.Peer
+	if lookup.reader != "" {
+		lookupPeer = peer(lookup.reader)
+	}
+	return peer(clientURI), peer(peertls.CrossplaneProviderAgentplaneURI), lookupPeer
 }
