@@ -15,8 +15,10 @@ _SRCS = [
     "policy_objects.go",
     "sandbox_bindings.go",
     "service.go",
+    "standing_workloads.go",
     "watches.go",
     "workload_credentials.go",
+    "workload_writers.go",
 ]
 
 _DEPS = [
@@ -25,6 +27,7 @@ _DEPS = [
     "//agentplane/grpc/streaming",
     "//agentplane/identity/auth",
     "//agentplane/identity/credentials/api/v1alpha1",
+    "//agentplane/identity/credentials/requester",
     "//agentplane/identity/credentials/resolver",
     "//agentplane/identity/credentials/workloadid",
     "//agentplane/net/peertls",

@@ -30,6 +30,7 @@ const (
 // config holds the required YAML settings plus the explicitly named runtime Secret inputs.
 // DatabaseURL and the Web Push private key are never read from the settings file.
 type config struct {
+	PolicyServiceWorkloadWriter bool            `mapstructure:"policy_service_workload_writer"`
 	ServiceReaders              []string        `mapstructure:"service_readers"`
 	OperatorServices            []string        `mapstructure:"operator_services"`
 	ConnectionDelegationService string          `mapstructure:"connection_delegation_service"`

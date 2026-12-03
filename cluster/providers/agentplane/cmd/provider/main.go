@@ -58,6 +58,11 @@ func run() error {
 	if err := policy.Setup(mgr, service); err != nil {
 		return err
 	}
+	if settings.StandingWorkloadRegistrations {
+		if err := policy.SetupStandingWorkloads(mgr, service); err != nil {
+			return err
+		}
+	}
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return err
 	}

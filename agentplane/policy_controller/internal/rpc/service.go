@@ -37,6 +37,7 @@ type Service struct {
 	objects                client.WithWatch
 	workloadResolver       *resolver.Resolver
 	workloadReaderServices []string
+	workloadWriters        WorkloadWriterNamespaces
 	// identities serves the Policy Controller database.
 	identities            identityBackend
 	policies              *identitystore.Store
@@ -237,7 +238,26 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	methods := auth.Methods{policypb.PolicyService_ResolveWorkloadCredential_FullMethodName: workloadReader}
+	workloadWriter, err := s.workloadWriterRule()
+	if err != nil {
+		return nil, err
+	}
+	var standingWriterIDs []string
+	if len(s.workloadWriters.Standing) != 0 {
+		standingWriterIDs = []string{peertls.CrossplaneProviderAgentplaneURI}
+	}
+	standingWriter, err := auth.Services(standingWriterIDs)
+	if err != nil {
+		return nil, err
+	}
+	methods := auth.Methods{
+		policypb.PolicyService_ResolveWorkloadCredential_FullMethodName:          workloadReader,
+		policypb.PolicyService_GetStandingWorkloadRegistration_FullMethodName:    standingWriter,
+		policypb.PolicyService_EnsureStandingWorkloadRegistration_FullMethodName: standingWriter,
+		policypb.PolicyService_RevokeStandingWorkloadRegistration_FullMethodName: standingWriter,
+		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName:         workloadWriter,
+		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName:         workloadWriter,
+	}
 	for _, method := range readerServiceMethods {
 		methods[method] = reader
 	}

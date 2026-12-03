@@ -1,0 +1,237 @@
+package rpc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
+)
+
+type WorkloadWriterNamespaces struct {
+	Sandboxes []string `yaml:"sandbox_controller"`
+	Actions   []string `yaml:"actions"`
+	Standing  []string `yaml:"standing"`
+}
+
+func (s *Service) ConfigureWorkloadWriters(namespaces WorkloadWriterNamespaces) error {
+	for _, namespace := range slices.Concat(namespaces.Sandboxes, namespaces.Actions, namespaces.Standing) {
+		if !slices.Contains(s.workloadNamespaces, namespace) {
+			return fmt.Errorf("workload registration writer namespace must also be an issuer namespace: %q", namespace)
+		}
+	}
+	s.workloadWriters = WorkloadWriterNamespaces{Sandboxes: slices.Clone(namespaces.Sandboxes), Actions: slices.Clone(namespaces.Actions), Standing: slices.Clone(namespaces.Standing)}
+	return nil
+}
+
+func (s *Service) workloadWriterRule() (auth.Rule, error) {
+	var serviceIDs []string
+	if len(s.workloadWriters.Sandboxes) != 0 {
+		serviceIDs = append(serviceIDs, peertls.SandboxControllerURI)
+	}
+	if len(s.workloadWriters.Actions) != 0 {
+		serviceIDs = append(serviceIDs, peertls.ActionsURI)
+	}
+	return auth.Services(serviceIDs)
+}
+
+func validRegistrationUID(value string) bool {
+	parsed, err := uuid.Parse(value)
+	return err == nil && parsed != uuid.Nil && parsed.String() == value
+}
+
+func (s *Service) workloadWriter(ctx context.Context, owner *policypb.WorkloadRegistrationOwner) (string, error) {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return "", err
+	}
+	service, ok := admission.(auth.ServiceAdmission)
+	if !ok {
+		return "", status.Error(codes.PermissionDenied, "workload provisioner service required")
+	}
+	caller := service.Caller.SPIFFEID
+	var allowed []string
+	switch caller {
+	case peertls.SandboxControllerURI:
+		allowed = s.workloadWriters.Sandboxes
+	case peertls.ActionsURI:
+		allowed = s.workloadWriters.Actions
+	}
+	if !slices.Contains(allowed, owner.GetNamespace()) {
+		return "", status.Error(codes.PermissionDenied, "service cannot manage workload registrations in that namespace")
+	}
+	if len(owner.GetName()) > 200 || len(validation.IsDNS1123Subdomain(owner.GetName())) != 0 {
+		return "", status.Error(codes.InvalidArgument, "invalid workload registration name")
+	}
+	return caller, nil
+}
+
+func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, expectedUID string) (requester.Owner, error) {
+	result := requester.Owner{Namespace: owner.GetNamespace(), Name: owner.GetName(), ExpectedUID: types.UID(expectedUID)}
+	if expectedUID != "" && !validRegistrationUID(expectedUID) {
+		return result, status.Error(codes.InvalidArgument, "invalid registration UID")
+	}
+	switch caller {
+	case peertls.SandboxControllerURI:
+		if !validRegistrationUID(owner.GetSandboxUid()) {
+			return result, status.Error(codes.InvalidArgument, "exact Sandbox UID is required")
+		}
+		result.Holder = requester.Controller{Reference: metav1.OwnerReference{
+			APIVersion: sandboxapi.GroupVersion.String(), Kind: sandboxapi.SandboxKind, Name: owner.GetName(),
+			UID: types.UID(owner.GetSandboxUid()), Controller: new(true), BlockOwnerDeletion: new(true),
+		}}
+	case peertls.ActionsURI:
+		if owner.GetSandboxUid() != "" || !validRegistrationUID(owner.GetSubject().GetUid()) ||
+			len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0 {
+			return result, status.Error(codes.InvalidArgument, "an Action box must name a pinned Identity and no Sandbox owner")
+		}
+		// These are the same owner labels the Action Service writes for native boxes.
+		result.Holder = requester.Unowned{Labels: requester.ActionBoxLabels(owner.GetSubject().GetName(), owner.GetSubject().GetUid())}
+	default:
+		return result, status.Error(codes.PermissionDenied, "workload provisioner service required")
+	}
+	return result, nil
+}
+
+func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *policypb.EnsureWorkloadRegistrationRequest) (*policypb.EnsureWorkloadRegistrationResponse, error) {
+	owner := request.GetOwner()
+	caller, err := s.workloadWriter(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := workloadOwner(caller, owner, request.GetExpectedRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	subject := owner.GetSubject()
+	if !validRegistrationUID(subject.GetUid()) || len(validation.IsDNS1123Subdomain(subject.GetName())) != 0 {
+		return nil, status.Error(codes.InvalidArgument, "exact Identity name and UID are required")
+	}
+	if caller == peertls.SandboxControllerURI {
+		var sandbox sandboxapi.Sandbox
+		err := s.objects.Get(ctx, types.NamespacedName{Namespace: resolved.Namespace, Name: resolved.Name}, &sandbox)
+		if apierrors.IsNotFound(err) {
+			return nil, status.Error(codes.NotFound, "Sandbox does not exist")
+		}
+		if err != nil {
+			return nil, unavailable(ctx, err)
+		}
+		if sandbox.UID != types.UID(owner.GetSandboxUid()) || !sandbox.DeletionTimestamp.IsZero() ||
+			sandbox.Spec.Identity == nil || sandbox.Spec.Identity.Name != subject.GetName() {
+			return nil, status.Error(codes.FailedPrecondition, "Sandbox changed or does not name that Identity")
+		}
+	}
+	live, found, err := s.identities.GetIdentityUID(ctx, subject.GetName())
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	if !found || live != subject.GetUid() {
+		return nil, status.Error(codes.FailedPrecondition, "Identity incarnation is not live")
+	}
+	binding, err := registrationBinding(caller, request)
+	if err != nil {
+		return nil, err
+	}
+	writer, err := requester.New(s.objects, s.objects)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	credential, err := writer.Ensure(ctx, requester.Request{
+		Owner: resolved, Subject: requester.Identity{Name: subject.GetName(), UID: types.UID(subject.GetUid())},
+		Binding: binding, ExpectedCredentialID: request.GetExpectedCredentialId(),
+		RequireExisting: binding != nil, WaitForGC: true,
+	})
+	if errors.Is(err, requester.ErrRecordChanged) {
+		return nil, status.Error(codes.Aborted, "workload registration was replaced or rotated")
+	}
+	if apierrors.IsInvalid(err) {
+		return nil, status.Error(codes.InvalidArgument, "invalid workload registration transition")
+	}
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	switch result := credential.(type) {
+	case requester.Issued:
+		return &policypb.EnsureWorkloadRegistrationResponse{State: &policypb.EnsureWorkloadRegistrationResponse_Issued_{
+			Issued: &policypb.EnsureWorkloadRegistrationResponse_Issued{
+				CredentialId: result.ID, Uri: result.URI, SecretName: result.SecretName, Accepted: result.Accepted,
+			},
+		}}, nil
+	case requester.Pending:
+		return &policypb.EnsureWorkloadRegistrationResponse{State: &policypb.EnsureWorkloadRegistrationResponse_Pending_{
+			Pending: &policypb.EnsureWorkloadRegistrationResponse_Pending{Reason: result.Reason, Message: result.Message},
+		}}, nil
+	default:
+		return nil, status.Error(codes.Internal, "invalid workload issuance state")
+	}
+}
+
+func registrationBinding(caller string, request *policypb.EnsureWorkloadRegistrationRequest) (requester.Binding, error) {
+	invalid := status.Error(codes.InvalidArgument, "invalid workload binding")
+	podName, launcherUID := request.GetPodName(), request.GetLauncherUid()
+	switch binding := request.GetBinding().(type) {
+	case nil:
+		if podName != "" || launcherUID != "" {
+			return nil, invalid
+		}
+		return nil, nil
+	case *policypb.EnsureWorkloadRegistrationRequest_PodUid:
+		if !validRegistrationUID(binding.PodUid) || len(validation.IsDNS1123Subdomain(podName)) != 0 || launcherUID != "" {
+			return nil, invalid
+		}
+		if caller == peertls.ActionsURI && (request.GetExpectedRecordUid() == "" ||
+			request.GetExpectedCredentialId() == "" || podName != request.GetOwner().GetName()) {
+			return nil, invalid
+		}
+		return requester.Pod{Name: podName, UID: types.UID(binding.PodUid)}, nil
+	case *policypb.EnsureWorkloadRegistrationRequest_VmiUid:
+		if caller != peertls.SandboxControllerURI || !validRegistrationUID(binding.VmiUid) || (podName == "") != (launcherUID == "") {
+			return nil, invalid
+		}
+		vmi := requester.VMI{UID: types.UID(binding.VmiUid)}
+		if launcherUID != "" {
+			if len(validation.IsDNS1123Subdomain(podName)) != 0 || !validRegistrationUID(launcherUID) {
+				return nil, invalid
+			}
+			vmi.Launcher = &requester.Pod{Name: podName, UID: types.UID(launcherUID)}
+		}
+		return vmi, nil
+	default:
+		return nil, invalid
+	}
+}
+
+func (s *Service) RevokeWorkloadRegistration(ctx context.Context, request *policypb.RevokeWorkloadRegistrationRequest) (*policypb.RevokeWorkloadRegistrationResponse, error) {
+	owner := request.GetOwner()
+	caller, err := s.workloadWriter(ctx, owner)
+	if err != nil {
+		return nil, err
+	}
+	if caller == peertls.ActionsURI && request.GetRecordUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "exact registration UID is required for box revocation")
+	}
+	resolved, err := workloadOwner(caller, owner, request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	writer, err := requester.New(s.objects, s.objects)
+	if err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	if err := writer.Revoke(ctx, resolved); err != nil {
+		return nil, unavailable(ctx, err)
+	}
+	return &policypb.RevokeWorkloadRegistrationResponse{}, nil
+}

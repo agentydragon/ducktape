@@ -64,6 +64,8 @@ func (VMI) isBinding() {}
 type Owner struct {
 	Namespace, Name string
 	Holder          Holder
+	// ExpectedUID pins operations on a record already observed by its owner.
+	ExpectedUID types.UID
 }
 
 // Holder is a Controller or Unowned.
@@ -86,16 +88,32 @@ func (Unowned) isHolder()    {}
 // UnownedLabel marks a record an Unowned owner requested.
 const UnownedLabel = "agentplane.allegedly.works/unowned-workload-credential"
 
+// ActionBoxLabels identify an ownerless box by the exact delegated Identity.
+func ActionBoxLabels(name, uid string) map[string]string {
+	return map[string]string{
+		ActionBoxIdentityLabel:    name,
+		ActionBoxIdentityUIDLabel: uid,
+	}
+}
+
 // OwnedBy names owner, of kind gvk, as the controller of the record of its own name.
 func OwnedBy(owner metav1.Object, gvk schema.GroupVersionKind) Owner {
 	return Owner{Namespace: owner.GetNamespace(), Name: owner.GetName(), Holder: Controller{Reference: *metav1.NewControllerRef(owner, gvk)}}
 }
 
 // Request is what an owner asks for.
+// ErrRecordChanged means the observed incarnation or its credential is gone.
+var ErrRecordChanged = errors.New("workload credential changed")
+
 type Request struct {
-	Owner   Owner
-	Subject Identity
-	Binding Binding
+	// ExpectedCredentialID optionally fences acceptance to the ID delivered to the workload.
+	ExpectedCredentialID string
+	// RequireExisting forbids creating an already-bound registration. WaitForGC never deletes
+	// the registration of a different Sandbox incarnation, even if the live owner was read.
+	RequireExisting, WaitForGC bool
+	Owner                      Owner
+	Subject                    Identity
+	Binding                    Binding
 }
 
 // Credential is the outcome of Ensure: Pending or Issued.
@@ -139,6 +157,9 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 	var record workloadapi.WorkloadCredential
 	err = r.reader.Get(ctx, key, &record)
 	if apierrors.IsNotFound(err) {
+		if request.RequireExisting || owner.ExpectedUID != "" || request.ExpectedCredentialID != "" {
+			return nil, ErrRecordChanged
+		}
 		record = workloadapi.WorkloadCredential{ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name}, Spec: spec}
 		switch holder := owner.Holder.(type) {
 		case Controller:
@@ -155,12 +176,16 @@ func (r *requester) Ensure(ctx context.Context, request Request) (Credential, er
 	if err != nil {
 		return nil, fmt.Errorf("read WorkloadCredential %s: %w", key, err)
 	}
+	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) ||
+		(request.ExpectedCredentialID != "" && record.Status.CredentialID != request.ExpectedCredentialID) {
+		return nil, ErrRecordChanged
+	}
 	if !record.DeletionTimestamp.IsZero() {
 		return Pending{Reason: "RecordDeleting", Message: fmt.Sprintf("WorkloadCredential %s is being deleted", key)}, nil
 	}
 	if !holds(&record, owner.Holder) {
 		controller := metav1.GetControllerOfNoCopy(&record)
-		if holder, ok := owner.Holder.(Controller); ok && controller != nil && controller.APIVersion == holder.Reference.APIVersion &&
+		if holder, ok := owner.Holder.(Controller); ok && !request.WaitForGC && controller != nil && controller.APIVersion == holder.Reference.APIVersion &&
 			controller.Kind == holder.Reference.Kind && controller.Name == holder.Reference.Name {
 			// An earlier owner of the same name is gone, since this one holds the name now, and
 			// the garbage collector has yet to remove its record.
@@ -196,7 +221,7 @@ func (r *requester) Revoke(ctx context.Context, owner Owner) error {
 	} else if err != nil {
 		return fmt.Errorf("read WorkloadCredential %s: %w", key, err)
 	}
-	if !holds(&record, owner.Holder) {
+	if (owner.ExpectedUID != "" && record.UID != owner.ExpectedUID) || !holds(&record, owner.Holder) {
 		return nil
 	}
 	uid := record.UID

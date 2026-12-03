@@ -117,6 +117,12 @@ func run(c config) error {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
 	defer stopIdentities()
+	if c.PolicyServiceWorkloadWriter {
+		credentials, err = requester.NewPolicyService(policyClient)
+		if err != nil {
+			return err
+		}
+	}
 	claims, err := c.IdentityClaims.owner(func() (identityclaims.Claims, error) {
 		return identityclaims.NewClient(policyClient), nil
 	})
