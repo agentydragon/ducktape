@@ -195,8 +195,8 @@ go_deps.module(
 # `bazel mod tidy` retains the repositories imported by those BUILD files.
 go_deps.module(
     path = "github.com/dustin/go-humanize",
-    sum = "h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=",
-    version = "v1.0.1",
+    sum = "h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=",
+    version = "v1.1.0",
 )
 go_deps.module(
     path = "github.com/go-git/go-git/v5",
