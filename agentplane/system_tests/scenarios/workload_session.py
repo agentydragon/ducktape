@@ -1,9 +1,13 @@
 """Check completed turns and workload identity across a fixture-local handoff."""
 
+import asyncio
 import json
+import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from uuid import uuid4
+
+from tenacity import AsyncRetrying, before_sleep_log, retry_if_exception, wait_fixed
 
 from agentplane.proto import session_pb2
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
@@ -20,6 +24,8 @@ from agentplane.system_tests.driver.session_spec import environment_session_spec
 # gazelle:include_dep @pypi//protobuf
 
 _RUNTIME_CREDENTIAL_LABEL = "agentplane.allegedly.works/environment-runtime-credential"
+_EGRESS_RECONNECT_TIMEOUT = 10
+_LOG = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -30,6 +36,7 @@ async def live_workload_session(
     scripted: ScriptedUpstream,
     *,
     sandbox_prefix: str,
+    reconnect_egress: bool = False,
 ) -> AsyncIterator[tuple[str, Callable[[str, str], Awaitable[None]]]]:
     """Complete a turn, then yield the Sandbox name and a checked next-turn operation."""
     view = await create(f"{sandbox_prefix}-{uuid4().hex[:8]}")
@@ -60,13 +67,26 @@ async def live_workload_session(
         ),
     )
 
-    async def probe_workload_routes() -> None:
+    async def probe_workload_routes(*, after_roll: bool = False) -> None:
         async def cli(*args: str) -> object:
             return json.loads(
                 await cluster.exec(pod.name, CLI, "--json", *args, container=ENVIRONMENT_RUNTIME_CONTAINER)
             )
 
-        rules = await cli("egress", "rules")
+        rules: object
+        if after_roll and reconnect_egress:
+            # Retry only a transient read failure while the existing sidecar reconnects.
+            async with asyncio.timeout(_EGRESS_RECONNECT_TIMEOUT):
+                rules = await AsyncRetrying(
+                    retry=retry_if_exception(
+                        lambda error: isinstance(error, RuntimeError) and '"code":"UNAVAILABLE"' in str(error)
+                    ),
+                    wait=wait_fixed(0.25),
+                    before_sleep=before_sleep_log(_LOG, logging.WARNING),
+                    reraise=True,
+                )(cli, "egress", "rules")
+        else:
+            rules = await cli("egress", "rules")
         assert isinstance(rules, dict)
         assert rules["identity"] == {"name": subject.name, "uid": subject.uid}
         await cluster.exec(pod.name, CLI, "actions", "list", container=ENVIRONMENT_RUNTIME_CONTAINER)
@@ -96,7 +116,7 @@ async def live_workload_session(
 
     async def check_next_turn(command_id: str, prompt: str) -> None:
         await check_incarnation()
-        await probe_workload_routes()
+        await probe_workload_routes(after_roll=True)
         turn, _ = await drive_scripted_turn(
             session,
             command_id=command_id,
