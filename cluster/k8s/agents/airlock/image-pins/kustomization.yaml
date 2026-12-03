@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: git.allegedly.works/ducktape-ci/airlock
-    newTag: devel-20261202093616-81ce228 # {"$imagepolicy": "flux-system:airlock:tag"}
+    newTag: devel-20261203000650-4f4948f # {"$imagepolicy": "flux-system:airlock:tag"}
 # `images:` runs before `replacements` within a Component, so AIRLOCK_IMAGE_TAG gets the pinned tag.
 replacements:
   - source:
