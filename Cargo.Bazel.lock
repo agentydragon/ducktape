@@ -1,5 +1,5 @@
 {
-  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
+  "checksum": "d4f315ef17dca93b08cd79280ea2f89d91ff085e120bdf0881e7f9396cd03b04",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -18386,7 +18386,7 @@
       ],
       "version": "0.3.25"
     },
-    "io-uring 0.7.15": {
+    "io-uring 0.7.17": {
       "build_script_attrs": {},
       "common_attrs": {
         "deps": [
@@ -18419,8 +18419,8 @@
       "package_url": "https://github.com/tokio-rs/io-uring",
       "repository": {
         "Http": {
-          "sha256": "ed3bd0ecfbb87805f538bb7b32e5239ca0763890c623e349860ecba69469f2bb",
-          "url": "https://static.crates.io/crates/io-uring/0.7.15/download"
+          "sha256": "42a8b27af47f173c8ccb750868620435d2afc8190ca314356f9dc29470274123",
+          "url": "https://static.crates.io/crates/io-uring/0.7.17/download"
         }
       },
       "targets": [
@@ -18437,7 +18437,7 @@
           }
         }
       ],
-      "version": "0.7.15"
+      "version": "0.7.17"
     },
     "ipnet 2.12.0": {
       "common_attrs": {
@@ -21170,7 +21170,7 @@
           "selects": {
             "cfg(target_os = \"linux\")": [
               {
-                "id": "io-uring 0.7.15",
+                "id": "io-uring 0.7.17",
                 "target": "io_uring"
               }
             ]
