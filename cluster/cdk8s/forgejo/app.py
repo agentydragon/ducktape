@@ -315,7 +315,7 @@ def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
         NAMESPACE,
         repository=oci_helm_repository(scope, _NAME, NAMESPACE, url="oci://code.forgejo.org/forgejo-helm"),
         chart=_NAME,
-        version="17.1.6",
+        version="17.3.3",
         interval="15m",
         # Extended timeout (PostgreSQL + PVC binding + init containers)
         timeout="15m",

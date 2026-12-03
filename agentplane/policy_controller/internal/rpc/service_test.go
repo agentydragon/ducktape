@@ -296,7 +296,7 @@ func TestNewPolicyMethodsHaveNarrowServiceAdmission(t *testing.T) {
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_GetEgressCredential_FullMethodName, time.Second); (err == nil) != (id == peertls.CrossplaneProviderAgentplaneURI || id == peertls.AppURI) {
 			t.Errorf("credential definition get admission of %s: %v", id, err)
 		}
-		canReport := id != peertls.AppURI && id != peertls.CrossplaneProviderAgentplaneURI && id != peertls.EgressProxyURI
+		canReport := id == peertls.SandboxControllerURI || id == peertls.SessionsURI
 		if _, err := methods.AdmitContext(ctx, policypb.PolicyService_ReportPolicyBindingCondition_FullMethodName, time.Second); (err == nil) != canReport {
 			t.Errorf("condition report admission of %s: %v", id, err)
 		}

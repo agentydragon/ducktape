@@ -3,6 +3,8 @@ package policyview
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,6 +62,11 @@ func TestReadersReceiveTheirPolicyViews(t *testing.T) {
 					for _, binding := range view.GetBindings() {
 						for _, set := range binding.GetPolicySets() {
 							if set.Refused != nil {
+								if binding.Ready != nil {
+									message := fmt.Sprintf("PolicySet %s refused: %s", set.Name, set.GetRefused())
+									replacement := fmt.Sprintf("PolicySet %s refused: <refused>", set.Name)
+									binding.Ready.Message = strings.ReplaceAll(binding.Ready.Message, message, replacement)
+								}
 								set.Refused = proto.String("")
 							}
 						}

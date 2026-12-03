@@ -119,7 +119,7 @@ func TestASubmissionAPolicyAllowsArrivesAllowedWithTheObjectsItWasDecidedOn(t *t
 	evidence := decision.GetPolicy().GetEvidence()
 	set := s.namespace.identities.DatabasePolicySet(t, "test-set")
 	want := &action_servicepb.PolicyEvidence{
-		// The binding as the index held it: ActionsReady may have changed it since.
+		// The binding as the index held it; the stored policy may have changed since.
 		Bindings:   []*action_servicepb.BindingEvidence{{Namespace: s.policy, Name: testPolicyBinder, ResourceVersion: evidence.GetBindings()[0].GetResourceVersion()}},
 		PolicySets: []*action_servicepb.PolicySetEvidence{{Namespace: s.policy, Name: "test-set", Generation: set.Generation}},
 		Matched: &action_servicepb.MatchedPolicy{

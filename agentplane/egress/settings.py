@@ -45,6 +45,11 @@ class Settings(BaseModel):
         "proxy enforces. One deployment serves one set of egress policies; a caller's own namespace is unrelated to it."
     )
     credentials_namespace: str = Field(description="Namespace the rules' Secrets are read from.")
+    resolve_workloads_via_policy_service: bool = Field(
+        default=False,
+        exclude_if=lambda enabled: not enabled,
+        description="Use the live PolicyService WorkloadCredential lookup for this listener.",
+    )
     allowed_service_account_namespaces: frozenset[str] = Field(
         description="Every namespace whose ServiceAccounts may authenticate here, the sandbox namespace included. "
         "An agent this cluster does not host runs where it runs, so naming its namespace is what lets it present a "

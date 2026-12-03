@@ -28,16 +28,16 @@ http_archive(
 )
 
 artifact_pins = use_extension("//devinfra:artifact_pins.bzl", "artifact_pins")
-use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_2_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
+use_repo(artifact_pins, "artifact_pins", "cert_manager_v1_21_3_release", "helm_3_20_2_linux_amd64", "k3s_linux_amd64", "kubevirt_operator_bundle", "kyverno_install", "trust_manager_chart_v0_25_0")
 
 # Bare-k3s PKI fixture inputs. cert-manager's release bundle is the upstream
 # complete installation manifest; trust-manager has no release YAML, so Bazel
 # renders its tagged source chart with this pinned Helm binary.
 artifact_pins.file(
-    name = "cert_manager_v1_21_2_release",
+    name = "cert_manager_v1_21_3_release",
     downloaded_file_path = "cert-manager.yaml",
-    sha256 = "e03b668ec8675214af6b0a671699d088f2601fa3878e0dbe1b41d3feafd1879f",
-    urls = ["https://github.com/cert-manager/cert-manager/releases/download/v1.21.2/cert-manager.yaml"],
+    sha256 = "c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74",
+    urls = ["https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml"],
 )
 artifact_pins.archive(
     name = "trust_manager_chart_v0_25_0",
@@ -369,15 +369,15 @@ http_file(
 http_file(
     name = "crossplane_opentofu_workspaces_crd",
     downloaded_file_path = "opentofu.upbound.io_workspaces.yaml",
-    sha256 = "0768fd4947702d05221dcc8582fa761f0cbdca4f0aa52e0a99de8d1e0c458b38",
-    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.1.10/package/crds/opentofu.upbound.io_workspaces.yaml"],
+    sha256 = "0b2c1ef6ddfd362b7f6db012560dac21b5c041492322c2bb1acedd36711b98f7",
+    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.0/package/crds/opentofu.upbound.io_workspaces.yaml"],
 )
 
 http_file(
     name = "crossplane_opentofu_providerconfigs_crd",
     downloaded_file_path = "opentofu.upbound.io_providerconfigs.yaml",
-    sha256 = "503d7d2ebd3dbae405e2fdd309124d71b61da6d05175f023f51d16b29388a6ae",
-    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.1.10/package/crds/opentofu.upbound.io_providerconfigs.yaml"],
+    sha256 = "2b2a7f8848df72a84b431733488728325daf09b7564ad32dd308bc2f170a2aca",
+    urls = ["https://raw.githubusercontent.com/upbound/provider-opentofu/v1.2.0/package/crds/opentofu.upbound.io_providerconfigs.yaml"],
 )
 
 # Match kube-prometheus-stack's operator version tracked by
@@ -447,8 +447,8 @@ http_file(
 http_file(
     name = "external_secrets_crds_bundle",
     downloaded_file_path = "external-secrets-crds-bundle.yaml",
-    sha256 = "948a27467c69d01db0c4d1975a1409cfeb6716aa5a3278b3de91aeb7569ec151",
-    urls = ["https://raw.githubusercontent.com/external-secrets/external-secrets/v2.10.0/deploy/crds/bundle.yaml"],
+    sha256 = "cbde8a1443d958c8a8c3fa76db1a72182440311ba0a3c40d2e07dcb5e78ce1f7",
+    urls = ["https://raw.githubusercontent.com/external-secrets/external-secrets/v2.15.0/deploy/crds/bundle.yaml"],
 )
 
 # Match cluster/terraform/main/cilium.tf's local.cilium_version.
@@ -510,29 +510,29 @@ http_file(
 http_file(
     name = "cert_manager_certificate_crd",
     downloaded_file_path = "cert-manager.io_certificates.yaml",
-    sha256 = "7ad91029c00ec959d54215b19d3b1a9b7e0247eaa60f987151c2b70d8661f8af",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_certificates.yaml"],
+    sha256 = "d9b9fc3e214fcfb920b82fe07e91fcb527d2920ddd29fcd0c6fa6c18399408a2",
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_certificates.yaml"],
 )
 
 http_file(
     name = "cert_manager_clusterissuer_crd",
     downloaded_file_path = "cert-manager.io_clusterissuers.yaml",
     sha256 = "30008001b78aafb8e110af61359561104b5fafc3a4dc6ac0013245d0ee3fe4ca",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_clusterissuers.yaml"],
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_clusterissuers.yaml"],
 )
 
 http_file(
     name = "cert_manager_issuer_crd",
     downloaded_file_path = "cert-manager.io_issuers.yaml",
     sha256 = "05e37efb02777e0362d24269fa103c2fc11419f9c85e31854ef873e5d9e5c5cc",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_issuers.yaml"],
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_issuers.yaml"],
 )
 
 http_file(
     name = "cert_manager_certificaterequest_crd",
     downloaded_file_path = "cert-manager.io_certificaterequests.yaml",
     sha256 = "74cf3801ab146a1745498de5f3b619cde6f2dc89ae03755084be08129ce726c3",
-    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.2/deploy/crds/cert-manager.io_certificaterequests.yaml"],
+    urls = ["https://raw.githubusercontent.com/cert-manager/cert-manager/v1.21.3/deploy/crds/cert-manager.io_certificaterequests.yaml"],
 )
 
 # Match the deployed version in cluster/cdk8s/cert_manager/trust.py.

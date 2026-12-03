@@ -37,7 +37,7 @@ def _source(
 def chart(app: App) -> Chart:
     chart = Chart(app, "git-repositories", disable_resource_name_hashes=True)
     _source(
-        chart, "external-secrets-source", url="https://github.com/external-secrets/external-secrets.git", tag="v2.10.0"
+        chart, "external-secrets-source", url="https://github.com/external-secrets/external-secrets.git", tag="v2.15.0"
     )
     _source(
         chart,

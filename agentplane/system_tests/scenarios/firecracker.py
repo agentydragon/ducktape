@@ -62,21 +62,33 @@ _CHILD = textwrap.dedent(
 def _probe(*, start: bool, session_id: str, environment: tuple[str, str, str]) -> str:
     script = textwrap.dedent(
         f"""\
-        import json, os, pathlib, subprocess, sys, time
+        import contextlib, json, os, pathlib, subprocess, sys, tempfile, time
         home = pathlib.Path.home()
         assert home == pathlib.Path('/state/home')
         assert home.stat().st_uid == os.getuid()
         assert home.stat().st_mode & 0o777 == 0o700
         (home / 'firecracker-home-proof').touch()
         path = pathlib.Path({_PROCESS_FILE!r})
-        if {start!r}:
-            subprocess.Popen([sys.executable, '-c', {_CHILD!r}, str(path)],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
-        deadline = time.monotonic() + 10
-        while not path.exists():
-            assert time.monotonic() < deadline, 'live child did not start'
-            time.sleep(0.05)
+        with contextlib.ExitStack() as stack:
+            child = None
+            if {start!r}:
+                child_stderr = stack.enter_context(tempfile.TemporaryFile())
+                child = subprocess.Popen([sys.executable, '-c', {_CHILD!r}, str(path)],
+                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=child_stderr, start_new_session=True)
+            deadline = time.monotonic() + 10
+            while not path.exists():
+                if time.monotonic() >= deadline:
+                    message = 'live child did not start'
+                    if child is not None:
+                        status = child.poll()
+                        state = 'still running' if status is None else f'exit status {{status}}'
+                        fd = child_stderr.fileno()
+                        size = os.fstat(fd).st_size
+                        stderr_tail = os.pread(fd, 4096, max(0, size - 4096)).decode(errors='replace')
+                        message += f'; child PID {{child.pid}} {{state}}; stderr tail: {{stderr_tail!r}}'
+                    raise AssertionError(message)
+                time.sleep(0.05)
         first = json.loads(path.read_text())
         while True:
             evidence = json.loads(path.read_text())

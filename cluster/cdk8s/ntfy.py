@@ -48,7 +48,7 @@ NAME = "ntfy"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/ntfy"
 NAMESPACE = NAME
 HOSTNAME = "ntfy.allegedly.works"
-_IMAGE = "binwiederhier/ntfy:v2.28.0"
+_IMAGE = "binwiederhier/ntfy:v2.38.3"
 SERVICE = ServiceRef(
     name=NAME,
     port=Port(name="http", number=2586),

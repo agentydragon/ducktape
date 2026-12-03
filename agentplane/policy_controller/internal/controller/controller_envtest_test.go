@@ -47,11 +47,11 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 	insertPolicy(t, r.Policies, set)
 	binding := testPolicyBinding("test-grant", account.Name, set.Name)
 	binding.Status.Conditions = []metav1.Condition{{
-		Type:               "ActionsReady",
+		Type:               "EnvironmentReady",
 		Status:             metav1.ConditionTrue,
 		LastTransitionTime: metav1.Now(),
 		Reason:             "Applied",
-		Message:            "actions reader status",
+		Message:            "environment controller status",
 	}}
 	insertPolicy(t, r.Policies, binding)
 	waitForCached(t, cached, &corev1.ServiceAccount{}, client.ObjectKeyFromObject(account))
@@ -72,7 +72,7 @@ func TestAPIServerApplyDriftRevocationIdentityAndForeignCollision(t *testing.T) 
 	if condition := conditionFor(current, KubernetesReady); condition == nil || condition.Status != metav1.ConditionTrue {
 		t.Fatalf("KubernetesReady condition = %+v", condition)
 	}
-	if condition := conditionFor(current, "ActionsReady"); condition == nil || condition.Message != "actions reader status" {
+	if condition := conditionFor(current, "EnvironmentReady"); condition == nil || condition.Message != "environment controller status" {
 		t.Fatalf("another reader's condition was lost: %+v", condition)
 	}
 

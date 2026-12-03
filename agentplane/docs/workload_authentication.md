@@ -202,7 +202,21 @@ lookup result allows writes.
 
 A non-current credential or subject returns `NOT_FOUND`. An unavailable backend or no
 configured Kubernetes workload lookup returns `UNAVAILABLE`. The caller refuses the workload on
-either error. The allowlist defaults to empty; existing verifiers still use their current path.
+either error. The allowlist defaults to empty.
+
+Each receiver selects its reader at startup. Without `resolve_workloads_via_policy_service`, it
+uses the direct Kubernetes reader. With the setting enabled, a failed lookup denies the request
+even when the receiver still has Kubernetes read permissions. Embedded inference uses the egress
+process's PolicyService client when both listeners run together. Standalone inference uses the
+inference service client. Authorize the actual calling service in `workload_reader_services`.
+
+First release a PolicyService that understands the RPC and receiver images that accept the new
+setting. Keep the setting absent until all replicas of each receiver understand it and every
+PolicyService replica serves the route for that receiver. Enable receivers one at a time and
+verify requests from an already-running Sandbox using its existing credential. An egress replica
+roll closes its idle CONNECT tunnels. Clients can open a new tunnel at the existing service
+address. Check the running Session's next turn as well as egress authorization before proceeding.
+Roll back the setting and receiver first, with direct registration permissions still in place.
 
 ### Receiver proof and WorkloadCredential access
 

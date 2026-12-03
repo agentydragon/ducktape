@@ -209,7 +209,7 @@ tf.download(
         "external": "hashicorp/external:2.4.2",
         "forgejo": "svalabs/forgejo:1.6.0",
         "github": "integrations/github:6.13.0",
-        "gitlab": "gitlabhq/gitlab:19.4.0",
+        "gitlab": "gitlabhq/gitlab:19.6.0",
         "helm": "hashicorp/helm:3.3.0",
         "http": "hashicorp/http:3.6.3",
         "kubernetes": "hashicorp/kubernetes:3.6.0",
@@ -227,7 +227,7 @@ tf.download(
         "random": "hashicorp/random:3.9.1",
         # Receives the ducktape-ci password (tf/gitops/forgejo-images), which Forgejo's own
         # provider has no resource to use for a user-level webhook.
-        "restapi": "mastercard/restapi:2.0.1",
+        "restapi": "mastercard/restapi:3.0.0",
         "routeros": "terraform-routeros/routeros:1.99.1",
         "sops": "carlpett/sops:1.4.1",
         "talos": "siderolabs/talos:0.12.0",

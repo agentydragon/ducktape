@@ -42,7 +42,7 @@ from agentplane.system_tests.driver.operator_login import (
     OperatorCredentials,
     follow_dex_authorization,
 )
-from agentplane.system_tests.driver.policy_objects import POLICY_READY_SECONDS, PolicyBindingPresentError, PolicyObjects
+from agentplane.system_tests.driver.policy_objects import POLICY_SYNC_SECONDS, PolicyBindingPresentError, PolicyObjects
 from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
@@ -142,11 +142,14 @@ async def agent_executes_mcp_action(
     sandbox_prefix: str,
 ) -> None:
     view = await sandbox(f"{sandbox_prefix}-mcp-{harness}")
-    await policy_objects.bind(
+    set_name, binding_name = await policy_objects.bind(
         view, "exact-echo", [{"type": "exact_actions", "actions": {mcp_servers.EVERYTHING_GROUP: [mcp_servers.ECHO]}}]
     )
     agent = await ScriptedAgent.create(
         client, dispatcher, view, harness=harness, model=offered_model, upstream=scripted
+    )
+    await policy_objects.wait_for_effective_policy(
+        agent.read_action_policy, identity_name=view.identity_name, binding_sets={binding_name: {set_name}}
     )
     marker = f"MCP0-{uuid4()}"
     receipt = await _submit_echo(agent, mcp_servers.EVERYTHING_GROUP, marker, wait=True)
@@ -191,11 +194,14 @@ async def operator_links_oauth_mcp_server(
     assert callback.status_code == HTTPStatus.SEE_OTHER, callback.text
 
     view = await sandbox(f"systest-oauth-mcp-{harness}")
-    await policy_objects.bind(
+    set_name, binding_name = await policy_objects.bind(
         view, "oauth-echo", [{"type": "exact_actions", "actions": {server_id: [mcp_servers.ECHO]}}]
     )
     agent = await ScriptedAgent.create(
         client, dispatcher, view, harness=harness, model=offered_model, upstream=scripted
+    )
+    await policy_objects.wait_for_effective_policy(
+        agent.read_action_policy, identity_name=view.identity_name, binding_sets={binding_name: {set_name}}
     )
     marker = f"MCP-OAUTH-{uuid4()}"
     receipt = await _submit_echo(agent, server_id, marker, wait=True)
@@ -354,6 +360,9 @@ async def policy_binding_auto_approves_the_bound_sandbox(
     agent = await ScriptedAgent.create(
         client, dispatcher, view, harness=harness, model=offered_model, upstream=scripted
     )
+    await policy_objects.wait_for_effective_policy(
+        agent.read_action_policy, identity_name=view.identity_name, binding_sets={binding_name: {set_name}}
+    )
 
     marker = f"MCP-POLICY-{uuid4()}"
     approved = await _submit_echo(agent, mcp_servers.EVERYTHING_GROUP, marker, wait=True)
@@ -393,7 +402,7 @@ async def _wait_unbound(agent: ScriptedAgent, identity_name: str, binding_name: 
     """Until the Identity caller's own Action policy no longer includes `binding_name`."""
     with tracer.start_as_current_span("system_test.mcp.policy_unbound"):
         async for attempt in AsyncRetrying(
-            stop=stop_after_delay(POLICY_READY_SECONDS),
+            stop=stop_after_delay(POLICY_SYNC_SECONDS),
             wait=wait_fixed(1),
             retry=retry_if_exception_type(PolicyBindingPresentError),
             reraise=True,
@@ -467,8 +476,12 @@ async def launcher_drives_only_the_sandbox_it_launched(
         assert view.target.uid == target["uid"]
         assert view.identity_name == name
         assert view.kubernetes_diagnostics.HasField("pod")
-        # The Action Service holds the grant once it acknowledges the binding.
-        await policy_objects.wait_actions_ready(f"{name}.launcher")
+        # The source Identity's Action view observes the grant that admission will use.
+        await policy_objects.wait_for_effective_policy(
+            launcher.read_action_policy,
+            identity_name=launcher_view.identity_name,
+            binding_sets={f"{name}.launcher": {f"{name}.launcher"}},
+        )
 
         launcher_binding = await policy_objects.get_binding(f"{name}.launcher")
         assert json_format.MessageToDict(launcher_binding.spec.subject) == {

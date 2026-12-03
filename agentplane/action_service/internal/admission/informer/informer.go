@@ -1,6 +1,5 @@
 // Package informer keeps the Action Service's policy Index current through PolicyService: the `action_auto_approve` rules of
-// the policy namespace's PolicySets, the PolicyBindings that grant them, and its Identities. Its one write is the
-// ActionsReady condition on each PolicyBinding of the policy namespace.
+// the policy namespace's PolicySets, the PolicyBindings that grant them, and its Identities.
 package informer
 
 import (
@@ -18,11 +17,6 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 )
-
-// ActionsReady is the condition this service keeps on each PolicyBinding of the policy namespace.
-var ActionsReady = reader.Condition{
-	Type: "ActionsReady", Rules: "Action rules", Reason: "Applied",
-}
 
 // Index is what the Action Service reads of the API server to admit a caller and decide its requests. Its writer is
 // the Informer; readers take the state of one moment.
@@ -85,7 +79,7 @@ func (i *Index) ResolveBindings(caller reader.Subject) []policies.Binding {
 	return bindings
 }
 
-// Informer fills an Index from PolicyService and keeps ActionsReady on the policy namespace's bindings.
+// Informer fills an Index from PolicyService.
 type Informer struct{ watches *reader.Watches }
 
 // New returns an Informer of the Index that is idle until Run. policyNamespace holds the PolicySets and PolicyBindings;
@@ -96,7 +90,7 @@ func New(policy policypb.PolicyServiceClient, index *Index, policyNamespace stri
 	if err != nil {
 		return nil, err
 	}
-	reader.WatchRulesAndReport(policyWatches, index.Rules, ActionsReady)
+	reader.WatchRules(policyWatches, index.Rules)
 	return &Informer{watches: watches}, nil
 }
 

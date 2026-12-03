@@ -22,7 +22,7 @@ function binding(status: string | null, generation = 2n) {
           ? []
           : [
               {
-                type: "ActionsReady",
+                type: "KubernetesReady",
                 status,
                 reason: "Test",
                 message: "reader verdict",
@@ -42,9 +42,17 @@ describe("bindingState", () => {
   it.each([0n, 1n, 3n])("waits when a refusal judged a different generation (%s)", (generation) => {
     expect(bindingState(binding("False", generation), sets).kind).toBe("pending");
   });
-  it("ignores a legacy egress condition and shows the rules that resolve despite broken siblings", () => {
+  it("ignores retired reader reports and shows the rules that resolve despite broken siblings", () => {
     const partial = binding("False");
     partial.status!.conditions[0].type = "EgressReady";
+    partial.status!.conditions.push({
+      ...partial.status!.conditions[0],
+      type: "ActionsReady",
+      status: "False",
+      reason: "PolicySetUnavailable",
+      message: "legacy persisted Action report",
+      observedGeneration: 2n,
+    });
     partial.egressDiagnostics = create(EgressBindingDiagnosticsSchema, {
       missingSets: ["missing"],
       invalidSets: [{ identity: { name: "bad" }, reason: "rules[1]: hosts is invalid" }],

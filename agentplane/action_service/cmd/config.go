@@ -41,8 +41,7 @@ type config struct {
 	CallerServiceAccountNamespaces []string `mapstructure:"caller_service_account_namespaces"`
 	// OperatorOIDC is on when any of its settings differs from its default; off, no operator is admitted.
 	OperatorOIDC operator.Settings `mapstructure:"operator_oidc"`
-	// PolicyNamespace holds the PolicySets and PolicyBindings the service watches; it writes ActionsReady only on
-	// those bindings.
+	// PolicyNamespace holds the PolicySets and PolicyBindings the service watches for Action admission.
 	PolicyNamespace string `mapstructure:"policy_namespace"`
 	// PolicyService is the one source of every Identity this service reads, and orchestration_v1 writes.
 	PolicyService identitycache.Peer `mapstructure:"policy_service"`
