@@ -9,8 +9,8 @@
       "sha256": "1uQ+M8opxjwNFr1Cv+1txA3IP1SqFJtBvIeTvbUZKjw="
     },
     "bbapi": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-77f348883450/bbapi",
-      "sha256": "d/NIiDRQRFE5/3sT+vTxeQVMc6CgnfQVdJCkYfB5cnU="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/bbapi-e11b030b9184/bbapi",
+      "sha256": "4RsDC5GEFG+92MSUA4MufNSET3Ki7flAoqYEs8FRBy8="
     },
     "claude-statusline": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/claude-statusline-40ad2bd647a8/claude_statusline-0.1.0-py3-none-any.whl",
@@ -265,8 +265,8 @@
       "sha256": "Htujf8y5WsVDj5x0g/pA5mpaL1dZeossbnaP9ypiJYw="
     },
     "agentplane-cli": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-a8349b03b996/agentplane-cli",
-      "sha256": "qDSbA7mWvDK8/IlcfhFpbg5YqWD4U8C57jSynwsgZgE="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/agentplane-cli-c88abd64205f/agentplane-cli",
+      "sha256": "yIq9ZCBf+zkqPU/ElVtzwaOsgnxSbM+lpRGX8Z640tY="
     },
     "ducktape-network-monitor": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/ducktape-network-monitor-49ef9fa7ee6b/ducktape_network_monitor-0.1.0-py3-none-any.whl",
