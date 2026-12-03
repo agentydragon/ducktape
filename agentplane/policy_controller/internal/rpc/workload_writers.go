@@ -23,15 +23,16 @@ import (
 type WorkloadWriterNamespaces struct {
 	Sandboxes []string `yaml:"sandbox_controller"`
 	Actions   []string `yaml:"actions"`
+	Standing  []string `yaml:"standing"`
 }
 
 func (s *Service) ConfigureWorkloadWriters(namespaces WorkloadWriterNamespaces) error {
-	for _, namespace := range append(slices.Clone(namespaces.Sandboxes), namespaces.Actions...) {
+	for _, namespace := range slices.Concat(namespaces.Sandboxes, namespaces.Actions, namespaces.Standing) {
 		if !slices.Contains(s.workloadNamespaces, namespace) {
 			return fmt.Errorf("workload registration writer namespace must also be an issuer namespace: %q", namespace)
 		}
 	}
-	s.workloadWriters = WorkloadWriterNamespaces{Sandboxes: slices.Clone(namespaces.Sandboxes), Actions: slices.Clone(namespaces.Actions)}
+	s.workloadWriters = WorkloadWriterNamespaces{Sandboxes: slices.Clone(namespaces.Sandboxes), Actions: slices.Clone(namespaces.Actions), Standing: slices.Clone(namespaces.Standing)}
 	return nil
 }
 

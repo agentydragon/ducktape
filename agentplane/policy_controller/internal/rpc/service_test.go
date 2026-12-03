@@ -968,19 +968,25 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "agent", UID: sandboxUID},
 		Spec:       sandboxapi.SandboxSpec{Identity: &sandboxapi.IdentityRef{Name: "agent"}},
 	}
-	service, _, kube := newTestService(t, nil, nil, subject, sandbox)
+	standing := &workloadapi.WorkloadCredential{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "policies", Name: "standing", UID: oldUID},
+		Spec: workloadapi.WorkloadCredentialSpec{
+			Subject: workloadapi.Subject{Identity: &workloadapi.IdentitySubject{Name: subject.Name}},
+		},
+	}
+	service, _, kube := newTestService(t, nil, nil, subject, sandbox, standing)
 	box.Labels["sandbox-actions.agentplane.allegedly.works/caller-identity-uid"] = subject.UID
 	if err := kube.Create(t.Context(), box); err != nil {
 		t.Fatal(err)
 	}
-	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}, Actions: []string{"fake-workloads"}}); err != nil {
+	if err := service.ConfigureWorkloadWriters(WorkloadWriterNamespaces{Sandboxes: []string{"policies"}, Actions: []string{"fake-workloads"}, Standing: []string{"policies"}}); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := service.Methods()
 	if err != nil {
 		t.Fatal(err)
 	}
-	peers := []string{peertls.ActionsURI, peertls.SandboxControllerURI, peertls.EgressProxyURI}
+	peers := []string{peertls.ActionsURI, peertls.SandboxControllerURI, peertls.EgressProxyURI, peertls.CrossplaneProviderAgentplaneURI}
 	conn := grpcmethods.ServeTLSWithTimeout(t, time.Second, peertls.PolicyControllerURI, rules, func(server *grpc.Server) {
 		policypb.RegisterPolicyServiceServer(server, service)
 	}, peers...)
@@ -991,6 +997,7 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	provisioner := forCaller(peertls.SandboxControllerURI)
 	boxes := forCaller(peertls.ActionsURI)
 	proxy := forCaller(peertls.EgressProxyURI)
+	standingWriter := forCaller(peertls.CrossplaneProviderAgentplaneURI)
 	identity := &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	spec := &policypb.EnsureWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
 		Namespace: sandbox.Namespace, Name: sandbox.Name, SandboxUid: oldUID, Subject: identity,
@@ -1022,5 +1029,26 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	}
 	if err := kube.Get(ctx, key, &workloadapi.WorkloadCredential{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("current revoke did not remove box: %v", err)
+	}
+
+	standingRequest := &policypb.EnsureStandingWorkloadRegistrationRequest{
+		Owner:        &policypb.StandingWorkloadRegistration{Namespace: standing.Namespace, Name: standing.Name, DeclarationUid: sandboxUID},
+		IdentityName: subject.Name,
+	}
+	_, err = provisioner.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "Sandbox writer cannot claim a standing record", err, codes.PermissionDenied)
+	_, err = standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest)
+	wantCode(t, "cannot implicitly adopt a native Git registration", err, codes.AlreadyExists)
+	standingRequest.Owner.Name = "new-standing"
+	if _, err := standingWriter.EnsureStandingWorkloadRegistration(ctx, standingRequest); err != nil {
+		t.Fatal(err)
+	}
+	var newStanding workloadapi.WorkloadCredential
+	if err := kube.Get(ctx, types.NamespacedName{Namespace: standing.Namespace, Name: "new-standing"}, &newStanding); err != nil {
+		t.Fatal(err)
+	}
+	if newStanding.Spec.Subject.Identity.UID != "" || newStanding.Spec.Subject.Identity.Name != subject.Name ||
+		newStanding.Spec.Binding != nil || newStanding.Labels[standingOwnerLabel] != sandboxUID {
+		t.Fatalf("standing registration was pinned or missing provenance: %+v", newStanding)
 	}
 }

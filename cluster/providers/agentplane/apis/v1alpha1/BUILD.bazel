@@ -12,6 +12,7 @@ go_library(
         "policy_binding_types.go",
         "policy_set_types.go",
         "register.go",
+        "workload_registration_types.go",
     ],
     importpath = "github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1",
     deps = [

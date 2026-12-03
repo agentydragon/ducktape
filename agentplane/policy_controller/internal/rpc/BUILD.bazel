@@ -15,6 +15,7 @@ _SRCS = [
     "policy_objects.go",
     "sandbox_bindings.go",
     "service.go",
+    "standing_workloads.go",
     "watches.go",
     "workload_writers.go",
 ]

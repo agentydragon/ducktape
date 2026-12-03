@@ -145,6 +145,11 @@ service PolicyService {
   // Workload provisioners only; each has its own namespace allowlist.
   rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
   rpc RevokeWorkloadRegistration(RevokeWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
+
+  // The declarative provider owns name-following, unbound registrations in its own namespaces.
+  rpc GetStandingWorkloadRegistration(StandingWorkloadRegistration) returns (StandingWorkloadRegistrationView);
+  rpc EnsureStandingWorkloadRegistration(EnsureStandingWorkloadRegistrationRequest) returns (EnsureStandingWorkloadRegistrationResponse);
+  rpc RevokeStandingWorkloadRegistration(RevokeStandingWorkloadRegistrationRequest) returns (RevokeStandingWorkloadRegistrationResponse);
 }
 
 message RegisterIdentityClaimRequest {
@@ -612,3 +617,28 @@ message RevokeWorkloadRegistrationRequest {
   string record_uid = 2;
 }
 message RevokeWorkloadRegistrationResponse {}
+
+message StandingWorkloadRegistration {
+  string namespace = 1;
+  string name = 2;
+  // UID of the desired resource that owns the registration, not the Identity it names.
+  string declaration_uid = 3;
+}
+message EnsureStandingWorkloadRegistrationRequest {
+  StandingWorkloadRegistration owner = 1;
+  string identity_name = 2;
+}
+message EnsureStandingWorkloadRegistrationResponse {
+  PolicyResourceIdentity registration = 1;
+}
+message RevokeStandingWorkloadRegistrationRequest {
+  StandingWorkloadRegistration owner = 1;
+  string record_uid = 2;
+}
+message RevokeStandingWorkloadRegistrationResponse {}
+
+message StandingWorkloadRegistrationView {
+  PolicyResourceIdentity registration = 1;
+  string identity_name = 2;
+  bool ready = 3;
+}

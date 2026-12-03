@@ -14,6 +14,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     policy_service: PolicyServicePeer
+    standing_workload_registrations: bool = False
 
     @model_validator(mode="after")
     def _client_is_the_provider(self) -> Self:
