@@ -41,10 +41,8 @@ func DefaultTiming() Timing {
 	return Timing{Refresh: 5 * time.Minute, Lifecycle: 15 * time.Second, Execution: 10 * time.Minute, Stable: 30 * time.Second}
 }
 
-// backoff paces the attempts after a failure: jittered, doubling from half a second to thirty.
-func backoff() retry.Backoff {
-	return retry.WithCappedDuration(30*time.Second, retry.WithJitterPercent(50, retry.NewExponential(500*time.Millisecond)))
-}
+// reconnectBackoff paces attempts after a failure, doubling from half a second to thirty with jitter.
+var reconnectBackoff = retry.WithCappedDuration(30*time.Second, retry.WithJitterPercent(50, retry.NewExponential(500*time.Millisecond)))
 
 // detailLimit bounds a health detail, whose text the server chooses.
 const detailLimit = 2000
@@ -80,7 +78,6 @@ type Executor struct {
 	failures   int
 	// availableSince is when the group was last offered; zero while it is not.
 	availableSince time.Time
-	backoff        retry.Backoff
 	draining       bool
 	// retiring are the sessions replaced or drained, until they close.
 	retiring sync.WaitGroup
@@ -119,7 +116,7 @@ func New(
 	}
 	e := &Executor{
 		key: key, groups: groups, server: server, linkages: linkages, timing: timing, patternBudget: patternBudget,
-		wakeups: make(chan struct{}, 1), backoff: backoff(), state: action_servicepb.McpLifecycle_MCP_LIFECYCLE_DISCONNECTED,
+		wakeups: make(chan struct{}, 1), state: action_servicepb.McpLifecycle_MCP_LIFECYCLE_DISCONNECTED,
 	}
 	e.client = mcp.NewClient(&mcp.Implementation{Name: "agentplane-action-service"}, &mcp.ClientOptions{
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { e.wake() },
@@ -280,7 +277,7 @@ func (e *Executor) schedule() time.Duration {
 		return e.timing.Refresh
 	}
 	e.failures++
-	delay, _ := e.backoff.Next()
+	delay, _ := reconnectBackoff(uint64(e.failures - 1))
 	e.retryAt = time.Now().Add(delay)
 	e.publish()
 	reason := "none"
@@ -353,7 +350,6 @@ func (e *Executor) withdraw(reason *action_servicepb.McpUnavailableReason, detai
 func (e *Executor) forgetStableFailures(now time.Time) {
 	if !e.availableSince.IsZero() && now.Sub(e.availableSince) >= e.timing.Stable {
 		e.failures = 0
-		e.backoff = backoff()
 	}
 }
 
