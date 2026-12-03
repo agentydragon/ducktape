@@ -2,16 +2,20 @@ package policyservice
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/google/uuid"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -26,6 +30,7 @@ type Fixture struct {
 	t         *testing.T
 	namespace string
 	peer      identitycache.Peer
+	peers     map[string]identitycache.Peer
 	policy    policypb.PolicyServiceClient
 	manager   policypb.PolicyServiceClient
 	// records holds the policy records of this fixture.
@@ -61,7 +66,9 @@ func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientU
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	f := &Fixture{
-		t: t, namespace: namespace, peer: peer, policy: policypb.NewPolicyServiceClient(connection), records: records, objects: objects,
+		t: t, namespace: namespace, peer: peer,
+		peers:  map[string]identitycache.Peer{clientURI: peer, peertls.CrossplaneProviderAgentplaneURI: managerPeer},
+		policy: policypb.NewPolicyServiceClient(connection), records: records, objects: objects,
 	}
 	{
 		manager, err := managerPeer.Dial()
@@ -74,12 +81,76 @@ func newServedFixture(t *testing.T, objects client.WithWatch, namespace, clientU
 	return f, lookupPeer
 }
 
+// NewAPIOnly serves the production PolicyService from PostgreSQL with no Kubernetes client. The named service callers
+// can read and write Identities and policy records; claimOwners names the exact service actors allowed to own Identity
+// claims. The Crossplane provider remains the PolicySet and PolicyBinding manager.
+func NewAPIOnly(
+	t *testing.T, databaseURL, namespace string, serviceURIs []string,
+	claimOwners map[string]string, ca *peertesting.CA,
+) *Fixture {
+	t.Helper()
+	if databaseURL == "" || namespace == "" || len(serviceURIs) == 0 || ca == nil {
+		t.Fatal("API-only PolicyService fixture requires a database, namespace, service callers, and CA")
+	}
+	serviceURIs = slices.Clone(serviceURIs)
+	sortedServiceURIs := slices.Clone(serviceURIs)
+	slices.Sort(sortedServiceURIs)
+	if len(slices.Compact(sortedServiceURIs)) != len(serviceURIs) {
+		t.Fatal("API-only PolicyService fixture service callers must be unique")
+	}
+	records, err := identitystore.Open(t.Context(), databaseURL, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = records.Close() })
+	if err := records.Listen(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	readers := slices.Clone(serviceURIs)
+	if !slices.Contains(readers, peertls.CrossplaneProviderAgentplaneURI) {
+		readers = append(readers, peertls.CrossplaneProviderAgentplaneURI)
+	}
+	managers := []string{peertls.CrossplaneProviderAgentplaneURI}
+	owners := make(map[string]policyrpc.ClaimOwnerKind, len(claimOwners))
+	for uri, kind := range claimOwners {
+		owners[uri] = policyrpc.ClaimOwnerKind(kind)
+	}
+	peers := serveConfigured(t, nil, namespace, records, readers, serviceURIs, managers, owners, ca, workloadResolution{})
+	primary := serviceURIs[0]
+	connection, err := peers[primary].Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = connection.Close() })
+	managerConnection, err := peers[peertls.CrossplaneProviderAgentplaneURI].Dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = managerConnection.Close() })
+	return &Fixture{
+		t: t, namespace: namespace, peer: peers[primary], peers: peers,
+		policy: policypb.NewPolicyServiceClient(connection), manager: policypb.NewPolicyServiceClient(managerConnection),
+		records: records,
+	}
+}
+
 // Namespace is the policy namespace PolicyService serves.
 func (f *Fixture) Namespace() string { return f.namespace }
 
 // Peer is PolicyService as a service under test reaches it. A view that service builds from Peer is not one the
 // Fixture tracks, so its write helpers do not wait for it.
 func (f *Fixture) Peer() identitycache.Peer { return f.peer }
+
+// PeerFor is PolicyService as one exact service caller reaches it. It is available on fixtures that configure more
+// than one service caller.
+func (f *Fixture) PeerFor(serviceURI string) identitycache.Peer {
+	f.t.Helper()
+	peer, ok := f.peers[serviceURI]
+	if !ok {
+		f.t.Fatalf("PolicyService fixture has no peer for %q", serviceURI)
+	}
+	return peer
+}
 
 // Policy is the fixture's authenticated PolicyService client.
 func (f *Fixture) Policy() policypb.PolicyServiceClient { return f.policy }
