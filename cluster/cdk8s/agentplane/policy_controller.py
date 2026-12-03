@@ -87,6 +87,7 @@ class PolicyController(Construct):
         identity_store: IdentityStore,
         policy_manager_services: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
+        workload_reader_services: Set[ServiceSPIFFEID] = frozenset(),
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = "forgejo-images-creds",
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
@@ -113,6 +114,7 @@ class PolicyController(Construct):
             workload_issuer=WORKLOAD_ISSUER.name,
             # policy_controller_rbac.py grants the issuer the same namespaces.
             workload_namespaces=workload_namespaces,
+            workload_reader_services=workload_reader_services,
             # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
             reader_services=frozenset(
                 {
