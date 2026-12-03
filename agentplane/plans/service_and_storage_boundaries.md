@@ -536,7 +536,15 @@ provider-native responses to the caller. A sampler's delegation applies only on 
 [Caller and attribution contract](../llm_ingress/README.md#trusted-central-session-attribution) · [Proxy routing](../egress/SPEC.md#decision)
 
 **Cutover for running Sessions.** First bring up the combined gateway while the standalone
-ingress still serves its clients. In an isolated deployment, start a hosted Session before
+ingress still serves its clients. Keep the staging inference Service at
+`llm-ingress.agentplane-staging.svc.cluster.local:8080` throughout cutover and rollback.
+Hosted Codex uses the HTTP base URL with `/v1` through its sidecar. The sidecar opens a CONNECT
+tunnel through the central forward proxy on `egress:8888`. The central sampler uses HTTPS
+directly on the inference Service. The combined process serves the two ports on separate
+listeners. Change the backend for the inference Service after validating the new listener.
+[Service addresses](../../cluster/cdk8s/agentplane/llm_ingress.py) · [Forward proxy](../../cluster/cdk8s/agentplane/egress.py)
+
+In an isolated deployment, start a hosted Session before
 the switch and send it another turn afterward using its original address and TLS settings.
 Exercise the direct sampler path as well. A hosted stream traverses both the old central proxy
 and the standalone ingress. Keep both ends of that tunnel serving until it drains, including
