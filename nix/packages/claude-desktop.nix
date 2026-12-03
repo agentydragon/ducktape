@@ -12,7 +12,7 @@
 # Install docs: https://code.claude.com/docs/en/desktop-linux
 { lib, pkgs }:
 let
-  version = "4.23118.0";
+  version = "6.28899.6";
 in
 pkgs.callPackage ./mk-electron-deb.nix { } {
   pname = "claude-desktop";
@@ -20,7 +20,7 @@ pkgs.callPackage ./mk-electron-deb.nix { } {
 
   src = pkgs.fetchurl {
     url = "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_${version}_amd64.deb";
-    hash = "sha256-GtmW6MqrBcmzdGRgUcQMtrudhPNxdW8VuNNyiJdRWpc=";
+    hash = "sha256-fjgWAdhlcBSWQ9Uum4nCZXWrEvp4iqQf/dTMpbBjjPg=";
   };
 
   desktopFile = "com.anthropic.Claude.desktop";
