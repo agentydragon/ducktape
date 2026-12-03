@@ -49,6 +49,12 @@ type Peer struct {
 	Pod *workloadapi.PodRef
 }
 
+// PeerResolver resolves a leaf already verified by the receiver's TLS listener against live
+// workload registration state. It must recheck validity on each call, including inside a stream.
+type PeerResolver interface {
+	Resolve(context.Context, *x509.Certificate) (Peer, error)
+}
+
 // IdentityUIDReader returns the UID of the live Identity of that name in the policy namespace; a
 // missing or deleting Identity is found=false. auth.IdentityUIDReader has the same method set and is
 // declared there for delegation; this one exists because auth imports this package.

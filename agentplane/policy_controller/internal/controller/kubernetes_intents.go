@@ -39,16 +39,18 @@ func (k kubernetesIntentWorker) Start(ctx context.Context) error {
 	expiryDone := make(chan struct{})
 	go func() {
 		defer close(expiryDone)
-		runIntentLoop(ctx, expiryWake, "marking Kubernetes intent expiries", k.expire)
+		runPolicyLoop(ctx, expiryWake, "marking Kubernetes intent expiries", func(ctx context.Context, now time.Time) (time.Duration, error) {
+			return expireKubernetesIntents(ctx, k.r.Policies, k.r.PolicySweepInterval, now)
+		})
 	}()
-	runIntentLoop(ctx, targetWake, "reconciling Kubernetes account intent", func(ctx context.Context, _ time.Time) (time.Duration, error) {
+	runPolicyLoop(ctx, targetWake, "reconciling Kubernetes account intent", func(ctx context.Context, _ time.Time) (time.Duration, error) {
 		return k.r.PolicySweepInterval, k.reconcileTargets(ctx)
 	})
 	<-expiryDone
 	return nil
 }
 
-func runIntentLoop(ctx context.Context, wake <-chan struct{}, description string, pass func(context.Context, time.Time) (time.Duration, error)) {
+func runPolicyLoop(ctx context.Context, wake <-chan struct{}, description string, pass func(context.Context, time.Time) (time.Duration, error)) {
 	for ctx.Err() == nil {
 		start := time.Now()
 		delay, err := pass(ctx, start)
@@ -65,15 +67,15 @@ func runIntentLoop(ctx context.Context, wake <-chan struct{}, description string
 	}
 }
 
-func (k kubernetesIntentWorker) expire(ctx context.Context, now time.Time) (time.Duration, error) {
-	delay := k.r.PolicySweepInterval
+func expireKubernetesIntents(ctx context.Context, store *identitystore.Store, sweepInterval time.Duration, now time.Time) (time.Duration, error) {
+	delay := sweepInterval
 	ctx, cancel := context.WithTimeout(ctx, delay)
 	defer cancel()
-	accounts, err := k.r.Policies.Policies(ctx, identitystore.Account)
+	accounts, err := store.Policies(ctx, identitystore.Account)
 	if err != nil {
 		return delay, err
 	}
-	grants, err := k.r.Policies.Policies(ctx, identitystore.Grant)
+	grants, err := store.Policies(ctx, identitystore.Grant)
 	if err != nil {
 		return delay, err
 	}
@@ -104,7 +106,7 @@ func (k kubernetesIntentWorker) expire(ctx context.Context, now time.Time) (time
 		}
 	}
 	if len(expired) != 0 {
-		err := k.r.Policies.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
+		err := store.PolicyTransaction(ctx, func(tx *identitystore.PolicyTx) error {
 			for _, entry := range expired {
 				current, err := tx.Policy(entry.record.Kind, entry.record.Name)
 				if errors.Is(err, identitystore.ErrPolicyNotFound) {

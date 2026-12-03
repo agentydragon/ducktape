@@ -245,6 +245,9 @@ func validSandboxName(name string) error {
 // sandboxIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
 func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identityRecord, error) {
+	if s.sandboxes == nil {
+		return identityRecord{}, errSandboxEvidenceUnavailable
+	}
 	view, err := s.sandboxes.Get(ctx, target.GetName())
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
