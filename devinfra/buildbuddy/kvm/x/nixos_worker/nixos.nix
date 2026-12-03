@@ -6,6 +6,7 @@ let
   keyMount = "/run/buildbuddy-key";
   configMount = "/run/buildbuddy-config";
   workMount = "/buildbuddy";
+  workStoreMetricsDirectory = "/run/buildbuddy-work-store-metrics";
   executorImageName = "buildbuddy.bbcr.io/public/buildbuddy-executor-enterprise";
   executorImageDigest = "sha256:465d670159f7f2be756eb31815d7c6be54ce812de74a5cc49d3f6bda1fc7b078";
   executorImageTag = "sha256-465d670159f7f2be756eb31815d7c6be54ce812de74a5cc49d3f6bda1fc7b078";
@@ -49,7 +50,40 @@ in
     servers = [ "time.cloudflare.com" ];
     fallbackServers = [ ];
   };
-  services.prometheus.exporters.node.enable = true;
+  services.prometheus.exporters.node = {
+    enable = true;
+    extraFlags = [ "--collector.textfile.directory=${workStoreMetricsDirectory}" ];
+  };
+  systemd.tmpfiles.rules = [ "d ${workStoreMetricsDirectory} 0755 root root -" ];
+
+  systemd.services.buildbuddy-work-store-metrics = {
+    description = "Measure allocated blocks in BuildBuddy work stores";
+    path = [ pkgs.coreutils ];
+    unitConfig = {
+      ConditionPathIsMountPoint = workMount;
+      RequiresMountsFor = workMount;
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe pkgs.bash} ${./collect-work-store-metrics.sh} ${workMount} ${workStoreMetricsDirectory}";
+      TimeoutStartSec = "90s";
+      Nice = 19;
+      IOSchedulingClass = "idle";
+      CPUQuota = "20%";
+      # du retains the visited inodes until all stores have been counted.
+      MemoryMax = "256M";
+      ProtectSystem = "strict";
+      ReadWritePaths = [ workStoreMetricsDirectory ];
+    };
+  };
+  systemd.timers.buildbuddy-work-store-metrics = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "5min";
+      OnUnitInactiveSec = "15min";
+      RandomizedDelaySec = "2min";
+    };
+  };
 
   documentation.enable = false;
   virtualisation.diskSize = 8 * 1024;
