@@ -16,7 +16,9 @@ from finance.plaid.db.models import (
 from finance.plaid.db.read_model import latest_holding_captures
 
 
-def select_account_balances(account_ids: Sequence[str], *, holding_account_ids: Sequence[str] = ()) -> Select[Any]:
+def select_account_balances(
+    account_ids: Sequence[str], *, holding_account_ids: Sequence[str] = ()
+) -> Select[*tuple[Any, ...]]:
     """Select active balances, using a holding capture's balance where holdings are required."""
     accounts = (
         select(
@@ -113,7 +115,7 @@ def select_account_balances(account_ids: Sequence[str], *, holding_account_ids: 
     ).select_from(balance_source.outerjoin(holding_accounts, holding_accounts.c.account_id == accounts.c.account_id))
 
 
-def select_holding_batches(account_ids: Sequence[str]) -> Select[Any]:
+def select_holding_batches(account_ids: Sequence[str]) -> Select[*tuple[Any, ...]]:
     """Select only holdings linked to each selected account's latest Item capture."""
     accounts = (
         select(AccountRow.account_id, AccountRow.item_id)

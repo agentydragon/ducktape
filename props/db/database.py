@@ -80,7 +80,7 @@ class Database:
     def __init__(self, config: DatabaseConfig, *, verify: bool = True) -> None:
         """`verify=False` skips the startup connection probe and its log line (see `per_request`)."""
         self._config = config
-        self._engine: Engine = create_engine(config.url, echo=False, poolclass=NullPool)
+        self._engine: Engine = create_engine(config.sqlalchemy_url, echo=False, poolclass=NullPool)
         event.listen(self._engine, "checkout", _register_composite_types)
         if verify:
             logger.info(f"Connecting to database: {config.host}:{config.port}/{config.database}")

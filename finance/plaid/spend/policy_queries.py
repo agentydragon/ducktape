@@ -26,7 +26,9 @@ def _account_scope(scope: AccountScope) -> tuple[ColumnElement[bool], ...]:
             return (LinkRow.status != "revoked",)
 
 
-def select_policy_accounts(account_ids: Sequence[str], *, scope: AccountScope = AccountScope.CURRENT) -> Select[Any]:
+def select_policy_accounts(
+    account_ids: Sequence[str], *, scope: AccountScope = AccountScope.CURRENT
+) -> Select[*tuple[Any, ...]]:
     """Read configured accounts and their inventory and sync status."""
     return (
         select(
@@ -45,7 +47,7 @@ def select_policy_accounts(account_ids: Sequence[str], *, scope: AccountScope = 
 
 def select_policy_transactions(
     account_ids: Sequence[str], *, include_raw_json: bool, scope: AccountScope = AccountScope.CURRENT
-) -> Select[Any]:
+) -> Select[*tuple[Any, ...]]:
     """Select unbounded, nonremoved history for configured accounts in scope."""
     return (
         select(
