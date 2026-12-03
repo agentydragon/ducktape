@@ -4974,8 +4974,8 @@ pytest-asyncio==1.5.0 \
     --hash=sha256:557f255ee03cc84f84a8d5f438bc9c6e0f714bf86970ae743c7ecb5a38d7e07d \
     --hash=sha256:92c8fa83ca419fd0d4bd6a34df6520dae435841d3733c319343249492adf37f7
     # via ducktape (pyproject.toml)
-pytest-bazel==0.1.6 \
-    --hash=sha256:a29e80e1d67c3db801bdd4d0b6b742f2bfb48cd6841caa33401458e5c4e29c21
+pytest-bazel==1.0.0 \
+    --hash=sha256:d60268fad51c707081463efa9e45b10d3012394acc6c83bcc7ae70900a98d2b7
     # via ducktape (pyproject.toml)
 pytest-httpx2==1.0.0 \
     --hash=sha256:467dc7f6946854ffc20e1678703266b093037d8f3fb9f1fb523a2c432c64cff0 \
