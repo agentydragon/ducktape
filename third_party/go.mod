@@ -232,7 +232,7 @@ require (
 	k8s.io/utils v0.0.0-20261023123148-ca04ba58ecab
 	mvdan.cc/garble v0.18.0 // indirect
 	// controller-gen is a build-time tool for the controller deepcopy actions.
-	sigs.k8s.io/controller-tools v0.20.0 // indirect
+	sigs.k8s.io/controller-tools v0.23.0 // indirect
 	sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 // indirect
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.4.2 // indirect
