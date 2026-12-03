@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,18 @@ func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) 
 			t.Errorf("Route(%s/%s) = %v, %v; want it run = %v, ready = %v", route.group, route.action, got, ready,
 				route.runs, route.ready)
 		}
+	}
+}
+
+func TestKubernetesBackedExecutorsRequireKubernetes(t *testing.T) {
+	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `null`), nil, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
+	}
+
+	groups := newCatalog(t, `{"test-orchestration": {"title": "t", "description": "d",
+		"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}}`)
+	if _, err := orchestrationExecutors(groups, nil, nil, nil, nil, nil, 30*time.Second, time.Second); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+		t.Fatalf("orchestrationExecutors without Kubernetes = %v; want fail closed", err)
 	}
 }
 
