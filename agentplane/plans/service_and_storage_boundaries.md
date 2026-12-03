@@ -619,10 +619,13 @@ the destination. The chart already derives addresses from service references. Th
 reads its routes at startup.
 [HTTP routes](../../cluster/cdk8s/agentplane/workload_routes.py) · [gRPC routes](../../cluster/cdk8s/agentplane/platform_routes.py) · [Tunnel targets](../../cluster/cdk8s/agentplane/chart.py) · [Tunnel admission](https://github.com/agentydragon/ducktape/blob/e4e6fb9440ab0d439b7795129041d2d605482cbb/agentplane/egress/internal/proxy/passthrough.go)
 
-**Recommendation for review.** Give workload-facing services stable logical names and let
-central own the mapping to deployment addresses. A sandbox outside the cluster can reach one
-gateway, and moving a backend behind its logical name requires no sandbox update. Two
-implementations differ in who can speak for a sandbox:
+**Open question.** Should central egress be allowed to act for the mTLS-authenticated
+Identities of connected sandboxes when it calls other Agentplane services? The operator sees
+two desirable properties: a sandbox needs to reach only central for outbound calls, and as
+few components as possible can assert an Identity to another service. A single network
+entry point can satisfy both if central carries end-to-end TLS. In either design central
+could map stable logical names to deployment addresses, so moving a backend requires no
+sandbox update. Compare these two ways to serve a request:
 
 - **End-to-end mTLS through central.** Central looks up the logical name and opens a tunnel.
   The sidecar can verify the destination with one naming rule if service certificates carry
@@ -642,15 +645,60 @@ implementations differ in who can speak for a sandbox:
   Action receipt.
   [Dispatcher caller proof](../session_dispatcher/dispatcher/SPEC.md#caller-proof) · [Delegated authorization](../docs/delegated_authorization.md)
 
-Inference is the first candidate for gateway termination: the combined process owns the handler
-and can pass it the Identity authenticated on the sidecar connection. Keep its inference-specific
-authorization and attribution. For separately deployed services such as Sessions, prefer a tunnel
-with end-to-end workload proof unless there is a reason to grant central delegation. Direct mTLS
-from a managed sandbox remains an option where connectivity and independence from the egress
-admission database matter more. A direct route also changes network reachability and which
-connection openings central records. The local gRPC listener has a separate method-prefix routing
-table. Moving HTTP routes alone would leave that table in the sidecar. The current staged
-rollout preserves the hosted CONNECT path while these alternatives are under review.
+A mixed design is also open. For inference the combined process owns the handler and could pass
+it the Identity authenticated on the sidecar connection. Sessions has a separate receiver that
+can verify the sandbox itself. Would preserving that proof justify operating two kinds of route?
+Compare each with using one rule throughout, including how an operator audits the caller and
+how revocation reaches an open stream. Direct mTLS from a managed sandbox remains an alternative
+if reachability during a central outage matters more than a single entry point. The local gRPC
+listener also routes by method prefix. Moving HTTP routes alone leaves that table in the sidecar.
+The current staged rollout preserves the hosted CONNECT path.
+
+### Who can act for an Agentplane Identity today?
+
+The staging configuration on `devel` grants three service identities explicit caller delegation.
+Each presents its own service certificate. The receiver checks the actor, permitted method,
+effective Identity UID and applicable resource permissions. The actor supplies the provenance.
+These are configured trust relationships, not a live cluster audit.
+[Delegated authorization](../docs/delegated_authorization.md) · [Staging configuration](https://github.com/agentydragon/ducktape/blob/221d2ea5c20ccfa881b7a6b9ed9126abd926a2a1/cluster/k8s/agentplane-staging/agentplane-staging.k8s.yaml)
+
+- **MCP edge → Actions.** The edge resolves the external bearer to a live Connection grant and
+  the Identity UID bound to that Connection. It sends the Connection and grant IDs on the
+  permitted Action submission, receipt, cancellation, catalog and policy methods. Actions
+  trusts the edge to check the Connection grant and applies its own caller and approval rules.
+  [MCP caller proof](../mcp_edge/README.md#authority) · [Granted Action methods](https://github.com/agentydragon/ducktape/blob/221d2ea5c20ccfa881b7a6b9ed9126abd926a2a1/agentplane/action_service/cmd/main.go#L363-L412)
+- **Central sampler → inference, History and Actions.** Dispatcher supplies the execution
+  Identity at Session creation. The sampler retains it and supplies the Session ID. It can make attributed inference calls,
+  push that Session's journal to History, and list Action groups, submit an Action and read or
+  watch receipts. History checks the announced Session, Identity and journal kind. The sampler
+  uses its own component authority for executor traffic.
+  [Sampler caller proof](../sampler/SPEC.md#identity-and-admission) · [Inference attribution](../llm_ingress/README.md#trusted-central-session-attribution)
+- **Actions → Dispatcher, Environments and History.** Caller-delegating executors use the
+  Identity UID retained when Actions accepted the request, with its request and execution IDs.
+  Grants cover specific Session command and receipt methods, Environment list/get/watch/resume
+  and History reads. For `SubmitInput`, Dispatcher independently checks the Identity's right
+  to the Session. An Action decision supplies no additional Session rights on this path.
+  [Dispatcher methods](../../cluster/cdk8s/agentplane/runner_gateway_workload.py) · [Environment methods](../../cluster/cdk8s/agentplane/sandbox_controller.py) · [History methods](../../cluster/cdk8s/agentplane/history_service.py)
+
+For example, an MCP caller can submit a Session Action. The edge vouches for the Connection
+to Actions. Later, Actions vouches for the accepted request to Dispatcher, even if the MCP
+client has disconnected. Each hop needs its own grant. A compromised delegator can assert
+another live UID on its allowed methods, subject to the receiver's checks. A provenance ID
+identifies a record. By itself it does not prove to the receiver that the named caller
+authorized this request. Apply this test to the gateway proposal: could a faulty gateway
+submit a command as X even when no sandbox for X is connected? If Dispatcher accepts
+central's word alone, the live-connection check belongs entirely to central.
+
+Related powers matter when reviewing this list. Runtime and the sidecar can use the workload
+certificate for their bound Identity. The Sandbox Controller and Actions request workload
+credentials for Sandboxes and Action boxes respectively, and the Policy Controller's issuer
+and cert-manager provision them. Privileged orchestration and automatic wake use explicit
+service authority. Central egress can use a granted upstream secret or impersonate an allowed
+Kubernetes ServiceAccount at the target API server. Its current first-party CONNECT path
+carries the sandbox's proof to Agentplane. It has no configured grant to assert that Identity
+to Dispatcher. Review new grants against the concrete operation they enable, the source of
+the UID, and what the receiver can verify if the actor is wrong.
+[Credential issuance](../docs/workload_authentication.md#workloadcredentials) · [Orchestration broker](../action_service/orchestration_v1/README.md#the-contract) · [Wake authority](../environments/lifecycle/SPEC.md) · [Egress decisions](../egress/SPEC.md#decision)
 
 ### How should the proxy read policy?
 
