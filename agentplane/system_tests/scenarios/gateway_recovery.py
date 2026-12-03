@@ -530,9 +530,11 @@ async def _start_gateway_process(
         ),
     )
     request = await asyncio.wait_for(model.request(), timeout=30)
-    assert any(
-        output.call_id == call_id and "session_id" in "\n".join(output.blocks) for output in request.tool_outputs
-    )
+    outputs = [output for output in request.tool_outputs if output.call_id == call_id]
+    assert len(outputs) == 1, request.tool_outputs
+    started = json.loads(_code_mode_shell_stdout(outputs[0]))
+    assert isinstance(started, dict), started
+    assert type(started.get("session_id")) is int, started
     return request
 
 
