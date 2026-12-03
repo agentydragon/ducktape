@@ -600,11 +600,11 @@ listeners. Change the backend for the inference Service after validating the new
 
 In an isolated deployment, start a hosted Session before
 the switch and send it another turn afterward using its original address and TLS settings.
-Exercise the direct sampler path as well. A hosted stream traverses both the old central proxy
-and the standalone ingress. Keep both ends of that tunnel serving until it drains, including
-during proxy image updates. Verify that existing clients can reconnect after cutover and after
-routing back. Retire the standalone ingress once these checks pass and its streams have drained.
-Preserve current inference access through the cutover.
+Exercise the direct sampler path as well. During a normal central egress roll, the retiring
+replica may close existing CONNECT tunnels, including one carrying an inference stream.
+Verify that a pre-existing hosted Session can reconnect through a healthy replica on its
+original address and credentials and accept its next turn, both after cutover and after
+routing back. Drain the standalone ingress before retiring it.
 
 **Failure test for the merge.** Take down only the egress admission database with both features
 enabled. An external request must be refused before forwarding. A direct sampler call with
@@ -809,7 +809,9 @@ backend services still use their service credentials.
    An existing Session should be able to make its next call with its original certificate.
    Retire the native CRD after checking issuance, rotation and revocation against the new store.
 
-If a migration PR is expected to interrupt a running Sandbox or Session, flag that in its
+An ordinary proxy roll that closes a CONNECT tunnel and allows the Session to reconnect is
+acceptable. If a migration PR could prevent reconnection, require a Sandbox restart, or
+otherwise disrupt the Session beyond that normal roll, flag that in its
 title and at the top of its description. Identify the affected calls, the step that triggers
 the interruption (merge, reconciliation or image rollout), and how to recover. Notify the
 operator directly before that step while the Session can still communicate.
