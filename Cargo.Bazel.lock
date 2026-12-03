@@ -1,5 +1,5 @@
 {
-  "checksum": "d7cf92e38b4e5c76af616a86b4606e8a0d1b7ffbd0809e1e20ca8e20790b5f19",
+  "checksum": "49b083af4ac462e29846ce8d26716f8a88fe92143ba22b03c63af95f5accd537",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -1170,7 +1170,7 @@
       ],
       "version": "0.5.1"
     },
-    "arbitrary 1.4.2": {
+    "arbitrary 1.5.0": {
       "common_attrs": {
         "edition": "2021"
       },
@@ -1185,8 +1185,8 @@
       "package_url": "https://github.com/rust-fuzz/arbitrary/",
       "repository": {
         "Http": {
-          "sha256": "c3d036a3c4ab069c7b410a2ce876bd74808d2d0888a82667669f8e783a898bf1",
-          "url": "https://static.crates.io/crates/arbitrary/1.4.2/download"
+          "sha256": "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed",
+          "url": "https://static.crates.io/crates/arbitrary/1.5.0/download"
         }
       },
       "targets": [
@@ -1197,7 +1197,7 @@
           }
         }
       ],
-      "version": "1.4.2"
+      "version": "1.5.0"
     },
     "arc-swap 1.9.2": {
       "common_attrs": {
@@ -22368,7 +22368,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "arbitrary 1.4.2",
+            "id": "arbitrary 1.5.0",
             "target": "arbitrary"
           }
         ],
@@ -31189,7 +31189,7 @@
           "selects": {
             "cfg(fuzzing)": [
               {
-                "id": "arbitrary 1.4.2",
+                "id": "arbitrary 1.5.0",
                 "target": "arbitrary"
               },
               {
