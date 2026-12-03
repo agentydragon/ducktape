@@ -3799,9 +3799,9 @@ numpy==2.5.5 \
     #   redisvl
     #   scipy
     #   statsmodels
-numpyro==0.21.0 \
-    --hash=sha256:f89eb82303610d12edae057fb2180bab079434961357df9483d44ab04568543c \
-    --hash=sha256:fc4a90a024a08840868d46b5f9bdc416dfa3ab76c61691036b44ac2b8a77ac77
+numpyro==0.22.0 \
+    --hash=sha256:0bbcd8e5319876306eaea595bc78c09201cbcde89bd5856f2867ab65e1dab0a5 \
+    --hash=sha256:d428b688f7c6d1f9089b730c242a3817452609e3672bd62bbc1b02ce17f069bb
     # via ducktape (pyproject.toml)
 oauthlib==4.0.1 \
     --hash=sha256:3d73febdb6faa00f277c81fb04be7b7586fb96fc3b7f0b9c772dada69a25ede7 \
