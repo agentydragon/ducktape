@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import secrets
+from typing import Protocol
 
 import httpx2
 import kubernetes
@@ -19,6 +20,12 @@ LIFESPAN_DAYS = 3650
 LONG_LIVED_TOKEN_TYPE = "long_lived_access_token"
 # homeassistant.auth.const.GROUP_ID_READ_ONLY: reads every entity, calls no service.
 READ_ONLY_GROUP = "system-read-only"
+
+
+class _SecretClient(Protocol):
+    def read_namespaced_secret(self, name: str, namespace: str, /) -> kubernetes.client.V1Secret: ...
+    def create_namespaced_secret(self, namespace: str, body: kubernetes.client.V1Secret, /) -> object: ...
+    def patch_namespaced_secret(self, name: str, namespace: str, body: kubernetes.client.V1Secret, /) -> object: ...
 
 
 async def replace_long_lived_token(home_assistant: HomeAssistantClient, client_name: str) -> str:
@@ -83,7 +90,7 @@ async def reset_read_only_user(owner: HomeAssistantClient, username: str, passwo
     )
 
 
-def read_token_secret(v1: kubernetes.client.CoreV1Api, token: TokenConfig) -> tuple[bool, str | None]:
+def read_token_secret(v1: _SecretClient, token: TokenConfig) -> tuple[bool, str | None]:
     """Whether the token's Secret exists, and the token it holds."""
     try:
         secret = v1.read_namespaced_secret(token.secret_name, token.secret_namespace)
@@ -97,7 +104,7 @@ def read_token_secret(v1: kubernetes.client.CoreV1Api, token: TokenConfig) -> tu
     return True, base64.b64decode(encoded).decode()
 
 
-def write_token_secret(v1: kubernetes.client.CoreV1Api, token: TokenConfig, *, exists: bool, value: str) -> None:
+def write_token_secret(v1: _SecretClient, token: TokenConfig, *, exists: bool, value: str) -> None:
     """Create or patch the token's Secret."""
     secret = kubernetes.client.V1Secret(
         metadata=kubernetes.client.V1ObjectMeta(
@@ -113,11 +120,7 @@ def write_token_secret(v1: kubernetes.client.CoreV1Api, token: TokenConfig, *, e
 
 
 async def provision_token(
-    owner: HomeAssistantClient,
-    v1: kubernetes.client.CoreV1Api,
-    token: TokenConfig,
-    owner_username: str,
-    owner_password: str,
+    owner: HomeAssistantClient, v1: _SecretClient, token: TokenConfig, owner_username: str, owner_password: str
 ) -> bool:
     """Leave a Secret whose token Home Assistant accepts, else mint one into it as the token's
     user; return whether it changed. `owner` logs in as the owner to mint the owner's token, or
