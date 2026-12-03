@@ -46,6 +46,16 @@ let
         # Keep builds and import hooks enabled when their test suites are flaky.
         # Upstream thread-count and Trio exception assertions race under load.
         anyio = pyprev.anyio.overridePythonAttrs { doCheck = false; };
+        joserfc = pyprev.joserfc.overridePythonAttrs {
+          version = "1.8.0";
+          src = pkgs.fetchFromGitHub {
+            owner = "authlib";
+            repo = "joserfc";
+            tag = "1.8.0";
+            hash = "sha256-50eY5YReOFkRaf/6yPJ+wI8QaPY75Nhu9af/3AjtZww=";
+          };
+        };
+
         # The upstream overflow assertion races shared singleton state.
         python-ulid = pyprev.python-ulid.overridePythonAttrs { doCheck = false; };
         # The upstream CLI broken-pipe test depends on pipe-reader scheduling.
