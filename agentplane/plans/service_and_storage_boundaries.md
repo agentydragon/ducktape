@@ -68,6 +68,40 @@ leaving the current boundary in place.
   listeners or startup dependencies. If that works in the same binary, optionality alone
   calls for no additional deployment.
 
+## Simplifications to review next
+
+1. **Let PolicyService start with PostgreSQL and its TLS configuration.** Today the binary
+   constructs a Kubernetes controller manager before opening the policy listener. Make reconciliation
+   optional in that binary. The first check is to start the real server without a kubeconfig or API
+   server, grant an Identity a policy set, observe the binding through a watch, revoke it, and
+   observe the withdrawal. Operations that need cluster evidence, such as a launcher grant that
+   checks a Sandbox UID, must still require that evidence. Staging can run both responsibilities together.
+   This step can proceed before allocating the Environment tables.
+   [Policy startup](../policy_controller/cmd/main.go) · [Launcher grant check](https://github.com/agentydragon/ducktape/blob/d48503175309c5744482cf8f1dcd1cc16dcff6a5/agentplane/policy_controller/internal/rpc/launcher.go)
+2. **Let retiring an Identity revoke its authority while preserving attribution.** For example, an
+   operator retiring a compromised builder should be able to revoke its access while its MCP client is
+   offline. Keep the original UID on its Connections, Sessions and receipts. Refuse further use of
+   that UID, including after the name is reused. That would remove claim registration, release and
+   repair for references whose only purpose is to block deletion. It also means a live agent can
+   lose access mid-turn. This needs an operator decision and an inventory of name-following grants
+   and workload credentials before removing claims. It changes which records need a common transaction.
+   [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping) · [Revocation bound](#proxy-revocation-requirement)
+3. **Give a central Session an Environment only when its work needs one.** A central agent using
+   inference and remote Actions should be able to accept its next input after a sampler roll with
+   zero compute Environments. Today executor acquisition is lazy, yet Session creation requires a
+   target. Start the design with that zero-Environment case. It forces precise answers for Identity,
+   inbox delivery and tool availability without first designing a catalog of executor or harness
+   objects. A native Session can still require the Environment hosting its harness.
+   [Session model and prerequisites](session_environment_model.md#central-session-environment-independence)
+4. **Retire duplicate Session tools one operation at a time.** Both `sessions/submit_input` and
+   `orchestration_v1/submit_input` reach Dispatcher's command admission. The former delegates the
+   caller's Identity. The latter uses the broker's authority after an Action decision. Start by
+   mapping which callers still need the broker for this operation. Where the grants match, the
+   MCP tool and CLI can use one contract with the same command ID and retry result. Keep the
+   approval path for capabilities such as creating compute. This comparison can start without
+   choosing a Session database.
+   [Tool convergence in the DAG](task_dag.md#session_tool_surface_convergence_design--review-a-common-agentplane-tool-surface) · [Broker authority](../action_service/orchestration_v1/README.md)
+
 ## Which capabilities can run on their own?
 
 | Use case                                                                                                                           | What the operator needs                                                                       | What they should be able to omit                                                          |
