@@ -164,13 +164,12 @@ func (r readiness) Check(ctx context.Context, request *healthpb.HealthCheckReque
 // WorkloadCredentials. The offered templates are read once, here, so that a missing or unsafe one stops the service
 // rather than failing each create.
 func sandboxExecutors(
-	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration,
+	ctx context.Context, groups *catalog.Catalog, kube *rest.Config, patternBudget time.Duration, credentials requester.Requester,
 ) (map[string]worker.Executor, error) {
 	byGroup := map[string]worker.Executor{}
 	var exec sandbox.Exec
 	var kubeClient kubernetes.Interface
 	var records client.Client
-	var credentials requester.Requester
 	for key, group := range groups.Groups() {
 		binding, isSandbox := group.Executor.(catalog.PodBinding)
 		if !isSandbox {
@@ -190,8 +189,10 @@ func sandboxExecutors(
 			if records, err = client.New(kube, client.Options{Scheme: scheme}); err != nil {
 				return nil, err
 			}
-			if credentials, err = requester.New(records, records); err != nil {
-				return nil, err
+			if credentials == nil {
+				if credentials, err = requester.New(records, records); err != nil {
+					return nil, err
+				}
 			}
 		}
 		inventory := sandbox.NewInventory(binding, kubeClient, exec, credentials, records)
@@ -456,7 +457,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err := linkages.RemoveUnconfigured(ctx); err != nil {
 		return fmt.Errorf("removing the linkages of unconfigured MCP servers: %w", err)
 	}
-	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget())
+	var workloadWriter requester.Requester
+	if c.PolicyServiceWorkloadWriter {
+		workloadWriter, err = requester.NewPolicyService(policyClient)
+		if err != nil {
+			return err
+		}
+	}
+	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget(), workloadWriter)
 	if err != nil {
 		return err
 	}

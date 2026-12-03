@@ -33,8 +33,8 @@ import (
 const (
 	labelPrefix      = "sandbox-actions.agentplane.allegedly.works/"
 	managedLabel     = labelPrefix + "managed"
-	identityLabel    = labelPrefix + "caller-identity"
-	identityUIDLabel = labelPrefix + "caller-identity-uid"
+	identityLabel    = requester.ActionBoxIdentityLabel
+	identityUIDLabel = requester.ActionBoxIdentityUIDLabel
 	templateLabel    = labelPrefix + "template"
 	nameLabel        = labelPrefix + "name"
 	// credentialLabel is the credential ID a box was started with, which its record must still issue for the box to
@@ -423,7 +423,12 @@ func (i *Inventory) bind(ctx context.Context, caller Identity, pod *corev1.Pod) 
 		return nil
 	}
 	request.Binding = requester.Pod{Name: pod.Name, UID: pod.UID}
+	request.Owner.ExpectedUID = record.UID
+	request.ExpectedCredentialID = pod.Labels[credentialLabel]
 	_, err := i.credentials.Ensure(ctx, request)
+	if errors.Is(err, requester.ErrRecordChanged) {
+		return nil
+	}
 	return err
 }
 
@@ -469,7 +474,7 @@ func (i *Inventory) Dispose(ctx context.Context, caller Identity, name string) (
 	if err := i.revoke(ctx, caller, pod); err != nil {
 		return false, err
 	}
-	err = i.client.CoreV1().Pods(i.binding.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{})
+	err = i.client.CoreV1().Pods(i.binding.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &pod.UID}})
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}
@@ -488,7 +493,7 @@ func (i *Inventory) revoke(ctx context.Context, caller Identity, pod *corev1.Pod
 	if box := metav1.GetControllerOfNoCopy(pod); box == nil || box.UID != record.UID {
 		return nil
 	}
-	owner := requester.Owner{Namespace: record.Namespace, Name: record.Name, Holder: requester.Unowned{Labels: callerLabels(caller)}}
+	owner := requester.Owner{Namespace: record.Namespace, Name: record.Name, ExpectedUID: record.UID, Holder: requester.Unowned{Labels: callerLabels(caller)}}
 	return i.credentials.Revoke(ctx, owner)
 }
 

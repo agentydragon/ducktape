@@ -29,18 +29,19 @@ const (
 // config is the Policy Controller's complete non-secret deployment contract. The required YAML
 // file is authored through settings.py; service settings have no environment overrides.
 type config struct {
-	PolicyNamespace        string                              `yaml:"policy_namespace"`
-	SubjectNamespaces      []string                            `yaml:"subject_namespaces"`
-	AccountsNamespace      string                              `yaml:"accounts_namespace"`
-	MetricsBindAddress     string                              `yaml:"metrics_bind_address"`
-	HealthProbeBindAddress string                              `yaml:"health_probe_bind_address"`
-	GRPCTLS                *peertls.ServerTLSListener          `yaml:"grpc_tls"`
-	ReaderServices         []string                            `yaml:"reader_services"`
-	WriterServices         []string                            `yaml:"writer_services"`
-	PolicyManagerServices  []string                            `yaml:"policy_manager_services"`
-	ClaimOwners            map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
-	WorkloadIssuer         string                              `yaml:"workload_issuer"`
-	WorkloadNamespaces     []string                            `yaml:"workload_namespaces"`
+	PolicyNamespace          string                              `yaml:"policy_namespace"`
+	SubjectNamespaces        []string                            `yaml:"subject_namespaces"`
+	AccountsNamespace        string                              `yaml:"accounts_namespace"`
+	MetricsBindAddress       string                              `yaml:"metrics_bind_address"`
+	HealthProbeBindAddress   string                              `yaml:"health_probe_bind_address"`
+	GRPCTLS                  *peertls.ServerTLSListener          `yaml:"grpc_tls"`
+	ReaderServices           []string                            `yaml:"reader_services"`
+	WriterServices           []string                            `yaml:"writer_services"`
+	PolicyManagerServices    []string                            `yaml:"policy_manager_services"`
+	ClaimOwners              map[string]policyrpc.ClaimOwnerKind `yaml:"claim_owners"`
+	WorkloadWriterNamespaces policyrpc.WorkloadWriterNamespaces  `yaml:"workload_writer_namespaces"`
+	WorkloadIssuer           string                              `yaml:"workload_issuer"`
+	WorkloadNamespaces       []string                            `yaml:"workload_namespaces"`
 	// IdentityStore is retained in rendered config; database is the only accepted value.
 	IdentityStore string `yaml:"identity_store"`
 	// DatabaseMaxConnections bounds the Policy Controller's database pool. Required.

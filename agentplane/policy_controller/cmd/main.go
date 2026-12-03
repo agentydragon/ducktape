@@ -154,6 +154,9 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
+	if err := api.ConfigureWorkloadWriters(c.WorkloadWriterNamespaces); err != nil {
+		return err
+	}
 	if err := mgr.Add(api); err != nil {
 		return err
 	}

@@ -33,6 +33,7 @@ type Service struct {
 	// workloadNamespaces are where the workload-identity issuer serves WorkloadCredentials; none
 	// when it is off, since no record is issued then.
 	workloadNamespaces []string
+	workloadWriters    WorkloadWriterNamespaces
 	objects            client.WithWatch
 	// identities serves the Policy Controller database.
 	identities            identityBackend
@@ -224,7 +225,14 @@ func (s *Service) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	methods := auth.Methods{}
+	workloadWriter, err := s.workloadWriterRule()
+	if err != nil {
+		return nil, err
+	}
+	methods := auth.Methods{
+		policypb.PolicyService_EnsureWorkloadRegistration_FullMethodName: workloadWriter,
+		policypb.PolicyService_RevokeWorkloadRegistration_FullMethodName: workloadWriter,
+	}
 	for _, method := range readerServiceMethods {
 		methods[method] = reader
 	}

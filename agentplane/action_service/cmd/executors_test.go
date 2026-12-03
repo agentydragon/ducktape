@@ -62,7 +62,7 @@ func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) 
 
 func TestASandboxGroupOffersTheSandboxActionsAndRunsThem(t *testing.T) {
 	groups := sandboxGroups(t, sandboxNamespace(t, kube, true), `["create"]`)
-	byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second)
+	byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestAStartupCheckRefusesASandboxGroup(t *testing.T) {
 				}
 			}
 			groups := sandboxGroups(t, namespace, test.directTools)
-			if byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second); !test.refused(err) {
+			if byGroup, err := sandboxExecutors(t.Context(), groups, kube.Config, time.Second, nil); !test.refused(err) {
 				t.Errorf("sandboxExecutors() = %v, %v; want it refused", byGroup, err)
 			}
 		})

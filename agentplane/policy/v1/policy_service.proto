@@ -141,6 +141,10 @@ service PolicyService {
   // owner can treat its object as naming a missing Identity. The start fence keeps a concurrent
   // RegisterIdentityClaim safe.
   rpc SyncIdentityClaims(stream SyncIdentityClaimsRequest) returns (SyncIdentityClaimsResponse);
+
+  // Workload provisioners only; each has its own namespace allowlist.
+  rpc EnsureWorkloadRegistration(EnsureWorkloadRegistrationRequest) returns (EnsureWorkloadRegistrationResponse);
+  rpc RevokeWorkloadRegistration(RevokeWorkloadRegistrationRequest) returns (RevokeWorkloadRegistrationResponse);
 }
 
 message RegisterIdentityClaimRequest {
@@ -565,3 +569,46 @@ message DeleteEgressCredentialRequest {
   string record_uid = 2;
 }
 message DeleteEgressCredentialResponse {}
+
+// The authenticated provisioner determines the owner kind. Sandbox callers supply an exact
+// Sandbox UID; Actions supply a pinned delegated Identity. No caller can write issuer status.
+message WorkloadRegistrationOwner {
+  string namespace = 1;
+  string name = 2;
+  string sandbox_uid = 3;
+  agentplane.proto.Identity subject = 4;
+}
+message EnsureWorkloadRegistrationRequest {
+  WorkloadRegistrationOwner owner = 1;
+  oneof binding {
+    string pod_uid = 2;
+    string vmi_uid = 3;
+  }
+  string pod_name = 4;
+  string launcher_uid = 5;
+  // A box binds only the record UID and credential ID stamped on its Pod.
+  string expected_record_uid = 6;
+  string expected_credential_id = 7;
+}
+message EnsureWorkloadRegistrationResponse {
+  message Pending {
+    string reason = 1;
+    string message = 2;
+  }
+  message Issued {
+    string credential_id = 1;
+    string uri = 2;
+    string secret_name = 3;
+    bool accepted = 4;
+  }
+  oneof state {
+    Pending pending = 1;
+    Issued issued = 2;
+  }
+}
+message RevokeWorkloadRegistrationRequest {
+  WorkloadRegistrationOwner owner = 1;
+  // Required for Actions. If the box was replaced, the old request has no effect.
+  string record_uid = 2;
+}
+message RevokeWorkloadRegistrationResponse {}
