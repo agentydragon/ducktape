@@ -251,7 +251,7 @@ spec:
                 secretKeyRef:
                   key: password
                   name: home-assistant-metrics-token
-          image: caddy:2.11.4-alpine
+          image: caddy:2.11.9-alpine
           name: caddy
           ports:
             - containerPort: 8123
