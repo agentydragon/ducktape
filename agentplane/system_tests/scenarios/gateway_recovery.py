@@ -890,6 +890,32 @@ async def gateway_crash_settles_live_central_read_and_accepts_next_input(
         await assert_single_command_settlement(deployed, session_id, first_command, second_command)
 
 
+async def _assert_budget_probe_not_dispatched(
+    deployed: CentralStack, session_id: str, after_cursor: int, call_id: str
+) -> int:
+    failed_resume = await _wait_for_failed_proxy_resume(deployed, session_id, after_cursor, call_id)
+    settled = await _wait_for_cell_result_in_history(deployed, session_id, after_cursor, call_id)
+    assert failed_resume < settled
+    cursor = after_cursor
+    while cursor < settled:
+        page = await deployed.history.read_session_events(session_id, after_cursor=cursor, limit=1000)
+        assert page.entries, "the journal lost the verified probe settlement"
+        for entry in page.entries:
+            cursor = entry.cursor
+            if cursor >= settled:
+                assert cursor == settled, "the journal skipped the verified probe settlement"
+                return settled
+            event = entry.event
+            if not event.HasField("boundary_record"):
+                continue
+            boundary = event.boundary_record
+            if boundary.boundary != "executor" or boundary.direction != "dispatch":
+                continue
+            assert boundary.fragment_count == 1, "cannot rule out a process start in a fragmented executor dispatch"
+            assert json.loads(boundary.payload).get("method") != "process/start", boundary
+    pytest.fail("the journal skipped the verified probe settlement")
+
+
 async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
     cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
 ) -> None:
@@ -934,16 +960,33 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
         assert "executor session resume retry budget exhausted" in visible, visible
         assert "remote effect outcome is unknown" in visible, visible
         assert "mutation was not replayed" in visible, visible
-        await model.reply(request, ShellCall("probe-budget-session", "cat gateway-budget-marker"))
-        request = await asyncio.wait_for(model.request(), timeout=45)
-        # Service readiness does not end the sampler channel's reconnect backoff. Follow the
-        # same yielded cell to settlement before asserting its native-session resume; never
-        # send another exec_command while the original probe is still running.
-        request, _, probe_visible, probe_output = await follow_code_mode_cell(
-            model, request, "probe-budget-session", timeout_s=140
-        )
+
+        async def read_marker(
+            request: ModelRequest[ResponsesRequest], call_id: str
+        ) -> tuple[ModelRequest[ResponsesRequest], str, str, ToolOutput]:
+            await model.reply(request, ShellCall(call_id, "cat gateway-budget-marker"))
+            request = await asyncio.wait_for(model.request(), timeout=45)
+            # Follow this exact cell until it settles, including after it yields.
+            return await follow_code_mode_cell(model, request, call_id, timeout_s=140)
+
+        probe_cursor = await _wait_for_cell_result_in_history(deployed, session_id, cursor, "read-budget-process")
+        request, _, probe_visible, probe_output = await read_marker(request, "probe-budget-session")
         probe_text = "\n".join(probe_output.blocks)
-        if "was definitively lost" in probe_text:
+        if probe_text.startswith("Script failed\n") and "executor session resume retry budget exhausted" in probe_text:
+            assert "was not dispatched" in probe_text, probe_text
+            assert "remote effect outcome is unknown" in probe_text, probe_text
+            assert "mutation was not replayed" in probe_text, probe_text
+            # EndpointSlice readiness can precede the sampler's ability to connect to the
+            # Runtime proxy. Prove the old probe never started a process before making a
+            # fresh, read-only observation through a verified reachable Sandbox.
+            probe_cursor = await _assert_budget_probe_not_dispatched(
+                deployed, session_id, probe_cursor, "probe-budget-session"
+            )
+            await deployed.wait_for_runner(deployed.incarnation_uid)
+            request, _, probe_visible, probe_output = await read_marker(request, "probe-ready-budget-session")
+        probe_text = "\n".join(probe_output.blocks)
+        lost_native_session = "was definitively lost" in probe_text
+        if lost_native_session:
             assert probe_text.startswith("Script failed\n"), probe_text
             assert f'retained exec-server session "{native_session_id}" was definitively lost' in probe_text, probe_text
             assert "was not dispatched" in probe_text, probe_text
@@ -960,14 +1003,15 @@ async def gateway_retry_exhaustion_reports_unknown_and_accepts_next_input(
             )
             assert notice_text, probe_visible
             assert "no mutation was replayed" in notice_text, notice_text
-            await _assert_replacement_native_session_started(deployed, session_id, cursor, native_session_id)
+            await _assert_replacement_native_session_started(deployed, session_id, probe_cursor, native_session_id)
             await model.reply(request, ShellCall("verify-budget-once", "cat gateway-budget-marker"))
             request = await asyncio.wait_for(model.request(), timeout=30)
             (marker_output,) = [output for output in request.tool_outputs if output.call_id == "verify-budget-once"]
         else:
-            await _assert_original_native_session_resumed(deployed, session_id, cursor, native_session_id)
             marker_output = probe_output
         assert _code_mode_shell_stdout(marker_output) == "once\n", marker_output
+        if not lost_native_session:
+            await _assert_original_native_session_resumed(deployed, session_id, probe_cursor, native_session_id)
         await model.reply(request, Text("The uncertain read did not replay the process mutation."))
         await wait_for_folded_turn(deployed, session_id, first_command)
         await assert_projected_ready_for_input(deployed, session_id)
