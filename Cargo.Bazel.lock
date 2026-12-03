@@ -1,5 +1,5 @@
 {
-  "checksum": "a10c50044da7cadc5ed8407aa51922c3419cf92749821661cf58776d8fc3a6a1",
+  "checksum": "373adc6d48ebc14ea00ebd383306390602bda2b447cb8f27e89ccc3bf2538b4d",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -6371,12 +6371,12 @@
       ],
       "version": "0.10.3"
     },
-    "const-random 0.1.18": {
+    "const-random 0.1.20": {
       "common_attrs": {
         "edition": "2018",
         "proc_macro_deps": [
           {
-            "id": "const-random-macro 0.1.16",
+            "id": "const-random-macro 0.1.18",
             "target": "const_random_macro"
           }
         ]
@@ -6392,8 +6392,8 @@
       "package_url": "https://github.com/tkaitchuck/constrandom",
       "repository": {
         "Http": {
-          "sha256": "87e00182fe74b066627d63b85fd550ac2998d4b0bd86bfed477a0ae4c7c71359",
-          "url": "https://static.crates.io/crates/const-random/0.1.18/download"
+          "sha256": "d38d4bb3e79c716fd0330d8da84171b0135e59e01076e99f22b75a64c56e952c",
+          "url": "https://static.crates.io/crates/const-random/0.1.20/download"
         }
       },
       "targets": [
@@ -6404,18 +6404,14 @@
           }
         }
       ],
-      "version": "0.1.18"
+      "version": "0.1.20"
     },
-    "const-random-macro 0.1.16": {
+    "const-random-macro 0.1.18": {
       "common_attrs": {
         "deps": [
           {
-            "id": "getrandom 0.2.17",
+            "id": "getrandom 0.4.2",
             "target": "getrandom"
-          },
-          {
-            "id": "once_cell 1.21.4",
-            "target": "once_cell"
           },
           {
             "id": "tiny-keccak 2.0.2",
@@ -6435,8 +6431,8 @@
       "package_url": "https://github.com/tkaitchuck/constrandom",
       "repository": {
         "Http": {
-          "sha256": "f9d839f2a20b0aee515dc581a6172f2321f96cab76c1a38a4c584a194955390e",
-          "url": "https://static.crates.io/crates/const-random-macro/0.1.16/download"
+          "sha256": "d66bb491e9fc48cb3fed9d57df886880a751d540d645ebc86b6d9d35b8fa8457",
+          "url": "https://static.crates.io/crates/const-random-macro/0.1.18/download"
         }
       },
       "targets": [
@@ -6447,7 +6443,7 @@
           }
         }
       ],
-      "version": "0.1.16"
+      "version": "0.1.18"
     },
     "constant_time_eq 0.6.2": {
       "build_script_attrs": {
