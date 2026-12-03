@@ -1,5 +1,5 @@
 {
-  "checksum": "944ddaf395ad2097c988cea550c57a0c9ebea33a2fea93a25b56ba23eca72caa",
+  "checksum": "8691ca437e09f7367edaf72906045454aea87320bc74b15a1980dd04281c91bb",
   "conditions": {
     "aarch64-apple-darwin": [
       "aarch64-apple-darwin"
@@ -7391,7 +7391,7 @@
             "target": "generic_array"
           },
           {
-            "id": "typenum 1.20.0",
+            "id": "typenum 1.20.1",
             "target": "typenum"
           }
         ],
@@ -14960,7 +14960,7 @@
         ],
         "deps": [
           {
-            "id": "typenum 1.20.0",
+            "id": "typenum 1.20.1",
             "target": "typenum"
           }
         ],
@@ -16546,7 +16546,7 @@
       "common_attrs": {
         "deps": [
           {
-            "id": "typenum 1.20.0",
+            "id": "typenum 1.20.1",
             "target": "typenum"
           }
         ],
@@ -44556,7 +44556,7 @@
       ],
       "version": "1.0.3"
     },
-    "typenum 1.20.0": {
+    "typenum 1.20.1": {
       "common_attrs": {
         "crate_features": [
           "const-generics"
@@ -44574,8 +44574,8 @@
       "package_url": "https://github.com/paholg/typenum",
       "repository": {
         "Http": {
-          "sha256": "40ce102ab67701b8526c123c1bab5cbe42d7040ccfd0f64af1a385808d2f43de",
-          "url": "https://static.crates.io/crates/typenum/1.20.0/download"
+          "sha256": "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20",
+          "url": "https://static.crates.io/crates/typenum/1.20.1/download"
         }
       },
       "targets": [
@@ -44586,7 +44586,7 @@
           }
         }
       ],
-      "version": "1.20.0"
+      "version": "1.20.1"
     },
     "unarray 0.1.4": {
       "common_attrs": {
