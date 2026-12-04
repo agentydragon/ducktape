@@ -112,6 +112,15 @@ def test_blank_start_quiesces_restored_pages_before_reporting_ready(tmp_path: Pa
     assert extra.navigations == []
 
 
+def test_desktop_start_preserves_restored_pages(tmp_path: Path) -> None:
+    browser = InteractiveBrowserRuntime(profile_dir=tmp_path / "profile", owner_token=_TOKEN, launch_mode="desktop")
+    first = FakePage("https://example.test/one")
+    second = FakePage("https://example.test/two")
+    browser._prepare_initial_page(SimpleNamespace(pages=[first, second]))
+    assert first.closes == second.closes == 0
+    assert first.navigations == second.navigations == []
+
+
 def test_explicit_initial_url_navigates_blank_startup_page(tmp_path: Path) -> None:
     browser = InteractiveBrowserRuntime(
         profile_dir=tmp_path / "profile", owner_token=_TOKEN, initial_url="https://example.test/login"
