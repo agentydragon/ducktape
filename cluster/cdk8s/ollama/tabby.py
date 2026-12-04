@@ -20,7 +20,9 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from model_catalog.catalog import TABBYAPI_QWEN_ABLITERATED
 
 _NODE = "wyrm2"
-_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
+_SOURCE_IMAGE = "git.allegedly.works/ducktape-ci/tabbyapi:unset"
+# CUDA 12 image published for 4d49d47, the fork's upstream parent.
+_CUDA_IMAGE = "ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee"
 _ABLITERATED_MODEL = TABBYAPI_QWEN_ABLITERATED.upstream_model
 assert _ABLITERATED_MODEL is not None
 _CHECKPOINTS = (
@@ -95,10 +97,25 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                     runtime_class_name="nvidia",
                     node_selector={_HOSTNAME_LABEL: _NODE},
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
+                    init_containers=[
+                        k8s.Container(
+                            name="install-tabbyapi",
+                            image=_SOURCE_IMAGE,
+                            command=["cp", "-a", "/app/.", "/work/"],
+                            resources=k8s.ResourceRequirements(
+                                requests=quantities({"cpu": "10m", "memory": "16Mi"}),
+                                limits=quantities({"memory": "64Mi"}),
+                            ),
+                            volume_mounts=[k8s.VolumeMount(name="app", mount_path="/work")],
+                            security_context=k8s.SecurityContext(
+                                allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
+                            ),
+                        )
+                    ],
                     containers=[
                         k8s.Container(
                             name=NAME,
-                            image=_IMAGE,
+                            image=_CUDA_IMAGE,
                             ports=[SERVICE.k8s_container_port()],
                             security_context=k8s.SecurityContext(
                                 allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
@@ -116,6 +133,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                                 http_get=models, period_seconds=10, timeout_seconds=2, failure_threshold=6
                             ),
                             volume_mounts=[
+                                k8s.VolumeMount(name="app", mount_path="/app"),
                                 *[
                                     k8s.VolumeMount(name=volume, mount_path=f"/models/{name}", read_only=True)
                                     for volume, name, _, _ in _CHECKPOINTS
@@ -138,6 +156,7 @@ def _deploy(scope: Construct, config: ConfigMap) -> None:
                         )
                     ],
                     volumes=[
+                        k8s.Volume(name="app", empty_dir=k8s.EmptyDirVolumeSource()),
                         *[
                             k8s.Volume(
                                 name=volume,

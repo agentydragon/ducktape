@@ -3,7 +3,7 @@ name: TabbyAPI Image
 on:
   push:
     branches: [devel]
-    paths: [".github/workflows/tabbyapi-image.yml"]
+    paths: [".github/workflows/tabbyapi-image.yml", "cluster/cdk8s/ollama/tabbyapi-image/**"]
   workflow_dispatch:
 
 concurrency:
@@ -26,6 +26,4 @@ jobs:
           registry: git.allegedly.works
           login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
           login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
-          # Pin tool-call-correctness-v3, including its CUDA 12 runtime dependencies.
-          context: https://github.com/agentydragon/tabbyAPI.git#af927ad90a1cb5d3aaed6b55b64f08f5f120cd04
-          file: docker/Dockerfile
+          context: cluster/cdk8s/ollama/tabbyapi-image
