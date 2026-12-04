@@ -1053,6 +1053,7 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         workload_namespaces={NAMESPACE},
         workload_reader_namespaces={
             ACTIONS_URI: {NAMESPACE},
+            EGRESS_PROXY_URI: {NAMESPACE},
             GATEWAY_SESSIONS_URI: {NAMESPACE},
             NOTIFICATIONS_URI: {NAMESPACE},
             SANDBOX_CONTROLLER_URI: {NAMESPACE},

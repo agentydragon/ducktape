@@ -376,6 +376,10 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     egress_config = yaml.safe_load(_resource(docs, "ConfigMap", "egress-go-settings")["data"]["settings.yaml"])
     assert egress_config["forward"]["listen_address"] == "0.0.0.0:8888"
     assert egress_config["rules_namespace"] == NAMESPACE
+    policy_config = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
+    assert policy_config["workload_reader_namespaces"][egress_config["policy_service"]["tls"]["client_uri"]] == [
+        NAMESPACE
+    ]
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
     assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {
         EgressSettings.config_file_env,
@@ -488,7 +492,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         "serviceaccounts": {"get", "list", "watch"},
     }
     assert "resolve_workloads_via_policy_service" not in sessions_config
-    policy_config = yaml.safe_load(_resource(docs, "ConfigMap", "policy-controller-settings")["data"]["config.yaml"])
     assert policy_config["workload_reader_namespaces"][GATEWAY_SESSIONS_URI] == [NAMESPACE]
     # The fixture's one Pod execution environment, on its local-path storage.
     template = _resource(docs, "SandboxTemplate", fixture_chart.POD_TEMPLATE)

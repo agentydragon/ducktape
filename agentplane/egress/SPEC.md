@@ -44,7 +44,7 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - Each SVID-authenticated request, including requests inherited through a CONNECT tunnel, checks
   the leaf's validity and EKU again and resolves it through the shared resolver
   ([how a verifier resolves a peer](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer)):
-  one uncached GET of the named `WorkloadCredential`, whose current credential ID and URI must
+  one scoped PolicyService lookup of the current registration, whose credential ID and URI must
   match, and for an owned record an accepted binding equal to its current one. A Sandbox's deletion
   timestamp or stop stage does not revoke an otherwise accepted credential: the runner may need to
   stay authenticated while it quiesces and seals final Session history. Revocation takes effect when

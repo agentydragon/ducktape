@@ -15,6 +15,7 @@ import (
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -54,8 +55,12 @@ func serve(ctx context.Context, c config) error {
 		return err
 	}
 	defer stopIdentities()
+	callers, err := workloadclient.SVIDResolver(c.ResolveWorkloadsViaPolicyService, policyClient, kubeConfig, c.AllowedServiceAccountNamespaces, identities)
+	if err != nil {
+		return err
+	}
 	service := &EmbeddedService{config: c}
-	return service.Serve(ctx, kubeConfig, policyClient, identities, identities.WaitCurrent, 5*time.Second)
+	return service.serve(ctx, callers, identities, identities.WaitCurrent, 5*time.Second)
 }
 
 // newModelConfigServer serves budgets to any caller the resolver authenticates; the handler never

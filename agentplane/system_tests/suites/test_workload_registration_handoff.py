@@ -60,7 +60,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
             {
                 "workload_reader_namespaces": {
                     "spiffe://agentplane/actions": [inputs.fixture.namespace],
-                    "spiffe://agentplane/egress-proxy": [inputs.fixture.namespace],
                     "spiffe://agentplane/history-ingress": [inputs.fixture.namespace],
                     "spiffe://agentplane/llm-ingress": [inputs.fixture.namespace],
                 },
@@ -68,7 +67,6 @@ def stack_inputs(runfiles: Runfiles, k3s_binary: Path) -> StackInputs:
                 "binding_sweep_interval_seconds": 2,
             },
         ),
-        ("egress-go-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
         ("history-service-config", "config.yaml", {"resolve_workloads_via_policy_service": True}),
         ("llm-ingress-settings", "settings.yaml", {"resolve_workloads_via_policy_service": True}),
     ]
