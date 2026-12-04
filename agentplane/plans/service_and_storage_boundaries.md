@@ -800,24 +800,23 @@ refuses the request. Staging retains direct read RBAC for rollback.
 [Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) ·
 [Egress and inference readers](https://github.com/agentydragon/ducktape/pull/21827) · [Platform readers](https://github.com/agentydragon/ducktape/pull/21831)
 
-**Open question. Which registrations may each service resolve?** PolicyService checks the caller's
-service SVID against one allowlist for the method. Every listed service can resolve a known workload
-URI in any namespace the server serves. In staging, egress already has registration reads in all
-three namespaces. Actions can read `agentplane-staging` and `haku-sandbox`, but lacks `haku-ci`.
-Standalone inference, History, Notifications, Sessions and Environments can read only `agentplane-staging`.
-Egress was able to switch with its existing namespace scope.
+**Reader authorization.** Preserve each receiver's existing read scope. PolicyService now supports
+checking the namespace in a workload URI against a grant for the authenticated service SVID
+before reading the registration. Staging egress can read `agentplane-staging`, `haku-sandbox`
+and `haku-ci`. Actions can read the first two. Standalone inference, History, Notifications,
+Sessions and Environments can read only `agentplane-staging`.
+[Scoped lookup implementation](https://github.com/agentydragon/ducktape/pull/21846)
 
-Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of
-the SPIFFE URI on issued certificates and of the live registration name in the prepared
-PostgreSQL schema. Existing certificates must keep resolving across the handoff.
-Whether Agentplane needs a grouping for new registrations independent of Kubernetes
-remains open. This migration requires no namespace object for Identities, Sessions or Environments.
+Keep the flat egress grant through the binary rollout. Once both PolicyService replicas support
+scoped grants, configure egress with its three existing namespaces and grant standalone inference
+its staging namespace. Verify both replicas enforce the settings before switching inference to
+the RPC. Retire the flat configuration field after the settings rollout.
 
-For the remaining receivers, prefer checking the workload URI's namespace against the namespaces
-granted to the authenticated service SVID before resolving it. That preserves today's read boundaries
-with one configuration mapping. A shared lookup scope is simpler if we explicitly want those
-services to see the Identity and binding behind a known URI across all three namespaces. Either
-choice leaves each receiver responsible for authenticating the peer and authorizing its operation.
+Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
+SPIFFE URI on issued certificates and of the live registration name in the prepared PostgreSQL
+schema. Existing certificates must keep resolving across the handoff. Whether Agentplane needs
+a grouping for future registrations remains open. This migration requires no namespace object
+for Identities, Sessions or Environments.
 
 Serving cached registrations through an outage would need an explicit freshness bound shared
 by the verifiers. An installation serving external agents only through MCP should be able to
