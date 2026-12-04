@@ -112,7 +112,6 @@ def fixture_json_dir(
         "account_issues": [{"account_label": "Example Checking", "reason": "detached"}],
         "recent": partial_view["spending"]["recent"],
     }
-    (dest / "partial_spending.json").write_text(json.dumps({"status": "ready", "view": partial_view}))
 
     fractional_view = allowance_scenarios["allowance_paced"].model_dump(mode="json")
     fractional_view["spending"]["allowance"]["available_minor_units"] = 20025
@@ -140,6 +139,13 @@ def fixture_json_dir(
     }
     (dest / "panel_composition.json").write_text(
         json.dumps({"status": "ready", "error": "", "view": view_payload, "pace_history": history})
+    )
+    partial_history = json.loads(json.dumps(history))
+    for window in partial_history["windows"]:
+        for point in window["points"][-7:]:
+            point["coverage_complete"] = False
+    (dest / "partial_spending.json").write_text(
+        json.dumps({"status": "ready", "view": partial_view, "pace_history": partial_history})
     )
     flat_history = {
         "status": "active",
@@ -451,8 +457,10 @@ def test_allowance_warning(
 
 def test_partial_spending_keeps_pace_and_named_warning(session: GnomeSession, capture_menu: GnomeMenuCapture) -> None:
     session.close_menu()
+    _set_panel_settings(session, {"panel-visible": ["sparkline"]})
     session.reload("/fixtures/partial_spending.json")
     assert "7d " in string_reply(session.call("GetPanelLabel"))
+    assert "sparkline" in json.loads(string_reply(session.call("GetPanelState")))["items"]
     geometry = session.open_menu()
     try:
         menu_text = string_reply(session.call("GetMenuText"))
@@ -461,9 +469,11 @@ def test_partial_spending_keeps_pace_and_named_warning(session: GnomeSession, ca
         assert "7d recorded:" in menu_text
         assert "30d recorded:" in menu_text
         assert "Allowance balance and forecast unavailable" in menu_text
+        assert "Shaded sparkline ranges have incomplete coverage" in menu_text
         capture_menu.capture(geometry, label="partial spending coverage")
     finally:
         session.close_menu()
+        _reset_panel_settings(session)
 
 
 def test_allowance_warming(

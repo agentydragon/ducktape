@@ -526,9 +526,7 @@ export function SpendingPage({
   const allowance = spending?.status === "complete" ? spending.allowance : null;
   return (
     <Stack gap="xl">
-      {view && allowance?.status === "active" && (
-        <SpendingHistoryChart allowance={allowance} revision={view.generated_at} />
-      )}
+      {view && spending?.status !== "unconfigured" && <SpendingHistoryChart revision={view.generated_at} />}
       {error && (
         <Alert color="red" title="Couldn't refresh your view">
           {error}. Showing the most recent data we have.

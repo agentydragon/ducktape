@@ -230,6 +230,67 @@ async def test_compact_cli_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_partial_cli_marks_incomplete_history_without_color(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    view = SpendView(
+        generated_at=NOW,
+        cards=[],
+        spending=PartialSpending(
+            account_issues=[
+                TransactionCoverageIssue(account_label="Example Checking", reason=TransactionCoverageReason.DETACHED)
+            ],
+            recent=sample_recent(sample_allowance()),
+        ),
+    )
+    history = PaceHistory(
+        generated_at=NOW,
+        time_zone="UTC",
+        currency="USD",
+        status=Status.ACTIVE,
+        last_synced_at=NOW,
+        daily_reference_minor_units=2345,
+        issues=[],
+        windows=[
+            PaceHistoryWindow(
+                period_id=PeriodId.ROLLING_7D,
+                points=[
+                    PaceHistoryPoint(
+                        date=NOW.date() - timedelta(days=2 - index),
+                        observed_daily_minor_units=amount,
+                        coverage_complete=index < 1,
+                    )
+                    for index, amount in enumerate((800, 1200, 1600))
+                ],
+            )
+        ],
+    )
+
+    class Bus:
+        async def connect(self) -> Bus:
+            return self
+
+        def disconnect(self) -> None:
+            pass
+
+    async def call(_bus: object, member: str) -> list[str]:
+        return [history.model_dump_json() if member == "GetPaceHistory" else view.model_dump_json()]
+
+    async def prop(_bus: object, name: str) -> str:
+        return "ready" if name == "Status" else ""
+
+    monkeypatch.setattr(cli, "MessageBus", Bus)
+    monkeypatch.setattr(cli, "_call", call)
+    monkeypatch.setattr(cli, "_property", prop)
+    await cli._run("show", False, color=False)
+    output = capsys.readouterr().out
+    assert "7d pace · last 3 days" in output
+    assert "!!  (! incomplete coverage)" in output
+    assert "Example Checking" in output
+    assert "\x1b[" not in output
+
+
+@pytest.mark.asyncio
 async def test_cli_history_failure_does_not_hide_current_view(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

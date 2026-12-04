@@ -76,6 +76,9 @@ requests `openid offline_access` so it can renew the API token after startup. On
 item in the user's Secret Service keyring; access tokens remain in daemon memory. The client never reads or writes Plaid
 credentials.
 
+Recent pace stays visible during an account coverage gap when the retained ledger has observations. The CLI puts
+a `!` under incomplete windows, including in plain text. GNOME shades the corresponding sparkline ranges.
+
 The daemon also persists a snapshot envelope at the user's platform cache directory (`plaid-spend/view-v2.json`). The
 envelope contains the latest validated server view plus local `last_attempt_at`, `last_success_at`, and
 `last_error` metadata. It loads the successful view before connecting, serves it while offline, and labels the client

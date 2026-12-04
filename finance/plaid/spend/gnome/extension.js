@@ -455,7 +455,8 @@ const PlaidSpendIndicator = GObject.registerClass(
         this._destroyed ||
         !this._hasView ||
         this._status !== "ready" ||
-        this._view?.spending?.allowance?.status !== "active"
+        !this._view?.spending ||
+        this._view.spending.status === "unconfigured"
       ) {
         this._historyGetter.cancel();
         return;
@@ -510,6 +511,15 @@ const PlaidSpendIndicator = GObject.registerClass(
         }
         const x = (index) => pad + (index * Math.max(0, width - 2 * pad)) / Math.max(1, values.length - 1);
         const y = (value) => height - pad - ((value - min) / (max - min)) * Math.max(0, height - 2 * pad);
+        const caution = this._sparklineColors.caution.get_theme_node().get_foreground_color();
+        cr.setSourceRGBA(caution.red / 255, caution.green / 255, caution.blue / 255, 0.3);
+        points.forEach((point, index) => {
+          if (point?.coverage_complete !== false) return;
+          const left = index === 0 ? 0 : (x(index - 1) + x(index)) / 2;
+          const right = index === points.length - 1 ? width : (x(index) + x(index + 1)) / 2;
+          cr.rectangle(left, 0, right - left, height);
+        });
+        cr.fill();
         if (showLeash) {
           const customColor = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(
             this._settings.get_string("sparkline-leash-color")
@@ -607,6 +617,9 @@ const PlaidSpendIndicator = GObject.registerClass(
       const pace = ready ? selectedPace(allowance, recent, window) : null;
       const visible = new Set(this._settings.get_strv("panel-visible"));
       const labels = [];
+      const points = this._historyPoints();
+      const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
+      const sparkline = count >= 2 ? this._sparkline : this._sparklineUnavailable;
       let fallback = null;
       if (this._status === "authentication-required") fallback = "Sign in";
       else if (this._status === "authorizing") fallback = "Signing in…";
@@ -645,15 +658,14 @@ const PlaidSpendIndicator = GObject.registerClass(
         if (visible.has("status") || partial) this._box.add_child(this._icon);
         this._box.add_child(this._label);
         labels.push(fallback);
+        if (configured && this._status === "ready" && visible.has("sparkline")) this._box.add_child(sparkline);
       } else {
-        const points = this._historyPoints();
-        const count = points.filter((point) => typeof point?.observed_daily_minor_units === "number").length;
         const actors = {
           status: this._icon,
           balance: this._label,
           "pace-window": this._paceWindowLabel,
           pace: this._paceLabel,
-          sparkline: count >= 2 ? this._sparkline : this._sparklineUnavailable,
+          sparkline,
         };
         for (const id of panelOrder(this._settings)) {
           if (!visible.has(id)) continue;
@@ -850,15 +862,6 @@ const PlaidSpendIndicator = GObject.registerClass(
         );
         const daily = allowance.daily_reference_minor_units;
         this._addReadOnly(`Leash ~${formatDaily(daily, allowance.currency)}`, "plaid-spend-caption");
-        if (this._settings.get_strv("panel-visible").includes("sparkline")) {
-          const points = this._historyPoints();
-          if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
-          if (this._historyError) this._addReadOnly("Pace history unavailable", "plaid-spend-caution");
-          else if (this._history && points.filter((point) => point?.observed_daily_minor_units != null).length < 2)
-            this._addReadOnly("Pace history lacks coverage", "plaid-spend-caution");
-          else if (points.some((point) => point?.observed_daily_minor_units == null))
-            this._addReadOnly("Pace history has coverage gaps", "plaid-spend-caption");
-        }
       } else if (partial || allowance?.status === "pending_activation") {
         this._addReadOnly(
           partial ? "Recorded flexible spending · partial coverage" : `Allowance starts ${allowance.activation_at}`,
@@ -884,6 +887,18 @@ const PlaidSpendIndicator = GObject.registerClass(
         );
       } else if (allowance) {
         this._addReadOnly(allowance.note || "Allowance unavailable; check connection");
+      }
+      if (configured && this._status === "ready" && this._sparklineEnabled) {
+        const window = this._settings.get_string("pace-window");
+        const points = this._historyPoints();
+        if (points.length > 0) this._addReadOnly(`Sparkline: last ${points.length} days of ${window} averages`);
+        if (this._historyError) this._addReadOnly("Pace history unavailable", "plaid-spend-caution");
+        else if (this._history && points.filter((point) => point?.observed_daily_minor_units != null).length < 2)
+          this._addReadOnly("Pace history lacks coverage", "plaid-spend-caution");
+        else if (points.some((point) => point?.coverage_complete === false))
+          this._addReadOnly("Shaded sparkline ranges have incomplete coverage", "plaid-spend-caution");
+        else if (points.some((point) => point?.observed_daily_minor_units == null))
+          this._addReadOnly("Pace history has coverage gaps", "plaid-spend-caption");
       }
       if (recent && (partial || allowance?.status === "pending_activation" || this._status === "ready")) {
         const unmatchedSummaries = ["7d", "30d"].flatMap((window) => {

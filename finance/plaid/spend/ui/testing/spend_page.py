@@ -6,7 +6,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -144,7 +144,7 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
     app.add_api_route("/api/v2/transactions", transactions.view, methods=["GET"], response_model=SpendTransactionsView)
 
     @app.get("/api/v1/spending-history", response_model=PaceHistory)
-    def spending_history(history_days: int) -> PaceHistory:
+    def spending_history(history_days: int, partial: bool = False) -> PaceHistory:
         scenario = dashboard.scenario()
         assert scenario.configuration.allowance is not None
         return pace_history(
@@ -162,6 +162,7 @@ def dashboard_url(runfiles: Runfiles) -> Iterator[str]:
                 for account in scenario.configuration.allowance.spending_account_ids
             },
             history_days=history_days,
+            coverage_gaps_from={ledger.CARD: ledger.NOW.date() - timedelta(days=4)} if partial else None,
         )
 
     @app.get("/api/v2/events")
