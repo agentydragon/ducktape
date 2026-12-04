@@ -235,10 +235,11 @@ with its chunk's module path relative to the entry. Without `keepGoing`,
 checked. With it, each move is converted after the previous one is checked
 (`Resolved.convert`), so a refused owner's units stay in its chunk exactly as
 with `--exclude`; `moves` and `renamed` receive the accepted operations and
-`report` the operation numbers and refusals. With `renaming`, the members of
+`report` the operation numbers and refusals. With `renameMembers`, the members of
 the accepted moves are renamed after the last move (`Resolved.renames`). -/
 private def runResolved (path out work : System.FilePath) (chunks : List (String × Json))
-    (excluded : List (String × String)) (standIns keepGoing renaming : Bool) (moves : IO.Ref (List Resolved.Move))
+    (excluded : List (String × String)) (standIns keepGoing renameMembers : Bool)
+    (moves : IO.Ref (List Resolved.Move))
     (renamed : IO.Ref (List Resolved.Rename)) (report : IO.Ref KeepGoingReport) : IO CoreJS.Program := do
   let chunks ← IO.ofExcept (chunks.mapM fun (file, placement) => do
     return (← placement.getObjValAs? String "chunk_id", file, placement))
@@ -264,15 +265,18 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
     match chunkFacts[file.name]? with
     | some facts => facts
     | none => RenameFacts.ofNodes file.nodes
-  let renamesOf (accepted : List Resolved.Move) := if renaming then Resolved.renames accepted else []
+  let renamesOf (accepted : List Resolved.Move) := if renameMembers then Resolved.renames accepted else []
+  let rename (renames : List Resolved.Rename) (state : GraphState) (rename : Resolved.Rename) :
+      Except RenameRefusal GraphState := do
+    Resolved.distinct renames rename
+    state.rename facts rename.operation
   unless keepGoing do
     moves.set resolved
     let renames := renamesOf resolved
     renamed.set renames
     let state ← IO.ofExcept (applyAll (·.apply · existing) init (resolved.map (.move ·.operation)))
-    let distinct := Resolved.distinct renames
-    let state ← IO.ofExcept (renames.zipIdx.foldlM (init := state) fun state (rename, i) =>
-      (do distinct rename; state.rename facts rename.operation).mapError fun why =>
+    let state ← IO.ofExcept (renames.zipIdx.foldlM (init := state) fun state (next, i) =>
+      (rename renames state next).mapError fun (why : RenameRefusal) =>
         s!"operation {resolved.length + i + 1}: {why.reason}")
     return ← publishGraph state.checked out work
   let step (move : Resolved.Move) :
@@ -292,18 +296,17 @@ private def runResolved (path out work : System.FilePath) (chunks : List (String
     report.set checked
     throw (IO.userError "every operation was refused")
   let renames := renamesOf accepted.toList
-  let distinct := Resolved.distinct renames
   let mut state := state
   let mut checked := checked
   let mut kept := #[]
-  for rename in renames do
+  for request in renames do
     let number := checked.accepted.length + checked.refused.length + 1
-    match (do distinct rename; state.rename facts rename.operation) with
+    match rename renames state request with
     | .ok next =>
       state := next
-      kept := kept.push rename
+      kept := kept.push request
       checked := { checked with accepted := checked.accepted ++ [number] }
-    | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number rename why] }
+    | .error why => checked := { checked with refused := checked.refused ++ [renameRefusal number request why] }
   moves.set accepted.toList
   renamed.set kept.toList
   report.set checked
@@ -398,10 +401,10 @@ def main (args : List String) : IO UInt32 := do
       let outDir ← IO.ofExcept (outputDirectory out)
       -- Strict runs rename only on request: `RenameOperation.check` refuses
       -- function and class names, which resolver members routinely include.
-      let renaming := flagged.renames.getD keepGoing
+      let renameMembers := flagged.renames.getD keepGoing
       let program ← IO.FS.withTempDir fun work =>
-        runResolved entry outDir work chunks.toList options.excluded.toList standIns keepGoing renaming moves renamed
-          kept
+        runResolved entry outDir work chunks.toList options.excluded.toList standIns keepGoing renameMembers
+          moves renamed kept
       return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
     if flagged.renames.isSome then throw (IO.userError "--renames applies only to --placements")
     let (sourcePath, operationPath, output) ←
