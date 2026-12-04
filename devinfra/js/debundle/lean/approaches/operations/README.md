@@ -756,6 +756,8 @@ spec gap) or by an owner later in `import_order` (`later`, an order problem),
 and each run of unclaimed units between two units of one owner
 (`sandwiched`). It lists reads through names the chunk already exports too,
 which the check admits.
+`sandwiched` rows are hints, not errors: an owner need not be contiguous
+([non-contiguous modules stay supported](../../PLAN.md#contiguous-modules-are-not-a-requirement)).
 
 ### Renaming moved members
 
