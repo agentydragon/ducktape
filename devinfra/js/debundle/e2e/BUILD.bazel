@@ -1447,6 +1447,12 @@ exports_files(
 )
 
 debundle_e2e_test(
+    name = "no_elimination_test",
+    size = "small",
+    deps = ["@crates//:serde_json"],
+)
+
+debundle_e2e_test(
     name = "resolve_placement_test",
     data = [
         "//devinfra/js/debundle:debundle_resolve_placement",

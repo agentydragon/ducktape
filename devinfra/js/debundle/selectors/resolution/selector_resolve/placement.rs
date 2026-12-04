@@ -299,9 +299,12 @@ impl<'m> Chunk<'m> {
             occupied_source_units,
         )
         .project()?;
-        let [mut resolution] = solve(vec![(self, modules.as_slice(), projection)])?
-            .try_into()
-            .unwrap_or_else(|_| unreachable!("one placement query resolves to one result"));
+        let [mut resolution] = solve(
+            vec![(self, modules.as_slice(), projection)],
+            crate::Elimination::Allowed,
+        )?
+        .try_into()
+        .unwrap_or_else(|_| unreachable!("one placement query resolves to one result"));
         for outcome in &mut resolution.outcomes {
             debug_assert!(outcome.module >= frozen_module_count);
             outcome.module -= frozen_module_count;
