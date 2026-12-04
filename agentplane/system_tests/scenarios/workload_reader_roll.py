@@ -20,10 +20,6 @@ from agentplane.system_tests.scenarios.workload_session import LiveWorkloadSessi
 _POLICY_CONTROLLER = "deployment/policy-controller"
 
 
-async def _rolled(cluster: Cluster, deployment: str) -> None:
-    await cluster.kubectl("rollout", "status", deployment, "--timeout=120s")
-
-
 async def _policy_pods(cluster: Cluster) -> set[str]:
     pods = json.loads(
         await cluster.kubectl("get", "pods", "-l", "app.kubernetes.io/name=policy-controller", "-o", "json")
@@ -48,7 +44,7 @@ async def _overlapping_policy_replicas(cluster: Cluster) -> AsyncIterator[Callab
                 ]
             ),
         )
-        await _rolled(cluster, _POLICY_CONTROLLER)
+        await cluster.wait_for_rollout(_POLICY_CONTROLLER)
 
     async def restore() -> None:
         await apply(original["replicas"], original["strategy"])
@@ -99,7 +95,7 @@ async def _roll_settings(
                 [{"op": "replace", "path": f"/spec/template/spec/volumes/{slot}/configMap/name", "value": name}]
             ),
         )
-        await _rolled(cluster, resource)
+        await cluster.wait_for_rollout(resource)
 
     async def restore() -> None:
         await apply(config_map)

@@ -6,7 +6,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 import pytest_bazel
@@ -36,6 +36,8 @@ _FENCE_PROBE_ROLE = "registration-handoff-fence-probe"
 _OWNER_MARK = "agentplane.allegedly.works/registration-owner"
 _POD_CREDENTIAL = "agentplane.allegedly.works/environment-runtime-credential"
 _CERTIFICATE_CREDENTIAL = "agentplane.allegedly.works/workload-credential-id"
+_POLICY_CONTROLLER = "deployment/policy-controller"
+_POLICY_LEASE = "lease/agentplane-policy-controller"
 
 
 @pytest.fixture(scope="session")
@@ -324,6 +326,52 @@ async def _transfer_owner_and_remove_native(
     return uid
 
 
+class _PolicyLeader(NamedTuple):
+    lease_uid: str
+    transitions: int
+    pod_name: str
+    pod_uid: str
+
+
+async def _roll_policy_leader(cluster: Cluster) -> None:
+    async def leader() -> _PolicyLeader:
+        lease = json.loads(await cluster.kubectl("get", _POLICY_LEASE, "-o", "json", timeout_s=5))
+        # client-go prefixes its unique election identity with the Pod hostname.
+        name = lease["spec"]["holderIdentity"].split("_", 1)[0]
+        pods = json.loads(
+            await cluster.kubectl(
+                "get", "pods", "-l", "app.kubernetes.io/name=policy-controller", "-o", "json", timeout_s=5
+            )
+        )
+        ready = [
+            pod
+            for pod in pods["items"]
+            if pod["metadata"]["name"] == name
+            and not pod["metadata"].get("deletionTimestamp")
+            and any(c["type"] == "Ready" and c["status"] == "True" for c in pod["status"].get("conditions", []))
+        ]
+        assert len(ready) == 1, f"lease holder {name} is not a Ready Policy Controller Pod"
+        return _PolicyLeader(
+            lease["metadata"]["uid"], lease["spec"]["leaseTransitions"], name, ready[0]["metadata"]["uid"]
+        )
+
+    before = await leader()
+    await cluster.kubectl("rollout", "restart", _POLICY_CONTROLLER)
+    await cluster.wait_for_rollout(_POLICY_CONTROLLER)
+    async for attempt in AsyncRetrying(
+        stop=stop_after_delay(45), wait=wait_fixed(1), retry=retry_if_exception_type(AssertionError), reraise=True
+    ):
+        with attempt:
+            after = await leader()
+            assert after.lease_uid == before.lease_uid, "the rollout replaced the leader Lease"
+            assert after.transitions > before.transitions, "the Lease did not record a transition"
+            assert after.pod_name != before.pod_name, "the original Pod still holds the Lease"
+            assert after.pod_uid != before.pod_uid, "the original Pod still holds the Lease"
+    (undeclared_outputs_dir() / "policy-leader-transition.json").write_text(
+        json.dumps({"before": before._asdict(), "after": after._asdict()}, indent=2) + "\n"
+    )
+
+
 async def _assert_new_issuance(cluster: Cluster, sandbox_name: str, pod_name: str) -> None:
     # This Pod did not exist at import. It can become Ready only after the worker discovers
     # the new DB row, commits the ID, and observes cert-manager issuing into its Secret.
@@ -482,7 +530,9 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         native_platform_clients(cluster) as platform,
         native_sandbox_scope(cluster, platform, retain_identities=True) as create,
         AsyncExitStack() as fence_scope,
-        live_workload_session(cluster, platform, create, scripted, sandbox_prefix="systest-registration") as running,
+        live_workload_session(
+            cluster, platform, create, scripted, sandbox_prefix="systest-registration", reconnect_egress=True
+        ) as running,
     ):
         sandbox_name = running.sandbox_name
         next_turn = running.check_next_turn
@@ -502,6 +552,18 @@ async def test_completed_turns_across_registration_handoff(cluster: Cluster, scr
         await _fresh_egress_connect(cluster, pod_name, original_credential[1])
         new_sandbox = await create(f"{sandbox_name}-new")
         await _assert_new_issuance(cluster, new_sandbox.target.name, new_sandbox.kubernetes_diagnostics.pod.name)
+        try:
+            await _roll_policy_leader(cluster)
+            replacement_probe = await create(f"{sandbox_name}-after-roll")
+            await _assert_new_issuance(
+                cluster, replacement_probe.target.name, replacement_probe.kubernetes_diagnostics.pod.name
+            )
+            assert await _secret_certificate(cluster, secret_name) == original_credential
+            await _fresh_egress_connect(cluster, pod_name, original_credential[1])
+            await next_turn("after-policy-leader-roll", "Read the marker after the Policy Controller leader changes.")
+        except Exception as error:
+            await cleanup_without_masking(error, lambda: _capture_turn_logs(cluster, pod_name))
+            raise
         renewed = await _renew_in_place(cluster, pod_name, secret_name)
         detached = json.loads(await cluster.kubectl("get", "certificate.cert-manager.io", secret_name, "-o", "json"))
         assert detached["metadata"]["uid"] == certificate_uid
