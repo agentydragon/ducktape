@@ -10133,7 +10133,6 @@ data:
         - mode: spiffe
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     http_port: 8081
-    resolve_workloads_via_policy_service: true
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:

@@ -456,7 +456,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         "AGENTPLANE_OIDC_SESSION_SECRET",
     }
     notifications = yaml.safe_load(_resource(docs, "ConfigMap", "notifications-settings")["data"]["settings.yaml"])
-    assert notifications.get("resolve_workloads_via_policy_service", False) is False
+    assert "resolve_workloads_via_policy_service" not in notifications
     notifications_role = _resource(docs, "Role", "notifications")
     assert {
         (resource, tuple(rule["verbs"])) for rule in notifications_role["rules"] for resource in rule["resources"]
