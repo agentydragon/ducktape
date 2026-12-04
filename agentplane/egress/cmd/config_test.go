@@ -127,19 +127,15 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	}
 }
 
-func TestAcceptsLegacyWorkloadReaderSetting(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		settings := validSettings
-		if enabled {
-			settings += "\nresolve_workloads_via_policy_service: true\n"
-		}
-		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(
-			t, settings,
-			"AGENTPLANE_EGRESS_RESOLVE_WORKLOADS_VIA_POLICY_SERVICE=true",
-		))
-		if err != nil || c.ResolveWorkloadsViaPolicyService != enabled {
-			t.Fatalf("file setting %v produced %v, %v", enabled, c.ResolveWorkloadsViaPolicyService, err)
-		}
+func TestRejectsRetiredWorkloadReaderSetting(t *testing.T) {
+	const key = "resolve_workloads_via_policy_service"
+	for _, value := range []string{"true", "false"} {
+		t.Run(value, func(t *testing.T) {
+			_, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+key+": "+value+"\n"))
+			if err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("expected the retired key to be refused, got %v", err)
+			}
+		})
 	}
 }
 
