@@ -166,6 +166,7 @@ const DEFAULT_PRESET_DEFAULTS: SessionDefaultsInit = {
 let centralSamplerEnabled = false;
 let presetDefaults: SessionDefaultsInit = { ...DEFAULT_PRESET_DEFAULTS };
 let modelCatalogResponse: Promise<Response> | null = null;
+let availablePolicySets: string[] = [];
 const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSchema, {
   grafanaBaseUrl: "https://grafana.test.invalid",
   tempoDatasourceUid: "tempo-test",
@@ -195,6 +196,7 @@ afterEach(async () => {
   readySandbox.configuration!.binding = undefined;
   presetDefaults = { ...DEFAULT_PRESET_DEFAULTS };
   modelCatalogResponse = null;
+  availablePolicySets = [];
   centralSamplerEnabled = false;
   traceSearchSettings = TRACE_SEARCH_SETTINGS;
   langfuseSearchSettings = LANGFUSE_SEARCH_SETTINGS;
@@ -258,7 +260,9 @@ async function render(
       return Promise.resolve(Response.json(testModelCatalogProtoJSON(catalog)));
     }
     if (path === "/upstream/app-config/v1/sandbox-form") {
-      return Promise.resolve(Response.json({ policySets: [], newSandboxDefaults: { wakeOnSend: false } }));
+      return Promise.resolve(
+        Response.json({ policySets: availablePolicySets, newSandboxDefaults: { wakeOnSend: false } })
+      );
     }
     if (path === "/upstream/app-config/v1/frontend-config") {
       return Promise.resolve(
@@ -441,6 +445,38 @@ it("watches and labels policy bindings for the selected Identity", async () => {
   expect(container.textContent).toContain("Grant policy sets");
   expect(container.textContent).toContain("Action policy details are unavailable for Identity-backed Sandboxes.");
   expect(container.textContent).not.toContain("No binding names this ServiceAccount.");
+});
+
+it("clears an unfinished grant when the bound Identity is recreated", async () => {
+  availablePolicySets = ["pypi"];
+  await render(async () => Response.json([]));
+  await act(async () => tab("Policies").click());
+  await vi.waitFor(() =>
+    expect([...container.querySelectorAll("label")].some((label) => label.textContent === "Policy sets")).toBe(true)
+  );
+
+  const grantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Grant policy sets"
+  );
+  if (!grantButton) throw new Error("Missing Grant policy sets button");
+  await act(async () => grantButton.click());
+  await choose("Policy sets", "pypi");
+  expect(container.textContent).toContain("pypi");
+
+  policyWatch.identities = [
+    create(IdentitySchema, {
+      identity: { namespace: "policies", name: "test-identity", uid: "test-identity-recreated" },
+    }),
+  ];
+  await rerender();
+
+  expect(policyWatch.selector).toEqual({ case: "identity", value: "test-identity" });
+  expect(policyWatch.fence).toBe(`${readySandbox.target!.uid}\0test-identity-recreated`);
+  const resetGrantButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Grant policy sets"
+  );
+  expect(resetGrantButton?.getAttribute("aria-expanded")).toBe("false");
+  expect([...container.querySelectorAll(".mantine-Pill-root")].some((pill) => pill.textContent === "pypi")).toBe(false);
 });
 
 it("does not fall back to a ServiceAccount when the bound Identity is missing", async () => {

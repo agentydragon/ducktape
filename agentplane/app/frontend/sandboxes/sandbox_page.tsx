@@ -182,6 +182,12 @@ export function SandboxPage({
       ? `${target.uid}\0${identity.identity.uid}`
       : target.uid
     : undefined;
+  const policySubjectKey = policySelector
+    ? policySelector.case === "identity"
+      ? `identity:${policySelector.value}`
+      : `subject:${policySelector.value.namespace}/${policySelector.value.name}`
+    : "none";
+  const policySectionKey = `${policyFence ?? ""}\0${policySubjectKey}`;
   const policy = usePolicyResources(policySelector, policyFence);
   const deleted = sandboxInventoryFresh(inventory) && !candidate;
   const vmConsoleAvailable = hasVmConsole(sandbox);
@@ -543,7 +549,7 @@ export function SandboxPage({
           <Stack gap="md">
             {target && policySelector && (
               <PolicyBindingsSection
-                key={`${target.namespace}/${target.name}/${target.uid}`}
+                key={policySectionKey}
                 target={target}
                 resources={policy.resources}
                 subjectKind={identityName ? "identity" : "ServiceAccount"}
