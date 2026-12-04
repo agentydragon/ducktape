@@ -3,9 +3,16 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library")
 go_library(
     name = "servicetest",
     testonly = True,
-    srcs = ["launcher.go"],
+    srcs = [
+        "launcher.go",
+        "sessions.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest",
-    visibility = ["//agentplane/action_service/orchestration_v1:__pkg__"],
+    visibility = [
+        "//agentplane/action_service/orchestration_v1:__pkg__",
+        "//agentplane/session_dispatcher/dispatcher:__pkg__",
+        "//agentplane/session_dispatcher/internal/sandboxinventory:__pkg__",
+    ],
     deps = [
         "//agentplane/environments/internal/resume",
         "//agentplane/environments/internal/sandboxclaims",

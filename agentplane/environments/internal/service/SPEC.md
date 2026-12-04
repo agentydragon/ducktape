@@ -12,8 +12,10 @@ Kubernetes access; no method attaches a Session or grants authorization.
 
 Every list, get, and watch descriptor groups its facts by purpose. `configuration` contains the
 selected template and Session setup values, including workspace guidance, instructions, runtime
-choices, bootstrap, preset, and wake/idle-suspend policy. `observed_state` contains canonical
-controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts.
+choices, bootstrap, preset, wake/idle-suspend policy, desired running state, and the inbox tags
+mailbox sender grants match. `observed_state` contains canonical
+controller-reported readiness, operating mode, phase, incarnation, and idle-suspend facts, plus when
+deletion was requested.
 `actions` contains caller-specific resume availability and the eligibility, generation, and token
 used to request an explicit resume. `kubernetes_diagnostics` retains the raw Sandbox status and
 current-incarnation Pod projection, including the raw Pod status consumed by the frontend's
@@ -210,6 +212,15 @@ explicitly resume, including a requested stop; delegated callers never inherit t
 `service_delegation` admits a service actor only for configured read methods and
 `ResumeEnvironment`, using the live effective Identity and its explicit resume grants. Delegation
 never supplies operator authority or waives the resume token. This service's `wake_service_callers`
-list grants automatic broker eligibility for EnvironmentService assessments only. Dispatcher has a
-separate list and owns service wake budgets keyed by exact SPIFFE ID. Create receipts retain the
+list grants automatic broker eligibility for EnvironmentService assessments and for service
+requesters of `WakeEnvironment`. Dispatcher has a separate list and owns service wake budgets keyed
+by exact SPIFFE ID.
+
+`wake_executors` grants `WakeEnvironment` to exact direct service SVIDs. It is a brokered automatic-wake
+contract, not delegation: the request names the requester whose delivery waits, and only that
+requester's automatic-wake policy (`wakeOnSend`, the Identity's resume-policy opt-in, or a
+`wake_service_callers` entry) can permit the write. The executor reserves its budget for the next
+generation before calling, and the write is fenced on `expected_wake_generation`, so one reservation
+advances at most one generation. A refused or stale call may still have spent that reservation.
+Delegation cannot reach the method, and an executor grant implies no other role. Create receipts retain the
 typed service actor separately from the Action origin.

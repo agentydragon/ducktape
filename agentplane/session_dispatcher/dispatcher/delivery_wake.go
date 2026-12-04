@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
@@ -262,10 +262,10 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 		}
 	}
 
-	// The lifecycle manager authorizes the wake for the row's retained effective caller: the
-	// Identity it acted as, or the service actor. Rows without one cannot wake.
-	caller := store.WakeCaller(work.attribution)
-	if caller == nil {
+	// Environments authorizes the wake for the row's retained effective caller: the Identity it
+	// acted as, or the service actor. Rows without one cannot wake.
+	request := store.WakeRequest(work.attribution)
+	if request == nil {
 		assessment := assessmentFor(sandbox, work.wakeAssessment,
 			environmentpb.WakeState_WAKE_STATE_DENIED,
 			environmentpb.WakeReason_WAKE_REASON_CALLER_NOT_AUTHORIZED, nil)
@@ -279,7 +279,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 		return false, w.noteWaiting(ctx, work, owner, "session_wake_pending")
 	}
 	if w.Wake == nil {
-		return false, errors.New("lifecycle wake service is unavailable")
+		return false, errors.New("Environment wake service is unavailable")
 	}
 	if stillOwns, err := w.Store.StillOwns(ctx, owner); err != nil || !stillOwns {
 		return false, err
@@ -294,9 +294,9 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	if err != nil || !stillOwns {
 		return false, err
 	}
-	assessment, err := w.Wake.RequestWake(ctx, &lifecycle.Target{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID,
-	}, caller)
+	request.Target = &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID}
+	request.ExpectedWakeGeneration = sandbox.WakeGeneration
+	assessment, err := w.Wake.RequestWake(ctx, request)
 	if err != nil {
 		assessment = assessmentFor(sandbox, nil, environmentpb.WakeState_WAKE_STATE_OUTCOME_UNKNOWN,
 			environmentpb.WakeReason_WAKE_REASON_OUTCOME_UNKNOWN, status.Convert(err).Proto())
@@ -304,7 +304,7 @@ func (w *DeliveryWorker) prepare(ctx context.Context, work queuedWork, sandbox S
 	if assessment == nil {
 		assessment = assessmentFor(sandbox, nil, environmentpb.WakeState_WAKE_STATE_FAILED,
 			environmentpb.WakeReason_WAKE_REASON_BACKEND_STATE_UNAVAILABLE,
-			status.New(codes.Unavailable, "lifecycle returned no wake assessment").Proto())
+			status.New(codes.Unavailable, "Environments returned no wake assessment").Proto())
 	}
 	assessment = completeAssessmentObservation(sandbox, assessment)
 	assessment = preserveObservationTime(work.wakeAssessment, assessment)

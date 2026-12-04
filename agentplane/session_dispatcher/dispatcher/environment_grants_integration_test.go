@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -16,7 +17,6 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -26,7 +26,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 )
 
 const environmentGrantPolicyNamespace = "test-dispatcher-environment-grants"
@@ -185,10 +184,10 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 
 	inventory.mu.Lock()
 	inventory.identityMissing = true
-	inventory.environment = &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(sandbox.UID),
-	}}
-	inventory.environment.Spec.Running = true
+	inventory.environment = &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+		Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
+	}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.NotFound {
 		t.Fatalf("Identity caller created on an unbound Sandbox: %v, want NotFound", err)
@@ -197,11 +196,11 @@ func TestIdentityNativeCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	inventory.mu.Lock()
 	inventory.identityMissing = false
 	inventory.identity = ownerIdentity
-	inventory.environment = &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, UID: types.UID(sandbox.UID),
-	}}
-	inventory.environment.Spec.Identity = &sandboxapi.IdentityRef{Name: ownerIdentity.GetName()}
-	inventory.environment.Spec.Running = false
+	inventory.environment = &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Namespace: sandbox.Namespace, Name: sandbox.Name, Uid: sandbox.UID},
+		Configuration: &environmentpb.EnvironmentConfiguration{Running: false},
+		IdentityName:  new(ownerIdentity.GetName()),
+	}
 	inventory.mu.Unlock()
 	if _, err := client.CreateSession(t.Context(), request()); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("Identity caller created on a stopped Sandbox: %v, want FailedPrecondition", err)

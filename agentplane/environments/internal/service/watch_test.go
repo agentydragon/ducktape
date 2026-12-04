@@ -198,7 +198,7 @@ func newWatchFixtureWithReadHook(t *testing.T, afterRead func(client.Object, *po
 	}
 	service.collectionAuthInterval = 50 * time.Millisecond
 	revalidation := &switchableIdentities{inner: identities}
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil)
+	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

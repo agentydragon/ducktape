@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -23,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -35,8 +35,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -47,7 +45,7 @@ type authorityInventory struct {
 	mu              sync.Mutex
 	sandbox         SandboxSnapshot
 	identity        *identitypb.Identity
-	environment     *sandboxapi.Sandbox
+	environment     *environmentpb.EnvironmentDescriptor
 	identityMissing bool
 	sandboxErr      error
 }
@@ -76,27 +74,27 @@ func (i *authorityInventory) GetExecutionIdentity(_ context.Context, sandbox San
 	return i.identity, true, nil
 }
 
-func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSnapshot) (*sandboxapi.Sandbox, bool, error) {
+func (i *authorityInventory) GetEnvironment(_ context.Context, sandbox SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if sandbox.Name != i.sandbox.Name || sandbox.UID != i.sandbox.UID {
 		return nil, false, nil
 	}
 	if i.environment != nil {
-		return i.environment.DeepCopy(), true, nil
+		return proto.CloneOf(i.environment), true, nil
 	}
-	resource := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: i.sandbox.Namespace, Name: i.sandbox.Name, UID: types.UID(i.sandbox.UID),
-	}}
+	environment := &environmentpb.EnvironmentDescriptor{
+		Target:        &identitypb.EnvironmentTarget{Namespace: i.sandbox.Namespace, Name: i.sandbox.Name, Uid: i.sandbox.UID},
+		Configuration: &environmentpb.EnvironmentConfiguration{Running: true},
+	}
 	identity := i.identity
 	if identity == nil && !i.identityMissing {
 		identity = &identitypb.Identity{Name: "authority-test-identity", Uid: "00000000-0000-4000-8000-00000000a001"}
 	}
 	if identity != nil {
-		resource.Spec.Identity = &sandboxapi.IdentityRef{Name: identity.GetName()}
+		environment.IdentityName = new(identity.GetName())
 	}
-	resource.Spec.Running = true
-	return resource, true, nil
+	return environment, true, nil
 }
 
 func (i *authorityInventory) failSandboxRead(err error) {

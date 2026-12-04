@@ -81,7 +81,9 @@ class Settings(BaseModel):
     runner_token_file: Path | None = Field(
         default=None, description="Projected caller token; omit when gateway_tls uses the Sessions role SVID."
     )
-    kubeconfig: Path | None = Field(default=None, description="Kubeconfig to use; omit for in-cluster.")
+    # CLEANUP(added 2026-12-04): The Sessions binary reads neither kubernetes_client_qps nor wake_service_callers
+    #   since automatic wake moved to EnvironmentService's WakeEnvironment; they render only for the previous image.
+    #   Remove both, here and in internal/app/config.go, once a Sessions image from that change is pinned.
     kubernetes_client_qps: float = Field(
         default=0.0,
         allow_inf_nan=False,
@@ -96,6 +98,13 @@ class Settings(BaseModel):
         default="environments.{namespace}.svc:8082",
         min_length=1,
         description="Stable Environments Service target or template used for each Sandbox Runtime proxy.",
+    )
+    environment_service_target: str | None = Field(
+        default=None,
+        min_length=1,
+        exclude_if=lambda value: value is None,
+        description="EnvironmentService target or {namespace} template, dialed with gateway_tls; omitted, the "
+        "Environments Service in sandbox_namespace.",
     )
     dispatcher_service_delegation: ServiceDelegation | None = Field(default=None, exclude_if=lambda value: not value)
     dispatcher_service_callers: Set[ServiceSPIFFEID] = Field(

@@ -103,7 +103,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	serviceOptions := environmentservice.Options{
 		Claims: claims, WorkloadInspector: inspector,
 		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
-		ServiceLaunchers: sets.New(c.ServiceLaunchers...),
+		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
@@ -112,7 +112,7 @@ func New(c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Sch
 	if err != nil {
 		return nil, err
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators)
+	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(svids), c.ServiceReaders, c.ServiceManagers, c.ServiceLaunchers, c.ServiceOperators, c.WakeExecutors)
 	if err != nil {
 		return nil, err
 	}

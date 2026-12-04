@@ -20,9 +20,10 @@ in this document. The following parts still need a data or process decision.
 | Area                      | Already in place                                                                                                                                             | Next work                                                                                                                                                                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workload authentication   | All seven staging receivers use PolicyService.                                                                                                               | Finish retiring unused settings and Kubernetes access from History and standalone inference. [Reader inventory](#staging-readers)                                                                                                            |
-| Registration writers      | Staging Sandboxes write through the API. The Actions grant is deployed and the Crossplane standing-workload adapter exists.                                  | Verify fresh Sandbox binding and revocation in staging. Prove Action-box rollback before its writer switch. Transfer the four standing registrations. [Writer gates](#writers-before-the-database-handoff)                                   |
+| Registration writers      | Staging Sandboxes use the API. Actions has its grant and passed rollback in disposable k3s. The Crossplane standing-workload adapter exists.                 | Verify fresh Sandbox binding and revocation in staging. Roll out exact Action-box disposal and switch the staging writer. Transfer the four standing registrations. [Writer gates](#writers-before-the-database-handoff)                     |
 | Registration storage      | Kubernetes still owns live registrations. Import, renewal and issuer failover passed in disposable k3s.                                                      | Replace launcher admission's native proof, fence old writers and issuers, and verify the PostgreSQL handoff in staging before removing native CRs, the CRD and obsolete access. [Handoff and retirement](#postgresql-handoff-and-retirement) |
-| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Agree on the records and their owner before migrating the durable record to an Agentplane database. [Environment model](#what-is-an-environment-across-backends)                                                                             |
+| Attachment key            | Registrations and SVID URIs name a Kubernetes namespace, name and credential ID.                                                                             | After the handoff, key registrations by Environment UID and credential ID. Receivers accept the new URI before issuers write it. [Decision](#where-does-workload-registration-end-and-provisioning-begin)                                    |
+| Durable Environments      | Sessions address an Environment by UID. The Sandbox CR holds the durable record today.                                                                       | Make EnvironmentService the only Sandbox record reader and writer, then move today's record to an Agentplane database as one row. [Environment model](#what-is-an-environment-across-backends)                                               |
 | Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                      | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                          |
 | Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes. | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)          |
 | Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                              | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                            |
@@ -33,11 +34,12 @@ For completed work, see the [Identity and policy migrations](#boundaries-discuss
 ### Open design questions
 
 - Which live references should block Identity deletion? Which records can keep the old UID for attribution after revocation? [Identity claims](#when-is-a-distributed-identity-claim-worth-keeping)
-- Which Environment, attachment and provisioning facts need independent records and an owning service? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
+- After the Sandbox record moves to the database, which Environment, attachment and provisioning facts need independent records? Should Action boxes share this inventory, and which API admits commands? [Environment model](#what-is-an-environment-across-backends) · [Command authorization](#who-can-run-commands-in-an-environment)
 - What survives Session deletion or loss of its Environment? Which central Sessions can run with zero Environments? [Session deletion](#delete-one-session-by-id) · [Simplifications to review](#simplifications-to-review-next)
 - Where should the MCP listener, Action admission and Kubernetes grant workers run? Which components may act for an Identity, including the sampler? [MCP and Actions](#who-owns-an-action-submitted-through-an-mcp-connection) · [Grant reconciliation](#who-owns-requests-for-kubernetes-accounts-and-access) · [Delegation](#who-can-act-for-an-agentplane-identity-today)
 - Should Agentplane provision grants into an egress-owned store? How long may a disconnected enforcer rely on its last policy, and who terminates existing streams? [External access provisioning](#should-agentplane-provision-egress-access-the-way-it-provisions-access-to-kubernetes) · [Revocation policy](#how-should-capability-revocation-work-across-services)
 - Where should first-party routes terminate? Who may spend through the inference gateway? [Sidecar routing](#how-should-a-sandbox-sidecar-reach-agentplane-services) · [Inference grants](#should-llm-ingress-run-in-the-central-egress-proxy)
+- Should receivers trust facts carried in the workload certificate and a pushed revocation list instead of asking PolicyService on every request? [Certificate verification](#can-certificates-and-revocation-replace-the-per-request-lookup)
 - For the registration handoff, is a pinned rollback image sufficient or should Pod admission enforce compatible issuer images? [Issuer rollback](#where-does-workload-registration-end-and-provisioning-begin)
 
 ## What Agentplane must support
@@ -302,6 +304,14 @@ whose compute runs on Kubernetes. Kubernetes will still own the concrete Pods or
 their state. A Crossplane declaration could let GitOps operators manage an Environment through
 the Agentplane API.
 
+**Record shape and sequencing decided, December 4.** The operator chose to start with the monolithic
+Environment as it is today and revisit refactoring once it no longer lives in Kubernetes CRs: first
+move to the database, then consider granularity. The database record carries today's Sandbox record
+over as one row. Splitting registration, credential binding, attachment and provisioning intent, as
+the questions below explore, waits until after the move. A Crossplane declaration that writes
+through the EnvironmentService API stays possible. Before the move, EnvironmentService becomes the
+only component that reads or writes Sandbox records.
+
 **Open design question.** Which parts need their own records? For example, an optional field on
 the Environment could express the desire to run managed compute. Giving a provisioning request
 its own ID would let a caller refer to an earlier request after a new one supersedes it. Do we
@@ -348,7 +358,7 @@ distinct observations regardless of backend.
 
 The rows illustrate responsibilities in two example workflows. They can share API objects,
 tables and services. The operator registers an Environment once. Sessions target its UID even
-when there is no runtime connected. [Environment design task](task_dag.md#sandbox_record_db--design-the-database-records-that-replace-the-durable-sandbox-record)
+when there is no runtime connected. [Environment record task](task_dag.md#sandbox_record_db--move-the-durable-sandbox-record-into-an-agentplane-database)
 
 | Concept                         | Example fields                                                                                            | Source of truth                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -890,12 +900,24 @@ renewal and key delivery on Kubernetes remain with the provisioner and cert-mana
 MCP-only installation can omit workload registration and issuance.
 [Verifier contract](../docs/workload_authentication.md#policyservice-lookup) · [Cutover runbook](../docs/workload_registration_cutover.md)
 
+**Decision, December 4: key registrations by the Environment attachment.** A registration will
+name an Environment UID and a credential ID and resolve to that Environment's current acting
+Identity. The SPIFFE ID drops the Kubernetes namespace, name and owner reference, so a runtime
+started as a local process can attach without a Kubernetes object. The operator accepted this
+proposal ("Yes this sounds good"). It changes the URI contract and the Certificate admission
+policy. It follows the [PostgreSQL handoff](#postgresql-handoff-and-retirement), and every
+receiver accepts the new URI before any issuer writes it. Standing workloads have no Environment,
+so their key needs its own choice. What else the certificate carries is an
+[open decision](#can-certificates-and-revocation-replace-the-per-request-lookup).
+[Task](task_dag.md#environment_attachment_auth--authenticate-the-environment-attachment-not-a-kubernetes-owner)
+
 ### Staging readers
 
 Egress can resolve credentials in `agentplane-staging`, `haku-sandbox` and
 `haku-ci`. Actions can resolve the first two. The other five receivers can resolve only
-`agentplane-staging`. The namespace in an existing credential URI must survive import. Whether
-future non-Kubernetes registrations need a grouping remains open.
+`agentplane-staging`. The namespace in an existing credential URI must survive import. The
+Environment attachment key drops the namespace. Whether receiver scopes need another grouping
+remains open.
 [Scoped lookup](https://github.com/agentydragon/ducktape/pull/21846)
 
 | Receiver                                | Kubernetes dependencies after the reader switch                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -918,13 +940,19 @@ moves behind the PolicyService API.
   revocation and writer rollback passed in disposable k3s. Before retiring direct writer RBAC,
   exercise a fresh managed Sandbox in staging. Verify that `GetEnvironmentIdentityRecord` returns
   the bound Identity and clears it after revocation. [Writer switch and lifecycle test](https://github.com/agentydragon/ducktape/pull/21922)
-- **Action boxes.** Both serving Actions replicas have the compatible binary, and both PolicyService
-  replicas have the writer grant. Staging still uses the direct writer. The PostgreSQL-backed test
-  revoked a live box's credential and verified that Egress rejected it while its requester could
-  still authenticate. Before switching staging, verify disposal after rolling back to the native
-  writer when a box created through the API carries only its registration UID annotation. Keep
-  Kubernetes Pod management and exact-incarnation disposal through the switch.
-  [Lifecycle implementation](https://github.com/agentydragon/ducktape/pull/21966) · [Live revocation test](https://github.com/agentydragon/ducktape/pull/21989) · [Staging grant](https://github.com/agentydragon/ducktape/pull/21983)
+- **Action boxes.** Staging grants Actions access to the PolicyService writer but still uses
+  the direct writer. In disposable k3s, a box created through PolicyService was revoked and
+  disposed of after rollback to the native writer using the registration UID on its Pod.
+  The requester continued to authenticate. A separate PostgreSQL-backed test verified that
+  Egress rejected the revoked box credential.
+  [Writer rollback](https://github.com/agentydragon/ducktape/pull/22019) · [Live revocation test](https://github.com/agentydragon/ducktape/pull/21989) · [Staging grant](https://github.com/agentydragon/ducktape/pull/21983)
+
+  Before switching the staging writer, roll out exact-incarnation disposal. Every serving
+  Policy Controller replica must support `RevokeActionBoxWorkloadRegistration` before Actions
+  uses it. After all Actions replicas use the new client, retire their grant to the old
+  UID-only RPC while preserving Sandbox Controller access. Actions still manages the box Pods.
+  [Disposal and rollout order](https://github.com/agentydragon/ducktape/pull/21917)
+
 - **Standing workloads.** The Crossplane `StandingWorkloadRegistration` adapter and scoped API
   writer exist. Staging still renders four native registrations. Grant the adapter its scope and
   transfer those registrations with their current IDs and name-following Identity semantics.
@@ -954,3 +982,67 @@ handoff code. The following work remains for staging.
    Remove the native registration CRs and CRD from Git and the cluster and verify live API
    discovery. Keep the Crossplane declarations for Git-provisioned records and the resources
    that provision Kubernetes compute and certificates.
+
+### Can certificates and revocation replace the per-request lookup?
+
+**Open decision.** Every receiver asks PolicyService which Identity a workload credential proves,
+on every request. The operator asked whether certificates and revocation could replace that
+translation. Criteria: prefer standard technology where it exists, and avoid tying Agentplane
+to certificates over bearer tokens.
+
+**What the lookup does today.** cert-manager issues each workload a 24-hour certificate and
+renews it 8 hours before expiry. Its URI names the registration and a credential ID. A receiver
+verifies the chain, then calls `ResolveWorkloadCredential`, which returns the Identity, the
+registration's owner and the accepted Pod or VMI. Replacing an incarnation or its binding mints a
+new credential ID, so the old certificate stops resolving at once. The receiver checks the
+Identity against its watched Identity view. The lookup costs a PolicyService call per request, and
+a PolicyService outage refuses every workload. Revoking a credential does not close open streams:
+egress live revocation watches Identities and grants, not registrations.
+[Verifier steps](../docs/workload_authentication.md#how-a-verifier-resolves-a-peer) · [Certificate lifetime](../identity/credentials/issuer/certificate.go) · [Egress live revocation](../egress/SPEC.md#live-revocation)
+
+**Options.**
+
+1. **Keep the per-request lookup.** This is token introspection
+   ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662)) over mTLS: the verifier asks the
+   authority about each credential. A revoked registration fails on the next request. Open
+   streams stay open.
+2. **Carry the facts in the SPIFFE ID and push revocations.** The URI names the Environment UID,
+   the credential ID and the Identity UID, so a receiver can authorize without a call. An
+   X.509-SVID carries exactly one URI, so these go in its path. PolicyService streams revoked
+   credential IDs to receivers, which keep each entry until that certificate expires, at most
+   24 hours. A receiver closes open streams when their credential is revoked. When an
+   Environment's acting Identity changes, PolicyService revokes the credential and the issuer
+   issues a new one. The Identity check stays on the existing Identity watch. The OpenID Shared
+   Signals Framework and its CAEP profile standardize this push pattern between organizations.
+3. **Issue with SPIRE.** SPIRE is the reference SPIFFE implementation. It attests workloads and
+   issues short-lived SVIDs, one hour by default. It has no per-SVID revocation and relies on
+   expiry. The [earlier issuer review](../docs/workload_authentication.md#why-one-issuer) rejected
+   it because it attests only Pods and adds a second CA and a node agent. Runtimes started as local
+   processes reopen that question, since SPIRE agents also attest hosts outside Kubernetes.
+4. **Accept JWT-SVIDs alongside X.509.** A JWT-SVID carries the same SPIFFE ID as a bearer token,
+   so a caller without mTLS can authenticate. Anyone holding the token can replay it until it
+   expires, so it needs a short lifetime and an audience. Binding a token to the client
+   certificate ([RFC 8705](https://www.rfc-editor.org/rfc/rfc8705)) prevents replay but needs
+   mTLS again.
+
+CRL and OCSP were considered and are not recommended. The cluster has neither. Adding one means
+fetching a list or calling a responder, which is today's lookup in another protocol.
+
+**Trade-offs.**
+
+- **Partition.** Today a receiver that cannot reach PolicyService refuses new requests at once.
+  Under option 2 it keeps admitting from its last revocation list. How long it may do so is the
+  [policy freshness question](#proxy-revocation-requirement); one answer should cover both.
+- **Lock-in.** If revocation is keyed by credential ID and the SPIFFE ID is the receiver
+  contract, the credential can be an X.509 certificate or a JWT-SVID, and the issuer can be
+  cert-manager or SPIRE, without changing receivers.
+- **What stays Agentplane's.** Which Identity an Environment acts as, and whether that binding is
+  current, is Agentplane state that no standard issuer knows. Option 2 moves that check from every
+  request to issuance and the revocation watch.
+
+**Recommendation, not decided.** Option 2, adopted together with the
+[attachment key](#where-does-workload-registration-end-and-provisioning-begin), since both change
+the URI contract and the Certificate admission policy. Keep the issuer behind the registration API
+so SPIRE could replace cert-manager without changing receivers. Decide the partition behavior
+together with policy watch freshness.
+[Decision task](task_dag.md#workload_credential_verification_design--decide-whether-certificates-and-revocation-replace-the-per-request-credential-lookup)

@@ -8,11 +8,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres/lease"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -52,11 +52,10 @@ type SandboxCatalog interface {
 // SandboxKey addresses one incarnation; an empty key is reserved for a full resync.
 type SandboxKey struct{ Name, UID string }
 
-// WakeRequester shares the lifecycle owner's live authorization, guarded mutation and budget
-// path with explicit resume. Dispatcher supplies only the retained effective sender: the
-// ServiceAccount or Identity a row is attributed to.
+// WakeRequester asks Environments to wake a Sandbox at the generation a delivery observed, for the requester the
+// row is attributed to: the Identity it acted as or the service actor. Environments decides the wake.
 type WakeRequester interface {
-	RequestWake(context.Context, *lifecycle.Target, lifecycle.WakeCaller) (*environmentpb.WakeAssessment, error)
+	RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error)
 }
 
 type SessionDelivery interface {

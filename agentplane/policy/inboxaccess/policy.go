@@ -9,7 +9,7 @@ import (
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -37,27 +37,34 @@ func ParseRule(rule policyapi.Rule) (Rule, error) {
 	return Rule{Targets: *rule.Targets}, nil
 }
 
-// covers reports whether the rule targets the Sandbox as it is now: every Sandbox, this one by name with no UID or
-// with its UID, or an inbox tag it holds.
-func (r Rule) covers(sandbox *sandboxapi.Sandbox) bool {
+// Recipient is what a rule's targets match: the exact Sandbox and the inbox tags it holds now.
+type Recipient struct {
+	Name      string
+	UID       types.UID
+	InboxTags []string
+}
+
+// covers reports whether the rule targets the recipient as it is now: every Sandbox, this one by name with no UID
+// or with its UID, or an inbox tag it holds.
+func (r Rule) covers(recipient Recipient) bool {
 	if r.Targets.AllSandboxes {
 		return true
 	}
 	for _, target := range r.Targets.Sandboxes {
-		if target.Name == sandbox.Name && (target.UID == "" || target.UID == sandbox.UID) {
+		if target.Name == recipient.Name && (target.UID == "" || target.UID == recipient.UID) {
 			return true
 		}
 	}
-	return slices.ContainsFunc(r.Targets.InboxTags, func(tag string) bool { return slices.Contains(sandbox.Spec.InboxTags, tag) })
+	return slices.ContainsFunc(r.Targets.InboxTags, func(tag string) bool { return slices.Contains(recipient.InboxTags, tag) })
 }
 
-// Permits reports whether a binding of the sender grants a rule allowing a send to the Sandbox.
+// Permits reports whether a binding of the sender grants a rule allowing a send to the recipient.
 // The caller checks the index's availability before consulting it.
-func Permits(rules *reader.Index[Rule], sender reader.Subject, sandbox *sandboxapi.Sandbox) bool {
+func Permits(rules *reader.Index[Rule], sender reader.Subject, recipient Recipient) bool {
 	for _, grant := range rules.Grants(sender) {
 		for _, set := range grant.Sets {
 			for _, rule := range set.Rules {
-				if rule.Rule.covers(sandbox) {
+				if rule.Rule.covers(recipient) {
 					return true
 				}
 			}

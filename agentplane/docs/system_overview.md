@@ -138,7 +138,6 @@ flowchart LR
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|direct Anthropic Messages API| anthropic
-    gw --> k8s
     notif -->|Workload credential resolution: Notifications SVID mTLS| policy
     actions -->|Action Pods| k8s
     actions -->|policy watches, launcher grants, workload credential resolution: Actions SVID mTLS| policy
@@ -150,7 +149,7 @@ flowchart LR
     policy -->|PolicySets, PolicyBindings, Identities and claims| policydb
     sandboxctl --> k8s
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
-    gw -->|HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
+    gw -->|EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| vmruntime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
@@ -274,8 +273,8 @@ PostgreSQL notifications for resident Session work and History export wakeups.
 
 The App sends Sandbox management requests to EnvironmentService. Every Environments replica
 can write Sandbox desired state. The elected Controller reconciles it, owns `Sandbox.status` and
-waits for Runtime to seal its Sessions before deleting the Sandbox. Notifications and Sessions
-read Sandbox inventory from Kubernetes. Sessions admits and delivers Dispatcher commands. The App
+waits for Runtime to seal its Sessions before deleting the Sandbox. Sessions reads Sandbox
+inventory and requests automatic wake through EnvironmentService. Sessions admits and delivers Dispatcher commands. The App
 reads live Runtime diagnostics through Environments, which verifies the current Sandbox,
 incarnation and boot. Runtime starts and resumes its local harnesses.
 
@@ -317,17 +316,15 @@ flowchart LR
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| sandboxctl
-    dispatcher -->|Sessions SVID mTLS: HarnessHost creation, commands + WatchSessions| sandboxctl
+    dispatcher -->|Sessions SVID mTLS: EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions| sandboxctl
     dispatcher -->|central HarnessHost creation, commands + WatchSessions: Sessions SVID mTLS :8083| central
     sandboxctl -->|every-replica inventory and guarded desired-state writes| k8s
     sandboxctl -->|Controller SVID mTLS: Quiesce via every-replica proxy| sandboxctl
     sandboxctl -->|every-replica proxy: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
-    dispatcher -->|resolve workload credential: Sessions SVID mTLS| policy[PolicyService]
+    dispatcher -->|resolve workload credential, environment-policy watches: Sessions SVID mTLS| policy[PolicyService]
     sandboxctl -->|workload resolution: Sandbox Controller SVID mTLS| policy
     policy -->|native registration lookup| k8s
-    dispatcher -->|Sandbox + independent environment-policy watches| k8s
-    dispatcher -->|automatic wake: budget + guarded running/generation update| k8s
     pod -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| sidecar
     guest -.->|Session gRPC over HTTPS_PROXY/CONNECT; EnvironmentService gRPC :3130| relay
     sidecar -.->|mTLS proxy hop and CONNECT| egress
@@ -361,12 +358,12 @@ not an in-process index. The integration app uses its own Pod-bound
 token as a distinct operator broker; it does not forward browser identity. Resume acceptance is not
 readiness, and no resume path replays Session input or creates a grant.
 Explicit resume is internal to Environments and accepts no wake budget. Dispatcher owns automatic
-wake execution and PostgreSQL budgeting, preserving row attribution and applying `wakeOnSend` plus
-the retained caller's policy or a configured service-broker check. An Action-attributed row uses the
-Actions service actor's Dispatcher broker grant while retaining its effective Identity. Both owners
-use the same `environments/lifecycle`
-authorization and guarded-write code with independent policy views; Environments does not call
-Sessions. Conflicts reread and reauthorize, while an uncertain patch outcome is never replayed.
+wake execution and PostgreSQL budgeting, preserving row attribution: it reserves the requester's
+attempt, then calls `WakeEnvironment` at the generation it observed. Environments applies
+`wakeOnSend` plus the retained caller's policy or its service-broker grant, through the same
+`environments/lifecycle` authorization and guarded writes as explicit resume. An Action-attributed
+row requests as the Actions service actor while retaining its effective Identity. Environments does
+not call Sessions. Conflicts reread and reauthorize, while an uncertain patch outcome is never replayed.
 The opt-in Session tools also forward the effective caller to Dispatcher commands and retained
 History reads. Those receivers enforce their own same-principal checks; the existing
 `orchestration_v1` broker path retains its separate authority.
@@ -385,9 +382,9 @@ proxy and Executor methods separately.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
 EnvironmentService has its own receiver and separate reader, manager, launcher and operator grants.
 App and Notifications have exact service-SVID automatic wake-broker grants, separately from
-explicit operator resume. Dispatcher also configures Actions as a service wake broker for rows
-carrying its Action proof. The Environments service has a separate wake-caller list for its own
-assessments. Notification wake remains conditional on the target's wake-on-send policy.
+explicit operator resume. Actions is also a service wake broker for rows carrying its Action proof.
+Environments holds these grants in `wake_service_callers` and admits Sessions to `WakeEnvironment`
+through `wake_executors`. Notification wake remains conditional on the target's wake-on-send policy.
 When `orchestration_v1` is configured, the exact `spiffe://agentplane/actions` SVID also receives
 Dispatcher component authority and EnvironmentService launcher and reader authority. These grants follow the
 existing `actions.orchestration_callers` map; session delegation alone does not enable them. The
@@ -878,8 +875,7 @@ Identity SVID path and typed service delegation remain; Kubernetes
 bearers grant no admission. The App SVID separately has EnvironmentService
 inventory and management grants. Staging explicitly grants the App SVID resume and automatic
 wake authority; these grants are independent of delegation and direct Dispatcher admission.
-Actions has its own Dispatcher automatic-wake broker grant for Action-attributed rows. The
-Environments service's wake assessment list remains separate. Actions service grants and delegated
+Actions has its own automatic-wake broker grant for Action-attributed rows. Actions service grants and delegated
 Resume require their own reviewed configuration.
 
 ```mermaid
@@ -894,9 +890,8 @@ flowchart LR
 The EnvironmentService receiver can admit an explicitly configured Actions service SVID with
 the typed Action delegation envelope for `ResumeEnvironment`, in addition to its four delegated
 read methods. The effective Identity's current environment resume grant remains the authority;
-the actor certificate never grants operator authority or waives `resume_token`. Environments keeps
-its separate wake assessment list; Dispatcher Action-attributed rows use its Actions service broker
-grant. This receiver capability requires
+the actor certificate never grants operator authority or waives `resume_token`. Dispatcher
+Action-attributed rows use the separate Actions service wake-broker grant. This receiver capability requires
 a pinned image before configuration grants it to Actions; caller activation follows separately.
 
 ```mermaid

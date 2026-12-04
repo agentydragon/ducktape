@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 
 import boto3
 from github import Auth, Github
+from more_itertools import one
 
 from devinfra.buildbuddy.ci.invocation_ids import invocation_id
 from devinfra.pr_visuals.artifacts import Runner
@@ -73,7 +74,7 @@ def wait_for_test_invocations(
     *,
     bbapi: Path = Path("bbapi"),
     run: Runner = subprocess.run,
-    workflow_succeeded: bool = False,
+    bazel_job_succeeded: bool = False,
     allow_build_only: bool = False,
     build_invocation_id: str | None = None,
     monotonic: Callable[[], float] = time.monotonic,
@@ -81,9 +82,9 @@ def wait_for_test_invocations(
 ) -> Literal["complete", "absent", "incomplete"]:
     """Wait for BuildBuddy to finish streaming known invocations before listing artifacts.
 
-    A successful workflow can have no Bazel invocation when no targets were
+    A successful Bazel job can have no invocation when no targets were
     affected. A completed build with no test invocation proves Bazel selected no
-    tests. A failed workflow alone cannot prove an absent remote
+    tests. A failed job alone cannot prove an absent remote
     invocation will not appear later.
     """
 
@@ -105,12 +106,12 @@ def wait_for_test_invocations(
         observed = [status(invocation) for invocation in invocations]
         if all(item == "COMPLETE_INVOCATION_STATUS" for item in observed):
             return "complete"
-        if all(item is None for item in observed) and (workflow_succeeded or allow_build_only):
+        if all(item is None for item in observed) and (bazel_job_succeeded or allow_build_only):
             # bazel_ci.py skips `bazel test` when no tests are selected, then runs
             # the build. It can also skip both commands when nothing is affected.
             build_status = status(build_invocation_id) if build_invocation_id else None
             if (allow_build_only and build_status == "COMPLETE_INVOCATION_STATUS") or (
-                workflow_succeeded and build_status is None
+                bazel_job_succeeded and build_status is None
             ):
                 return "absent"
         remaining = deadline - monotonic()
@@ -198,6 +199,36 @@ def _parse_cli(argv: Sequence[str] | None = None) -> tuple[PublicationConfig, st
     )
 
 
+@dataclass(frozen=True)
+class BazelJob:
+    attempt: str
+    conclusion: str
+
+
+def bazel_job_for_attempt(config: PublicationConfig, *, github: Github) -> BazelJob:
+    run = github.get_repo(config.repository).get_workflow_run(int(config.ci_run_id))
+    name = "bazel-ci / Test & Build"
+    jobs = [job for job in run.jobs(_filter="all") if job.name == name]
+    attempt = int(config.ci_run_attempt)
+    current = one(
+        (job for job in jobs if job.run_attempt == attempt),
+        too_short=ValueError(f"CI run {config.ci_run_id} attempt {attempt} has no {name} job"),
+    )
+    if current.conclusion is None:
+        raise ValueError(f"{name} has no conclusion for CI run {config.ci_run_id} attempt {attempt}")
+    # Rerunning failed jobs copies successful jobs with new IDs and attempt numbers.
+    # Their execution timestamps survive. Find the execution in this run's history.
+    producer = min(
+        job.run_attempt
+        for job in jobs
+        if job.run_attempt <= attempt
+        and job.started_at == current.started_at
+        and job.completed_at == current.completed_at
+        and job.conclusion == current.conclusion
+    )
+    return BazelJob(str(producer), current.conclusion)
+
+
 @dataclass
 class PublicationResult:
     summary: str = "No tests executed by Bazel CI exposed screenshot output records."
@@ -205,6 +236,7 @@ class PublicationResult:
     comment: CommentUpdate | None = None
     details_url: str | None = None
     ci_failures: list[str] = field(default_factory=list)
+    bazel_conclusion: str | None = None
     pull_request: int | None = None
     diff: tuple[Literal["success", "neutral"], str] | None = None
 
@@ -229,20 +261,22 @@ def _publish(
             print(result.summary)
             return
         result.pull_request, base_sha = found.number, found.base_sha
-    test_id = str(invocation_id(run_id=config.ci_run_id, attempt=config.ci_run_attempt, role="test"))
-    build_id = str(invocation_id(run_id=config.ci_run_id, attempt=config.ci_run_attempt, role="build"))
+    bazel_job = bazel_job_for_attempt(config, github=github)
+    result.bazel_conclusion = bazel_job.conclusion
+    test_id = str(invocation_id(run_id=config.ci_run_id, attempt=bazel_job.attempt, role="test"))
+    build_id = str(invocation_id(run_id=config.ci_run_id, attempt=bazel_job.attempt, role="build"))
     logger.info("Waiting for test invocation %s", test_id)
     readiness = wait_for_test_invocations(
         [test_id],
-        workflow_succeeded=config.ci_conclusion == "success",
-        allow_build_only=config.ci_conclusion in ("success", "failure"),
+        bazel_job_succeeded=bazel_job.conclusion == "success",
+        allow_build_only=bazel_job.conclusion in ("success", "failure"),
         build_invocation_id=build_id,
         run=run,
     )
     logger.info("Test invocation readiness: %s", readiness)
     if readiness == "incomplete":
         raise RuntimeError("Bazel test invocation did not complete before visual publication")
-    if config.ci_conclusion != "success":
+    if bazel_job.conclusion != "success":
         result.ci_failures = list_ci_failures([test_id, build_id], run=run)
     tests = (
         collect_visual_tests([test_id], config.work_dir / "tests", repository=config.repository, run=run)
@@ -254,8 +288,8 @@ def _publish(
         with Path(github_output).open("a") as output:
             output.write(f"found={'true' if tests else 'false'}\n")
     if not tests:
-        result.summary += ci_failure_summary(config.ci_conclusion, result.ci_failures)
-        comment_state = CommentState(commit_sha=config.sha, kind="no_visual", ci_conclusion=config.ci_conclusion)
+        result.summary += ci_failure_summary(bazel_job.conclusion, result.ci_failures)
+        comment_state = CommentState(commit_sha=config.sha, kind="no_visual", ci_conclusion=bazel_job.conclusion)
         no_visual_body = no_visual_comment_body(
             repository=config.repository,
             commit_sha=comment_state.commit_sha,
@@ -317,7 +351,7 @@ def _publish(
         )
     else:
         result.summary = f"{len(tests)} Bazel test target{'s' if len(tests) != 1 else ''} produced visual artifacts."
-    comment_state = CommentState(commit_sha=config.sha, kind="published", ci_conclusion=config.ci_conclusion)
+    comment_state = CommentState(commit_sha=config.sha, kind="published", ci_conclusion=bazel_job.conclusion)
     result.comment = CommentUpdate(
         body=success_comment_body(
             repository=config.repository,
@@ -331,7 +365,7 @@ def _publish(
         ),
         state=comment_state,
     )
-    result.summary += ci_failure_summary(config.ci_conclusion, result.ci_failures)
+    result.summary += ci_failure_summary(bazel_job.conclusion, result.ci_failures)
     if incomplete := sum(1 for test in review_tests if test.issues):
         result.summary += f" {incomplete} target(s) have incomplete or non-comparable results."
     result.conclusion = "neutral" if any(test.issues for test in review_tests) else "success"
@@ -431,25 +465,29 @@ def publish_visual_review(
     try:
         _publish(config, github=github, workflow_url=workflow_url, result=result, run=run, client=client)
     except Exception as error:
-        result.summary = str(error) + ci_failure_summary(config.ci_conclusion, result.ci_failures)
+        result.summary = str(error)
         result.conclusion = "failure"
         reporting_errors: list[Exception] = []
-        try:
-            comment_state = CommentState(commit_sha=config.sha, kind="failure", ci_conclusion=config.ci_conclusion)
-            result.comment = CommentUpdate(
-                body=error_comment_body(
-                    repository=config.repository,
-                    commit_sha=comment_state.commit_sha,
-                    error=error,
-                    ci_conclusion=comment_state.ci_conclusion,
-                    ci_failures=result.ci_failures,
-                    ci_details_url=config.ci_details_url or workflow_url,
-                ),
-                state=comment_state,
-            )
-        except Exception as rendering_error:
-            logger.exception("Could not render the failure comment")
-            reporting_errors.append(rendering_error)
+        if result.bazel_conclusion is not None:
+            result.summary += ci_failure_summary(result.bazel_conclusion, result.ci_failures)
+            try:
+                comment_state = CommentState(
+                    commit_sha=config.sha, kind="failure", ci_conclusion=result.bazel_conclusion
+                )
+                result.comment = CommentUpdate(
+                    body=error_comment_body(
+                        repository=config.repository,
+                        commit_sha=comment_state.commit_sha,
+                        error=error,
+                        ci_conclusion=comment_state.ci_conclusion,
+                        ci_failures=result.ci_failures,
+                        ci_details_url=config.ci_details_url or workflow_url,
+                    ),
+                    state=comment_state,
+                )
+            except Exception as rendering_error:
+                logger.exception("Could not render the failure comment")
+                reporting_errors.append(rendering_error)
         reporting_errors.extend(_report(config, github=github, result=result))
         if reporting_errors:
             raise error from ExceptionGroup("Visual review reporting failed", reporting_errors)

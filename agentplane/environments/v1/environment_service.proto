@@ -49,6 +49,11 @@ service EnvironmentService {
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:resume" body: "*"};
   }
+  // Automatic wake for a delivery waiting on this Environment, called only by a configured wake
+  // executor (the Session Dispatcher). Applies the requester's automatic-wake policy and advances the
+  // wake generation only while it still equals expected_wake_generation. The executor owns the wake
+  // budget and reserves that generation's attempt before calling. Explicit resume is ResumeEnvironment.
+  rpc WakeEnvironment(WakeEnvironmentRequest) returns (WakeEnvironmentResponse);
   rpc SuspendEnvironment(EnvironmentMutationRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {post: "/v1/environments/{target.namespace}/{target.name}:suspend" body: "*"};
   }
@@ -253,6 +258,11 @@ message EnvironmentConfiguration {
   optional string preset = 7;
   bool wake_on_send = 8;
   google.protobuf.Duration idle_suspend_after = 9;
+  // Groups the Environment's Session mailboxes take messages as; a mailbox sender grant targeting
+  // one of them covers the Environment while it holds the tag.
+  repeated string inbox_tags = 10;
+  // Desired running state. False is a requested stop, which automatic wake never overrides.
+  bool running = 11;
 }
 
 message EnvironmentObservedState {
@@ -267,6 +277,8 @@ message EnvironmentObservedState {
   optional string suspended_by = 8;
   google.protobuf.Timestamp idle_suspend_at = 9;
   repeated agentplane.proto.AutosuspendBlocker autosuspend_blockers = 10;
+  // When deletion was requested; set from then until the Environment is gone.
+  google.protobuf.Timestamp deletion_requested_at = 11;
 }
 
 // Caller-specific capabilities and preconditions for actions on this environment.
@@ -326,6 +338,25 @@ message ResumeEnvironmentResponse {
   optional int64 wake_generation = 3;
   agentplane.proto.ResumeEligibility eligibility = 4;
   agentplane.proto.WakeAssessment wake = 5;
+}
+
+message WakeEnvironmentRequest {
+  agentplane.proto.EnvironmentTarget target = 1;
+  // The wake generation the executor observed and reserved an attempt to advance.
+  int64 expected_wake_generation = 2;
+  // Whose automatic-wake policy applies: the effective caller retained with the waiting delivery.
+  oneof requester {
+    // Wakes only an Environment acting as this live Identity, under its resume-policy opt-in.
+    agentplane.proto.Identity identity = 3;
+    // A first-party service's exact SPIFFE ID; it must be one of Environments' wake service callers.
+    string service_spiffe_id = 4;
+  }
+}
+
+message WakeEnvironmentResponse {
+  // REQUESTED with the new generation, or why no wake was written. NOT_EVALUATED with reason
+  // TARGET_CHANGED reports the current generation when it no longer equals the expected one.
+  agentplane.proto.WakeAssessment wake = 1;
 }
 
 message SandboxBinding {

@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// WakeBudgetKey is whose budget a wake attempt spends. ServiceAccounts and Identities use their
-// namespace, name, and UID; service callers use their exact SPIFFE ID.
+// WakeBudgetKey is whose budget a wake attempt spends. Identities use the Sandbox namespace and their
+// name and UID; service requesters use their exact SPIFFE ID.
 type WakeBudgetKey struct {
 	Namespace, Name, UID string
 	ServiceSPIFFEID      string

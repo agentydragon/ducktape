@@ -147,7 +147,7 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 ) -> None:
     receiver = controller_settings.environment_service
     assert receiver is not None
-    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI}
+    assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     assert set(receiver.service_operators) == {APP_URI}
