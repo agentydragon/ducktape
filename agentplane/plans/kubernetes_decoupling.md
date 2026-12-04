@@ -126,8 +126,9 @@ than tofu-controller or an importer.
   is in PostgreSQL, while the Policy Controller realizes native ServiceAccounts and bindings.
 - **Still Kubernetes records:** `WorkloadCredential` registration and issuance state, plus
   `Sandbox` and `SandboxTemplate`. A Sandbox WorkloadCredential may bind an accepted Pod or VMI;
-  standing registrations can remain unbound. The WorkloadCredential authority cutover is pending;
-  an Agentplane database record for Sandbox is agreed, with its shape under review.
+  standing registrations can remain unbound. The WorkloadCredential authority cutover is pending.
+  Sandbox moves to an Agentplane database as today's record, then SandboxTemplate
+  (`SANDBOX_RECORD_DB`, `SANDBOX_TEMPLATE_RECORD_DB` in the [task DAG](task_dag.md)).
 - **Where it starts:** PolicyService serves Identity and policy records from PostgreSQL, and the
   Crossplane provider uses that API for declarations. Staging admission receivers use PolicyService
   for WorkloadCredential resolution, but its native registration authority remains. Remaining
