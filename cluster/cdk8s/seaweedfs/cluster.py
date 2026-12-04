@@ -108,7 +108,6 @@ TENANTS = {
     "forgejo",  # forgejo/app.py, forgejo/db.py
     "gatus",  # gatus/app.py
     "gitlab",  # gitlab/dependencies.py
-    "gitlab-spike",  # gitlab_spike/dependencies.py
     "haku-console",  # haku/database.py
     "haku-mailbox",  # haku/mailbox.py
     "home-assistant",  # home_assistant/backup.py

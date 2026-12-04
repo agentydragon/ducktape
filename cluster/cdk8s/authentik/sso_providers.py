@@ -38,7 +38,6 @@ def chart(app: App) -> Chart:
                     "cli-proxy-api-admin-oidc",
                     "forgejo-oauth-client-secret",
                     "gitlab-oidc",
-                    "gitlab-spike-oidc",
                     "grafana-oidc-config",
                     "headlamp-oidc-secret",
                     "langfuse-oidc-config",
