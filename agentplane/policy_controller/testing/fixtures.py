@@ -4,11 +4,12 @@ Register per module (`pytest_plugins`) next to the fixtures that start launchers
 """
 
 from collections.abc import AsyncIterator
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import pytest
 
+from agentplane.net.peertls.config import ServiceSPIFFEID
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from testing.postgres import DatabaseNames, create_temporary_database
@@ -23,11 +24,26 @@ async def policy_controllers(
 
     Needs the suite's `postgres_admin_url` and `database_names` fixtures: each controller migrates the test's own database.
     """
+    async with run_policy_controllers(api_server, tmp_path, postgres_admin_url, database_names) as controllers:
+        yield controllers
+
+
+@asynccontextmanager
+async def run_policy_controllers(
+    api_server: KubernetesApiServer,
+    directory: Path,
+    postgres_admin_url: str,
+    database_names: DatabaseNames,
+    *,
+    workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
+) -> AsyncIterator[PolicyControllers]:
+    """Start namespace-local fixtures. Workload readers require the Certificate CRD on the fixture API server."""
     async with AsyncExitStack() as stack:
         url = stack.enter_context(create_temporary_database(postgres_admin_url, database_names()))
         yield PolicyControllers(
             api_server.kubeconfig,
-            tmp_path,
+            directory,
             stack,
             database_url=render_postgresql_url(url, "postgresql", query={"sslmode": "disable"}),
+            workload_readers=workload_readers,
         )

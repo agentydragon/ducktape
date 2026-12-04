@@ -116,11 +116,20 @@ class PolicyControllers:
     The owning fixture creates it; launchers receive the `PolicyController` it serves, never the registry.
     """
 
-    def __init__(self, kubeconfig: Path, directory: Path, stack: AsyncExitStack, *, database_url: str) -> None:
+    def __init__(
+        self,
+        kubeconfig: Path,
+        directory: Path,
+        stack: AsyncExitStack,
+        *,
+        database_url: str,
+        workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
+    ) -> None:
         self._kubeconfig = kubeconfig
         self._database_url = database_url
         self._directory = directory
         self._stack = stack
+        self._workload_readers = workload_readers
         self._serving: dict[str, PolicyController] = {}
 
     async def serving(self, namespace: str) -> PolicyController:
@@ -133,6 +142,9 @@ class PolicyControllers:
                     directory=self._directory / f"policy-controller-{namespace}",
                     client_uris=LAUNCHED_SERVICE_URIS,
                     database_url=self._database_url,
+                    workload_issuer="test-workload-issuer" if self._workload_readers else None,
+                    workload_namespaces={namespace} if self._workload_readers else frozenset(),
+                    workload_reader_namespaces={uri: {namespace} for uri in self._workload_readers},
                 )
             )
         return self._serving[namespace]

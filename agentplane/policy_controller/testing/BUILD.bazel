@@ -45,6 +45,7 @@ py_library(
     srcs = ["fixtures.py"],
     deps = [
         ":policy_controller_process",
+        "//agentplane/net/peertls:config",
         "//agentplane/testing:kubernetes_apiserver",
         "//testing:postgres",
         "//util:db_url",
