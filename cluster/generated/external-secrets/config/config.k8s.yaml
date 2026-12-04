@@ -153,6 +153,7 @@ spec:
         - matrix
         - monitoring
         - nix-cache
+        - ollama
         - plaid-mcp
         - platform-sessions
         - props

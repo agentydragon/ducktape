@@ -1109,11 +1109,11 @@ def generate_manifests(root: Path) -> None:
             seaweedfs_operator_kustomization,
         ),
     )
-    ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR)
+    ollama_app_artifact = artifact("ollama-app", ollama_app.OUTPUT_DIR, ollama_app.PINS_DIR)
     ollama_kustomization = ollama_app.ollama(
         flux_chart,
         # No `namespace=`: that transformer would also rewrite the RoleBinding's `claude-sandbox` subject.
-        write_directory(root, ollama_app_artifact, ollama_app.chart),
+        write_directory(root, ollama_app_artifact, ollama_app.chart, include_copied_components=True),
         external_secrets_operator_kustomization,
         kyverno_kustomization,
         monitoring_crds_kustomization,

@@ -143,6 +143,7 @@ def chart(app: App) -> Chart:
             "matrix",
             "monitoring",
             "nix-cache",
+            "ollama",
             "plaid-mcp",
             "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
             "props",
