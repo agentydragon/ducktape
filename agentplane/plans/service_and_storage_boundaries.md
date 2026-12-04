@@ -793,11 +793,14 @@ from cert-manager and deliver keys through Secrets.
 
 Egress, inference, Actions, History, Notifications, Session Dispatcher and EnvironmentService
 now support `ResolveWorkloadCredential`. All seven default to direct Kubernetes reads.
-Staging has enabled the RPC for central egress. After all three replicas rolled, an existing
-Sandbox read its Rules as the same Identity and made a fresh credentialed GitHub request.
-PolicyService still reads the registration from Kubernetes. If its lookup fails, egress
-refuses the request. Staging retains direct read RBAC for rollback.
-[Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) ·
+Staging uses the RPC for central egress and standalone inference. After the egress rollout,
+an existing Sandbox read its Rules as the same Identity and made a fresh credentialed GitHub
+request. After both inference replicas rolled, the same Sandbox fetched the model catalog at
+the existing hostname and an existing hosted Session completed its next turn. These checks
+cover new requests after rollout. A stream on a departing inference pod can still be cut off
+at its shutdown deadline. PolicyService still reads registrations from Kubernetes. The other
+five receivers read them directly.
+[Staging egress switch](https://github.com/agentydragon/ducktape/pull/21844) · [Staging inference switch](https://github.com/agentydragon/ducktape/pull/21850) ·
 [Egress and inference readers](https://github.com/agentydragon/ducktape/pull/21827) · [Platform readers](https://github.com/agentydragon/ducktape/pull/21831)
 
 **Reader authorization.** Preserve each receiver's existing read scope. PolicyService now supports
@@ -807,10 +810,11 @@ and `haku-ci`. Actions can read the first two. Standalone inference, History, No
 Sessions and Environments can read only `agentplane-staging`.
 [Scoped lookup implementation](https://github.com/agentydragon/ducktape/pull/21846)
 
-Keep the flat egress grant through the binary rollout. Once both PolicyService replicas support
-scoped grants, configure egress with its three existing namespaces and grant standalone inference
-its staging namespace. Verify both replicas enforce the settings before switching inference to
-the RPC. Retire the flat configuration field after the settings rollout.
+Both staging PolicyService replicas now use scoped grants for egress and standalone inference.
+The temporary flat grant field can be removed once remaining test fixtures use explicit scopes.
+Staging still grants standalone inference direct Kubernetes registration reads for rollback.
+After removing that RBAC, restore the permission before switching inference back to direct reads.
+[Staging reader grants](https://github.com/agentydragon/ducktape/pull/21849)
 
 Here, namespace means the location of a Kubernetes `WorkloadCredential`. It is part of the
 SPIFFE URI on issued certificates and of the live registration name in the prepared PostgreSQL
