@@ -9,7 +9,13 @@ import yaml
 from tenacity import AsyncRetrying, retry_if_result, stop_after_delay, wait_fixed
 
 from agentplane.crd_group import GROUP
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
+from agentplane.net.peertls.config import (
+    ACTIONS_URI,
+    EGRESS_PROXY_URI,
+    HISTORY_SERVICE_URI,
+    LLM_INGRESS_URI,
+    NOTIFICATIONS_URI,
+)
 from agentplane.system_tests.driver.action_cli import CLI, submission
 from agentplane.system_tests.driver.cleanup_diagnostics import cleanup_without_masking
 from agentplane.system_tests.driver.cluster import Cluster
@@ -282,6 +288,8 @@ async def live_session_continues_after_the_reader_roll(
             "config.yaml",
             {
                 "workload_reader_namespaces": {
+                    # This grant is staged without rolling or switching the Actions client.
+                    ACTIONS_URI: [cluster.namespace],
                     EGRESS_PROXY_URI: [cluster.namespace],
                     HISTORY_SERVICE_URI: [cluster.namespace],
                     LLM_INGRESS_URI: [cluster.namespace],
