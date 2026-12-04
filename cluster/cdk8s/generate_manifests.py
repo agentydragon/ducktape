@@ -170,12 +170,6 @@ from cluster.cdk8s.gitlab import (
     flux as gitlab_flux,
     runner as gitlab_runner,
 )
-from cluster.cdk8s.gitlab_spike import (
-    app as gitlab_spike_app,
-    bootstrap as gitlab_spike_bootstrap,
-    demo as gitlab_spike_demo,
-    flux as gitlab_spike_flux,
-)
 from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms as grocy_user_perms
 from cluster.cdk8s.haku import (
     charts as haku_charts,
@@ -271,7 +265,6 @@ def generate_manifests(root: Path) -> None:
     """Write every converted directory's generated manifests under ``root``."""
     write_generated_readme(root)
     gitlab_demo.write_manifests(root)
-    gitlab_spike_demo.write_manifests(root)
     mesh = nebula_mesh.load(Runfiles.CreateOrRaise().root() / "ducktape/nebula-mesh.json")
     agentplane_staging_resource_chart = agentplane_generation.write_environment_manifests(
         root, staging.LAYOUT, staging.chart
@@ -770,7 +763,6 @@ def generate_manifests(root: Path) -> None:
                 crossplane.opentofu_provider_chart,
                 kubernetes_identities=(
                     gitlab_flux.KUBERNETES_IDENTITY,
-                    gitlab_spike_flux.KUBERNETES_IDENTITY,
                     sso_providers.KUBERNETES_IDENTITY,
                     agent_machine_access.KUBERNETES_IDENTITY,
                     forgejo_images.KUBERNETES_IDENTITY,
@@ -1499,39 +1491,6 @@ def generate_manifests(root: Path) -> None:
         wait=False,
         health_checks=flux.health_checks(gitlab_runner_chart, ["HelmRelease"]),
         depends_on=flux.flux_kustomization_depends_on_many(gitlab_gitops_kustomization),
-    )
-    gitlab_spike_dependencies_artifact = artifact("gitlab-spike-dependencies", gitlab_spike_bootstrap.DEPENDENCIES_DIR)
-    gitlab_spike_dependencies_kustomization = gitlab_spike_flux.dependencies(
-        flux_chart,
-        write_directory(root, gitlab_spike_dependencies_artifact, gitlab_spike_bootstrap.namespace_chart),
-        external_secrets_operator_kustomization,
-        cnpg_kustomization,
-        seaweedfs_operator_kustomization,
-        valkey_kustomization,
-        piraeus_cluster_kustomization,
-    )
-    gitlab_spike_app_artifact = artifact(gitlab_spike_app.NAME, gitlab_spike_app.OUTPUT_DIR)
-    gitlab_spike_app_kustomization = gitlab_spike_flux.app(
-        flux_chart,
-        write_directory(root, gitlab_spike_app_artifact, gitlab_spike_app.chart),
-        gitlab_spike_dependencies_kustomization,
-        sso_providers_kustomization,
-    )
-    gitlab_spike_bootstrap_artifact = artifact(gitlab_spike_bootstrap.NAME, gitlab_spike_bootstrap.OUTPUT_DIR)
-    gitlab_spike_bootstrap_kustomization = flux.flux_kustomization(
-        flux_chart,
-        "gitlab-spike-bootstrap",
-        write_directory(root, gitlab_spike_bootstrap_artifact, gitlab_spike_bootstrap.chart),
-        timeout="15m",
-        depends_on=flux.flux_kustomization_depends_on_many(gitlab_spike_app_kustomization),
-    )
-    gitlab_spike_gitops_artifact = artifact(gitlab_spike_flux.GITOPS_NAME, gitlab_spike_flux.GITOPS_DIR)
-    gitlab_spike_flux.gitops(
-        flux_chart,
-        write_directory(root, gitlab_spike_gitops_artifact, gitlab_spike_flux.gitops_chart),
-        gitlab_spike_bootstrap_kustomization,
-        forgejo_kustomization,
-        crossplane_opentofu_provider_kustomization,
     )
     matrix_app_artifact = artifact("matrix-app", matrix.OUTPUT_DIR)
     matrix_kustomization = matrix.matrix(
@@ -2536,10 +2495,6 @@ def generate_manifests(root: Path) -> None:
             gitlab_bootstrap_artifact,
             gitlab_gitops_artifact,
             gitlab_integrations_artifact,
-            gitlab_spike_dependencies_artifact,
-            gitlab_spike_app_artifact,
-            gitlab_spike_bootstrap_artifact,
-            gitlab_spike_gitops_artifact,
             forgejo_images_artifact,
             gateway_artifact,
             kyverno_artifact,

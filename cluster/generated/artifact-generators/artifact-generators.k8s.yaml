@@ -148,26 +148,6 @@ spec:
       name: gitlab-integrations
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/dependencies/**"
-          to: "@artifact/cluster/generated/gitlab-spike/dependencies/"
-      name: gitlab-spike-dependencies
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/app/**"
-          to: "@artifact/cluster/generated/gitlab-spike/app/"
-      name: gitlab-spike
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/bootstrap/**"
-          to: "@artifact/cluster/generated/gitlab-spike/bootstrap/"
-      name: gitlab-spike-bootstrap
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/gitlab-spike/gitops/**"
-          to: "@artifact/cluster/generated/gitlab-spike/gitops/"
-      name: gitlab-spike-gitops
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/k8s/forgejo-images/**"
           to: "@artifact/cluster/k8s/forgejo-images/"
       name: forgejo-images

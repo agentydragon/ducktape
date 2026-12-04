@@ -1819,10 +1819,6 @@ py_library(
         "//cluster/cdk8s/gitlab:dependencies",
         "//cluster/cdk8s/gitlab:flux",
         "//cluster/cdk8s/gitlab:runner",
-        "//cluster/cdk8s/gitlab_spike:app",
-        "//cluster/cdk8s/gitlab_spike:bootstrap",
-        "//cluster/cdk8s/gitlab_spike:demo",
-        "//cluster/cdk8s/gitlab_spike:flux",
         "//cluster/cdk8s/grocy:app",
         "//cluster/cdk8s/grocy:mcp",
         "//cluster/cdk8s/grocy:user_perms",
@@ -2203,7 +2199,6 @@ py_test(
         "//cluster/k8s/cli-proxy-api:manifests",
         "//cluster/k8s/home-assistant/app:manifests",
         "//cluster/k8s/litellm/app:manifests",
-        "//tf/gitops/gitlab-spike:variables.tf",
         "//tf/gitops/home-switch:variables.tf",
     ],
     env = {

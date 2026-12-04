@@ -464,7 +464,6 @@ spec:
               - forgejo
               - gatus
               - gitlab
-              - gitlab-spike
               - haku-console
               - haku-mailbox
               - home-assistant
@@ -496,7 +495,6 @@ spec:
               - forgejo
               - gatus
               - gitlab
-              - gitlab-spike
               - haku-console
               - haku-mailbox
               - home-assistant
@@ -528,7 +526,6 @@ spec:
               - forgejo
               - gatus
               - gitlab
-              - gitlab-spike
               - haku-console
               - haku-mailbox
               - home-assistant

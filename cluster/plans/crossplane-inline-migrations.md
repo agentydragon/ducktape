@@ -9,7 +9,6 @@ Umbrella tracker: [#5943](https://github.com/agentydragon/ducktape/issues/5943).
 | `thrive-scrape` | Add private manifest generation and per-root runtime/RBAC; preserve the existing state schema and credentials during ownership handoff. Keep source and Inline manifests private. | Next ordinary application candidate; source investigation complete. |
 | `home-switch`   | Preserve human approval of a specific plan, home-network runtime placement and CA mount.                                                                                          | Design the approval/runtime workflow before migration.              |
 | `infra-drift`   | Preserve targeted, plan-only OVH drift checks and handle local modules, files and provisioners.                                                                                   | Separate source and drift-reporting design.                         |
-| `gitlab-spike`  | Resolve generated JSON configuration/dependencies through a native supported source path, without hand-written replacement HCL.                                                   | Explicitly postponed; tofu-controller ownership restored by #12133. |
 
 The bootstrap root under `cluster/terraform` has a separate lifecycle; it is not
 implicitly part of this in-cluster controller migration.

@@ -164,17 +164,6 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
-      - gitlab-spike-oidc
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
       - grafana-oidc-config
     resources:
       - secrets
