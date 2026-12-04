@@ -2801,7 +2801,7 @@ metadata:
   name: gitlab-spike-dependencies
   namespace: ducktape-flux
 spec:
-  deletionPolicy: Orphan
+  deletionPolicy: WaitForTermination
   dependsOn:
     - name: external-secrets-operator
       namespace: ducktape-flux
@@ -2830,7 +2830,7 @@ metadata:
   name: gitlab-spike
   namespace: ducktape-flux
 spec:
-  deletionPolicy: Orphan
+  deletionPolicy: WaitForTermination
   dependsOn:
     - name: gitlab-spike-dependencies
       namespace: ducktape-flux

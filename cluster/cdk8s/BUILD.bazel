@@ -1822,7 +1822,6 @@ py_library(
         "//cluster/cdk8s/gitlab_spike:app",
         "//cluster/cdk8s/gitlab_spike:bootstrap",
         "//cluster/cdk8s/gitlab_spike:demo",
-        "//cluster/cdk8s/gitlab_spike:dependencies",
         "//cluster/cdk8s/gitlab_spike:flux",
         "//cluster/cdk8s/grocy:app",
         "//cluster/cdk8s/grocy:mcp",
