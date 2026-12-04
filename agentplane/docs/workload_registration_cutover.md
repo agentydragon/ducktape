@@ -62,8 +62,11 @@ moves with the authority.
   provisioner on the configured sweep interval, shortened when the issuer requests a retry.
   Each pass checks the active registration epoch and fences each Kubernetes mutation. The
   Session fixture requests a fresh Sandbox after import to exercise issuance with no native
-  record or manual reconcile. It renews the original Session's Certificate after the explicit
-  ownership transfer and confirms the next turn on the same Pod.
+  record or manual reconcile. Between issuances it rolls the Policy Controller, checks that
+  another Ready Pod acquires the same Lease, and confirms another turn on the original Session.
+  It also renews the original Session's Certificate after the explicit ownership transfer.
+  This tests a fixture rollout between issuances, not failover during an in-flight mutation
+  or failover with production replica and ownership settings.
 - Before enabling the provisioner in a production image, decide how the authority switch and
   native issuer drain are enforced for every replica, including an old image that does not
   consult the database fence. Establish the production ownership transfer and sweep scope and
