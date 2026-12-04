@@ -312,6 +312,8 @@ spec:
           key: password
           name: tofu-state-db-credentials
           namespace: flux-system
+    initArgs:
+      - -upgrade
     module: |
       data "kubernetes_secret_v1" "bootstrap_token" {
         metadata {

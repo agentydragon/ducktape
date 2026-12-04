@@ -55,6 +55,8 @@ def gitops_chart(app: App) -> Chart:
         provider_config_name="crossplane-gitlab-spike",
         management_policies=["Observe", "Create", "Update"],
         kubernetes_identity=KUBERNETES_IDENTITY,
+        # Remove after reconciliation refreshes the cached GitLab 19.4.1 provider lock.
+        init_args=["-upgrade"],
         variables=variables,
     )
     return chart
